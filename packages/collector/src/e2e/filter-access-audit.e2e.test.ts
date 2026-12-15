@@ -260,7 +260,7 @@ describe("who can read a document, against what agents really read", () => {
       sourceId: THREADS,
       // The synthetic account declares no label of its own, so it is named by its id.
       accountLabel: "maya-reeves",
-      sourceVersion: 2,
+      sourceVersion: declaredVersion(harness, THREADS),
       notes: {
         answer:
           "“Can read” under Answer means Omnesis may use this document when answering that agent. Whether an answer is then released is decided by the privacy policy’s review.",
@@ -463,7 +463,7 @@ describe("who can read a document, against what agents really read", () => {
 
     expect(await details(record("atlas-commit"))).toEqual({
       documentId: record("atlas-commit").id,
-      sourceVersion: 2,
+      sourceVersion: declaredVersion(harness, COMMITS),
       fields: [
         {
           field: FIELD,
@@ -490,7 +490,7 @@ describe("who can read a document, against what agents really read", () => {
     });
     expect(await details(record("sketches-commit"))).toEqual({
       documentId: record("sketches-commit").id,
-      sourceVersion: 2,
+      sourceVersion: declaredVersion(harness, COMMITS),
       fields: [
         {
           field: FIELD,

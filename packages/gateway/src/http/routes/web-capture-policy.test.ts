@@ -686,7 +686,7 @@ describe("the backstop on ingest", () => {
     expect(webDocUrls()).toEqual([]);
   });
 
-  test("a page longer than the extension's cap is stored cut to it", async () => {
+  test("a page longer than one document carries is stored whole, as continuation parts", async () => {
     const line = "An invented line of a very long fictional page.\n";
     const page = { ...webPage("https://a.example/long"), content: line.repeat(10_000) };
     const res = await call("/documents", browserToken, {
@@ -695,10 +695,51 @@ describe("the backstop on ingest", () => {
     });
     expect(res.status).toBe(200);
     const stored = db
-      .prepare<[], { content: string }>("SELECT content FROM documents WHERE source_id = 'web'")
-      .get();
-    expect(stored!.content.length).toBeLessThanOrEqual(MAX_CAPTURED_TEXT_CHARS);
-    expect(stored!.content.length).toBeGreaterThan(MAX_CAPTURED_TEXT_CHARS * 0.8);
+      .prepare<
+        [],
+        { external_id: string; content: string; part: number | null; parts: number | null }
+      >(
+        `SELECT d.external_id, d.content, c.part, c.parts
+           FROM documents d LEFT JOIN document_continuations c ON c.document_id = d.id
+          WHERE d.source_id = 'web' ORDER BY c.part`,
+      )
+      .all();
+    expect(stored.map((row) => row.external_id)).toEqual([
+      page.externalId,
+      `${page.externalId}#part-2`,
+      `${page.externalId}#part-3`,
+    ]);
+    expect(stored.map((row) => [row.part, row.parts])).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+    for (const row of stored) {
+      expect(row.content.length).toBeLessThanOrEqual(MAX_CAPTURED_TEXT_CHARS + 32);
+    }
+    const lines = stored
+      .map((row) => row.content.replace(/^_\(part \d of 3\)_\n\n/, ""))
+      .join("\n")
+      .trimEnd()
+      .split("\n");
+    expect(lines).toHaveLength(10_000);
+    expect(new Set(lines)).toEqual(new Set([line.trimEnd()]));
+
+    // The same page captured again, shorter: the parts it no longer has go.
+    const shorter = { ...page, content: line.repeat(5_000) };
+    const again = await call("/documents", browserToken, {
+      method: "POST",
+      body: JSON.stringify({ documents: [shorter] }),
+    });
+    expect(again.status).toBe(200);
+    expect(
+      db
+        .prepare<[], { external_id: string }>(
+          "SELECT external_id FROM documents WHERE source_id = 'web' ORDER BY external_id",
+        )
+        .all()
+        .map((row) => row.external_id),
+    ).toEqual([page.externalId, `${page.externalId}#part-2`]);
   });
 
   test("a web page with no http(s) address is turned away", async () => {

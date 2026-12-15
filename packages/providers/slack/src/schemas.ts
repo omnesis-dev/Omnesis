@@ -52,7 +52,11 @@ export const daysSchema: AnalyticsTableSchema = {
     owner,
     channel,
     col("day", "VARCHAR", "UTC document day"),
-    { ...col("hash", "VARCHAR", "Last rendered content hash"), volatile: true },
+    { ...col("hash", "VARCHAR", "Signature of the day's messages and rendering"), volatile: true },
+    {
+      ...col("parts", "INTEGER", "Documents the day is rendered into; absent means one", true),
+      volatile: true,
+    },
   ],
   primaryKey: ["source_account_id", "conversation_id", "day"],
 };

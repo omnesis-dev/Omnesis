@@ -1,0 +1,23 @@
+{
+  "watch": {
+    "name": "item-node-on-a-source-without-items",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "mail",
+        "type": "source.document_item",
+        "filter": {
+          "source": "gmail",
+          "changes": ["added"]
+        },
+        "output_map": {
+          "item_id": "$e.item.id"
+        }
+      }
+    ],
+    "sink": {
+      "input": "mail"
+    }
+  }
+}

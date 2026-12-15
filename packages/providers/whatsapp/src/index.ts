@@ -44,7 +44,7 @@ export default defineSource<WhatsAppSyncCursor>({
   resyncCost:
     "Rebuilds every conversation from the messages already kept on this computer; nothing is downloaded from WhatsApp again, but voice notes and attachments are processed again.",
   contract: {
-    outputRevision: 1,
+    outputRevision: 2,
     // The host resolves the stored cursor against this before `sync` runs,
     // so a value from a build that could not read it never reaches `sync`.
     state: whatsappStateSpec,
@@ -66,6 +66,14 @@ export default defineSource<WhatsAppSyncCursor>({
   documentEventProfile: {
     documentTypes: ["conversation", "attachment"],
     personRoles: ["participant", "mentioned"],
+    // Every conversation document declares one item per message; a reaction
+    // is rendered under the day's messages and is not an item.
+    items: {
+      noun: "message",
+      authored: true,
+      threaded: true,
+      flags: ["fromSelf", "mentionsSelf", "repliesToSelf", "edited", "system"],
+    },
     personFilter: {
       minVersion: 0,
       roles: ["participant"],

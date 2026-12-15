@@ -5,12 +5,13 @@ import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import Database from "better-sqlite3";
 import { rowsFor, tablesWritten } from "@omnesis/source-sdk/testing";
 type Db = Database.Database;
-import { SourceId, ProviderId } from "@omnesis/types";
+import { SourceId, ProviderId, documentItemsProblem } from "@omnesis/types";
 import { AppleProvider } from "./provider.js";
 import { AppleCallLogSource } from "./call-log.js";
 import { appleCallLogDocumentProfile } from "./document-profiles.js";
 import { validateAppleCallLogSyncCursor } from "./types.js";
 import { isoToCoreData } from "./epoch.js";
+import type { DocumentInput, DocumentItem } from "@omnesis/types";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -1088,5 +1089,291 @@ describe("AppleCallLogSource", () => {
 
     const result = await cutoffSource.sync(null);
     expect(result.documents.map((d) => d.externalId)).toEqual(["call-log:2026-07-05"]);
+  });
+
+  describe("items", () => {
+    const EVENING = isoToCoreData("2026-07-04T21:45:00.000Z");
+
+    function itemsOf(doc: DocumentInput): DocumentItem[] {
+      expect(doc.items).toBeDefined();
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      return doc.items!.items;
+    }
+    const shown = (doc: DocumentInput, item: DocumentItem) =>
+      doc.content.slice(item.start, item.end);
+    const stable = ({ start: _start, end: _end, ...facts }: DocumentItem) => facts;
+    async function dayDocument(from: AppleCallLogSource = source): Promise<DocumentInput> {
+      const { documents } = await from.sync(null);
+      expect(documents).toHaveLength(1);
+      return documents[0]!;
+    }
+
+    test("each call is an item on its own line, below a total that belongs to none", async () => {
+      insertCall(testDb, {
+        pk: 1,
+        uniqueId: "A1",
+        address: "+15550100142",
+        name: "Maya Reeves",
+        date: TS_2026_07_04_09H,
+        duration: 720,
+        originated: 1,
+        serviceProvider: "com.apple.FaceTime",
+      });
+      insertCall(testDb, {
+        pk: 2,
+        uniqueId: "B2",
+        address: "+15550100199",
+        date: TS_2026_07_04_14H,
+        originated: 0,
+        answered: 0,
+      });
+      insertCall(testDb, {
+        pk: 3,
+        uniqueId: "C3",
+        address: "+15550100142",
+        name: "Maya Reeves",
+        date: EVENING,
+        duration: 95,
+        originated: 0,
+        answered: 1,
+      });
+
+      const doc = await dayDocument();
+      expect(doc.content).toBe(
+        [
+          "# Calls — 2026-07-04",
+          "",
+          "**Total:** 3 calls, 13m 35s",
+          "",
+          "- 09:12 Outgoing FaceTime → Maya Reeves, 12m",
+          "- 14:03 Incoming Phone ← +15550100199, missed",
+          "- 21:45 Incoming Phone ← Maya Reeves, 1m 35s",
+        ].join("\n"),
+      );
+      const items = itemsOf(doc);
+      expect(items.map((item) => item.id)).toEqual(["A1", "B2", "C3"]);
+      expect(items.map((item) => shown(doc, item))).toEqual(doc.content.split("\n").slice(4));
+      expect(items.map((item) => item.at)).toEqual([
+        "2026-07-04T09:12:00.000Z",
+        "2026-07-04T14:03:00.000Z",
+        "2026-07-04T21:45:00.000Z",
+      ]);
+      for (const item of items) {
+        expect(item.textStart).toBeUndefined();
+        expect(item.textEnd).toBeUndefined();
+        expect(item.parent).toBeUndefined();
+      }
+      expect(doc.content.slice(0, items[0]!.start)).toBe(
+        "# Calls — 2026-07-04\n\n**Total:** 3 calls, 13m 35s\n\n",
+      );
+    });
+
+    test("an outgoing call is the owner's; an incoming one is the peer's", async () => {
+      insertCall(testDb, {
+        pk: 1,
+        uniqueId: "OUT",
+        address: "+12025550142",
+        name: "Maya Reeves",
+        duration: 60,
+        originated: 1,
+      });
+      insertCall(testDb, {
+        pk: 2,
+        uniqueId: "IN-PHONE",
+        address: "+12025550142",
+        name: "Maya Reeves",
+        date: TS_2026_07_04_14H,
+        answered: 1,
+        duration: 30,
+      });
+      insertCall(testDb, {
+        pk: 3,
+        uniqueId: "IN-EMAIL",
+        address: "David.Lin@Example.com",
+        date: EVENING,
+        serviceProvider: "com.apple.FaceTime",
+      });
+
+      const doc = await dayDocument();
+      const [outgoing, byPhone, byEmail] = itemsOf(doc);
+      expect(outgoing!.author).toEqual({
+        isSelf: true,
+        identifiers: [{ kind: "email", value: "test@icloud.com" }],
+      });
+      expect(outgoing!.flags).toEqual(["fromSelf"]);
+      expect(byPhone!.author).toEqual({
+        name: "Maya Reeves",
+        identifiers: [{ kind: "phone", value: "+12025550142" }],
+      });
+      expect(byPhone!.flags).toBeUndefined();
+      expect(byEmail!.author).toEqual({
+        identifiers: [{ kind: "email", value: "david.lin@example.com" }],
+      });
+      // Every identifier an author carries is one the day's people carry.
+      const known = new Set(
+        (doc.metadata.people ?? []).flatMap((person) => [
+          ...(person.emails ?? []),
+          ...(person.phones ?? []),
+        ]),
+      );
+      for (const item of [outgoing, byPhone, byEmail]) {
+        for (const identifier of item!.author?.identifiers ?? []) {
+          expect(known.has(identifier.value)).toBe(true);
+        }
+      }
+    });
+
+    test("an account without an address, and a peer without one, carry what is known", async () => {
+      await provider.disconnect();
+      provider = makeProvider("local");
+      await provider.initialize();
+      await provider.authenticate();
+      const local = new AppleCallLogSource(provider, {
+        sourceId: "apple-call-log:local",
+        providerId: "apple:local",
+      });
+      insertCall(testDb, { pk: 1, uniqueId: "OUT", originated: 1, duration: 5 });
+      insertCall(testDb, {
+        pk: 2,
+        uniqueId: "HIDDEN",
+        address: null,
+        date: TS_2026_07_04_14H,
+      });
+      insertCall(testDb, {
+        pk: 3,
+        uniqueId: "NAMED",
+        address: null,
+        name: "Maya Reeves",
+        date: EVENING,
+      });
+      const doc = await dayDocument(local);
+      const [outgoing, hidden, named] = itemsOf(doc);
+      expect(outgoing!.author).toEqual({ isSelf: true });
+      expect(hidden!.author).toBeUndefined();
+      expect(shown(doc, hidden!)).toBe("- 14:03 Incoming Phone ← Unknown, missed");
+      expect(named!.author).toEqual({ name: "Maya Reeves" });
+    });
+
+    test("the fingerprint follows direction, length and outcome, and nothing else", async () => {
+      insertCall(testDb, { pk: 1, uniqueId: "CALL", name: "Maya Reeves", answered: 0 });
+      const missed = itemsOf(await dayDocument())[0]!;
+
+      testDb.prepare("UPDATE ZCALLRECORD SET ZNAME = 'Maya R.' WHERE Z_PK = 1").run();
+      const renamed = await dayDocument();
+      expect(renamed.content).toContain("← Maya R., missed");
+      expect(itemsOf(renamed)[0]!.fingerprint).toBe(missed.fingerprint);
+      expect(itemsOf(renamed)[0]!.id).toBe("CALL");
+
+      testDb.prepare("UPDATE ZCALLRECORD SET ZANSWERED = 1, ZDURATION = 40 WHERE Z_PK = 1").run();
+      const answered = itemsOf(await dayDocument())[0]!;
+      expect(answered.id).toBe("CALL");
+      expect(answered.fingerprint).not.toBe(missed.fingerprint);
+
+      testDb.prepare("UPDATE ZCALLRECORD SET ZDURATION = 41 WHERE Z_PK = 1").run();
+      const longer = itemsOf(await dayDocument())[0]!;
+      expect(longer.fingerprint).not.toBe(answered.fingerprint);
+
+      testDb.prepare("UPDATE ZCALLRECORD SET ZDISCONNECTED_CAUSE = 1 WHERE Z_PK = 1").run();
+      const elsewhere = itemsOf(await dayDocument())[0]!;
+      expect(elsewhere.fingerprint).not.toBe(longer.fingerprint);
+
+      testDb.prepare("UPDATE ZCALLRECORD SET ZORIGINATED = 1 WHERE Z_PK = 1").run();
+      const outgoing = itemsOf(await dayDocument())[0]!;
+      expect(outgoing.fingerprint).not.toBe(elsewhere.fingerprint);
+      expect(outgoing.flags).toEqual(["fromSelf"]);
+    });
+
+    test("a call added to the day rewrites the total and moves the others without changing them", async () => {
+      insertCall(testDb, { pk: 1, uniqueId: "LATE", date: EVENING, answered: 1, duration: 61 });
+      const alone = await dayDocument();
+      expect(alone.content).toContain("**Total:** 1 call, 1m 1s\n");
+      const [before] = itemsOf(alone);
+
+      for (let index = 0; index < 9; index += 1) {
+        insertCall(testDb, {
+          pk: 10 + index,
+          uniqueId: `EARLY-${index}`,
+          date: TS_2026_07_04_09H + index,
+          answered: 1,
+          duration: 600,
+        });
+      }
+      const full = await dayDocument();
+      expect(full.content).toContain("**Total:** 10 calls, 91m 1s\n");
+      const items = itemsOf(full);
+      expect(items).toHaveLength(10);
+      const after = items.at(-1)!;
+      expect(stable(after)).toEqual(stable(before!));
+      expect(shown(full, after)).toBe(shown(alone, before!));
+      expect(after.start).toBeGreaterThan(before!.start);
+      expect(after.end).toBe(full.content.length);
+    });
+
+    test("a call repeating an identifier, or with one too long, is written and not declared", async () => {
+      insertCall(testDb, { pk: 1, uniqueId: "SAME", date: TS_2026_07_04_09H });
+      insertCall(testDb, { pk: 2, uniqueId: "SAME", date: TS_2026_07_04_14H });
+      insertCall(testDb, { pk: 3, uniqueId: "x".repeat(257), date: EVENING });
+      insertCall(testDb, { pk: 4, uniqueId: "LAST", date: EVENING + 60 });
+      const doc = await dayDocument();
+      const items = itemsOf(doc);
+      expect(items.map((item) => item.id)).toEqual(["SAME", "LAST"]);
+      expect(shown(doc, items[0]!)).toContain("- 09:12 ");
+      expect(shown(doc, items[1]!)).toContain("- 21:46 ");
+      expect(doc.content.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(4);
+      expect(doc.metadata.extra?.callCount).toBe(4);
+    });
+
+    test("names in any script sit inside the item and leave its range sound", async () => {
+      const names = ["真矢 リーブス", "דוד לין", "Jamie 🎧 Lopez", "𝒮𝒶𝓇𝒶𝒽"];
+      names.forEach((name, index) => {
+        insertCall(testDb, {
+          pk: index + 1,
+          uniqueId: `N-${index}`,
+          name,
+          date: TS_2026_07_04_09H + index * 60,
+          answered: 1,
+          duration: 10,
+        });
+      });
+      const doc = await dayDocument();
+      const items = itemsOf(doc);
+      names.forEach((name, index) => {
+        expect(shown(doc, items[index]!)).toBe(
+          `- 09:${String(12 + index).padStart(2, "0")} Incoming Phone ← ${name}, 10s`,
+        );
+        expect(items[index]!.author?.name).toBe(name);
+      });
+    });
+
+    test("the same store read twice declares the same items", async () => {
+      insertCall(testDb, { pk: 1, uniqueId: "A", answered: 1, duration: 12 });
+      insertCall(testDb, { pk: 2, uniqueId: "B", date: TS_2026_07_04_14H, originated: 1 });
+      const first = await dayDocument();
+      const second = await dayDocument();
+      expect(second.items).toEqual(first.items);
+      expect(second.content).toBe(first.content);
+    });
+
+    test("ids stay unique across days, and each day is sound", async () => {
+      insertCall(testDb, { pk: 1, uniqueId: "D1", date: TS_2026_07_04_09H });
+      insertCall(testDb, { pk: 2, uniqueId: "D2", date: TS_2026_07_05_10H });
+      const { documents } = await source.sync(null);
+      expect(documents).toHaveLength(2);
+      const ids = documents.flatMap((doc) => itemsOf(doc).map((item) => item.id));
+      expect(ids).toEqual(["D1", "D2"]);
+    });
+
+    test("the profile declares calls as items and the one flag they carry", async () => {
+      insertCall(testDb, { pk: 1, uniqueId: "OUT", originated: 1, duration: 5 });
+      insertCall(testDb, { pk: 2, uniqueId: "IN", date: TS_2026_07_04_14H });
+      const used = new Set(itemsOf(await dayDocument()).flatMap((item) => item.flags ?? []));
+      expect(appleCallLogDocumentProfile.items).toEqual({
+        noun: "call",
+        authored: true,
+        threaded: false,
+        flags: ["fromSelf"],
+      });
+      expect(used).toEqual(new Set(appleCallLogDocumentProfile.items?.flags));
+    });
   });
 });

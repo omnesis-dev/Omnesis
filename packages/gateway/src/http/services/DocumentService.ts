@@ -55,6 +55,7 @@ import {
   invalidateUrlPatternCache,
 } from "../../links.js";
 import { collectPriorContents } from "../../data/document-prior-content.js";
+import { baseExternalIds } from "../../data/document-items.js";
 import { yieldToEventLoop, DEFAULT_INGEST_YIELD_BATCH } from "../../async-yield.js";
 import { resolveRuntimeSettings } from "../../runtime-settings.js";
 import { getNearDupEdges } from "../../near-dupes/index.js";
@@ -89,6 +90,7 @@ import { settleIndexCleanup, type IndexWriteGate } from "../../indexer/index-wri
 import { partitionCapturableDocuments, redactWebDocuments } from "../../sources/web/ingest.js";
 import { MembershipInventoryService } from "./MembershipInventoryService.js";
 import { SourceSyncStateService } from "./SourceSyncStateService.js";
+import type { AbsenceCascade } from "../../data/repositories/AbsenceRepository.js";
 import type { RestorerSnapshot } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
 import type {
   MembershipInventoryPage,
@@ -137,6 +139,11 @@ export interface IngestResult {
    */
   suppressed?: string[];
   rejectedSourceIds?: string[];
+  /**
+   * Parts of split documents removed because their whole, as this request
+   * stored it, needs fewer. Present only when non-zero.
+   */
+  stalePartsDeleted?: number;
 }
 
 export interface DocumentServiceDeps {
@@ -244,7 +251,8 @@ interface CursorUpsertRequest {
     observationId?: string;
     edges?: UpsertWithCursorArgs["edges"];
     hasMore: boolean;
-    cursor: Record<string, unknown>;
+    /** Absent on a leading slice of a page: see `UpsertWithCursorArgs.cursor`. */
+    cursor?: Record<string, unknown>;
     wipeEpoch?: number;
     consentExpiresAt?: string | null;
     watermark?: UpsertWithCursorArgs["watermark"];
@@ -274,6 +282,12 @@ interface CursorUpsertResult {
   deletionDeferred?: true;
   /** Documents actually removed through `deletedExternalIds`. */
   tombstonedDeleted: number;
+  /**
+   * Parts of split documents removed because their whole, as this page stored
+   * it, needs fewer. The page named none of them, so they are counted apart
+   * from its tombstones. Present only when non-zero.
+   */
+  stalePartsDeleted?: number;
   /**
    * Tombstones kept from taking effect because another replica member still
    * holds the item. The page advanced without them; the items stay until
@@ -601,6 +615,7 @@ export class DocumentService {
       writeResult.suppressedDocuments,
     );
     log.debug(`Upserted ${acceptedDocuments.length} documents`);
+    const staleParts = await this.finishStalePartCascades(writeResult.stalePartCascades);
 
     if (acceptedDocuments.length > 0) this.deps.indexerWake?.();
 
@@ -610,6 +625,7 @@ export class DocumentService {
         beforeProjections,
         beforeContents,
         streams,
+        writeResult.itemDeclarationChanges,
       );
 
     if (this.deps.onDocumentsUpserted && acceptedDocuments.length > 0) {
@@ -625,7 +641,39 @@ export class DocumentService {
     return {
       ingested: acceptedDocuments.length,
       ...(suppressedIds.length > 0 ? { suppressed: suppressedIds } : {}),
+      ...(staleParts.deleted > 0 ? { stalePartsDeleted: staleParts.deleted } : {}),
     };
+  }
+
+  /**
+   * Finish the cleanup a write queued for parts of split documents it removed:
+   * their index rows, then their cognitive state. Index cleanup still pending
+   * leaves that half of the entry to the absence sweep.
+   */
+  private async finishStalePartCascades(
+    cascades: readonly AbsenceCascade[] | undefined,
+  ): Promise<{ deleted: number; indexCleanedRows: number }> {
+    const { writeGate: w, indexWriteGate } = this.deps;
+    let deleted = 0;
+    let indexCleanedRows = 0;
+    for (const cascade of cascades ?? []) {
+      deleted += cascade.documentIds.length;
+      indexCleanedRows += await settleIndexCleanup(
+        finishDocumentCascade(cascade, {
+          deleteIndex: indexWriteGate
+            ? (ids) => indexWriteGate.deleteChunksByDocuments(ids)
+            : undefined,
+          cascadeCognition: (ids) => this.cascadeCognitionFor(ids),
+          acknowledge: (id, part) => w.acknowledgeAbsenceCascade(id, part),
+        }),
+      );
+    }
+    if (deleted > 0) {
+      log.info(
+        `Removed ${deleted} stale part${deleted === 1 ? "" : "s"} of split documents that need fewer (cleaned ${indexCleanedRows} chunk row${indexCleanedRows === 1 ? "" : "s"})`,
+      );
+    }
+    return { deleted, indexCleanedRows };
   }
 
   /**
@@ -977,7 +1025,14 @@ export class DocumentService {
     // non-holder never forwards a fresh delete, and the writer re-judges the
     // claimed ids inside its own transaction.
     if (deletionDeferred) {
-      const named = args.body.deletedExternalIds ?? [];
+      // A tombstone naming a later part of a split document speaks about the
+      // document, whose history is kept under its own id.
+      const named = baseExternalIds(
+        this.deps.db,
+        args.body.sourceId,
+        args.streamId ?? "",
+        args.body.deletedExternalIds ?? [],
+      );
       const claimed = new Set(
         args.replicaClaimDeviceId === undefined
           ? []
@@ -1211,7 +1266,7 @@ export class DocumentService {
     // Index cleanup still pending leaves the outbox entry's index half open
     // for the absence sweep; the committed page is not a failure.
     const cascadeDeletedDocumentIds = result.tombstoneDeletedDocumentIds;
-    const indexCleanedRows = result.tombstoneCascade
+    const tombstoneIndexRows = result.tombstoneCascade
       ? await settleIndexCleanup(
           finishDocumentCascade(result.tombstoneCascade, {
             deleteIndex: indexWriteGate
@@ -1222,6 +1277,11 @@ export class DocumentService {
           }),
         )
       : 0;
+    // Stale parts of split documents went in the same transactions as the
+    // smaller wholes that replaced them. They are not tombstones, so they
+    // stay out of `tombstonedDeleted`.
+    const staleParts = await this.finishStalePartCascades(result.stalePartCascades);
+    const indexCleanedRows = tombstoneIndexRows + staleParts.indexCleanedRows;
 
     // The source was wiped after this sync started — the writer
     // applied nothing (no docs, no cursor advance). Surface it so the
@@ -1263,9 +1323,13 @@ export class DocumentService {
     if (acceptedDocuments.length > 0) this.deps.indexerWake?.();
 
     if (wantEmit) {
-      await events.emitDocumentUpserted(acceptedDocuments, beforeProjections, beforeContents, {
-        [body.sourceId]: args.streamId ?? "",
-      });
+      await events.emitDocumentUpserted(
+        acceptedDocuments,
+        beforeProjections,
+        beforeContents,
+        { [body.sourceId]: args.streamId ?? "" },
+        result.itemDeclarationChanges,
+      );
     }
 
     if (this.deps.onDocumentsUpserted && acceptedDocuments.length > 0) {
@@ -1302,6 +1366,7 @@ export class DocumentService {
       // Omitting it turns the counter into NaN even on pages with no snapshot.
       reconciledDeleted: 0,
       tombstonedDeleted: cascadeDeletedDocumentIds.length,
+      ...(staleParts.deleted > 0 ? { stalePartsDeleted: staleParts.deleted } : {}),
       indexCleanedRows,
       ...(absence ? { absence } : {}),
       ...(reconcileDeferred || result.snapshotDeferred ? { reconcileDeferred: true as const } : {}),

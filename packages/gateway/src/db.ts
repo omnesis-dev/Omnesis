@@ -33,6 +33,7 @@ export {
   upsertWithCursorYieldable,
   deleteDocuments,
   deleteDocumentsByIds,
+  deleteWholeDocumentsByIds,
   DELETE_IN_LIST_CHUNK,
   deleteDocumentForUser,
   deleteDocumentForRetention,

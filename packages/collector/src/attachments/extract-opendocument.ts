@@ -5,6 +5,7 @@ import JSZip from "jszip";
 import { DOMParser } from "linkedom";
 import { createLogger } from "@omnesis/core";
 import { normalizeExtractedText as normalizeText } from "./normalize-extracted-text.js";
+import { DEFAULT_MAX_TEXT_LENGTH } from "./types.js";
 import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:opendocument");
@@ -29,7 +30,7 @@ export async function extractOpenDocumentText(
 ): Promise<ExtractionResult | null> {
   if (data.length === 0) return null;
 
-  const maxLen = opts?.maxTextLength ?? 512_000;
+  const maxLen = opts?.maxTextLength ?? DEFAULT_MAX_TEXT_LENGTH;
 
   try {
     const zip = await JSZip.loadAsync(data);

@@ -52,6 +52,7 @@ const EXPECTED_THREADS: ReadonlyArray<{ kind: "issues" | "pull" | "discussions";
     { kind: "pull", number: 10 },
     { kind: "discussions", number: 11 },
     { kind: "issues", number: 12 },
+    { kind: "pull", number: 13 },
   ];
 
 const EXPECTED_COMMIT_COUNT = 8;

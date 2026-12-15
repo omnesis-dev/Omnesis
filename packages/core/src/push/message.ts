@@ -8,6 +8,21 @@ const titleSchema = z.string().min(1).max(512);
 const bodySchema = z.string().max(4096);
 const collapseIdSchema = z.string().min(1).max(256);
 
+/** The longest document id and item id a watch notification names. */
+export const WATCH_NOTIFICATION_DOC_ID_MAX = 256;
+export const WATCH_NOTIFICATION_ITEM_ID_MAX = 1024;
+
+/**
+ * The item a watch firing was reached through, and the document holding it.
+ *
+ * Optional everywhere: a firing about a document as a whole names neither, and
+ * a client that predates items ignores both and opens the firing as before.
+ */
+const watchItemReference = {
+  docId: z.string().min(1).max(WATCH_NOTIFICATION_DOC_ID_MAX).optional(),
+  itemId: z.string().min(1).max(WATCH_NOTIFICATION_ITEM_ID_MAX).optional(),
+};
+
 function message<const Kind extends string, Data extends z.ZodType>(kind: Kind, data: Data) {
   return z
     .object({
@@ -44,6 +59,7 @@ export const notificationMessageSchema = z.discriminatedUnion("kind", [
          * a tap can reach.
          */
         conversationId: z.string().min(1).max(256).optional(),
+        ...watchItemReference,
       })
       .strict(),
   ),
@@ -124,6 +140,7 @@ export const notificationRouteSchema = z.discriminatedUnion("kind", [
       firingId: z.string().min(1).max(1024).optional(),
       /** Where the agent wrote about this firing, if it did. */
       conversationId: z.string().min(1).max(256).optional(),
+      ...watchItemReference,
     })
     .strict(),
   z
@@ -263,6 +280,8 @@ export function notificationRoute(message: NotificationMessage): NotificationRou
         ...(message.data.conversationId === undefined
           ? {}
           : { conversationId: message.data.conversationId }),
+        ...(message.data.docId === undefined ? {} : { docId: message.data.docId }),
+        ...(message.data.itemId === undefined ? {} : { itemId: message.data.itemId }),
       };
     case "needs-auth":
       return {

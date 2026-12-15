@@ -4,6 +4,7 @@
     "date": "2025-10-02",
     "calls": [
       {
+        "id": "4107",
         "time": "2025-10-02T08:47:00Z",
         "direction": "incoming",
         "callType": "incoming",
@@ -13,6 +14,7 @@
         "counterparty": "p_claire"
       },
       {
+        "id": "4112",
         "time": "2025-10-02T19:03:00Z",
         "direction": "incoming",
         "callType": "missed",
@@ -28,6 +30,7 @@
     "date": "2025-10-06",
     "calls": [
       {
+        "id": "4131",
         "time": "2025-10-06T13:15:00Z",
         "direction": "outgoing",
         "callType": "outgoing",
@@ -43,6 +46,7 @@
     "date": "2025-10-11",
     "calls": [
       {
+        "id": "4160",
         "time": "2025-10-11T09:30:00Z",
         "direction": "incoming",
         "callType": "rejected",

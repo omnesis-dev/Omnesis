@@ -38,6 +38,25 @@ export default defineSource<SynthCursor>({
   authType: "local",
   unitName: "calls",
   singleInstance: true,
+  // The profile the Android app publishes for its call log
+  // (`CallLogDocumentProfile.kt`), so the twin's days read as the real ones do.
+  documentEventProfile: {
+    documentTypes: ["call-log"],
+    personRoles: ["participant"],
+    items: { noun: "call", authored: true, threaded: false, flags: ["fromSelf"] },
+    metadataFields: [
+      {
+        path: "extra.callCount",
+        type: "number",
+        description: "Calls placed or received on the day this document covers.",
+      },
+      {
+        path: "extra.totalDurationSeconds",
+        type: "number",
+        description: "Seconds spent on connected calls that day; missed calls contribute nothing.",
+      },
+    ],
+  },
   icon: {
     sfSymbol: "phone.fill",
     color: "#3DDC84",

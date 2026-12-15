@@ -6,11 +6,13 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import {
   AGENT_CONVERSATION_RENDER_VERSION,
+  conversationTurnIsOwners,
   createLogger,
   localDayKey,
   renderConversationDay,
   toErrorMessage,
 } from "@omnesis/core";
+import { DOCUMENT_ITEM_LIMITS } from "@omnesis/types";
 import { isReadAccessDenied } from "./read-access.js";
 import {
   localAgentRootId,
@@ -28,7 +30,7 @@ import { syncPage } from "./source.js";
 import { probeTreeReadAccess } from "./read-access-tree.js";
 import { probeRootReadAccess } from "./read-access-roots.js";
 import type { SnapshotClaim } from "./snapshot.js";
-import type { ConversationMessage } from "@omnesis/core";
+import type { ConversationMessage, KnownConversationTurn } from "@omnesis/core";
 import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/types";
 import type { SourceInstance } from "./define-source.js";
 import type { SyncCursor } from "./source.js";
@@ -62,6 +64,9 @@ const MAX_SESSION_ID_BYTES = 256;
 const MAX_SESSION_METADATA_FIELD_BYTES = 16 * 1024;
 const MAX_SESSION_METADATA_BYTES = 64 * 1024;
 const MAX_CURSOR_BYTES = 16 * 1024 * 1024;
+
+/** A local coding session has one human at the keyboard, so its user turns are the owner's. */
+const USER_TURNS_ARE_OWNER = true;
 
 export interface ParsedLocalAgentSession {
   id: string;
@@ -313,6 +318,60 @@ function displayName(session: ParsedLocalAgentSession): { chatName?: string; pro
   return { chatName: parts.length > 0 ? parts.join(" · ") : undefined, project };
 }
 
+/**
+ * The item id of a turn the tool itself identifies: its id scoped to the
+ * session. A tool that forks or resumes a session copies earlier turns into
+ * the new file under the ids they already had, so the tool's id alone is not
+ * unique among the documents of the source.
+ */
+function sessionTurnId(sessionId: string, turnId: string): string {
+  const id = `${sessionId}:${turnId}`;
+  if (id.length <= DOCUMENT_ITEM_LIMITS.idChars) return id;
+  const digest = createHash("sha256")
+    .update(JSON.stringify([sessionId, turnId]))
+    .digest("hex");
+  return `turn:${digest.slice(0, 32)}`;
+}
+
+/**
+ * The messages as the renderer takes them: ids scoped to the session, and
+ * each parent moved up to the nearest turn that is itself rendered, since the
+ * cutoff and empty turns leave gaps in the chain the tool recorded.
+ */
+function withSessionTurnIds(
+  sessionId: string,
+  all: readonly ConversationMessage[],
+  rendered: readonly ConversationMessage[],
+): ConversationMessage[] {
+  const byId = new Map<string, ConversationMessage>();
+  for (const message of all) {
+    if (message.id !== undefined && !byId.has(message.id)) byId.set(message.id, message);
+  }
+  const renderedIds = new Set(rendered.flatMap((message) => message.id ?? []));
+  const renderedParent = (message: ConversationMessage): string | undefined => {
+    const visited = new Set<string>();
+    let id = message.parentId;
+    while (id !== undefined && !visited.has(id)) {
+      if (renderedIds.has(id)) return id;
+      visited.add(id);
+      id = byId.get(id)?.parentId;
+    }
+    return undefined;
+  };
+  return rendered.map((message) => {
+    const { id, parentId: _recorded, ...turn } = message;
+    if (id === undefined) return turn;
+    const parentId = renderedParent(message);
+    return {
+      ...turn,
+      id: sessionTurnId(sessionId, id),
+      ...(parentId !== undefined && parentId !== id
+        ? { parentId: sessionTurnId(sessionId, parentId) }
+        : {}),
+    };
+  });
+}
+
 function renderSession(
   session: ParsedLocalAgentSession,
   options: CreateLocalAgentSessionSourceOptions,
@@ -320,28 +379,35 @@ function renderSession(
 ): DocumentInput[] {
   if (session.ignored) return [];
   const cutoffMs = options.dataCutoff ? Date.parse(options.dataCutoff) : Number.NEGATIVE_INFINITY;
-  const messages = session.messages
-    .filter(
-      (message) =>
-        Number.isFinite(message.atMs) && message.atMs >= cutoffMs && message.text.trim().length > 0,
-    )
-    .sort((a, b) => a.atMs - b.atMs);
+  const messages = withSessionTurnIds(
+    session.id,
+    session.messages,
+    session.messages
+      .filter(
+        (message) =>
+          Number.isFinite(message.atMs) &&
+          message.atMs >= cutoffMs &&
+          message.text.trim().length > 0,
+      )
+      .sort((a, b) => a.atMs - b.atMs),
+  );
+  // Where each turn is filed and whose it is, so a turn can name a parent in
+  // another day's document.
+  const knownTurns = new Map<string, KnownConversationTurn>();
+  for (const message of messages) {
+    if (message.id !== undefined) {
+      knownTurns.set(message.id, {
+        dayKey: localDayKey(message.atMs),
+        fromOwner: conversationTurnIsOwners(message, USER_TURNS_ARE_OWNER),
+      });
+    }
+  }
   const byDay = new Map<string, ConversationMessage[]>();
-  const bytesByDay = new Map<string, number>();
   for (const message of messages) {
     const day = localDayKey(message.atMs);
-    const nextBytes = (bytesByDay.get(day) ?? 0) + Buffer.byteLength(message.text) + 128;
-    if (nextBytes > MAX_DOCUMENT_BYTES) {
-      throw new Error(`Session day exceeds ${MAX_DOCUMENT_BYTES} rendered bytes`);
-    }
-    bytesByDay.set(day, nextBytes);
     const bucket = byDay.get(day) ?? [];
     bucket.push(message);
     byDay.set(day, bucket);
-  }
-
-  if (byDay.size > MAX_DOCUMENTS_PER_SESSION) {
-    throw new Error(`Session file exceeds ${MAX_DOCUMENTS_PER_SESSION} day documents`);
   }
 
   const { chatName, project } = displayName(session);
@@ -349,7 +415,7 @@ function renderSession(
   const documents: DocumentInput[] = [];
   let retainedBytes = 0;
   for (const [dayKey, dayMessages] of byDay) {
-    const document = renderConversationDay({
+    const dayDocuments = renderConversationDay({
       chat: { platform: "cli", chatId: session.id, chatName, chatType: "coding-session" },
       dayKey,
       messages: dayMessages,
@@ -358,31 +424,38 @@ function renderSession(
       agentName: options.adapter.agentName,
       harnessId: options.adapter.harnessId,
       provenance: "local-session-file",
+      knownTurns,
+      userTurnsAreOwner: USER_TURNS_ARE_OWNER,
     });
-    document.metadata.tags = [options.adapter.harnessId, "cli", ...(project ? [project] : [])];
-    document.metadata.extra = {
-      ...document.metadata.extra,
-      project: project ?? null,
-      cwd: session.cwd ?? null,
-      branch: session.branch ?? null,
-      model: session.model ?? null,
-      parentSessionId: session.parentSessionId ?? null,
-      // Written only when known. A session whose file recorded no directory
-      // carries nothing, which a filter reads as "not known" and keeps hidden.
-      ...(projectFolder !== null ? { projectFolder } : {}),
-    };
-    const renderedBytes =
-      Buffer.byteLength(document.title) +
-      Buffer.byteLength(document.content) +
-      Buffer.byteLength(JSON.stringify(document.metadata));
-    if (renderedBytes > MAX_DOCUMENT_BYTES) {
-      throw new Error(`Session day exceeds ${MAX_DOCUMENT_BYTES} rendered bytes`);
+    if (documents.length + dayDocuments.length > MAX_DOCUMENTS_PER_SESSION) {
+      throw new Error(`Session file exceeds ${MAX_DOCUMENTS_PER_SESSION} documents`);
     }
-    retainedBytes += renderedBytes;
-    if (retainedBytes > maxRenderedBytes) {
-      throw new Error("Session sync page exceeds its document output limit");
+    for (const document of dayDocuments) {
+      document.metadata.tags = [options.adapter.harnessId, "cli", ...(project ? [project] : [])];
+      document.metadata.extra = {
+        ...document.metadata.extra,
+        project: project ?? null,
+        cwd: session.cwd ?? null,
+        branch: session.branch ?? null,
+        model: session.model ?? null,
+        parentSessionId: session.parentSessionId ?? null,
+        // Written only when known. A session whose file recorded no directory
+        // carries nothing, which a filter reads as "not known" and keeps hidden.
+        ...(projectFolder !== null ? { projectFolder } : {}),
+      };
+      const renderedBytes =
+        Buffer.byteLength(document.title) +
+        Buffer.byteLength(document.content) +
+        Buffer.byteLength(JSON.stringify(document.metadata));
+      if (renderedBytes > MAX_DOCUMENT_BYTES) {
+        throw new Error(`Session document exceeds ${MAX_DOCUMENT_BYTES} rendered bytes`);
+      }
+      retainedBytes += renderedBytes;
+      if (retainedBytes > maxRenderedBytes) {
+        throw new Error("Session sync page exceeds its document output limit");
+      }
+      documents.push(document);
     }
-    documents.push(document);
   }
   return documents;
 }

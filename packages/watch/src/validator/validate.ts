@@ -218,6 +218,9 @@ class WatchValidator {
       case "source.document_event":
         this.sources.checkDocumentEventSource(node, path);
         break;
+      case "source.document_item":
+        this.sources.checkDocumentItemSource(node, path);
+        break;
       case "source.analytics_row":
         this.sources.checkAnalyticsRowSource(node, path);
         break;

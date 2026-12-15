@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Caleb Sima
 
 import { describe, it, expect } from "vitest";
-import { SourceId, ProviderId } from "@omnesis/types";
+import { SourceId, ProviderId, documentItemsProblem } from "@omnesis/types";
 import { SlackSource, USERS_TTL_MS } from "./source.js";
 import { CHANNEL, CREDENTIAL, FakeSlack, IDENTITY, MemoryAnalytics } from "./fake-slack.js";
 import { DAY, slackTs } from "./types.js";
@@ -403,30 +403,70 @@ describe("Slack sync", () => {
     expect(deleted.deleted).toEqual([first.docs[0].externalId]);
     expect(h.db.tables.get("slack_messages")).toEqual([]);
   });
-  it("reconciles edits beyond a bounded document preview into full message rows", async () => {
+  it("renders a message longer than one document whole and re-emits it when its tail is edited", async () => {
     const h = harness();
     const m = msg(NOW - DAY, "x".repeat(210_000) + "original tail");
     h.server.messages = [m];
     const first = await cycle(h);
-    expect(first.docs[0].content).toContain("preview truncated");
+    expect(first.docs).toHaveLength(1);
+    expect(first.docs[0].content).not.toContain("truncated");
+    expect(first.docs[0].content.endsWith("original tail")).toBe(true);
     h.server.messages = [{ ...m, text: "x".repeat(210_000) + "edited tail" }];
     const edited = await cycle(h, first.cursor);
-    expect(edited.docs[0].contentHash).toBe(first.docs[0].contentHash);
+    expect(edited.docs).toHaveLength(1);
+    expect(edited.docs[0].content.endsWith("edited tail")).toBe(true);
+    expect(edited.docs[0].items!.items[0].fingerprint).not.toBe(
+      first.docs[0].items!.items[0].fingerprint,
+    );
     expect(h.db.tables.get("slack_messages")?.[0].text).toContain("edited tail");
     expect((await cycle(h, edited.cursor)).docs).toHaveLength(0);
   });
-  it("lands late replies to week-old roots on the root day", async () => {
+  it("lands a late reply to a week-old root on the day it was written, its row under the root day", async () => {
     const h = harness();
     const root = { ...msg(NOW - 10 * DAY), reply_count: 1, latest_reply: slackTs(NOW - 9 * DAY) };
     h.server.messages = [root, { ...msg(NOW - 9 * DAY, "First reply"), thread_ts: root.ts }];
     const first = await cycle(h);
-    h.server.messages.push({ ...msg(NOW - 1000, "Late reply"), thread_ts: root.ts });
+    expect(first.docs.map((d) => d.externalId)).toEqual([
+      "CEXAMPLE:2026-05-10",
+      "CEXAMPLE:2026-05-11",
+    ]);
+    const late = { ...msg(NOW - 1000, "Late reply"), user: "USELF00", thread_ts: root.ts };
+    h.server.messages.push(late);
     h.server.messages[0] = { ...root, latest_reply: slackTs(NOW - 1000), reply_count: 2 };
     const result = await cycle(h, first.cursor);
-    expect(result.docs).toHaveLength(1);
-    expect(result.docs[0].externalId).toBe(first.docs[0].externalId);
-    expect(result.docs[0].content).toContain("Late reply");
-    const urls = new Map(h.db.tables.get("slack_messages")?.map((r) => [r.text, r.source_url]));
+    // Every day the thread reaches is told it was answered; the reply itself is today's.
+    expect(result.docs.map((d) => d.externalId)).toEqual([
+      "CEXAMPLE:2026-05-10",
+      "CEXAMPLE:2026-05-11",
+      "CEXAMPLE:2026-05-20",
+    ]);
+    const [rootDay, replyDay, today] = result.docs;
+    expect(replyDay.content).toBe(first.docs[1].content);
+    expect(replyDay.metadata.extra).toMatchObject({ unansweredThreadTs: [] });
+    expect(rootDay.content).toBe(first.docs[0].content);
+    expect(rootDay.content).not.toContain("Late reply");
+    expect(first.docs[0].metadata.extra).toMatchObject({ unansweredThreadTs: [root.ts] });
+    expect(rootDay.metadata.extra).toMatchObject({ unansweredThreadTs: [], messageCount: 1 });
+    expect(today.content).toBe(
+      "# Example Workshop · workshop — 2026-05-20\n\n" +
+        "> _River Example: Example message_\n" +
+        `  ↳ **${new Date(NOW - 1000).toISOString()}** Alex Example: Late reply`,
+    );
+    expect(today.items!.items).toEqual([
+      expect.objectContaining({
+        id: `CEXAMPLE:${late.ts}`,
+        parent: { id: `CEXAMPLE:${root.ts}`, externalId: "CEXAMPLE:2026-05-10" },
+        flags: ["fromSelf"],
+      }),
+    ]);
+    expect(documentItemsProblem(today.content, today.items)).toBeNull();
+    expect(today.metadata.extra).toMatchObject({ threadTs: [root.ts], unansweredThreadTs: [] });
+    const rows = h.db.tables.get("slack_messages")!;
+    expect(rows.find((r) => r.text === "Late reply")).toMatchObject({
+      day: "2026-05-10",
+      thread_ts: root.ts,
+    });
+    const urls = new Map(rows.map((r) => [r.text, r.source_url]));
     expect(urls.get("Example message")).toBe(
       `https://example-workshop.slack.com/archives/CEXAMPLE/p${root.ts.replace(".", "")}`,
     );
@@ -435,6 +475,257 @@ describe("Slack sync", () => {
         `/archives/CEXAMPLE/p\\d+\\?thread_ts=${root.ts.replace(".", "\\.")}&cid=CEXAMPLE$`,
       ),
     );
+    // Nothing changed: nothing is emitted, on either day.
+    const quiet = await cycle(h, result.cursor);
+    expect(quiet.docs).toEqual([]);
+    expect(quiet.deleted).toEqual([]);
+
+    // The reply is deleted upstream: its day has nothing left and goes, the root's day reopens.
+    h.server.messages = h.server.messages.filter((m) => m.ts !== late.ts);
+    h.server.messages[0] = { ...root };
+    h.advance(DAY + 1000);
+    const gone = await cycle(h, quiet.cursor);
+    expect(gone.deleted).toEqual(["CEXAMPLE:2026-05-20"]);
+    expect(gone.docs.map((d) => [d.externalId, d.metadata.extra?.unansweredThreadTs])).toEqual([
+      ["CEXAMPLE:2026-05-10", [root.ts]],
+      ["CEXAMPLE:2026-05-11", [root.ts]],
+    ]);
+    expect(h.db.tables.get("slack_messages")!.some((r) => r.text === "Late reply")).toBe(false);
+  });
+  it("never renders a message in two documents, through a bootstrap and a thread that keeps growing", async () => {
+    const h = harness();
+    const root = {
+      ...msg(NOW - 3 * DAY, "Root question"),
+      user: "USELF00",
+      reply_count: 2,
+      latest_reply: slackTs(NOW - DAY),
+    };
+    h.server.messages = [
+      root,
+      { ...msg(NOW - 3 * DAY + 60_000, "Same-day reply"), thread_ts: root.ts },
+      { ...msg(NOW - DAY, "Next-day reply"), thread_ts: root.ts },
+      msg(NOW - DAY + 60_000, "Unrelated root"),
+    ];
+    const store = new Map<string, (typeof first.docs)[number]>();
+    const apply = (r: Awaited<ReturnType<typeof cycle>>) => {
+      for (const id of r.deleted) store.delete(id);
+      for (const doc of r.docs) store.set(doc.externalId, doc);
+      const seen = [...store.values()].flatMap((d) => d.items!.items.map((item) => item.id));
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(seen.sort()).toEqual(h.server.messages.map((m) => `CEXAMPLE:${m.ts}`).sort());
+      for (const doc of store.values())
+        expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+    };
+    const first = await cycle(h);
+    apply(first);
+    expect([...store.keys()].sort()).toEqual(["CEXAMPLE:2026-05-17", "CEXAMPLE:2026-05-19"]);
+    const nextDay = store.get("CEXAMPLE:2026-05-19")!;
+    expect(nextDay.content).toBe(
+      "# Example Workshop · workshop — 2026-05-19\n\n" +
+        "> _Alex Example: Root question_\n" +
+        `  ↳ **${new Date(NOW - DAY).toISOString()}** River Example: Next-day reply\n\n` +
+        `**${new Date(NOW - DAY + 60_000).toISOString()}** River Example: Unrelated root`,
+    );
+    expect(nextDay.items!.items[0]).toMatchObject({
+      parent: { id: `CEXAMPLE:${root.ts}`, externalId: "CEXAMPLE:2026-05-17" },
+      flags: ["repliesToSelf"],
+    });
+    expect(store.get("CEXAMPLE:2026-05-17")!.items!.items[1]).toMatchObject({
+      parent: { id: `CEXAMPLE:${root.ts}` },
+      flags: ["repliesToSelf"],
+    });
+    let cursor = first.cursor;
+    for (let n = 1; n <= 3; n++) {
+      h.advance(60_000);
+      const reply = { ...msg(NOW + n * 30_000, `Today reply ${n}`), thread_ts: root.ts };
+      h.server.messages.push(reply);
+      h.server.messages[0] = { ...root, reply_count: 2 + n, latest_reply: reply.ts };
+      const next = await cycle(h, cursor);
+      cursor = next.cursor;
+      apply(next);
+      expect(store.get("CEXAMPLE:2026-05-20")!.items!.items).toHaveLength(n);
+      // The root's own day keeps its body while the thread grows elsewhere.
+      expect(store.get("CEXAMPLE:2026-05-17")!.content).toBe(first.docs[0].content);
+    }
+    // The root is deleted with its thread: every day it reached lets go of it.
+    h.server.messages = h.server.messages.filter((m) => (m.thread_ts ?? m.ts) !== root.ts);
+    h.advance(60_000);
+    const cleared = await cycle(h, cursor);
+    apply(cleared);
+    expect(cleared.deleted.sort()).toEqual(["CEXAMPLE:2026-05-17", "CEXAMPLE:2026-05-20"]);
+    expect([...store.keys()]).toEqual(["CEXAMPLE:2026-05-19"]);
+    expect(store.get("CEXAMPLE:2026-05-19")!.content).not.toContain("Next-day reply");
+  });
+  it("reads a late reply back in session mode from the session tables", async () => {
+    const h = harness(true);
+    const root = { ...msg(NOW - 2 * DAY), reply_count: 1, latest_reply: slackTs(NOW - DAY) };
+    h.server.messages = [root, { ...msg(NOW - DAY, "Session reply"), thread_ts: root.ts }];
+    const result = await cycle(h);
+    expect(result.docs.map((d) => d.externalId)).toEqual([
+      "CEXAMPLE:2026-05-18",
+      "CEXAMPLE:2026-05-19",
+    ]);
+    expect(result.docs[1].content).toContain("  ↳ ");
+    expect(h.db.tables.has("slack_messages")).toBe(false);
+    expect(h.db.tables.get("slack_session_days")).toEqual(
+      expect.arrayContaining([expect.objectContaining({ day: "2026-05-19", parts: 1 })]),
+    );
+  });
+  it("leaves a reply out of its day when its thread began before the data cutoff", async () => {
+    const h = harness();
+    const root = {
+      ...msg(Date.parse("2026-05-09T23:00:00Z"), "Before the cutoff"),
+      reply_count: 1,
+    };
+    const reply = { ...msg(Date.parse("2026-05-10T09:00:00Z"), "After it"), thread_ts: root.ts };
+    h.server.messages = [root, reply, msg(Date.parse("2026-05-10T10:00:00Z"), "Cutoff day root")];
+    const first = await cycle(h);
+    expect(first.docs.find((d) => d.externalId === "CEXAMPLE:2026-05-10")!.content).toContain(
+      "After it",
+    );
+    h.source = new SlackSource({ ...h.options, dataCutoff: "2026-05-10T15:00:00Z" });
+    // A day later the daily deep pass re-reads the retained days.
+    h.advance(DAY + 1000);
+    const second = await cycle(h, first.cursor);
+    expect(second.docs.map((d) => d.externalId)).toEqual(["CEXAMPLE:2026-05-10"]);
+    expect(second.docs[0].content).not.toContain("After it");
+    expect(second.docs[0].content).toContain("Cutoff day root");
+  });
+  it("keeps the message rows as they were: one per message under its root's day", async () => {
+    const h = harness();
+    const root = {
+      ...msg(NOW - 2 * DAY, "Root"),
+      reply_count: 1,
+      latest_reply: slackTs(NOW - DAY),
+    };
+    h.server.messages = [
+      root,
+      { ...msg(NOW - DAY, "Reply"), thread_ts: root.ts },
+      {
+        ts: slackTs(NOW - DAY + 1000),
+        text: "Build passed",
+        subtype: "bot_message",
+        bot_id: "BEXAMPLE",
+      },
+    ];
+    await cycle(h);
+    const rows = [...h.db.tables.get("slack_messages")!].sort((a, b) =>
+      String(a.ts).localeCompare(String(b.ts)),
+    );
+    expect(rows).toEqual([
+      {
+        source_account_id: "TEXAMPLE-USELF00",
+        conversation_id: "CEXAMPLE",
+        day: "2026-05-18",
+        ts: root.ts,
+        thread_ts: root.ts,
+        user_id: "UOTHER0",
+        text: "Root",
+        raw: expect.any(String),
+        posted_at: new Date(NOW - 2 * DAY).toISOString(),
+        source_url: `https://example-workshop.slack.com/archives/CEXAMPLE/p${root.ts.replace(".", "")}`,
+        self_id: "USELF00",
+      },
+      expect.objectContaining({
+        day: "2026-05-18",
+        text: "Reply",
+        thread_ts: root.ts,
+        posted_at: new Date(NOW - DAY).toISOString(),
+      }),
+      expect.objectContaining({
+        day: "2026-05-19",
+        text: "Build passed",
+        user_id: null,
+        raw: expect.stringContaining('"bot_id":"BEXAMPLE"'),
+      }),
+    ]);
+    expect(JSON.parse(String(rows[0].raw))).toEqual(root);
+  });
+  it("splits a long day into documents, drops the ones a shorter day no longer needs, and all of them with the day", async () => {
+    const h = harness();
+    const start = midnight(NOW - DAY);
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, n) =>
+        msg(start + n * 1000, `Long ${n} ${"x".repeat(1000)}`),
+      );
+    h.server.messages = many(450);
+    const first = await cycle(h);
+    expect(first.docs.map((d) => [d.externalId, d.continuation?.parts])).toEqual([
+      ["CEXAMPLE:2026-05-19", 3],
+      ["CEXAMPLE:2026-05-19#part-2", 3],
+      ["CEXAMPLE:2026-05-19#part-3", 3],
+    ]);
+    for (const doc of first.docs) {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      expect(doc.content).not.toContain("truncated");
+    }
+    expect(first.docs.flatMap((d) => d.items!.items).map((item) => item.id)).toEqual(
+      h.server.messages.map((m) => `CEXAMPLE:${m.ts}`),
+    );
+    expect(first.deleted).toEqual([]);
+    const rendered = () => h.db.tables.get("slack_days")!.filter((r) => r.day === "2026-05-19");
+    expect(rendered()).toEqual([expect.objectContaining({ parts: 3 })]);
+    expect(h.db.tables.get("slack_messages")).toHaveLength(450);
+    expect((await cycle(h, first.cursor)).docs).toEqual([]);
+
+    h.server.messages = many(300);
+    const two = await cycle(h, first.cursor);
+    expect(two.docs.map((d) => [d.externalId, d.continuation?.parts])).toEqual([
+      ["CEXAMPLE:2026-05-19", 2],
+      ["CEXAMPLE:2026-05-19#part-2", 2],
+    ]);
+    expect(two.deleted).toEqual(["CEXAMPLE:2026-05-19#part-3"]);
+
+    h.server.messages = many(450);
+    const again = await cycle(h, two.cursor);
+    expect(again.docs).toHaveLength(3);
+    expect(again.deleted).toEqual([]);
+
+    h.server.messages = many(10);
+    const single = await cycle(h, again.cursor);
+    expect(single.docs.map((d) => d.externalId)).toEqual(["CEXAMPLE:2026-05-19"]);
+    expect(single.docs[0].continuation).toEqual({ of: "CEXAMPLE:2026-05-19", part: 1, parts: 1 });
+    expect(single.deleted).toEqual(["CEXAMPLE:2026-05-19#part-2", "CEXAMPLE:2026-05-19#part-3"]);
+
+    h.server.messages = many(450);
+    const grown = await cycle(h, single.cursor);
+    h.server.messages = [];
+    const emptied = await cycle(h, grown.cursor);
+    expect(emptied.docs).toEqual([]);
+    expect(emptied.deleted).toEqual([
+      "CEXAMPLE:2026-05-19",
+      "CEXAMPLE:2026-05-19#part-2",
+      "CEXAMPLE:2026-05-19#part-3",
+    ]);
+    expect(rendered()).toEqual([expect.objectContaining({ hash: "", parts: 0 })]);
+    expect((await cycle(h, emptied.cursor)).deleted).toEqual([]);
+  });
+  it("re-emits a day stored before items were declared, and removes one such day as a single document", async () => {
+    const h = harness();
+    const m = msg(NOW - DAY);
+    h.server.messages = [m];
+    const first = await cycle(h);
+    // A row as an earlier build left it: a hash of another shape and no part count.
+    const legacy = () =>
+      h.db.tables.set("slack_days", [
+        {
+          source_account_id: "TEXAMPLE-USELF00",
+          conversation_id: "CEXAMPLE",
+          day: "2026-05-19",
+          hash: "an-earlier-signature",
+        },
+      ]);
+    legacy();
+    // The daily deep pass visits the day although nothing changed upstream.
+    h.advance(DAY + 1000);
+    const upgraded = await cycle(h, first.cursor);
+    expect(upgraded.docs.map((d) => d.externalId)).toEqual(["CEXAMPLE:2026-05-19"]);
+    expect(upgraded.docs[0].items!.items).toHaveLength(1);
+    expect(upgraded.deleted).toEqual([]);
+    legacy();
+    h.server.messages = [];
+    const removed = await cycle(h, upgraded.cursor);
+    expect(removed.deleted).toEqual(["CEXAMPLE:2026-05-19"]);
   });
   it("does not expire old indexed history; daily 30-day reconciliation catches an older edit", async () => {
     const h = harness();

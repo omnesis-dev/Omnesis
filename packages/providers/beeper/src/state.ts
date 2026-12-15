@@ -5,7 +5,8 @@
  * What the Beeper source persists between runs, kept per Beeper account: the
  * newest chat activity a finished walk covered and the activity of each chat
  * inside the late-arrival window (so an unchanged chat there is not read
- * again); and, while a cycle is running, where its walk's listing stands and
+ * again), and how many documents each day too long for one was written as;
+ * and, while a cycle is running, where its walk's listing stands and
  * which chats it has still to read.
  *
  * `rebootstrap` is the answer to a value this build cannot read. Beeper keeps
@@ -14,6 +15,7 @@
  */
 
 import { z } from "zod";
+import { DOCUMENT_CONTINUATION_MAX_PARTS } from "@omnesis/types";
 import type { SourceStateSpec } from "@omnesis/source-sdk";
 
 const chatRefSchema = z.object({
@@ -61,6 +63,14 @@ const accountStateSchema = z.object({
   watermark: z.number().optional(),
   /** Activity of the chats inside the late-arrival window when that walk finished. */
   recent: z.record(z.string(), z.number()).optional(),
+  /**
+   * How many documents each chat-day written as more than one holds, by the
+   * day's own external id. A day that fits one document is not listed. Read
+   * only to name every document of a day whose messages were all deleted.
+   */
+  split: z
+    .record(z.string(), z.number().int().min(2).max(DOCUMENT_CONTINUATION_MAX_PARTS))
+    .optional(),
 });
 
 const cursorSchema = z.object({

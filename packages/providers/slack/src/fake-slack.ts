@@ -98,6 +98,32 @@ export class FakeSlack {
     return Response.json(data);
   }
 }
+type Row = Record<string, unknown>;
+const instant = (value: unknown): number => Date.parse(String(value));
+/**
+ * The row test a WHERE clause of the source's own dialect spells: equality
+ * and bounds on quoted values, time bounds on `posted_at`, and "a thread's
+ * root, or posted from an instant on".
+ */
+function where(sql: string): (row: Row) => boolean {
+  const tests: Array<(row: Row) => boolean> = [];
+  const rootOrSince = /\(ts=thread_ts OR posted_at>=TIMESTAMPTZ '([^']*)'\)/.exec(sql);
+  if (rootOrSince) {
+    const since = instant(rootOrSince[1]);
+    tests.push((r) => r.ts === r.thread_ts || instant(r.posted_at) >= since);
+  }
+  const rest = rootOrSince ? sql.replace(rootOrSince[0], "") : sql;
+  for (const m of rest.matchAll(/(\w+)(>=|<|=)(TIMESTAMPTZ )?'((?:[^']|'')*)'/g)) {
+    const [, key, op, timed] = m;
+    const value = m[4].replaceAll("''", "'");
+    if (timed) {
+      const bound = instant(value);
+      tests.push((r) => (op === ">=" ? instant(r[key]) >= bound : instant(r[key]) < bound));
+    } else if (op === "=") tests.push((r) => r[key] === value);
+    else tests.push((r) => (op === ">=" ? String(r[key]) >= value : String(r[key]) < value));
+  }
+  return (row) => tests.every((test) => test(row));
+}
 export class MemoryAnalytics implements SourceAnalyticsAccess {
   tables = new Map<string, Record<string, unknown>[]>();
   query(sql: string, opts?: { limit?: number }) {
@@ -105,14 +131,14 @@ export class MemoryAnalytics implements SourceAnalyticsAccess {
     if (!Number.isInteger(limit) || limit < 1 || limit > 10_000)
       return Promise.reject(new Error("limit must be between 1 and 10000"));
     const table = sql.match(/FROM (\w+)/)?.[1] ?? "";
-    const clauses = [
-      ...sql.matchAll(/(source_account_id|conversation_id|day)(>?=)'((?:[^']|'')*)'/g),
-    ].map((m) => ({ key: m[1], atLeast: m[2] === ">=", value: m[3].replaceAll("''", "'") }));
-    const rows = (this.tables.get(table) ?? []).filter((r) =>
-      clauses.every(({ key, atLeast, value }) =>
-        atLeast ? String(r[key]) >= value : r[key] === value,
-      ),
-    );
+    const all = this.tables.get(table) ?? [];
+    // The one subquery the source writes: the threads some matching row belongs to.
+    const nested = /thread_ts IN \(SELECT thread_ts FROM \w+ WHERE ([^()]*)\)/.exec(sql);
+    const threads = nested
+      ? new Set(all.filter(where(nested[1])).map((r) => r.thread_ts))
+      : undefined;
+    const matches = where(nested ? sql.replace(nested[0], "") : sql);
+    const rows = all.filter((r) => matches(r) && (!threads || threads.has(r.thread_ts)));
     // SQL promises no order without ORDER BY; reversing insertion order makes a missing one visible.
     if (/ORDER BY ts$/.test(sql)) rows.sort((a, b) => Number(a.ts) - Number(b.ts));
     else rows.reverse();

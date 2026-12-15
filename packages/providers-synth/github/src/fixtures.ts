@@ -98,6 +98,8 @@ export interface CommitEntry extends InRepo {
 export interface DocContext {
   sourceId: SourceId;
   providerId: ProviderId;
+  /** The account's own login, which the real normalizer reads the self flags from. */
+  selfLogin?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -261,10 +263,19 @@ export function resetFixtureCache(): void {
 // ---------------------------------------------------------------------------
 
 export function mapThread(entry: ThreadEntry, ctx: DocContext): DocumentInput {
+  const self = { selfLogin: ctx.selfLogin };
   const doc =
     entry.kind === "thread"
-      ? threadToDocument(entry.node, entry.repo, ctx.providerId, ctx.sourceId, entry.refKinds).doc
-      : discussionToDocument(entry.node, entry.repo, ctx.providerId, ctx.sourceId, entry.refKinds);
+      ? threadToDocument(entry.node, entry.repo, ctx.providerId, ctx.sourceId, entry.refKinds, self)
+          .doc
+      : discussionToDocument(
+          entry.node,
+          entry.repo,
+          ctx.providerId,
+          ctx.sourceId,
+          entry.refKinds,
+          self,
+        ).doc;
   return inRepository(doc, entry.repositoryId);
 }
 

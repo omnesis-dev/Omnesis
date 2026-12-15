@@ -4,8 +4,9 @@
 /**
  * The join between a firing and the agent that opens a conversation about it.
  *
- * The push adapter knows a watch fired, what it is called, what was asked, and
- * which documents made it true — a firing carries all of that. So this is the
+ * The push adapter knows a watch fired, what it is called, what was asked,
+ * which documents made it true, and which items of them when the watch reads
+ * items — a firing carries all of that. So this is the
  * thin part: bill the conversation to the firings' own caller bucket, and reuse
  * an existing thread rather than opening a second one for a firing already
  * written about.
@@ -149,6 +150,17 @@ export function createWatchFiringThreadOpener(
       condition: request.condition,
       firedAt: request.firedAt,
       evidenceDocumentIds: request.evidenceDocumentIds,
+      ...(request.evidenceItems === undefined || request.evidenceItems.length === 0
+        ? {}
+        : {
+            evidenceItems: request.evidenceItems.map((item) => ({
+              id: item.id,
+              docId: item.docId,
+              at: item.at,
+              author: item.author,
+              text: item.excerpt,
+            })),
+          }),
     });
   };
 }

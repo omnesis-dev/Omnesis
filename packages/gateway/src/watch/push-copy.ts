@@ -22,12 +22,20 @@
  * delivery port asks the agent to open a conversation about the firing and
  * sends its opening sentence instead — which does put corpus-derived prose on
  * the lock screen. See `omnesisNotifyDelivery` and `watchFiringPushCopy` for what
- * that widens and what bounds it. Copy the author wrote by hand always wins
- * over both, which is why {@link WatchNotificationCopy} reports which fields
- * were chosen rather than composed.
+ * that widens and what bounds it. A firing reached through items — one message
+ * of a conversation — goes out with that message instead: who wrote it, when,
+ * and the opening of what it says ({@link watchItemFiringBody}). Copy the
+ * author wrote by hand always wins over all of them, which is why
+ * {@link WatchNotificationCopy} reports which fields were chosen rather than
+ * composed.
+ *
+ * None of these words travel in the carrier's push. That wake is a fixed,
+ * content-free payload; a paired device claims the title and body from its own
+ * gateway afterwards. What they do reach is the device's lock screen.
  */
 
 import { MAX_PUSH_BODY_CHARS } from "../agent/watch-firing-thread.js";
+import { excerptOf, leadFiringItem, type FiringItemSummary } from "./firing-items.js";
 import type { WatchDefinition } from "@omnesis/watch";
 
 export interface WatchNotificationCopy {
@@ -62,6 +70,52 @@ export function watchNotificationCopy(watch: WatchDefinition): WatchNotification
       ...(chosen?.body === undefined ? {} : { body: clip(chosen.body) }),
     },
   };
+}
+
+/**
+ * The body for a firing reached through items, or null when there is nothing
+ * of an item left to show.
+ *
+ * `Maya Reeves, 08:16: On my way` — the author when the source names one, the
+ * time the item was written, and the opening of its own words. Several items
+ * are told as the most recent one and a count of the rest. An item whose words
+ * are gone, or that never had any, yields null so the caller falls back to
+ * copy that says something.
+ *
+ * The time is the host's local time, the same calendar the delivery caps
+ * count days on, and carries its date when the item was not written today.
+ */
+export function watchItemFiringBody(
+  items: readonly FiringItemSummary[],
+  nowMs: number = Date.now(),
+): string | null {
+  const lead = leadFiringItem(items.filter((item) => item.excerpt.length > 0));
+  if (lead === null) return null;
+  const when = localTime(lead.at, nowMs);
+  const who = lead.author === null ? null : lead.author.replace(/\s+/g, " ").trim();
+  const prefix = [who === null || who === "" ? null : who, when].filter(
+    (part): part is string => part !== null,
+  );
+  const more = items.length > 1 ? ` (+${items.length - 1} more)` : "";
+  const head = prefix.length > 0 ? `${prefix.join(", ")}: ` : "";
+  const room = MAX_PUSH_BODY_CHARS - head.length - more.length;
+  // A name long enough to leave no room for the words still gets cut as a
+  // whole, so the banner never ends inside a character.
+  return room > 0
+    ? `${head}${excerptOf(lead.excerpt, room)}${more}`
+    : excerptOf(`${head}${lead.excerpt}`, MAX_PUSH_BODY_CHARS);
+}
+
+/** `08:16`, or `2026-03-02 08:16` for another day; null for an unreadable instant. */
+function localTime(iso: string, nowMs: number): string | null {
+  const at = new Date(iso);
+  if (!Number.isFinite(at.getTime())) return null;
+  const two = (value: number): string => String(value).padStart(2, "0");
+  const time = `${two(at.getHours())}:${two(at.getMinutes())}`;
+  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+  const now = new Date(nowMs);
+  const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  return day === today ? time : `${day} ${time}`;
 }
 
 /** Clip to what a banner shows, and mark the cut so it reads as an opening. */

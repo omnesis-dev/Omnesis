@@ -19,6 +19,7 @@ import {
   getWatermark,
   setWatermark,
   getIndexedDocumentStates,
+  itemCutsKey,
   adoptIndexedDocumentSourceEvent,
   markIndexedDocumentEvent,
   removeIndexedDocument,
@@ -59,6 +60,7 @@ import type {
   Embedder,
   IndexableDocument,
   LightweightDocumentHeader,
+  ItemLayoutCursor,
 } from "./types.js";
 import type Database from "better-sqlite3";
 type Db = Database.Database;
@@ -355,6 +357,7 @@ export class Indexer {
         contentHash: string;
         chunks: ChunkUpsertInput[];
         sourceEventAt: string;
+        itemCuts: string;
         isUpdate: boolean;
       };
       const writeBatch: WritePayload[] = [];
@@ -389,6 +392,7 @@ export class Indexer {
             chunks: chunkRows,
             isUpdate,
             sourceEventAt: doc.updatedAt,
+            itemCuts: itemCutsKey(doc.itemStarts),
           });
           writeMetadata.push({ doc, isUpdate, truncated, dropped });
         } catch (err) {
@@ -535,15 +539,7 @@ export class Indexer {
               pageAbandoned = true;
               break;
             }
-            // Structured offsets refer to the literal stored content. The chunker
-            // normalizes each extracted section or conversation turn.
-            if (
-              (doc.metadata.documentType !== "conversation" ||
-                doc.metadata.extra?.conversationTurns === undefined) &&
-              doc.metadata.extra?.chunkBoundaries === undefined
-            ) {
-              doc.content = normalizeContent(doc.content);
-            }
+            normalizeForChunking(doc);
             const existing = indexedStates.get(doc.id);
             const embeddingChanged =
               !existing ||
@@ -686,6 +682,10 @@ export class Indexer {
 
     // Advance watermark only to the safe point
     finishScan();
+
+    const recut = await this.reconcileItemLayouts();
+    updated += recut.updated;
+    errors += recut.errors;
 
     if (indexed > 0 || updated > 0 || errors > 0) {
       log.info(
@@ -889,15 +889,7 @@ export class Indexer {
         )
           continue;
 
-        // Structured offsets refer to the literal stored content. The chunker
-        // normalizes each extracted section or conversation turn.
-        if (
-          (doc.metadata.documentType !== "conversation" ||
-            doc.metadata.extra?.conversationTurns === undefined) &&
-          doc.metadata.extra?.chunkBoundaries === undefined
-        ) {
-          doc.content = normalizeContent(doc.content);
-        }
+        normalizeForChunking(doc);
         const chunks = this.chunker.chunk(doc);
         // Zero-chunk docs still flow through for a terminal indexed marker.
         toEmbed.push({ doc, chunks });
@@ -929,6 +921,7 @@ export class Indexer {
           contentHash: string;
           chunks: ChunkUpsertInput[];
           sourceEventAt: string;
+          itemCuts: string;
         };
         const writeBatch: WritePayload[] = [];
         const degradedByDoc: Array<{
@@ -960,6 +953,7 @@ export class Indexer {
               contentHash: doc.contentHash,
               chunks: chunkRows,
               sourceEventAt: doc.updatedAt,
+              itemCuts: itemCutsKey(doc.itemStarts),
             });
             if (truncated > 0 || dropped > 0) {
               degradedByDoc.push({ doc, truncated, dropped });
@@ -1022,6 +1016,102 @@ export class Indexer {
     indexed += reconciled.indexed;
     errors += reconciled.errors;
     return { indexed, errors };
+  }
+
+  /**
+   * Re-cut the chunks of documents whose item layout moved while their body
+   * stayed the same. Such a write leaves the document's update timestamp
+   * alone, so the update scan never revisits it; this pass walks the layout
+   * changes after its own cursor instead, one page per cycle. A re-cut keeps
+   * the document's recorded source event: nothing happened to the document
+   * itself, so it is not a corpus update. A document not indexed yet, or
+   * indexed at another body, is left to the update scan, which chunks it at
+   * whatever layout it then has.
+   */
+  private async reconcileItemLayouts(): Promise<{ updated: number; errors: number }> {
+    const none = { updated: 0, errors: 0 };
+    if (!this.source.listItemLayoutChanges || this.growthPaused) return none;
+    const changes = await this.source.listItemLayoutChanges(
+      parseItemLayoutCursor(getWatermark(this.db, ITEM_LAYOUT_CURSOR_KEY)),
+      this.pageSize,
+    );
+    if (changes.length === 0) return none;
+    const states = getIndexedDocumentStates(
+      this.db,
+      changes.map((change) => change.documentId),
+    );
+    const stale = changes.filter(
+      (change) => states.get(change.documentId)?.contentHash === change.contentHash,
+    );
+    const docs = new Map(
+      (stale.length > 0 ? await this.source.getByIds(stale.map((c) => c.documentId)) : []).map(
+        (doc) => [doc.id, doc],
+      ),
+    );
+    const writes: Array<{
+      documentId: string;
+      contentHash: string;
+      chunks: ChunkUpsertInput[];
+      isUpdate: boolean;
+      sourceEventAt: string;
+      itemCuts: string;
+    }> = [];
+    const written: Array<{ doc: IndexableDocument; truncated: number; dropped: number }> = [];
+    let through: (typeof changes)[number] | undefined;
+    let errors = 0;
+    for (const change of changes) {
+      if (this.growthPaused) break;
+      const doc = docs.get(change.documentId);
+      const existing = states.get(change.documentId);
+      if (doc && existing && existing.contentHash === doc.contentHash) {
+        const itemCuts = itemCutsKey(doc.itemStarts);
+        if (itemCuts !== existing.itemCuts) {
+          normalizeForChunking(doc);
+          try {
+            const { chunkRows, truncated, dropped } = await this.embedDocChunks(
+              doc,
+              this.chunker.chunk(doc),
+            );
+            writes.push({
+              documentId: doc.id,
+              contentHash: doc.contentHash,
+              chunks: chunkRows,
+              isUpdate: true,
+              sourceEventAt: existing.sourceEventAt,
+              itemCuts,
+            });
+            written.push({ doc, truncated, dropped });
+          } catch (err) {
+            // The document stays searchable at its old cuts; the cursor
+            // stops before it so the next cycle tries it again.
+            errors++;
+            log.warn(
+              `Could not re-cut ${doc.id} at its item layout: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            break;
+          }
+        }
+      }
+      through = change;
+    }
+    await this.dropVanishedDocuments(writes, written);
+    for (let i = 0; i < writes.length; i += this.dbWriteBatchSize) {
+      upsertChunksAndMarkIndexedBatch(
+        this.db,
+        writes.slice(i, i + this.dbWriteBatchSize),
+        this.indexWriteOptions,
+      );
+    }
+    for (const { doc, truncated, dropped } of written) {
+      if (truncated > 0 || dropped > 0) {
+        recordIndexDegraded(this.db, doc.id, doc.sourceId, truncated, dropped);
+      }
+    }
+    if (through) {
+      setWatermark(this.db, ITEM_LAYOUT_CURSOR_KEY, formatItemLayoutCursor(through));
+    }
+    if (writes.length > 0) log.info(`Re-cut ${writes.length} document(s) at their item layout`);
+    return { updated: writes.length, errors };
   }
 
   /**
@@ -1264,6 +1354,7 @@ export class Indexer {
       chunkRows,
       this.indexWriteOptions,
       doc.updatedAt,
+      itemCutsKey(doc.itemStarts),
     );
     if (truncated > 0 || dropped > 0) {
       recordIndexDegraded(this.db, doc.id, doc.sourceId, truncated, dropped);
@@ -1275,6 +1366,38 @@ export class Indexer {
       documents: getIndexedDocumentCount(this.db),
       chunks: getChunkCount(this.db),
     };
+  }
+}
+
+/** Where {@link Indexer.reconcileItemLayouts} has walked the layout changes to. */
+const ITEM_LAYOUT_CURSOR_KEY = "item_layout_cursor";
+
+function formatItemLayoutCursor(cursor: ItemLayoutCursor): string {
+  return `${cursor.changedAt}:${cursor.documentId}`;
+}
+
+function parseItemLayoutCursor(raw: string | null): ItemLayoutCursor | null {
+  if (raw === null) return null;
+  const split = raw.indexOf(":");
+  const changedAt = Number(raw.slice(0, split));
+  if (split < 0 || !Number.isSafeInteger(changedAt)) return null;
+  return { changedAt, documentId: raw.slice(split + 1) };
+}
+
+/**
+ * Structured offsets refer to the literal stored content, so a document that
+ * carries any (conversation turns, chunk boundaries, item starts) keeps it
+ * as stored and the chunker normalizes each extracted section. Anything else
+ * is normalized whole.
+ */
+function normalizeForChunking(doc: IndexableDocument): void {
+  if (
+    (doc.metadata.documentType !== "conversation" ||
+      doc.metadata.extra?.conversationTurns === undefined) &&
+    doc.metadata.extra?.chunkBoundaries === undefined &&
+    doc.itemStarts === undefined
+  ) {
+    doc.content = normalizeContent(doc.content);
   }
 }
 

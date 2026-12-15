@@ -454,9 +454,12 @@ describe("a read from an empty cursor", () => {
 describe("the declaration", () => {
   const sources = Object.fromEntries(githubProvider.sources.map((source) => [source.id, source]));
 
-  it("both sources write at version 2 and say what a resync costs", () => {
+  it("both sources carry the repository id and say what a resync costs", () => {
+    // Version 2 put the repository id on every document. Threads have moved
+    // on since; commits write at that version still.
+    expect(sources["github"].contract?.outputRevision).toBeGreaterThanOrEqual(2);
+    expect(sources["github-commits"].contract?.outputRevision).toBe(2);
     for (const id of ["github", "github-commits"]) {
-      expect(sources[id].contract?.outputRevision, id).toBe(2);
       expect(sources[id].resyncCost, id).toMatch(/GitHub/);
     }
   });

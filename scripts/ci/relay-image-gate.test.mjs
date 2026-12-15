@@ -55,6 +55,30 @@ describe("F9: relay images are built only for a fully validated commit of main",
     });
   });
 
+  test("only the optional Intel AX diagnostic can fail on a green dispatch", () => {
+    const name = "desktop / External AX control diagnostic (Intel; not the full native gate)";
+    const job = { ...makeJobs()[0], name, conclusion: "failure" };
+    const verify = (changes = {}) =>
+      validateValidationRun(makeRun(), [...makeJobs(), { ...job, ...changes }], makeRun());
+    expect(verify().verifiedJobs).toBe(makeJobs().length + 1);
+    for (const changes of [
+      { name: name.replace("Intel", "Apple silicon") },
+      { name: "desktop / native-desktop (x64, macos-26-intel, false, false)" },
+      { name: name + " extra" },
+      { conclusion: "cancelled" },
+      { conclusion: "timed_out" },
+      { status: "in_progress" },
+      { run_attempt: 2 },
+    ])
+      expect(() => verify(changes)).toThrow();
+    expect(() => validateValidationRun(makeRun(), [...makeJobs(), job, job], makeRun())).toThrow();
+    const workflow = parse(readFileSync(".github/workflows/macos-desktop.yml", "utf8"));
+    const diagnostic = workflow.jobs["external-ax-control"];
+    expect(diagnostic["continue-on-error"]).toBe("${{ matrix.arch == 'x64' }}");
+    const intel = diagnostic.strategy.matrix.include.find((entry) => entry.arch === "x64");
+    expect("desktop / " + diagnostic.name.replace("${{ matrix.label }}", intel.label)).toBe(name);
+  });
+
   test.each([
     ["head_sha", "b".repeat(39)],
     ["head_sha", "A".repeat(40)],

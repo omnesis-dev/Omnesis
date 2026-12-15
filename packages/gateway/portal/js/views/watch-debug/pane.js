@@ -27,17 +27,22 @@ import { highlightSqlToHtml } from "../../lib/sql-editor.js";
 import { JsonCode } from "../../components/json-code.js";
 
 import { navigate } from "../../lib/router.js";
+import { sourceItemNoun, sourceLabel } from "../../lib/format.js";
 import {
   isPlainObject,
   isWatchNodeStateful,
+  stringList,
   textList,
   watchDeliveryFields,
   watchFiringPolicyLabel,
+  watchItemChanges,
   watchNodeBadges,
   watchNodeSummary,
   watchNodeTraits,
+  watchPersonName,
   watchPropositions,
 } from "../../lib/watch-dsl.js";
+import { watchStateNames } from "../../lib/watch-state.js";
 import { formatPrivacyDate } from "../shared/privacy-vocabulary.js";
 import {
   installedWatchDelivery,
@@ -220,6 +225,9 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
   const inbound = dag.edges.filter((edge) => edge.to === node.id);
   const traits = watchNodeTraits(node.type);
   const badges = watchNodeBadges(raw);
+  // People the state read resolved, so an author the node names reads as a
+  // name wherever the runtime is holding a cell for that person.
+  const names = watchStateNames(state);
   return html`
     <${WatchNodeStateSection}
       node=${node}
@@ -231,7 +239,7 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
         rows=${[
           [t("debug.watchPane.rowType"), code(node.type)],
           [t("debug.watchPane.rowId"), code(node.id)],
-          [t("debug.watchPane.rowInOneLine"), watchNodeSummary(raw)],
+          [t("debug.watchPane.rowInOneLine"), watchNodeSummary(raw, { names, sourceLabel, itemNoun: sourceItemNoun })],
           [
             t("debug.watchPane.rowHoldsState"),
             traits === null
@@ -281,7 +289,7 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
         ]}
       />
     <//>
-    ${nodeDetail(node.type, raw)}
+    ${nodeDetail(node.type, raw, names)}
     ${badges.length > 0
       ? html`<${Section} title=${t("debug.watchPane.sectionBehaviour")}>
           <${Rows} rows=${badges.map((badge) => [badge.label, badge.title])} />
@@ -303,41 +311,43 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
  * The fields only this node type has. An unrecognised type gets nothing here
  * and falls through to its raw JSON, which is the honest answer.
  */
-function nodeDetail(type, node) {
-  const detail = NODE_DETAILS[type];
-  return detail ? detail(node) : null;
+function nodeDetail(type, node, names) {
+  const detail = Object.hasOwn(NODE_DETAILS, type) ? NODE_DETAILS[type] : null;
+  return detail ? detail(node, names) : null;
 }
 
-const NODE_DETAILS = {
-  "source.document_event": (node) => html`
-    <${Section} title=${t("debug.watchPane.sectionFilter")}>
-      <${Rows}
-        rows=${[
-          [t("debug.watchPane.rowSource"), textList(node.filter?.source)],
-          [t("debug.watchPane.rowDocType"), textList(node.filter?.documentType)],
-          [t("debug.watchPane.rowEvents"), textList(node.filter?.event)],
-        ]}
-      />
-      ${Array.isArray(node.filter?.metadata) && node.filter.metadata.length > 0
-        ? html`<${Rows}
-            rows=${node.filter.metadata.map((predicate, index) => [
-              index === 0 ? t("debug.watchPane.rowMetadata") : "",
-              code(metadataPredicateText(predicate)),
-            ])}
-          />`
-        : null}
-      ${Array.isArray(node.filter?.people) && node.filter.people.length > 0
-        ? html`<${Rows}
-            rows=${node.filter.people.map((predicate, index) => [
-              index === 0 ? t("debug.watchPane.rowPeople") : "",
-              personPredicateText(predicate),
-            ])}
-          />`
-        : null}
-    <//>
+/** The metadata and people predicates a document filter carries, one row each. */
+function documentPredicateRows(filter) {
+  return html`
+    ${Array.isArray(filter?.metadata) && filter.metadata.length > 0
+      ? html`<${Rows}
+          rows=${filter.metadata.map((predicate, index) => [
+            index === 0 ? t("debug.watchPane.rowMetadata") : "",
+            code(metadataPredicateText(predicate)),
+          ])}
+        />`
+      : null}
+    ${Array.isArray(filter?.people) && filter.people.length > 0
+      ? html`<${Rows}
+          rows=${filter.people.map((predicate, index) => [
+            index === 0 ? t("debug.watchPane.rowPeople") : "",
+            personPredicateText(predicate),
+          ])}
+        />`
+      : null}
+  `;
+}
+
+/**
+ * How a source node nominates and who decides: its recall arms and its judge.
+ * `recallNote` says what the arms read, which is the document's body on a
+ * document node and the item's own words on an item node.
+ */
+function recallAndJudge(node, recallNote) {
+  return html`
     ${isPlainObject(node.recall)
       ? html`<${Section} title=${t("debug.watchPane.sectionRecall")}>
-          <p class="watch-pane-note">${t("debug.watchPane.recallNote")}</p>
+          <p class="watch-pane-note">${recallNote}</p>
           <${Rows}
             rows=${[
               [t("debug.watchPane.rowSemanticQuery"), node.recall.semantic?.query],
@@ -366,6 +376,39 @@ const NODE_DETAILS = {
           <${SchemaTable} schema=${node.judge.output_schema} />
         <//>`
       : null}
+  `;
+}
+
+const NODE_DETAILS = {
+  "source.document_event": (node) => html`
+    <${Section} title=${t("debug.watchPane.sectionFilter")}>
+      <${Rows}
+        rows=${[
+          [t("debug.watchPane.rowSource"), textList(node.filter?.source)],
+          [t("debug.watchPane.rowDocType"), textList(node.filter?.documentType)],
+          [t("debug.watchPane.rowEvents"), textList(node.filter?.event)],
+        ]}
+      />
+      ${documentPredicateRows(node.filter)}
+    <//>
+    ${recallAndJudge(node, t("debug.watchPane.recallNote"))}
+  `,
+  "source.document_item": (node, names) => html`
+    <${Section} title=${t("debug.watchPane.sectionFilter")}>
+      <${Rows}
+        rows=${[
+          [t("debug.watchPane.rowSource"), textList(node.filter?.source)],
+          [t("debug.watchPane.rowDocType"), textList(node.filter?.documentType)],
+          [t("debug.watchPane.rowChanges"), watchItemChanges(node.filter?.changes).join(", ")],
+          ...itemAuthorRows(node.filter?.author, names),
+          [t("debug.watchPane.rowReplyTo"), itemReplyText(node.filter?.replyTo)],
+          [t("debug.watchPane.rowFlagsRequired"), textList(node.filter?.flags?.required)],
+          [t("debug.watchPane.rowFlagsForbidden"), textList(node.filter?.flags?.forbidden)],
+        ]}
+      />
+      ${documentPredicateRows(node.filter)}
+    <//>
+    ${recallAndJudge(node, t("debug.watchPane.recallNoteItem"))}
   `,
   "source.analytics_row": (node) => html`
     <${Section} title=${t("debug.watchPane.sectionRows")}>
@@ -509,6 +552,29 @@ function personPredicateText(predicate) {
   if (predicate.isSelf === true) return t("debug.watchPane.personYou", { role: predicate.role });
   if (predicate.isSelf === false) return t("debug.watchPane.personAnyoneButYou", { role: predicate.role });
   return t("debug.watchPane.personAnyone", { role: predicate.role });
+}
+
+/**
+ * Who an item node's author predicate admits, one row per member: each named
+ * person, by name where the state read resolved one and always with the id the
+ * definition wrote, then whether the owner's own items count.
+ */
+function itemAuthorRows(author, names) {
+  if (!isPlainObject(author)) return [];
+  const rows = stringList(author.person).map((id) => {
+    const name = watchPersonName(id, names);
+    return name === id ? code(id) : html`${name} <code class="watch-pane-dim">${id}</code>`;
+  });
+  if (author.isSelf === true) rows.push(t("debug.watchPane.authorYou"));
+  if (author.isSelf === false) rows.push(t("debug.watchPane.authorAnyoneButYou"));
+  return rows.map((value, index) => [index === 0 ? t("debug.watchPane.rowAuthor") : "", value]);
+}
+
+/** What an item must answer to match. A value this build does not know reads as itself. */
+function itemReplyText(replyTo) {
+  if (replyTo === "self") return t("debug.watchPane.replyToYou");
+  if (replyTo === "any") return t("debug.watchPane.replyToAnything");
+  return typeof replyTo === "string" ? replyTo : null;
 }
 
 // ── The sink ────────────────────────────────────────────────────────────────

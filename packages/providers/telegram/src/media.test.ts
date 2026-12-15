@@ -9,6 +9,7 @@
  * standing in at the host seam; no model runs.
  */
 
+import { documentItemsProblem } from "@omnesis/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AUDIO_UNREADABLE,
@@ -277,6 +278,12 @@ describe("attachments", () => {
     const parent = docs.get(DAY)!;
     expect(parent.content).toContain("**Attachments:** photo.jpg");
     expect(parent.metadata.extra?.attachments).toHaveLength(2);
+    // The attachment line follows the last message and belongs to no item.
+    expect(documentItemsProblem(parent.content, parent.items)).toBeNull();
+    const items = parent.items!.items;
+    expect(parent.content.slice(items[0]!.textStart, items[0]!.textEnd)).toBe("floor plan");
+    expect(items[1]!.textStart).toBeUndefined();
+    expect(parent.content.slice(items[1]!.end)).toMatch(/^\n---\n\*\*Attachments:\*\* /u);
   });
 
   it("skips an attachment over the size limit without downloading it", async () => {

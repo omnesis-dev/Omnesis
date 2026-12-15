@@ -54,15 +54,21 @@ import {
   type AnalyticsPort,
   type DocumentTextReader,
   type DocEvent,
+  type DocumentItemNode,
+  ITEM_WORDS_UNAVAILABLE,
+  type ItemTextReader,
+  type ItemTextRequest,
   type JournalDocument,
   type JournalEvent,
   type LexicalMatch,
   type Ontology,
+  type OntologyReads,
   type RecallScorer,
   type TraceRecord,
   type WatchDefinition,
   type WatchNode,
 } from "@omnesis/watch";
+import { WATCH_ITEM_EVIDENCE_CHARS } from "./item-text.js";
 import { PrefetchedJournalDocuments, type JournalHistoryReader } from "./journal-document.js";
 
 const log: Logger = createLogger("gateway").child("watch-v2:preflight");
@@ -165,8 +171,14 @@ export interface PreflightDeps {
   readonly ontology: () => Promise<Ontology>;
   /** The analytics surface a row predicate is evaluated against. */
   readonly analytics: () => AnalyticsPort;
-  /** The same scorer the runtime nominates on. */
   readonly documentText?: DocumentTextReader;
+  /**
+   * Reads one item's words as they stand now, fenced by the fingerprint its
+   * event carries. Absent, an item node with a recall arm matches nothing, and
+   * its report says so.
+   */
+  readonly itemText?: ItemTextReader;
+  /** The same scorer the runtime nominates on. */
   readonly recall: RecallScorer;
   /**
    * Whether recall can actually score.
@@ -254,6 +266,13 @@ export interface PreflightReport {
   readonly firings: number;
   /** Historical bodies no longer readable at their exact journal revision. */
   readonly unavailableBodyRevisions?: number;
+  /**
+   * Items whose words could not be read as their event saw them: edited or
+   * removed since, or sitting in a body that has changed around them. A
+   * replay reads today's corpus, so each of these was skipped by a recall arm
+   * that may have matched it when it was written.
+   */
+  readonly unavailableItems?: number;
   /**
    * The most firings plus judge reaches the unreadable bodies could have
    * added, had every one of them matched. Present only with
@@ -362,7 +381,9 @@ export async function preflight(
   // candidate with no semantic arm never calls it, and refusing that one would
   // withhold the whole feature from an install with no embedder for no reason.
   const scores = watch.nodes.some(
-    (node) => node.type === "source.document_event" && node.recall?.semantic !== undefined,
+    (node) =>
+      (node.type === "source.document_event" || node.type === "source.document_item") &&
+      node.recall?.semantic !== undefined,
   );
   if (scores && !deps.canScore()) {
     return { outcome: "refused", refusal: { reason: "cannot-score" } };
@@ -451,6 +472,7 @@ export async function preflight(
 
   const unavailableBodies = new Set<string>();
   let unavailableReads = 0;
+  const unavailableItems = new Set<string>();
   const judge = new CountingJudge();
   const engine = new WatchEngine({
     watch,
@@ -474,6 +496,22 @@ export async function preflight(
             }
             return text;
           },
+        }
+      : {}),
+    ...(deps.itemText
+      ? {
+          itemText: async (request: ItemTextRequest) => {
+            const evidence = await deps.itemText!(request);
+            // A replay reads today's corpus once: words that cannot be read
+            // now are as missing to it as words that are gone.
+            if (evidence === null || evidence === ITEM_WORDS_UNAVAILABLE) {
+              const { sourceId, item } = request.event;
+              unavailableItems.add(`${sourceId}\u0000${item.id}\u0000${item.fingerprint}`);
+              return null;
+            }
+            return evidence;
+          },
+          itemEvidenceChars: WATCH_ITEM_EVIDENCE_CHARS,
         }
       : {}),
     // The same bounded lookup the host gives the engine, read ahead the same
@@ -500,7 +538,11 @@ export async function preflight(
   // window would describe a watch's behaviour over a stretch it never saw.
   const ran = journal.slice(0, engine.eventsConsumed);
   const nodes = watch.nodes.map((node) =>
-    summariseNode(node, trace.records, reaches[node.id] ?? 0, deps.documentText !== undefined),
+    summariseNode(node, trace.records, reaches[node.id] ?? 0, {
+      hasBodyReader: deps.documentText !== undefined,
+      hasItemReader: deps.itemText !== undefined,
+      itemNoun: node.type === "source.document_item" ? itemNounOf(node, ontology) : "item",
+    }),
   );
   // A candidate that BROKE must never read as a candidate that caught nothing.
   // The engine contains a node failure and pauses rather than throwing, so
@@ -543,6 +585,7 @@ export async function preflight(
       ...(unavailableBodies.size > 0 && readCeiling !== null
         ? { unavailableBodyCeiling: unavailableReads * readCeiling }
         : {}),
+      ...(unavailableItems.size > 0 ? { unavailableItems: unavailableItems.size } : {}),
       ...(failures.length > 0 ? { failed: failures } : {}),
       judgeGated: judge.total > 0 && trace.firings.length === 0,
     },
@@ -552,7 +595,9 @@ export async function preflight(
 /**
  * Node types whose decision on one event never depends on an earlier event.
  * An `llm` node is not one: its instances can outlive the event that made
- * them, so a watch with one is treated as keeping state.
+ * them, so a watch with one is treated as keeping state. Nor is a
+ * `source.document_item` node: whether it looks at an item's edit depends on
+ * what it decided about that item before.
  */
 const PER_EVENT_NODE_TYPES: ReadonlySet<WatchNode["type"]> = new Set([
   "source.document_event",
@@ -595,12 +640,39 @@ const LET_IT_PAST: ReadonlySet<TraceRecord["transition"]> = new Set([
   "quarantined",
 ]);
 
+/** What a node's summary needs to know about the host and the source. */
+interface SummaryContext {
+  readonly hasBodyReader?: boolean;
+  readonly hasItemReader?: boolean;
+  /** What the node's source calls one of its items: a message, a note. */
+  readonly itemNoun?: string;
+}
+
+/**
+ * The word a node's sources use for one item, or `item` when they have none
+ * or disagree. A filter that names a source type covers every account under
+ * it, so the type's accounts are asked as well as the id itself.
+ */
+export function itemNounOf(node: DocumentItemNode, ontology: OntologyReads): string {
+  const named = typeof node.filter.source === "string" ? [node.filter.source] : node.filter.source;
+  const nouns = new Set<string>();
+  for (const id of named) {
+    const ids = [id, ...ontology.sourceIds().filter((known) => known.startsWith(`${id}:`))];
+    for (const sourceId of ids) {
+      const noun = ontology.source(sourceId)?.profile.items?.noun;
+      if (noun !== undefined) nouns.add(noun);
+    }
+  }
+  return nouns.size === 1 ? [...nouns][0]! : "item";
+}
+
 function summariseNode(
   node: WatchNode,
   records: readonly TraceRecord[],
   wouldAsk: number,
-  hasBodyReader = false,
+  context: SummaryContext = {},
 ): PreflightNode {
+  const { hasBodyReader = false, hasItemReader = false, itemNoun = "item" } = context;
   const mine = records.filter((record) => record.nodeId === node.id);
   const matched = mine.filter((record) => TOOK_IT_UP.has(record.transition)).length;
   const declined = mine.filter((record) => LET_IT_PAST.has(record.transition)).length;
@@ -614,8 +686,20 @@ function summariseNode(
   }
   if (wouldAsk > 0) {
     diagnostics.push(
-      `${wouldAsk} document(s) reached the judge; a probe never asks a model, so nothing downstream of this node fired`,
+      `${wouldAsk} ${node.type === "source.document_item" ? itemNoun : "document"}(s) reached the judge; a probe never asks a model, so nothing downstream of this node fired`,
     );
+  }
+  if (node.type === "source.document_item") {
+    diagnostics.push(
+      `this node is offered one event per ${itemNoun} added, edited or removed, so its counts are ${itemNoun}s, not documents`,
+    );
+    if (node.recall) {
+      diagnostics.push(
+        hasItemReader
+          ? `its recall arm reads each ${itemNoun}'s own words as they stand now; a ${itemNoun} edited or removed since it was written is skipped and counted as unavailable`
+          : `this host cannot read a ${itemNoun}'s words here, so its recall arm matched nothing; that is not evidence the watch would stay silent`,
+      );
+    }
   }
   if (node.type === "source.document_event" && node.recall?.lexical) {
     diagnostics.push(

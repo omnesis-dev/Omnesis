@@ -64,8 +64,13 @@ fun MarkdownText(
     headingFontFamily: FontFamily? = null,
     copyableCode: Boolean = false,
     plainValueFences: Boolean = false,
+    /**
+     * The source starts partway through a line of a larger text, so its first
+     * line is running text even when it opens like a heading or a list.
+     */
+    inlineStart: Boolean = false,
 ) {
-    val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+    val blocks = remember(markdown, inlineStart) { parseMarkdownBlocks(markdown, inlineStart) }
     val linkColor = MaterialTheme.colorScheme.primary
     Column(modifier) {
         blocks.forEachIndexed { i, block ->
@@ -232,8 +237,11 @@ private fun splitTableRow(line: String): List<String> {
     return s.split("|").map { it.trim() }
 }
 
-/** Split a Markdown source into block-level elements. Soft-wraps inside a paragraph are preserved. */
-fun parseMarkdownBlocks(md: String): List<MdBlock> {
+/**
+ * Split a Markdown source into block-level elements. Soft-wraps inside a paragraph are preserved.
+ * With [inlineStart] the first line opens a paragraph whatever it starts with.
+ */
+fun parseMarkdownBlocks(md: String, inlineStart: Boolean = false): List<MdBlock> {
     val out = mutableListOf<MdBlock>()
     val lines = md.replace("\r\n", "\n").split("\n")
     val paragraph = StringBuilder()
@@ -249,6 +257,12 @@ fun parseMarkdownBlocks(md: String): List<MdBlock> {
     while (i < lines.size) {
         val line = lines[i]
         val trimmed = line.trim()
+
+        if (i == 0 && inlineStart && trimmed.isNotEmpty()) {
+            paragraph.append(trimmed)
+            i++
+            continue
+        }
 
         // Only a matching fence of at least the opening length closes the block.
         val fence = FENCE.matchEntire(line)

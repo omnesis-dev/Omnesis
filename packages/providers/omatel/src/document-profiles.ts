@@ -9,6 +9,8 @@ const SMS_ALIASES: Record<string, string[]> = { SMS: ["sms", "mms", "text messag
 export const omatelMessagesDocumentProfile: DocumentEventProfile = {
   documentTypes: ["conversation"],
   personRoles: ["participant"],
+  // One item per message. SMS has no replies, edits or mentions.
+  items: { noun: "message", authored: true, threaded: false, flags: ["fromSelf"] },
   metadataFields: [
     {
       path: "tags",
@@ -50,6 +52,9 @@ export const omatelMessagesDocumentProfile: DocumentEventProfile = {
 export const omatelCallsDocumentProfile: DocumentEventProfile = {
   documentTypes: ["call-log"],
   personRoles: ["participant"],
+  // One item per call: an outgoing call is the owner's, an incoming one the
+  // caller's when their number is known.
+  items: { noun: "call", authored: true, threaded: false, flags: ["fromSelf"] },
   metadataFields: [
     {
       path: "extra.callCount",

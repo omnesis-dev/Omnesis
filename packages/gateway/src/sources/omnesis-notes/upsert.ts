@@ -160,7 +160,7 @@ export function buildNotesDayDocument(
   if (entries.length === 0) {
     throw new Error(`buildNotesDayDocument: no entries for day ${day}`);
   }
-  const { title, body, chunkBoundaries } = renderNotesDay(day, entries);
+  const { title, body, chunkBoundaries, items } = renderNotesDay(day, entries);
   // Retrieval boundaries are part of the indexed content identity, even when
   // the rendered body is unchanged.
   const contentHash = createHash("sha256")
@@ -181,6 +181,7 @@ export function buildNotesDayDocument(
     title,
     content: body,
     contentHash,
+    items,
     sourceCreatedAt: entries[0]!.capturedAt,
     sourceUpdatedAt,
     metadata: {

@@ -39,6 +39,7 @@ import "./synth-env.js";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import Database from "better-sqlite3";
 import { filterFieldsFor } from "@omnesis/gateway/src/access/filter-fields.js";
+import { declaredVersion } from "./filter-e2e-reads.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { GithubAccount } from "@omnesis/provider-github-synth";
 
@@ -97,6 +98,8 @@ describe("filter details: GitHub records carry their repository, and the list sa
   /** The document count each completed sync reported, per source, in order. */
   const synced: Record<string, number[]> = { [THREADS]: [], [COMMITS]: [] };
   let sentFirst: Record<string, number> = {};
+  /** The output revision each source type declares, read before any version is pinned. */
+  const declared: Record<string, number> = {};
   const failures: string[] = [];
 
   const records = (sourceId: string): StoredRecord[] =>
@@ -197,7 +200,10 @@ describe("filter details: GitHub records carry their repository, and the list sa
 
     // The account as a build that predates the detail read it: pages at
     // version 1, and no repository id in what was stored.
-    for (const sourceId of SOURCES) harness.setSourceVersion(sourceId, 1);
+    for (const sourceId of SOURCES) {
+      declared[sourceId.split(":")[0]!] = declaredVersion(harness, sourceId);
+      harness.setSourceVersion(sourceId, 1);
+    }
     sentFirst = await syncBoth();
     const writable = new Database(harness.getDbPath());
     try {
@@ -296,10 +302,14 @@ describe("filter details: GitHub records carry their repository, and the list sa
 
   test("the gateway reads the repository field as one it can filter on, and the resync cost", () => {
     for (const sourceType of ["github", "github-commits"]) {
-      const declared = filterFieldsFor(db as unknown as Db, sourceType);
-      expect(declared).toMatchObject({ state: "declared", outputRevision: 2, person: null });
-      if (declared.state !== "declared") throw new Error("unreachable");
-      expect(declared.fields).toEqual([
+      const fields = filterFieldsFor(db as unknown as Db, sourceType);
+      expect(fields).toMatchObject({
+        state: "declared",
+        outputRevision: declared[sourceType],
+        person: null,
+      });
+      if (fields.state !== "declared") throw new Error("unreachable");
+      expect(fields.fields).toEqual([
         {
           path: FIELD,
           state: "ready",

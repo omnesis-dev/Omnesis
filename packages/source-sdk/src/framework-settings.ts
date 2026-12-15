@@ -106,7 +106,7 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
     label: "Longest attachment text to keep (characters)",
     integer: true,
     min: 1,
-    default: 512_000,
+    default: 33_554_432,
     advanced: true,
     change: "resync",
   },

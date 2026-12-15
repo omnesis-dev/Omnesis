@@ -12,7 +12,7 @@
  * asserts that:
  *   - records written by a build at version 1, which stored no folder, are
  *     left as they are by an ordinary sync after the upgrade, and gain the
- *     folder and version 2 only when the computer reads the source again from
+ *     folder and the current version only when the computer reads the source again from
  *     an empty cursor, on the same records;
  *   - every record carries the id of its own folder only, and each computer's
  *     list holds the folders with their parents, stored under that computer:
@@ -38,6 +38,7 @@ import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { filterFieldsFor } from "@omnesis/gateway/src/access/filter-fields.js";
 import { directoryFilterId } from "@omnesis/source-sdk";
+import { declaredVersion } from "./filter-e2e-reads.js";
 import { SyntheticE2EHarness, type HarnessDevice } from "./synth-harness.js";
 
 type Db = Parameters<typeof filterFieldsFor>[0];
@@ -66,6 +67,8 @@ describe("filter details: the folders of local files and coding sessions", () =>
   let laptop: HarnessDevice;
   let desktop: HarnessDevice;
   /** Where the twins materialized the session files and the local files. */
+  /** The version the current build of each source stamps: the revision it declares. */
+  let current: { sessions: number; files: number };
   let sessionsDir: string;
   let filesDir: string;
   const failures: string[] = [];
@@ -269,6 +272,10 @@ describe("filter details: the folders of local files and coding sessions", () =>
     });
     db = new Database(harness.getDbPath(), { readonly: true });
     [laptop, desktop] = harness.devicesForSource(SESSIONS) as [HarnessDevice, HarnessDevice];
+    current = {
+      sessions: declaredVersion(harness, SESSIONS),
+      files: declaredVersion(harness, FILES),
+    };
     expect(harness.devicesForSource(FILES)).toEqual([laptop, desktop]);
     sessionsDir = laptop.engine.getSourcesById(SESSIONS)[0]!.instance.watchPaths![0]!;
     filesDir = realpathSync(laptop.engine.getSourcesById(FILES)[0]!.instance.watchPaths![0]!);
@@ -311,8 +318,8 @@ describe("filter details: the folders of local files and coding sessions", () =>
 
     // Upgraded. An ordinary sync finds no file changed and sends nothing:
     // every record stays at version 1, without a folder.
-    harness.setSourceVersion(SESSIONS, 2, desktop);
-    harness.setSourceVersion(FILES, 2, desktop);
+    harness.setSourceVersion(SESSIONS, current.sessions, desktop);
+    harness.setSourceVersion(FILES, current.files, desktop);
     await sync(SESSIONS, desktop);
     await sync(FILES, desktop);
     expect(documents(SESSIONS, desktop)).toEqual(oldSessions);
@@ -326,8 +333,11 @@ describe("filter details: the folders of local files and coding sessions", () =>
     const newFiles = documents(FILES, desktop);
     expect(newSessions.map((row) => row.id)).toEqual(oldSessions.map((row) => row.id));
     expect(newFiles.map((row) => row.id)).toEqual(oldFiles.map((row) => row.id));
-    for (const row of [...newSessions, ...newFiles]) {
-      expect(row).toMatchObject({ source_version: 2, folder_type: "text" });
+    for (const row of newSessions) {
+      expect(row).toMatchObject({ source_version: current.sessions, folder_type: "text" });
+    }
+    for (const row of newFiles) {
+      expect(row).toMatchObject({ source_version: current.files, folder_type: "text" });
     }
     expect(byExternalId(newSessions)).toEqual(SESSION_FOLDERS);
     expect(Object.fromEntries(newFiles.map((row) => [row.title, row.folder]))).toEqual(
@@ -340,7 +350,7 @@ describe("filter details: the folders of local files and coding sessions", () =>
     const sessions = filterFieldsFor(db as unknown as Db, "claude-code");
     expect(sessions).toMatchObject({
       state: "declared",
-      outputRevision: 2,
+      outputRevision: current.sessions,
       person: null,
       fields: [
         {
@@ -359,7 +369,7 @@ describe("filter details: the folders of local files and coding sessions", () =>
     });
     expect(filterFieldsFor(db as unknown as Db, "local-files")).toMatchObject({
       state: "declared",
-      outputRevision: 2,
+      outputRevision: current.files,
       person: null,
       fields: [
         {
@@ -386,12 +396,12 @@ describe("filter details: the folders of local files and coding sessions", () =>
     for (const device of [laptop, desktop]) {
       const sessions = documents(SESSIONS, device);
       expect(byExternalId(sessions)).toEqual(SESSION_FOLDERS);
-      expect(sessions.every((row) => row.source_version === 2)).toBe(true);
+      expect(sessions.every((row) => row.source_version === current.sessions)).toBe(true);
       const files = documents(FILES, device);
       expect(Object.fromEntries(files.map((row) => [row.title, row.folder]))).toEqual(
         fileFolders(),
       );
-      expect(files.every((row) => row.source_version === 2)).toBe(true);
+      expect(files.every((row) => row.source_version === current.files)).toBe(true);
 
       // The record holds its own folder; the folders above it are in the list.
       expect(list(SESSIONS, PROJECT_FOLDER, device)).toEqual(SESSION_LIST);
@@ -426,7 +436,7 @@ describe("filter details: the folders of local files and coding sessions", () =>
     // at the version that would have written it.
     expect(
       laptopAfter.find((row) => row.external_id === "cli:ff-claude-code-nowhere:2026-03-09"),
-    ).toMatchObject({ source_version: 2, folder_type: null });
+    ).toMatchObject({ source_version: current.sessions, folder_type: null });
     // The seven sessions already stored were not written again.
     expect(identity(laptopAfter.filter((row) => row.external_id in SESSION_FOLDERS))).toEqual(
       identity(laptopBefore),

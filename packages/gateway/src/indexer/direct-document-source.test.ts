@@ -97,7 +97,7 @@ describe("DirectDocumentSource committed checkpoint", () => {
 });
 
 test("persisted conversation boundaries survive direct and HTTP projections into safe chunks", async () => {
-  const rendered = renderConversationDay({
+  const [rendered] = renderConversationDay({
     providerId: ProviderId("nova"),
     sourceId: SourceId("nova:local"),
     harnessId: "nova",

@@ -72,6 +72,19 @@ class NotificationLaunchBusTest {
     }
 
     @Test
+    fun preserves_and_consumes_a_document_item_and_refuses_an_unusable_one() {
+        val bus = NotificationLaunchBus()
+        bus.postDocumentItem("doc-workshop", "workshop:2026-03-14/w:5")
+        assertEquals("doc-workshop", bus.documentItem.value?.documentId)
+        assertEquals("workshop:2026-03-14/w:5", bus.documentItem.value?.itemId)
+        bus.consumeDocumentItem()
+        assertNull(bus.documentItem.value)
+        bus.postDocumentItem("doc-workshop", "bad\nitem")
+        bus.postDocumentItem("", "w:5")
+        assertNull(bus.documentItem.value)
+    }
+
+    @Test
     fun preserves_a_watch_launch_that_names_no_firing() {
         val bus = NotificationLaunchBus()
         bus.postWatchFiring("watch_example", null)

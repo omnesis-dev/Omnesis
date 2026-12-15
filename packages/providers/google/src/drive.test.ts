@@ -494,17 +494,20 @@ describe("GoogleDriveSource", () => {
       expect(drive.files.get).not.toHaveBeenCalled();
     });
 
-    test("skips files exceeding size limit", async () => {
+    test("skips a file past the download ceiling without downloading it, and records it", async () => {
       const file = makeDriveFile({
         mimeType: "text/plain",
         name: "huge.txt",
-        size: String(11 * 1024 * 1024), // 11MB
+        size: String(26 * 1024 * 1024), // past the 25 MiB the source reads
       });
       mockDriveFilesList(drive, [file]);
 
       const result = await source.sync(null);
 
       expect(result.documents).toHaveLength(0);
+      expect(drive.files.get).not.toHaveBeenCalled();
+      expect((result.cursor as any).largeFiles).toEqual({ "file-1": 0 });
+      expect(result.issues).toHaveLength(1);
     });
 
     test.each(
@@ -654,7 +657,7 @@ describe("GoogleDriveSource", () => {
       expect(result.documents[0].content).toContain("Q3 goals: ship OCR");
       // The extractor's OCR provenance propagates into the doc's `extra`, so a
       // Drive image carries the same `ocr` marker as a Gmail/Outlook attachment
-      // (the shared buildAttachmentDocument does this; Drive builds inline).
+      // (the shared buildAttachmentDocuments does this; Drive builds inline).
       expect(result.documents[0].metadata.extra?.ocr).toBe(true);
       // Drive's own keys still win on collision.
       expect(result.documents[0].metadata.extra?.mimeType).toBe("image/png");
@@ -856,7 +859,7 @@ describe("GoogleDriveSource", () => {
         let closed = false;
         async function* content() {
           try {
-            for (let i = 0; i < 20; i++) yield Buffer.alloc(1024 * 1024, 0x61);
+            for (let i = 0; i < 30; i++) yield Buffer.alloc(1024 * 1024, 0x61);
           } finally {
             closed = true;
           }
@@ -866,6 +869,9 @@ describe("GoogleDriveSource", () => {
         const result = await source.sync(null);
         expect(closed).toBe(true);
         expect(result.documents).toHaveLength(0);
+        // Refused at the ceiling, and said so.
+        expect((result.cursor as any).largeFiles).toEqual({ "file-1": 0 });
+        expect(result.issues?.[0]?.code).toBe("drive-oversized-file");
       },
     );
 

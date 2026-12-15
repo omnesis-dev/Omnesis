@@ -185,7 +185,7 @@ export class QuoMessagesSource {
     const documents: DocumentInput[] = [];
     for (const message of fresh) {
       documents.push(
-        normalizeMessage(message, {
+        ...normalizeMessage(message, {
           providerId: this.opts.providerId,
           sourceId: this.opts.sourceId,
           organizationId: this.opts.organizationId,
@@ -210,8 +210,8 @@ export class QuoMessagesSource {
     }
     const next = advance(watermark, top) ?? (walk.floor ? { at: walk.floor, ids: [] } : undefined);
     const kept = within([...(cursor?.recent ?? []), ...recent], next, OVERLAP_MS);
-    if (documents.length > 0) {
-      log.info(`Quo sync caught up: ${documents.length} new message(s); watermark ${next?.at}`);
+    if (fresh.length > 0) {
+      log.info(`Quo sync caught up: ${fresh.length} new message(s); watermark ${next?.at}`);
     }
     return syncPage(
       documents,

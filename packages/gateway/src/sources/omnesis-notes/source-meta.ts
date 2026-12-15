@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 import { normalizeIcon } from "../../icon-normalizer.js";
+import { NOTE_ITEM_FLAGS } from "./render.js";
 import type { WriteGate } from "../../write-gate.js";
 
 export const OMNESIS_NOTES_SOURCE_ID = "omnesis-notes";
@@ -76,6 +77,8 @@ export async function seedOmnesisNotesSourceMeta(writeGate: WriteGate): Promise<
           documentTypes: ["note"],
           personRoles: ["author", "recipient"],
           metadataFields: [],
+          // One item per captured note. Notes answer nothing, so none names a parent.
+          items: { noun: "note", authored: true, threaded: false, flags: [...NOTE_ITEM_FLAGS] },
         },
       },
     ],

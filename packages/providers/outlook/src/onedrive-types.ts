@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { makeCursorValidator } from "@omnesis/source-sdk";
+import { MULTIPART_TOO_LARGE, makeCursorValidator } from "@omnesis/source-sdk";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { SyncCursor } from "@omnesis/source-sdk";
+import type { MultipartRecord, SyncCursor } from "@omnesis/source-sdk";
 
 /** Graph `driveItem` delta page size (`$top`). */
 export const ONEDRIVE_PAGE_SIZE = 100;
@@ -17,11 +17,22 @@ export const ONEDRIVE_PAGE_SIZE = 100;
 export const ONEDRIVE_FETCH_CONCURRENCY = 8;
 
 /**
- * Hard ceiling on extracted text length, mirroring Drive's
- * `DRIVE_MAX_CONTENT_SIZE`. A document whose extracted text exceeds this is
- * dropped rather than indexed truncated-without-notice.
+ * The most text one document of a file carries, in characters; a longer text
+ * continues in further documents. Also the least a file read as text may
+ * weigh in bytes before it is left out as too large, whatever the attachment
+ * size limit is set to. Mirrors Drive's `DRIVE_MAX_CONTENT_SIZE`.
  */
 export const ONEDRIVE_MAX_CONTENT_SIZE = 10 * 1024 * 1024;
+
+/**
+ * The most files a cursor records as too large to read. The count an operator
+ * is shown stops here, as "at least" this many; the files beyond it are left
+ * out all the same.
+ */
+export const ONEDRIVE_MAX_RECORDED_SKIPS = 1_000;
+
+/** In {@link OneDriveCursor.largeFiles}: a file larger than the source reads. */
+export const ONEDRIVE_TOO_LARGE = MULTIPART_TOO_LARGE;
 
 /**
  * MIME types we never try to index — archives and opaque binary blobs the
@@ -129,6 +140,23 @@ export interface OneDriveCursor extends SyncCursor {
   seen?: Record<string, string>;
   /** All file ids, independent of the content-import cutoff. */
   memberIds?: string[];
+  /**
+   * The files that are not one ordinary document, by id: how many documents
+   * a file's text took when more than one, or `0` for a file too large to
+   * read. An unchanged file is never read again, so this is the only record
+   * of a file's further documents, which an inventory has to name and a
+   * deletion has to remove, and of what was left out. An entry goes when its
+   * file is deleted, or read again as one document.
+   */
+  largeFiles?: MultipartRecord;
+  /**
+   * The files of a delta page already committed, while that page is only
+   * partly committed: a page whose documents would not fit one request is
+   * committed in several. `link` is the page they are on (the root delta
+   * request for a first page); `link` above then still names that page
+   * rather than the next one. Ignored when it names any other page.
+   */
+  pageDone?: { link: string; ids: string[] };
   /** Earliest content cutoff completely enumerated, or null for all history. */
   contentCutoff?: number | null;
   /** The membership ledger covers a completed enumeration. */
@@ -189,6 +217,12 @@ export interface OneDriveSourceOptions {
    * sync path runs unchanged over canned delta pages + content bytes.
    */
   graph?: GraphClientLike;
+  /**
+   * The most encoded bytes of documents one sync page carries; a delta page
+   * whose files come to more is committed in several. Defaults to
+   * `DEFAULT_PAGE_DOCUMENT_BYTES`.
+   */
+  pageDocumentBytes?: number;
 }
 
 /** A `Record<string, string>` and nothing else — an array yields indices as ids. */

@@ -30,6 +30,7 @@
  */
 
 import { nodeInputs, type WatchDefinition, type WatchNode } from "../dsl/schema.js";
+import { parseDocItemEvent } from "../journal/event.js";
 import { durationMs, parseDuration } from "../time/duration.js";
 
 import type { NodeCell, TimerRow, WatchStateStore } from "./state.js";
@@ -172,6 +173,8 @@ export interface WatchArmedTimer {
 export interface WatchParkedNomination {
   readonly nodeId: string;
   readonly docId: string;
+  /** The item nominated, when the nomination is of one item rather than a document. */
+  readonly itemId?: string;
   /** The journal event that nominated it, and the order the queue drains in. */
   readonly seq: number;
   readonly atMs: number;
@@ -219,8 +222,32 @@ export function readWatchState(options: ReadWatchStateOptions): WatchStateSnapsh
         kind: timer.kind,
         dueAtMs: timer.dueAtMs,
       })),
-    parked: store.pendingNominations(watchId, options.parkedLimit),
+    parked: readParked(watchId, store, options.parkedLimit),
   };
+}
+
+/** Parked nominations of documents and of items, in the one order they drain in. */
+function readParked(
+  watchId: string,
+  store: WatchStateStore,
+  limit: number,
+): WatchParkedNomination[] {
+  const documents: WatchParkedNomination[] = store
+    .pendingNominations(watchId, limit)
+    .map((row) => ({ nodeId: row.nodeId, docId: row.docId, seq: row.seq, atMs: row.atMs }));
+  const items: WatchParkedNomination[] = [];
+  for (const row of store.pendingItemNominations(watchId, limit)) {
+    const event = parseDocItemEvent(row.event);
+    if (event === null) continue;
+    items.push({
+      nodeId: row.nodeId,
+      docId: event.docId,
+      itemId: row.item.itemId,
+      seq: row.seq,
+      atMs: row.atMs,
+    });
+  }
+  return [...documents, ...items].sort((a, b) => a.seq - b.seq).slice(0, limit);
 }
 
 function readNode(node: WatchNode, watchId: string, store: WatchStateStore): WatchNodeState {

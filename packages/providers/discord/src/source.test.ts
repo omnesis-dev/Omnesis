@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, it } from "vitest";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { ProviderId, SourceId, documentItemsProblem } from "@omnesis/types";
 import { DiscordClient } from "./client.js";
 import { BOT, DAVID, FakeDiscord, JAMIE, MAYA, msg } from "./fake-discord.js";
 import { DiscordSource } from "./source.js";
@@ -659,5 +659,262 @@ describe("DiscordSource failure scope", () => {
     expect(validateDiscordCursor({ v: 1, channels: {}, queue: [] })).toBeNull();
     expect(validateDiscordCursor({ v: 1, channels: {}, queue: [{ name: "x" }] })).toBeNull();
     expect(validateDiscordCursor({ v: 1, channels: {}, cycle: { readable: "1" } })).toBeNull();
+  });
+});
+
+describe("DiscordSource items and long days", () => {
+  const tombstones = (run: Awaited<ReturnType<typeof drain>>) =>
+    run.results.flatMap((r) => r.deletedExternalIds);
+  /** A channel whose one day holds `count` messages of about 2,000 characters. */
+  function longDay(count: number) {
+    const fake = new FakeDiscord();
+    fake.addGuild("1", "Northstar Labs");
+    fake.addChannel("1", { id: "10", type: 0, name: "general" });
+    const fill = (n: number) => {
+      const posted = fake.messages.get("10")!.length;
+      for (let i = posted; i < posted + n; i++) {
+        const minute = `${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}`;
+        fake.post(
+          msg(
+            "10",
+            i % 2 ? JAMIE : MAYA,
+            `2026-03-08T${minute}:00.000Z`,
+            `${i} ${"x".repeat(2000)}`,
+          ),
+        );
+      }
+    };
+    fill(count);
+    return { fake, fill };
+  }
+
+  it("declares every message of every document it emits as a sound item", async () => {
+    const fake = world();
+    const root = fake.messages.get("10")![0];
+    fake.post(
+      msg("10", DAVID, "2026-03-09T08:30:00.000Z", `<@${MAYA.id}> on it`, {
+        type: 19,
+        referenced_message: root,
+        mentions: [MAYA],
+      }),
+    );
+    const { docs } = await drain(source(fake, { selfUserId: MAYA.id }), null);
+    for (const doc of docs) {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      expect(doc.items!.items).toHaveLength(Number(doc.metadata.extra?.messageCount));
+    }
+    const ids = docs.flatMap((d) => d.items!.items.map((item) => item.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.sort()).toEqual(
+      [...fake.messages.values()].flatMap((list) => list.map((m) => m.id)).sort(),
+    );
+    const reply = docs
+      .find((d) => d.externalId === "10:2026-03-09")!
+      .items!.items.find((item) => item.parent)!;
+    expect(reply).toMatchObject({
+      parent: { id: root.id, externalId: "10:2026-03-08" },
+      flags: ["mentionsSelf", "repliesToSelf"],
+    });
+  });
+
+  it("emits a long day as several documents and nothing again while it is unchanged", async () => {
+    const { fake } = longDay(250);
+    const src = source(fake);
+    const first = await drain(src, null);
+    expect(first.docs.map((d) => [d.externalId, d.continuation?.parts])).toEqual([
+      ["10:2026-03-08", 3],
+      ["10:2026-03-08#part-2", 3],
+      ["10:2026-03-08#part-3", 3],
+    ]);
+    for (const doc of first.docs) {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      expect(doc.content).not.toContain("not shown");
+    }
+    expect(first.docs.flatMap((d) => d.items!.items.map((item) => item.id))).toEqual(
+      fake.messages.get("10")!.map((m) => m.id),
+    );
+    expect(first.cursor.channels["10"]).toMatchObject({ lastDay: "2026-03-08", lastParts: 3 });
+    expect(validateDiscordCursor(JSON.parse(JSON.stringify(first.cursor)))).not.toBeNull();
+    const second = await drain(src, first.cursor);
+    expect(second.docs).toEqual([]);
+    expect(tombstones(second)).toEqual([]);
+  });
+
+  it("removes the documents a shrunken day no longer fills, and adds them back when it grows", async () => {
+    const { fake, fill } = longDay(250);
+    const src = source(fake);
+    const first = await drain(src, null);
+    const all = fake.messages.get("10")!;
+    fake.messages.set("10", all.slice(0, 150));
+    const two = await drain(src, first.cursor);
+    expect(two.docs.map((d) => [d.externalId, d.continuation?.parts])).toEqual([
+      ["10:2026-03-08", 2],
+      ["10:2026-03-08#part-2", 2],
+    ]);
+    expect(tombstones(two)).toEqual(["10:2026-03-08#part-3"]);
+    expect(two.cursor.channels["10"].lastParts).toBe(2);
+
+    fake.messages.set("10", all.slice(0, 20));
+    const single = await drain(src, two.cursor);
+    expect(single.docs.map((d) => d.externalId)).toEqual(["10:2026-03-08"]);
+    expect(single.docs[0].continuation).toEqual({ of: "10:2026-03-08", part: 1, parts: 1 });
+    expect(tombstones(single)).toEqual(["10:2026-03-08#part-2"]);
+    expect(single.cursor.channels["10"]).not.toHaveProperty("lastParts");
+
+    fill(230);
+    const grown = await drain(src, single.cursor);
+    expect(grown.docs).toHaveLength(3);
+    expect(tombstones(grown)).toEqual([]);
+    expect(grown.cursor.channels["10"].lastParts).toBe(3);
+  });
+
+  it("tombstones every document of a long day whose messages are all gone", async () => {
+    const { fake } = longDay(250);
+    const src = source(fake);
+    const first = await drain(src, null);
+    fake.messages.set("10", []);
+    const emptied = await drain(src, first.cursor);
+    expect(emptied.docs).toEqual([]);
+    expect(tombstones(emptied)).toEqual([
+      "10:2026-03-08",
+      "10:2026-03-08#part-2",
+      "10:2026-03-08#part-3",
+    ]);
+    expect(tombstones(await drain(src, emptied.cursor))).toEqual([]);
+  });
+
+  it("tombstones every document of a long day deleted whole while a newer day exists", async () => {
+    const { fake } = longDay(250);
+    const src = source(fake);
+    const first = await drain(src, null);
+    fake.messages.set("10", []);
+    fake.post(msg("10", DAVID, "2026-03-09T08:00:00.000Z", "day two"));
+    const second = await drain(src, first.cursor);
+    expect(second.docs.map((d) => d.externalId)).toEqual(["10:2026-03-09"]);
+    expect(tombstones(second)).toEqual([
+      "10:2026-03-08",
+      "10:2026-03-08#part-2",
+      "10:2026-03-08#part-3",
+    ]);
+    expect(second.cursor.channels["10"]).not.toHaveProperty("lastParts");
+  });
+
+  it("re-emits the last indexed day once, with items, from a cursor that compared bodies only", async () => {
+    const fake = world();
+    const src = source(fake);
+    const first = await drain(src, null);
+    const earlier = structuredClone(first.cursor);
+    const lastDay = first.docs.find((d) => d.externalId === "10:2026-03-09")!;
+    earlier.channels["10"].lastHash = lastDay.contentHash;
+    const upgraded = await drain(src, earlier);
+    expect(upgraded.docs.map((d) => d.externalId)).toEqual(["10:2026-03-09"]);
+    expect(upgraded.docs[0].content).toBe(lastDay.content);
+    expect(upgraded.docs[0].items!.items).toHaveLength(1);
+    expect(tombstones(upgraded)).toEqual([]);
+    expect((await drain(src, upgraded.cursor)).docs).toEqual([]);
+  });
+
+  it("re-emits the last indexed day when only an item's facts change", async () => {
+    const fake = world();
+    const first = await drain(source(fake), null);
+    // The owner is named: the body is the same, the items are not.
+    const second = await drain(source(fake, { selfUserId: MAYA.id }), first.cursor);
+    expect(second.docs.map((d) => d.externalId)).toEqual(["10:2026-03-09"]);
+    expect(second.docs[0].items!.items[0].flags).toEqual(["fromSelf"]);
+  });
+
+  it("keeps every day of a history drained over several visits", async () => {
+    const fake = new FakeDiscord();
+    fake.addGuild("1", "Northstar Labs");
+    fake.addChannel("1", { id: "10", type: 0, name: "sparse" });
+    for (let d = 1; d <= 7; d++)
+      fake.post(msg("10", MAYA, `2026-03-0${d}T09:00:00.000Z`, `day ${d}`));
+    const sliced = await drain(source(fake, { daysPerCall: 2 }), null);
+    expect(sliced.steps).toBeGreaterThan(3);
+    expect(sliced.docs.map((d) => d.externalId)).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((d) => `10:2026-03-0${d}`),
+    );
+    expect(tombstones(sliced)).toEqual([]);
+
+    // The same history cut by the page cap instead of the day cap.
+    const busy = new FakeDiscord();
+    busy.addGuild("1", "Northstar Labs");
+    busy.addChannel("1", { id: "10", type: 0, name: "busy" });
+    for (let d = 1; d <= 4; d++) {
+      for (let i = 0; i < 90; i++) {
+        const clock = `${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}`;
+        busy.post(msg("10", JAMIE, `2026-03-0${d}T${clock}:00.000Z`, `d${d} m${i}`));
+      }
+    }
+    const paged = await drain(source(busy, { pagesPerCall: 1 }), null);
+    expect(paged.docs.map((d) => d.externalId)).toEqual(
+      [1, 2, 3, 4].map((d) => `10:2026-03-0${d}`),
+    );
+    expect(tombstones(paged)).toEqual([]);
+    const quiet = await drain(source(busy, { pagesPerCall: 1 }), paged.cursor);
+    expect(quiet.docs).toEqual([]);
+    expect(tombstones(quiet)).toEqual([]);
+  });
+
+  it("still removes the last indexed day when it vanished and the newer history is drained in slices", async () => {
+    const fake = new FakeDiscord();
+    fake.addGuild("1", "Northstar Labs");
+    fake.addChannel("1", { id: "10", type: 0, name: "sparse" });
+    fake.post(msg("10", MAYA, "2026-03-01T09:00:00.000Z", "day 1"));
+    const src = source(fake, { daysPerCall: 2 });
+    const first = await drain(src, null);
+    fake.messages.set("10", []);
+    for (let d = 2; d <= 6; d++)
+      fake.post(msg("10", MAYA, `2026-03-0${d}T09:00:00.000Z`, `day ${d}`));
+    const second = await drain(src, first.cursor);
+    expect(second.docs.map((d) => d.externalId)).toEqual(
+      [2, 3, 4, 5, 6].map((d) => `10:2026-03-0${d}`),
+    );
+    expect(tombstones(second)).toEqual(["10:2026-03-01"]);
+  });
+
+  it("reads a day of more than five thousand messages whole and leaves none out", async () => {
+    const fake = new FakeDiscord();
+    fake.addGuild("1", "Northstar Labs");
+    fake.addChannel("1", { id: "10", type: 0, name: "flood" });
+    const day: ReturnType<typeof msg>[] = [];
+    for (let i = 0; i < 5250; i++) {
+      const clock = [Math.floor(i / 3600), Math.floor(i / 60) % 60, i % 60]
+        .map((n) => String(n).padStart(2, "0"))
+        .join(":");
+      day.push(msg("10", i % 2 ? JAMIE : MAYA, `2026-03-08T${clock}.000Z`, `m${i}`));
+    }
+    fake.messages.set("10", [msg("10", DAVID, "2026-03-07T09:00:00.000Z", "eve"), ...day]);
+    const src = source(fake);
+    const first = await drain(src, null);
+    const ofDay = first.docs.filter((d) => d.externalId.startsWith("10:2026-03-08"));
+    // Every document of the day is emitted once, by one page.
+    expect(ofDay.map((d) => d.externalId)).toEqual(["10:2026-03-08"]);
+    expect(ofDay[0].items!.items.map((item) => item.id)).toEqual(day.map((m) => m.id));
+    expect(ofDay[0].metadata.extra?.messageCount).toBe(5250);
+    expect(documentItemsProblem(ofDay[0].content, ofDay[0].items)).toBeNull();
+    expect(tombstones(first)).toEqual([]);
+
+    const second = await drain(src, first.cursor);
+    expect(second.docs).toEqual([]);
+    expect(tombstones(second)).toEqual([]);
+
+    // An edit near the end of the day lands with the whole day around it.
+    day[5200].content = "m5200 corrected";
+    day[5200].edited_timestamp = "2026-03-08T23:00:00.000Z";
+    const third = await drain(src, second.cursor);
+    expect(third.docs.map((d) => d.externalId)).toEqual(["10:2026-03-08"]);
+    expect(third.docs[0].items!.items).toHaveLength(5250);
+  });
+
+  it("refuses a cursor whose part count is not a count", () => {
+    const state = { lastId: "5", lastDay: "2026-03-08", lastHash: "h" };
+    expect(
+      validateDiscordCursor({ v: 1, channels: { "10": { ...state, lastParts: 3 } } }),
+    ).not.toBeNull();
+    for (const lastParts of [0, 1.5, "3", null])
+      expect(
+        validateDiscordCursor({ v: 1, channels: { "10": { ...state, lastParts } } }),
+      ).toBeNull();
   });
 });

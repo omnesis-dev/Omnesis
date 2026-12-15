@@ -49,6 +49,8 @@ const NODE_COVERAGE_EXAMPLES = [
   "quote-accepted-then-invoiced",
   "same-topic-across-two-channels",
   "order-problem-by-number",
+  "maya-messages-me",
+  "mentioned-in-a-group",
 ];
 
 const ALL_EXAMPLES = [...SEED_EXAMPLES, ...NODE_COVERAGE_EXAMPLES].sort();

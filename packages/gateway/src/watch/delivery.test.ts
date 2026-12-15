@@ -311,3 +311,128 @@ describe("a watch firing on its way to a device", () => {
     });
   });
 });
+
+describe("a firing reached through items", () => {
+  const ITEM = { id: "chat+g.us:3EB0/1", docId: "d-1", at: "2026-05-04T09:14:00.000Z" };
+  const ITEM_FIRING = { ...FIRING, items: [ITEM] } satisfies WatchNotification;
+  const SUMMARY = { ...ITEM, author: "Maya Reeves", excerpt: "The invoice is attached." };
+
+  it("is delivered exactly as a document firing when nothing reads items", async () => {
+    const plain = recordingRunner(1);
+    await omnesisNotifyDelivery(() => plain.runner).send(FIRING);
+    const item = recordingRunner(1);
+    await omnesisNotifyDelivery(() => item.runner).send(ITEM_FIRING);
+    expect(item.sent).toEqual(plain.sent);
+  });
+
+  it("never asks for items a document firing does not have", async () => {
+    const { runner, sent } = recordingRunner(1);
+    let reads = 0;
+    const plain = recordingRunner(1);
+    await omnesisNotifyDelivery(() => plain.runner).send(FIRING);
+    await omnesisNotifyDelivery(
+      () => runner,
+      undefined,
+      () => {
+        reads += 1;
+        return [];
+      },
+    ).send({ ...FIRING, items: [] });
+    expect(reads).toBe(0);
+    expect(sent).toEqual(plain.sent);
+  });
+
+  it("says who wrote the item, when, and how it opens, and names it for the tap", async () => {
+    const { runner, sent } = recordingRunner(1);
+    const asked: unknown[] = [];
+    await omnesisNotifyDelivery(
+      () => runner,
+      undefined,
+      (items, options) => {
+        asked.push([items, options]);
+        return [SUMMARY];
+      },
+    ).send(ITEM_FIRING);
+    expect(asked).toEqual([[[ITEM], { excerptChars: 1_000 }]]);
+    expect(sent[0]?.body.startsWith("Maya Reeves, ")).toBe(true);
+    expect(sent[0]?.body.endsWith(": The invoice is attached.")).toBe(true);
+    expect(sent[0]?.title).toBe(FIRING.title);
+    expect(sent[0]?.item).toEqual({ docId: "d-1", itemId: "chat+g.us:3EB0/1" });
+    expect(sent[0]?.conversationId).toBeUndefined();
+  });
+
+  it("lets words the author wrote outrank the item", async () => {
+    const { runner, sent } = recordingRunner(1);
+    await omnesisNotifyDelivery(
+      () => runner,
+      undefined,
+      () => [SUMMARY],
+    ).send({ ...ITEM_FIRING, authoredCopy: { title: "Invoices", body: "An invoice arrived." } });
+    expect(sent[0]?.title).toBe("Invoices");
+    expect(sent[0]?.body).toBe("An invoice arrived.");
+    // The tap still knows which message it was.
+    expect(sent[0]?.item).toEqual({ docId: "d-1", itemId: "chat+g.us:3EB0/1" });
+  });
+
+  it("briefs the agent about the item and still quotes the item in the banner", async () => {
+    const { runner, sent } = recordingRunner(1);
+    const asked: WatchFiringThreadRequest[] = [];
+    await omnesisNotifyDelivery(
+      () => runner,
+      (request) => {
+        asked.push(request);
+        return Promise.resolve({ conversationId: "s_thread_1", openingMessage: "Maya sent it." });
+      },
+      () => Promise.resolve([SUMMARY]),
+    ).send(ITEM_FIRING);
+    expect(asked[0]?.evidenceItems).toEqual([SUMMARY]);
+    expect(asked[0]?.evidenceDocumentIds).toEqual(["d-1"]);
+    expect(sent[0]?.title).toBe("an-order-shipped");
+    expect(sent[0]?.body.endsWith(": The invoice is attached.")).toBe(true);
+    expect(sent[0]?.conversationId).toBe("s_thread_1");
+  });
+
+  it("falls back to the agent's sentence, then the default, when the item has no words left", async () => {
+    const gone = { ...SUMMARY, author: null, excerpt: "" };
+    const withThread = recordingRunner(1);
+    await omnesisNotifyDelivery(
+      () => withThread.runner,
+      () => Promise.resolve({ conversationId: "s_thread_1", openingMessage: "It was removed." }),
+      () => [gone],
+    ).send(ITEM_FIRING);
+    expect(withThread.sent[0]?.body).toBe("It was removed.");
+
+    const plain = recordingRunner(1);
+    await omnesisNotifyDelivery(
+      () => plain.runner,
+      undefined,
+      () => [gone],
+    ).send(ITEM_FIRING);
+    expect(plain.sent[0]?.body).toBe(FIRING.body);
+    expect(plain.sent[0]?.item).toEqual({ docId: "d-1", itemId: "chat+g.us:3EB0/1" });
+  });
+
+  it("delivers as a document firing when its items cannot be read", async () => {
+    const { runner, sent } = recordingRunner(1);
+    const outcome = await omnesisNotifyDelivery(
+      () => runner,
+      undefined,
+      () => Promise.reject(new Error("database is locked")),
+    ).send(ITEM_FIRING);
+    expect(outcome.delivered).toBe(1);
+    expect(sent[0]?.body).toBe(FIRING.body);
+    expect(sent[0]?.item).toBeUndefined();
+  });
+
+  it("opens the most recently written of several items and counts the rest", async () => {
+    const earlier = { ...SUMMARY, id: "m-0", at: "2026-05-04T09:01:00.000Z", excerpt: "Morning" };
+    const { runner, sent } = recordingRunner(1);
+    await omnesisNotifyDelivery(
+      () => runner,
+      undefined,
+      () => [earlier, SUMMARY],
+    ).send({ ...ITEM_FIRING, items: [{ ...ITEM, id: "m-0", at: earlier.at }, ITEM] });
+    expect(sent[0]?.item).toEqual({ docId: "d-1", itemId: "chat+g.us:3EB0/1" });
+    expect(sent[0]?.body.endsWith(": The invoice is attached. (+1 more)")).toBe(true);
+  });
+});

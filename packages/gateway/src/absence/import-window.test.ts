@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { SourceType, AccountId, type DocumentInput } from "@omnesis/types";
+import { SourceType, AccountId, continuationExternalId, type DocumentInput } from "@omnesis/types";
 import { getSyncState } from "../data/repositories/SyncStateRepository.js";
 import {
   preparePendingSourcePage,
@@ -29,7 +29,7 @@ import {
   sweepDueAbsences,
   countPendingAbsences,
 } from "../data/repositories/AbsenceRepository.js";
-import { createDatabase, upsertDocuments, deleteDocumentsByIds } from "../db.js";
+import { createDatabase, upsertDocuments, deleteWholeDocumentsByIds } from "../db.js";
 import { planRestorerSnapshot } from "./restorer-snapshot.js";
 import {
   IMPORT_PROTECTED_IDS_SQL,
@@ -73,14 +73,15 @@ function observe(
 function ageAbsences() {
   for (let i = 0; i < 3; i++) observe(NOW + i * DAY);
 }
-function sweep(importPolicy?: AbsenceImportPolicy) {
+/** Sweep what is due; `only` hands the sweep the absences of those documents alone. */
+function sweep(importPolicy?: AbsenceImportPolicy, only?: readonly string[]) {
   const now = NOW + 3 * DAY;
   const due = listDueAbsences(db, {
     dueBefore: now - DAY,
     minObservations: 3,
     limit: 200,
     importPolicy,
-  });
+  }).filter((row) => only === undefined || only.includes(row.externalId));
   return sweepDueAbsences(
     db,
     due.map((row) => row.documentId),
@@ -89,9 +90,16 @@ function sweep(importPolicy?: AbsenceImportPolicy) {
       dueBefore: now - DAY,
       now,
       importWindows: due.flatMap((row) => (row.importWindow ? [row.importWindow] : [])),
-      deleteDocumentsByIds,
+      deleteDocumentsByIds: deleteWholeDocumentsByIds,
     },
   );
+}
+/** The parts of one split document, first part first. */
+function split(base: string, parts: number, createdAt?: string): DocumentInput[] {
+  return Array.from({ length: parts }, (_, index) => ({
+    ...doc(continuationExternalId(base, index + 1), createdAt),
+    continuation: { of: base, part: index + 1, parts },
+  }));
 }
 function remaining() {
   return db.prepare("SELECT external_id FROM documents ORDER BY external_id").all();
@@ -123,6 +131,32 @@ test("filtered snapshots never delete retained history while observable omission
   }
   expect(sweep(limited).deletedDocumentIds).toHaveLength(1);
   expect(remaining()).toEqual([{ external_id: "old" }]);
+});
+
+test("sweeping one part of a split document inside the window deletes every part of it", () => {
+  const recent = split("recent", 3, "2026-05-20T00:00:00Z");
+  upsertDocuments(db, [...recent, doc("new", "2026-05-21T00:00:00Z")]);
+  for (let i = 0; i < 3; i++) observe(NOW + i * DAY, limited);
+
+  // A later part's absence, handed over alone, deletes nothing while the
+  // document it continues is stored.
+  expect(sweep(limited, [recent[1]!.externalId]).deletedDocumentIds).toEqual([]);
+  expect(remaining()).toHaveLength(4);
+
+  // The first part's absence, and no other, takes the whole.
+  expect(sweep(limited, [recent[0]!.externalId]).deletedDocumentIds).toHaveLength(3);
+  expect(remaining()).toEqual([{ external_id: "new" }]);
+});
+
+test("a split document older than the window keeps every part, whichever part is swept", () => {
+  const old = split("old", 3);
+  upsertDocuments(db, old);
+  ageAbsences();
+
+  for (const part of old) {
+    expect(sweep(limited, [part.externalId]).deletedDocumentIds).toEqual([]);
+  }
+  expect(remaining()).toEqual(old.map((part) => ({ external_id: part.externalId })));
 });
 
 test("narrowing maxAge revokes existing due absences even without another source snapshot", () => {
@@ -197,7 +231,7 @@ test("a shared config revision revokes queued plans and due deletion batches", (
         dueBefore: NOW + 2 * DAY,
         now: NOW + 3 * DAY,
         importWindows: due.map((row) => row.importWindow!),
-        deleteDocumentsByIds,
+        deleteDocumentsByIds: deleteWholeDocumentsByIds,
       },
     ).deletedDocumentIds,
   ).toEqual([]);
@@ -227,7 +261,7 @@ test("a source row edit also revokes a queued due deletion batch", () => {
         dueBefore: NOW + 2 * DAY,
         now: NOW + 3 * DAY,
         importWindows: due.map((row) => row.importWindow!),
-        deleteDocumentsByIds,
+        deleteDocumentsByIds: deleteWholeDocumentsByIds,
       },
     ).deletedDocumentIds,
   ).toEqual([]);
@@ -298,7 +332,7 @@ test("a revision change during deletion rolls back documents, audit and cascades
       now: NOW + 3 * DAY,
       importWindows: due.map((row) => row.importWindow!),
       deleteDocumentsByIds: (database, ids) => {
-        const removed = deleteDocumentsByIds(database, ids);
+        const removed = deleteWholeDocumentsByIds(database, ids);
         Atomics.store(revision, 0, 1);
         return removed;
       },
@@ -359,7 +393,7 @@ test("a new observer between due selection and deletion requires fresh import au
         dueBefore: NOW + 2 * DAY,
         now: NOW + 3 * DAY,
         importWindows: due.map((row) => row.importWindow!),
-        deleteDocumentsByIds,
+        deleteDocumentsByIds: deleteWholeDocumentsByIds,
       },
     ).deletedDocumentIds,
   ).toEqual([]);

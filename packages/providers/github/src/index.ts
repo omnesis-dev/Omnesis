@@ -348,7 +348,8 @@ export default defineProvider<GithubContext>({
       icon: githubThreadsIcon,
       contract: {
         // 2: every document carries the id of its repository (`extra.repositoryIds`).
-        outputRevision: 2,
+        // 3: every document declares its posts as items.
+        outputRevision: 3,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never
         // reaches `sync`.

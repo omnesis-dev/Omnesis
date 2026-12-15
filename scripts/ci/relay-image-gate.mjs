@@ -22,6 +22,10 @@
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 
 export const REPOSITORY = "omnesis-dev/Omnesis";
+// macos-desktop.yml marks only this diagnostic continue-on-error.
+// GitHub still reports its failure in the jobs API for a successful dispatch.
+const OPTIONAL_INTEL_AX =
+  "desktop / External AX control diagnostic (Intel; not the full native gate)";
 const SOURCE_STEP = "Verify fixed source revision";
 
 export const REQUIRED_JOBS = Object.freeze([
@@ -115,7 +119,8 @@ export function validateValidationRun(run, jobs, freshRun) {
       job.run_id !== id ||
       job.run_attempt !== attempt ||
       job.status !== "completed" ||
-      !["success", "skipped"].includes(job.conclusion)
+      (!["success", "skipped"].includes(job.conclusion) &&
+        !(job.name === OPTIONAL_INTEL_AX && job.conclusion === "failure"))
     ) {
       throw new Error("Validation has an incomplete, failed or ambiguous job");
     }

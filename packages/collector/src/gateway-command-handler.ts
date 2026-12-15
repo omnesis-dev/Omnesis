@@ -18,7 +18,7 @@ import type { CommandDispatch } from "./ws-command-dispatch.js";
  * assigns here. Only the hand-off is ordered; handlers still run concurrently.
  */
 export function createGatewayCommandHandler(
-  requireSourceContract: () => Promise<void>,
+  requireSourceContract: () => Promise<unknown>,
   dispatchers: ReadonlyArray<Pick<CommandDispatch, "handle">>,
 ): (command: WsCommand) => Promise<unknown> {
   const dispatch = (command: WsCommand): unknown => {

@@ -243,6 +243,29 @@ describe("timers and the queue behind them", () => {
     expect(parked[1]).toMatchObject({ docId: "doc-2", failure: null });
   });
 
+  it("names the item of a parked item nomination, and nothing for a document's", () => {
+    const itemId = "chat+g.us:3EB0/1?x=#y 🧾";
+    const parked = render({
+      snapshot: {
+        ...SNAPSHOT,
+        parked: [
+          { nodeId: "sift", docId: "doc-1", itemId, seq: 400, atMs: AT },
+          { nodeId: "sift", docId: "doc-2", seq: 401, atMs: AT + 60_000 },
+        ],
+      },
+    }).parked;
+    expect(parked[0]).toMatchObject({ docId: "doc-1", itemId, failure: "budget" });
+    expect(parked[1]).not.toHaveProperty("itemId");
+    // A document nomination's row is the row it always was.
+    expect(render().parked[0]).toEqual({
+      nodeId: "sift",
+      docId: "doc-1",
+      seq: 400,
+      at: new Date(AT).toISOString(),
+      failure: "budget",
+    });
+  });
+
   it("reports no class rather than a guessed one once the trace has rolled off", () => {
     expect(render({ traces: [] }).parked.map((nomination) => nomination.failure)).toEqual([
       null,

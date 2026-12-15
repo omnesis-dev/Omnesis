@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { validateDocumentEventProfile } from "@omnesis/source-sdk";
 import { ProviderId, SourceId } from "@omnesis/types";
-import { DAVID, JAMIE, MAYA, msg } from "./fake-discord.js";
+import { DAVID, JAMIE, MAYA, TICKER_BOT, msg } from "./fake-discord.js";
 import { normalizeChannelDay } from "./normalizer.js";
 import discordProvider, { DISCORD_OUTPUT_REVISION } from "./index.js";
 import type { DocumentMetadataFieldSpec } from "@omnesis/source-sdk";
@@ -34,7 +34,7 @@ const doc = normalizeChannelDay(
     msg("30", JAMIE, "2026-03-08T09:03:00.000Z", "on it"),
   ],
   { providerId: ProviderId("discord:9"), sourceId: SourceId("discord:9"), selfUserId: MAYA.id },
-)!;
+)[0];
 
 function readPath(path: string): unknown {
   return path
@@ -72,5 +72,39 @@ describe("discord documentEventProfile", () => {
       expect(TYPE_CHECKS[field.type](value), `${field.path} is ${field.type}`).toBe(true);
       if (field.allowedValues) expect(field.allowedValues, field.path).toContain(value);
     }
+  });
+
+  it("declares items with exactly the flags a message can carry", () => {
+    expect(profile.items).toEqual({
+      noun: "message",
+      authored: true,
+      threaded: true,
+      flags: ["fromSelf", "mentionsSelf", "repliesToSelf", "automated", "edited"],
+    });
+    const asked = msg("30", MAYA, "2026-03-08T09:00:00.000Z", "who can review?");
+    const [day] = normalizeChannelDay(
+      { id: "30", guildId: "1", guildName: "Northstar Labs", name: "general", kind: "text" },
+      "2026-03-08",
+      [
+        asked,
+        msg("30", TICKER_BOT, "2026-03-08T09:01:00.000Z", `<@${MAYA.id}> me`, {
+          type: 19,
+          referenced_message: asked,
+          mentions: [MAYA],
+          edited_timestamp: "2026-03-08T09:02:00.000Z",
+        }),
+      ],
+      { providerId: ProviderId("discord:9"), sourceId: SourceId("discord:9"), selfUserId: MAYA.id },
+    );
+    const emitted = new Set(day.items!.items.flatMap((item) => item.flags ?? []));
+    expect(emitted).toEqual(new Set(profile.items!.flags));
+    expect(day.items!.items.every((item) => item.author)).toBe(true);
+    expect(day.items!.items.some((item) => item.parent)).toBe(true);
+  });
+
+  it("counts messages under the message-count meaning", () => {
+    const field = profile.metadataFields!.find((f) => f.path === "extra.messageCount")!;
+    expect(field.semantics).toBe("message-count");
+    expect(readPath(field.path)).toBe(doc.items!.items.length);
   });
 });

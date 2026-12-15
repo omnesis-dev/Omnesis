@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
-  buildAttachmentDocument,
+  attachmentDocumentIds,
+  buildAttachmentDocuments,
   computeContentHash,
   createLogger,
   deriveAttachmentStableId,
@@ -18,7 +19,15 @@ import {
   shouldExtractAttachment,
 } from "@omnesis/core";
 import { makeCursorValidator, SnapshotEnumeration } from "@omnesis/source-sdk";
-import { SourceId, ProviderId, SyncError, isTransientSyncError } from "@omnesis/types";
+import {
+  SourceId,
+  ProviderId,
+  SyncError,
+  DOCUMENT_CONTINUATION_MAX_PARTS,
+  continuationExternalIds,
+  isTransientSyncError,
+  renderTextParts,
+} from "@omnesis/types";
 import type {
   AttachmentExtractionConfig,
   AttachmentExtractFn,
@@ -30,12 +39,25 @@ import type {
   DocumentInput,
   ProviderId as ProviderIdType,
   SourceId as SourceIdType,
+  SyncIssue,
+  TextPart,
 } from "@omnesis/types";
 
 const log = createLogger("source:imap");
 const PAGE_SIZE = 50;
 const METADATA_PAGE_SIZE = 500;
-const MAX_BODY_BYTES = 512 * 1024;
+/**
+ * The most body text one document carries. A longer body continues in
+ * further documents, so nothing of it is left out of the index.
+ */
+export const MAX_BODY_CHARS = 512 * 1024;
+/**
+ * The most of one message's text the collector downloads. A page's bodies are
+ * held in memory together, so the read has a ceiling; it sits sixteen
+ * documents' worth above {@link MAX_BODY_CHARS} so that mail a person wrote
+ * or reads is never cut, and a message that does reach it is reported.
+ */
+export const MAX_BODY_FETCH_BYTES = 8 * 1024 * 1024;
 const RETAINED_CLIENT_IDLE_MS = 30_000;
 const MAX_MAILBOXES = 500;
 const MAX_MAILBOX_LIST_BYTES = 8 * 1024 * 1024;
@@ -139,9 +161,27 @@ export interface ImapEmailSourceOptions {
   maxPresentIds?: number;
 }
 
+/**
+ * What the cursor remembers about a message that is not one ordinary
+ * document: how many documents its body took when more than one, whether
+ * its text reached the download ceiling, and how many documents each
+ * attachment's text took when more than one, by the attachment's stable id.
+ */
+export interface ImapLargeMessage {
+  parts?: number;
+  cut?: true;
+  attachmentParts?: Record<string, number>;
+}
+
 export interface ImapEmailCursor extends SyncCursor {
   phase: "bootstrap" | "incremental";
   mailboxes: Record<string, { uidValidity: string; lastUid: number }>;
+  /**
+   * The messages that are not one ordinary document, by external id. The UID
+   * cursor never reads a synced message again, so this is the only record of
+   * the further documents a long body took; the snapshot names them from it.
+   */
+  largeMessages?: Record<string, ImapLargeMessage>;
   pendingMailboxPaths?: string[];
   activeMailbox?: {
     path: string;
@@ -256,6 +296,9 @@ export class ImapEmailSource {
         }
       }
       const documents: DocumentInput[] = [];
+      const largeMessages: Record<string, ImapLargeMessage> = { ...cursor?.largeMessages };
+      const large = (): Pick<ImapEmailCursor, "largeMessages"> =>
+        Object.keys(largeMessages).length > 0 ? { largeMessages } : {};
       const path = activeMailbox?.path ?? pendingMailboxPaths[0];
 
       if (path) {
@@ -291,7 +334,7 @@ export class ImapEmailSource {
             : [];
         const remainingUids = sortedBoundedUids(uids, afterUid, highWaterUid);
         const pageUids = remainingUids.slice(0, PAGE_SIZE);
-        const rows = pageUids.length > 0 ? await client.fetch(pageUids, MAX_BODY_BYTES) : [];
+        const rows = pageUids.length > 0 ? await client.fetch(pageUids, MAX_BODY_FETCH_BYTES) : [];
         const rowsByUid = new Map<number, ImapMessage>();
         for (const row of rows) {
           if (rowsByUid.has(row.uid)) throw new Error("IMAP server returned duplicate fetched UID");
@@ -305,9 +348,16 @@ export class ImapEmailSource {
           const date = messageDate(row);
           if (!date) throw new Error("IMAP message has no valid date");
           if (this.cutoff && date.getTime() < this.cutoff.getTime()) continue;
-          documents.push(
-            ...(await this.normalize(client, path, uidValidity, row, date, sentMailbox)),
+          const normalized = await this.normalize(
+            client,
+            path,
+            uidValidity,
+            row,
+            date,
+            sentMailbox,
           );
+          documents.push(...normalized);
+          recordLargeMessage(largeMessages, normalized);
         }
 
         if (remainingUids.length > pageUids.length) {
@@ -323,6 +373,7 @@ export class ImapEmailSource {
                 ...activeMailbox,
                 afterUid: pageUids.at(-1) ?? afterUid,
               },
+              ...large(),
             },
             hasMore: true,
             progress: this.historyCoverage(cursor?.phase ?? "bootstrap", documents.length),
@@ -341,6 +392,7 @@ export class ImapEmailSource {
               phase: cursor?.phase ?? "bootstrap",
               mailboxes,
               pendingMailboxPaths,
+              ...large(),
             },
             hasMore: true,
             progress: this.historyCoverage(cursor?.phase ?? "bootstrap", documents.length),
@@ -348,7 +400,7 @@ export class ImapEmailSource {
         }
       }
 
-      const snapshot = await this.listPresentExternalIds(client, listed, mailboxes);
+      const snapshot = await this.listPresentExternalIds(client, listed, mailboxes, largeMessages);
       const renumbered = snapshot.gaps.map((gap) => gap.partition);
       if (renumbered.length > 0) {
         // Every mailbox that moved has to be walked again from UID 1, so this
@@ -368,18 +420,29 @@ export class ImapEmailSource {
             phase: "bootstrap",
             mailboxes,
             pendingMailboxPaths: renumbered,
+            ...large(),
           },
           hasMore: true,
           progress: this.historyCoverage("bootstrap", documents.length),
         };
       }
       const issue = snapshot.withheldIssue();
+      const presentExternalIds = snapshot.result();
+      // A complete enumeration is also the list of messages that still
+      // exist: what it does not name is forgotten here, as the gateway
+      // forgets its documents.
+      if (presentExternalIds !== undefined && Object.keys(largeMessages).length > 0) {
+        const present = new Set(presentExternalIds);
+        for (const id of Object.keys(largeMessages)) {
+          if (!present.has(id)) delete largeMessages[id];
+        }
+      }
       return {
         documents,
         deletedExternalIds: [],
-        presentExternalIds: snapshot.result(),
-        issues: issue ? [issue] : [],
-        cursor: { phase: "incremental", mailboxes },
+        presentExternalIds,
+        issues: [...(issue ? [issue] : []), ...cutIssues(largeMessages)],
+        cursor: { phase: "incremental", mailboxes, ...large() },
         hasMore: false,
         progress: this.historyCoverage("incremental", documents.length),
       };
@@ -489,7 +552,12 @@ export class ImapEmailSource {
     client: ImapClient,
     mailboxes: ImapMailbox[],
     expected: ImapEmailCursor["mailboxes"],
+    largeMessages: Readonly<Record<string, ImapLargeMessage>>,
   ): Promise<SnapshotEnumeration> {
+    // Every document a message's body took: the message's own id, then one
+    // per further part the cursor recorded for it.
+    const bodyIds = (messageId: string): string[] =>
+      continuationExternalIds(messageId, largeMessages[messageId]?.parts ?? 1);
     const snapshot = new SnapshotEnumeration(mailboxes.map((mailbox) => mailbox.path));
     let scannedUids = 0;
     for (const mailbox of mailboxes) {
@@ -536,8 +604,10 @@ export class ImapEmailSource {
       const wantAttachments = this.attachmentsEnabled();
       if (!this.cutoff && !wantAttachments) {
         for (const uid of bounded) {
-          ids.push(externalId(mailbox.path, state.uidValidity, uid));
-          assertPresentIdLimit(alreadyCovered + ids.length, this.maxPresentIds);
+          for (const id of bodyIds(externalId(mailbox.path, state.uidValidity, uid))) {
+            ids.push(id);
+            assertPresentIdLimit(alreadyCovered + ids.length, this.maxPresentIds);
+          }
         }
         snapshot.cover(mailbox.path, ids);
         continue;
@@ -556,9 +626,15 @@ export class ImapEmailSource {
             if (row.date.getTime() < this.cutoff.getTime()) continue;
           }
           const messageId = externalId(mailbox.path, state.uidValidity, uid);
-          ids.push(messageId);
-          assertPresentIdLimit(alreadyCovered + ids.length, this.maxPresentIds);
-          for (const childId of this.attachmentChildIds(messageId, row.attachments)) {
+          for (const id of bodyIds(messageId)) {
+            ids.push(id);
+            assertPresentIdLimit(alreadyCovered + ids.length, this.maxPresentIds);
+          }
+          for (const childId of this.attachmentChildIds(
+            messageId,
+            row.attachments,
+            largeMessages[messageId]?.attachmentParts,
+          )) {
             ids.push(childId);
             assertPresentIdLimit(alreadyCovered + ids.length, this.maxPresentIds);
           }
@@ -605,14 +681,22 @@ export class ImapEmailSource {
     return { eligible, skipped };
   }
 
+  /**
+   * The child documents of a message's eligible attachments: every part of
+   * each, from the part counts the cursor recorded when it read them.
+   */
   private attachmentChildIds(
     messageExternalId: string,
     parts: ImapAttachmentPart[] | undefined,
+    recordedParts: Readonly<Record<string, number>> | undefined,
   ): string[] {
-    return this.classifyAttachments(parts).eligible.map(
-      ({ part, mimeType }) =>
-        `${messageExternalId}/att/${deriveAttachmentStableId(part.filename, part.size, mimeType)}`,
-    );
+    return this.classifyAttachments(parts).eligible.flatMap(({ part, mimeType }) => {
+      const stableId = deriveAttachmentStableId(part.filename, part.size, mimeType);
+      // Read as an own property: the id is derived from a sender's filename.
+      const count =
+        recordedParts && Object.hasOwn(recordedParts, stableId) ? recordedParts[stableId] : 1;
+      return attachmentDocumentIds(messageExternalId, stableId, count);
+    });
   }
 
   private async normalize(
@@ -720,27 +804,41 @@ export class ImapEmailSource {
       }
     }
 
-    let content = [
-      `# ${title}`,
-      "",
-      from?.length ? `**From:** ${from.join(", ")}` : "",
-      to?.length ? `**To:** ${to.join(", ")}` : "",
-      cc?.length ? `**Cc:** ${cc.join(", ")}` : "",
-      `**Date:** ${createdAt}`,
-      "",
-      "---",
-      "",
-      body,
-    ]
-      .filter(Boolean)
-      .join("\n");
-    if (attachmentInfos.length > 0) {
-      content += formatAttachmentMarkers(attachmentInfos);
+    const truncated = message.truncated ?? false;
+    if (truncated) {
+      log.warn(
+        `The text of UID ${message.uid} in ${mailbox} reached the ${MAX_BODY_FETCH_BYTES}-byte download limit; what follows it is not indexed`,
+      );
     }
-    const emailDoc: DocumentInput = {
+    const partTitle = (part: number, parts: number): string =>
+      part === 1 ? title : `${title} (part ${part} of ${parts})`;
+    const rendered = renderTextParts({
+      externalId: stableId,
+      maxChars: MAX_BODY_CHARS,
+      body,
+      header: (part, parts) =>
+        [
+          `# ${partTitle(part, parts)}`,
+          from?.length ? `**From:** ${from.join(", ")}` : "",
+          to?.length ? `**To:** ${to.join(", ")}` : "",
+          cc?.length ? `**Cc:** ${cc.join(", ")}` : "",
+          `**Date:** ${createdAt}`,
+          "---",
+          // A message without a body ends at the rule.
+          ...(body ? [""] : []),
+        ]
+          .filter((line, index, lines) => line !== "" || index === lines.length - 1)
+          .join("\n"),
+      // The attachment markers belong to the message once, with the list in
+      // the first part's metadata.
+      footer: (part) =>
+        part === 1 && attachmentInfos.length > 0 ? formatAttachmentMarkers(attachmentInfos) : "",
+    });
+    const partDoc = ({ externalId: id, content, continuation, part, parts }: TextPart) => ({
       providerId: this.providerId,
       sourceId: this.id,
-      externalId: stableId,
+      externalId: id,
+      ...(continuation ? { continuation } : {}),
       // The mailbox this message lives in. The path alone, without the
       // UIDVALIDITY the external id also carries: a renumbered mailbox is still
       // the same mailbox, and the next full read of it is what removes the
@@ -753,7 +851,7 @@ export class ImapEmailSource {
       // reach documents that already say which mailbox they are in, and a key
       // that appears on the day it is first needed reaches none of them.
       partitionKey: mailbox,
-      title,
+      title: partTitle(part, parts),
       content,
       contentHash: computeContentHash(content),
       metadata: {
@@ -773,17 +871,22 @@ export class ImapEmailSource {
           inReplyTo: message.envelope.inReplyTo,
           references: message.references,
           threadId,
-          truncated: message.truncated ?? false,
-          ...(attachmentInfos.length > 0 ? { attachments: attachmentInfos } : {}),
+          truncated,
+          ...(part === 1 && attachmentInfos.length > 0 ? { attachments: attachmentInfos } : {}),
         },
       },
       sourceCreatedAt: createdAt,
       sourceUpdatedAt: createdAt,
-    };
+    });
+    const [emailDoc, ...laterParts] = rendered.map((part): DocumentInput => partDoc(part)) as [
+      DocumentInput,
+      ...DocumentInput[],
+    ];
     return [
       emailDoc,
-      ...pendingAttachments.map((pending) =>
-        buildAttachmentDocument(emailDoc, pending.filename, pending.extractionResult, {
+      ...laterParts,
+      ...pendingAttachments.flatMap((pending) =>
+        buildAttachmentDocuments(emailDoc, pending.filename, pending.extractionResult, {
           mimeType: pending.mimeType,
           sizeBytes: pending.sizeBytes,
         }),
@@ -808,6 +911,31 @@ export function isImapEmailCursor(value: unknown): value is ImapEmailCursor {
     const mailbox = entry as Record<string, unknown>;
     if (typeof mailbox.uidValidity !== "string" || mailbox.uidValidity.length === 0) return false;
     if (!isUid(mailbox.lastUid)) return false;
+  }
+  if (cursor.largeMessages !== undefined) {
+    if (
+      !cursor.largeMessages ||
+      typeof cursor.largeMessages !== "object" ||
+      Array.isArray(cursor.largeMessages)
+    ) {
+      return false;
+    }
+    for (const entry of Object.values(cursor.largeMessages)) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+      const { parts, cut, attachmentParts } = entry as Record<string, unknown>;
+      if (parts !== undefined && !isPartCount(parts)) return false;
+      if (cut !== undefined && cut !== true) return false;
+      if (attachmentParts !== undefined) {
+        if (
+          !attachmentParts ||
+          typeof attachmentParts !== "object" ||
+          Array.isArray(attachmentParts) ||
+          !Object.values(attachmentParts).every(isPartCount)
+        ) {
+          return false;
+        }
+      }
+    }
   }
   if (cursor.pendingMailboxPaths !== undefined) {
     if (
@@ -917,7 +1045,66 @@ function assertPresentIdLimit(count: number, limit: number): void {
   }
 }
 
+/** Whether a stored value is the part count of something that took more than one document. */
+function isPartCount(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 2 &&
+    value <= DOCUMENT_CONTINUATION_MAX_PARTS
+  );
+}
+
 // Known bug: #96 — a message moved between folders gets a new id, so a move reads as a create plus a delete.
+/**
+ * Record what a message's documents say the cursor must remember, or forget
+ * the message when it and each of its attachments is one ordinary document.
+ * The first document is the message; an attachment whose text took several
+ * documents is counted from its first part.
+ */
+function recordLargeMessage(
+  largeMessages: Record<string, ImapLargeMessage>,
+  documents: readonly DocumentInput[],
+): void {
+  const emailDoc = documents[0];
+  if (!emailDoc) return;
+  const parts = emailDoc.continuation?.parts ?? 1;
+  const cut = emailDoc.metadata.extra?.truncated === true;
+  const childPrefix = `${emailDoc.externalId}/att/`;
+  const attachmentParts: Record<string, number> = {};
+  for (const doc of documents) {
+    const split = doc.continuation;
+    if (!split || split.part !== 1 || split.parts === 1) continue;
+    if (!doc.externalId.startsWith(childPrefix)) continue;
+    attachmentParts[doc.externalId.slice(childPrefix.length)] = split.parts;
+  }
+  const splitAttachments = Object.keys(attachmentParts).length > 0;
+  if (parts > 1 || cut || splitAttachments) {
+    largeMessages[emailDoc.externalId] = {
+      ...(parts > 1 ? { parts } : {}),
+      ...(cut ? { cut: true as const } : {}),
+      ...(splitAttachments ? { attachmentParts } : {}),
+    };
+  } else {
+    delete largeMessages[emailDoc.externalId];
+  }
+}
+
+/** The messages whose text reached the download ceiling, as the issue an operator sees. */
+function cutIssues(largeMessages: Readonly<Record<string, ImapLargeMessage>>): SyncIssue[] {
+  const count = Object.values(largeMessages).filter((entry) => entry.cut).length;
+  if (count === 0) return [];
+  return [
+    {
+      scope: "item",
+      kind: "unknown",
+      code: "imap-oversized-message",
+      count,
+      message: `${count} message${count === 1 ? " has" : "s have"} more than ${MAX_BODY_FETCH_BYTES / (1024 * 1024)} MiB of text. ${count === 1 ? "Its" : "Their"} text is indexed up to that point; the rest is not.`,
+    },
+  ];
+}
+
 function externalId(mailbox: string, uidValidity: string, uid: number): string {
   return `${Buffer.from(mailbox).toString("base64url")}:${uidValidity}:${uid}`;
 }

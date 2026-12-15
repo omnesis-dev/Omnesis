@@ -93,6 +93,17 @@ export interface DocumentUpsertedEvent {
   contentChanged: boolean;
 }
 
+/**
+ * A write left a document as it was and changed what it declares about its
+ * items: a source that starts declaring items re-sends bodies the gateway
+ * already holds. Nothing a document subscriber reads moved, so this is not a
+ * `document.upserted`; it exists for whoever keeps an account of items.
+ */
+export interface DocumentItemsDeclaredEvent {
+  /** The document as stored; identical to what it was before the write. */
+  document: DocumentProjection;
+}
+
 /** A document was deleted from `documents`. */
 export interface DocumentDeletedEvent {
   id: string;
@@ -112,6 +123,7 @@ export interface AnalyticsRowInsertedEvent {
 
 export type EventMap = {
   "document.upserted": DocumentUpsertedEvent;
+  "document.items_declared": DocumentItemsDeclaredEvent;
   "document.deleted": DocumentDeletedEvent;
   "analytics_row.inserted": AnalyticsRowInsertedEvent;
 };

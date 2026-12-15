@@ -10,6 +10,11 @@ func documentInspectionURLAction(readOnly: Bool, original: OpenURLAction) -> Ope
     readOnly ? OpenURLAction { _ in .discarded } : original
 }
 
+/// The anchors of the item rows a document screen currently shows.
+final class DocumentRowsOnScreen {
+    var anchors: Set<String> = []
+}
+
 /// Single-document view shown when the user taps a search result or a
 /// recent-document row. Loads the full doc + people + attachments via
 /// the SearchClient, renders the body, and offers tap-through to the
@@ -31,8 +36,25 @@ struct DocumentDetailView: View {
     var onDeleted: ((String) -> Void)?
     /// Filter inspection reads a record without offering mutations or leaving that inspection.
     var readOnly = false
+    /// The item to scroll to and highlight once the document is on screen.
+    var focusItemId: String?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.timeZone) private var timeZone
+    /// The item row VoiceOver stands on, by anchor.
+    @AccessibilityFocusState private var focusedAnchor: String?
+    /// The item rows on screen. Kept outside the view's state so a row
+    /// scrolling into view redraws nothing.
+    @State private var rowsOnScreen = DocumentRowsOnScreen()
 
     @State private var doc: DocumentDetail?
+    /// The body cut along the document's items; nil renders the body whole.
+    @State private var bodyLayout: DocumentBodyLayout?
+    /// The row to bring on screen; the count makes a repeated request a new one.
+    @State private var reveal: (anchor: String, count: Int)?
+    @State private var highlightedAnchor: String?
+    @State private var pushedDocument: DocumentRoute?
+    @State private var pushedPerson: DocumentPersonRoute?
     @State private var people: [PersonMention] = []
     @State private var attachments: [DocumentAttachment] = []
     @State private var refs: DocumentRefs?
@@ -56,43 +78,72 @@ struct DocumentDetailView: View {
     @State private var deleteError: Error?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if loading, doc == nil {
-                    loadingHeader
-                } else if let loadError, doc == nil {
-                    GatewayErrorView(
-                        context: "load this document",
-                        error: loadError,
-                        onRetry: { Task { await load() } }
-                    )
-                    .frame(minHeight: GatewayErrorView.minScrollHeight)
-                } else if let doc {
-                    if let preview = doc.preview {
-                        DocumentPreviewBanner(preview: preview)
-                    }
-                    header(doc: doc)
-                    quickFacts(doc: doc)
-                    if !attachments.isEmpty {
-                        DocumentAttachmentStrip(attachments: attachments).disabled(readOnly)
-                    }
-                    if !doc.content.isEmpty {
-                        bodySection(doc: doc)
-                    }
-                    if shouldShowPagedContent(
-                        itemCount: annotations.count,
-                        paging: annotationsPaging
-                    ) {
-                        AnnotationsSection(
-                            title: "Enriched by Omnesis",
-                            annotations: annotations,
-                            paging: annotationsPaging,
-                            onLoadMore: { Task { await loadMoreAnnotations() } }
+        ScrollViewReader { proxy in
+            ScrollView {
+                pageStack {
+                    if loading, doc == nil {
+                        loadingHeader
+                    } else if let loadError, doc == nil {
+                        GatewayErrorView(
+                            context: "load this document",
+                            error: loadError,
+                            onRetry: { Task { await load() } }
                         )
+                        .frame(minHeight: GatewayErrorView.minScrollHeight)
+                    } else if let doc {
+                        if let preview = doc.preview {
+                            DocumentPreviewBanner(preview: preview)
+                        }
+                        header(doc: doc)
+                        quickFacts(doc: doc)
+                        if !attachments.isEmpty {
+                            DocumentAttachmentStrip(attachments: attachments).disabled(readOnly)
+                        }
+                        if let bodyLayout {
+                            itemizedBody(doc: doc, layout: bodyLayout)
+                        } else if !doc.content.isEmpty {
+                            continuationBar(doc: doc)
+                            bodySection(doc: doc)
+                        }
+                        if shouldShowPagedContent(
+                            itemCount: annotations.count,
+                            paging: annotationsPaging
+                        ) {
+                            AnnotationsSection(
+                                title: "Enriched by Omnesis",
+                                annotations: annotations,
+                                paging: annotationsPaging,
+                                onLoadMore: { Task { await loadMoreAnnotations() } }
+                            )
+                        }
                     }
                 }
+                .padding(Theme.Spacing.lg)
             }
-            .padding(Theme.Spacing.lg)
+            .onChange(of: reveal?.count) {
+                guard let anchor = reveal?.anchor else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+                    // A row the reader can already see stays where it is.
+                    if !rowsOnScreen.anchors.contains(anchor) { proxy.scrollTo(anchor, anchor: .center) }
+                    highlightedAnchor = anchor
+                }
+            }
+        }
+        .task(id: reveal?.count) {
+            guard let anchor = reveal?.anchor else { return }
+            // VoiceOver can stand on the row only once the scroll has built it.
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            focusedAnchor = anchor
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.5)) { highlightedAnchor = nil }
+        }
+        .navigationDestination(item: $pushedDocument) { route in
+            DocumentDetailView(documentId: route.documentId, presetTitle: route.title, focusItemId: route.itemId)
+        }
+        .navigationDestination(item: $pushedPerson) { person in
+            PersonDetailView(personId: person.id, presetName: person.name)
         }
         .background(Theme.bgPrimary.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -367,9 +418,76 @@ struct DocumentDetailView: View {
             MarkdownView(text: doc.content)
         }
     }
+}
 
-    // MARK: - Network
+// MARK: - Items
 
+@available(iOS 17.0, *)
+extension DocumentDetailView {
+    /// The page's sections. An itemized body puts one row per item straight
+    /// into a lazy stack, so a day of thousands of items builds only the rows
+    /// on screen; every other page keeps the eager stack.
+    @ViewBuilder
+    private func pageStack(@ViewBuilder content: () -> some View) -> some View {
+        if bodyLayout != nil {
+            LazyVStack(alignment: .leading, spacing: Theme.Spacing.md, content: content)
+        } else {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md, content: content)
+        }
+    }
+
+    @ViewBuilder
+    private func itemizedBody(doc: DocumentDetail, layout: DocumentBodyLayout) -> some View {
+        continuationBar(doc: doc)
+        FlatSectionHeader(title: "Content")
+        DocumentItemRows(
+            layout: layout,
+            noun: doc.itemNoun,
+            highlighted: highlightedAnchor,
+            focus: $focusedAnchor,
+            leavesDocument: !readOnly,
+            onOpenPerson: { pushedPerson = $0 },
+            onOpenReply: openReply,
+            onVisibility: { [rowsOnScreen] anchor, visible in
+                if visible { rowsOnScreen.anchors.insert(anchor) } else { rowsOnScreen.anchors.remove(anchor) }
+            }
+        )
+        continuationBar(doc: doc)
+    }
+
+    @ViewBuilder
+    private func continuationBar(doc: DocumentDetail) -> some View {
+        if let continuation = doc.continuation, continuation.parts > 1 {
+            DocumentContinuationBar(continuation: continuation, leavesDocument: !readOnly) { part in
+                pushedDocument = DocumentRoute(documentId: part.id, title: doc.title)
+            }
+        }
+    }
+
+    private func openReply(_ reply: DocumentBodyLayout.Reply) {
+        switch reply {
+        case .here(let anchor, _, _, _): revealRow(anchor)
+        case .elsewhere(let route, _): if !readOnly { pushedDocument = route }
+        case .unavailable: break
+        }
+    }
+
+    private func revealRow(_ anchor: String) {
+        reveal = (anchor, (reveal?.count ?? 0) + 1)
+    }
+
+    /// The calendar that says which day an item falls on: the reader's own, in `timeZone`.
+    private func itemCalendar(in timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar.current
+        calendar.timeZone = timeZone
+        return calendar
+    }
+}
+
+// MARK: - Network
+
+@available(iOS 17.0, *)
+extension DocumentDetailView {
     private func load() async {
         guard let client = store.search else {
             loadError = URLError(.cannotConnectToHost)
@@ -383,7 +501,18 @@ struct DocumentDetailView: View {
             // any secondary call fails we still show the body — the
             // refs/people/attachments rows just don't render.
             let fetchedDoc = try await client.getDocument(id: documentId)
+            let calendar = itemCalendar(in: timeZone)
+            let layout = await Task.detached {
+                DocumentBodyLayout.make(content: fetchedDoc.content, items: fetchedDoc.items, calendar: calendar)
+            }.value
+            bodyLayout = layout
             doc = fetchedDoc
+            if let focusItemId, reveal == nil, let anchor = layout?.anchor(forItem: focusItemId) {
+                // A row can be scrolled to only once the update that puts the
+                // rows on screen has been laid out.
+                try? await Task.sleep(for: .milliseconds(80))
+                revealRow(anchor)
+            }
             let outboundRequest = outboundRefsPaging.beginRefresh()
             let inboundRequest = inboundRefsPaging.beginRefresh()
             let nearDupesRequest = nearDupesPaging.beginRefresh()
@@ -541,9 +670,14 @@ struct DocumentDetailView: View {
 #if DEBUG
 @available(iOS 17.0, *)
 extension DocumentDetailView {
-    init(previewDocument: DocumentDetail, readOnly: Bool = false) {
+    init(previewDocument: DocumentDetail, readOnly: Bool = false, highlightItemId: String? = nil, timeZone: TimeZone = .current) {
         self.init(documentId: previewDocument.id, presetTitle: previewDocument.title, readOnly: readOnly)
+        var calendar = Calendar.current
+        calendar.timeZone = timeZone
+        let layout = DocumentBodyLayout.make(content: previewDocument.content, items: previewDocument.items, calendar: calendar)
         _doc = State(initialValue: previewDocument)
+        _bodyLayout = State(initialValue: layout)
+        _highlightedAnchor = State(initialValue: highlightItemId.flatMap { layout?.anchor(forItem: $0) })
         _loading = State(initialValue: false)
     }
 }
@@ -612,154 +746,6 @@ extension DocumentDetailView {
         .environment(AppStore.preview())
     }
     .preferredColorScheme(.dark)
-}
-
-/// Renders the same composition as `DocumentDetailView` body but
-/// against pre-loaded mock state, so the preview shows the lean
-/// document surface (header + content body + quick-facts strip).
-/// The right-rail data — people, attachments, refs — now lives in
-/// the tabbed `DocumentInspectorSheet` reached via the toolbar (i)
-/// button; that surface has its own preview.
-@available(iOS 17.0, *)
-struct DocumentDetailPreviewWrapper: View {
-    @Environment(AppStore.self) private var store
-    var doc: DocumentDetail = PreviewMocks.documentDetail
-    var meta = "Gmail · Email · 3d ago"
-    var annotations = PreviewMocks.documentAnnotations
-    var attachments: [DocumentAttachment] = []
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if let preview = doc.preview {
-                    DocumentPreviewBanner(preview: preview)
-                }
-                HStack(alignment: .top, spacing: 10) {
-                    SourceIconView(sourceId: doc.sourceId, store: store, size: 32)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(doc.title)
-                            .font(.title3.bold())
-                            .foregroundStyle(Theme.textPrimary)
-                        Text(meta)
-                            .scaledFont(size: 12)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-                .padding(.leading, 13)
-                .padding(.vertical, 4)
-                .overlay(alignment: .leading) {
-                    Theme.docTypeAccent(doc.documentType)
-                        .frame(width: 3)
-                        .clipShape(RoundedRectangle(cornerRadius: 1.5))
-                }
-                HStack(spacing: 8) {
-                    PreviewQuickFact(icon: "person.2", count: PreviewMocks.documentPeople.count, label: "people")
-                    PreviewQuickFact(
-                        icon: "paperclip",
-                        count: attachments.isEmpty ? PreviewMocks.documentAttachments.count : attachments.count,
-                        label: attachments.count > 1 ? "attachments" : "attachment"
-                    )
-                    PreviewQuickFact(icon: "arrow.up.right", count: PreviewMocks.documentRefs.outbound.count, label: "out")
-                    PreviewQuickFact(icon: "arrow.down.left", count: PreviewMocks.documentRefs.inbound.count, label: "in")
-                    Spacer()
-                }
-                if !attachments.isEmpty {
-                    DocumentAttachmentStrip(attachments: attachments)
-                }
-                FlatSection("Content") {
-                    MarkdownView(text: doc.content)
-                }
-                if !annotations.isEmpty {
-                    AnnotationsSection(title: "Enriched by Omnesis", annotations: annotations)
-                }
-            }
-            .padding(Theme.Spacing.lg)
-        }
-        .background(Theme.bgPrimary.ignoresSafeArea())
-        .navigationTitle(doc.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .preferredColorScheme(.dark)
-    }
-}
-
-@available(iOS 17.0, *)
-#Preview("Document detail — notes day") {
-    NavigationStack {
-        NotesDayPreviewWrapper()
-            .environment(AppStore.preview())
-    }
-}
-
-/// Static render of a generated Notes day document: header + content plus
-/// the Manage-notes toolbar action. The live view shows the same button
-/// when its `manageNotesLink()` resolves (Notes source + paired device);
-/// the predicate itself is unit-tested in `NotesManageLinkTests`.
-@available(iOS 17.0, *)
-struct NotesDayPreviewWrapper: View {
-    @Environment(AppStore.self) private var store
-
-    var body: some View {
-        let doc = PreviewMocks.notesDayDocument
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                HStack(alignment: .top, spacing: 10) {
-                    SourceIconView(sourceId: doc.sourceId, store: store, size: 32)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(doc.title)
-                            .font(.title3.bold())
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("Notes · note")
-                            .scaledFont(size: 12)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-                .padding(.leading, 13)
-                .padding(.vertical, 4)
-                .overlay(alignment: .leading) {
-                    Theme.docTypeAccent(doc.documentType)
-                        .frame(width: 3)
-                        .clipShape(RoundedRectangle(cornerRadius: 1.5))
-                }
-                FlatSection("Content") {
-                    MarkdownView(text: doc.content)
-                }
-            }
-            .padding(Theme.Spacing.lg)
-        }
-        .background(Theme.bgPrimary.ignoresSafeArea())
-        .navigationTitle(doc.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Image(systemName: "square.and.pencil")
-                    .tint(Theme.accent)
-                    .accessibilityLabel("Manage notes")
-            }
-        }
-        .preferredColorScheme(.dark)
-    }
-}
-
-private struct PreviewQuickFact: View {
-    let icon: String
-    let count: Int
-    let label: String
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 9))
-                .foregroundStyle(Theme.accent)
-            Text("\(count)")
-                .scaledFont(size: 11, weight: .semibold)
-                .foregroundStyle(Theme.textPrimary)
-                .monospacedDigit()
-            Text(label)
-                .scaledFont(size: 11)
-                .foregroundStyle(Theme.textMuted)
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-    }
 }
 #endif
 #endif

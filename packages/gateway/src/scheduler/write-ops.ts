@@ -151,6 +151,9 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // because chunking opens a re-insertion race (a fresh sync re-adds docs
   // between chunk yields) and a crash-durability gap, both of which need their
   // own handling before it's safe.
+  // One bounded step of removing a source's item rows ahead of the wipe that
+  // follows it; it runs at the wipe's priority so the two stay in order.
+  { name: "db.deleteSourceItemsStep", priority: "user" },
   { name: "db.deleteAllBySource", priority: "user" },
   { name: "db.deleteAllByStream", priority: "user" },
   { name: "db.deleteAllByProvider", priority: "user" },

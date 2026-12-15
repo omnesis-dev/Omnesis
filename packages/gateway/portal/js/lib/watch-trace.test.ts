@@ -391,3 +391,60 @@ describe("naming the keys a trace wrote", () => {
     expect(watchKeyDisplay("person=p-1", new Map())).toBe("person=p-1");
   });
 });
+
+describe("the items a firing was about", () => {
+  function firingOf(items: unknown) {
+    const { paths } = readWatchHistory({
+      paths: [
+        {
+          seq: 21,
+          outcome: "fired",
+          nodes: [],
+          firings: [{ nodeId: "messages", keyHash: "k", documents: [], payload: {}, items }],
+        },
+      ],
+    });
+    return paths[0].firings[0];
+  }
+
+  test("are read off each firing, with the author and words a gateway adds", () => {
+    expect(
+      firingOf([
+        { id: "chat+g.us:3EB0/1", docId: "doc-a", at: "2026-05-04T08:16:00.000Z" },
+        {
+          id: "chat+g.us:3EB0/2",
+          docId: "doc-a",
+          at: "2026-05-04T08:17:00.000Z",
+          author: "Maya Reeves",
+          excerpt: "The invoice is attached.",
+        },
+      ]).items,
+    ).toEqual([
+      {
+        id: "chat+g.us:3EB0/1",
+        docId: "doc-a",
+        at: "2026-05-04T08:16:00.000Z",
+        author: null,
+        excerpt: null,
+        title: null,
+      },
+      {
+        id: "chat+g.us:3EB0/2",
+        docId: "doc-a",
+        at: "2026-05-04T08:17:00.000Z",
+        author: "Maya Reeves",
+        excerpt: "The invoice is attached.",
+        title: null,
+      },
+    ]);
+  });
+
+  test("are none on a firing about documents, or from a gateway that does not report them", () => {
+    expect(firingOf(undefined).items).toEqual([]);
+    expect(firingOf("m-1").items).toEqual([]);
+    expect(firingOf([{ id: "m-1" }, null]).items).toEqual([]);
+    for (const path of history().paths) {
+      for (const firing of path.firings) expect(firing.items).toEqual([]);
+    }
+  });
+});

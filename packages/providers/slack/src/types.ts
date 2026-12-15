@@ -33,6 +33,8 @@ export const messageSchema = z.object({
   text: z.string().default(""),
   user: idSchema.optional(),
   subtype: z.string().optional(),
+  /** Set on a message an app or integration posted. */
+  bot_id: z.string().optional(),
   thread_ts: tsSchema.optional(),
   latest_reply: tsSchema.optional(),
   reply_count: z.number().int().optional(),

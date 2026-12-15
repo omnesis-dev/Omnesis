@@ -114,6 +114,24 @@ describe("IMessageTranscriptCache", () => {
     assertUnreadable(path);
   });
 
+  test("a read made to a lower text limit holds under a higher one only when it was not cut", () => {
+    tmpDir = mkdtempSync(join(tmpdir(), "imessage-transcripts-"));
+    const cache = new IMessageTranscriptCache(tmpDir);
+    try {
+      cache.setExtraction("whole", DAY, 10, 1, 50_000, { text: "All of it", truncated: false });
+      cache.setExtraction("cut", DAY, 10, 1, 50_000, { text: "Some of it", truncated: true });
+      // The whole text reads the same under any higher limit.
+      expect(cache.getExtraction("whole", 10, 1, 33_554_432)?.text).toBe("All of it");
+      // A cut read would give more under a higher limit, so it is read again.
+      expect(cache.getExtraction("cut", 10, 1, 33_554_432)).toBeUndefined();
+      expect(cache.getExtraction("cut", 10, 1, 50_000)?.text).toBe("Some of it");
+      // A lower limit might cut what the stored read kept.
+      expect(cache.getExtraction("whole", 10, 1, 49_999)).toBeUndefined();
+    } finally {
+      cache.close();
+    }
+  });
+
   test("keeps what an attachment read found, encrypted, while the file and text limit are unchanged", async () => {
     const path = await encryptedHome();
     const cache = new IMessageTranscriptCache(tmpDir);

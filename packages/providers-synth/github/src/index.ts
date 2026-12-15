@@ -91,7 +91,8 @@ export default defineProvider<Record<string, never>>({
         contract: { outputRevision: s.contract?.outputRevision },
         async create({ sourceId, providerId, accountId: account }) {
           const entries = loadThreadEntries();
-          const ctx = { sourceId, providerId };
+          // The account id is the login, so it is whose posts are the owner's.
+          const ctx = { sourceId, providerId, selfLogin: account };
           const commitsSourceId = `github-commits:${account}`;
           return withRepositoryList(String(sourceId), loadThreadRepos(), async (cursor) =>
             syncFromFixture(entries, cursor as SynthCursor | null, (e) => mapThread(e, ctx), {

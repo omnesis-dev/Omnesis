@@ -22,6 +22,7 @@
  */
 
 import { WATCH_SINK_ID, isPlainObject } from "./watch-dsl.js";
+import { readWatchFiringItems } from "./watch-items.js";
 
 /**
  * How many events one read asks for.
@@ -116,6 +117,10 @@ function readWatchPath(raw) {
       noticedAt: typeof firing.noticedAt === "string" ? firing.noticedAt : null,
       forced: firing.forced === true,
       documents: (Array.isArray(firing.documents) ? firing.documents : []).filter(isPlainObject),
+      // The items the firing was about, for a watch that fires per item. A
+      // gateway that does not report them answers none, and the firing reads
+      // as one about its documents.
+      items: readWatchFiringItems(firing.items),
       delivery: isPlainObject(firing.delivery) ? firing.delivery : null,
       payload: firing.payload,
     })),

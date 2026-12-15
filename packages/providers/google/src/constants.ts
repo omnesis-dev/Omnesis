@@ -139,7 +139,15 @@ export const GMAIL_HISTORY_RECOVERY_FALLBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const CALENDAR_MAX_RESULTS = 250;
 
+/**
+ * The most text one Drive document carries, in characters; a longer text
+ * continues in further documents. Also the least a text or exported file may
+ * weigh, in bytes, before the download ceiling can refuse it.
+ */
 export const DRIVE_MAX_CONTENT_SIZE = 10 * 1024 * 1024;
+
+/** The most too-large files the Drive cursor names; past it the count is a floor. */
+export const DRIVE_MAX_RECORDED_SKIPS = 1_000;
 
 // `parents` is what a file record's folder ids are read from; a file Drive
 // returns none for sits in no folder the account can see. `driveId` is carried

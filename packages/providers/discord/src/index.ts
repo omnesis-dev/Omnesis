@@ -26,10 +26,16 @@ export { normalizeChannelDay, renderMessage, discordLid } from "./normalizer.js"
 export type { DiscordContext, DiscordCursor, ChannelRef, DiscordMessage } from "./types.js";
 
 /**
- * The source's version. Revision 2 files a thread or forum post's days under
- * the channel it was opened in.
+ * The source's version. Revision 3 declares every message as an item and
+ * continues a long day in further documents.
  */
-export const DISCORD_OUTPUT_REVISION = 2;
+export const DISCORD_OUTPUT_REVISION = 3;
+
+/**
+ * The revision from which a thread or forum post's days are filed under the
+ * channel it was opened in, which is what the channel filter matches on.
+ */
+const CHANNEL_FILING_REVISION = 2;
 
 /** The channel a day is filed under, and what a filter matches on. */
 export const DISCORD_CHANNEL_FIELD = "extra.channelId";
@@ -92,6 +98,12 @@ const DISCORD_PARAMS: SourceParam[] = [
 export const discordDocumentProfile: DocumentEventProfile = {
   documentTypes: ["conversation"],
   personRoles: ["participant", "mentioned"],
+  items: {
+    noun: "message",
+    authored: true,
+    threaded: true,
+    flags: ["fromSelf", "mentionsSelf", "repliesToSelf", "automated", "edited"],
+  },
   metadataFields: [
     {
       path: DISCORD_CHANNEL_FIELD,
@@ -100,7 +112,7 @@ export const discordDocumentProfile: DocumentEventProfile = {
         "Discord's id of the channel the day is filed under: the channel itself, or for a thread or forum post the channel it was opened in. Opaque: never shown to a person.",
       filter: {
         capability: "tree",
-        minVersion: DISCORD_OUTPUT_REVISION,
+        minVersion: CHANNEL_FILING_REVISION,
         scope: "global",
         noun: { one: "channel", many: "channels" },
         levels: [
@@ -145,12 +157,13 @@ export const discordDocumentProfile: DocumentEventProfile = {
       type: "string-array",
       identifiesPeople: true,
       description:
-        "Display name of every person who posted in the channel that day; bots and webhooks are not listed.",
+        "Display name of every person who posted a message in the document; bots and webhooks are not listed.",
     },
     {
       path: "extra.messageCount",
       type: "number",
-      description: "Messages posted that day, excluding system notices.",
+      semantics: "message-count",
+      description: "Messages in the document, excluding system notices.",
     },
   ],
 };

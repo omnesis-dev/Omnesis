@@ -353,5 +353,2238 @@
         "text": "Put the phone down love, you're up at 6 for the long run."
       }
     ]
+  },
+  {
+    "externalId": "synth-whatsapp-items-choir-1",
+    "chatId": "chat_items_choir",
+    "chatTitle": "Choir",
+    "counterparty": "p_jane",
+    "participants": ["p_jane", "p_alex", "p_emma"],
+    "date": "2025-11-03",
+    "messages": [
+      {
+        "at": "2025-11-03T07:02:00Z",
+        "id": "choir-0101",
+        "from": "p_jane",
+        "text": "Saturday rehearsal: all of part two, meet 18:30 at the hall side door."
+      },
+      {
+        "at": "2025-11-03T07:03:00Z",
+        "id": "choir-0102",
+        "from": "p_jane",
+        "text": "Bring a pencil, we are marking the breathing spots."
+      },
+      {
+        "at": "2025-11-03T07:05:00Z",
+        "id": "choir-0103",
+        "from": "p_jane",
+        "text": "And coins for the car park."
+      },
+      {
+        "at": "2025-11-03T07:20:00Z",
+        "id": "choir-0104",
+        "from": "self",
+        "text": "I can bring the spare black folders."
+      },
+      {
+        "at": "2025-11-03T07:41:00Z",
+        "id": "choir-0105",
+        "from": "p_alex",
+        "text": "@John can you also bring the printed alto parts?",
+        "mentionsSelf": true
+      },
+      {
+        "at": "2025-11-03T08:10:00Z",
+        "id": "choir-0106",
+        "from": "p_emma",
+        "text": "Count me in, I will be at the side door by 18:20.",
+        "edited": true
+      },
+      {
+        "at": "2025-11-03T08:12:00Z",
+        "id": "choir-0107",
+        "from": "p_alex",
+        "text": "Wrong chat, sorry.",
+        "deleted": true
+      },
+      {
+        "at": "2025-11-03T08:30:00Z",
+        "id": "choir-0108",
+        "from": "self",
+        "text": "The group description was changed",
+        "system": true
+      },
+      {
+        "at": "2025-11-03T08:44:00Z",
+        "id": "choir-0109",
+        "from": "p_emma",
+        "text": "Quick one: the caretaker locks up at nine, so we need the chairs stacked by quarter to.",
+        "media": {
+          "kind": "voice",
+          "seconds": 14
+        }
+      },
+      {
+        "at": "2025-11-03T09:01:00Z",
+        "id": "choir-0110",
+        "from": "p_alex",
+        "text": "Seating plan with the two new tenors marked.",
+        "media": {
+          "kind": "image",
+          "filename": "seating-plan.jpg"
+        }
+      }
+    ]
+  },
+  {
+    "externalId": "synth-whatsapp-items-choir-2",
+    "chatId": "chat_items_choir",
+    "chatTitle": "Choir",
+    "counterparty": "p_jane",
+    "participants": ["p_jane", "p_alex", "p_emma"],
+    "date": "2025-11-04",
+    "messages": [
+      {
+        "at": "2025-11-04T06:55:00Z",
+        "id": "choir-0201",
+        "from": "p_jane",
+        "text": "Yes please, three folders if you have them.",
+        "replyTo": "choir-0104"
+      },
+      {
+        "at": "2025-11-04T07:10:00Z",
+        "id": "choir-0202",
+        "from": "self",
+        "text": "Three it is.",
+        "replyTo": "choir-0201"
+      },
+      {
+        "at": "2025-11-04T07:12:00Z",
+        "id": "choir-0203",
+        "from": "p_emma",
+        "text": "🎶✨ ready!! 明日は晴れるといいね"
+      },
+      {
+        "at": "2025-11-04T07:15:00Z",
+        "id": "choir-0204",
+        "from": "p_alex",
+        "text": "مرحبا بالجميع — see you at the side door"
+      },
+      {
+        "at": "2025-11-04T07:18:00Z",
+        "id": "choir-0205",
+        "from": "p_emma",
+        "text": "What was that about?",
+        "replyTo": "choir-0107"
+      },
+      {
+        "at": "2025-11-04T07:30:00Z",
+        "id": "choir-0206",
+        "from": "p_alex",
+        "text": "",
+        "media": {
+          "kind": "document",
+          "filename": "choir-consent-form.pdf"
+        }
+      },
+      {
+        "at": "2025-11-04T07:31:00Z",
+        "id": "choir-0207",
+        "from": "p_jane",
+        "text": "Sign the consent form before Saturday please 🙏",
+        "replyTo": "choir-0206"
+      }
+    ]
+  },
+  {
+    "externalId": "synth-whatsapp-items-choir-3",
+    "chatId": "chat_items_choir",
+    "chatTitle": "Choir",
+    "counterparty": "p_jane",
+    "participants": ["p_jane", "p_alex", "p_emma"],
+    "date": "2025-11-05",
+    "messages": [
+      {
+        "at": "2025-11-05T18:02:00Z",
+        "id": "choir-0301",
+        "from": "p_emma",
+        "text": "Form signed and sent back."
+      },
+      {
+        "at": "2025-11-05T18:05:00Z",
+        "id": "choir-0302",
+        "from": "self",
+        "text": "Same here. Folders and alto parts are packed."
+      },
+      {
+        "at": "2025-11-05T18:09:00Z",
+        "id": "choir-0303",
+        "from": "p_alex",
+        "text": "John, does the 18:30 start still work for you?",
+        "mentionsSelf": true,
+        "replyTo": "choir-0302"
+      },
+      {
+        "at": "2025-11-05T18:11:00Z",
+        "id": "choir-0304",
+        "from": "self",
+        "text": "It does. 18:30 sharp."
+      }
+    ]
+  },
+  {
+    "externalId": "synth-whatsapp-items-choir-busy",
+    "chatId": "chat_items_choir",
+    "chatTitle": "Choir",
+    "counterparty": "p_jane",
+    "participants": ["p_jane", "p_alex", "p_emma"],
+    "date": "2025-11-08",
+    "messages": [
+      {
+        "at": "2025-11-08T08:02:00Z",
+        "id": "choir-busy-001",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T08:04:00Z",
+        "id": "choir-busy-002",
+        "from": "p_emma",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T08:06:00Z",
+        "id": "choir-busy-003",
+        "from": "self",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T08:08:00Z",
+        "id": "choir-busy-004",
+        "from": "p_jane",
+        "text": "Cue 4 goes at minute 28, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T08:10:00Z",
+        "id": "choir-busy-005",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T08:12:00Z",
+        "id": "choir-busy-006",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T08:14:00Z",
+        "id": "choir-busy-007",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T08:16:00Z",
+        "id": "choir-busy-008",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T08:18:00Z",
+        "id": "choir-busy-009",
+        "from": "p_emma",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T08:20:00Z",
+        "id": "choir-busy-010",
+        "from": "self",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T08:22:00Z",
+        "id": "choir-busy-011",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T08:24:00Z",
+        "id": "choir-busy-012",
+        "from": "p_jane",
+        "text": "Cue 12 goes at minute 24, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T08:26:00Z",
+        "id": "choir-busy-013",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T08:28:00Z",
+        "id": "choir-busy-014",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T08:30:00Z",
+        "id": "choir-busy-015",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T08:32:00Z",
+        "id": "choir-busy-016",
+        "from": "p_emma",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T08:34:00Z",
+        "id": "choir-busy-017",
+        "from": "self",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T08:36:00Z",
+        "id": "choir-busy-018",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T08:38:00Z",
+        "id": "choir-busy-019",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T08:40:00Z",
+        "id": "choir-busy-020",
+        "from": "p_alex",
+        "text": "Cue 20 goes at minute 20, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T08:42:00Z",
+        "id": "choir-busy-021",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T08:44:00Z",
+        "id": "choir-busy-022",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T08:46:00Z",
+        "id": "choir-busy-023",
+        "from": "p_emma",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T08:48:00Z",
+        "id": "choir-busy-024",
+        "from": "self",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T08:50:00Z",
+        "id": "choir-busy-025",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T08:52:00Z",
+        "id": "choir-busy-026",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T08:54:00Z",
+        "id": "choir-busy-027",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T08:56:00Z",
+        "id": "choir-busy-028",
+        "from": "p_jane",
+        "text": "Cue 28 goes at minute 16, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T08:58:00Z",
+        "id": "choir-busy-029",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T09:00:00Z",
+        "id": "choir-busy-030",
+        "from": "p_emma",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T09:02:00Z",
+        "id": "choir-busy-031",
+        "from": "self",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T09:04:00Z",
+        "id": "choir-busy-032",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T09:06:00Z",
+        "id": "choir-busy-033",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T09:08:00Z",
+        "id": "choir-busy-034",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T09:10:00Z",
+        "id": "choir-busy-035",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T09:12:00Z",
+        "id": "choir-busy-036",
+        "from": "p_alex",
+        "text": "Cue 36 goes at minute 12, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T09:14:00Z",
+        "id": "choir-busy-037",
+        "from": "p_emma",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T09:16:00Z",
+        "id": "choir-busy-038",
+        "from": "self",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T09:18:00Z",
+        "id": "choir-busy-039",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T09:20:00Z",
+        "id": "choir-busy-040",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet.",
+        "replyTo": "choir-busy-030"
+      },
+      {
+        "at": "2025-11-08T09:22:00Z",
+        "id": "choir-busy-041",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T09:24:00Z",
+        "id": "choir-busy-042",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T09:26:00Z",
+        "id": "choir-busy-043",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T09:28:00Z",
+        "id": "choir-busy-044",
+        "from": "p_emma",
+        "text": "Cue 44 goes at minute 08, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T09:30:00Z",
+        "id": "choir-busy-045",
+        "from": "self",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T09:32:00Z",
+        "id": "choir-busy-046",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T09:34:00Z",
+        "id": "choir-busy-047",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T09:36:00Z",
+        "id": "choir-busy-048",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T09:38:00Z",
+        "id": "choir-busy-049",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T09:40:00Z",
+        "id": "choir-busy-050",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T09:42:00Z",
+        "id": "choir-busy-051",
+        "from": "p_emma",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T09:44:00Z",
+        "id": "choir-busy-052",
+        "from": "self",
+        "text": "Cue 52 goes at minute 04, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T09:46:00Z",
+        "id": "choir-busy-053",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T09:48:00Z",
+        "id": "choir-busy-054",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T09:50:00Z",
+        "id": "choir-busy-055",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T09:52:00Z",
+        "id": "choir-busy-056",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T09:54:00Z",
+        "id": "choir-busy-057",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T09:56:00Z",
+        "id": "choir-busy-058",
+        "from": "p_emma",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T09:58:00Z",
+        "id": "choir-busy-059",
+        "from": "self",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T10:00:00Z",
+        "id": "choir-busy-060",
+        "from": "p_jane",
+        "text": "Cue 60 goes at minute 00, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T10:02:00Z",
+        "id": "choir-busy-061",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T10:04:00Z",
+        "id": "choir-busy-062",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T10:06:00Z",
+        "id": "choir-busy-063",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T10:08:00Z",
+        "id": "choir-busy-064",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T10:10:00Z",
+        "id": "choir-busy-065",
+        "from": "p_emma",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T10:12:00Z",
+        "id": "choir-busy-066",
+        "from": "self",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T10:14:00Z",
+        "id": "choir-busy-067",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T10:16:00Z",
+        "id": "choir-busy-068",
+        "from": "p_jane",
+        "text": "Cue 68 goes at minute 56, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T10:18:00Z",
+        "id": "choir-busy-069",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T10:20:00Z",
+        "id": "choir-busy-070",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T10:22:00Z",
+        "id": "choir-busy-071",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T10:24:00Z",
+        "id": "choir-busy-072",
+        "from": "p_emma",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T10:26:00Z",
+        "id": "choir-busy-073",
+        "from": "self",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T10:28:00Z",
+        "id": "choir-busy-074",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T10:30:00Z",
+        "id": "choir-busy-075",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T10:32:00Z",
+        "id": "choir-busy-076",
+        "from": "p_alex",
+        "text": "Cue 76 goes at minute 52, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T10:34:00Z",
+        "id": "choir-busy-077",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T10:36:00Z",
+        "id": "choir-busy-078",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T10:38:00Z",
+        "id": "choir-busy-079",
+        "from": "p_emma",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T10:40:00Z",
+        "id": "choir-busy-080",
+        "from": "self",
+        "text": "Standing by at the stage door, all quiet.",
+        "replyTo": "choir-busy-070"
+      },
+      {
+        "at": "2025-11-08T10:42:00Z",
+        "id": "choir-busy-081",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T10:44:00Z",
+        "id": "choir-busy-082",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T10:46:00Z",
+        "id": "choir-busy-083",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T10:48:00Z",
+        "id": "choir-busy-084",
+        "from": "p_jane",
+        "text": "Cue 84 goes at minute 48, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T10:50:00Z",
+        "id": "choir-busy-085",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T10:52:00Z",
+        "id": "choir-busy-086",
+        "from": "p_emma",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T10:54:00Z",
+        "id": "choir-busy-087",
+        "from": "self",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T10:56:00Z",
+        "id": "choir-busy-088",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T10:58:00Z",
+        "id": "choir-busy-089",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T11:00:00Z",
+        "id": "choir-busy-090",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T11:02:00Z",
+        "id": "choir-busy-091",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T11:04:00Z",
+        "id": "choir-busy-092",
+        "from": "p_alex",
+        "text": "Cue 92 goes at minute 44, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T11:06:00Z",
+        "id": "choir-busy-093",
+        "from": "p_emma",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T11:08:00Z",
+        "id": "choir-busy-094",
+        "from": "self",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T11:10:00Z",
+        "id": "choir-busy-095",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T11:12:00Z",
+        "id": "choir-busy-096",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T11:14:00Z",
+        "id": "choir-busy-097",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass. (@John)",
+        "mentionsSelf": true
+      },
+      {
+        "at": "2025-11-08T11:16:00Z",
+        "id": "choir-busy-098",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T11:18:00Z",
+        "id": "choir-busy-099",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T11:20:00Z",
+        "id": "choir-busy-100",
+        "from": "p_emma",
+        "text": "Cue 100 goes at minute 40, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T11:22:00Z",
+        "id": "choir-busy-101",
+        "from": "self",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T11:24:00Z",
+        "id": "choir-busy-102",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T11:26:00Z",
+        "id": "choir-busy-103",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T11:28:00Z",
+        "id": "choir-busy-104",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T11:30:00Z",
+        "id": "choir-busy-105",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T11:32:00Z",
+        "id": "choir-busy-106",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T11:34:00Z",
+        "id": "choir-busy-107",
+        "from": "p_emma",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T11:36:00Z",
+        "id": "choir-busy-108",
+        "from": "self",
+        "text": "Cue 108 goes at minute 36, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T11:38:00Z",
+        "id": "choir-busy-109",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T11:40:00Z",
+        "id": "choir-busy-110",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T11:42:00Z",
+        "id": "choir-busy-111",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T11:44:00Z",
+        "id": "choir-busy-112",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T11:46:00Z",
+        "id": "choir-busy-113",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass.",
+        "edited": true
+      },
+      {
+        "at": "2025-11-08T11:48:00Z",
+        "id": "choir-busy-114",
+        "from": "p_emma",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T11:50:00Z",
+        "id": "choir-busy-115",
+        "from": "self",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T11:52:00Z",
+        "id": "choir-busy-116",
+        "from": "p_jane",
+        "text": "Cue 116 goes at minute 32, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T11:54:00Z",
+        "id": "choir-busy-117",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T11:56:00Z",
+        "id": "choir-busy-118",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T11:58:00Z",
+        "id": "choir-busy-119",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T12:00:00Z",
+        "id": "choir-busy-120",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet.",
+        "replyTo": "choir-busy-110"
+      },
+      {
+        "at": "2025-11-08T12:02:00Z",
+        "id": "choir-busy-121",
+        "from": "p_emma",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T12:04:00Z",
+        "id": "choir-busy-122",
+        "from": "self",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T12:06:00Z",
+        "id": "choir-busy-123",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T12:08:00Z",
+        "id": "choir-busy-124",
+        "from": "p_jane",
+        "text": "Cue 124 goes at minute 28, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T12:10:00Z",
+        "id": "choir-busy-125",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T12:12:00Z",
+        "id": "choir-busy-126",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T12:14:00Z",
+        "id": "choir-busy-127",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T12:16:00Z",
+        "id": "choir-busy-128",
+        "from": "p_emma",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T12:18:00Z",
+        "id": "choir-busy-129",
+        "from": "self",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T12:20:00Z",
+        "id": "choir-busy-130",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T12:22:00Z",
+        "id": "choir-busy-131",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T12:24:00Z",
+        "id": "choir-busy-132",
+        "from": "p_alex",
+        "text": "Cue 132 goes at minute 24, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T12:26:00Z",
+        "id": "choir-busy-133",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T12:28:00Z",
+        "id": "choir-busy-134",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T12:30:00Z",
+        "id": "choir-busy-135",
+        "from": "p_emma",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T12:32:00Z",
+        "id": "choir-busy-136",
+        "from": "self",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T12:34:00Z",
+        "id": "choir-busy-137",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T12:36:00Z",
+        "id": "choir-busy-138",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T12:38:00Z",
+        "id": "choir-busy-139",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T12:40:00Z",
+        "id": "choir-busy-140",
+        "from": "p_jane",
+        "text": "Cue 140 goes at minute 20, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T12:42:00Z",
+        "id": "choir-busy-141",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T12:44:00Z",
+        "id": "choir-busy-142",
+        "from": "p_emma",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T12:46:00Z",
+        "id": "choir-busy-143",
+        "from": "self",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T12:48:00Z",
+        "id": "choir-busy-144",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T12:50:00Z",
+        "id": "choir-busy-145",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T12:52:00Z",
+        "id": "choir-busy-146",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T12:54:00Z",
+        "id": "choir-busy-147",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T12:56:00Z",
+        "id": "choir-busy-148",
+        "from": "p_alex",
+        "text": "Cue 148 goes at minute 16, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T12:58:00Z",
+        "id": "choir-busy-149",
+        "from": "p_emma",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T13:00:00Z",
+        "id": "choir-busy-150",
+        "from": "self",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T13:02:00Z",
+        "id": "choir-busy-151",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T13:04:00Z",
+        "id": "choir-busy-152",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T13:06:00Z",
+        "id": "choir-busy-153",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T13:08:00Z",
+        "id": "choir-busy-154",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T13:10:00Z",
+        "id": "choir-busy-155",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T13:12:00Z",
+        "id": "choir-busy-156",
+        "from": "p_emma",
+        "text": "Cue 156 goes at minute 12, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T13:14:00Z",
+        "id": "choir-busy-157",
+        "from": "self",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T13:16:00Z",
+        "id": "choir-busy-158",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T13:18:00Z",
+        "id": "choir-busy-159",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T13:20:00Z",
+        "id": "choir-busy-160",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet.",
+        "replyTo": "choir-busy-150"
+      },
+      {
+        "at": "2025-11-08T13:22:00Z",
+        "id": "choir-busy-161",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T13:24:00Z",
+        "id": "choir-busy-162",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T13:26:00Z",
+        "id": "choir-busy-163",
+        "from": "p_emma",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T13:28:00Z",
+        "id": "choir-busy-164",
+        "from": "self",
+        "text": "Cue 164 goes at minute 08, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T13:30:00Z",
+        "id": "choir-busy-165",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T13:32:00Z",
+        "id": "choir-busy-166",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T13:34:00Z",
+        "id": "choir-busy-167",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T13:36:00Z",
+        "id": "choir-busy-168",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T13:38:00Z",
+        "id": "choir-busy-169",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T13:40:00Z",
+        "id": "choir-busy-170",
+        "from": "p_emma",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T13:42:00Z",
+        "id": "choir-busy-171",
+        "from": "self",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T13:44:00Z",
+        "id": "choir-busy-172",
+        "from": "p_jane",
+        "text": "Cue 172 goes at minute 04, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T13:46:00Z",
+        "id": "choir-busy-173",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T13:48:00Z",
+        "id": "choir-busy-174",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T13:50:00Z",
+        "id": "choir-busy-175",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T13:52:00Z",
+        "id": "choir-busy-176",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T13:54:00Z",
+        "id": "choir-busy-177",
+        "from": "p_emma",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T13:56:00Z",
+        "id": "choir-busy-178",
+        "from": "self",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T13:58:00Z",
+        "id": "choir-busy-179",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T14:00:00Z",
+        "id": "choir-busy-180",
+        "from": "p_jane",
+        "text": "Cue 180 goes at minute 00, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T14:02:00Z",
+        "id": "choir-busy-181",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T14:04:00Z",
+        "id": "choir-busy-182",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T14:06:00Z",
+        "id": "choir-busy-183",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T14:08:00Z",
+        "id": "choir-busy-184",
+        "from": "p_emma",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T14:10:00Z",
+        "id": "choir-busy-185",
+        "from": "self",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T14:12:00Z",
+        "id": "choir-busy-186",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T14:14:00Z",
+        "id": "choir-busy-187",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T14:16:00Z",
+        "id": "choir-busy-188",
+        "from": "p_alex",
+        "text": "Cue 188 goes at minute 56, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T14:18:00Z",
+        "id": "choir-busy-189",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T14:20:00Z",
+        "id": "choir-busy-190",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T14:22:00Z",
+        "id": "choir-busy-191",
+        "from": "p_emma",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T14:24:00Z",
+        "id": "choir-busy-192",
+        "from": "self",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T14:26:00Z",
+        "id": "choir-busy-193",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T14:28:00Z",
+        "id": "choir-busy-194",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle. (@John)",
+        "mentionsSelf": true
+      },
+      {
+        "at": "2025-11-08T14:30:00Z",
+        "id": "choir-busy-195",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T14:32:00Z",
+        "id": "choir-busy-196",
+        "from": "p_jane",
+        "text": "Cue 196 goes at minute 52, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T14:34:00Z",
+        "id": "choir-busy-197",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T14:36:00Z",
+        "id": "choir-busy-198",
+        "from": "p_emma",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T14:38:00Z",
+        "id": "choir-busy-199",
+        "from": "self",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T14:40:00Z",
+        "id": "choir-busy-200",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet.",
+        "replyTo": "choir-busy-190"
+      },
+      {
+        "at": "2025-11-08T14:42:00Z",
+        "id": "choir-busy-201",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T14:44:00Z",
+        "id": "choir-busy-202",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T14:46:00Z",
+        "id": "choir-busy-203",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T14:48:00Z",
+        "id": "choir-busy-204",
+        "from": "p_alex",
+        "text": "Cue 204 goes at minute 48, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T14:50:00Z",
+        "id": "choir-busy-205",
+        "from": "p_emma",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T14:52:00Z",
+        "id": "choir-busy-206",
+        "from": "self",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T14:54:00Z",
+        "id": "choir-busy-207",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T14:56:00Z",
+        "id": "choir-busy-208",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T14:58:00Z",
+        "id": "choir-busy-209",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T15:00:00Z",
+        "id": "choir-busy-210",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T15:02:00Z",
+        "id": "choir-busy-211",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T15:04:00Z",
+        "id": "choir-busy-212",
+        "from": "p_emma",
+        "text": "Cue 212 goes at minute 44, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T15:06:00Z",
+        "id": "choir-busy-213",
+        "from": "self",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T15:08:00Z",
+        "id": "choir-busy-214",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T15:10:00Z",
+        "id": "choir-busy-215",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T15:12:00Z",
+        "id": "choir-busy-216",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T15:14:00Z",
+        "id": "choir-busy-217",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T15:16:00Z",
+        "id": "choir-busy-218",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T15:18:00Z",
+        "id": "choir-busy-219",
+        "from": "p_emma",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T15:20:00Z",
+        "id": "choir-busy-220",
+        "from": "self",
+        "text": "Cue 220 goes at minute 40, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T15:22:00Z",
+        "id": "choir-busy-221",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T15:24:00Z",
+        "id": "choir-busy-222",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T15:26:00Z",
+        "id": "choir-busy-223",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T15:28:00Z",
+        "id": "choir-busy-224",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T15:30:00Z",
+        "id": "choir-busy-225",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T15:32:00Z",
+        "id": "choir-busy-226",
+        "from": "p_emma",
+        "text": "It is draughty near the side aisle.",
+        "edited": true
+      },
+      {
+        "at": "2025-11-08T15:34:00Z",
+        "id": "choir-busy-227",
+        "from": "self",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T15:36:00Z",
+        "id": "choir-busy-228",
+        "from": "p_jane",
+        "text": "Cue 228 goes at minute 36, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T15:38:00Z",
+        "id": "choir-busy-229",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T15:40:00Z",
+        "id": "choir-busy-230",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T15:42:00Z",
+        "id": "choir-busy-231",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T15:44:00Z",
+        "id": "choir-busy-232",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T15:46:00Z",
+        "id": "choir-busy-233",
+        "from": "p_emma",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T15:48:00Z",
+        "id": "choir-busy-234",
+        "from": "self",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T15:50:00Z",
+        "id": "choir-busy-235",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T15:52:00Z",
+        "id": "choir-busy-236",
+        "from": "p_jane",
+        "text": "Cue 236 goes at minute 32, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T15:54:00Z",
+        "id": "choir-busy-237",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T15:56:00Z",
+        "id": "choir-busy-238",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T15:58:00Z",
+        "id": "choir-busy-239",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T16:00:00Z",
+        "id": "choir-busy-240",
+        "from": "p_emma",
+        "text": "Standing by at the stage door, all quiet.",
+        "replyTo": "choir-busy-230"
+      },
+      {
+        "at": "2025-11-08T16:02:00Z",
+        "id": "choir-busy-241",
+        "from": "self",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T16:04:00Z",
+        "id": "choir-busy-242",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T16:06:00Z",
+        "id": "choir-busy-243",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T16:08:00Z",
+        "id": "choir-busy-244",
+        "from": "p_alex",
+        "text": "Cue 244 goes at minute 28, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T16:10:00Z",
+        "id": "choir-busy-245",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T16:12:00Z",
+        "id": "choir-busy-246",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T16:14:00Z",
+        "id": "choir-busy-247",
+        "from": "p_emma",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T16:16:00Z",
+        "id": "choir-busy-248",
+        "from": "self",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T16:18:00Z",
+        "id": "choir-busy-249",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T16:20:00Z",
+        "id": "choir-busy-250",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T16:22:00Z",
+        "id": "choir-busy-251",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T16:24:00Z",
+        "id": "choir-busy-252",
+        "from": "p_jane",
+        "text": "Cue 252 goes at minute 24, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T16:26:00Z",
+        "id": "choir-busy-253",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T16:28:00Z",
+        "id": "choir-busy-254",
+        "from": "p_emma",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T16:30:00Z",
+        "id": "choir-busy-255",
+        "from": "self",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T16:32:00Z",
+        "id": "choir-busy-256",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T16:34:00Z",
+        "id": "choir-busy-257",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T16:36:00Z",
+        "id": "choir-busy-258",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T16:38:00Z",
+        "id": "choir-busy-259",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T16:40:00Z",
+        "id": "choir-busy-260",
+        "from": "p_alex",
+        "text": "Cue 260 goes at minute 20, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T16:42:00Z",
+        "id": "choir-busy-261",
+        "from": "p_emma",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T16:44:00Z",
+        "id": "choir-busy-262",
+        "from": "self",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T16:46:00Z",
+        "id": "choir-busy-263",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T16:48:00Z",
+        "id": "choir-busy-264",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T16:50:00Z",
+        "id": "choir-busy-265",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T16:52:00Z",
+        "id": "choir-busy-266",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T16:54:00Z",
+        "id": "choir-busy-267",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T16:56:00Z",
+        "id": "choir-busy-268",
+        "from": "p_emma",
+        "text": "Cue 268 goes at minute 16, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T16:58:00Z",
+        "id": "choir-busy-269",
+        "from": "self",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T17:00:00Z",
+        "id": "choir-busy-270",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T17:02:00Z",
+        "id": "choir-busy-271",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T17:04:00Z",
+        "id": "choir-busy-272",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T17:06:00Z",
+        "id": "choir-busy-273",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T17:08:00Z",
+        "id": "choir-busy-274",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T17:10:00Z",
+        "id": "choir-busy-275",
+        "from": "p_emma",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T17:12:00Z",
+        "id": "choir-busy-276",
+        "from": "self",
+        "text": "Cue 276 goes at minute 12, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T17:14:00Z",
+        "id": "choir-busy-277",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T17:16:00Z",
+        "id": "choir-busy-278",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T17:18:00Z",
+        "id": "choir-busy-279",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T17:20:00Z",
+        "id": "choir-busy-280",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet.",
+        "replyTo": "choir-busy-270"
+      },
+      {
+        "at": "2025-11-08T17:22:00Z",
+        "id": "choir-busy-281",
+        "from": "p_alex",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T17:24:00Z",
+        "id": "choir-busy-282",
+        "from": "p_emma",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T17:26:00Z",
+        "id": "choir-busy-283",
+        "from": "self",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T17:28:00Z",
+        "id": "choir-busy-284",
+        "from": "p_jane",
+        "text": "Cue 284 goes at minute 08, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T17:30:00Z",
+        "id": "choir-busy-285",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T17:32:00Z",
+        "id": "choir-busy-286",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T17:34:00Z",
+        "id": "choir-busy-287",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T17:36:00Z",
+        "id": "choir-busy-288",
+        "from": "p_alex",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T17:38:00Z",
+        "id": "choir-busy-289",
+        "from": "p_emma",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T17:40:00Z",
+        "id": "choir-busy-290",
+        "from": "self",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T17:42:00Z",
+        "id": "choir-busy-291",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes. (@John)",
+        "mentionsSelf": true
+      },
+      {
+        "at": "2025-11-08T17:44:00Z",
+        "id": "choir-busy-292",
+        "from": "p_jane",
+        "text": "Cue 292 goes at minute 04, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T17:46:00Z",
+        "id": "choir-busy-293",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T17:48:00Z",
+        "id": "choir-busy-294",
+        "from": "p_jane",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T17:50:00Z",
+        "id": "choir-busy-295",
+        "from": "p_alex",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T17:52:00Z",
+        "id": "choir-busy-296",
+        "from": "p_emma",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T17:54:00Z",
+        "id": "choir-busy-297",
+        "from": "self",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T17:56:00Z",
+        "id": "choir-busy-298",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T17:58:00Z",
+        "id": "choir-busy-299",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T18:00:00Z",
+        "id": "choir-busy-300",
+        "from": "p_alex",
+        "text": "Cue 300 goes at minute 00, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T18:02:00Z",
+        "id": "choir-busy-301",
+        "from": "p_jane",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T18:04:00Z",
+        "id": "choir-busy-302",
+        "from": "p_alex",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T18:06:00Z",
+        "id": "choir-busy-303",
+        "from": "p_emma",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T18:08:00Z",
+        "id": "choir-busy-304",
+        "from": "self",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T18:10:00Z",
+        "id": "choir-busy-305",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T18:12:00Z",
+        "id": "choir-busy-306",
+        "from": "p_jane",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T18:14:00Z",
+        "id": "choir-busy-307",
+        "from": "p_alex",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T18:16:00Z",
+        "id": "choir-busy-308",
+        "from": "p_jane",
+        "text": "Cue 308 goes at minute 56, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T18:18:00Z",
+        "id": "choir-busy-309",
+        "from": "p_alex",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T18:20:00Z",
+        "id": "choir-busy-310",
+        "from": "p_emma",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T18:22:00Z",
+        "id": "choir-busy-311",
+        "from": "self",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T18:24:00Z",
+        "id": "choir-busy-312",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet."
+      },
+      {
+        "at": "2025-11-08T18:26:00Z",
+        "id": "choir-busy-313",
+        "from": "p_jane",
+        "text": "Photo call at the lobby, smile when you pass."
+      },
+      {
+        "at": "2025-11-08T18:28:00Z",
+        "id": "choir-busy-314",
+        "from": "p_alex",
+        "text": "It is draughty near the side aisle."
+      },
+      {
+        "at": "2025-11-08T18:30:00Z",
+        "id": "choir-busy-315",
+        "from": "p_jane",
+        "text": "Line up at the green room in ten minutes."
+      },
+      {
+        "at": "2025-11-08T18:32:00Z",
+        "id": "choir-busy-316",
+        "from": "p_alex",
+        "text": "Cue 316 goes at minute 52, watch from the car park."
+      },
+      {
+        "at": "2025-11-08T18:34:00Z",
+        "id": "choir-busy-317",
+        "from": "p_emma",
+        "text": "The water jugs at the box office are empty, bring your own bottle."
+      },
+      {
+        "at": "2025-11-08T18:36:00Z",
+        "id": "choir-busy-318",
+        "from": "self",
+        "text": "The usher says the floor is wet around the choir stalls."
+      },
+      {
+        "at": "2025-11-08T18:38:00Z",
+        "id": "choir-busy-319",
+        "from": "p_jane",
+        "text": "Who has the spare black folders? I am near the organ loft."
+      },
+      {
+        "at": "2025-11-08T18:40:00Z",
+        "id": "choir-busy-320",
+        "from": "p_jane",
+        "text": "Standing by at the stage door, all quiet.",
+        "replyTo": "choir-busy-310"
+      }
+    ]
+  },
+  {
+    "externalId": "synth-whatsapp-items-carol-1",
+    "chatId": "chat_carol",
+    "chatTitle": "Carol Nakamura",
+    "counterparty": "p_carol",
+    "date": "2025-11-03",
+    "messages": [
+      {
+        "at": "2025-11-03T18:02:00Z",
+        "id": "carol-0101",
+        "from": "self",
+        "text": "Did the tuner send the bill for the piano?"
+      },
+      {
+        "at": "2025-11-03T18:05:00Z",
+        "id": "carol-0102",
+        "from": "p_carol",
+        "text": "Not yet, he said tomorrow."
+      },
+      {
+        "at": "2025-11-03T18:06:00Z",
+        "id": "carol-0103",
+        "from": "p_carol",
+        "text": "I will forward it as soon as it lands."
+      },
+      {
+        "at": "2025-11-03T18:09:00Z",
+        "id": "carol-0104",
+        "from": "p_carol",
+        "text": "Also he thinks the middle pedal has one more year in it, no need to replace it yet.",
+        "media": {
+          "kind": "voice",
+          "seconds": 21
+        }
+      }
+    ]
+  },
+  {
+    "externalId": "synth-whatsapp-items-carol-2",
+    "chatId": "chat_carol",
+    "chatTitle": "Carol Nakamura",
+    "counterparty": "p_carol",
+    "date": "2025-11-04",
+    "messages": [
+      {
+        "at": "2025-11-04T09:15:00Z",
+        "id": "carol-0201",
+        "from": "p_carol",
+        "text": "It came: 84.50 for the tuning and 12 for the felt.",
+        "replyTo": "carol-0101"
+      },
+      {
+        "at": "2025-11-04T09:20:00Z",
+        "id": "carol-0202",
+        "from": "self",
+        "text": "Perfect, sending my half now.",
+        "replyTo": "carol-0201"
+      },
+      {
+        "at": "2025-11-04T09:24:00Z",
+        "id": "carol-0203",
+        "from": "p_carol",
+        "text": "Thanks! Received 48.25.",
+        "edited": true
+      },
+      {
+        "at": "2025-11-04T09:25:00Z",
+        "id": "carol-0204",
+        "from": "p_carol",
+        "text": "Oops, typo above.",
+        "deleted": true
+      },
+      {
+        "at": "2025-11-04T09:31:00Z",
+        "id": "carol-0205",
+        "from": "p_carol",
+        "text": "Photo of the receipt for your records.",
+        "media": {
+          "kind": "image",
+          "filename": "piano-tuning-receipt.jpg"
+        }
+      }
+    ]
+  },
+  {
+    "externalId": "synth-whatsapp-items-carol-3",
+    "chatId": "chat_carol",
+    "chatTitle": "Carol Nakamura",
+    "counterparty": "p_carol",
+    "date": "2025-11-05",
+    "messages": [
+      {
+        "at": "2025-11-05T20:40:00Z",
+        "id": "carol-0301",
+        "from": "p_carol",
+        "text": "Duets on Sunday? 🎹 日曜日 / الأحد"
+      },
+      {
+        "at": "2025-11-05T20:44:00Z",
+        "id": "carol-0302",
+        "from": "self",
+        "text": "Yes, 3pm at yours.",
+        "replyTo": "carol-0301"
+      },
+      {
+        "at": "2025-11-05T20:45:00Z",
+        "id": "carol-0303",
+        "from": "p_carol",
+        "text": "👍🏽"
+      }
+    ]
   }
 ]

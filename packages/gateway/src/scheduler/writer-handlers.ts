@@ -143,6 +143,7 @@ import {
   skipNewNotes,
 } from "../brain/note-agent/storage.js";
 import { advanceOccWatermark } from "../data/occ-materialized.js";
+import { deleteSourceItemsStep } from "../data/document-items.js";
 import {
   preparePendingSourcePage,
   acknowledgePendingSourcePage,
@@ -425,7 +426,8 @@ import {
   type AnalyticsSweepVerdict,
   reclaimStaleAbsences,
   acknowledgeAbsenceCascade,
-  deleteDocumentsByIds,
+  type AbsenceCascade,
+  deleteWholeDocumentsByIds,
   sweepDueAbsences,
   type SnapshotAbsencePlan,
   type StaleAbsenceCandidate,
@@ -988,9 +990,18 @@ export const writerHandlers = {
     db: Db,
     documentIds: string[],
     opts: { minObservations: number; dueBefore: number; now: number },
-  ) => sweepDueAbsences(db, documentIds, { ...opts, deleteDocumentsByIds }),
+  ) =>
+    sweepDueAbsences(db, documentIds, {
+      ...opts,
+      deleteDocumentsByIds: deleteWholeDocumentsByIds,
+    }),
   "db.acknowledgeAbsenceCascade": (db: Db, id: number, part: "index" | "cognition") =>
     acknowledgeAbsenceCascade(db, id, part),
+  "db.deleteSourceItemsStep": (
+    db: Db,
+    scope: { sourceId: string; streamId?: string },
+    after: number,
+  ) => deleteSourceItemsStep(db, scope, after),
   "db.deleteAllBySource": (db: Db, sourceId: string) => deleteAllBySource(db, sourceId),
   "db.deleteAllByStream": (db: Db, sourceId: string, streamId: string) =>
     deleteAllByStream(db, sourceId, streamId),
@@ -2492,6 +2503,8 @@ export const writerYieldableHandlers = {
     replicaVersionPolicies?: Readonly<Record<string, "source-updated-at">>,
     priorIgnoredReplicaDocuments: Array<{ sourceId: string; externalId: string }> = [],
     priorSuppressedDocuments: Array<{ sourceId: string; externalId: string }> = [],
+    priorStalePartCascades: AbsenceCascade[] = [],
+    priorItemDeclarationChanges: string[] = [],
   ) => {
     const result = upsertDocuments(db, docs, {
       token,
@@ -2500,6 +2513,11 @@ export const writerYieldableHandlers = {
       streams,
       replicaVersionPolicies,
     });
+    const stalePartCascades = [...priorStalePartCascades, ...(result.stalePartCascades ?? [])];
+    const itemDeclarationChanges = [
+      ...priorItemDeclarationChanges,
+      ...(result.itemDeclarationChanges ?? []),
+    ];
     if (result.remaining.length > 0) {
       // Carry the specs into the continuation so yielded chunks
       // still canonicalize.
@@ -2513,6 +2531,8 @@ export const writerYieldableHandlers = {
           replicaVersionPolicies,
           [...priorIgnoredReplicaDocuments, ...result.ignoredReplicaDocuments],
           [...priorSuppressedDocuments, ...result.suppressedDocuments],
+          stalePartCascades,
+          itemDeclarationChanges,
         ],
       };
     }
@@ -2520,6 +2540,8 @@ export const writerYieldableHandlers = {
       rejectedSourceIds: result.rejectedSourceIds,
       ignoredReplicaDocuments: [...priorIgnoredReplicaDocuments, ...result.ignoredReplicaDocuments],
       suppressedDocuments: [...priorSuppressedDocuments, ...result.suppressedDocuments],
+      ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+      ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
     };
   },
 

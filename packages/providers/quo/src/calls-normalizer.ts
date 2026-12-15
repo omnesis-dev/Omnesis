@@ -2,15 +2,25 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { computeContentHash } from "@omnesis/core";
-import { canonicalPhone, classify, formatNumber, quoLid } from "./normalizer.js";
+import { renderTextParts } from "@omnesis/types";
+import {
+  canonicalPhone,
+  classify,
+  formatNumber,
+  partHeading,
+  partTitle,
+  quoLid,
+} from "./normalizer.js";
 import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
 import type { Party, QuoLine } from "./normalizer.js";
 import type { QuoCall, QuoCallTranscript } from "./schemas.js";
 
-/** Longest transcript kept in a document; a long call is cut rather than dropped. */
-const MAX_TRANSCRIPT_CHARS = 100_000;
-/** Longest voicemail transcript kept. */
-const MAX_VOICEMAIL_CHARS = 20_000;
+/**
+ * The most of a call's summary, transcript and voicemail one document
+ * carries. A longer call continues in further documents, cut between the
+ * lines of its transcript.
+ */
+export const MAX_CALL_BODY_CHARS = 150_000;
 
 /** Call statuses after which the call itself no longer changes. */
 const LIVE_STATUSES = new Set(["queued", "initiated", "ringing", "in-progress"]);
@@ -60,7 +70,7 @@ export function normalizeCall(
   call: QuoCall,
   transcripts: QuoTranscripts,
   ctx: NormalizeCallContext,
-): DocumentInput {
+): DocumentInput[] {
   const outgoing = call.direction === "outgoing";
   const ownNumbers = new Set(
     [...ctx.lines.values()].map((l) => canonicalPhone(l.number, ctx.phoneRegion) ?? l.number),
@@ -137,7 +147,7 @@ export function normalizeCall(
   if (nextSteps.length)
     sections.push(["## Next steps", ...nextSteps.map((p) => `- ${p}`)].join("\n"));
   if (dialogue) sections.push(`## Transcript\n${dialogue}`);
-  if (voicemailText) sections.push(`## Voicemail\n${truncate(voicemailText, MAX_VOICEMAIL_CHARS)}`);
+  if (voicemailText) sections.push(`## Voicemail\n${voicemailText}`);
   if (!sections.length)
     sections.push(`_(no ${voicemail ? "voicemail transcript" : "transcript"})_`);
 
@@ -153,7 +163,14 @@ export function normalizeCall(
     `${outgoing ? "To" : "From"}: ${other}`,
     `Status: ${call.status} · Duration: ${formatDuration(duration)}`,
   ];
-  const content = [sections.join("\n\n"), "", "---", ...facts].join("\n");
+  const rendered = renderTextParts({
+    externalId: call.id,
+    maxChars: MAX_CALL_BODY_CHARS,
+    body: sections.join("\n\n"),
+    header: partHeading,
+    // Every part says which call it is from.
+    footer: () => ["", "", "---", ...facts].join("\n"),
+  });
 
   const createdAt = new Date(call.createdAt).toISOString();
   const updatedAt = latest([
@@ -165,13 +182,14 @@ export function normalizeCall(
   ]);
   const lineId = call.phoneNumberId ?? undefined;
 
-  return {
+  return rendered.map(({ externalId, content, continuation, part, parts }) => ({
     providerId: ctx.providerId,
     sourceId: ctx.sourceId,
-    externalId: call.id,
-    title,
+    externalId,
+    title: partTitle(title, part, parts),
     content,
     contentHash: computeContentHash(content),
+    ...(continuation ? { continuation } : {}),
     metadata: {
       documentType: "conversation",
       people,
@@ -196,7 +214,7 @@ export function normalizeCall(
     },
     sourceCreatedAt: createdAt,
     sourceUpdatedAt: updatedAt,
-  };
+  }));
 }
 
 /**
@@ -243,7 +261,7 @@ function transcriptLines(
     )
     .filter(Boolean);
   if (!segments.length) return undefined;
-  return truncate(segments.join("\n\n_(recording resumed)_\n\n"), MAX_TRANSCRIPT_CHARS);
+  return segments.join("\n\n_(recording resumed)_\n\n");
 }
 
 function speakerLabel(
@@ -282,10 +300,6 @@ function latest(values: Array<string | null | undefined>): string {
     if (Number.isFinite(ms) && ms > best) best = ms;
   }
   return new Date(best).toISOString();
-}
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 function dedupe(parties: Party[]): Party[] {

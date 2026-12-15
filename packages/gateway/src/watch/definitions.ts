@@ -102,6 +102,76 @@ export interface StoredWatch {
    * analytics table, or person entry moved.
    */
   readonly referenceEntries?: readonly RecordedSurfaceEntry[] | null;
+  /**
+   * The last time the gateway itself rewrote this watch's definition, or null
+   * when the definition is the one its author installed.
+   *
+   * Read-only: {@link WatchDefinitionStore.put} ignores it, and only
+   * {@link WatchDefinitionStore.revise} writes one.
+   */
+  readonly revision?: WatchRevision | null;
+}
+
+/**
+ * Why the gateway rewrote a stored definition on its own.
+ *
+ * `items`: the watch read whole documents on a source that declares the items
+ * its documents are made of, and was recompiled from its own request so its
+ * condition is asked of each item.
+ *
+ * `items-reverted`: a producer of one of the sources the recompiled watch read
+ * by items wrote a document without them, and the plan the recompile replaced
+ * was put back.
+ */
+export type WatchRevisionReason = "items" | "items-reverted";
+
+export const WATCH_REVISION_REASONS: readonly WatchRevisionReason[] = ["items", "items-reverted"];
+
+/** One rewrite of a stored definition by the gateway, as its owner is shown it. */
+export interface WatchRevision {
+  /** Counts from 1 per watch. */
+  readonly revision: number;
+  readonly at: string;
+  readonly reason: WatchRevisionReason;
+  /** One English sentence saying what changed, for a surface with no copy of its own. */
+  readonly note: string;
+  /** The compile that wrote the definition this revision installed. */
+  readonly compileRunId: string | null;
+  /** The compile that wrote the definition it replaced. */
+  readonly previousCompileRunId: string | null;
+}
+
+/** A revision together with the document it replaced. */
+export interface WatchRevisionRecord extends WatchRevision {
+  readonly previousDsl: unknown;
+}
+
+/**
+ * How one automatic recompile of a watch onto item nodes ended.
+ *
+ * `upgraded` swapped the definition. `unchanged` compiled a valid watch that
+ * still has no item node. `failed` produced nothing installable. A watch that
+ * was written by hand has no request to recompile and is `not-recompilable`.
+ */
+export type ItemRecompileOutcome = "upgraded" | "unchanged" | "failed" | "not-recompilable";
+
+const ITEM_RECOMPILE_OUTCOMES: readonly ItemRecompileOutcome[] = [
+  "upgraded",
+  "unchanged",
+  "failed",
+  "not-recompilable",
+];
+
+/** One attempt, keyed by the watch and the item declarations it was made against. */
+export interface ItemRecompileAttempt {
+  readonly watchId: string;
+  /** A digest of the item declarations of the sources the watch's text nodes name. */
+  readonly surfaceKey: string;
+  readonly outcome: ItemRecompileOutcome;
+  /** A closed code saying which way it ended; never a model's or a validator's words. */
+  readonly detail: string | null;
+  readonly compileRunId: string | null;
+  readonly at: string;
 }
 
 interface WatchRow {
@@ -116,7 +186,32 @@ interface WatchRow {
   request_key: string | null;
   reference_digest: string | null;
   reference_entries: string | null;
+  revision_no: number | null;
+  revision_at: string | null;
+  revision_reason: string | null;
+  revision_note: string | null;
+  revision_compile_run_id: string | null;
+  revision_previous_compile_run_id: string | null;
 }
+
+/**
+ * Every stored watch, each with its latest revision when it has one.
+ *
+ * One statement for every read, so a watch cannot be decoded with its
+ * revision on one path and without it on another.
+ */
+const SELECT_WATCHES = `
+  SELECT d.*,
+         r.revision AS revision_no,
+         r.at AS revision_at,
+         r.reason AS revision_reason,
+         r.note AS revision_note,
+         r.compile_run_id AS revision_compile_run_id,
+         r.previous_compile_run_id AS revision_previous_compile_run_id
+    FROM watch_defs AS d
+    LEFT JOIN watch_definition_revisions AS r
+      ON r.watch_id = d.id
+     AND r.revision = (SELECT MAX(revision) FROM watch_definition_revisions WHERE watch_id = d.id)`;
 
 /**
  * The same watch, carrying a different ontology fingerprint.
@@ -156,6 +251,32 @@ export class WatchDefinitionStore {
         reference_digest TEXT,
         reference_entries TEXT
       );
+      -- A definition the gateway rewrote, with the document it replaced. The
+      -- owner approved the first document; this is the record that the one
+      -- running is a later one, why, and what it was before.
+      CREATE TABLE IF NOT EXISTS watch_definition_revisions (
+        watch_id                TEXT NOT NULL,
+        revision                INTEGER NOT NULL,
+        at                      TEXT NOT NULL,
+        reason                  TEXT NOT NULL,
+        note                    TEXT NOT NULL,
+        compile_run_id          TEXT,
+        previous_compile_run_id TEXT,
+        previous_dsl_json       TEXT NOT NULL,
+        PRIMARY KEY (watch_id, revision)
+      ) WITHOUT ROWID;
+      -- Each automatic recompile onto item nodes, once per watch and per set of
+      -- item declarations it was made against. The primary key is what makes a
+      -- recompile happen once: a key that is here is never attempted again.
+      CREATE TABLE IF NOT EXISTS watch_item_recompiles (
+        watch_id       TEXT NOT NULL,
+        surface_key    TEXT NOT NULL,
+        outcome        TEXT NOT NULL,
+        detail         TEXT,
+        compile_run_id TEXT,
+        at             TEXT NOT NULL,
+        PRIMARY KEY (watch_id, surface_key)
+      ) WITHOUT ROWID;
     `);
     // This store predates the column and is not under the main database's
     // numbered-migration discipline, so an install that has been running keeps
@@ -193,8 +314,22 @@ export class WatchDefinitionStore {
     );
   }
 
-  /** Store a watch, replacing one of the same id. */
+  /**
+   * Store a watch, replacing one of the same id.
+   *
+   * A replaced watch loses its revisions with its document: they say what the
+   * gateway did to a definition that is no longer the one stored.
+   */
   put(watch: StoredWatch): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare<[string]>("DELETE FROM watch_definition_revisions WHERE watch_id = ?")
+        .run(watch.id);
+      this.upsert(watch);
+    })();
+  }
+
+  private upsert(watch: StoredWatch): void {
     this.db
       .prepare<
         [
@@ -253,15 +388,13 @@ export class WatchDefinitionStore {
    */
   findByRequestKey(requestKey: string): StoredWatch | null {
     const row = this.db
-      .prepare<[string], WatchRow>("SELECT * FROM watch_defs WHERE request_key = ?")
+      .prepare<[string], WatchRow>(`${SELECT_WATCHES} WHERE d.request_key = ?`)
       .get(requestKey);
     return row ? decode(row) : null;
   }
 
   get(id: string): StoredWatch | null {
-    const row = this.db
-      .prepare<[string], WatchRow>("SELECT * FROM watch_defs WHERE id = ?")
-      .get(id);
+    const row = this.db.prepare<[string], WatchRow>(`${SELECT_WATCHES} WHERE d.id = ?`).get(id);
     return row ? decode(row) : null;
   }
 
@@ -273,7 +406,7 @@ export class WatchDefinitionStore {
 
   list(): StoredWatch[] {
     return this.db
-      .prepare<[], WatchRow>("SELECT * FROM watch_defs ORDER BY added_at DESC, id DESC")
+      .prepare<[], WatchRow>(`${SELECT_WATCHES} ORDER BY d.added_at DESC, d.id DESC`)
       .all()
       .map(decode)
       .filter((watch): watch is StoredWatch => watch !== null);
@@ -296,8 +429,167 @@ export class WatchDefinitionStore {
     );
   }
 
+  /** Remove a watch, with its revisions and its record of recompiles. */
   remove(id: string): boolean {
-    return this.db.prepare<[string]>("DELETE FROM watch_defs WHERE id = ?").run(id).changes > 0;
+    return this.db.transaction(() => {
+      this.db
+        .prepare<[string]>("DELETE FROM watch_definition_revisions WHERE watch_id = ?")
+        .run(id);
+      this.db.prepare<[string]>("DELETE FROM watch_item_recompiles WHERE watch_id = ?").run(id);
+      return this.db.prepare<[string]>("DELETE FROM watch_defs WHERE id = ?").run(id).changes > 0;
+    })();
+  }
+
+  /**
+   * Replace a watch's document with one the gateway produced, keeping the watch.
+   *
+   * The id, name, status, note, start, request key and everything the runtime
+   * holds under the id stay as they are; the document, the compile that wrote
+   * it and the surface it was validated against are replaced together, and the
+   * document that was there is kept in a revision. One transaction, so no
+   * reader sees the new document beside the old surface or without its
+   * revision.
+   *
+   * Returns null, having written nothing, when there is no such watch.
+   */
+  revise(input: {
+    readonly id: string;
+    readonly dsl: unknown;
+    readonly compileRunId: string | null;
+    readonly reason: WatchRevisionReason;
+    readonly note: string;
+    readonly at: string;
+    /** The surface `dsl` was validated against; see {@link recordReferenceDigest}. */
+    readonly referenceDigest: string;
+    readonly referenceEntries: readonly RecordedSurfaceEntry[];
+  }): WatchRevision | null {
+    return this.db.transaction((): WatchRevision | null => {
+      const row = this.db
+        .prepare<[string], { dsl_json: string; compile_run_id: string | null }>(
+          "SELECT dsl_json, compile_run_id FROM watch_defs WHERE id = ?",
+        )
+        .get(input.id);
+      if (!row) return null;
+      const last = this.db
+        .prepare<[string], { revision: number | null }>(
+          "SELECT MAX(revision) AS revision FROM watch_definition_revisions WHERE watch_id = ?",
+        )
+        .get(input.id);
+      const revision: WatchRevision = {
+        revision: (last?.revision ?? 0) + 1,
+        at: input.at,
+        reason: input.reason,
+        note: input.note,
+        compileRunId: input.compileRunId,
+        previousCompileRunId: row.compile_run_id ?? null,
+      };
+      this.db
+        .prepare<[string, number, string, string, string, string | null, string | null, string]>(
+          `INSERT INTO watch_definition_revisions
+             (watch_id, revision, at, reason, note, compile_run_id, previous_compile_run_id,
+              previous_dsl_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.id,
+          revision.revision,
+          revision.at,
+          revision.reason,
+          revision.note,
+          revision.compileRunId,
+          revision.previousCompileRunId,
+          row.dsl_json,
+        );
+      this.db
+        .prepare<[string, string | null, string, string, string]>(
+          `UPDATE watch_defs
+              SET dsl_json = ?, compile_run_id = ?, reference_digest = ?, reference_entries = ?
+            WHERE id = ?`,
+        )
+        .run(
+          JSON.stringify(input.dsl),
+          input.compileRunId,
+          input.referenceDigest,
+          JSON.stringify(input.referenceEntries),
+          input.id,
+        );
+      return revision;
+    })();
+  }
+
+  /** Every rewrite the gateway made of this watch, oldest first, with what each replaced. */
+  revisions(id: string): WatchRevisionRecord[] {
+    return this.db
+      .prepare<[string], RevisionRow>(
+        `SELECT revision, at, reason, note, compile_run_id, previous_compile_run_id,
+                previous_dsl_json
+           FROM watch_definition_revisions
+          WHERE watch_id = ?
+          ORDER BY revision`,
+      )
+      .all(id)
+      .flatMap((row) => {
+        const revision = decodeRevision(
+          row.revision,
+          row.at,
+          row.reason,
+          row.note,
+          row.compile_run_id,
+          row.previous_compile_run_id,
+        );
+        if (revision === null) return [];
+        try {
+          return [{ ...revision, previousDsl: JSON.parse(row.previous_dsl_json) as unknown }];
+        } catch {
+          return [];
+        }
+      });
+  }
+
+  /** The recompile of this watch against these item declarations, if one was made. */
+  itemRecompile(watchId: string, surfaceKey: string): ItemRecompileAttempt | null {
+    const row = this.db
+      .prepare<[string, string], ItemRecompileRow>(
+        "SELECT * FROM watch_item_recompiles WHERE watch_id = ? AND surface_key = ?",
+      )
+      .get(watchId, surfaceKey);
+    return row ? decodeItemRecompile(row) : null;
+  }
+
+  /** Every recompile recorded for this watch, oldest first. */
+  itemRecompiles(watchId: string): ItemRecompileAttempt[] {
+    return this.db
+      .prepare<[string], ItemRecompileRow>(
+        "SELECT * FROM watch_item_recompiles WHERE watch_id = ? ORDER BY at, surface_key",
+      )
+      .all(watchId)
+      .map(decodeItemRecompile);
+  }
+
+  /**
+   * Record how a recompile ended, unless one is already recorded for its key.
+   *
+   * The first outcome stands: the row is what stops a second attempt, so a
+   * later writer must not be able to turn an `upgraded` into anything else.
+   * Reports whether this call wrote the row.
+   */
+  recordItemRecompile(attempt: ItemRecompileAttempt): boolean {
+    return (
+      this.db
+        .prepare<[string, string, string, string | null, string | null, string]>(
+          `INSERT OR IGNORE INTO watch_item_recompiles
+             (watch_id, surface_key, outcome, detail, compile_run_id, at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          attempt.watchId,
+          attempt.surfaceKey,
+          attempt.outcome,
+          attempt.detail,
+          attempt.compileRunId,
+          attempt.at,
+        ).changes > 0
+    );
   }
 
   /**
@@ -423,6 +715,17 @@ function decode(row: WatchRow): StoredWatch | null {
       requestKey: row.request_key ?? null,
       referenceDigest: row.reference_digest ?? null,
       referenceEntries: decodeReferenceEntries(row.reference_entries),
+      revision:
+        row.revision_no === null || row.revision_at === null
+          ? null
+          : decodeRevision(
+              row.revision_no,
+              row.revision_at,
+              row.revision_reason,
+              row.revision_note,
+              row.revision_compile_run_id,
+              row.revision_previous_compile_run_id,
+            ),
     };
   } catch {
     log.warn(`watch ${row.id} has an unreadable definition and was skipped`);
@@ -438,4 +741,61 @@ function decodeReferenceEntries(raw: string | null): readonly RecordedSurfaceEnt
   } catch {
     return null;
   }
+}
+
+interface RevisionRow {
+  revision: number;
+  at: string;
+  reason: string;
+  note: string;
+  compile_run_id: string | null;
+  previous_compile_run_id: string | null;
+  previous_dsl_json: string;
+}
+
+/** A stored revision, or null when its reason is one this build does not know. */
+function decodeRevision(
+  revision: number,
+  at: string,
+  reason: string | null,
+  note: string | null,
+  compileRunId: string | null,
+  previousCompileRunId: string | null,
+): WatchRevision | null {
+  if (!WATCH_REVISION_REASONS.includes(reason as WatchRevisionReason)) return null;
+  return {
+    revision,
+    at,
+    reason: reason as WatchRevisionReason,
+    note: note ?? "",
+    compileRunId: compileRunId ?? null,
+    previousCompileRunId: previousCompileRunId ?? null,
+  };
+}
+
+interface ItemRecompileRow {
+  watch_id: string;
+  surface_key: string;
+  outcome: string;
+  detail: string | null;
+  compile_run_id: string | null;
+  at: string;
+}
+
+/**
+ * A stored attempt. An outcome this build does not know reads as `failed`: the
+ * row still has to stop a second attempt, and failed is the outcome that
+ * claims nothing about the definition.
+ */
+function decodeItemRecompile(row: ItemRecompileRow): ItemRecompileAttempt {
+  return {
+    watchId: row.watch_id,
+    surfaceKey: row.surface_key,
+    outcome: ITEM_RECOMPILE_OUTCOMES.includes(row.outcome as ItemRecompileOutcome)
+      ? (row.outcome as ItemRecompileOutcome)
+      : "failed",
+    detail: row.detail ?? null,
+    compileRunId: row.compile_run_id ?? null,
+    at: row.at,
+  };
 }

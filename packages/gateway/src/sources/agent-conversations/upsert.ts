@@ -3,8 +3,9 @@
 
 /**
  * Agent-conversation day upserter. Projects one (harness, channel, chat, day)
- * bucket of the `agent_messages` ledger into a single corpus document and keeps
- * it current as pushed turns arrive.
+ * bucket of the `agent_messages` ledger into its corpus document (several
+ * parts for a day longer than one document carries) and keeps it current as
+ * pushed turns arrive.
  *
  * The projection reuses the SAME shared renderer (`renderConversationDay` from
  * `@omnesis/core`) that the collector-hosted reader sources use — this is the
@@ -109,7 +110,7 @@ export class AgentConversationsUpserter {
       await this.deps.deleteDayDoc(providerId, sourceId, externalId);
       return;
     }
-    await this.deps.ingest([buildDocument(bucket, chat, rows)]);
+    await this.deps.ingest(buildDocuments(bucket, chat, rows));
   }
 }
 
@@ -124,17 +125,22 @@ function resolveChat(bucket: Bucket, rows: readonly AgentMessageRow[]): Conversa
   return { platform: bucket.channel, chatId: bucket.chatId, chatName, chatType };
 }
 
-/** Build the day document from a non-empty bucket via the shared renderer. */
-export function buildDocument(
+/**
+ * Build the day's documents from a non-empty bucket via the shared renderer:
+ * one, or several parts for a day longer than one document carries.
+ */
+export function buildDocuments(
   bucket: Bucket,
   chat: ConversationChat,
   rows: readonly AgentMessageRow[],
-): DocumentInput {
+): DocumentInput[] {
   const messages: ConversationMessage[] = rows.map((r) => ({
     role: r.role,
     ...(r.author ? { author: r.author } : {}),
     text: r.text,
     atMs: new Date(r.occurredAt).getTime(),
+    // The ledger's key for the turn is its item id: one row per turn, for good.
+    id: r.id,
   }));
   return renderConversationDay({
     chat,

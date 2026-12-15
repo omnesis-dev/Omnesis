@@ -26,6 +26,10 @@ const SYNTHETIC_PERIODIC_TASKS = new Set([
   // deletion; a synthetic E2E drives it deliberately rather than waiting out
   // its cadence.
   "absence.sweep",
+  // A watch is recompiled to read items by a look that waits minutes after
+  // boot and between watches; a synthetic E2E takes each look when it is ready
+  // for it.
+  "watchV2.itemRecompile.tick",
 ]);
 
 /**

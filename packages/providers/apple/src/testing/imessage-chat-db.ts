@@ -37,8 +37,13 @@ export interface MessageSpec {
   dateRead?: number;
   dateEdited?: number;
   dateRetracted?: number;
-  reaction?: { target: string; type: number; form: "p" | "bp" | "bare" };
+  reaction?: { target: string; type: number; form: "p" | "bp" | "bare"; emoji?: string };
   guid?: string;
+  /** The guid of the message this one answers inline (`thread_originator_guid`). */
+  replyTo?: string;
+  /** `reply_to_guid`, which Messages fills with the message before this one. */
+  previousGuid?: string;
+  system?: boolean;
 }
 
 export class ChatDbFixture {
@@ -150,8 +155,9 @@ export class ChatDbFixture {
     this.db
       .prepare(
         `INSERT INTO message (ROWID, guid, text, handle_id, date, is_from_me, associated_message_guid,
-           associated_message_type, is_read, is_delivered, date_read, date_edited, date_retracted)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           associated_message_type, is_read, is_delivered, date_read, date_edited, date_retracted,
+           associated_message_emoji, thread_originator_guid, reply_to_guid, is_system_message)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         rowId,
@@ -167,6 +173,10 @@ export class ChatDbFixture {
         spec.dateRead ?? 0,
         spec.dateEdited ?? 0,
         spec.dateRetracted ?? 0,
+        reaction?.emoji ?? null,
+        spec.replyTo ?? null,
+        spec.previousGuid ?? null,
+        spec.system ? 1 : 0,
       );
     for (const chat of spec.chats) {
       this.db
@@ -229,6 +239,22 @@ export class ChatDbFixture {
 
   removeFile(attachment: number, name: string): void {
     rmSync(this.filePath(attachment, name), { force: true });
+  }
+
+  /** The sender rewriting a message: new text and an edit date, the same row and guid. */
+  editMessage(rowId: number, text: string, dateEdited: number): void {
+    this.db
+      .prepare("UPDATE message SET text = ?, date_edited = ? WHERE ROWID = ?")
+      .run(text, dateEdited, rowId);
+  }
+
+  /** The sender unsending a message: the row stays, without its text. */
+  retractMessage(rowId: number, dateRetracted: number): void {
+    this.db
+      .prepare(
+        "UPDATE message SET text = NULL, date_retracted = ?, date_edited = ? WHERE ROWID = ?",
+      )
+      .run(dateRetracted, dateRetracted, rowId);
   }
 
   deleteMessage(rowId: number): void {

@@ -13,6 +13,7 @@
  */
 
 import { z } from "zod";
+import { DOCUMENT_CONTINUATION_MAX_PARTS } from "@omnesis/types";
 import type { SourceStateSpec } from "@omnesis/source-sdk";
 
 const instant = z.string().refine((v) => Number.isFinite(Date.parse(v)), "not a timestamp");
@@ -30,8 +31,10 @@ const pendingSchema = z.object({
   id: z.string().min(1),
   /** The call's `createdAt`; the look-back window is measured from it. */
   at: instant,
-  /** The content hash last emitted for it, so an unchanged re-read emits nothing. */
+  /** A hash of what was last emitted for it, so an unchanged re-read emits nothing. */
   hash: z.string().min(1),
+  /** How many documents that was, when the call took more than one. */
+  parts: z.number().int().min(2).max(DOCUMENT_CONTINUATION_MAX_PARTS).optional(),
 });
 export type QuoPendingCall = z.infer<typeof pendingSchema>;
 

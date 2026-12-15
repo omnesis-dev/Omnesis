@@ -38,6 +38,7 @@ import "./synth-env.js";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import Database from "better-sqlite3";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { declaredVersion } from "./filter-e2e-reads.js";
 
 const WHATSAPP = "whatsapp-messages:+12025550101";
 const IMESSAGE = "apple-imessage:sam.rivera@icloud.example";
@@ -208,8 +209,10 @@ describe("chat filters: chats, their members and the chat of every conversation"
     ]);
     const listed = items(WHATSAPP, WHATSAPP_FIELD);
     for (const row of rows) expect(listed.has(String(row.chat))).toBe(true);
-    // Nothing new is written for filters, so the source's version is unchanged.
-    expect(new Set(rows.map((row) => row.source_version))).toEqual(new Set([1]));
+    // Every record is written at the version the source declares.
+    expect(new Set(rows.map((row) => row.source_version))).toEqual(
+      new Set([declaredVersion(harness, WHATSAPP)]),
+    );
     // Phones are stored in E.164, the form the list spells its members in.
     const direct = rows.find((row) => row.chat === WA_DIRECT)!;
     expect(participantIdentifiers(direct)).toEqual([`phone:${SELF}`, `phone:${MAYA}`]);
@@ -260,7 +263,9 @@ describe("chat filters: chats, their members and the chat of every conversation"
     ]);
     const listed = items(IMESSAGE, IMESSAGE_FIELD);
     for (const row of rows) expect(listed.has(String(row.chat))).toBe(true);
-    expect(new Set(rows.map((row) => row.source_version))).toEqual(new Set([1]));
+    expect(new Set(rows.map((row) => row.source_version))).toEqual(
+      new Set([declaredVersion(harness, IMESSAGE)]),
+    );
   });
 
   test("the iMessage list names a member no conversation of the chat names", () => {

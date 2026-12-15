@@ -544,6 +544,7 @@ describe("health endpoint", () => {
         appStepUp: { min: 1, max: 1 },
         accessLevelEditing: { min: 1, max: 1 },
         sourceSettings: { min: 1, max: 1 },
+        documentItems: { min: 1, max: 1 },
       });
 
       process.env.OMNESIS_SYNTHETIC = "1";
@@ -574,6 +575,7 @@ describe("health endpoint", () => {
         watchCompileTranscript: { min: 1, max: 1 },
         watchTaskConfirm: { min: 1, max: 1 },
         sourceSettings: { min: 1, max: 1 },
+        documentItems: { min: 1, max: 1 },
         browserNotes: { min: 1, max: 1 },
         browserFind: { min: 1, max: 2 },
         browserFindSuggest: { min: 1, max: 1 },
@@ -9878,6 +9880,7 @@ describe("GET /status", () => {
       appStepUp: { min: 1, max: 1 },
       accessLevelEditing: { min: 1, max: 1 },
       sourceSettings: { min: 1, max: 1 },
+      documentItems: { min: 1, max: 1 },
     });
   });
 

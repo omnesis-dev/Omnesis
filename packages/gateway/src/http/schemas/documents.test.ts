@@ -229,6 +229,41 @@ describe("upsertWithCursorBody watermarks", () => {
   });
 });
 
+describe("upsertWithCursorBody leading slices", () => {
+  const slice = {
+    providerId: "example:account",
+    sourceId: "example:account",
+    documents: [],
+    hasMore: true,
+    wipeEpoch: 3,
+    sourceVersion: 2,
+  };
+
+  it("accepts a slice without a cursor that carries only documents", () => {
+    expect(upsertWithCursorBody.safeParse(slice).success).toBe(true);
+  });
+
+  it("refuses a page without a cursor that ends the sync", () => {
+    expect(upsertWithCursorBody.safeParse({ ...slice, hasMore: false }).success).toBe(false);
+  });
+
+  it.each([
+    ["presentExternalIds", ["one"]],
+    ["deletedExternalIds", ["gone"]],
+    ["pendingPageId", "11111111-1111-4111-8111-111111111111"],
+    ["observationId", "attempt-1"],
+    ["edges", []],
+    ["meta", { label: "Example" }],
+    ["fullReadComplete", false],
+    ["consentExpiresAt", null],
+  ])("refuses %s on a slice without a cursor", (field, value) => {
+    expect(upsertWithCursorBody.safeParse({ ...slice, [field]: value }).success).toBe(false);
+    expect(
+      upsertWithCursorBody.safeParse({ ...slice, cursor: { position: 1 }, [field]: value }).success,
+    ).toBe(true);
+  });
+});
+
 describe("setSyncStateBody urlPatterns validation (SEC-18)", () => {
   const base = { cursor: {} };
 

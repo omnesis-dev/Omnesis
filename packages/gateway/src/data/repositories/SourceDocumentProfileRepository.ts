@@ -24,6 +24,13 @@
  * The gateway treats a profile as opaque source-declared data: no source name
  * is branched on here, and the vocabulary each field carries belongs to the
  * provider package that declared it.
+ *
+ * A stored profile is a source type's grammar, published by whichever
+ * collector carries the newest build of it, whether or not that collector
+ * hosts an account of the type. It says what a document of the type can carry,
+ * not what the devices producing this install's documents write: whether a
+ * source's documents can be read by their items is decided from what its
+ * producers actually stored (`watch/item-coverage.ts`).
  */
 
 import { createLogger } from "@omnesis/core";

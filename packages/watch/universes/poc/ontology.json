@@ -42,7 +42,13 @@
             "type": "boolean",
             "description": "Whether the chat has more than two participants."
           }
-        ]
+        ],
+        "items": {
+          "noun": "message",
+          "authored": true,
+          "threaded": true,
+          "flags": ["fromSelf", "mentionsSelf", "repliesToSelf", "edited", "system"]
+        }
       }
     },
     {
@@ -59,7 +65,13 @@
             "description": "The conversation this day-aggregate belongs to.",
             "identifiesPeople": true
           }
-        ]
+        ],
+        "items": {
+          "noun": "message",
+          "authored": false,
+          "threaded": false,
+          "flags": ["fromSelf"]
+        }
       }
     },
     {

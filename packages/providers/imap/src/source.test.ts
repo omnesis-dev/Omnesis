@@ -3,13 +3,20 @@
 
 import { describe, expect, it, vi } from "vitest";
 import {
+  computeContentHash,
+  ATTACHMENT_PART_CHARS,
   deriveAttachmentStableId,
   resolveAttachmentConfig,
   LogLevel,
   setLogLevel,
 } from "@omnesis/core";
-import { SyncError } from "@omnesis/types";
-import { ImapEmailSource, validateImapEmailCursor } from "./source.js";
+import { documentContinuationProblem, SyncError } from "@omnesis/types";
+import {
+  ImapEmailSource,
+  MAX_BODY_CHARS,
+  MAX_BODY_FETCH_BYTES,
+  validateImapEmailCursor,
+} from "./source.js";
 import type {
   ImapAttachmentPart,
   ImapClient,
@@ -18,6 +25,7 @@ import type {
   ImapMessage,
   ImapEmailCursor,
 } from "./source.js";
+import type { DocumentInput } from "@omnesis/types";
 
 class FakeImapClient implements ImapClient {
   readonly opened: string[] = [];
@@ -62,8 +70,11 @@ class FakeImapClient implements ImapClient {
     return Promise.resolve(rows.filter((row) => row.uid >= first).map((row) => row.uid));
   }
 
-  fetch(uids: number[]): Promise<ImapMessage[]> {
+  readonly fetchLimits: number[] = [];
+
+  fetch(uids: number[], maxBytes: number): Promise<ImapMessage[]> {
     this.fetched.push(uids);
+    this.fetchLimits.push(maxBytes);
     return Promise.resolve(
       (this.messages[this.selected] ?? []).filter((row) => uids.includes(row.uid)),
     );
@@ -1374,3 +1385,402 @@ describe("ImapEmailSource", () => {
     expect(result.presentExternalIds?.every((id) => !id.includes("/att/"))).toBe(true);
   });
 });
+
+describe("an IMAP message too long for one document", () => {
+  const ID = "SU5CT1g:41:1";
+  const DATE = "2026-08-02T09:00:00.000Z";
+  const HEADER =
+    "**From:** Sender <sender@example.com>\n" +
+    "**To:** Recipient <recipient@example.org>\n" +
+    `**Date:** ${DATE}\n---\n`;
+
+  function account(
+    rows: ImapMessage[],
+    options?: ConstructorParameters<typeof ImapEmailSource>[4],
+    cutoff?: string,
+  ) {
+    const inbox = [...rows];
+    const state = { uidValidity: "41", uidNext: Math.max(0, ...rows.map((row) => row.uid)) + 1 };
+    const states = { INBOX: state };
+    const client = new FakeImapClient([{ path: "INBOX", flags: new Set() }], states, {
+      INBOX: inbox,
+    });
+    const source = new ImapEmailSource(
+      "imap:account@example.com",
+      "imap:account@example.com",
+      () => client,
+      cutoff,
+      options,
+    );
+    return { client, source, inbox, state };
+  }
+
+  /** The body text a part's content carries, after its heading. */
+  function bodyOf(content: string): string {
+    return content.slice(content.indexOf("\n---\n") + "\n---\n".length);
+  }
+
+  it("downloads text up to a ceiling far above what one document carries", async () => {
+    const { client, source } = account([message(1, DATE, "Report", "Short.")]);
+    await source.sync(null);
+    expect(client.fetchLimits).toEqual([MAX_BODY_FETCH_BYTES]);
+    expect(MAX_BODY_FETCH_BYTES).toBeGreaterThanOrEqual(MAX_BODY_CHARS * 16);
+  });
+
+  it("renders a body within the limit exactly as one document, with no cursor entry", async () => {
+    for (const length of [0, 1, MAX_BODY_CHARS - 1, MAX_BODY_CHARS]) {
+      const body = "x".repeat(length);
+      const { source } = account([message(1, DATE, "Report", body)]);
+      const result = await source.sync(null);
+      expect(result.documents).toHaveLength(1);
+      const [doc] = result.documents;
+      expect(doc!.externalId).toBe(ID);
+      expect(doc!.title).toBe("Report");
+      expect(doc!.content).toBe(`# Report\n${HEADER}${body}`.replace(/\n$/, ""));
+      expect(doc!.contentHash).toBe(computeContentHash(doc!.content));
+      expect(doc!.continuation).toEqual({ of: ID, part: 1, parts: 1 });
+      expect(result.presentExternalIds).toEqual([ID]);
+      expect(result.cursor).toEqual({
+        phase: "incremental",
+        mailboxes: { INBOX: { uidValidity: "41", lastUid: 1 } },
+      });
+      expect(result.issues).toEqual([]);
+    }
+  });
+
+  it("continues a body one character over the limit in a second document", async () => {
+    const { source } = account([message(1, DATE, "Report", "x".repeat(MAX_BODY_CHARS + 1))]);
+    const result = await source.sync(null);
+    expect(result.documents.map((doc) => doc.externalId)).toEqual([ID, `${ID}#part-2`]);
+    expect(result.documents.map((doc) => doc.title)).toEqual(["Report", "Report (part 2 of 2)"]);
+    expect(result.documents[1]!.content).toBe(`# Report (part 2 of 2)\n${HEADER}x`);
+    expect(result.documents.map((doc) => doc.continuation)).toEqual([
+      { of: ID, part: 1, parts: 2 },
+      { of: ID, part: 2, parts: 2 },
+    ]);
+    expect(result.presentExternalIds).toEqual([ID, `${ID}#part-2`]);
+    expect(result.cursor.largeMessages).toEqual({ [ID]: { parts: 2 } });
+    expect(validateImapEmailCursor(result.cursor)).toEqual(result.cursor);
+  });
+
+  it("indexes a multi-megabyte body whole, every part a complete document", async () => {
+    const line = "Line of the export with figures 1234567890 and words.";
+    const body = Array.from(
+      { length: Math.ceil((3 * 1024 * 1024) / (line.length + 1)) },
+      () => line,
+    ).join("\n");
+    const { source } = account([message(1, DATE, "Export", body)]);
+    const result = await source.sync(null);
+    const docs = result.documents;
+    expect(docs.length).toBe(Math.ceil(body.length / MAX_BODY_CHARS));
+    expect(docs.map((doc) => bodyOf(doc.content)).join("\n")).toBe(body);
+    docs.forEach((doc, index) => {
+      expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
+      expect(doc.continuation?.parts).toBe(docs.length);
+      expect(doc.contentHash).toBe(computeContentHash(doc.content));
+      expect(bodyOf(doc.content).endsWith("words.")).toBe(true);
+      expect(doc.partitionKey).toBe("INBOX");
+      expect(doc.metadata.people).toEqual(docs[0]!.metadata.people);
+      expect(doc.metadata.extra).toMatchObject({ mailbox: "INBOX", uid: 1, truncated: false });
+      expect(doc.title).toBe(
+        index === 0 ? "Export" : `Export (part ${index + 1} of ${docs.length})`,
+      );
+    });
+    expect(result.presentExternalIds).toEqual(docs.map((doc) => doc.externalId));
+  });
+
+  it("loses nothing of a body with no break, or with astral characters on the cut", async () => {
+    for (let lead = 0; lead < 4; lead += 1) {
+      const body = `${"a".repeat(MAX_BODY_CHARS - 3 + lead)}${"😀".repeat(6)}${"b".repeat(MAX_BODY_CHARS)}`;
+      const { source } = account([message(1, DATE, "Report", body)]);
+      const result = await source.sync(null);
+      const bodies = result.documents.map((doc) => bodyOf(doc.content));
+      expect(bodies.join("")).toBe(body);
+      for (const piece of bodies) {
+        expect(/[\ud800-\udbff]$/.test(piece)).toBe(false);
+        expect(/^[\udc00-\udfff]/.test(piece)).toBe(false);
+      }
+    }
+  });
+
+  it("splits CJK, right-to-left and repeated paragraphs whole, and names every part", async () => {
+    for (const { body, mark } of scriptBodies(MAX_BODY_CHARS)) {
+      const { source } = account([message(1, DATE, "Report", body)]);
+      const result = await source.sync(null);
+      expectWholeScript(result.documents, ID, body, mark);
+      expect(result.presentExternalIds).toEqual(result.documents.map((doc) => doc.externalId));
+      expect(result.cursor.largeMessages).toEqual({ [ID]: { parts: result.documents.length } });
+    }
+  });
+
+  it("puts attachments on the first part and names parts and children in the snapshot", async () => {
+    const mail = message(1, DATE, "Report", "y".repeat(MAX_BODY_CHARS * 2 + 5));
+    mail.attachments = [{ part: "2", filename: "figures.txt", mimeType: "text/plain", size: 7 }];
+    const { client, source } = account([mail], {
+      attachmentConfig: resolveAttachmentConfig(undefined, { defaultEnabled: true }),
+      extractAttachment: () => Promise.resolve({ text: "Figures", truncated: false }),
+    });
+    client.attachmentData["1:2"] = new TextEncoder().encode("Figures");
+    const result = await source.sync(null);
+    const emails = result.documents.filter((doc) => doc.metadata.documentType === "email");
+    const children = result.documents.filter((doc) => doc.metadata.documentType === "attachment");
+    expect(emails.map((doc) => doc.externalId)).toEqual([ID, `${ID}#part-2`, `${ID}#part-3`]);
+    expect(emails[0]!.content).toContain("figures.txt");
+    expect(emails[0]!.metadata.extra?.attachments).toHaveLength(1);
+    for (const later of emails.slice(1)) {
+      expect(later.content).not.toContain("figures.txt");
+      expect(later.metadata.extra?.attachments).toBeUndefined();
+    }
+    expect(children).toHaveLength(1);
+    expect(children[0]!.metadata.extra?.parentExternalId).toBe(ID);
+    expect([...(result.presentExternalIds ?? [])].sort()).toEqual(
+      result.documents.map((doc) => doc.externalId).sort(),
+    );
+  });
+
+  it("continues a long attachment text in further children and names them on later cycles", async () => {
+    const text = "f".repeat(ATTACHMENT_PART_CHARS * 2 + 3);
+    const mail = message(1, DATE, "Report", "See the export.");
+    mail.attachments = [
+      { part: "2", filename: "export.txt", mimeType: "text/plain", size: 64 },
+      { part: "3", filename: "short.txt", mimeType: "text/plain", size: 5 },
+    ];
+    const { client, source } = account([mail], {
+      attachmentConfig: resolveAttachmentConfig(undefined, { defaultEnabled: true }),
+      extractAttachment: (data) =>
+        Promise.resolve({ text: new TextDecoder().decode(data), truncated: false }),
+    });
+    client.attachmentData["1:2"] = new TextEncoder().encode(text);
+    client.attachmentData["1:3"] = new TextEncoder().encode("Short");
+    const first = await source.sync(null);
+
+    const longId = deriveAttachmentStableId("export.txt", 64, "text/plain");
+    const shortId = deriveAttachmentStableId("short.txt", 5, "text/plain");
+    const base = `${ID}/att/${longId}`;
+    const children = first.documents.filter((doc) => doc.metadata.documentType === "attachment");
+    expect(children.map((doc) => doc.externalId)).toEqual([
+      base,
+      `${base}#part-2`,
+      `${base}#part-3`,
+      `${ID}/att/${shortId}`,
+    ]);
+    expect(
+      children
+        .slice(0, 3)
+        .map((doc) => doc.content)
+        .join(""),
+    ).toBe(text);
+    expect(first.cursor.largeMessages).toEqual({ [ID]: { attachmentParts: { [longId]: 3 } } });
+    const expected = [ID, ...children.map((doc) => doc.externalId)].sort();
+    expect([...(first.presentExternalIds ?? [])].sort()).toEqual(expected);
+
+    // The cursor is all that survives to the next cycle, as JSON.
+    const stored = JSON.parse(JSON.stringify(first.cursor)) as ImapEmailCursor;
+    expect(validateImapEmailCursor(stored)).toEqual(first.cursor);
+    const second = await source.sync(stored);
+    expect(second.documents).toEqual([]);
+    expect([...(second.presentExternalIds ?? [])].sort()).toEqual(expected);
+    expect(second.cursor.largeMessages).toEqual(first.cursor.largeMessages);
+  });
+
+  it("rejects a cursor whose record of long attachments is malformed, and keeps a sound one", () => {
+    const base = { phase: "incremental", mailboxes: {} };
+    for (const attachmentParts of [[], "x", { a: 1 }, { a: 2.5 }, { a: "2" }, { a: 1001 }]) {
+      expect(
+        validateImapEmailCursor({ ...base, largeMessages: { m: { attachmentParts } } }),
+      ).toBeNull();
+    }
+    const sound = {
+      ...base,
+      largeMessages: { m: { parts: 2, attachmentParts: { a: 2, b: 1000 } } },
+    };
+    expect(validateImapEmailCursor(sound)).toEqual(sound);
+  });
+
+  it("keeps naming the parts on later cycles that read nothing, on both snapshot paths", async () => {
+    const rows = [
+      message(1, DATE, "Report", "z".repeat(MAX_BODY_CHARS * 2 + 1)),
+      message(2, DATE, "Note", "Short."),
+    ];
+    for (const cutoff of [undefined, "2026-08-01T00:00:00.000Z"]) {
+      const { client, source } = account(rows, undefined, cutoff);
+      const first = await source.sync(null);
+      const expected = [ID, `${ID}#part-2`, `${ID}#part-3`, "SU5CT1g:41:2"];
+      expect(first.presentExternalIds).toEqual(expected);
+      // The cursor is all that survives to the next cycle, as JSON.
+      const stored = JSON.parse(JSON.stringify(first.cursor)) as ImapEmailCursor;
+      expect(validateImapEmailCursor(stored)).toEqual(first.cursor);
+      const second = await source.sync(stored);
+      expect(second.documents).toEqual([]);
+      expect(second.presentExternalIds).toEqual(expected);
+      expect(second.cursor.largeMessages).toEqual({ [ID]: { parts: 3 } });
+      expect(client.metadataOpts.length > 0).toBe(cutoff !== undefined);
+    }
+  });
+
+  it("carries the record across the pages of one cycle", async () => {
+    const rows = [message(1, DATE, "Report", "p".repeat(MAX_BODY_CHARS + 1))];
+    for (let uid = 2; uid <= 60; uid += 1) rows.push(message(uid, DATE, `Note ${uid}`, "Short."));
+    const { source } = account(rows);
+    const first = await source.sync(null);
+    expect(first.hasMore).toBe(true);
+    expect(first.presentExternalIds).toBeUndefined();
+    expect(first.cursor.largeMessages).toEqual({ [ID]: { parts: 2 } });
+    const second = await source.sync(first.cursor);
+    expect(second.hasMore).toBe(false);
+    expect(second.presentExternalIds).toHaveLength(61);
+    expect(second.presentExternalIds).toContain(`${ID}#part-2`);
+    expect(second.cursor.largeMessages).toEqual({ [ID]: { parts: 2 } });
+  });
+
+  it("stops naming every part, and forgets the message, once it is expunged", async () => {
+    const { source, inbox } = account([
+      message(1, DATE, "Report", "q".repeat(MAX_BODY_CHARS + 1)),
+      message(2, DATE, "Note", "Short."),
+    ]);
+    const first = await source.sync(null);
+    expect(first.presentExternalIds).toContain(`${ID}#part-2`);
+    inbox.splice(0, 1);
+    const second = await source.sync(first.cursor);
+    expect(second.presentExternalIds).toEqual(["SU5CT1g:41:2"]);
+    expect(second.cursor.largeMessages).toBeUndefined();
+  });
+
+  it("forgets the old numbering and records the new one when the mailbox is renumbered", async () => {
+    const { source, state } = account([message(1, DATE, "Report", "r".repeat(MAX_BODY_CHARS + 1))]);
+    const first = await source.sync(null);
+    state.uidValidity = "77";
+    let cursor = first.cursor;
+    let result = await source.sync(cursor);
+    for (let page = 0; result.hasMore && page < 5; page += 1) {
+      cursor = result.cursor;
+      result = await source.sync(cursor);
+    }
+    expect(result.hasMore).toBe(false);
+    const renumbered = "SU5CT1g:77:1";
+    expect(result.presentExternalIds).toEqual([renumbered, `${renumbered}#part-2`]);
+    expect(result.cursor.largeMessages).toEqual({ [renumbered]: { parts: 2 } });
+  });
+
+  it("reports a message whose text reached the download ceiling, on every cycle", async () => {
+    const cut = message(1, DATE, "Dump", "d".repeat(MAX_BODY_CHARS + 1));
+    cut.truncated = true;
+    const { source, inbox } = account([cut, message(2, DATE, "Note", "Short.")]);
+    const first = await source.sync(null);
+    expect(first.documents[0]!.metadata.extra?.truncated).toBe(true);
+    expect(first.documents[1]!.metadata.extra?.truncated).toBe(true);
+    expect(first.documents[2]!.metadata.extra?.truncated).toBe(false);
+    expect(first.cursor.largeMessages).toEqual({ [ID]: { parts: 2, cut: true } });
+    const issue = expect.objectContaining({
+      code: "imap-oversized-message",
+      scope: "item",
+      count: 1,
+      message: expect.stringContaining("8 MiB"),
+    });
+    expect(first.issues).toEqual([issue]);
+    const second = await source.sync(first.cursor);
+    expect(second.documents).toEqual([]);
+    expect(second.issues).toEqual([issue]);
+    inbox.splice(0, 1);
+    const third = await source.sync(second.cursor);
+    expect(third.issues).toEqual([]);
+  });
+
+  it("records a cut message that still fits one document", async () => {
+    const cut = message(1, DATE, "Dump", "short but cut");
+    cut.truncated = true;
+    const { source } = account([cut]);
+    const result = await source.sync(null);
+    expect(result.presentExternalIds).toEqual([ID]);
+    expect(result.cursor.largeMessages).toEqual({ [ID]: { cut: true } });
+    expect(result.issues).toHaveLength(1);
+  });
+
+  it("rejects a cursor whose record of long messages is malformed", () => {
+    const base = { phase: "incremental", mailboxes: {} };
+    for (const largeMessages of [
+      [],
+      "x",
+      { a: null },
+      { a: { parts: 1 } },
+      { a: { parts: 2.5 } },
+      { a: { parts: 1001 } },
+      { a: { parts: "2" } },
+      { a: { cut: false } },
+      { a: [] },
+    ]) {
+      expect(validateImapEmailCursor({ ...base, largeMessages })).toBeNull();
+    }
+    for (const largeMessages of [
+      {},
+      { a: {} },
+      { a: { parts: 2 } },
+      { a: { parts: 1000, cut: true } },
+    ]) {
+      expect(validateImapEmailCursor({ ...base, largeMessages })).toEqual({
+        ...base,
+        largeMessages,
+      });
+    }
+  });
+});
+
+/**
+ * Bodies several documents long in scripts whose cut points are not ASCII
+ * spaces: CJK lines, right-to-left lines, and one paragraph with a joined
+ * emoji repeated word for word. `mark` occurs only in the body.
+ */
+function scriptBodies(limit: number): Array<{ body: string; mark: string }> {
+  const repeated = (line: string, separator: string): string =>
+    Array.from(
+      { length: Math.ceil((limit * 2.3) / (line.length + separator.length)) },
+      () => line,
+    ).join(separator);
+  return [
+    {
+      body: repeated(
+        "\u6f22\u5b57\u304b\u306a\u4ea4\u3058\u308a\u6587\u306e\u4e00\u884c\u3067\u3059\u3002",
+        "\n",
+      ),
+      mark: "\u6f22",
+    },
+    {
+      body: repeated(
+        "\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 \u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd",
+        "\n",
+      ),
+      mark: "\u0645",
+    },
+    {
+      body: repeated(
+        "The same paragraph, word for word. \u{1F469}\u200D\u{1F469}\u200D\u{1F467}",
+        "\n\n",
+      ),
+      mark: "\u{1F467}",
+    },
+  ];
+}
+
+/** How many times `mark` occurs in `text`. */
+function occurrences(text: string, mark: string): number {
+  return text.split(mark).length - 1;
+}
+
+/** Every part is sound, whole characters only, and together they hold every `mark` of `body`. */
+function expectWholeScript(
+  parts: readonly DocumentInput[],
+  baseId: string,
+  body: string,
+  mark: string,
+): void {
+  expect(parts.length).toBeGreaterThan(2);
+  parts.forEach((part, index) => {
+    expect(part.continuation).toEqual({ of: baseId, part: index + 1, parts: parts.length });
+    expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+    expect(part.content.isWellFormed()).toBe(true);
+    expect(part.contentHash).toBe(computeContentHash(part.content));
+  });
+  expect(parts.reduce((total, part) => total + occurrences(part.content, mark), 0)).toBe(
+    occurrences(body, mark),
+  );
+}

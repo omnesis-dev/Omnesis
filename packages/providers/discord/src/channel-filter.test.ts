@@ -174,10 +174,10 @@ describe("discord: the tree of servers and channels", () => {
 });
 
 describe("discord: what the source declares", () => {
-  it("the channel is a server > channel tree that needs revision 2", () => {
+  it("the channel is a server > channel tree that needs revision 2, whatever the current one", () => {
     const entry = discordProvider.sources.find((s) => s.id === "discord");
     expect(entry?.contract?.outputRevision).toBe(DISCORD_OUTPUT_REVISION);
-    expect(DISCORD_OUTPUT_REVISION).toBe(2);
+    expect(DISCORD_OUTPUT_REVISION).toBe(3);
     expect(entry?.resyncCost).toBeTruthy();
     expect(() =>
       validateDocumentEventProfile(discordDocumentProfile, "discord", {

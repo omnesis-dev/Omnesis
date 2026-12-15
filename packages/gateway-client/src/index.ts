@@ -24,6 +24,12 @@
 export { HttpGatewayClient } from "./http-gateway-client.js";
 export { GatewayWsClient } from "./gateway-ws-client.js";
 export { requireGatewaySourceContract } from "./source-contract.js";
+export { legacyDocuments, withoutWithheldParts } from "./legacy-documents.js";
+export type {
+  GatewayPeerCapabilities,
+  LegacyDocuments,
+  WithheldDocumentParts,
+} from "./legacy-documents.js";
 export {
   AnswerHttpClient,
   AnswerHttpError,

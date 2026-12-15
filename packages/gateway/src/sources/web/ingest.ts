@@ -4,12 +4,14 @@
 import { computeContentHash, createLogger, normalizeUrl } from "@omnesis/core";
 import { judgeCaptureUrl, type WebCapturePolicy } from "@omnesis/provider-web/capture-policy";
 import {
-  capCapturedText,
+  capCapturedPage,
+  MAX_CAPTURED_PAGE_CHARS,
+  MAX_CAPTURED_TEXT_CHARS,
   MAX_CAPTURED_TITLE_CHARS,
   redactSecrets,
   redactShapedSecrets,
 } from "@omnesis/provider-web/redact-secrets";
-import { sourceTypeOf } from "@omnesis/types";
+import { renderTextParts, sourceTypeOf } from "@omnesis/types";
 import { yieldToEventLoop } from "../../async-yield.js";
 import { WEB_SOURCE_ID } from "../../web-dataset.js";
 import type { DocumentInput } from "@omnesis/types";
@@ -35,8 +37,10 @@ const PAGE_VISITS_TABLE = "page_visits";
  * - every remaining web document's title, text, address, tags and extra
  *   metadata, and every visit row's title, address and browser label, are
  *   redacted with the extension's own rules
- *   (`@omnesis/provider-web/redact-secrets`), after its text is cut to the
- *   extension's own length cap.
+ *   (`@omnesis/provider-web/redact-secrets`);
+ * - a page whose redacted text is longer than one document carries is stored
+ *   whole, as that document and its continuation parts. Only text past the
+ *   gateway's own ceiling for one capture is cut, and the page says so.
  *
  * Redaction is idempotent, so a page the extension already redacted is stored
  * exactly as sent, content hash included; a page this pass changes gets the
@@ -107,8 +111,12 @@ function redactMetadata(
 }
 
 /**
- * Redact one web document, its text first cut to the extension's own cap; the
- * same object when nothing changed.
+ * Redact one web document; the same object when nothing changed.
+ *
+ * The whole text is redacted in one pass, so a credential is seen whole
+ * wherever the page is later divided. Text past
+ * {@link MAX_CAPTURED_PAGE_CHARS} is cut first, which bounds that pass, and
+ * the document's `extra.truncated` then says so.
  */
 export function redactWebDocument(document: DocumentInput): DocumentInput {
   if (!isWebSourceId(document.sourceId)) return document;
@@ -116,11 +124,17 @@ export function redactWebDocument(document: DocumentInput): DocumentInput {
     typeof document.title === "string"
       ? redactSecrets(document.title.slice(0, MAX_CAPTURED_TITLE_CHARS))
       : document.title;
+  const cut =
+    typeof document.content === "string" && document.content.length > MAX_CAPTURED_PAGE_CHARS;
   const content =
     typeof document.content === "string"
-      ? redactSecrets(capCapturedText(document.content))
+      ? redactSecrets(capCapturedPage(document.content))
       : document.content;
-  const metadata = redactMetadata(document.metadata, redactSecrets);
+  const redacted = redactMetadata(document.metadata, redactSecrets);
+  const metadata =
+    cut && redacted && typeof redacted === "object"
+      ? { ...redacted, extra: { ...redacted.extra, truncated: true } }
+      : redacted;
   if (title === document.title && content === document.content && metadata === document.metadata) {
     return document;
   }
@@ -133,12 +147,55 @@ export function redactWebDocument(document: DocumentInput): DocumentInput {
   };
 }
 
+/**
+ * A redacted web document as the documents it is stored as: itself, declared
+ * part 1 of 1, when its text fits one document, so the parts a longer capture
+ * of the page left are retired; otherwise that text divided at paragraph and
+ * line ends into continuation parts. Every part carries the page's address
+ * and metadata, and its own content hash; the first keeps the page's id and
+ * title. A document that already declares its place in a whole, or that is
+ * not a captured page, is returned as it is.
+ */
+export function splitWebDocument(document: DocumentInput): DocumentInput[] {
+  if (
+    !isWebSourceId(document.sourceId) ||
+    typeof document.content !== "string" ||
+    document.continuation !== undefined
+  ) {
+    return [document];
+  }
+  if (document.content.length <= MAX_CAPTURED_TEXT_CHARS) {
+    return [{ ...document, continuation: { of: document.externalId, part: 1, parts: 1 } }];
+  }
+  // Item positions describe the undivided text; no part can keep them.
+  const page: DocumentInput = { ...document };
+  delete page.items;
+  const parts = renderTextParts({
+    externalId: document.externalId,
+    maxChars: MAX_CAPTURED_TEXT_CHARS,
+    body: document.content,
+    header: (part, total) => (part === 1 ? "" : `_(part ${part} of ${total})_\n\n`),
+  });
+  return parts.map(({ externalId, content, continuation, part, parts: total }) => ({
+    ...page,
+    externalId,
+    title:
+      part === 1 || typeof page.title !== "string"
+        ? page.title
+        : `${page.title} (part ${part} of ${total})`,
+    content,
+    contentHash: computeContentHash(content),
+    continuation,
+  }));
+}
+
 /** How long redaction runs on the main thread before it lets other requests in. */
 const REDACTION_TURN_MS = 20;
 
 /**
- * Redact every web document in a batch; other sources' documents are returned
- * as they are. A large page takes a few milliseconds, so a batch of them
+ * Redact every web document in a batch, and divide a page longer than one
+ * document carries into its parts; other sources' documents are returned as
+ * they are. A large page takes a few milliseconds, so a batch of them
  * returns control to the event loop between pages once a turn has run for
  * {@link REDACTION_TURN_MS}.
  */
@@ -146,6 +203,8 @@ export async function redactWebDocuments(
   documents: readonly DocumentInput[],
 ): Promise<DocumentInput[]> {
   let changed = 0;
+  let cut = 0;
+  let divided = 0;
   let turnStart = performance.now();
   const out: DocumentInput[] = [];
   for (const document of documents) {
@@ -155,9 +214,22 @@ export async function redactWebDocuments(
     }
     const redacted = redactWebDocument(document);
     if (redacted !== document) changed += 1;
-    out.push(redacted);
+    if (typeof document.content === "string" && isWebSourceId(document.sourceId)) {
+      if (document.content.length > MAX_CAPTURED_PAGE_CHARS) cut += 1;
+    }
+    const parts = splitWebDocument(redacted);
+    if (parts.length > 1) divided += 1;
+    out.push(...parts);
   }
   if (changed > 0) log.info(`Redacted secrets from ${changed} captured web page(s) on ingest`);
+  if (divided > 0) {
+    log.info(`Stored ${divided} captured web page(s) as several documents each`);
+  }
+  if (cut > 0) {
+    log.warn(
+      `Cut ${cut} captured web page(s) at ${MAX_CAPTURED_PAGE_CHARS} characters; the text past that is not indexed`,
+    );
+  }
   return out;
 }
 

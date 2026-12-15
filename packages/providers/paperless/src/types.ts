@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isSnapshotLedger, makeCursorValidator } from "@omnesis/source-sdk";
+import { DOCUMENT_CONTINUATION_MAX_PARTS } from "@omnesis/types";
 import type { SnapshotLedger, SyncCursor } from "@omnesis/source-sdk";
 import type { PaperlessClient } from "./client.js";
 
@@ -63,6 +64,13 @@ export interface PaperlessDocumentsCursor extends SyncCursor {
    * to find documents it has never read and values a bulk edit changed.
    */
   known?: Record<string, string>;
+  /**
+   * How many documents each Paperless document's text took, for the few whose
+   * text is longer than one document carries, by id. A snapshot names a
+   * document it does not re-read from its id alone, so this is what lets it
+   * name the further parts too.
+   */
+  parts?: Record<string, number>;
   /** Ids the in-progress sweep could not read, reported as issues when it completes. */
   skipped?: number[];
   lastSnapshotAt?: string;
@@ -88,6 +96,18 @@ export function isPaperlessDocumentsCursor(v: unknown): v is PaperlessDocumentsC
   }
   for (const key of ["lookups", "known"]) {
     if (c[key] !== undefined && !isStringRecord(c[key])) return false;
+  }
+  if (c.parts !== undefined) {
+    if (!c.parts || typeof c.parts !== "object" || Array.isArray(c.parts)) return false;
+    for (const count of Object.values(c.parts)) {
+      if (
+        typeof count !== "number" ||
+        !Number.isInteger(count) ||
+        count < 2 ||
+        count > DOCUMENT_CONTINUATION_MAX_PARTS
+      )
+        return false;
+    }
   }
   for (const key of ["pending", "skipped"]) {
     if (c[key] !== undefined && (!Array.isArray(c[key]) || !c[key].every(isDocumentId)))

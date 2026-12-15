@@ -17,10 +17,22 @@ export function createLocalAgentSessionDocumentEventProfile(options: {
    * folder the session started in.
    */
   projectFolderSince: number;
+  /**
+   * The tool records which turn each turn continues from, so its documents'
+   * items name their parent and say when that parent was the owner's.
+   */
+  threaded: boolean;
 }): DocumentEventProfile {
   return {
     documentTypes: ["conversation"],
     personRoles: ["participant"],
+    // One item per indexed turn: the owner's prompts and the agent's final answers.
+    items: {
+      noun: "turn",
+      authored: true,
+      threaded: options.threaded,
+      flags: ["fromSelf", "automated", ...(options.threaded ? (["repliesToSelf"] as const) : [])],
+    },
     metadataFields: [
       {
         path: "tags",

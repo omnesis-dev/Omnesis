@@ -16,14 +16,27 @@
 
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
-/** The source's version. Revision 2 declares the chat filter. */
-export const TELEGRAM_OUTPUT_REVISION = 2;
+/**
+ * The source's version. Revision 2 declares the chat filter; revision 3
+ * declares every message of a conversation as an item.
+ */
+export const TELEGRAM_OUTPUT_REVISION = 3;
 
 export const CHAT_KINDS = ["private", "saved", "group", "supergroup", "forum", "channel"] as const;
 
 export const telegramDocumentEventProfile: DocumentEventProfile = {
   documentTypes: ["conversation", "attachment"],
   personRoles: ["participant", "mentioned"],
+  // Every conversation document declares one item per message. A service
+  // notice is a `system` item; a message from a bot or from Telegram's own
+  // notification account is `automated`. Telegram's mentions are not
+  // archived, so no item says it mentions the owner.
+  items: {
+    noun: "message",
+    authored: true,
+    threaded: true,
+    flags: ["fromSelf", "repliesToSelf", "automated", "edited", "system"],
+  },
   metadataFields: [
     {
       path: "tags",

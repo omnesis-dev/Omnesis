@@ -3,6 +3,7 @@
 
 import JSZip from "jszip";
 import { createLogger } from "@omnesis/core";
+import { DEFAULT_MAX_TEXT_LENGTH } from "./types.js";
 import type { Readable } from "node:stream";
 import type { ExtractionResult } from "./types.js";
 
@@ -92,7 +93,7 @@ export async function extractPkpassText(
   opts?: { maxTextLength?: number },
 ): Promise<ExtractionResult | null> {
   if (data.length === 0) return null;
-  const maxLen = opts?.maxTextLength ?? 512_000;
+  const maxLen = opts?.maxTextLength ?? DEFAULT_MAX_TEXT_LENGTH;
 
   try {
     const zip = await JSZip.loadAsync(data);

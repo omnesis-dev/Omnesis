@@ -42,7 +42,9 @@ import {
 import { watchTechnicalHref } from "../../lib/watch-paths.js";
 import { DocChip } from "../../components/doc-chip.js";
 import { WATCH_SINK_ID } from "../../lib/watch-dsl.js";
+import { documentsWithoutItems } from "../../lib/watch-items.js";
 import { errorMessage, formatPrivacyDate } from "../shared/privacy-vocabulary.js";
+import { WatchFiringItems } from "../watches/firing-items.js";
 import { watchInstant } from "../watches/vocabulary.js";
 import { WatchRawJson } from "./pane.js";
 import { t } from "../../lib/i18n.js";
@@ -572,7 +574,24 @@ function unnamed(firing, documentFields) {
       return typeof value === "string" ? [value] : [];
     }),
   );
-  return firing.documents.filter((document) => !named.has(document.id));
+  // A document one of the firing's items sits in is linked from that item.
+  return documentsWithoutItems(firing.documents, firing.items).filter(
+    (document) => !named.has(document.id),
+  );
+}
+
+/**
+ * What is known about the documents a firing's items sit in: the firing's own
+ * account of each, else the page's, which carries the titles of documents the
+ * payloads name.
+ */
+function itemDocuments(firing, documents) {
+  const own = new Map(firing.documents.map((document) => [document.id, document]));
+  return firing.items.map((item) => ({
+    ...(Object.hasOwn(documents, item.docId) ? documents[item.docId] : null),
+    ...own.get(item.docId),
+    id: item.docId,
+  }));
 }
 
 /** What the event said, what it was read out of, and where it went. */
@@ -607,8 +626,16 @@ function Firings({ path, lineage = {}, documents = {}, auditHref = null }) {
             ...payloadRows(firing.payload, lineage[WATCH_SINK_ID] ?? [], documents),
           ]}
         />
+        ${firing.items.length > 0
+          ? html`<div class="watch-firing-evidence">
+              <${WatchFiringItems}
+                items=${firing.items}
+                documents=${itemDocuments(firing, documents)}
+              />
+            </div>`
+          : null}
         ${unnamed(firing, lineage[WATCH_SINK_ID] ?? []).length === 0
-          ? firing.documents.length > 0
+          ? firing.documents.length > 0 || firing.items.length > 0
             ? null
             : html`<p class="watch-pane-note">
               ${firing.forced ? t("debug.watchHistory.noCorpusForced") : t("debug.watchHistory.noCorpusClock")}

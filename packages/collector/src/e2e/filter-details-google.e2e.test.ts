@@ -35,6 +35,7 @@ import "./synth-env.js";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { filterFieldsFor } from "@omnesis/gateway/src/access/filter-fields.js";
+import { declaredVersion } from "./filter-e2e-reads.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { DriveTwinAccount, GmailTwinMailbox } from "@omnesis/provider-google-synth";
 
@@ -58,6 +59,8 @@ describe("filter details: Gmail labels and Drive folders reach the gateway's sto
   let db: InstanceType<typeof Database>;
   let mailbox: GmailTwinMailbox;
   let drive: DriveTwinAccount;
+  /** The output revision each source declares, read before any version is pinned. */
+  let declared: { gmail: number; drive: number };
   /** The documents count each completed sync reported, per source, in order. */
   const synced: Record<string, number[]> = { [GMAIL]: [], [DRIVE]: [] };
   const failures: string[] = [];
@@ -165,6 +168,7 @@ describe("filter details: Gmail labels and Drive folders reach the gateway's sto
     if (!liveMailbox || !liveDrive) throw new Error("the Google doubles are not registered");
     mailbox = liveMailbox;
     drive = liveDrive;
+    declared = { gmail: declaredVersion(harness, GMAIL), drive: declaredVersion(harness, DRIVE) };
   }, 240_000);
 
   afterAll(async () => {
@@ -277,7 +281,7 @@ describe("filter details: Gmail labels and Drive folders reach the gateway's sto
     const gmail = filterFieldsFor(db as unknown as FilterFieldsDb, "gmail");
     expect(gmail).toMatchObject({
       state: "declared",
-      outputRevision: 2,
+      outputRevision: declared.gmail,
       fields: [
         {
           path: LABELS,
@@ -308,7 +312,7 @@ describe("filter details: Gmail labels and Drive folders reach the gateway's sto
     const driveFields = filterFieldsFor(db as unknown as FilterFieldsDb, "google-drive");
     expect(driveFields).toMatchObject({
       state: "declared",
-      outputRevision: 2,
+      outputRevision: declared.drive,
       fields: [
         {
           path: FOLDERS,

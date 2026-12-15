@@ -523,23 +523,26 @@ describe("e2e-minimal universe (built-in)", () => {
     expect(errors).toEqual([]);
   });
 
-  it("stays small — unstructured sources cap at 3 entries", () => {
+  it("stays small — unstructured sources stay under their entry ceiling", () => {
     const u = loadUniverse("e2e-minimal");
     // Regression net: if a future edit balloons one of these fixtures,
     // CI tells us before the "fast lane" stops being fast.
-    const samples: Array<[string, string]> = [
-      ["gmail", "messages.json"],
-      ["google-calendar", "events.json"],
-      ["apple-notes", "notes.json"],
-      ["apple-calendar", "events.json"],
-      ["outlook-calendar", "events.json"],
-      ["core-location-visits", "visits.json"],
-      ["notion-pages", "pages.json"],
-      ["whatsapp-messages", "messages.json"],
+    const samples: Array<[key: string, file: string, ceiling: number]> = [
+      ["gmail", "messages.json", 3],
+      ["google-calendar", "events.json", 3],
+      ["apple-notes", "notes.json", 3],
+      ["apple-calendar", "events.json", 3],
+      ["outlook-calendar", "events.json", 3],
+      ["core-location-visits", "visits.json", 3],
+      ["notion-pages", "pages.json", 3],
+      // A group chat and a one-to-one chat, each with replies spread across
+      // days: the smallest set that gives the golden-corpus snapshot and the
+      // item tests several day documents with more than one item apiece.
+      ["whatsapp-messages", "messages.json", 10],
     ];
-    for (const [key, file] of samples) {
+    for (const [key, file, ceiling] of samples) {
       const entries = loadSourceFixtureJson<unknown[]>(u, key, file);
-      expect(entries.length, `${key}/${file} should be ≤ 3`).toBeLessThanOrEqual(3);
+      expect(entries.length, `${key}/${file} should be ≤ ${ceiling}`).toBeLessThanOrEqual(ceiling);
     }
   });
 });

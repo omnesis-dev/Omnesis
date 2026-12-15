@@ -265,7 +265,7 @@ describe("Indexer", () => {
   test.each(["indexUpdated", "reindexMissing"] as const)(
     "%s normalizes structured bodies before refencing without invalidating offsets",
     async (method) => {
-      const rendered = renderConversationDay({
+      const [rendered] = renderConversationDay({
         providerId: ProviderId("nova"),
         sourceId: SourceId("nova:local"),
         harnessId: "nova",

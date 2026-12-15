@@ -1848,6 +1848,7 @@
         "evals/universes/chat-filters/sources/whatsapp-messages/fake-corpus.json",
         "packages/collector/src/e2e/filter-details-chats.e2e.test.ts",
         "packages/providers/whatsapp/src/chat-list.test.ts",
+        "packages/providers/whatsapp/src/normalizer.items.random.test.ts",
         "packages/providers/whatsapp/src/stored-record-forms.test.ts"
       ],
       "reason": "Invented WhatsApp JID for the chat-filter fixtures: a 555-01xx number under a real area code or a made-up group id; never corpus data."
@@ -1978,6 +1979,11 @@
       "value": "mayareeves@googlemail.com",
       "paths": ["packages/core/src/filter-identifiers.test.ts"],
       "reason": "Invented value in the tests of the source-filter check (the AGENTS.md example names, reserved-range numbers, made-up mailboxes used to exercise mailbox-provider rules); never personal corpus data."
+    },
+    {
+      "value": "sam@example.net.txt",
+      "paths": ["packages/providers/google/src/drive-parts.test.ts"],
+      "reason": "Invented fixture value for document item tests."
     }
   ],
   "phones": [
@@ -2896,7 +2902,51 @@
     },
     {
       "value": "Maya Reeves",
-      "paths": ["packages/source-sdk/src/filter-lists.test.ts"],
+      "paths": [
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-continuation.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
+        "packages/core/src/push/push.test.ts",
+        "packages/gateway/portal/js/lib/document-items.test.ts",
+        "packages/gateway/portal/js/lib/watch-dsl.test.ts",
+        "packages/gateway/portal/js/lib/watch-items.test.ts",
+        "packages/gateway/portal/js/views/document-items.test.ts",
+        "packages/gateway/portal/js/views/watch-debug/items.test.ts",
+        "packages/gateway/portal/js/views/watches.test.ts",
+        "packages/gateway/portal/js/views/watches/firing-items.test.ts",
+        "packages/gateway/src/agent/watch-firing-thread.test.ts",
+        "packages/gateway/src/data/document-items.test.ts",
+        "packages/gateway/src/domain/document-item-author.test.ts",
+        "packages/gateway/src/http/routes/documents.items.test.ts",
+        "packages/gateway/src/http/services/DocumentService.item-declarations.test.ts",
+        "packages/gateway/src/indexer/chunker.test.ts",
+        "packages/gateway/src/watch/delivery.test.ts",
+        "packages/gateway/src/watch/engine-host.items.test.ts",
+        "packages/gateway/src/watch/firing-items.test.ts",
+        "packages/gateway/src/watch/firing-thread.test.ts",
+        "packages/gateway/src/watch/item-journal.test.ts",
+        "packages/gateway/src/watch/item-recompile.test.ts",
+        "packages/gateway/src/watch/item-text.test.ts",
+        "packages/gateway/src/watch/judge.items.test.ts",
+        "packages/gateway/src/watch/materializer.items.test.ts",
+        "packages/gateway/src/watch/push-copy.test.ts",
+        "packages/gateway/src/watch/surface.test.ts",
+        "packages/providers/apple/src/call-log.items.random.test.ts",
+        "packages/providers/apple/src/imessage-items.random.test.ts",
+        "packages/providers/beeper/src/normalizer-random.test.ts",
+        "packages/providers/discord/src/normalizer-audit.test.ts",
+        "packages/providers/github/src/items.test.ts",
+        "packages/providers/kondo/src/descriptor.test.ts",
+        "packages/providers/kondo/src/normalizer-items.test.ts",
+        "packages/providers/maildir/src/normalizer.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts",
+        "packages/source-sdk/src/filter-lists.test.ts",
+        "packages/types/src/document-items.test.ts",
+        "packages/watch/src/journal/item-event.test.ts",
+        "packages/watch/src/runtime/items.test.ts",
+        "packages/watch/src/validator/document-item.test.ts"
+      ],
       "reason": "Invented identifier equivalence fixture."
     },
     {
@@ -2910,7 +2960,8 @@
         "evals/universes/source-containers/cast.json",
         "evals/universes/source-containers/sources/discord/api.json",
         "evals/universes/source-containers/sources/github-commits/commits.json",
-        "evals/universes/source-containers/sources/github/threads.json"
+        "evals/universes/source-containers/sources/github/threads.json",
+        "packages/providers-synth/discord/src/index.test.ts"
       ],
       "reason": "Invented source-container universe cast; identities use reserved example domains and fictional phone ranges, never corpus data."
     },
@@ -4131,6 +4182,7 @@
       "value": "Jamie Lopez",
       "paths": [
         "evals/universes/sacha-bellamy/_build/shared.mjs",
+        "packages/gateway/src/domain/document-item-author.test.ts",
         "packages/providers-synth/apple/src/fixtures.test.ts",
         "packages/providers-synth/whatsapp/src/fixtures.test.ts"
       ],
@@ -7353,6 +7405,7 @@
         "evals/universes/e2e-minimal/sources/apple-imessage/messages.json",
         "evals/universes/e2e-minimal/sources/github/threads.json",
         "evals/universes/handoff/cast.json",
+        "evals/universes/oversized-days/cast.json",
         "evals/universes/partitioned/cast.json",
         "evals/universes/replicated/cast.json",
         "evals/universes/replicated/sources/apple-imessage/messages.json"
@@ -7388,6 +7441,7 @@
         "packages/gateway/src/domain/InteractionScoreService.call-log.test.ts",
         "packages/gateway/src/domain/SharedAddressDemotion.test.ts",
         "packages/gateway/src/domain/cognitive-graph/CognitiveGraphService.test.ts",
+        "packages/gateway/src/domain/document-item-author.test.ts",
         "packages/gateway/src/merge-candidates.test.ts",
         "packages/gateway/src/watch/ontology.test.ts",
         "packages/gateway/src/workers/indexer-worker-boot.test.ts",
@@ -8887,6 +8941,7 @@
         "evals/universes/e2e-minimal/sources/notion-databases/databases.json",
         "evals/universes/e2e-minimal/sources/notion-pages/pages.json",
         "evals/universes/handoff/cast.json",
+        "evals/universes/oversized-days/cast.json",
         "evals/universes/partitioned/cast.json",
         "evals/universes/replicated/cast.json",
         "packages/core/src/people-utils.test.ts",
@@ -12598,8 +12653,13 @@
     {
       "value": "Stellar Sound",
       "paths": [
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
         "packages/gateway/portal/js/lib/tasks-model.test.ts",
-        "packages/gateway/src/transcribe/vocabulary/extract.test.ts"
+        "packages/gateway/src/sources/omnesis-chat/items.test.ts",
+        "packages/gateway/src/transcribe/vocabulary/extract.test.ts",
+        "packages/gateway/src/watch/judge.items.test.ts",
+        "packages/providers/telegram/src/document-event-profile.test.ts",
+        "packages/providers/telegram/src/normalizer-items.test.ts"
       ],
       "reason": "Invented transcription vocabulary fixture for structural text cleanup, name handling and prompt packing; no indexed corpus data."
     },
@@ -13335,7 +13395,33 @@
     },
     {
       "value": "Jamie Lopez",
-      "paths": ["packages/collector/src/e2e/source-resync.e2e.test.ts"],
+      "paths": [
+        "packages/collector/src/e2e/source-resync.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
+        "packages/gateway/portal/js/lib/document-items.test.ts",
+        "packages/gateway/portal/js/lib/watch-dsl.test.ts",
+        "packages/gateway/portal/js/lib/watch-items.test.ts",
+        "packages/gateway/portal/js/views/document-items.test.ts",
+        "packages/gateway/src/data/document-items.test.ts",
+        "packages/gateway/src/http/routes/documents.items.test.ts",
+        "packages/gateway/src/http/services/DocumentService.item-declarations.test.ts",
+        "packages/gateway/src/watch/firing-items.test.ts",
+        "packages/gateway/src/watch/item-journal.test.ts",
+        "packages/gateway/src/watch/item-text.test.ts",
+        "packages/gateway/src/watch/judge.items.test.ts",
+        "packages/gateway/src/watch/materializer.items.test.ts",
+        "packages/gateway/src/watch/push-copy.test.ts",
+        "packages/providers-synth/telegram/src/index.test.ts",
+        "packages/providers/discord/src/normalizer-audit.test.ts",
+        "packages/providers/github/src/items.test.ts",
+        "packages/providers/kondo/src/descriptor.test.ts",
+        "packages/providers/kondo/src/normalizer-items.test.ts",
+        "packages/providers/maildir/src/normalizer.test.ts",
+        "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts",
+        "packages/watch/src/runtime/items.test.ts"
+      ],
       "reason": "Invented correspondent in a fictional Maildir fixture for the resync suite."
     },
     {
@@ -13444,20 +13530,38 @@
     {
       "value": "David Lin",
       "paths": [
+        "evals/universes/agent-turns/cast.json",
+        "evals/universes/agent-turns/sources/hermes/conversations.json",
+        "evals/universes/agent-turns/sources/openclaw/conversations.json",
+        "packages/gateway/portal/js/lib/document-items.test.ts",
+        "packages/gateway/portal/js/views/document-items.test.ts",
         "packages/gateway/portal/js/views/recordings.test.ts",
         "packages/gateway/src/http/routes/recordings.test.ts",
         "packages/gateway/src/recordings/service.test.ts",
-        "packages/gateway/src/sources/omnesis-recordings/render.test.ts"
+        "packages/gateway/src/sources/agent-conversations/agent-conversation-items.test.ts",
+        "packages/gateway/src/sources/omnesis-recordings/render.test.ts",
+        "packages/providers-synth/hermes/src/items.test.ts",
+        "packages/providers-synth/openclaw/src/items.test.ts",
+        "packages/providers-synth/telegram/src/index.test.ts",
+        "packages/providers/kondo/src/normalizer-items.test.ts",
+        "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts",
+        "packages/watch/src/runtime/items.test.ts"
       ],
       "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
     },
     {
       "value": "Sarah Mendez",
       "paths": [
+        "evals/universes/agent-turns/cast.json",
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
         "packages/gateway/portal/js/views/recordings.test.ts",
+        "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/gateway/src/http/routes/recordings.test.ts",
         "packages/gateway/src/recordings/service.test.ts",
-        "packages/gateway/src/sources/omnesis-recordings/render.test.ts"
+        "packages/gateway/src/sources/omnesis-recordings/render.test.ts",
+        "packages/providers/kondo/src/normalizer-items.test.ts"
       ],
       "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
     },
@@ -13606,7 +13710,9 @@
       "value": "John Smith",
       "paths": [
         "evals/universes/default/sources/slack/messages.json",
-        "evals/universes/e2e-minimal/sources/slack/messages.json"
+        "evals/universes/e2e-minimal/sources/slack/messages.json",
+        "packages/providers-synth/kondo/src/index.test.ts",
+        "packages/providers-synth/slack/src/index.test.ts"
       ],
       "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
     },
@@ -13808,7 +13914,17 @@
     },
     {
       "value": "Studio Northstar",
-      "paths": ["packages/providers/kondo/src/source.test.ts"],
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
+        "packages/providers-synth/kondo/src/index.test.ts",
+        "packages/providers/kondo/src/source.test.ts",
+        "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts"
+      ],
       "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
     },
     {
@@ -13816,6 +13932,7 @@
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "evals/universes/oversized-days/sources/kondo/fake-corpus.json",
         "packages/collector/src/e2e/kondo-sync.e2e.test.ts"
       ],
       "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
@@ -13825,6 +13942,7 @@
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "evals/universes/oversized-days/sources/kondo/fake-corpus.json",
         "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
         "packages/providers-synth/kondo/src/index.test.ts"
       ],
@@ -13845,6 +13963,7 @@
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "evals/universes/oversized-days/sources/kondo/fake-corpus.json",
         "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
         "packages/providers-synth/kondo/src/index.test.ts"
       ],
@@ -13871,7 +13990,11 @@
       "value": "Riverside Estate",
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
-        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json"
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
+        "packages/providers-synth/telegram/src/index.test.ts",
+        "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts"
       ],
       "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
     },
@@ -14158,7 +14281,10 @@
     },
     {
       "value": "Northstar Labs",
-      "paths": ["evals/universes/repository-filters/cast.json"],
+      "paths": [
+        "evals/universes/repository-filters/cast.json",
+        "packages/providers/discord/src/normalizer-audit.test.ts"
+      ],
       "reason": "Invented organization of the repository-filters universe."
     },
     {
@@ -14332,6 +14458,235 @@
         "packages/collector/src/e2e/filter-resync-ready.e2e.test.ts"
       ],
       "reason": "Product sentence the gateway writes, not a person."
+    },
+    {
+      "value": "Cloud Team",
+      "paths": ["packages/gateway/src/http/routes/documents.items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Earlier Person",
+      "paths": ["packages/gateway/src/http/routes/documents.items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Later Person",
+      "paths": ["packages/gateway/src/http/routes/documents.items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Claude Code",
+      "paths": [
+        "packages/providers-synth/claude-code/src/items.test.ts",
+        "packages/providers/claude-code/src/items.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Field Agent",
+      "paths": ["packages/gateway/src/sources/omnesis-notes/items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Deploy Bot",
+      "paths": [
+        "packages/gateway/src/watch/judge.items.test.ts",
+        "packages/providers/slack/src/normalizer-audit.test.ts",
+        "packages/providers/slack/src/normalizer.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Harbor Collective",
+      "paths": [
+        "evals/universes/source-containers/sources/discord/api.json",
+        "packages/providers-synth/discord/src/index.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Harbor Notices",
+      "paths": [
+        "evals/universes/source-containers/sources/discord/api.json",
+        "packages/providers-synth/discord/src/index.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Imani Okafor",
+      "paths": ["evals/universes/source-containers/sources/discord/api.json"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Kiln Monitor",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json",
+        "packages/providers-synth/slack/src/index.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Noor Haddad",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Daniel Harper",
+      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Emma Park",
+      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Incoming Phone",
+      "paths": [
+        "packages/gateway/portal/js/lib/document-items.test.ts",
+        "packages/gateway/portal/js/views/document-items.test.ts",
+        "packages/providers-synth/android-call-log/src/fixtures.test.ts",
+        "packages/providers/apple/src/call-log.items.random.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Incoming Video",
+      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Outgoing Phone",
+      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Daily Digest",
+      "paths": [
+        "packages/providers/beeper/src/descriptor.test.ts",
+        "packages/providers/beeper/src/normalizer-items.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Lunch Friday",
+      "paths": ["packages/providers/beeper/src/normalizer-items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Maya Reeves-Lin",
+      "paths": ["packages/providers/beeper/src/normalizer-items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Morning John",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/providers-synth/kondo/src/index.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Someone Else",
+      "paths": ["packages/providers/kondo/src/normalizer-items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Stellar Sound Bot",
+      "paths": ["packages/providers/telegram/src/normalizer-items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Tide Table Bot",
+      "paths": [
+        "evals/universes/telegram-sync/sources/telegram-messages/fake-corpus.json",
+        "packages/providers-synth/telegram/src/index.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Trail Conditions",
+      "paths": [
+        "evals/universes/default/sources/beeper/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/beeper/fake-corpus.json",
+        "packages/providers-synth/beeper/src/index.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Reminder Bot",
+      "paths": ["packages/gateway/portal/js/views/document-items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "One Paperless",
+      "paths": ["packages/providers/paperless/src/normalizer.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Jordan Avery",
+      "paths": [
+        "packages/watch/src/runtime/items.test.ts",
+        "packages/watch/src/validator/document-item.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Blank Mail",
+      "paths": ["packages/providers/slack/src/normalizer-audit.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Helper Bot",
+      "paths": ["packages/providers/telegram/src/normalizer-parts.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Owner Person",
+      "paths": ["packages/providers/discord/src/normalizer-audit.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Allotment Rota",
+      "paths": ["packages/collector/src/e2e/watch-items-continuation.e2e.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Book Swap",
+      "paths": ["packages/collector/src/e2e/watch-items-continuation.e2e.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Clay Club",
+      "paths": ["packages/collector/src/e2e/watch-items-compat.e2e.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Standup Bot",
+      "paths": ["packages/collector/src/e2e/watch-items-chats.e2e.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Studio Volunteers",
+      "paths": [
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-continuation.e2e.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Trail Crew",
+      "paths": [
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
     }
   ],
   "secretFixtures": [

@@ -60,7 +60,12 @@ export function reachableSources(watch: WatchDefinition): WatchNode[] {
  * that will never happen.
  */
 export function wakeEvidenceKind(watch: WatchDefinition): WatchV2EvidenceKind {
-  return reachableSources(watch).some((node) => node.type === "source.document_event")
+  // An item is part of a document, and a firing reached through one names the
+  // document that holds it, so an item source offers documents as a document
+  // source does.
+  return reachableSources(watch).some(
+    (node) => node.type === "source.document_event" || node.type === "source.document_item",
+  )
     ? "documents"
     : "condition-only";
 }

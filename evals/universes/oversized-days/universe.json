@@ -1,0 +1,25 @@
+{
+  "name": "oversized-days",
+  "description": "Chat days longer than one document: a Beeper WhatsApp chat and a Kondo LinkedIn group each hold 1,600 messages on one day, which their sources split into a day document and two continuation parts. They live in their own universe so the splitting is tested without slowing every gateway booted on the shared universes.",
+  "cast": "cast.json",
+  "agentDemos": null,
+  "devices": [
+    {
+      "id": "macbook",
+      "name": "Johns-MacBook-Pro-collector",
+      "kind": "collector"
+    }
+  ],
+  "sources": [
+    {
+      "descriptorId": "kondo",
+      "accountIds": ["900000101"],
+      "device": "macbook"
+    },
+    {
+      "descriptorId": "beeper",
+      "accountIds": ["whatsapp"],
+      "device": "macbook"
+    }
+  ]
+}

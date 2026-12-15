@@ -132,4 +132,14 @@ class MarkdownTest {
         assertEquals(raw, text.getStringAnnotations(CopyCodeAnnotation, 0, text.length).single().item)
     }
 
+    @Test
+    fun an_inline_start_keeps_the_first_line_a_paragraph_and_reads_the_rest_as_usual() {
+        for (opening in listOf("# not a heading", "- not a list", "1. not a list", "> not a quote", "---", "```", "a | b")) {
+            val blocks = parseMarkdownBlocks("$opening\nstill the paragraph\n\n- a list", inlineStart = true)
+            assertEquals(opening, listOf(MdBlock.Paragraph("$opening\nstill the paragraph"), MdBlock.ListItem(false, "•", "a list", 0)), blocks)
+        }
+        assertEquals(listOf(MdBlock.Heading(1, "A heading")), parseMarkdownBlocks("# A heading"))
+        // A blank first line is no line of text: the block after it is read as written.
+        assertEquals(listOf(MdBlock.Heading(1, "A heading")), parseMarkdownBlocks("\n# A heading", inlineStart = true))
+    }
 }

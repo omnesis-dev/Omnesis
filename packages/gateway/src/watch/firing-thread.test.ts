@@ -229,3 +229,40 @@ describe("createWatchFiringThreadOpener", () => {
     );
   });
 });
+
+describe("a firing reached through items", () => {
+  const ITEM = {
+    id: "chat+g.us:3EB0/1",
+    docId: "doc_day",
+    at: "2026-05-04T09:14:00.000Z",
+    author: "Maya Reeves",
+    excerpt: "The deposit is due Friday 🧾",
+  };
+
+  it("tells the agent which items fired, with their author and words", async () => {
+    const agent = agentPort();
+    const open = createWatchFiringThreadOpener({ getAgent: () => agent.port });
+    await open({
+      ...REQUEST,
+      evidenceItems: [ITEM, { ...ITEM, id: "m-2", author: null, excerpt: "" }],
+    });
+    expect(agent.opened[0]?.evidenceItems).toEqual([
+      {
+        id: "chat+g.us:3EB0/1",
+        docId: "doc_day",
+        at: "2026-05-04T09:14:00.000Z",
+        author: "Maya Reeves",
+        text: "The deposit is due Friday 🧾",
+      },
+      { id: "m-2", docId: "doc_day", at: "2026-05-04T09:14:00.000Z", author: null, text: "" },
+    ]);
+    expect(agent.opened[0]?.evidenceDocumentIds).toEqual(REQUEST.evidenceDocumentIds);
+  });
+
+  it("names no items for a firing that has none", async () => {
+    const agent = agentPort();
+    const open = createWatchFiringThreadOpener({ getAgent: () => agent.port });
+    await open({ ...REQUEST, evidenceItems: [] });
+    expect(agent.opened[0]).not.toHaveProperty("evidenceItems");
+  });
+});

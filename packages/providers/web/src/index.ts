@@ -82,7 +82,7 @@ export default defineStructuredSource<SyncCursor>({
   },
   singleInstance: true,
   execution: "external",
-  contract: { outputRevision: 1 },
+  contract: { outputRevision: 2 },
   // The web-page entity is the graph hub: a referential URL bag with no
   // structural story — skip `url` edges through it in subgraph walks.
   urlHub: true,

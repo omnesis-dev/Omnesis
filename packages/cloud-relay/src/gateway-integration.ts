@@ -17,7 +17,9 @@ export async function readRelaySession(
   path: string,
   options: SecretFileOptions | undefined = gatewayCredentialOptions(),
 ): Promise<string> {
-  const parsed = sessionFileSchema.safeParse(await readPrivateJson(path, options));
+  const parsed = sessionFileSchema.safeParse(
+    await readPrivateJson(path, options, "routing-session"),
+  );
   if (!parsed.success) throw new Error("Invalid private relay routing session");
   return parsed.data.token;
 }
@@ -96,7 +98,7 @@ export function startGatewayCloudTunnel(
     const ownerPresent = await identityArtifactPresent(ownerKeyFile);
     ownerMode ||= Boolean(env.OMNESIS_CLOUD_RELAY_OWNER_KEY_FILE || ownerPresent);
     try {
-      const stored = await readPrivateJson(sessionFile, secretFileOptions);
+      const stored = await readPrivateJson(sessionFile, secretFileOptions, "routing-session");
       if (
         typeof stored === "object" &&
         stored !== null &&

@@ -19,7 +19,14 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
  * The output revision from which an Outlook Email record carries the id of
  * its folder.
  */
-export const OUTLOOK_EMAIL_OUTPUT_REVISION = 2;
+export const OUTLOOK_EMAIL_FILTER_REVISION = 2;
+
+/**
+ * The source's version. Revision 2 writes what the filters compare; revision
+ * 3 writes an attachment's text that is longer than one document carries as
+ * further documents instead of cutting it.
+ */
+export const OUTLOOK_EMAIL_OUTPUT_REVISION = 3;
 
 /** Profile path of the folder an Outlook message sits in. */
 export const OUTLOOK_EMAIL_FOLDER_FIELD = "extra.folderId";
@@ -39,7 +46,7 @@ export const outlookEmailDocumentEventProfile: DocumentEventProfile = {
         "Graph's own id for the mail folder the message sits in. An id stays the same when its folder is renamed or moved; moving the message itself makes it a new record. Opaque: never shown to a person. Attachment documents carry none; an attachment is filed with its message.",
       filter: {
         capability: "tree",
-        minVersion: OUTLOOK_EMAIL_OUTPUT_REVISION,
+        minVersion: OUTLOOK_EMAIL_FILTER_REVISION,
         scope: "global",
         noun: { one: "folder", many: "folders" },
         levels: [{ one: "folder", many: "folders" }],
@@ -51,7 +58,7 @@ export const outlookEmailDocumentEventProfile: DocumentEventProfile = {
   // A message involves whoever sent it and whoever it was addressed to, each
   // by address; nothing is read from the rest of its conversation.
   personFilter: {
-    minVersion: OUTLOOK_EMAIL_OUTPUT_REVISION,
+    minVersion: OUTLOOK_EMAIL_FILTER_REVISION,
     roles: ["sender", "recipient"],
     identifiers: ["email", "domain"],
   },

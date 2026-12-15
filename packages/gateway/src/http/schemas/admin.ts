@@ -11,7 +11,7 @@
  */
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { DEVICE_KINDS, PERSON_ROLES, RESYNC_MODES } from "@omnesis/types";
+import { DEVICE_KINDS, DOCUMENT_ITEM_FLAGS, PERSON_ROLES, RESYNC_MODES } from "@omnesis/types";
 import { DOCUMENT_FIELD_SEMANTICS } from "@omnesis/source-sdk";
 import { isSafeUrlCanonicalizerPattern } from "../../known-url-pattern-safety.js";
 import { accountDescriptorSchema } from "./account-descriptor.js";
@@ -700,6 +700,14 @@ export const sourceDocumentProfilesBody = z.object({
         metadataFields: z.array(documentMetadataFieldSpecSchema).optional(),
         // See `filter` on a field.
         personFilter: filterDeclarationSchema.optional(),
+        items: z
+          .object({
+            noun: z.string().min(1).max(40),
+            authored: z.boolean(),
+            threaded: z.boolean(),
+            flags: z.array(z.enum(DOCUMENT_ITEM_FLAGS)),
+          })
+          .optional(),
       }),
     }),
   ),

@@ -299,8 +299,19 @@ export interface UpsertWithCursorResponse {
    * on the wire while older collectors still add it to their sync counters.
    */
   reconciledDeleted: number;
-  /** Documents actually removed through this page's explicit tombstones. */
+  /**
+   * Documents actually removed through this page's explicit tombstones. A
+   * tombstone naming any part of a split document removes every part, and
+   * each removed part is counted.
+   */
   tombstonedDeleted?: number;
+  /**
+   * Parts of split documents the gateway removed on its own because the page
+   * stored their document with fewer parts. Counted apart from
+   * `tombstonedDeleted`; absent when zero and from a gateway that does not
+   * report it.
+   */
+  stalePartsDeleted?: number;
   /**
    * What the page's snapshot changed about this source's pending absences.
    * Absent when the body carried no `presentExternalIds`, when `hasMore` was
@@ -887,6 +898,38 @@ export interface GatewayClient {
     /** What the source said about having read everything; see `SyncResult.fullReadComplete`. */
     fullReadComplete?: boolean;
   }): Promise<UpsertWithCursorResponse>;
+
+  /**
+   * Write the leading documents of a sync page too large for one request,
+   * ahead of the request that commits the page.
+   *
+   * A page is committed as one request body, and a page of long documents
+   * split into many parts can outgrow what one body may hold. The leading
+   * slices go through `POST /documents/with-cursor` without a cursor: each
+   * writes its documents under the page's write epoch, lease and membership
+   * checks, and leaves the cursor and everything else about the source where
+   * it is. A run that stops before the page commits reads the page again from
+   * the cursor it held, and writing the same documents again changes nothing.
+   * A part and the rest of its whole travel together unless the whole alone
+   * outgrows a request.
+   *
+   * Resolves to the documents the page's commit still carries: a suffix of
+   * `documents`, all of them when they fit one request (then nothing was
+   * sent), and never empty when `documents` is not. A refused slice resolves
+   * with the gateway's refusal in `refused`, to be handled as a refused page,
+   * and `remaining` from the first document that slice held. A gateway that
+   * does not store parts is sent only first parts, which fit as pages always
+   * have, so its pages are never sliced.
+   */
+  writeLeadingPageDocuments?(args: {
+    providerId: ProviderId;
+    sourceId: SourceId;
+    documents: DocumentInput[];
+    documentTemporalProjections?: DocumentTemporalProjectionSpec[];
+    initialInventory?: InitialSourceInventory;
+    wipeEpoch?: number;
+    sourceVersion?: number;
+  }): Promise<{ remaining: DocumentInput[]; refused?: UpsertWithCursorResponse }>;
 
   /** List documents with filtering and pagination. The wire envelope is
    *  the canonical `Page<T>` — the implementation re-shapes

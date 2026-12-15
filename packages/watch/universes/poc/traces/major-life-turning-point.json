@@ -284,7 +284,7 @@
     ]
   },
   "backtest": {
-    "events": 1208,
+    "events": 1220,
     "days": 90,
     "firings": 0,
     "reachByNode": { "turning_point_review": 13 },

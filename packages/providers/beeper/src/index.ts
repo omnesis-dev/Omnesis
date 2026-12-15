@@ -61,6 +61,15 @@ const settings = config.object({
 export const beeperDocumentProfile: DocumentEventProfile = {
   documentTypes: ["conversation"],
   personRoles: ["participant"],
+  // Every document declares one item per message. Beeper states who wrote a
+  // message, whether it was edited, which message it answers and whether its
+  // sender is a network bot; it does not state mentions.
+  items: {
+    noun: "message",
+    authored: true,
+    threaded: true,
+    flags: ["fromSelf", "repliesToSelf", "automated", "edited"],
+  },
   metadataFields: [
     {
       path: "tags",
@@ -115,12 +124,13 @@ export const beeperDocumentProfile: DocumentEventProfile = {
       path: "extra.messageCount",
       type: "number",
       semantics: "message-count",
-      description: "Messages exchanged in the chat that day.",
+      description:
+        "Messages in this document: the chat's messages that day, or this part's share of a day long enough to continue in further documents.",
     },
     {
       path: "extra.attachmentCount",
       type: "number",
-      description: "Attachments (images, videos, voice notes, files) on that day's messages.",
+      description: "Attachments (images, videos, voice notes, files) on this document's messages.",
     },
     {
       path: "extra.isGroup",
@@ -226,7 +236,7 @@ export default defineProvider<BeeperContext>({
       documentEventProfile: beeperDocumentProfile,
       contract: {
         apiVersion: 2,
-        outputRevision: 1,
+        outputRevision: 2,
         state: beeperStateSpec,
         requires: ["state-envelope", "typed-config"],
       },

@@ -22,6 +22,10 @@
 import {
   ANALYTICS_ROW_FIELDS,
   DOC_EVENT_FIELDS,
+  DOC_ITEM_EVENT_FIELDS,
+  ITEM_AUTHOR_FIELDS,
+  ITEM_FIELDS,
+  ITEM_PARENT_FIELDS,
   LOOP_EVENT_FIELDS,
   LOOP_SNAPSHOT_FIELDS,
   PERSON_MENTION_FIELDS,
@@ -124,6 +128,24 @@ function describeSource(source: SourceOntology): string {
     const identity = field.identifiesPeople ? " (its values name a person)" : "";
     lines.push(
       `    metadata.${field.path}: ${field.type}${identity} — ${field.description}${describeVocabulary(field)}`,
+    );
+  }
+
+  const items = source.profile.items;
+  if (items) {
+    // What a source.document_item node may ask of this source, stated as the
+    // predicates it can and cannot answer: a predicate the source does not
+    // back is refused, so the compiler has to see the limits before it writes.
+    lines.push(
+      `    items: each ${items.noun} is its own event (source.document_item) — ` +
+        (items.authored
+          ? "author known, so filter.author can say who wrote it"
+          : "author NOT known, so filter.author cannot be used") +
+        "; " +
+        (items.threaded
+          ? "replies known, so filter.replyTo can be used"
+          : "replies NOT known, so filter.replyTo cannot be used") +
+        `; flags: ${items.flags.length > 0 ? items.flags.join(", ") : "(none)"}`,
     );
   }
   return lines.join("\n");
@@ -240,6 +262,11 @@ function describeEventFields(): string[] {
     `- source.document_event — $e.${names(DOC_EVENT_FIELDS).replaceAll(", ", ", $e.")}`,
     `    each entry of $e.people has: ${names(PERSON_MENTION_FIELDS)}`,
     `    $e.metadata holds the declared paths listed for that source above`,
+    `- source.document_item — $e.${names(DOC_ITEM_EVENT_FIELDS).replaceAll(", ", ", $e.")}`,
+    `    $e.item holds: ${names(ITEM_FIELDS)}`,
+    `    $e.item.author (null when the item has no known author) holds: ${names(ITEM_AUTHOR_FIELDS)}`,
+    `    $e.item.parent (null unless the item is a reply) holds: ${names(ITEM_PARENT_FIELDS)}`,
+    `    $e.people and $e.metadata describe the document the item sits in, as above`,
     `- source.analytics_row — $e.${names(ANALYTICS_ROW_FIELDS).replaceAll(", ", ", $e.")}`,
     `    $e.row holds that table's columns, so $e.row.<column>`,
     `- source.open_loop — $e.${names(LOOP_EVENT_FIELDS).replaceAll(", ", ", $e.")}`,

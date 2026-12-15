@@ -4,10 +4,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { runSchemaSetup } from "../data/schema.js";
-import { runMigrations } from "../data/migrations.js";
+import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import {
   countNearDupInbox,
   enqueueAllEligibleForAlgoBump,
@@ -22,11 +20,9 @@ let db: Db;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "omnesis-near-dup-inbox-"));
-  db = new Database(join(dir, "omnesis.db")) as unknown as Db;
+  db = createFreshTestDatabase(join(dir, "omnesis.db"));
   // Match the gateway journal while retaining fully synchronized commits.
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
-  runSchemaSetup(db);
-  runMigrations(db);
 });
 
 afterEach(() => {

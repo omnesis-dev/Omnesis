@@ -20,9 +20,16 @@
  * for a record citation) so this projection works identically for live
  * upserts and backfill of old JSON files — both sides use the JSON transcript
  * as the source of truth.
+ *
+ * Every rendered message is also declared as an item of the document. The
+ * transcript keeps neither an id nor a time per message, so an item is
+ * identified by its position in the conversation's append-only message list,
+ * and dated by the latest instant the record does keep at or before it.
  */
 
+import { ItemizedText } from "@omnesis/types";
 import type { ChatMessage } from "@omnesis/agent";
+import type { DocumentItemFacts, DocumentItems } from "@omnesis/types";
 
 import type { ConversationRecord } from "../../agent/conversation-store.js";
 
@@ -39,6 +46,8 @@ export interface RenderedConversation {
   citations: RenderedCitation[];
   /** Exact source-owned speaker ranges; Markdown labels never establish roles. */
   utterances: ConversationUtterance[];
+  /** One item per rendered message, in body order. */
+  items: DocumentItems;
 }
 
 export interface ConversationUtterance {
@@ -104,18 +113,72 @@ export function stripDialogueMarkup(passage: string): string {
 }
 
 export function renderConversation(record: ConversationRecord): RenderedConversation {
-  const { body, utterances } = renderDialogue(record);
+  const { body, utterances, items } = renderDialogue(record);
   const citations = harvestCitations(record.messages);
-  return { body, citations, utterances };
+  return { body, citations, utterances, items };
+}
+
+/**
+ * The item id of the message at `index` of a conversation's message list.
+ * The list only ever grows at its end, so a position names one message for
+ * as long as the conversation exists.
+ */
+export function conversationItemId(conversationId: string, index: number): string {
+  return `${conversationId}:${index}`;
+}
+
+/**
+ * When each message was written, as closely as the record knows: the instant
+ * the conversation was created, or, in the Morning brief conversation, the
+ * instant the latest brief at or before the message was sent.
+ */
+function messageInstant(record: ConversationRecord): (index: number) => string {
+  const sent =
+    record.origin?.kind === "daily_brief"
+      ? record.origin.briefs.filter(
+          (brief): brief is typeof brief & { sentAt: string } =>
+            brief.sentAt !== undefined && !Number.isNaN(Date.parse(brief.sentAt)),
+        )
+      : [];
+  return (index) => {
+    let at = record.createdAt;
+    let from = -1;
+    for (const brief of sent) {
+      if (brief.messageIndex <= index && brief.messageIndex > from) {
+        from = brief.messageIndex;
+        at = brief.sentAt;
+      }
+    }
+    return at;
+  };
+}
+
+/**
+ * Who wrote the message at `index`. The assistant's messages are the agent's.
+ * A user message is the owner's only where the record vouches for it: the
+ * seed a watch-firing thread opens on was written by the gateway, and a
+ * thread whose origin this build cannot read vouches for nothing.
+ */
+function messageAuthorship(
+  role: ChatMessage["role"],
+  index: number,
+  evidenceStart: number | null,
+): Pick<DocumentItemFacts, "author" | "flags"> {
+  if (role === "assistant" || (evidenceStart !== null && index < evidenceStart)) {
+    return { author: { kind: "agent", name: ASSISTANT_LABEL }, flags: ["automated"] };
+  }
+  if (evidenceStart === null) return {};
+  return { author: { name: USER_LABEL, isSelf: true }, flags: ["fromSelf"] };
 }
 
 function renderDialogue(
   record: ConversationRecord,
-): Pick<RenderedConversation, "body" | "utterances"> {
+): Pick<RenderedConversation, "body" | "utterances" | "items"> {
   const title = record.title || "(untitled)";
-  let body = `# ${title}`;
+  const out = new ItemizedText().append(`# ${title}`);
   const utterances: ConversationUtterance[] = [];
   const evidenceStart = conversationEvidenceStart(record);
+  const instantOf = messageInstant(record);
   let firstUserStampApplied = false;
   for (const [index, msg] of record.messages.entries()) {
     const text = msg.role === "user" ? joinUserTextParts(msg) : joinAssistantTextParts(msg);
@@ -126,13 +189,24 @@ function renderDialogue(
       firstUserStampApplied = true;
       label = `**${USER_LABEL}**${stamp}:`;
     } else label = `**${ASSISTANT_LABEL}**:`;
-    body += `\n\n${label}\n`;
-    const start = body.length;
-    body += text;
-    if (evidenceStart !== null && index >= evidenceStart)
-      utterances.push({ role: msg.role, start, end: body.length });
+    out.append("\n\n");
+    out.item(
+      {
+        id: conversationItemId(record.id, index),
+        at: instantOf(index),
+        ...messageAuthorship(msg.role, index, evidenceStart),
+      },
+      (writer) => {
+        writer.append(`${label}\n`);
+        const start = out.size;
+        writer.text(text);
+        if (evidenceStart !== null && index >= evidenceStart)
+          utterances.push({ role: msg.role, start, end: out.size });
+      },
+    );
   }
-  return { body, utterances };
+  const { content, items } = out.finish();
+  return { body: content, utterances, items };
 }
 
 function joinUserTextParts(msg: Extract<ChatMessage, { role: "user" }>): string {

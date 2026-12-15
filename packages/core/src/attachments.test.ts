@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect } from "vitest";
+import { documentContinuationProblem } from "@omnesis/types";
 import {
   resolveAttachmentConfig,
   shouldExtractAttachment,
@@ -9,16 +10,29 @@ import {
   formatAttachmentMarkers,
   deriveAttachmentStableId,
   assignAttachmentSeqs,
-  buildAttachmentDocument,
+  attachmentDocumentIds,
+  buildAttachmentDocuments,
   buildMediaAttachmentDocument,
   isTrivialExtraction,
+  ATTACHMENT_PART_CHARS,
   DEFAULT_MAX_SIZE_BYTES,
   DEFAULT_ATTACHMENT_TYPES,
   STT_AUDIO_TYPES,
   DEFAULT_MAX_TEXT_LENGTH,
 } from "./attachments.js";
+import { computeContentHash } from "./utils.js";
 import { ProviderId, SourceId } from "./ids.js";
 import type { DocumentInput } from "./document.js";
+
+/** The one document of an attachment whose text fits one. */
+function buildAttachmentDocument(
+  ...args: Parameters<typeof buildAttachmentDocuments>
+): DocumentInput {
+  const documents = buildAttachmentDocuments(...args);
+  expect(documents).toHaveLength(1);
+  expect(documents[0]!.continuation).toEqual({ of: documents[0]!.externalId, part: 1, parts: 1 });
+  return documents[0]!;
+}
 
 describe("resolveEffectiveMimeType", () => {
   const PKPASS = "application/vnd.apple.pkpass";
@@ -495,7 +509,7 @@ describe("isTrivialExtraction", () => {
   });
 });
 
-describe("buildAttachmentDocument", () => {
+describe("buildAttachmentDocuments, a text that fits one document", () => {
   const parent: DocumentInput = {
     providerId: ProviderId("google:test@example.com"),
     sourceId: SourceId("gmail:test@example.com"),
@@ -775,5 +789,272 @@ describe("buildMediaAttachmentDocument", () => {
     );
     expect(text.metadata.lowSignal).toBeUndefined();
     expect(text.extractedContentHash).toBe(text.contentHash);
+  });
+});
+
+describe("buildAttachmentDocuments, a text longer than one document carries", () => {
+  const parent: DocumentInput = {
+    providerId: ProviderId("google:test@example.com"),
+    sourceId: SourceId("gmail:test@example.com"),
+    externalId: "msg-abc123",
+    partitionKey: "inbox",
+    title: "Quarterly figures",
+    content: "body",
+    contentHash: "deadbeef",
+    metadata: {
+      sourceUrl: "https://mail.example.com/#inbox/msg-abc123",
+      appUrl: "examplemail:///co?messageId=msg-abc123",
+      documentType: "email",
+      people: [
+        { role: "sender", name: "Alice", emails: ["alice@example.com"] },
+        { role: "mentioned", emails: ["bystander@example.com"] },
+      ],
+    },
+    sourceCreatedAt: "2026-01-01T00:00:00Z",
+    sourceUpdatedAt: "2026-01-02T00:00:00Z",
+  };
+  const meta = { mimeType: "text/plain", sizeBytes: 3_000_000 };
+  const baseId = `msg-abc123/att/${deriveAttachmentStableId("export.txt", 3_000_000, "text/plain")}`;
+  const build = (text: string, truncated = false): DocumentInput[] =>
+    buildAttachmentDocuments(parent, "export.txt", { text, truncated }, meta);
+
+  /** Every part is sound, names the whole, and the parts hold the whole text in order. */
+  function expectSoundParts(documents: DocumentInput[], text: string): void {
+    expect(documents.length).toBeGreaterThan(1);
+    documents.forEach((doc, index) => {
+      expect(doc.continuation).toEqual({ of: baseId, part: index + 1, parts: documents.length });
+      expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
+      expect(doc.content.length).toBeLessThanOrEqual(ATTACHMENT_PART_CHARS);
+      expect(doc.content.length).toBeGreaterThan(0);
+      expect(doc.contentHash).toBe(computeContentHash(doc.content));
+      // No part begins or ends on half a character.
+      expect(doc.content.isWellFormed()).toBe(true);
+    });
+    expect(documents.map((doc) => doc.externalId)).toEqual(
+      attachmentDocumentIds("msg-abc123", baseId.slice("msg-abc123/att/".length), documents.length),
+    );
+    // Only blank space at a cut is dropped, so the words survive in order.
+    expect(
+      documents
+        .map((doc) => doc.content)
+        .join("")
+        .replace(/\s/g, ""),
+    ).toBe(text.replace(/\s/g, ""));
+  }
+
+  test("exactly the part size is one document, byte for byte", () => {
+    const text = "x".repeat(ATTACHMENT_PART_CHARS);
+    const [only, ...rest] = build(text);
+    expect(rest).toEqual([]);
+    expect(only!.content).toBe(text);
+    expect(only!.externalId).toBe(baseId);
+    expect(only!.title).toBe("export.txt");
+    expect(only!.continuation).toEqual({ of: baseId, part: 1, parts: 1 });
+    expect(only!.extractedContentHash).toBe(only!.contentHash);
+  });
+
+  test("one character under the part size is one document", () => {
+    const text = "x".repeat(ATTACHMENT_PART_CHARS - 1);
+    const documents = build(text);
+    expect(documents).toHaveLength(1);
+    expect(documents[0]!.content).toBe(text);
+  });
+
+  test("one character over the part size continues in a second document", () => {
+    const text = "x".repeat(ATTACHMENT_PART_CHARS + 1);
+    const documents = build(text);
+    expect(documents).toHaveLength(2);
+    expect(documents[0]!.content).toBe("x".repeat(ATTACHMENT_PART_CHARS));
+    expect(documents[1]!.content).toBe("x");
+    expectSoundParts(documents, text);
+  });
+
+  test("the first part keeps the child's id and title; later parts say which they are", () => {
+    const documents = build("word ".repeat(250_000));
+    expect(documents).toHaveLength(3);
+    expect(documents.map((doc) => doc.externalId)).toEqual([
+      baseId,
+      `${baseId}#part-2`,
+      `${baseId}#part-3`,
+    ]);
+    expect(documents.map((doc) => doc.title)).toEqual([
+      "export.txt",
+      "export.txt (part 2 of 3)",
+      "export.txt (part 3 of 3)",
+    ]);
+  });
+
+  test("a multi-megabyte text with paragraphs is cut at paragraph breaks", () => {
+    const paragraph = `${"Row of figures, 1,204.50 and 88%. ".repeat(40)}\n\n`;
+    const text = paragraph.repeat(2_500);
+    expect(text.length).toBeGreaterThan(3_000_000);
+    const documents = build(text);
+    expectSoundParts(documents, text);
+    for (const doc of documents.slice(0, -1)) {
+      expect(doc.content.endsWith("88%.")).toBe(true);
+    }
+    for (const doc of documents) expect(doc.content.startsWith("Row of figures")).toBe(true);
+  });
+
+  test("a text with no line break and no space is cut at the size itself", () => {
+    const text = "abcdefghij".repeat(200_000);
+    const documents = build(text);
+    expect(documents).toHaveLength(Math.ceil(text.length / ATTACHMENT_PART_CHARS));
+    expectSoundParts(documents, text);
+    expect(documents.map((doc) => doc.content).join("")).toBe(text);
+  });
+
+  test("a cut never separates the two halves of an astral character", () => {
+    // Every character is two units, and the part size is even: shift by one so
+    // the size falls inside a pair at every cut.
+    const text = `a${"\u{1F600}".repeat(ATTACHMENT_PART_CHARS)}`;
+    const documents = build(text);
+    expectSoundParts(documents, text);
+    expect(documents.map((doc) => doc.content).join("")).toBe(text);
+    expect(documents[0]!.content.length).toBe(ATTACHMENT_PART_CHARS - 1);
+  });
+
+  test("right-to-left and CJK text is split without loss", () => {
+    const text = `${"\u0645\u0631\u062d\u0628\u0627 ".repeat(60_000)}${"\u6f22\u5b57".repeat(300_000)}`;
+    const documents = build(text);
+    expectSoundParts(documents, text);
+  });
+
+  test("every part is a child of the message: link, file facts, dates, partition, people", () => {
+    const text = "word ".repeat(250_000);
+    const documents = buildAttachmentDocuments(
+      parent,
+      "export.txt",
+      { text, truncated: false, pages: 12, extra: { ocr: true, parentExternalId: "spoofed" } },
+      { ...meta, occurredAt: "2026-03-04T08:12:00.000Z", sourceUrl: "https://example.com/m/42" },
+    );
+    expect(documents).toHaveLength(3);
+    for (const doc of documents) {
+      expect(doc.providerId).toBe(parent.providerId);
+      expect(doc.sourceId).toBe(parent.sourceId);
+      expect(doc.partitionKey).toBe("inbox");
+      expect(doc.metadata.documentType).toBe("attachment");
+      expect(doc.metadata.sourceUrl).toBe("https://example.com/m/42");
+      expect(doc.metadata.appUrl).toBe(parent.metadata.appUrl);
+      expect(doc.metadata.lowSignal).toBeUndefined();
+      expect(doc.metadata.extra).toEqual({
+        ocr: true,
+        parentExternalId: "msg-abc123",
+        originalFilename: "export.txt",
+        mimeType: "text/plain",
+        sizeBytes: 3_000_000,
+        pages: 12,
+        truncated: false,
+      });
+      expect(doc.sourceCreatedAt).toBe("2026-03-04T08:12:00.000Z");
+      expect(doc.sourceUpdatedAt).toBe("2026-03-04T08:12:00.000Z");
+      // The sender came with the file; the message's own mentions did not.
+      expect(doc.metadata.people).toEqual([parent.metadata.people![0]]);
+    }
+  });
+
+  test("the whole text's hash sits on the first part only", () => {
+    const text = "word ".repeat(250_000);
+    const documents = build(text);
+    expect(documents[0]!.extractedContentHash).toBe(computeContentHash(text));
+    expect(documents[0]!.extractedContentHash).not.toBe(documents[0]!.contentHash);
+    for (const doc of documents.slice(1)) expect(doc.extractedContentHash).toBeUndefined();
+  });
+
+  test("a mention belongs to the part whose text holds it", () => {
+    const filler = "word ".repeat(120_000);
+    const text = `${filler}ask early@example.com\n\n${filler}ask late@example.org\n\n${filler}`;
+    const documents = build(text);
+    expect(documents.length).toBeGreaterThan(2);
+    const mentionsOf = (doc: DocumentInput): string[] =>
+      (doc.metadata.people ?? [])
+        .filter((person) => person.role === "mentioned")
+        .flatMap((person) => person.emails ?? []);
+    const holding = (address: string): DocumentInput[] =>
+      documents.filter((doc) => doc.content.includes(address));
+    expect(holding("early@example.com")).toHaveLength(1);
+    expect(holding("late@example.org")).toHaveLength(1);
+    for (const doc of documents) {
+      const expected = ["early@example.com", "late@example.org"].filter((address) =>
+        doc.content.includes(address),
+      );
+      expect(mentionsOf(doc)).toEqual(expected);
+    }
+  });
+
+  test("a short last part with a few bare words is low signal on its own", () => {
+    const text = `${"x".repeat(ATTACHMENT_PART_CHARS - 1)} the end`;
+    const documents = build(text);
+    expect(documents).toHaveLength(2);
+    expect(documents[1]!.content).toBe("the end");
+    expect(documents[0]!.metadata.lowSignal).toBeUndefined();
+    expect(documents[1]!.metadata.lowSignal).toBe(true);
+  });
+
+  test("an extraction cut at the ceiling says so on every part", () => {
+    const documents = build("word ".repeat(250_000), true);
+    expect(documents).toHaveLength(3);
+    for (const doc of documents) {
+      expect((doc.metadata.extra as Record<string, unknown>).truncated).toBe(true);
+    }
+  });
+
+  test("the part count follows the text as it grows and shrinks", () => {
+    const sized = (chars: number): number => build("x".repeat(chars)).length;
+    expect(sized(ATTACHMENT_PART_CHARS * 3)).toBe(3);
+    expect(sized(ATTACHMENT_PART_CHARS * 3 + 1)).toBe(4);
+    expect(sized(ATTACHMENT_PART_CHARS * 2)).toBe(2);
+    expect(sized(ATTACHMENT_PART_CHARS)).toBe(1);
+    expect(sized(1)).toBe(1);
+  });
+
+  test("a long text that is all blank space makes one blank document, not one per piece", () => {
+    const documents = build(" \n".repeat(ATTACHMENT_PART_CHARS));
+    expect(documents).toHaveLength(1);
+    expect(documents[0]!.content.trim()).toBe("");
+    expect(documents[0]!.externalId).toBe(baseId);
+    expect(documents[0]!.continuation).toEqual({ of: baseId, part: 1, parts: 1 });
+    expect(documents[0]!.metadata.lowSignal).toBe(true);
+  });
+
+  test("the default ceiling's worth of text splits into well under the part limit", () => {
+    const text = "0123456789abcdef".repeat(DEFAULT_MAX_TEXT_LENGTH / 16);
+    expect(text.length).toBe(DEFAULT_MAX_TEXT_LENGTH);
+    const documents = build(text);
+    expect(documents).toHaveLength(Math.ceil(DEFAULT_MAX_TEXT_LENGTH / ATTACHMENT_PART_CHARS));
+    expect(documents.at(-1)!.continuation).toEqual({ of: baseId, part: 66, parts: 66 });
+    expect(documents.reduce((total, doc) => total + doc.content.length, 0)).toBe(text.length);
+  });
+
+  test("a text past what a thousand parts can hold is cut there and marked", () => {
+    // Half a part per piece is the least a cut leaves, so this is the most
+    // that can never need more than a thousand parts.
+    const ceiling = (ATTACHMENT_PART_CHARS / 2) * 1_000;
+    // The last unit under the ceiling is the first half of a pair.
+    const text = `${"y".repeat(ceiling - 1)}\u{1F600}tail`;
+    const documents = build(text);
+    expect(documents.length).toBeLessThanOrEqual(1_000);
+    expect(documents).toHaveLength(ceiling / ATTACHMENT_PART_CHARS);
+    const kept = documents.reduce((total, doc) => total + doc.content.length, 0);
+    expect(kept).toBe(ceiling - 1);
+    expect(documents.at(-1)!.content.isWellFormed()).toBe(true);
+    for (const doc of [documents[0]!, documents.at(-1)!]) {
+      expect((doc.metadata.extra as Record<string, unknown>).truncated).toBe(true);
+    }
+  });
+});
+
+describe("attachmentDocumentIds", () => {
+  test("one document unless told the part count", () => {
+    expect(attachmentDocumentIds("msg-1", "abcd")).toEqual(["msg-1/att/abcd"]);
+    expect(attachmentDocumentIds("msg-1", "abcd", 1)).toEqual(["msg-1/att/abcd"]);
+  });
+
+  test("names every part, the tie-broken id included", () => {
+    expect(attachmentDocumentIds("msg-1", "abcd:1", 3)).toEqual([
+      "msg-1/att/abcd:1",
+      "msg-1/att/abcd:1#part-2",
+      "msg-1/att/abcd:1#part-3",
+    ]);
   });
 });

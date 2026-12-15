@@ -879,7 +879,7 @@ function App() {
         />
         <${WaitingApprovals} attention=${attention} route=${route} />
         ${route.view === "document"
-          ? html`<${DocumentView} id=${route.id} />`
+          ? html`<${DocumentView} id=${route.id} itemId=${route.itemId} />`
           : route.view === "document-access"
           ? html`<${DocumentAccessView} id=${route.id} />`
           : route.view === "people"

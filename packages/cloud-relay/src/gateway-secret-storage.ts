@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createPrivateKey, generateKeyPairSync, randomUUID, type KeyObject } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, type Stats } from "node:fs";
 import { link, mkdir, open, rm, realpath, lstat } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { Readable } from "node:stream";
@@ -33,40 +33,83 @@ export function gatewayCredentialOptions(
   return { configDir: root, service, backend: "macos-keychain" };
 }
 
+function privateRegularFile(info: Stats): boolean {
+  return (
+    info.isFile() &&
+    (info.mode & 0o077) === 0 &&
+    (!process.getuid || info.uid === process.getuid()) &&
+    info.size <= 131_072
+  );
+}
+
+const changed = () => new Error("The managed private key changed while reading");
+
 /** Private, held, bounded bytes; the ciphertext envelope is decoded only after its path is checked. */
-export async function readGatewayPrivateSerialized(path: string): Promise<string> {
+export async function readGatewayPrivateSerialized(
+  path: string,
+  purpose?: "routing-session",
+): Promise<string> {
   if (process.platform === "win32")
     return (await readWindowsPrivateFile(path, 131_072)).toString("utf8");
+  const result = await readHeldCredential(path);
+  if (typeof result === "string") return result;
+  // Tunnel startup and certificate enrollment can both publish a new routing session.
+  // Reopen once, pinned to the observed replacement. Identity keys must never rotate here.
+  if (purpose !== "routing-session") throw changed();
+  const retry = await readHeldCredential(path, result).catch(refuseDisappearance);
+  if (typeof retry !== "string") throw changed();
+  return retry;
+}
+
+// Only an initially missing credential can authorize creation of a new identity.
+function refuseDisappearance(error: unknown): never {
+  if (isJoinedPrivateFileError(error, "ENOENT")) throw changed();
+  throw error;
+}
+
+async function readHeldCredential(path: string, expected?: Stats): Promise<string | Stats> {
   if (!isAbsolute(path) || (await realpath(dirname(path))) !== resolve(dirname(path)))
     throw new Error("The managed credential parent must remain canonical");
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await file.stat();
-    if (
-      !info.isFile() ||
-      info.nlink !== 1 ||
-      (info.mode & 0o077) !== 0 ||
-      (process.getuid && info.uid !== process.getuid()) ||
-      info.size > 131_072
-    )
+    if (!privateRegularFile(info) || info.nlink > 1)
       throw new Error("The managed private key is not a private bounded regular file");
-    const bytes = Buffer.alloc(131_073),
-      read = await file.read(bytes, 0, bytes.length, 0);
-    const after = await file.stat(),
-      published = await lstat(path);
     if (
-      read.bytesRead > 131_072 ||
-      read.bytesRead !== info.size ||
+      expected &&
+      (expected.dev !== info.dev || expected.ino !== info.ino || expected.ctimeMs !== info.ctimeMs)
+    )
+      throw changed();
+    const bytes = Buffer.alloc(131_073);
+    const read = info.nlink === 1 ? await file.read(bytes, 0, bytes.length, 0) : undefined;
+    const after = await file.stat();
+    const published = await lstat(path).catch(refuseDisappearance);
+    if (
+      (read && read.bytesRead !== info.size) ||
       after.dev !== info.dev ||
       after.ino !== info.ino ||
       after.size !== info.size ||
       after.mtimeMs !== info.mtimeMs ||
-      after.ctimeMs !== info.ctimeMs ||
-      published.isSymbolicLink() ||
-      published.dev !== info.dev ||
-      published.ino !== info.ino
+      after.mode !== info.mode ||
+      after.uid !== info.uid ||
+      after.nlink > 1 ||
+      !privateRegularFile(published) ||
+      published.nlink !== 1 ||
+      published.dev !== info.dev
     )
-      throw new Error("The managed private key changed while reading");
+      throw changed();
+    if (published.ino !== info.ino) {
+      // A rename over this file unlinks the held inode, even if it happened after stat.
+      if ((await file.stat()).nlink === 0) return published;
+      throw changed();
+    }
+    if (
+      !read ||
+      after.nlink !== 1 ||
+      after.ctimeMs !== info.ctimeMs ||
+      published.ctimeMs !== info.ctimeMs
+    )
+      throw changed();
     return bytes.subarray(0, read.bytesRead).toString("utf8");
   } finally {
     await file.close();

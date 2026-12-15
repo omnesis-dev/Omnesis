@@ -191,10 +191,11 @@ describe("A source wipe against a chunking page", () => {
 
     // Preconditions. A yield is only signalled when the op in flight
     // ranks below the arrival, so a request here is proof the page was still
-    // running when the wipe was enqueued; the yield count is proof it acted on
+    // running when the wipe was enqueued (the wipe clears the source's item
+    // rows in bounded steps before its delete, and each step is an arrival); the yield count is proof it acted on
     // the flag and came back through the worker boundary; and the wipe carried
     // off the chunks the page had already committed.
-    expect(scheduler.preemptRequestCount - preemptsBefore).toBe(1);
+    expect(scheduler.preemptRequestCount - preemptsBefore).toBeGreaterThanOrEqual(1);
     expect(pageYieldCount()).toBeGreaterThanOrEqual(1);
     expect(deleted).toBeGreaterThanOrEqual(MID_PAGE_ROWS);
 
@@ -255,7 +256,7 @@ describe("A source wipe against a chunking page", () => {
 
     // Same preconditions as the fenced case: the page was in flight, it yielded,
     // and the wipe was a real cascade rather than a no-op.
-    expect(scheduler.preemptRequestCount - preemptsBefore).toBe(1);
+    expect(scheduler.preemptRequestCount - preemptsBefore).toBeGreaterThanOrEqual(1);
     expect(pageYieldCount()).toBeGreaterThanOrEqual(1);
     expect(deletedOther).toBe(OTHER_SIZE);
 

@@ -145,6 +145,30 @@ export class FakeKondo {
     chat.activityAt = undefined;
   }
 
+  /**
+   * Change the text of the message written at `time`, as an edit on
+   * LinkedIn does: the instant stays and the chat's activity does not move.
+   */
+  edit(threadKey: string, at: { self: boolean; time: string }, text: string): void {
+    this.messageAt(threadKey, at).text = text;
+  }
+
+  /** Remove the message written at `time`; the chat's activity does not move. */
+  remove(threadKey: string, at: { self: boolean; time: string }): void {
+    const chat = this.chats.get(threadKey)!;
+    chat.activityAt ??= activity(chat);
+    chat.messages.splice(chat.messages.indexOf(this.messageAt(threadKey, at)), 1);
+  }
+
+  private messageAt(threadKey: string, at: { self: boolean; time: string }): FakeMessage {
+    const chat = this.chats.get(threadKey);
+    const found = chat?.messages.find(
+      (m) => m.self === at.self && Date.parse(m.time) === Date.parse(at.time),
+    );
+    if (!found) throw new Error(`no message at ${at.time} in ${threadKey}`);
+    return found;
+  }
+
   archive(threadKey: string): void {
     this.chats.get(threadKey)!.archived = true;
   }

@@ -12,8 +12,6 @@ import type { ImmichAlbumIndex, ImmichAsset } from "./types.js";
 
 /** The longest description carried into a title before it is cut. */
 const MAX_TITLE_LEN = 120;
-/** Descriptions are typed by hand and rarely long; this bounds a pathological one. */
-const MAX_DESCRIPTION_LEN = 8_000;
 
 /** Everything about the account an asset is normalized for. */
 export interface ImmichNormalizeContext {
@@ -172,7 +170,7 @@ export function personLid(userId: string, personId: string): string {
 export function assetToDocument(asset: ImmichAsset, ctx: ImmichNormalizeContext): DocumentInput {
   const isVideo = asset.type === "VIDEO";
   const kind = isVideo ? "Video" : "Photo";
-  const description = cleanText(asset.exifInfo?.description)?.slice(0, MAX_DESCRIPTION_LEN);
+  const description = cleanText(asset.exifInfo?.description);
   const when = describeWhen(asset);
   const place = placeOf(asset);
   const people = namedPeople(asset);

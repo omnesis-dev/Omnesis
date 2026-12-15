@@ -463,6 +463,7 @@ export function WatchTechnicalView({ watchId, seq = null, compileRunId = null })
             counts=${counts}
             dimmed=${lit}
             verdicts=${history.verdicts}
+            names=${names}
             paneOpen=${selection !== null || history.path !== null}
             onSelect=${(id) => setSelection({ kind: "node", id })}
           />

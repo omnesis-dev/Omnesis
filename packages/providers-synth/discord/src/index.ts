@@ -28,12 +28,26 @@ const syntheticDiscordState: SourceStateSpec<DiscordCursor> = {
   decode: (value) => discordStateSpec.decode(value),
 };
 
+const loadFixture = () =>
+  discordFixtureSchema.parse(
+    loadSourceFixtureJson<unknown>(loadActiveUniverse(), "discord", "api.json"),
+  );
+
 /** The production reader, cursor, normalizer and channel publisher over invented HTTP rows. */
 export default defineProvider<DiscordContext>({
   ...rest,
   sources: realDiscord.sources.map((source) => ({
     ...source,
     contract: { ...source.contract, state: syntheticDiscordState },
+    // The universe names its own owner; a configured id still wins.
+    create: (options, ctx) => {
+      const selfUserId = loadFixture().selfUserId;
+      const params = { ...(selfUserId ? { selfUserId } : {}), ...options.sourceConfig?.params };
+      return source.create(
+        { ...options, sourceConfig: { enabled: true, ...options.sourceConfig, params } },
+        ctx,
+      );
+    },
   })),
   credentials: undefined,
   authenticate: undefined,
@@ -42,9 +56,7 @@ export default defineProvider<DiscordContext>({
   authFlow: async () => fakeLocalFlow("discord", universeAccounts("discord")[0] ?? "synthetic"),
   credentialState: async () => ({ status: "connected" }),
   async createContext({ accountId, dataCutoff }) {
-    const fixture = discordFixtureSchema.parse(
-      loadSourceFixtureJson<unknown>(loadActiveUniverse(), "discord", "api.json"),
-    );
+    const fixture = loadFixture();
     return {
       accountId,
       dataCutoff,

@@ -23,6 +23,8 @@
  * via {@link getWhatsAppWrapsRealController} and calls `pushBackfill()` to stream
  * those messages into the live store after the first sync — the store re-marks
  * the affected days dirty and the next sync re-emits the deepened day-docs.
+ * A scenario's `live` events (new messages, edits, deletions) are delivered the
+ * same way, through `pushLive()`.
  */
 
 import { createLogger, resolveAttachmentConfig } from "@omnesis/core";
@@ -34,7 +36,11 @@ import {
 } from "@omnesis/provider-whatsapp";
 import { withFilterLists } from "@omnesis/source-sdk";
 import { FakeWhatsAppServer } from "@omnesis/provider-whatsapp/testing";
-import type { FakeCorpus, PushHistoryOptions } from "@omnesis/provider-whatsapp/testing";
+import type {
+  FakeCorpus,
+  FakeLiveEvent,
+  PushHistoryOptions,
+} from "@omnesis/provider-whatsapp/testing";
 import type { CreateOptions, SourceInstance } from "@omnesis/source-sdk";
 
 const log = createLogger("provider:whatsapp-synth").child("wraps-real");
@@ -80,6 +86,12 @@ export interface WhatsAppFakeCorpusFixture {
       /** Most-recent N messages per chat in the backfill push (default: all). */
       depth?: number;
     };
+    /**
+     * Optional real-time events delivered later via `pushLive()`, in order:
+     * new messages (replies, mentions, reactions), edits and deletions. The
+     * store re-marks the affected days dirty and the next sync re-emits them.
+     */
+    live?: FakeLiveEvent[];
   };
 }
 
@@ -126,6 +138,11 @@ export interface WhatsAppWrapsRealController {
    * affected days dirty so the next sync re-emits the deepened day-docs.
    */
   pushBackfill(): boolean;
+  /**
+   * Deliver the scenario's `live` events to the live store, once. Returns how
+   * many were delivered: 0 when the scenario declares none or they already ran.
+   */
+  pushLive(): number;
 }
 
 const controllers = new Map<string, WhatsAppWrapsRealController>();
@@ -220,6 +237,7 @@ export async function createWrapsRealWhatsApp(opts: CreateOptions): Promise<Sour
   });
 
   let backfillPushed = false;
+  let livePushed = false;
   const controller: WhatsAppWrapsRealController = {
     fake,
     provider,
@@ -241,6 +259,14 @@ export async function createWrapsRealWhatsApp(opts: CreateOptions): Promise<Sour
         `Backfill pushed for ${accountId}: messages now ${provider.getStore().totalMessages}`,
       );
       return true;
+    },
+    pushLive() {
+      const events = scenario.live ?? [];
+      if (livePushed || events.length === 0) return 0;
+      livePushed = true;
+      for (const event of events) fake.applyLive(event);
+      log.info(`Live events delivered for ${accountId}: ${events.length}`);
+      return events.length;
     },
   };
   controllers.set(String(sourceId), controller);

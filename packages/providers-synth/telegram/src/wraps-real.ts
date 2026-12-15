@@ -47,6 +47,10 @@ interface FixtureMessage {
   from: number;
   text: string;
   replyTo?: number;
+  /** ISO 8601 of the message's last edit. */
+  editedAt?: string;
+  /** Where the message was forwarded from, as Telegram names the origin. */
+  forwardFrom?: string;
   /** The forum topic the message is posted in (a `topics` id of its chat). */
   topic?: number;
   /**
@@ -154,6 +158,8 @@ function simulatedCorpus(fixture: TelegramFakeCorpusFixture): {
         outgoing: m.from === selfId,
         text: m.text,
         ...(m.replyTo ? { replyToId: m.replyTo } : {}),
+        ...(m.editedAt ? { editDate: Math.floor(Date.parse(m.editedAt) / 1000) } : {}),
+        ...(m.forwardFrom ? { forwardFrom: m.forwardFrom } : {}),
         ...(m.topic ? { topicId: m.topic } : {}),
         ...(m.media ? { media: fixtureMedia(m.media) } : {}),
       })),

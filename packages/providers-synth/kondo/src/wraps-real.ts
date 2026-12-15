@@ -12,6 +12,10 @@
  * `postedLater` are not in Kondo until a test posts them through
  * {@link getKondoWrapsRealController}, the way a chat gains activity after a
  * sync has passed.
+ *
+ * A chat's `generated` entry stands for one long day of messages, written out
+ * here from a few numbers and a sentence rather than spelled out in the
+ * fixture: enough text that the day does not fit one document.
  */
 
 import { z } from "zod";
@@ -40,6 +44,21 @@ const fixtureMessageSchema = z.object({
   text: z.string(),
 });
 
+type FixtureMessage = z.infer<typeof fixtureMessageSchema>;
+
+/**
+ * One day of `count` messages, `everySeconds` apart from `startsAt`, written by
+ * `from` in turn, two messages each. `{n}` in `text` is the message's number,
+ * from 1.
+ */
+const generatedDaySchema = z.object({
+  startsAt: z.iso.datetime(),
+  count: z.number().int().positive().max(5000),
+  everySeconds: z.number().int().positive(),
+  from: z.array(z.string().min(1)).min(1),
+  text: z.string().min(1),
+});
+
 const fixtureSchema = z
   .object({
     owner: memberSchema,
@@ -52,7 +71,8 @@ const fixtureSchema = z
         participants: z.array(z.string()).min(2),
         labelKeys: z.array(z.string()).default([]),
         archived: z.boolean().default(false),
-        messages: z.array(fixtureMessageSchema).min(1),
+        messages: z.array(fixtureMessageSchema).default([]),
+        generated: generatedDaySchema.optional(),
       }),
     ),
     postedLater: z.array(fixtureMessageSchema.extend({ threadKey: z.string().min(1) })).default([]),
@@ -61,7 +81,10 @@ const fixtureSchema = z
     const known = (key: string) => key === SELF || Object.hasOwn(fixture.members, key);
     const threads = new Set(fixture.chats.map((chat) => chat.threadKey));
     for (const chat of fixture.chats) {
-      for (const key of [...chat.participants, ...chat.messages.map((m) => m.from)]) {
+      if (chat.messages.length === 0 && !chat.generated)
+        ctx.addIssue({ code: "custom", message: `chat ${chat.threadKey} has no messages` });
+      const senders = [...chat.messages.map((m) => m.from), ...(chat.generated?.from ?? [])];
+      for (const key of [...chat.participants, ...senders]) {
         if (!known(key)) ctx.addIssue({ code: "custom", message: `unknown member ${key}` });
       }
     }
@@ -106,13 +129,23 @@ function participant(key: string): FakeParticipant {
 }
 
 /** A fixture message as Kondo serves it: the sender's name, and whether the owner wrote it. */
-function toMessage(m: z.infer<typeof fixtureMessageSchema>): FakeMessage {
+function toMessage(m: FixtureMessage): FakeMessage {
   return {
     sender: participant(m.from).fullName,
     self: m.from === SELF,
     time: m.time,
     text: m.text,
   };
+}
+
+/** The messages a `generated` day stands for. */
+export function generatedMessages(spec: z.infer<typeof generatedDaySchema>): FixtureMessage[] {
+  const start = Date.parse(spec.startsAt);
+  return Array.from({ length: spec.count }, (_, index) => ({
+    from: spec.from[Math.floor(index / 2) % spec.from.length]!,
+    time: new Date(start + index * spec.everySeconds * 1000).toISOString(),
+    text: spec.text.replaceAll("{n}", String(index + 1)),
+  }));
 }
 
 /**
@@ -165,7 +198,10 @@ export function simulatedKondo(): FakeKondo {
       participants: chat.participants.map(participant),
       labelKeys: chat.labelKeys,
       archived: chat.archived,
-      messages: chat.messages.map(toMessage),
+      messages: [
+        ...chat.messages,
+        ...(chat.generated ? generatedMessages(chat.generated) : []),
+      ].map(toMessage),
     });
   }
   server = fake;

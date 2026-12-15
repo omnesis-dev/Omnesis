@@ -62,6 +62,15 @@ const repositoryIdsField = {
 export const githubThreadsDocumentProfile: DocumentEventProfile = {
   documentTypes: ["conversation"],
   personRoles: ["author", "participant", "mentioned"],
+  // One item per post: the opening post, each comment, each review and each
+  // review comment. A review comment names the comment it replies to or the
+  // review it belongs to, and a discussion reply the comment it answers.
+  items: {
+    noun: "comment",
+    authored: true,
+    threaded: true,
+    flags: ["fromSelf", "mentionsSelf", "repliesToSelf", "automated", "edited"],
+  },
   metadataFields: [
     {
       path: "extra.kind",

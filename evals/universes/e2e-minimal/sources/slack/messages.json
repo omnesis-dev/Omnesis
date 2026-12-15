@@ -10,6 +10,22 @@
       "id": "CEXAMPLE",
       "name": "workshop",
       "is_member": true
+    },
+    {
+      "id": "CKILN00",
+      "name": "kiln-schedule",
+      "is_member": true,
+      "is_private": true
+    },
+    {
+      "id": "DRIVER0",
+      "is_im": true,
+      "user": "UOTHER0"
+    },
+    {
+      "id": "GGLAZE0",
+      "name": "mpdm-john--noor--takumi-1",
+      "is_mpim": true
     }
   ],
   "users": [
@@ -28,15 +44,170 @@
         "display_name": "River Example",
         "email": "river@example.com"
       }
+    },
+    {
+      "id": "UNOOR00",
+      "name": "noor",
+      "profile": {
+        "display_name": "Noor Haddad",
+        "email": "noor.haddad@example.com"
+      }
+    },
+    {
+      "id": "UTAKU00",
+      "name": "takumi",
+      "profile": {
+        "display_name": "田中 たくみ 🍵",
+        "email": "takumi.tanaka@example.org"
+      }
+    },
+    {
+      "id": "UBOT000",
+      "name": "kiln-monitor",
+      "is_bot": true,
+      "profile": {
+        "real_name": "Kiln Monitor"
+      }
+    },
+    {
+      "id": "USLACKBOT",
+      "name": "slackbot",
+      "is_bot": true,
+      "profile": {
+        "real_name": "Slackbot"
+      }
     }
   ],
   "messages": [
     {
       "conversation": "CEXAMPLE",
-      "day": "2026-05-19",
       "ts": "1779184800.000000",
       "user": "UOTHER0",
       "text": "The fictional workshop checklist is ready. <@USELF00>"
+    },
+    {
+      "conversation": "CEXAMPLE",
+      "ts": "1779268500.000000",
+      "user": "UOTHER0",
+      "text": "Checklist updated: step 4 now covers the damper.",
+      "thread_ts": "1779184800.000000"
+    },
+    {
+      "conversation": "CEXAMPLE",
+      "ts": "1779268800.000000",
+      "user": "UTAKU00",
+      "text": "窯の温度は1040度で安定しています。"
+    },
+    {
+      "conversation": "CEXAMPLE",
+      "ts": "1779274800.000000",
+      "user": "UBOT000",
+      "text": "Kiln 2 reached cone 6. Cooling started.",
+      "bot_id": "BKILN00"
+    },
+    {
+      "conversation": "CEXAMPLE",
+      "ts": "1779274920.000000",
+      "text": "Daily studio digest: 3 firings, 0 alerts.",
+      "subtype": "bot_message",
+      "bot_id": "BDIGEST"
+    },
+    {
+      "conversation": "CEXAMPLE",
+      "ts": "1779289200.000000",
+      "user": "UOTHER0",
+      "text": "",
+      "files": [
+        {
+          "name": "glaze-chart.pdf",
+          "permalink": "https://example-workshop.slack.com/files/UOTHER0/F0EXAMPLE/glaze-chart.pdf"
+        }
+      ]
+    },
+    {
+      "conversation": "CEXAMPLE",
+      "ts": "1779350400.000000",
+      "user": "UNOOR00",
+      "text": "تم تنظيف الطاولة رقم ٢، شكراً <@USELF00>"
+    },
+    {
+      "conversation": "CEXAMPLE",
+      "ts": "1779352200.000000",
+      "user": "USELF00",
+      "text": "Done, the samples are on shelf B.",
+      "thread_ts": "1779184800.000000"
+    },
+    {
+      "conversation": "CEXAMPLE",
+      "ts": "1779354000.000000",
+      "user": "USLACKBOT",
+      "text": "This message was deleted.",
+      "subtype": "tombstone",
+      "reply_count": 1,
+      "latest_reply": "1779354300.000000"
+    },
+    {
+      "conversation": "CEXAMPLE",
+      "ts": "1779354300.000000",
+      "user": "UOTHER0",
+      "text": "Replying anyway: the wheel is fixed.",
+      "thread_ts": "1779354000.000000"
+    },
+    {
+      "conversation": "CKILN00",
+      "ts": "1779206400.000000",
+      "user": "USELF00",
+      "text": "Kiln 1 is booked Thursday morning. Shelf B is free for anyone firing this week. 🔥",
+      "edited": {
+        "ts": "1779206520.000000"
+      }
+    },
+    {
+      "conversation": "CKILN00",
+      "ts": "1779207000.000000",
+      "user": "UNOOR00",
+      "text": "Thanks <@USELF00>, I will bring the glaze samples.",
+      "thread_ts": "1779206400.000000"
+    },
+    {
+      "conversation": "CKILN00",
+      "ts": "1779349500.000000",
+      "user": "UNOOR00",
+      "text": "I can take the Friday slot. 👍",
+      "thread_ts": "1779206400.000000",
+      "edited": {
+        "ts": "1779349800.000000"
+      }
+    },
+    {
+      "conversation": "DRIVER0",
+      "ts": "1779300000.000000",
+      "user": "UOTHER0",
+      "text": "Can you cover my Saturday class?"
+    },
+    {
+      "conversation": "DRIVER0",
+      "ts": "1779300240.000000",
+      "user": "USELF00",
+      "text": "Yes, happy to."
+    },
+    {
+      "conversation": "DRIVER0",
+      "ts": "1779347400.000000",
+      "user": "UOTHER0",
+      "text": "Thank you <@USELF00>, you are a star ⭐"
+    },
+    {
+      "conversation": "GGLAZE0",
+      "ts": "1779364800.000000",
+      "user": "UTAKU00",
+      "text": "釉薬のテスト結果を共有します 🍵"
+    },
+    {
+      "conversation": "GGLAZE0",
+      "ts": "1779364980.000000",
+      "user": "UNOOR00",
+      "text": "Looks great."
     }
   ]
 }

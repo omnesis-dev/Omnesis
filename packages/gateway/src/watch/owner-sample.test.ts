@@ -59,3 +59,40 @@ it("reads one exact sequence and resolves indexed samples at their historical bo
   expect(readWatchOwnerSample(journal, -1)).toBeNull();
   expect(readWatchOwnerSample(journal, Number.POSITIVE_INFINITY)).toBeNull();
 });
+
+it("samples the document an item event is about", () => {
+  const item: Extract<JournalEvent, { kind: "doc.item" }> = {
+    seq: 6,
+    kind: "doc.item",
+    occurredAt: when,
+    observedAt: when,
+    payload: {
+      docId: DOC,
+      sourceId: "example-chat",
+      providerId: "example",
+      documentType: null,
+      title: "Fictional team chat",
+      metadata: {},
+      people: [],
+      item: {
+        id: "m-1",
+        at: when,
+        change: "added",
+        author: null,
+        flags: [],
+        fingerprint: "f1",
+        hasText: true,
+      },
+    },
+  };
+  const journal = {
+    read: (): JournalEvent[] => [item],
+    documentAt: () => null,
+  } satisfies Pick<WatchJournalStore, "read" | "documentAt">;
+
+  expect(readWatchOwnerSample(journal, 6)).toEqual({
+    docId: DOC,
+    sourceId: "example-chat",
+    title: "Fictional team chat",
+  });
+});

@@ -14,8 +14,8 @@
  * the append-only migration discipline would apply to a table whose shape is
  * still moving.
  *
- * Three tables, and each one is here because the raw substrate cannot answer a
- * question the runtime has to ask:
+ * Each table is here because the raw substrate cannot answer a question the
+ * runtime has to ask:
  *
  * - `watch_events` is the durable ordered feed. The in-process bus is
  *   at-most-once and in-memory, so a consumer that starts late or crashes
@@ -33,6 +33,25 @@
  *   and the rows it replays are only silent because their hashes outlived the
  *   source. The cost is one small row per analytics row the install has ever
  *   seen, which is the same order as the analytics store itself.
+ * - `item_ledger` remembers each item of each document that declares items —
+ *   which document held it and the fingerprint of its words — so that a
+ *   document re-sent with one more message produces one item event rather
+ *   than one per message, and an item a source moved between documents is
+ *   recognised as the same item. `item_ledger_documents` remembers the item
+ *   declaration last read for a document, so an unchanged one costs one
+ *   comparison, and `item_ledger_wholes` which document is the first part of
+ *   the split whole a later part belongs to. `item_ledger_streams` holds,
+ *   for each source and device stream, the instant its items count as live
+ *   from: nothing written at or before it is ever announced as added. Like
+ *   `analytics_seen` they outlive a removed source on purpose: the items a
+ *   re-added source replays are silent because the ledger still knows them
+ *   and still knows when it first heard from the account.
+ * - `item_stream_writes` holds, for each source whose profile declares items
+ *   and each device stream, the last time it stored a body that declared
+ *   items and the last time it stored one that declared none. A profile is a
+ *   source type's grammar; this is what its producers actually wrote, and it
+ *   is what decides whether a watch may read that source by its items
+ *   (`item-coverage.ts`).
  *
  * The file is encrypted with its own storage key when the install has live
  * storage encryption armed. It holds document titles, person ids and analytics
@@ -51,6 +70,55 @@ import {
 import type { JournalEvent } from "@omnesis/watch/journal";
 
 const log = createLogger("gateway").child("watch-v2:store");
+
+/**
+ * What the journal last said about one item: where it sat and what its words
+ * were. Keyed by the item's source, device stream and own id.
+ */
+export interface LedgerItem {
+  readonly sourceId: string;
+  readonly streamId: string;
+  readonly itemId: string;
+  readonly docId: string;
+  readonly fingerprint: string;
+  readonly atMs: number;
+}
+
+/**
+ * The instant from which one source and device stream's items are news: the
+ * gateway's own clock at the moment the account, as far as the item ledger is
+ * concerned, was connected.
+ */
+export interface LedgerStream {
+  readonly sourceId: string;
+  readonly streamId: string;
+  readonly liveSinceMs: number;
+}
+
+/**
+ * What one device stream of a source whose profile declares items stored
+ * lately: when it last stored a body that declared items, and when it last
+ * stored one that declared none — written by a producer on an older build, or
+ * a member that does not declare them. On the gateway's clock; `null` for
+ * never.
+ */
+export interface StreamWrites {
+  readonly sourceId: string;
+  readonly streamId: string;
+  readonly lastDeclaredMs: number | null;
+  readonly lastPlainMs: number | null;
+}
+
+/** The key of a {@link LedgerItem}. */
+export type LedgerItemKey = Pick<LedgerItem, "sourceId" | "streamId" | "itemId">;
+
+/**
+ * One string for an item's ledger key, for maps that hold ledger rows in
+ * memory. Joined on NUL, which no source, stream or item id contains.
+ */
+export function ledgerKey(key: LedgerItemKey): string {
+  return `${key.sourceId}\u0000${key.streamId}\u0000${key.itemId}`;
+}
 
 /** An event on its way into the journal. `seq` is assigned by the store. */
 export type NewJournalEvent = Omit<JournalEvent, "seq">;
@@ -126,6 +194,48 @@ export class WatchJournalStore {
         doc_id TEXT PRIMARY KEY,
         event_hash TEXT NOT NULL
       ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS item_ledger (
+        source_id TEXT NOT NULL,
+        stream_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        doc_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        at_ms INTEGER NOT NULL,
+        PRIMARY KEY (source_id, stream_id, item_id)
+      ) WITHOUT ROWID;
+      -- The items the ledger places in one document: what a diff of that
+      -- document compares against, and what its deletion removes.
+      CREATE INDEX IF NOT EXISTS item_ledger_doc ON item_ledger (doc_id);
+      CREATE TABLE IF NOT EXISTS item_ledger_documents (
+        doc_id TEXT PRIMARY KEY,
+        items_hash TEXT NOT NULL
+      ) WITHOUT ROWID;
+      -- For a later part of a split whole: the document that is its first
+      -- part, which is where its items are looked for once it is deleted.
+      CREATE TABLE IF NOT EXISTS item_ledger_wholes (
+        doc_id TEXT PRIMARY KEY,
+        whole_doc_id TEXT NOT NULL
+      ) WITHOUT ROWID;
+      -- The instant a source and stream's items count as live from. Written
+      -- once, at the ledger's first reading of an item declaration from that
+      -- stream, and never moved.
+      CREATE TABLE IF NOT EXISTS item_ledger_streams (
+        source_id TEXT NOT NULL,
+        stream_id TEXT NOT NULL,
+        live_since_ms INTEGER NOT NULL,
+        PRIMARY KEY (source_id, stream_id)
+      ) WITHOUT ROWID;
+      -- Per source whose profile declares items and per device stream, the
+      -- last time it stored a body that declared items and the last time it
+      -- stored one that declared none: the producer that wrote the second
+      -- does not declare items. Each only ever moves forward.
+      CREATE TABLE IF NOT EXISTS item_stream_writes (
+        source_id TEXT NOT NULL,
+        stream_id TEXT NOT NULL,
+        last_declared_ms INTEGER,
+        last_plain_ms INTEGER,
+        PRIMARY KEY (source_id, stream_id)
+      ) WITHOUT ROWID;
     `);
     return new WatchJournalStore(db);
   }
@@ -145,6 +255,17 @@ export class WatchJournalStore {
     state?: Readonly<Record<string, string>>;
     seenRows?: readonly { table: string; pkHash: string; rowHash: string }[];
     seenDocuments?: readonly { docId: string; eventHash: string }[];
+    /** Item ledger rows to write, and keys to forget. A key in both is forgotten. */
+    ledgerItems?: readonly LedgerItem[];
+    forgottenLedgerItems?: readonly LedgerItemKey[];
+    /** The item declaration read for a document; `null` forgets the document. */
+    ledgerDocuments?: ReadonlyMap<string, string | null>;
+    /** The first part of the whole a later part belongs to; `null` forgets it. */
+    ledgerWholes?: ReadonlyMap<string, string | null>;
+    /** Live-since instants to record. One a stream already has is kept. */
+    ledgerStreams?: readonly LedgerStream[];
+    /** What streams of sources that declare items stored; the later instants are kept. */
+    streamWrites?: readonly StreamWrites[];
   }): void {
     const insertEvent = this.db.prepare<[string, string, string, string]>(
       `INSERT INTO watch_events (kind, occurred_at, observed_at, payload) VALUES (?, ?, ?, ?)`,
@@ -161,6 +282,43 @@ export class WatchJournalStore {
       `INSERT INTO documents_seen (doc_id, event_hash) VALUES (?, ?)
          ON CONFLICT(doc_id) DO UPDATE SET event_hash = excluded.event_hash`,
     );
+    const putLedgerItem = this.db.prepare<[string, string, string, string, string, number]>(
+      `INSERT INTO item_ledger (source_id, stream_id, item_id, doc_id, fingerprint, at_ms)
+       VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(source_id, stream_id, item_id) DO UPDATE SET
+           doc_id = excluded.doc_id, fingerprint = excluded.fingerprint, at_ms = excluded.at_ms`,
+    );
+    const forgetLedgerItem = this.db.prepare<[string, string, string]>(
+      "DELETE FROM item_ledger WHERE source_id = ? AND stream_id = ? AND item_id = ?",
+    );
+    const putLedgerDocument = this.db.prepare<[string, string]>(
+      `INSERT INTO item_ledger_documents (doc_id, items_hash) VALUES (?, ?)
+         ON CONFLICT(doc_id) DO UPDATE SET items_hash = excluded.items_hash`,
+    );
+    const forgetLedgerDocument = this.db.prepare<[string]>(
+      "DELETE FROM item_ledger_documents WHERE doc_id = ?",
+    );
+    const putLedgerWhole = this.db.prepare<[string, string]>(
+      `INSERT INTO item_ledger_wholes (doc_id, whole_doc_id) VALUES (?, ?)
+         ON CONFLICT(doc_id) DO UPDATE SET whole_doc_id = excluded.whole_doc_id`,
+    );
+    const forgetLedgerWhole = this.db.prepare<[string]>(
+      "DELETE FROM item_ledger_wholes WHERE doc_id = ?",
+    );
+    const putLedgerStream = this.db.prepare<[string, string, number]>(
+      `INSERT INTO item_ledger_streams (source_id, stream_id, live_since_ms) VALUES (?, ?, ?)
+         ON CONFLICT(source_id, stream_id) DO NOTHING`,
+    );
+
+    const putStreamWrites = this.db.prepare<[string, string, number | null, number | null]>(
+      `INSERT INTO item_stream_writes (source_id, stream_id, last_declared_ms, last_plain_ms)
+       VALUES (?, ?, ?, ?)
+         ON CONFLICT(source_id, stream_id) DO UPDATE SET
+           last_declared_ms = MAX(COALESCE(last_declared_ms, excluded.last_declared_ms),
+                                  COALESCE(excluded.last_declared_ms, last_declared_ms)),
+           last_plain_ms = MAX(COALESCE(last_plain_ms, excluded.last_plain_ms),
+                               COALESCE(excluded.last_plain_ms, last_plain_ms))`,
+    );
 
     this.db.transaction(() => {
       for (const event of batch.events) {
@@ -174,6 +332,38 @@ export class WatchJournalStore {
       for (const [key, value] of Object.entries(batch.state ?? {})) putState.run(key, value);
       for (const row of batch.seenRows ?? []) putSeen.run(row.table, row.pkHash, row.rowHash);
       for (const doc of batch.seenDocuments ?? []) putSeenDoc.run(doc.docId, doc.eventHash);
+      for (const item of batch.ledgerItems ?? []) {
+        putLedgerItem.run(
+          item.sourceId,
+          item.streamId,
+          item.itemId,
+          item.docId,
+          item.fingerprint,
+          item.atMs,
+        );
+      }
+      for (const key of batch.forgottenLedgerItems ?? []) {
+        forgetLedgerItem.run(key.sourceId, key.streamId, key.itemId);
+      }
+      for (const [docId, itemsHash] of batch.ledgerDocuments ?? []) {
+        if (itemsHash === null) forgetLedgerDocument.run(docId);
+        else putLedgerDocument.run(docId, itemsHash);
+      }
+      for (const [docId, wholeDocId] of batch.ledgerWholes ?? []) {
+        if (wholeDocId === null) forgetLedgerWhole.run(docId);
+        else putLedgerWhole.run(docId, wholeDocId);
+      }
+      for (const stream of batch.ledgerStreams ?? []) {
+        putLedgerStream.run(stream.sourceId, stream.streamId, stream.liveSinceMs);
+      }
+      for (const writes of batch.streamWrites ?? []) {
+        putStreamWrites.run(
+          writes.sourceId,
+          writes.streamId,
+          writes.lastDeclaredMs,
+          writes.lastPlainMs,
+        );
+      }
     })();
   }
 
@@ -348,7 +538,148 @@ export class WatchJournalStore {
     return found;
   }
 
+  /**
+   * The item declaration last read for a document, or `undefined` when the
+   * ledger has never read one for it.
+   */
+  ledgerDocument(docId: string): string | undefined {
+    return this.db
+      .prepare<[string], { items_hash: string }>(
+        "SELECT items_hash FROM item_ledger_documents WHERE doc_id = ?",
+      )
+      .get(docId)?.items_hash;
+  }
+
+  /**
+   * The first part of the split whole a document was last read as a later part
+   * of, or `undefined` when it was read as a document of its own.
+   */
+  ledgerWhole(docId: string): string | undefined {
+    return this.db
+      .prepare<[string], { whole_doc_id: string }>(
+        "SELECT whole_doc_id FROM item_ledger_wholes WHERE doc_id = ?",
+      )
+      .get(docId)?.whole_doc_id;
+  }
+
+  /**
+   * The instant a source and stream's items count as live from, or `undefined`
+   * when the ledger has read no item declaration from that stream.
+   */
+  ledgerStream(sourceId: string, streamId: string): number | undefined {
+    return this.db
+      .prepare<[string, string], { live_since_ms: number }>(
+        "SELECT live_since_ms FROM item_ledger_streams WHERE source_id = ? AND stream_id = ?",
+      )
+      .get(sourceId, streamId)?.live_since_ms;
+  }
+
+  /**
+   * The sources of one type the ledger has seen write: read a declaration
+   * from, or recorded a body from. Two range seeks on the primary keys.
+   */
+  itemSourcesOfType(sourceType: string): string[] {
+    const low = `${sourceType}:`;
+    const high = `${sourceType};`;
+    return this.db
+      .prepare<[string, string, string, string], { source_id: string }>(
+        `SELECT source_id FROM item_ledger_streams WHERE source_id >= ? AND source_id < ?
+         UNION
+         SELECT source_id FROM item_stream_writes WHERE source_id >= ? AND source_id < ?`,
+      )
+      .all(low, high, low, high)
+      .map((row) => row.source_id);
+  }
+
+  /**
+   * What the ledger has seen of one source's producers: whether any of its
+   * streams has declared items, and what each stream stored lately.
+   */
+  itemProducers(sourceId: string): { declared: boolean; streams: StreamWrites[] } {
+    const declared =
+      this.db
+        .prepare<[string], { one: number }>(
+          "SELECT 1 AS one FROM item_ledger_streams WHERE source_id = ? LIMIT 1",
+        )
+        .get(sourceId) !== undefined;
+    const streams = this.db
+      .prepare<
+        [string],
+        { stream_id: string; last_declared_ms: number | null; last_plain_ms: number | null }
+      >(
+        `SELECT stream_id, last_declared_ms, last_plain_ms FROM item_stream_writes
+          WHERE source_id = ? ORDER BY stream_id`,
+      )
+      .all(sourceId)
+      .map((row) => ({
+        sourceId,
+        streamId: row.stream_id,
+        lastDeclaredMs: row.last_declared_ms,
+        lastPlainMs: row.last_plain_ms,
+      }));
+    return { declared, streams };
+  }
+
+  /**
+   * The items the ledger places in a document, at most `limit` of them in key
+   * order. One seek on `item_ledger_doc`, so the cost is the document's.
+   */
+  ledgerItemsOfDocument(docId: string, limit = -1): LedgerItem[] {
+    return this.db
+      .prepare<[string, number], LedgerRow>(
+        `SELECT source_id, stream_id, item_id, doc_id, fingerprint, at_ms
+           FROM item_ledger WHERE doc_id = ?
+          ORDER BY source_id, stream_id, item_id LIMIT ?`,
+      )
+      .all(docId, limit)
+      .map(asLedgerItem);
+  }
+
+  /** The ledger rows for these item ids of one source and stream, keyed by {@link ledgerKey}. */
+  ledgerItems(
+    sourceId: string,
+    streamId: string,
+    itemIds: readonly string[],
+  ): Map<string, LedgerItem> {
+    const found = new Map<string, LedgerItem>();
+    for (let offset = 0; offset < itemIds.length; offset += 5_000) {
+      const rows = this.db
+        .prepare<[string, string, string], LedgerRow>(
+          `SELECT l.source_id, l.stream_id, l.item_id, l.doc_id, l.fingerprint, l.at_ms
+             FROM json_each(?) AS wanted
+             JOIN item_ledger AS l
+               ON l.source_id = ? AND l.stream_id = ? AND l.item_id = wanted.value`,
+        )
+        .all(JSON.stringify(itemIds.slice(offset, offset + 5_000)), sourceId, streamId);
+      for (const row of rows) {
+        const item = asLedgerItem(row);
+        found.set(ledgerKey(item), item);
+      }
+    }
+    return found;
+  }
+
   close(): void {
     this.db.close();
   }
+}
+
+interface LedgerRow {
+  source_id: string;
+  stream_id: string;
+  item_id: string;
+  doc_id: string;
+  fingerprint: string;
+  at_ms: number;
+}
+
+function asLedgerItem(row: LedgerRow): LedgerItem {
+  return {
+    sourceId: row.source_id,
+    streamId: row.stream_id,
+    itemId: row.item_id,
+    docId: row.doc_id,
+    fingerprint: row.fingerprint,
+    atMs: row.at_ms,
+  };
 }

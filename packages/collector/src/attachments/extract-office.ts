@@ -8,6 +8,7 @@ import mammoth from "mammoth";
 import TurndownService from "turndown";
 import { createLogger } from "@omnesis/core";
 import { OfficeZipReader } from "./office-zip.js";
+import { DEFAULT_MAX_TEXT_LENGTH } from "./types.js";
 import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:office");
@@ -23,7 +24,7 @@ export async function extractOfficeText(
 ): Promise<ExtractionResult | null> {
   if (data.length === 0) return null;
 
-  const maxLen = opts?.maxTextLength ?? 512_000;
+  const maxLen = opts?.maxTextLength ?? DEFAULT_MAX_TEXT_LENGTH;
 
   try {
     switch (mimeType) {

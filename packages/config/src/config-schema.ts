@@ -2431,7 +2431,9 @@ const sourceSettings = z
       .number()
       .int()
       .positive()
-      .describe("Truncate extracted attachment text to this many characters.")
+      .describe(
+        "Read at most this many characters of text from one attachment. Text within the limit is indexed in full, in several documents when it is long.",
+      )
       .optional(),
     documentPreviews: z
       .boolean()

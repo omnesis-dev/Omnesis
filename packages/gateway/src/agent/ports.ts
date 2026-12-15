@@ -464,7 +464,7 @@ function parseEpochMillis(iso: string | undefined): number | undefined {
 /**
  * Read the canonical `metadata.extra.mimeType` off a parsed document
  * metadata blob. Attachments and file-like docs store their MIME type
- * here (see `buildAttachmentDocument` in `@omnesis/core`); renderers use
+ * here (see `buildAttachmentDocuments` in `@omnesis/core`); renderers use
  * it to pick the file-type icon.
  */
 function extraMimeType(metadata: Record<string, unknown> | undefined): string | undefined {

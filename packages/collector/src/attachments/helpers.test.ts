@@ -5,7 +5,8 @@ import { describe, test, expect } from "vitest";
 import {
   resolveAttachmentConfig,
   shouldExtractAttachment,
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
+  DEFAULT_MAX_TEXT_LENGTH,
   deriveAttachmentStableId,
   formatAttachmentMarkers,
 } from "@omnesis/core";
@@ -20,7 +21,8 @@ describe("resolveAttachmentConfig", () => {
     expect(config.maxSizeBytes).toBe(26_214_400);
     expect(config.allowedTypes).toContain("application/pdf");
     expect(config.allowedTypes.length).toBeGreaterThan(1);
-    expect(config.maxTextLength).toBe(512_000);
+    expect(config.maxTextLength).toBe(DEFAULT_MAX_TEXT_LENGTH);
+    expect(DEFAULT_MAX_TEXT_LENGTH).toBe(32 * 1024 * 1024);
   });
 
   test("returns enabled config with defaults", () => {
@@ -91,7 +93,7 @@ describe("shouldExtractAttachment", () => {
   });
 });
 
-describe("buildAttachmentDocument", () => {
+describe("buildAttachmentDocuments", () => {
   const parentDoc: DocumentInput = {
     providerId: ProviderId("google:test@example.com"),
     sourceId: SourceId("gmail:test@example.com"),
@@ -109,7 +111,7 @@ describe("buildAttachmentDocument", () => {
   };
 
   test("builds correct attachment document", () => {
-    const doc = buildAttachmentDocument(
+    const [doc] = buildAttachmentDocuments(
       parentDoc,
       "report.pdf",
       { text: "PDF content here", pages: 3, truncated: false },
@@ -152,7 +154,7 @@ describe("buildAttachmentDocument", () => {
       sourceUpdatedAt: "2026-01-01T00:00:00.000Z",
     };
 
-    const doc = buildAttachmentDocument(
+    const [doc] = buildAttachmentDocuments(
       parentNoPeople,
       "notes.pdf",
       { text: "Some text", pages: 1, truncated: false },
@@ -190,7 +192,7 @@ describe("buildAttachmentDocument", () => {
       sourceUpdatedAt: "2009-12-05T09:40:09Z",
     };
 
-    const doc = buildAttachmentDocument(
+    const [doc] = buildAttachmentDocuments(
       parent,
       "Contract draft.docx",
       { text: "This is the contract body.", truncated: false },
@@ -230,7 +232,7 @@ describe("buildAttachmentDocument", () => {
       sourceUpdatedAt: "2026-01-01T00:00:00Z",
     };
 
-    const doc = buildAttachmentDocument(
+    const [doc] = buildAttachmentDocuments(
       parent,
       "contract.pdf",
       {
@@ -265,7 +267,7 @@ describe("buildAttachmentDocument", () => {
       sourceUpdatedAt: "2026-01-01T00:00:00Z",
     };
 
-    const doc = buildAttachmentDocument(
+    const [doc] = buildAttachmentDocuments(
       parent,
       "status.pdf",
       { text: "Q3 status report.\n\n--\nAlice <alice@example.com>", truncated: false },

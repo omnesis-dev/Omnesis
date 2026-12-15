@@ -16,7 +16,7 @@
  * collaborator that owns that reasoning.
  */
 
-import type { WatchDefinition, WatchNode } from "../dsl/schema.js";
+import type { DocumentSourceNode, WatchDefinition, WatchNode } from "../dsl/schema.js";
 import type { DocumentFrequency } from "../runtime/lexical.js";
 import type { ValueType } from "../dsl/value-type.js";
 import type { OntologyReads } from "../ontology/snapshot.js";
@@ -77,8 +77,8 @@ export interface ResolvedExpression {
   readonly nullable: boolean;
 }
 
-/** The sources a document-event node listens to, however the filter spells it. */
-export function sourceIdsOf(node: Extract<WatchNode, { type: "source.document_event" }>): string[] {
+/** The sources a document or item node listens to, however the filter spells it. */
+export function sourceIdsOf(node: DocumentSourceNode): string[] {
   const source = node.filter.source;
   return typeof source === "string" ? [source] : [...source];
 }

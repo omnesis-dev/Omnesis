@@ -2,7 +2,15 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, it } from "vitest";
-import { REDACTED_SECRET, redactSecrets, redactShapedSecrets } from "./redact-secrets.js";
+import {
+  capCapturedPage,
+  capCapturedText,
+  MAX_CAPTURED_PAGE_CHARS,
+  MAX_CAPTURED_TEXT_CHARS,
+  REDACTED_SECRET,
+  redactSecrets,
+  redactShapedSecrets,
+} from "./redact-secrets.js";
 
 /**
  * Every credential below is invented and assembled at run time from a prefix
@@ -593,5 +601,61 @@ describe("windows over long lines", () => {
     const out = redactSecrets(line);
     expect(out).not.toContain(token.slice(4));
     expect(out.split(REDACTED_SECRET)).toHaveLength(41);
+  });
+});
+
+describe("the caps on captured text", () => {
+  it("leaves text within either cap as it is", () => {
+    const atText = "x".repeat(MAX_CAPTURED_TEXT_CHARS);
+    expect(capCapturedText(atText)).toBe(atText);
+    const atPage = "x".repeat(MAX_CAPTURED_PAGE_CHARS);
+    expect(capCapturedPage(atPage)).toBe(atPage);
+    expect(capCapturedPage("")).toBe("");
+  });
+
+  it("lets the gateway take several documents' worth of one page", () => {
+    expect(MAX_CAPTURED_PAGE_CHARS).toBeGreaterThanOrEqual(MAX_CAPTURED_TEXT_CHARS * 5);
+    const text = "x".repeat(MAX_CAPTURED_TEXT_CHARS * 3);
+    expect(capCapturedPage(text)).toBe(text);
+  });
+
+  it("cuts a page past the ceiling at the last line break when that keeps most of it", () => {
+    const line = "An invented line of an endless fictional feed.\n";
+    const text = line.repeat(Math.ceil((MAX_CAPTURED_PAGE_CHARS + 50_000) / line.length));
+    const cut = capCapturedPage(text);
+    expect(cut.length).toBeLessThanOrEqual(MAX_CAPTURED_PAGE_CHARS);
+    expect(cut.length).toBeGreaterThan(MAX_CAPTURED_PAGE_CHARS - line.length);
+    expect(cut.endsWith("feed.")).toBe(true);
+    expect(text.startsWith(cut)).toBe(true);
+  });
+
+  it("cuts a page with no usable line break at the ceiling itself", () => {
+    const text = `first line\n${"x".repeat(MAX_CAPTURED_PAGE_CHARS + 10)}`;
+    expect(capCapturedPage(text)).toHaveLength(MAX_CAPTURED_PAGE_CHARS);
+  });
+
+  it("never leaves half an astral character at either cap", () => {
+    for (const [cap, limit] of [
+      [capCapturedText, MAX_CAPTURED_TEXT_CHARS],
+      [capCapturedPage, MAX_CAPTURED_PAGE_CHARS],
+    ] as const) {
+      for (let lead = 0; lead < 4; lead += 1) {
+        const text = `${"a".repeat(limit - 3 + lead)}${"😀".repeat(4)}`;
+        const cut = cap(text);
+        expect(text.startsWith(cut)).toBe(true);
+        expect(cut.isWellFormed()).toBe(true);
+        expect(cut.length).toBeGreaterThanOrEqual(limit - 1);
+        expect(cut.length).toBeLessThanOrEqual(limit);
+      }
+    }
+  });
+
+  it("cuts right-to-left and CJK text on a whole character", () => {
+    for (const unit of ["\u0645\u0631\u062d\u0628\u0627 ", "\u6f22\u5b57\u304b\u306a"]) {
+      const text = unit.repeat(Math.ceil((MAX_CAPTURED_TEXT_CHARS + 500) / unit.length));
+      const cut = capCapturedText(text);
+      expect(text.startsWith(cut)).toBe(true);
+      expect(cut.length).toBeGreaterThan(MAX_CAPTURED_TEXT_CHARS - unit.length);
+    }
   });
 });

@@ -8,7 +8,13 @@ import {
   normalizeEmail,
   normalizePhone,
 } from "@omnesis/core";
-import { parseSourceId, ProviderId, SourceId } from "@omnesis/types";
+import {
+  DOCUMENT_ITEM_LIMITS,
+  ItemizedText,
+  parseSourceId,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
 import { z } from "zod";
 import { VOICEMAIL_FILTER } from "./db-helpers/voicemail-db.js";
 import { coreDataToISO, isoToCoreData } from "./epoch.js";
@@ -19,7 +25,7 @@ import { unavailableStorePage } from "./store-unavailable.js";
 import type { AppleProvider } from "./provider.js";
 import type { AppleVoicemailSyncCursor, RawVoicemailRecord } from "./types.js";
 import type { SyncCursor, SyncResult } from "@omnesis/source-sdk";
-import type { DocumentInput, PersonMention } from "@omnesis/types";
+import type { DocumentInput, ItemWriter, PersonIdentifier, PersonMention } from "@omnesis/types";
 
 const log = createLogger("source:apple-voicemail");
 
@@ -74,6 +80,21 @@ function callerMention(caller: string | null, phoneRegion?: string): PersonMenti
     ),
   );
   return phone ? { role: "participant", phones: [phone] } : undefined;
+}
+
+/** A writer for text that belongs to the body and to no item. */
+function outside(out: ItemizedText): ItemWriter {
+  const writer: ItemWriter = {
+    append: (text) => {
+      out.append(text);
+      return writer;
+    },
+    text: (text) => {
+      out.append(text);
+      return writer;
+    },
+  };
+  return writer;
 }
 
 function voicemailDate(row: RawVoicemailRecord): string {
@@ -183,9 +204,10 @@ export class AppleVoicemailSource {
     let totalDuration = 0;
     let transcriptCount = 0;
     const voicemailMetadata: Record<string, unknown>[] = [];
-    const lines = [`# Voicemail — ${date}`, ""];
 
-    for (const row of rows) {
+    // The total is written above the voicemails, so every voicemail is
+    // worked out before any of the body is.
+    const entries = rows.map((row) => {
       const mention = callerMention(row.caller, this.opts.phoneRegion);
       const identity = mention?.phones?.[0]
         ? `phone:${mention.phones[0]}`
@@ -212,27 +234,68 @@ export class AppleVoicemailSource {
         mention?.phones?.[0] ?? mention?.emails?.[0] ?? (row.caller?.trim() || "Unknown caller");
       const duration = Math.max(0, row.duration ?? 0);
       totalDuration += duration;
-      // See #406 — planned: write clock times with a zone.
-      lines.push(`## ${createdAt.slice(11, 16)} — ${caller} (${formatDuration(duration)})`);
-      lines.push(transcript ?? "_Transcript not available._", "");
+      const id = uuidFromBytes(row.recordUuid);
 
       voicemailMetadata.push({
-        id: uuidFromBytes(row.recordUuid),
+        id,
         time: createdAt,
         caller: mention?.phones?.[0] ?? mention?.emails?.[0] ?? null,
         durationSeconds: duration,
         isRead: row.isRead === 1,
         hasTranscript: transcript !== undefined,
       });
-    }
 
-    lines.splice(
-      2,
-      0,
-      `**Total:** ${rows.length} voicemail${rows.length === 1 ? "" : "s"}, ${formatDuration(totalDuration)}`,
-      "",
+      // An address longer than an identifier may be names nobody here; the
+      // participant entry still carries it.
+      const identifiers = [
+        ...(mention?.emails ?? []).map((value): PersonIdentifier => ({
+          kind: "email" as const,
+          value,
+        })),
+        ...(mention?.phones ?? []).map((value): PersonIdentifier => ({
+          kind: "phone" as const,
+          value,
+        })),
+      ].filter(({ value }) => value.length <= DOCUMENT_ITEM_LIMITS.identifierChars);
+      if (id === undefined) {
+        log.warn(
+          `Voicemail row ${row.pk} has no readable record identifier; it is written without an item`,
+        );
+      }
+      return {
+        id,
+        at: createdAt,
+        // The caller is named by the identifiers their participant entry carries.
+        author: identifiers.length > 0 ? { identifiers } : undefined,
+        // See #406 — planned: write clock times with a zone.
+        heading: `## ${createdAt.slice(11, 16)} — ${caller} (${formatDuration(duration)})`,
+        transcript,
+      };
+    });
+
+    const out = new ItemizedText();
+    out.append(
+      `# Voicemail — ${date}\n\n**Total:** ${rows.length} voicemail${rows.length === 1 ? "" : "s"}, ${formatDuration(totalDuration)}`,
     );
-    const content = lines.join("\n").trimEnd();
+    const declaresItems = entries.length <= DOCUMENT_ITEM_LIMITS.items;
+    const declared = new Set<string>();
+    for (const { id, at, author, heading, transcript } of entries) {
+      out.append("\n\n");
+      const write = (writer: ItemWriter): void => {
+        writer.append(`${heading}\n`);
+        if (transcript === undefined) writer.append("_Transcript not available._");
+        else writer.text(transcript);
+      };
+      // A voicemail whose record identifier is unreadable, or already seen
+      // this day, is written without being declared.
+      if (!declaresItems || id === undefined || declared.has(id)) {
+        write(outside(out));
+        continue;
+      }
+      declared.add(id);
+      out.item({ id, at, ...(author ? { author } : {}) }, write);
+    }
+    const { content, items } = out.finish();
 
     return {
       providerId: this.providerId,
@@ -241,6 +304,7 @@ export class AppleVoicemailSource {
       title: `Voicemail — ${date}`,
       content,
       contentHash: computeContentHash(content),
+      ...(declaresItems ? { items } : {}),
       metadata: {
         documentType: "voicemail",
         rollingAggregate: true,

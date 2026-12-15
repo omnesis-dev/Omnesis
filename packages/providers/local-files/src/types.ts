@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { DOCUMENT_CONTINUATION_MAX_PARTS } from "@omnesis/types";
+
 /**
  * Sync state for the Local Files source.
  *
@@ -30,6 +32,12 @@ export interface LocalFileState {
   /** Partition stamped on the last emitted document; absent on installed legacy state. */
   partitionKey?: string;
   /**
+   * How many documents the file's text took when more than one. An unchanged
+   * file is not read again, so this is the only record of the further
+   * documents every inventory has to name beside `stableId`.
+   */
+  parts?: number;
+  /**
    * Terminal skip recorded so the file leaves the sync queue: `too-large`,
    * `no-text`, `unextractable`, `unreadable`. Retried when the file changes
    * or the skip ages past SKIP_RETRY_MS. Absent for indexed files.
@@ -37,6 +45,20 @@ export interface LocalFileState {
   skipped?: string;
   /** Wall-clock ms when the skip was recorded. */
   skippedAt?: number;
+}
+
+/**
+ * How many documents a tracked file stands for. Anything a stored state holds
+ * that is not a count of two or more is one document.
+ */
+export function partsOf(state: Pick<LocalFileState, "parts">): number {
+  const parts = state.parts;
+  return typeof parts === "number" &&
+    Number.isInteger(parts) &&
+    parts >= 2 &&
+    parts <= DOCUMENT_CONTINUATION_MAX_PARTS
+    ? parts
+    : 1;
 }
 
 /** A terminally skipped file is retried after this long (config may change). */

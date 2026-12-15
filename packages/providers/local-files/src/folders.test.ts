@@ -75,7 +75,7 @@ describe("local-files folders", () => {
   afterEach(() => rmSync(tmpDir, { recursive: true, force: true }));
 
   test("declares the field from version 2 and says what a resync costs", () => {
-    expect(definition.contract?.outputRevision).toBe(2);
+    expect(definition.contract?.outputRevision).toBe(3);
     expect(definition.multiDevice?.mode).toBe("partitioned");
     const fields = definition.documentEventProfile?.metadataFields ?? [];
     expect(fields.find((field) => field.path === FIELD)).toMatchObject({
