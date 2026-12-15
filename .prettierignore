@@ -5,9 +5,10 @@ coverage/
 test-results/
 *.tsbuildinfo
 
-# Briefs scorecard run outputs — git-ignored operator debug artifacts
+# Evaluation run outputs — git-ignored operator debug artifacts
 # (loops/briefs/decisions/transcript dumps), never committed or formatted
 evals/briefs/runs/
+evals/watch/runs/
 
 # iOS build artefacts + generated Xcode project
 ios/.build/
