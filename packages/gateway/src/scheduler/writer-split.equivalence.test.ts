@@ -10,15 +10,16 @@
  *   the candidate pending;
  * - the people backfill stopped between documents and resumed.
  *
- * Twin databases are seeded from the same invented corpus.
+ * Each pair of twin databases holds the same invented corpus.
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync, unlinkSync } from "node:fs";
+import { existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, test } from "vitest";
+import { createDatabase } from "../db.js";
 import { backfillManyPeople } from "../domain/PeopleResolutionService.js";
 import {
   acceptCollapsedMergeCandidates,
@@ -33,16 +34,30 @@ type Db = Database.Database;
 
 const opened: Array<{ db: Db; path: string }> = [];
 
-function twin(options: Parameters<typeof seedLargeCorpus>[1]): {
-  db: Db;
-  path: string;
-  corpus: LargeCorpus;
-} {
-  const path = fixtureJoin(fixtureTmpdir(), `omnesis-test-${randomUUID()}.db`);
+type Twin = { db: Db; path: string; corpus: LargeCorpus };
+
+const testDbPath = () => fixtureJoin(fixtureTmpdir(), `omnesis-test-${randomUUID()}.db`);
+
+function twin(options: Parameters<typeof seedLargeCorpus>[1]): Twin {
+  const path = testDbPath();
   const db = createFreshTestDatabase(path) as unknown as Db;
   const corpus = seedLargeCorpus(db, options);
   opened.push({ db, path });
   return { db, path, corpus };
+}
+
+/**
+ * Two databases holding the same seeded corpus: the second is a byte copy of
+ * the first, opened with the gateway's connection settings, so both start
+ * from an identical state without building the corpus twice.
+ */
+function twins(options: Parameters<typeof seedLargeCorpus>[1]): [Twin, Twin] {
+  const first = twin(options);
+  const path = testDbPath();
+  writeFileSync(path, first.db.serialize(), { flag: "wx" });
+  const db = createDatabase(path) as unknown as Db;
+  opened.push({ db, path });
+  return [first, { db, path, corpus: first.corpus }];
 }
 
 function reader(path: string): Db {
@@ -71,8 +86,7 @@ function candidateStatuses(db: Db): string[] {
 
 describe("collapsed merge candidates found on a reader", () => {
   test("accept, in chunks, exactly what the single-handle sweep accepts", () => {
-    const single = twin({ docs: 6_000, pendingCandidates: 400, collapsedEvery: 2 });
-    const split = twin({ docs: 6_000, pendingCandidates: 400, collapsedEvery: 2 });
+    const [single, split] = twins({ docs: 6_000, pendingCandidates: 400, collapsedEvery: 2 });
     expect(single.corpus.collapsedCandidateIds.length).toBeGreaterThan(COLLAPSED_ACCEPT_CHUNK * 2);
 
     const swept = sweepCollapsedMergeCandidates(single.db).swept;
@@ -141,8 +155,7 @@ function resolvedGraph(db: Db): string[] {
 
 describe("people backfill stopped between documents", () => {
   test("resumes to the same people graph as one uninterrupted batch", () => {
-    const whole = twin({ docs: 1_500, unresolvedDocs: 30 });
-    const sliced = twin({ docs: 1_500, unresolvedDocs: 30 });
+    const [whole, sliced] = twins({ docs: 1_500, unresolvedDocs: 30 });
 
     expect(backfillManyPeople(whole.db, 30)).toMatchObject({ processed: 30, stopped: false });
 
