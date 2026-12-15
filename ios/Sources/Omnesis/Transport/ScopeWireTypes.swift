@@ -610,13 +610,13 @@ public struct ScopePreview: Codable, Equatable, Sendable {
         return lines
     }
 
-    var combinedReasonCount: Int? {
+    public var combinedReasonCount: Int? {
         guard tooOld > 0, unmatched > 0 else { return nil }
         let (total, overflow) = tooOld.addingReportingOverflow(unmatched)
         return overflow ? nil : total
     }
 
-    var syncCoverage: String? {
+    public var syncCoverage: String? {
         guard tooOld > 0, let text = rereadLimit?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         return text
     }
