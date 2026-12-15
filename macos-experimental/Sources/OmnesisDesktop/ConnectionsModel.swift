@@ -239,8 +239,10 @@ final class DesktopPhonePairing {
             }
             cleanup = (context, cleanupID)
             let plan = try await context.perform { try await $0.admin.pairAddresses(pairingCode: code.pairingCode) }
+            // systemTrust allows manual entry. Relay QR codes instead carry the
+            // gateway's pin, supplied by buildPairQr for this exact authorized origin.
             guard let address = plan.addresses.first(where: {
-                $0.kind == "relay" && $0.usable && $0.systemTrust == true
+                $0.kind == "relay" && $0.usable
                     && DesktopRelayAddress.matchesPhoneAddress($0.gatewayUrl, gatewayOrigin: gatewayOrigin)
             }) else { throw DesktopRelayAddress.Failure.notAvailable }
             let qr = try await context.perform { try await $0.admin.buildPairQr(

@@ -278,8 +278,20 @@ extension Color {
 
 // MARK: - Choice grid
 
+private struct UniformTileTextKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var uniformTileText: Bool {
+        get { self[UniformTileTextKey.self] }
+        set { self[UniformTileTextKey.self] = newValue }
+    }
+}
+
 /// One tile in a grid people choose from: icon, name, optional detail, and a check when already set up.
 struct DesktopIconTile: View {
+    @Environment(\.uniformTileText) private var uniformText
     let title: String
     var detail: String?
     let art: DesktopIdentityArt
@@ -301,11 +313,11 @@ struct DesktopIconTile: View {
                             .font(.system(size: 16, weight: .semibold)).accessibilityLabel("Already added")
                     }
                 }
-                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(2)
+                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(2, reservesSpace: uniformText)
                     .multilineTextAlignment(.leading)
                 if let detail {
                     Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                        .lineLimit(2).multilineTextAlignment(.leading)
+                        .lineLimit(2, reservesSpace: uniformText).multilineTextAlignment(.leading)
                 }
                 if let badge {
                     Text(badge).font(DesktopDesignTokens.Typography.caption.weight(.semibold)).foregroundStyle(DesktopTheme.secondary)
@@ -327,11 +339,14 @@ struct DesktopIconTile: View {
 
 struct DesktopTileGrid<Content: View>: View {
     var minimum: CGFloat = 168
+    /// Reserve both text lines for each field so wrapped titles and short statuses align.
+    var uniformText = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: DesktopDesignTokens.Space.medium)],
                   alignment: .leading, spacing: DesktopDesignTokens.Space.medium, content: content)
+            .environment(\.uniformTileText, uniformText)
     }
 }
 

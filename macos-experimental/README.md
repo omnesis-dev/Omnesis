@@ -321,7 +321,8 @@ needing reconnection stays visible even when another phone is online.
 
 Phone pairing and assistant connections use the ready Omnesis relay address
 advertised and authorized by the gateway. They never fall back to a LAN address.
-Phone QR payloads are built by the gateway, and closing their sheet withdraws the
+The gateway builds the phone QR with its certificate or key pin, so the relay
+can be used even when manual entry is unavailable. Closing the sheet withdraws the
 unused code. The sheet lists currently connected phones without attributing them
 to that code; finish and confirm the connection in the phone app. Assistant approval starts from the connecting app's comparison code
 and requires an explicit source selection. Direct source reading and answers

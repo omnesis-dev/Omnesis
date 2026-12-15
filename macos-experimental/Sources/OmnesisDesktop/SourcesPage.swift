@@ -407,7 +407,7 @@ struct DesktopSourcesView: View {
 
     private var suggestions: some View {
         DesktopSection(title: "More connections") {
-            DesktopTileGrid(minimum: 220) {
+            DesktopTileGrid(minimum: 220, uniformText: true) {
                 DesktopIconTile(
                     title: "Connect your phone",
                     detail: "Add your health data, photos and notes from your phone.",

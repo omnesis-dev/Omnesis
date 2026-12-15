@@ -409,6 +409,31 @@ final class DesktopSafariCaptureTests: XCTestCase {
         )
     }
 
+    func testMoreConnectionsAlignsWrappedAndShortCards() async throws {
+        let capture = DesktopSafariCapture(preview: .init(extensionState: .on))
+        let grid = DesktopTileGrid(minimum: 220, uniformText: true) {
+            DesktopIconTile(
+                title: "Connect your phone", detail: "Add your health data, photos and notes from your phone.",
+                art: DesktopIdentityArt(symbol: "iphone"), badgedIcon: true
+            ) {}.accessibilityIdentifier("phone-tile")
+            DesktopSafariCaptureTile(capture: capture) {}
+            DesktopIconTile(
+                title: "Browser extension", detail: "On",
+                art: DesktopIdentityArt(symbol: "globe"), selected: true, badgedIcon: true
+            ) {}.accessibilityIdentifier("browser-tile")
+        }.frame(width: 696).padding(24).environment(DesktopStore.preview())
+        try await DesktopSnapshotRenderer.render(grid, name: "sources-connection-cards", size: CGSize(width: 744, height: 220)) { hosting in
+            let safari = try DesktopAccessibilityDriver.element("safari-capture-tile", in: hosting).accessibilityFrame()
+            XCTAssertGreaterThan(safari.height, 0)
+            for id in ["phone-tile", "browser-tile"] {
+                let frame = try DesktopAccessibilityDriver.element(id, in: hosting).accessibilityFrame()
+                XCTAssertEqual(frame.height, safari.height, accuracy: 1)
+                XCTAssertEqual(frame.width, safari.width, accuracy: 1)
+                XCTAssertEqual(frame.minY, safari.minY, accuracy: 1)
+            }
+        }
+    }
+
     func testTilesInEachState() async throws {
         let states: [(String, DesktopSafariCaptureProgress, String)] = [
             ("off", DesktopSafariCaptureProgress(extensionState: .off), "Keep the pages you read in Safari."),

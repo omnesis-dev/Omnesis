@@ -316,7 +316,7 @@ final class PhonePairingLayoutTests: XCTestCase {
             "POST /admin/devices/pair-addresses": ["body": [
                 "platform": "ios", "addresses": [[
                     "gatewayUrl": "https://library.example.com", "host": "library.example.com",
-                    "label": "Fictional library", "usable": true, "systemTrust": true, "kind": "relay",
+                    "label": "Fictional library", "usable": true, "systemTrust": false, "kind": "relay",
                 ]],
             ]],
             "POST /admin/devices/pair-qr": ["body": ["qrPayload": "fictional-late-server-encoded-qr"]],
@@ -372,7 +372,7 @@ final class PhonePairingLayoutTests: XCTestCase {
                     "host": "library.example.com",
                     "label": "Fictional library",
                     "usable": true,
-                    "systemTrust": true,
+                    "systemTrust": false,
                     "kind": "relay",
                 ]],
             ]],

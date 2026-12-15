@@ -67,6 +67,51 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertNotNil(model.failure)
     }
 
+    func testAndroidQRUsesOnlyTheUsableAuthorizedRelayEvenWhenManualEntryIsUnavailable() async throws {
+        let expiry = Int64(Date().addingTimeInterval(600).timeIntervalSince1970 * 1000)
+        for usable in [true, false] {
+            let script = ScriptedDesktopHTTP { request in
+                let body = try Self.body(request)
+                switch (request.httpMethod, request.url?.path) {
+                case ("GET", "/admin/cloud-relay"):
+                    return #"{"enabled":true,"publicMcp":{"ready":true,"url":"https://library.example.com/mcp"}}"#
+                case ("GET", "/admin/access"): return Self.overviewJSON
+                case ("GET", "/admin/devices"): return #"{"items":[]}"#
+                case ("POST", "/admin/devices/pair"):
+                    XCTAssertEqual(body["kind"] as? String, "android")
+                    return #"{"pairingCode":"invented-code","expiresAt":\#(expiry)}"#
+                case ("POST", "/admin/devices/pair-addresses"):
+                    return #"""
+                    {"platform":"android","addresses":[
+                      {"gatewayUrl":"https://other.example.com","host":"other.example.com","label":"Other","usable":true,"systemTrust":true,"kind":"relay"},
+                      {"gatewayUrl":"https://library.example.com","host":"library.example.com","label":"Local","usable":true,"systemTrust":true},
+                      {"gatewayUrl":"https://library.example.com","host":"library.example.com","label":"Relay","usable":\#(usable),"systemTrust":false,"kind":"relay"}
+                    ]}
+                    """#
+                case ("POST", "/admin/devices/pair-qr"):
+                    XCTAssertTrue(usable)
+                    XCTAssertEqual(body["trustMode"] as? String, "auto")
+                    XCTAssertEqual(body["gatewayUrl"] as? String, "https://library.example.com")
+                    XCTAssertEqual(body["pairingCode"] as? String, "invented-code")
+                    return #"{"qrPayload":"invented-pinned-qr"}"#
+                case ("DELETE", "/admin/devices/pair"): return #"{"revoked":true}"#
+                default: throw URLError(.unsupportedURL)
+                }
+            }
+            let fixture = try makeAPI(script: script)
+            defer { fixture.cleanup() }
+            let model = DesktopPhonePairing()
+            model.kind = "android"
+            let context = DesktopAPIContext(api: fixture.api, id: 1)
+            let creation = try XCTUnwrap(model.requestCode(context: context, connections: DesktopConnections()))
+            await creation.value
+            XCTAssertEqual(model.payload, usable ? "invented-pinned-qr" : nil)
+            XCTAssertEqual(model.failure == nil, usable)
+            XCTAssertEqual(script.requests.contains { $0.httpMethod == "DELETE" }, !usable)
+            await model.cancel()
+        }
+    }
+
     func testUnrelatedPhoneDoesNotConsumeCodeAndExplicitCloseWithdrawsCanonicalGrant() async throws {
         let expiry = Int64(Date().addingTimeInterval(600).timeIntervalSince1970 * 1000)
         let roster = PhoneRosterSequence()
@@ -80,7 +125,7 @@ final class DesktopConnectionsTests: XCTestCase {
                 XCTAssertNil(body["scopes"])
                 return #"{"pairingCode":"invented-code","expiresAt":\#(expiry)}"#
             case ("POST", "/admin/devices/pair-addresses"):
-                return #"{"platform":"ios","addresses":[{"gatewayUrl":"https://localhost:17601","host":"localhost","label":"Local","usable":true,"systemTrust":false},{"gatewayUrl":"https://library.example.com","host":"library.example.com","label":"Omnesis","usable":true,"systemTrust":true,"kind":"relay"}],"recommendedUrl":"https://localhost:17601"}"#
+                return #"{"platform":"ios","addresses":[{"gatewayUrl":"https://localhost:17601","host":"localhost","label":"Local","usable":true,"systemTrust":false},{"gatewayUrl":"https://library.example.com","host":"library.example.com","label":"Omnesis","usable":true,"systemTrust":false,"kind":"relay"}],"recommendedUrl":"https://localhost:17601"}"#
             case ("POST", "/admin/devices/pair-qr"):
                 XCTAssertEqual(body["gatewayUrl"] as? String, "https://library.example.com")
                 XCTAssertEqual(body["pairingCode"] as? String, "invented-code")
@@ -423,7 +468,7 @@ final class DesktopConnectionsTests: XCTestCase {
             case ("GET", "/admin/devices"): return try roster.read()
             case ("POST", "/admin/devices/pair"): return #"{"pairingCode":"invented-code","expiresAt":\#(expiry)}"#
             case ("POST", "/admin/devices/pair-addresses"):
-                return #"{"platform":"ios","addresses":[{"gatewayUrl":"https://library.example.com","host":"library.example.com","label":"Omnesis","usable":true,"systemTrust":true,"kind":"relay"}],"recommendedUrl":"https://library.example.com"}"#
+                return #"{"platform":"ios","addresses":[{"gatewayUrl":"https://library.example.com","host":"library.example.com","label":"Omnesis","usable":true,"systemTrust":false,"kind":"relay"}],"recommendedUrl":"https://library.example.com"}"#
             case ("POST", "/admin/devices/pair-qr"): return #"{"qrPayload":"invented-server-encoded-qr"}"#
             case ("DELETE", "/admin/devices/pair"): return #"{"revoked":true}"#
             default: throw URLError(.unsupportedURL)

@@ -370,7 +370,7 @@ final class DesktopAPIContextTests: XCTestCase {
             "POST /admin/devices/pair": ["body": ["pairingCode": "invented-ready-code", "expiresAt": expiry]],
             "POST /admin/devices/pair-addresses": ["body": ["platform": "ios", "addresses": [[
                 "gatewayUrl": "https://library.example.com", "host": "library.example.com", "label": "Fixture library",
-                "usable": true, "systemTrust": true, "kind": "relay",
+                "usable": true, "systemTrust": false, "kind": "relay",
             ]]]],
             "POST /admin/devices/pair-qr": ["body": ["qrPayload": "invented-ready-qr"]],
             "DELETE /admin/devices/pair": ["body": ["revoked": true]],
