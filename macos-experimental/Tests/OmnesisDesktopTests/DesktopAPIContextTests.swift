@@ -504,10 +504,12 @@ final class DesktopAPIContextTests: XCTestCase {
             "id": fileID, "kind": kind, "createdAt": "2026-01-10T10:00:00Z", "bytes": 1024, "encrypted": true,
         ]
         func routes(running: Bool, saved: Bool, holdStatus: Bool = false) -> [String: Any] {
-            [
+            var export: [String: Any] = ["running": running && kind == "export"]
+            if saved, kind == "export" { export["lastResult"] = ["ok": true, "exportId": "fictional-run"] as [String: Any] }
+            return [
                 "GET /admin/artifacts": ["body": ["items": saved ? [file] : []]],
                 "GET /admin/backup/status": ["hold": holdStatus, "body": ["running": running && kind == "backup"]],
-                "GET /admin/export/status": ["hold": holdStatus, "body": ["running": running && kind == "export"]],
+                "GET /admin/export/status": ["hold": holdStatus, "body": export],
                 "POST /admin/\(kind)": ["hold": true, "status": 202, "body": ["\(kind)Id": "fictional-run"]],
             ]
         }
@@ -553,6 +555,7 @@ final class DesktopAPIContextTests: XCTestCase {
                 }
             }
             return try !DesktopAccessibilityDriver.contains(working, in: host) &&
+                DesktopAccessibilityDriver.contains("Your export is ready", in: host) &&
                 DesktopAccessibilityDriver.element("export-create", in: host).isAccessibilityEnabled()
         }
         let requests = try await pair.requestsA()

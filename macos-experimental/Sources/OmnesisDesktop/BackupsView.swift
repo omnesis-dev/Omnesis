@@ -196,7 +196,7 @@ struct DesktopBackupsView: View {
 
     private func backUpButton(_ title: String) -> some View {
         DesktopActionButton(title: title, workingTitle: "Starting…", doneTitle: "Started", primary: true, identifier: "backup-create") {
-            try await create(kind: "backup", format: nil)
+            _ = try await create(kind: "backup", format: nil)
         }
         .disabled(store.api == nil || creating || saving != nil || running)
     }
@@ -251,7 +251,11 @@ struct DesktopBackupsView: View {
     private func destination(_ page: Page) -> some View {
         switch page {
         case .export:
-            DesktopExportPage(running: exportStatus?.running == true, failed: exportStatus?.lastResult?.ok == false) { format in
+            DesktopExportPage(
+                running: exportStatus?.running == true,
+                failed: exportStatus?.lastResult?.ok == false,
+                completedID: exportStatus?.lastResult?.ok == true ? exportStatus?.lastResult?.exportId : nil
+            ) { format in
                 try await create(kind: "export", format: format)
             }
             // Navigation can suspend the presenting page's task while the export page is visible.
@@ -298,12 +302,13 @@ struct DesktopBackupsView: View {
         }
     }
 
-    private func create(kind: String, format: String?) async throws {
+    private func create(kind: String, format: String?) async throws -> String? {
         guard let context, context.isCurrent, !creating else { throw CancellationError() }
         creating = true
         defer { creating = false }
+        let receipt: Started
         do {
-            let _: Started = try await context.request(
+            receipt = try await context.request(
                 "POST",
                 kind == "backup" ? "admin/backup" : "admin/export",
                 body: format.map { ["format": $0] } ?? [:]
@@ -318,6 +323,7 @@ struct DesktopBackupsView: View {
         let started = GenerationStatus(running: true, lastResult: nil)
         if kind == "backup" { backupStatus = started } else { exportStatus = started }
         generation = UUID()
+        return receipt.exportId
     }
 
     private func chooseDestination(_ artifact: DesktopArtifact, readableExport: Bool = false) {
@@ -373,7 +379,9 @@ struct DesktopBackupsView: View {
     private struct GenerationStatus: Decodable {
         let running: Bool
         let lastResult: Result?
-        struct Result: Decodable { let ok: Bool
+        struct Result: Decodable {
+            let ok: Bool
+            let exportId: String?
             let error: String?
         }
     }
@@ -383,7 +391,10 @@ struct DesktopBackupsView: View {
 private struct DesktopExportPage: View {
     let running: Bool
     let failed: Bool
-    let start: (String) async throws -> Void
+    let completedID: String?
+    let start: (String) async throws -> String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var requestedID: String?
     @State private var format = "json"
 
     var body: some View {
@@ -396,17 +407,24 @@ private struct DesktopExportPage: View {
             } else if failed {
                 DesktopStatusCard(kind: .failed, title: "The last export didn’t finish", message: "Check the free space on your library’s computer, then try again.")
             }
+            if !running, let requestedID, requestedID == completedID {
+                DesktopStatusCard(kind: .ready, title: "Your export is ready", message: "Save a copy from Backups.") {
+                    Button("Show in Backups") { dismiss() }
+                }
+            }
             DesktopSection(title: "Format") {
                 Picker("Format", selection: $format) {
                     Text("Everything, as JSON").tag("json")
                     Text("A list and numbers, as CSV").tag("csv")
                 }
                 .pickerStyle(.radioGroup).labelsHidden()
+                .disabled(running)
+                .onChange(of: format) { requestedID = nil }
                 Text(format == "json" ? "Every document with its full content." : "A table of your documents and measurements, for spreadsheets.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
             DesktopActionButton(title: "Create export", workingTitle: "Starting…", doneTitle: "Started", primary: true, identifier: "export-create") {
-                try await start(format)
+                requestedID = try await start(format)
             }
             .disabled(running)
         }
