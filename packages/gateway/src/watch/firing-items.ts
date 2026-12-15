@@ -18,6 +18,7 @@
 import { itemAuthorResolver } from "./item-author.js";
 import {
   itemRowIn,
+  itemRowsAnywhere,
   itemRowsInSource,
   itemWords,
   readItemizedBody,
@@ -37,6 +38,12 @@ export interface FiringItemSummary {
   readonly author: string | null;
   /** The opening of the item's own words; empty when it or its words are gone. */
   readonly excerpt: string;
+  /**
+   * The title of the document that holds the item now, when it is found: the
+   * document a firing recorded may have been replaced since, and its title
+   * with it.
+   */
+  readonly title?: string;
 }
 
 /**
@@ -115,19 +122,31 @@ export function readFiringItemSummaries(
     // A source that splits a long day into parts moves an item between them
     // without changing it, so the document a firing recorded can stop holding it.
     const home = streamOf.get(item.docId);
-    if (!home) return null;
-    const [moved] = itemRowsInSource(db, home.source_id, home.stream_id, item.id);
-    return moved ? { row: moved, words: wordsIn(moved) } : null;
+    if (home) {
+      const [moved] = itemRowsInSource(db, home.source_id, home.stream_id, item.id);
+      return moved ? { row: moved, words: wordsIn(moved) } : null;
+    }
+    // The recorded document is gone — a source re-keyed or re-split the day
+    // under a new document. Follow the item only where its id names exactly
+    // one stored item, since ids are unique within a source, not across them.
+    const elsewhere = itemRowsAnywhere(db, item.id);
+    return elsewhere.length === 1 ? { row: elsewhere[0]!, words: wordsIn(elsewhere[0]!) } : null;
   };
+
+  const titleOf = db.prepare<[string], { title: string | null }>(
+    "SELECT title FROM documents WHERE id = ?",
+  );
 
   return items.map((item, index) => {
     const found = index < MAX_FIRING_ITEMS_READ ? locate(item) : null;
+    const title = found ? titleOf.get(found.row.documentId)?.title?.trim() : undefined;
     return {
       id: item.id,
       docId: found?.row.documentId ?? item.docId,
       at: item.at,
       author: found ? (authors(found.row.author)?.name ?? null) : null,
       excerpt: found?.words ? excerptOf(found.words, excerptChars) : "",
+      ...(title ? { title } : {}),
     };
   });
 }

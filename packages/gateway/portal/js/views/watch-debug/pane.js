@@ -27,7 +27,7 @@ import { highlightSqlToHtml } from "../../lib/sql-editor.js";
 import { JsonCode } from "../../components/json-code.js";
 
 import { navigate } from "../../lib/router.js";
-import { sourceLabel } from "../../lib/format.js";
+import { sourceItemNoun, sourceLabel } from "../../lib/format.js";
 import {
   isPlainObject,
   isWatchNodeStateful,
@@ -239,7 +239,7 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
         rows=${[
           [t("debug.watchPane.rowType"), code(node.type)],
           [t("debug.watchPane.rowId"), code(node.id)],
-          [t("debug.watchPane.rowInOneLine"), watchNodeSummary(raw, { names, sourceLabel })],
+          [t("debug.watchPane.rowInOneLine"), watchNodeSummary(raw, { names, sourceLabel, itemNoun: sourceItemNoun })],
           [
             t("debug.watchPane.rowHoldsState"),
             traits === null

@@ -238,7 +238,10 @@ async function fetchDescriptorMeta(signal) {
       // declared source of truth — see `SourceDescriptor.unitName`. This
       // keeps source-specific labels owned by the provider package and
       // out of the agent UI code.
-      if (!iconStr && !d.name && !d.unitName && !d.experimental) continue;
+      const itemNoun = typeof d.documentEventProfile?.items?.noun === "string"
+        ? d.documentEventProfile.items.noun.trim()
+        : "";
+      if (!iconStr && !d.name && !d.unitName && !d.experimental && !itemNoun) continue;
       // Descriptor entries are keyed by sourceType, which `lookupMeta`
       // already uses as its second-chance lookup. Single-account synced
       // sources will have a sync_state entry under the same sourceType
@@ -247,6 +250,9 @@ async function fetchDescriptorMeta(signal) {
       if (iconStr) out[d.id].icon = iconStr;
       if (d.name) out[d.id].label = d.name;
       if (d.unitName) out[d.id].unitName = d.unitName;
+      // What one item of the source is called ("message", "call"), as its
+      // published document profile declares it.
+      if (itemNoun) out[d.id].itemNoun = itemNoun;
       if (d.experimental === true) out[d.id].experimental = true;
     }
     return out;
@@ -321,6 +327,14 @@ export function sourceLabel(sourceId) {
   if (meta && typeof meta === "object" && meta.label) return meta.label;
   const base = sourceTypeOf(sourceId);
   return base.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** What a source calls one of its items ("message", "call"), or null when it does not say. */
+export function sourceItemNoun(sourceId) {
+  const meta = lookupMeta(sourceId);
+  return meta && typeof meta === "object" && typeof meta.itemNoun === "string" && meta.itemNoun
+    ? meta.itemNoun
+    : null;
 }
 
 /**

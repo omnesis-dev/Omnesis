@@ -24,16 +24,18 @@ describe("readWatchFiringItems", () => {
           at: "2026-05-04T08:17:30.000Z",
           author: "  Maya Reeves ",
           excerpt: " The invoice is attached.\n",
+          title: "  Choir ",
         },
       ]),
     ).toEqual([
-      { id: "m-1", docId: "doc-a", at: "2026-05-04T08:16:00.000Z", author: null, excerpt: null },
+      { id: "m-1", docId: "doc-a", at: "2026-05-04T08:16:00.000Z", author: null, excerpt: null, title: null },
       {
         id: "m-2",
         docId: "doc-a",
         at: "2026-05-04T08:17:30.000Z",
         author: "Maya Reeves",
         excerpt: "The invoice is attached.",
+        title: "Choir",
       },
     ]);
   });
@@ -58,14 +60,14 @@ describe("readWatchFiringItems", () => {
         { id: 7, docId: "doc-a" },
         { id: "m-9", docId: "doc-a", at: 1777882560000, author: null, excerpt: 4 },
       ]),
-    ).toEqual([{ id: "m-9", docId: "doc-a", at: null, author: null, excerpt: null }]);
+    ).toEqual([{ id: "m-9", docId: "doc-a", at: null, author: null, excerpt: null, title: null }]);
   });
 
   test("blank author and excerpt read as absent", () => {
     const [item] = readWatchFiringItems([
-      { id: "m-1", docId: "doc-a", at: "", author: "   ", excerpt: "" },
+      { id: "m-1", docId: "doc-a", at: "", author: "   ", excerpt: "", title: " " },
     ]);
-    expect(item).toEqual({ id: "m-1", docId: "doc-a", at: null, author: null, excerpt: null });
+    expect(item).toEqual({ id: "m-1", docId: "doc-a", at: null, author: null, excerpt: null, title: null });
   });
 
   test("an item named twice is one row; the same id in another document is another", () => {

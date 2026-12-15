@@ -13,7 +13,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { t } from "../lib/i18n.js";
 import { formatDate, formatTime } from "../lib/locale-format.js";
 import { renderMarkdown } from "../lib/markdown.js";
-import { navigate } from "../lib/router.js";
+import { navigate, replaceRoute } from "../lib/router.js";
+import { getDocument } from "../api.js";
 import {
   continuationNeighbours,
   documentPath,
@@ -219,6 +220,53 @@ function ItemChunk({ items, context, activeId }) {
     () => items.map((item) => html`<${DocumentItem} key=${item.id} item=${item} context=${context} active=${item.id === activeId} />`),
     [items, context, activeId],
   );
+}
+
+/** The most other parts of a split whole looked through for an item. */
+const MAX_PARTS_SEARCHED = 20;
+
+/**
+ * Where the address names an item this document does not hold: moves to the
+ * part of the same split whole that holds it, or says the item is not here.
+ *
+ * A link to an item of a split day can name the wrong part — a part written
+ * before the source moved the item, or a hand-edited address — and opening
+ * the right part is what the link meant. Each part is read through the same
+ * document route as any other, so nothing the reader may not open is opened.
+ */
+export function ItemElsewhere({ doc, itemId }) {
+  const held = itemId == null || (Array.isArray(doc.items) && doc.items.some((item) => item?.id === itemId));
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    setMissing(false);
+    if (held) return undefined;
+    let current = true;
+    const others = (Array.isArray(doc.continuation?.documents) ? doc.continuation.documents : [])
+      .map((part) => part?.id)
+      .filter((id) => typeof id === "string" && id !== doc.id)
+      .slice(0, MAX_PARTS_SEARCHED);
+    (async () => {
+      for (const id of others) {
+        let part;
+        try {
+          part = await getDocument(id);
+        } catch {
+          continue;
+        }
+        if (!current) return;
+        if (Array.isArray(part?.items) && part.items.some((item) => item?.id === itemId)) {
+          replaceRoute(documentPath(id, itemId));
+          return;
+        }
+      }
+      if (current) setMissing(true);
+    })();
+    return () => {
+      current = false;
+    };
+  }, [doc.id, itemId, held]);
+  if (!missing) return null;
+  return html`<p class="doc-item-missing" role="status">${t(`content.document.item.notHere.${itemNounKey(doc.itemNoun)}`)}</p>`;
 }
 
 /** "Part 2 of 3" with links to the parts on either side. Nothing for a whole document. */

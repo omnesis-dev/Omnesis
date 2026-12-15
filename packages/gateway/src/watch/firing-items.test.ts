@@ -96,7 +96,14 @@ describe("a firing item's summary", () => {
     ]);
     const docId = idOf("team/2026-03-02");
     expect(readFiringItemSummaries(db, [{ id: "m-2", docId, at: AT }])).toEqual([
-      { id: "m-2", docId, at: AT, author: "Maya Reeves", excerpt: "The invoice is attached." },
+      {
+        id: "m-2",
+        docId,
+        at: AT,
+        author: "Maya Reeves",
+        excerpt: "The invoice is attached.",
+        title: "team/2026-03-02",
+      },
     ]);
   });
 
@@ -131,7 +138,14 @@ describe("a firing item's summary", () => {
     ]);
     const docId = idOf("team/2026-03-02");
     expect(readFiringItemSummaries(db, [{ id: "chat+g.us:3EB0/1?x=#y", docId, at: AT }])).toEqual([
-      { id: "chat+g.us:3EB0/1?x=#y", docId, at: AT, author: "真由 Reeves 🎧", excerpt: words },
+      {
+        id: "chat+g.us:3EB0/1?x=#y",
+        docId,
+        at: AT,
+        author: "真由 Reeves 🎧",
+        excerpt: words,
+        title: "team/2026-03-02",
+      },
     ]);
   });
 
@@ -159,7 +173,7 @@ describe("a firing item's summary", () => {
     ]);
     const docId = idOf("team/2026-03-02");
     expect(readFiringItemSummaries(db, [{ id: "sys-1", docId, at: AT }])).toEqual([
-      { id: "sys-1", docId, at: AT, author: null, excerpt: "" },
+      { id: "sys-1", docId, at: AT, author: null, excerpt: "", title: "team/2026-03-02" },
     ]);
   });
 
@@ -208,7 +222,7 @@ describe("a firing item's summary", () => {
       docId,
     );
     expect(readFiringItemSummaries(db, [{ id: "m-1", docId, at: AT }])).toEqual([
-      { id: "m-1", docId, at: AT, author: "Maya Reeves", excerpt: "" },
+      { id: "m-1", docId, at: AT, author: "Maya Reeves", excerpt: "", title: "team/2026-03-02" },
     ]);
   });
 
@@ -230,7 +244,50 @@ describe("a firing item's summary", () => {
     ]);
     const second = idOf("team/2026-03-02#2");
     expect(readFiringItemSummaries(db, [{ id: "m-2", docId: first, at: AT }])).toEqual([
-      { id: "m-2", docId: second, at: AT, author: "Maya Reeves", excerpt: "On my way" },
+      {
+        id: "m-2",
+        docId: second,
+        at: AT,
+        author: "Maya Reeves",
+        excerpt: "On my way",
+        title: "team/2026-03-02#2",
+      },
+    ]);
+  });
+
+  it("follows an item whose recorded document was replaced, when its id names one item", () => {
+    upsertDocuments(db, [
+      day("team/2026-03-02", [
+        { id: "m-2", time: "08:16", name: "Maya Reeves", words: "On my way" },
+      ]),
+    ]);
+    const replaced = idOf("team/2026-03-02");
+    db.prepare("DELETE FROM documents WHERE id = ?").run(replaced);
+    upsertDocuments(db, [
+      day("team/2026-03-02/v2", [
+        { id: "m-2", time: "08:16", name: "Maya Reeves", words: "On my way" },
+      ]),
+    ]);
+    const current = idOf("team/2026-03-02/v2");
+    expect(readFiringItemSummaries(db, [{ id: "m-2", docId: replaced, at: AT }])).toEqual([
+      {
+        id: "m-2",
+        docId: current,
+        at: AT,
+        author: "Maya Reeves",
+        excerpt: "On my way",
+        title: "team/2026-03-02/v2",
+      },
+    ]);
+
+    // Once a second stored item shares the id, nothing says which one it was.
+    upsertDocuments(db, [
+      day("team/2026-03-03", [
+        { id: "m-2", time: "09:00", name: "Jamie Lopez", words: "Same id, other day" },
+      ]),
+    ]);
+    expect(readFiringItemSummaries(db, [{ id: "m-2", docId: replaced, at: AT }])).toEqual([
+      { id: "m-2", docId: replaced, at: AT, author: null, excerpt: "" },
     ]);
   });
 

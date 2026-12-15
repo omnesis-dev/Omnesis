@@ -80,6 +80,20 @@ it("still links an item whose document nothing describes, and prints no empty li
   }
 });
 
+it("names the document the gateway found the item in now, over the one recorded at firing time", () => {
+  const items = readWatchFiringItems([
+    { id: "m-1", docId: "doc-now", at: "2026-05-04T08:16:00.000Z", title: "Choir (part 2)" },
+  ]);
+  render(h(WatchFiringItems, { items, documents: [{ id: "doc-now", title: "Old title", sourceId: "whatsapp-messages:example" }] }), host);
+  let link = host.querySelector("a")!;
+  expect(link.querySelector(".doc-chip-title")?.textContent).toBe("Choir (part 2)");
+  expect(link.getAttribute("data-source")).toBe("whatsapp-messages");
+  render(h(WatchFiringItems, { items, documents: DOCUMENTS }), host);
+  link = host.querySelector("a")!;
+  expect(link.querySelector(".doc-chip-title")?.textContent).toBe("Choir (part 2)");
+  expect(link.getAttribute("href")).toBe("/portal/doc/doc-now?item=m-1");
+});
+
 it("drops a time it cannot read and keeps the rest of the line", () => {
   const items = readWatchFiringItems([
     { id: "m-1", docId: "doc-chat", at: "yesterday-ish", excerpt: "See you at 6" },

@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({
   getDocumentFilterDetails: vi.fn(),
   deleteDocument: vi.fn(),
 }));
-const router = vi.hoisted(() => ({ navigate: vi.fn() }));
+const router = vi.hoisted(() => ({ navigate: vi.fn(), replaceRoute: vi.fn() }));
 const markdown = vi.hoisted(() => ({
   // Stands in for the sanitising renderer: escapes, and marks its output.
   renderMarkdown: vi.fn((text: string) =>
@@ -722,6 +722,41 @@ describe("a document split into parts", () => {
     expect(navs()).toHaveLength(0);
     await show({ content: "Whole", continuation: { part: 1, parts: 1, documents: [] } });
     expect(navs()).toHaveLength(0);
+  });
+
+  test("an item another part holds opens that part at the item, in place of this address", async () => {
+    const here = body().item({ id: "a", author: maya }, "[08:16] Maya Reeves: ", "Hi").done();
+    api.getDocument.mockImplementation(async (id: string) =>
+      id === "day 3"
+        ? { id, ...body().item({ id: "z", author: maya }, "[23:50] Maya Reeves: ", "Night").done() }
+        : id === "day/1"
+          ? { id, content: "First" }
+          : { id: "doc-1", source_id: "example-chat", title: "Choir", metadata: {}, ...here, continuation: { part: 2, parts: 3, documents } },
+    );
+    await act(async () => {
+      render(h(DocumentView, { id: "doc-1", itemId: "z" }), host);
+    });
+    await settle();
+    await settle();
+    expect(router.replaceRoute).toHaveBeenCalledWith("/portal/doc/day%203?item=z");
+    expect(host.querySelector(".doc-item-missing")).toBeNull();
+  });
+
+  test("an item no part holds says so, and one this part holds says nothing", async () => {
+    await show(
+      {
+        ...body().item({ id: "a", author: maya }, "[08:16] Maya Reeves: ", "Hi").done(),
+        itemNoun: "message",
+        continuation: { part: 3, parts: 3, documents: [documents[2]] },
+      },
+      "gone",
+    );
+    expect(host.querySelector(".doc-item-missing")!.textContent).toBe("This message isn't in this document.");
+    expect(host.querySelector(".doc-item-missing")!.getAttribute("role")).toBe("status");
+    expect(router.replaceRoute).not.toHaveBeenCalled();
+
+    await show({ ...body().item({ id: "a", author: maya }, "[08:16] Maya Reeves: ", "Hi").done() }, "a");
+    expect(host.querySelector(".doc-item-missing")).toBeNull();
   });
 
   test("sits around an itemized body too", async () => {

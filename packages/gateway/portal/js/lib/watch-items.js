@@ -41,6 +41,8 @@ export function readWatchFiringItems(value) {
       at: nonEmptyString(raw.at) ? raw.at : null,
       author: trimmed(raw.author),
       excerpt: trimmed(raw.excerpt),
+      // The title of the document that holds the item now, when the gateway read it.
+      title: trimmed(raw.title),
     });
   }
   return items;

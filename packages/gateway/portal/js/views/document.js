@@ -31,7 +31,7 @@ import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 import { segmentDocument } from "../lib/document-items.js";
-import { ContinuationNav, DocumentItems } from "../components/document-items.js";
+import { ContinuationNav, DocumentItems, ItemElsewhere } from "../components/document-items.js";
 
 const FILE_LIKE_DOC_TYPES = new Set(["attachment", "file"]);
 
@@ -293,6 +293,7 @@ export function DocumentView({ id, itemId = null }) {
           <${DocumentPreview} preview=${doc.preview} title=${doc.title} />
           <${AttachmentStrip} attachments=${attachmentChildren} attachmentInfos=${meta.extra?.attachments} />
           <${ContinuationNav} continuation=${doc.continuation} />
+          <${ItemElsewhere} doc=${doc} itemId=${itemId} />
           <${DocumentBody} key=${doc.id} doc=${doc} itemId=${itemId} />
           <${ContinuationNav} continuation=${doc.continuation} />
         </div>

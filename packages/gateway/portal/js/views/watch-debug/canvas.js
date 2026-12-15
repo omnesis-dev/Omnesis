@@ -27,7 +27,7 @@
  */
 
 import { html } from "htm/preact";
-import { sourceLabel } from "../../lib/format.js";
+import { sourceItemNoun, sourceLabel } from "../../lib/format.js";
 import { t } from "../../lib/i18n.js";
 
 import {
@@ -249,7 +249,7 @@ function VerdictChip({ node, verdict }) {
 }
 
 function NodeBoxBody({ node, names = null }) {
-  const summary = watchNodeSummary(node.node, { names, sourceLabel });
+  const summary = watchNodeSummary(node.node, { names, sourceLabel, itemNoun: sourceItemNoun });
   return html`
     <span class="watch-dag-node-type">${node.type}</span>
     <code class="watch-dag-node-id">${node.id}</code>

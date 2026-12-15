@@ -2627,7 +2627,7 @@ function resolveArrivals(
  * and is not all-ignored. Only an event nothing took up is ignored throughout.
  */
 /** One item of a firing as a route serves it: its facts, then who and what. */
-type FiringItemView = FiringItem & Partial<Pick<FiringItemSummary, "author" | "excerpt">>;
+type FiringItemView = FiringItem & Partial<Pick<FiringItemSummary, "author" | "excerpt" | "title">>;
 
 /**
  * The items each of a page's firings was reached through, summarised in one

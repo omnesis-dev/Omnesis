@@ -253,6 +253,15 @@ a.doc-item-author:hover {
   font-size: 12px;
 }
 
+/* The address names an item this document does not hold. */
+.doc-item-missing {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
 /* "Part 2 of 3" with the parts on either side. */
 .doc-parts {
   display: grid;

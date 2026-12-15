@@ -48,6 +48,17 @@ export function WatchItemLink({ item, document = null }) {
 }
 
 /**
+ * What the link says about the item's document. The title the gateway read
+ * for where the item sits now wins over the one recorded at firing time, which
+ * names a document a re-split day may have replaced.
+ */
+function itemDocument(item, recorded) {
+  const title = typeof item.title === "string" && item.title.trim() ? item.title : null;
+  if (!title) return recorded ?? null;
+  return { ...(recorded ?? {}), title };
+}
+
+/**
  * Every item of a firing: its link, then one line with the item's time, its
  * author and its words. Null when the firing names no item.
  *
@@ -65,7 +76,7 @@ export function WatchFiringItems({ items, documents = [] }) {
   return html`${items.map((item) => {
     const at = watchInstant(item.at);
     return html`<div class="watch-firing-item" key=${`${item.docId}\u0000${item.id}`}>
-      <${WatchItemLink} item=${item} document=${byId.get(item.docId) ?? null} />
+      <${WatchItemLink} item=${item} document=${itemDocument(item, byId.get(item.docId))} />
       ${at !== null || item.author || item.excerpt
         ? html`<p class="watch-match-reason">
             ${at !== null

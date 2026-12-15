@@ -19,6 +19,7 @@ import {
   getPrivacySubscriptionFiring,
   getWatchV2Watch,
 } from "../../api.js";
+import { sourceItemNoun } from "../../lib/format.js";
 import { t } from "../../lib/i18n.js";
 import { lazy } from "../../lib/lazy.js";
 import { plainNavigation } from "../../lib/navigation.js";
@@ -131,6 +132,27 @@ function When({ at }) {
   return html`<time datetime=${privacyDateTimeAttribute(at)} title=${formatPrivacyDate(at)}>${formatPrivacyDate(at)}</time>`;
 }
 
+/** The nouns the firing sentences have catalog entries for; `item` is the generic one. */
+const FIRING_ITEM_NOUNS = new Set(["message", "call", "voicemail", "turn", "comment"]);
+
+/**
+ * What the firing's items are called: their sources' own noun when every item
+ * sits in a document of a source that names one, and the same one; else "item".
+ */
+function firingItemNoun(documents, items) {
+  const sourceOf = new Map(
+    documents.filter((document) => typeof document?.id === "string").map((document) => [document.id, document.sourceId]),
+  );
+  const nouns = new Set(
+    items.map((item) => {
+      const sourceId = sourceOf.get(item.docId);
+      return typeof sourceId === "string" && sourceId ? sourceItemNoun(sourceId) : null;
+    }),
+  );
+  const [only] = nouns;
+  return nouns.size === 1 && FIRING_ITEM_NOUNS.has(only) ? only : "item";
+}
+
 /**
  * What made the watch fire, in one sentence: the item or document it saw, or
  * how many it saw; null for a firing nothing in the corpus is behind.
@@ -139,13 +161,14 @@ function When({ at }) {
  * told by them — one message of a chat, and the chat only as where it sits.
  */
 export function firingMatchSentence(documents, items = []) {
-  if (items.length === 1) {
-    const title = documents.find((document) => document?.id === items[0].docId)?.title?.trim();
+  if (items.length > 0) {
+    const noun = firingItemNoun(documents, items);
+    if (items.length > 1) return t(`content.watches.firing.matchedItems.${noun}`, { count: items.length });
+    const title = items[0].title ?? documents.find((document) => document?.id === items[0].docId)?.title?.trim();
     return title
-      ? t("content.watches.firing.matchedItemIn", { title })
-      : t("content.watches.firing.matchedItem");
+      ? t(`content.watches.firing.matchedItemIn.${noun}`, { title })
+      : t(`content.watches.firing.matchedItem.${noun}`);
   }
-  if (items.length > 1) return t("content.watches.firing.matchedItems", { count: items.length });
   if (documents.length === 0) return null;
   if (documents.length === 1) {
     const title = documents[0].title?.trim();

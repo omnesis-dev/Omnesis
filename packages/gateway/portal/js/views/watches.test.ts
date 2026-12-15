@@ -42,6 +42,8 @@ import {
   resolveSubscriptionApprovalRequest,
 } from "./watches/approval.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
+import { setSourceMeta } from "../lib/format.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
 import { WatchFiringDetail, firingApp, firingDeliveryRecord, firingMatchSentence, firingRoute, loadWatchFiring } from "./watches/firing.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import {
@@ -689,6 +691,28 @@ describe("subscription privacy surfaces", () => {
     expect(firingMatchSentence(documents)).toBe("It matched “Maya Reeves”.");
     expect(firingMatchSentence([{ id: "a" }, { id: "b" }], [])).toBe("It matched 2 documents.");
     expect(firingMatchSentence([], [])).toBeNull();
+  });
+
+  test("the sentence uses the sources' own noun, and the title of where the item sits now", () => {
+    setSourceMeta({ "whatsapp-messages": { itemNoun: "message" }, "android-call-log": { itemNoun: "call" }, notes: {} });
+    try {
+      const item = (id: string, docId: string, title: string | null = null) => ({ id, docId, at: null, author: null, excerpt: null, title });
+      const documents = [
+        { id: "chat", title: "Choir", sourceId: "whatsapp-messages:example" },
+        { id: "chat-2", title: "Choir, later", sourceId: "whatsapp-messages:example" },
+        { id: "calls", title: "Calls", sourceId: "android-call-log:phone" },
+        { id: "note", title: "Note", sourceId: "notes:local" },
+      ];
+      expect(firingMatchSentence(documents, [item("m-1", "chat")])).toBe("It matched one message in “Choir”.");
+      expect(firingMatchSentence(documents, [item("m-1", "chat", "Choir (part 2)")])).toBe("It matched one message in “Choir (part 2)”.");
+      expect(firingMatchSentence(documents, [item("m-1", "chat"), item("m-2", "chat-2")])).toBe("It matched 2 messages.");
+      expect(firingMatchSentence(documents, [item("c-1", "calls")])).toBe("It matched one call in “Calls”.");
+      // Sources that disagree, or one that names no noun, read as items.
+      expect(firingMatchSentence(documents, [item("m-1", "chat"), item("c-1", "calls")])).toBe("It matched 2 items.");
+      expect(firingMatchSentence(documents, [item("n-1", "note")])).toBe("It matched one item in “Note”.");
+    } finally {
+      setSourceMeta({});
+    }
   });
 
   test("a firing's delivery comes from its own state, then the watch's, then the outbox", () => {

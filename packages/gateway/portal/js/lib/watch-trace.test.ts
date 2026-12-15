@@ -426,6 +426,7 @@ describe("the items a firing was about", () => {
         at: "2026-05-04T08:16:00.000Z",
         author: null,
         excerpt: null,
+        title: null,
       },
       {
         id: "chat+g.us:3EB0/2",
@@ -433,6 +434,7 @@ describe("the items a firing was about", () => {
         at: "2026-05-04T08:17:00.000Z",
         author: "Maya Reeves",
         excerpt: "The invoice is attached.",
+        title: null,
       },
     ]);
   });
