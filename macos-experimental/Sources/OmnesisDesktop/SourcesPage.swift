@@ -25,6 +25,7 @@ struct DesktopSourcesView: View {
     @State private var showCollecting = false
     @State private var starting: DesktopDescriptor?
     @State private var showingSafari = false
+    @State private var suggestionWidth: CGFloat = 0
     @State private var browsingRecent: DesktopSource?
     @State private var importing: DesktopSource?
     @State private var detaching: DesktopSourceMember?
@@ -405,16 +406,27 @@ struct DesktopSourcesView: View {
         }
     }
 
+    private static let suggestionMinimum: CGFloat = 220
+
+    /// Only the full set needs balanced rows. Smaller sets use the grid's adaptive columns.
+    static func suggestionColumns(for width: CGFloat, browser: Bool, safari: Bool) -> Int? {
+        guard browser, safari else { return nil }
+        return DesktopTileLayout.columns(for: width, minimum: suggestionMinimum)
+    }
+
     private var suggestions: some View {
-        DesktopSection(title: "More connections") {
-            DesktopTileGrid(minimum: 220, uniformText: true) {
+        let capture = store.api == nil ? nil : DesktopAddSourceCatalog.browserCapture(store.descriptors)
+        let safari = store.api != nil && store.safariCapture.progress.available
+        let columns = Self.suggestionColumns(for: suggestionWidth, browser: capture != nil, safari: safari)
+        return DesktopSection(title: "More connections") {
+            DesktopTileGrid(minimum: Self.suggestionMinimum, uniformText: true, columnCount: columns) {
                 DesktopIconTile(
                     title: "Connect your phone",
                     detail: "Add your health data, photos and notes from your phone.",
                     art: DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0", symbol: "iphone"),
                     badgedIcon: true
                 ) { store.destination = .devices }
-                if let capture = DesktopAddSourceCatalog.browserCapture(store.descriptors), store.api != nil {
+                if let capture {
                     DesktopIconTile(
                         title: "Browser extension",
                         detail: "Keep the web pages you read so you can find them again.",
@@ -424,7 +436,7 @@ struct DesktopSourcesView: View {
                         .accessibilityIdentifier("sources-browser-extension")
                 }
                 // A copy of Omnesis that cannot add an extension to Safari offers no Safari tile.
-                if store.api != nil, store.safariCapture.progress.available {
+                if safari {
                     DesktopSafariCaptureTile(capture: store.safariCapture) { showingSafari = true }
                 }
                 DesktopIconTile(
@@ -434,6 +446,7 @@ struct DesktopSourcesView: View {
                     badgedIcon: true
                 ) { store.destination = .assistants }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { suggestionWidth = $0 }
         }.padding(.top, DesktopDesignTokens.Space.regular)
     }
 

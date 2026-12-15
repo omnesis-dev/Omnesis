@@ -165,7 +165,7 @@ struct DesktopAccountProgressView: View {
                 otherDevice(code: code, url: other)
             }
             if !progress.finished {
-                Button("Cancel") { store.cancelAccountConnection() }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                Button("Cancel") { store.cancelAccountConnection(progress.id) }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                     .font(DesktopDesignTokens.Typography.secondary)
                     .accessibilityIdentifier("account-step-cancel")
             }

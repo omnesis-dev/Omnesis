@@ -57,6 +57,15 @@ final class ConnectionPresentationTests: XCTestCase {
         XCTAssertEqual(readiness(enabled: false), .notConnected)
         XCTAssertEqual(readiness(linked: false), .notConnected)
         XCTAssertEqual(readiness(certificate: "pending"), .settingUp)
+        XCTAssertEqual(readiness(certificate: "bootstrap", ready: false), .settingUp)
+        XCTAssertEqual(readiness(certificate: "failed"), .certificateFailed)
+        XCTAssertEqual(readiness(certificate: "expired"), .certificateFailed)
+        XCTAssertFalse(DesktopRelayReadiness.certificateFailed.resolvesByItself)
+        XCTAssertFalse(DesktopRelayReadiness.unreachable.resolvesByItself)
+        XCTAssertEqual(DesktopRelayReadiness(
+            enabled: true, linked: true, certificateState: "expiring", tunnelState: "online",
+            addressReady: true, certificateError: "certificate-renewal-failed"
+        ), .ready, "A working address with a still-valid certificate survives a renewal warning")
         XCTAssertEqual(readiness(certificate: nil), .ready, "An unreported state is not held against the address")
         XCTAssertEqual(readiness(tunnel: nil), .ready)
         XCTAssertEqual(readiness(certificate: nil, ready: false), .reconnecting)

@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
 /// How the library's other devices reach this Mac. The page re-reads the connection every few seconds
-/// while it is open; Reconnect is the one action, offered only when the connection is not online.
+/// while it is open; Reconnect is the one action, offered when the secure route needs attention.
 struct DesktopLibraryConnectionView: View {
     @Environment(DesktopStore.self) private var store
     @State private var flow = DesktopLibraryConnectionFlow()
 
-    private var online: Bool {
-        flow.status?.tunnel?.state == "online"
+    private var state: DesktopLibraryConnectionFlow.Summary {
+        flow.summary(route: store.homeServices.route)
     }
 
     var body: some View {
@@ -29,11 +30,24 @@ struct DesktopLibraryConnectionView: View {
                         DesktopChecklistRow(kind: linked ? .ready : .attention, title: linked ? "Signed in to your Omnesis account" :
                             "Sign in to your Omnesis account again")
                         DesktopRowSeparator()
-                        DesktopChecklistRow(kind: online ? .ready : .attention, title: online ? "Online" : "Not online")
+                        if status.tunnel?.state == "connecting" {
+                            DesktopChecklistRow(kind: .working, title: "Connecting…")
+                        } else {
+                            let online = status.tunnel?.state == "online"
+                            DesktopChecklistRow(kind: online ? .ready : .attention, title: online ? "Online" : "Not online")
+                        }
                         DesktopRowSeparator()
-                        let secured = ["valid", "expiring"].contains(status.certificate?.state ?? "")
-                        DesktopChecklistRow(kind: secured ? .ready : .working, title: secured ? "Secure address ready" :
-                            "Preparing your secure address…")
+                        if flow.readiness == .certificateFailed {
+                            DesktopChecklistRow(kind: .attention, title: "Couldn’t secure this Mac’s address")
+                        } else if flow.readiness == .settingUp {
+                            DesktopChecklistRow(kind: .working, title: "Preparing your secure address…")
+                        } else if state == .ready {
+                            DesktopChecklistRow(kind: .ready, title: "Secure address ready")
+                        } else if state == .repair || state == .signIn {
+                            DesktopChecklistRow(kind: .attention, title: "Secure address unavailable")
+                        } else {
+                            DesktopChecklistRow(kind: .working, title: "Checking your secure address…")
+                        }
                     }
                 } else if flow.failure == nil {
                     DesktopLoadingRows(count: 3)
@@ -46,7 +60,7 @@ struct DesktopLibraryConnectionView: View {
             flow.bind(store.state.mode == "home" ? context : nil)
             while !Task.isCancelled {
                 await flow.load()
-                do { try await Task.sleep(for: .seconds(online ? 30 : 5)) } catch { return }
+                do { try await Task.sleep(for: .seconds(state == .ready ? 30 : 5)) } catch { return }
             }
         }
         .onDisappear { flow.cancel()
@@ -56,15 +70,25 @@ struct DesktopLibraryConnectionView: View {
 
     @ViewBuilder private var summary: some View {
         let context = store.apiContext
-        if let status = flow.status, !CloudRelayPresentation.accountLinked(status) {
+        switch state {
+        case .loading: EmptyView()
+        case .signIn:
             DesktopStatusCard(kind: .attention, title: "Your Omnesis account needs you", message: "Open Setup to sign in again.") {
                 Button("Open Setup") { store.destination = .setup }.buttonStyle(DesktopButtonStyle(primary: true))
             }
-        } else if flow.failure != nil || (flow.status != nil && !online) {
+        case .checking, .reconnecting:
+            DesktopStatusCard(
+                kind: .working,
+                title: state == .reconnecting ? "Reconnecting…" : "Checking remote access…",
+                message: "This can take a minute. Omnesis keeps checking automatically."
+            )
+        case .repair:
             DesktopStatusCard(
                 kind: .attention,
-                title: flow.recheckRequested ? "Reconnecting…" : "Check remote access",
-                message: flow.recheckRequested ? "This can take a minute." : "Check that this Mac is online, then reconnect."
+                title: "Check remote access",
+                message: flow.readiness == .certificateFailed
+                    ? "Reconnect to try setting up the secure address again. Your library still works on this Mac."
+                    : "Check that this Mac is online, then reconnect."
             ) {
                 Button("Reconnect") {
                     context?.run { scope in await flow.reconnect {
@@ -75,7 +99,7 @@ struct DesktopLibraryConnectionView: View {
                     .disabled(flow.working || store.api == nil)
                     .accessibilityIdentifier("library-connection-reconnect")
             }
-        } else if flow.status != nil {
+        case .ready:
             DesktopStatusCard(kind: .ready, title: "Remote access is ready")
         }
     }

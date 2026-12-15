@@ -124,6 +124,7 @@ final class DesktopStore {
     var interaction: RuntimeInteraction?
     /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
     private(set) var accountProgress: DesktopAccountProgress?
+    private var cancelledSignIn: (request: String, progress: String)?
     /// Which stage of preparing the library runs now, while the runtime reports it.
     private(set) var setupProgress: DesktopSetupProgress?
     /// This session's finished account connection, so later screens can confirm it.
@@ -402,6 +403,7 @@ final class DesktopStore {
         recoveryDraft = nil
         interaction = nil
         accountProgress = nil
+        cancelledSignIn = nil
         setupProgress = nil
         replyWaiter?.failAll(message)
         resetUpdateObservation()
@@ -723,6 +725,9 @@ final class DesktopStore {
     }
 
     private func receive(_ envelope: BridgeEnvelope) {
+        // The progress end and the Cancel acknowledgement can both precede the original connect reply.
+        let cancelled = envelope.id != nil && envelope.id == cancelledSignIn?.request
+        if cancelled { cancelledSignIn = nil }
         if let next = envelope.state ?? envelope.result, next.canOpenLibrary,
            backgroundStartupBlock != nil || !nativeOwnerReady || !originAllowsReads(next) {
             let message = "Finish the required background connection or recovery before confirming this Mac’s setup."
@@ -734,7 +739,8 @@ final class DesktopStore {
         }
         replyWaiter?.receive(envelope)
         let command = envelope.id.flatMap { requests.command(for: $0) }
-        if let error = envelope.error {
+        let expectedCancellation = cancelled && command == "connect" && envelope.ok == false && envelope.error?.code == "CANCELLED"
+        if let error = envelope.error, !expectedCancellation {
             // A refused platform step says why; the runtime only reports that it was cancelled.
             failure = command?.hasPrefix("update") == true ? updatePlatformFailure ?? error.message : error.message
             if command == "updateStatus" {
@@ -938,6 +944,8 @@ final class DesktopStore {
             failure = "Omnesis received an invalid sign-in step. Try connecting again."
             return
         }
+        // A progress update already in the pipe must not reopen a dismissed sign-in page.
+        if cancelledSignIn?.progress == prompt.id { return }
         let leftBrowser = accountProgress?.waitsOnBrowser == true && !progress.waitsOnBrowser
         if accountProgress?.id != progress.id { openedAccountPages = [] }
         accountProgress = progress
@@ -953,8 +961,14 @@ final class DesktopStore {
         if let url = accountProgress?.stage.browserURL { openAccountPageChecked(url) }
     }
 
-    func cancelAccountConnection() {
+    func cancelAccountConnection(_ progressID: String) {
+        guard !cancellingStartup, !shuttingDownRuntime else { return }
+        guard let progress = accountProgress, progress.id == progressID, !progress.finished else { return }
+        let connection = requests.pendingID(for: "connect")
+        guard connection != nil || (progress.intent == .find && requests.pendingID(for: "setCollecting") != nil) else { return }
+        // A displayed step has no answer pending. Only its owning operation can end it.
         command("cancel")
+        if let connection, failure == nil { cancelledSignIn = (connection, progressID) }
         closeAccountPage()
         accountProgress = nil
     }

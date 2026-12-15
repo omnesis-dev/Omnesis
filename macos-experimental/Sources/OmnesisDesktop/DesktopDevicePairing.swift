@@ -13,14 +13,6 @@ struct DesktopAddDeviceView: View {
     @State private var chosen: DesktopDeviceKind?
     @State private var columns = 2
 
-    /// Keep the four everyday choices in complete rows, including beside a wide sidebar.
-    private nonisolated static func columns(for width: CGFloat) -> Int {
-        let spacing = DesktopDesignTokens.Space.medium
-        let minimum: CGFloat = 180
-        if width >= 4 * minimum + 3 * spacing { return 4 }
-        return width >= 2 * minimum + spacing ? 2 : 1
-    }
-
     /// What a person can connect from here. A browser that only opens the library is not offered: it
     /// sits beside the extension and issues a code the extension refuses, and the Mac app already is
     /// the library's full window. A browser that was connected before still reconnects from its row.
@@ -47,7 +39,7 @@ struct DesktopAddDeviceView: View {
                     }.accessibilityIdentifier("connect-device-\(kind.rawValue)")
                 }
             }
-            .onGeometryChange(for: Int.self) { Self.columns(for: $0.size.width) } action: { columns = $0 }
+            .onGeometryChange(for: Int.self) { DesktopTileLayout.columns(for: $0.size.width) } action: { columns = $0 }
             DesktopSection(title: "Other connections") {
                 DesktopRowGroup {
                     DesktopConnectionChoice(

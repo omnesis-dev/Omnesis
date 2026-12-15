@@ -5,6 +5,7 @@ import CryptoKit
 import Darwin
 import DesktopCore
 @testable import OmnesisDesktop
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -218,6 +219,89 @@ final class DesktopStartupTests: XCTestCase {
         XCTAssertTrue(store.startupCancelled)
         XCTAssertFalse(store.busy)
         XCTAssertFalse(store.state.canOpenLibrary)
+    }
+
+    func testCancellingSignInReturnsToTheAccountStepAndOnlyDismissesTheMatchingCancellation() async throws {
+        try await withRuntime { fixture, bridge, _ in
+            let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
+            try await bridge.start()
+            let signup = try JSONDecoder().decode(
+                DesktopState.Signup.self,
+                from: Data(#"{"policy":"open","acmeTermsUrl":"https://relay.example.com/terms"}"#.utf8)
+            )
+            store.state = DesktopState(phase: .accountRequired, mode: "home", encrypted: true, signup: signup)
+            var opened = 0, closed = 0
+            store.openAccountPage = { _ in opened += 1 }
+            store.closeAccountPage = { closed += 1 }
+            @MainActor func receive(_ fields: [String: Any]) throws {
+                let bytes = try JSONSerialization.data(withJSONObject: fields)
+                try bridge.onEnvelope?(JSONDecoder().decode(BridgeEnvelope.self, from: bytes))
+            }
+            @MainActor func show(_ id: String) throws {
+                let step = [
+                    "id": id, "kind": "accountConnect", "intent": "create", "stage": "signIn", "url": "https://relay.example.com/sign-in",
+                ]
+                try receive(["event": "interaction", "interaction": step])
+            }
+            @MainActor func fail(_ id: String, code: String) throws {
+                try receive(["id": id, "ok": false, "error": ["code": code, "message": "The operation was cancelled."]])
+            }
+
+            store.command("connect")
+            try show("first")
+            store.cancelAccountConnection("stale")
+            XCTAssertEqual(store.accountProgress?.id, "first")
+            XCTAssertEqual(closed, 0)
+            store.cancelAccountConnection("first")
+            try show("first")
+            XCTAssertNil(store.accountProgress)
+            XCTAssertEqual(opened, 1)
+            XCTAssertEqual(closed, 1)
+            try await waitUntil { fixture.requestCount == 2 }
+            let first = try fixture.requestID(0, command: "connect")
+            let cancel = try fixture.requestID(1, command: "cancel")
+            try receive(["event": "interaction", "interaction": ["id": "first", "kind": "ended"]])
+            try receive(["id": cancel, "ok": true])
+            XCTAssertTrue(store.busy)
+            try fail(first, code: "CANCELLED")
+            XCTAssertFalse(store.busy)
+            XCTAssertNil(store.failure)
+            XCTAssertEqual(store.state.phase, .accountRequired)
+            try await DesktopSnapshotRenderer.render(
+                DesktopOnboardingView().environment(store),
+                name: "account-progress-cancelled",
+                size: CGSize(width: 900, height: 820)
+            ) { host in
+                _ = try DesktopAccessibilityDriver.element("connect-account", in: host)
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Something didn’t work", in: host))
+            }
+
+            store.command("connect")
+            try show("second")
+            store.cancelAccountConnection("first")
+            XCTAssertEqual(store.accountProgress?.id, "second")
+            try receive(["event": "interaction", "interaction": ["id": "second", "kind": "ended"]])
+            try await waitUntil { fixture.requestCount == 3 }
+            try fail(fixture.requestID(2, command: "connect"), code: "CANCELLED")
+            XCTAssertNotNil(store.failure, "A later interruption without a user cancellation still needs an explanation")
+
+            store.command("connect")
+            try show("third")
+            store.cancelAccountConnection("third")
+            try await waitUntil { fixture.requestCount == 5 }
+            try fail(fixture.requestID(3, command: "connect"), code: "CONNECTION_FAILED")
+            XCTAssertNotNil(store.failure, "A real error wins even when it races Cancel and has the same wording")
+            try receive(["id": fixture.requestID(4, command: "cancel"), "ok": true])
+            XCTAssertFalse(store.busy)
+
+            store.command("prepare")
+            try show("late")
+            store.cancelAccountConnection("late")
+            XCTAssertTrue(store.busy)
+            bridge.disconnect()
+            try await fixture.waitFor("eof")
+            XCTAssertEqual(fixture.requestCount, 6, "Stale sign-in controls cannot interrupt a different operation")
+        }
     }
 
     func testStoreShutdownJoinsItsControlChannelAndPreventsNewCommands() async throws {
@@ -595,6 +679,14 @@ private final class StartupFixture {
 
     var requestCount: Int {
         (try? String(contentsOf: script.appendingPathExtension("requests"), encoding: .utf8).split(separator: "\n").count) ?? 0
+    }
+
+    func requestID(_ index: Int, command: String) throws -> String {
+        let lines = try String(contentsOf: script.appendingPathExtension("requests"), encoding: .utf8).split(separator: "\n")
+        let line = try XCTUnwrap(lines.dropFirst(index).first)
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        XCTAssertEqual(request["command"] as? String, command)
+        return try XCTUnwrap(request["id"] as? String)
     }
 
     func drainObservation() throws -> StartupDrainObservation {

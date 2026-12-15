@@ -25,6 +25,20 @@ struct DesktopAccessEnvelope: Decodable {
     }
 }
 
+extension DesktopRelayReadiness {
+    init(_ status: CloudRelayStatus) {
+        self.init(
+            enabled: status.enabled,
+            linked: status.account?.linked,
+            certificateState: status.certificate?.state,
+            tunnelState: status.tunnel?.state,
+            addressReady: status.publicMcp?.ready == true,
+            certificateError: status.certificate?.lastError,
+            addressError: status.publicMcp?.lastError
+        )
+    }
+}
+
 @MainActor @Observable
 final class DesktopConnections {
     var mcpURL: URL?
@@ -61,13 +75,7 @@ final class DesktopConnections {
             let (cloud, access) = try await (cloudRequest, accessRequest)
             guard scope === context, context.isCurrent, !Task.isCancelled else { return }
             overview = access.overview
-            readiness = DesktopRelayReadiness(
-                enabled: cloud.enabled,
-                linked: cloud.account?.linked,
-                certificateState: cloud.certificate?.state,
-                tunnelState: cloud.tunnel?.state,
-                addressReady: cloud.publicMcp?.ready == true
-            )
+            readiness = DesktopRelayReadiness(cloud)
             holdEvidence = cloud.incidentHold?.certificates ?? []
             hold = cloud.incidentHold.flatMap { held in
                 DesktopSecurityHold(
@@ -78,7 +86,7 @@ final class DesktopConnections {
             let resources = access.oauth?.resources?.map(\.resource) ?? access.oauth.map { [$0.resource] } ?? []
             let url = try DesktopRelayAddress.mcp(
                 enabled: cloud.enabled,
-                ready: cloud.publicMcp?.ready == true,
+                ready: readiness == .ready,
                 advertised: cloud.publicMcp?.url,
                 authorizedResources: resources
             )

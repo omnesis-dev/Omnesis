@@ -36,6 +36,15 @@ private enum PhonePairingFixturePhase: String {
 
 @MainActor
 final class PhonePairingLayoutTests: XCTestCase {
+    func testMoreConnectionsBalancesFourCardsAndKeepsSmallerSetsAdaptive() {
+        XCTAssertEqual(DesktopSourcesView.suggestionColumns(for: 790, browser: true, safari: true), 2)
+        XCTAssertEqual(DesktopSourcesView.suggestionColumns(for: 980, browser: true, safari: true), 4)
+        XCTAssertEqual(DesktopSourcesView.suggestionColumns(for: 420, browser: true, safari: true), 1)
+        XCTAssertNil(DesktopSourcesView.suggestionColumns(for: 790, browser: false, safari: true))
+        XCTAssertNil(DesktopSourcesView.suggestionColumns(for: 790, browser: true, safari: false))
+        XCTAssertNil(DesktopSourcesView.suggestionColumns(for: 790, browser: false, safari: false))
+    }
+
     private func wait(timeout: Duration = .seconds(3), _ condition: @MainActor () async throws -> Bool) async throws {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {

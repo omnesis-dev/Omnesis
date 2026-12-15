@@ -73,8 +73,7 @@ public enum DesktopRelayAddress {
 }
 
 /// Whether this Mac's secure Omnesis address can be handed to a new device yet, read from the
-/// library's account connection. Every state but `notConnected` resolves by itself, so a page
-/// waiting on it checks again on its own instead of asking the person to retry.
+/// library's account connection. Keep checking during setup, but surface confirmed failures.
 public enum DesktopRelayReadiness: Equatable, Sendable {
     case ready
     /// No Omnesis account is connected, or remote access is off: the person has to connect it.
@@ -84,10 +83,22 @@ public enum DesktopRelayReadiness: Equatable, Sendable {
     /// The connection to the Omnesis connection service is down for now.
     case reconnecting
 
+    case certificateFailed
+    case unreachable
+
     /// A state the library does not report (an older library) is not held against the address.
-    public init(enabled: Bool, linked: Bool?, certificateState: String?, tunnelState: String?, addressReady: Bool) {
+    public init(
+        enabled: Bool, linked: Bool?, certificateState: String?, tunnelState: String?, addressReady: Bool,
+        certificateError: String? = nil, addressError: String? = nil
+    ) {
+        // A failed issuance can leave the bootstrap certificate in place. A renewal warning
+        // alone does not invalidate a still-usable certificate and working public address.
+        let secured = ["valid", "expiring"].contains(certificateState ?? "")
         if !enabled || linked == false { self = .notConnected }
-        else if let certificateState, !["valid", "expiring"].contains(certificateState) { self = .settingUp }
+        else if certificateState == "failed" || certificateState == "expired" ||
+            (certificateError?.isEmpty == false && (!secured || !addressReady)) { self = .certificateFailed }
+        else if !addressReady, addressError?.isEmpty == false { self = .unreachable }
+        else if certificateState != nil, !secured { self = .settingUp }
         else if let tunnelState, tunnelState != "online" { self = .reconnecting }
         else if !addressReady { self = .reconnecting }
         else { self = .ready }
@@ -101,6 +112,8 @@ public enum DesktopRelayReadiness: Equatable, Sendable {
     public var message: String {
         switch self {
         case .ready: "Your secure Omnesis address is ready."
+        case .certificateFailed: "Omnesis couldn’t secure this Mac’s address. Open Setup and review remote access on the Mac that keeps your library."
+        case .unreachable: "The secure address isn’t responding. Open Setup and review remote access on the Mac that keeps your library."
         case .notConnected: "Connect your Omnesis account first, so your devices can reach this Mac at home and away."
         case .settingUp: "Omnesis is still setting up this Mac’s secure address. The code appears here as soon as it’s ready."
         case .reconnecting: "This Mac is reconnecting to Omnesis. The code appears here as soon as it’s back."
