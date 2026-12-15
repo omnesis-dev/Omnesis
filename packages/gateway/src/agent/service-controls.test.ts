@@ -79,7 +79,11 @@ async function setup(maxSessionsPerCaller?: number) {
     services.push(service);
     return service;
   };
-  return { service: create(), create, store, turns };
+  const service = create();
+  // Finishing the scripted response only releases the backend. Wait for the active
+  // batch's outcome write before reading receipts, even on a slow filesystem.
+  const settleBatch = () => service["controls"].settle();
+  return { service, create, store, turns, settleBatch };
 }
 afterEach(async () => {
   await Promise.all(services.splice(0).map((s) => s.dispose()));
@@ -117,9 +121,8 @@ it("drains durable followups after a legacy turn; retries do not duplicate turns
   expect(replayed.filter((event) => event.type === "agent.user.message")).toEqual(users);
   unsubscribe();
   h.turns[1]!.finish();
-  await vi.waitFor(async () =>
-    expect((await h.store.load(sessionId))?.controls?.submissions[0]?.status).toBe("completed"),
-  );
+  await h.settleBatch();
+  expect((await h.store.load(sessionId))?.controls?.submissions[0]?.status).toBe("completed");
   await h.service.submitMessage("device:B", sessionId, request("followup", "Second"));
   expect(h.turns).toHaveLength(2);
   const record = await h.store.load(sessionId);
@@ -286,12 +289,11 @@ it("interrupts once to send accumulated followups together and keeps receipts ac
     expect(h.turns.map((t) => t.text)).toEqual(["First", "Use a table.\n\nInclude sources."]),
   );
   h.turns[1]!.finish();
-  await vi.waitFor(async () =>
-    expect((await h.store.load(sessionId))?.controls?.submissions.map((s) => s.status)).toEqual([
-      "completed",
-      "completed",
-    ]),
-  );
+  await h.settleBatch();
+  expect((await h.store.load(sessionId))?.controls?.submissions.map((s) => s.status)).toEqual([
+    "completed",
+    "completed",
+  ]);
   await h.service.dispose();
   const resumed = h.create();
   await resumed.createSession("device:A", { resumeFromId: sessionId });
@@ -314,12 +316,11 @@ it("keeps a queued turn interrupted by send now in the transcript without a retr
   );
   expect(h.service.conversationControls(sessionId).queuedMessages).toEqual([]);
   h.turns[1]!.finish();
-  await vi.waitFor(async () =>
-    expect((await h.store.load(sessionId))?.controls?.submissions.map((s) => s.status)).toEqual([
-      "completed",
-      "completed",
-    ]),
-  );
+  await h.settleBatch();
+  expect((await h.store.load(sessionId))?.controls?.submissions.map((s) => s.status)).toEqual([
+    "completed",
+    "completed",
+  ]);
   const record = await h.store.load(sessionId);
   expect(record?.messages.filter((m) => m.role === "user")).toHaveLength(2);
 });
