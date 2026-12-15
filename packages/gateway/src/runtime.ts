@@ -241,6 +241,7 @@ import {
 import { AnalyticsDb } from "./analytics-db.js";
 import { defaultMemoryLimitMiB as defaultAnalyticsMemoryLimitMiB } from "./analytics/connection-pool.js";
 import { startWatchV2 } from "./watch/host.js";
+import { watchReplay, watchReplayClock } from "./watch/replay.js";
 import { resolveWatchJournal, watchJournalPath } from "./watch/journal-path.js";
 import { StorageRuntime } from "./storage/runtime.js";
 import { HistoryCleanupService } from "./storage/history-cleanup-service.js";
@@ -2629,9 +2630,11 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // bus in its constructor, so leaving it standing would have every indexed
   // document pushed into a queue that nothing drains, behind a log line claiming
   // the journal is recording for a runtime that does not exist.
+  const replayClock = watchReplayClock();
   const watchV2 = journal.ok
     ? tryStart("the watch journal", () =>
         startWatchV2({
+          ...(replayClock ? { replayNow: replayClock.now } : {}),
           active: () => storageCanGrow() && labFeatureEnabled(db, "watches"),
           journalPath: journal.path,
           db,
@@ -2641,8 +2644,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           storageKey: storageEncryption.watchDbKey,
           signals: gatewaySyncPhaseSignals({ syncStatus, importFlows }),
           tunables: watchTunables,
-          wakeDrain: () => scheduler.kickPeriodic("watchV2.materialize.tick"),
-          wakeEvaluation: () => scheduler.kickPeriodic("watchV2.evaluate.tick"),
+          ...(replayClock
+            ? {}
+            : {
+                wakeDrain: () => scheduler.kickPeriodic("watchV2.materialize.tick"),
+                wakeEvaluation: () => scheduler.kickPeriodic("watchV2.evaluate.tick"),
+              }),
         }),
       )
     : null;
@@ -2660,8 +2667,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     watchV2.stop();
   }
   if (watchV2 && watchStores?.ok) {
-    const watchV2Handle = scheduler.schedule(watchV2.task);
-    void watchV2Handle;
+    if (!replayClock) scheduler.schedule(watchV2.task);
 
     // The runtime, over the journal that host produces. Its own connection to
     // the journal — never the materializer's — because the two are separate
@@ -2699,6 +2705,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     const firingThreadOpener = createWatchFiringThreadOpener({ getAgent: watchFiringAgent });
     await writeGate.initializeLabFlags({ watches: watchStores.stores.definitions.hasAny() });
     const watchV2Engine = startWatchV2Engine({
+      ...(replayClock ? { replay: replayClock } : {}),
       enabled: () => labFeatureEnabled(db, "watches"),
       stores: watchStores.stores,
       journal: watchV2.store,
@@ -2752,8 +2759,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       // firing nobody reviewed.
       wake: () => agentWakeDelivery(() => wakeAnchors),
     });
-    const engineHandle = scheduler.schedule(watchV2Engine.task);
-    void engineHandle;
+    if (!replayClock) scheduler.schedule(watchV2Engine.task);
     // A watch and its anchor live in two stores that cannot share a transaction,
     // so a crash between the two writes can leave an anchor whose watch no longer
     // wakes anything. Nothing else would ever notice — a watch that does not
@@ -2898,21 +2904,24 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // A watch that reads whole documents on a source that has since declared
     // its items is recompiled from its own request, once, in the background.
     // A tick only starts the compile, which is tracked with every other one.
-    scheduler.schedule(
-      itemRecompileTask(
-        new ItemRecompiler({
-          enabled: () => labFeatureEnabled(db, "watches"),
-          definitions: watchV2Engine.definitions,
-          db: watchStores.stores.adminDb,
-          ontology: () => watchV2Engine.ontology(),
-          ...(authoring.compile ? { compile: authoring.compile } : {}),
-          inFlight: compilesInFlight,
-          writes: watchV2.writes,
-          betweenPasses: (work) => watchV2Engine.betweenPasses(work),
-          coverage: itemCoverageReader({ db, journal: watchV2.store }),
-        }),
-      ),
-    );
+    // A replay scores the exact compiled definition. Background recompiles
+    // would make the outcome depend on how long inference took on this host.
+    if (!replayClock)
+      scheduler.schedule(
+        itemRecompileTask(
+          new ItemRecompiler({
+            enabled: () => labFeatureEnabled(db, "watches"),
+            definitions: watchV2Engine.definitions,
+            db: watchStores.stores.adminDb,
+            ontology: () => watchV2Engine.ontology(),
+            ...(authoring.compile ? { compile: authoring.compile } : {}),
+            inFlight: compilesInFlight,
+            writes: watchV2.writes,
+            betweenPasses: (work) => watchV2Engine.betweenPasses(work),
+            coverage: itemCoverageReader({ db, journal: watchV2.store }),
+          }),
+        ),
+      );
     // The owner's and the agents' pauses, both held on the definition the
     // runtime reads, through the runtime's own write turn.
     const pauses = watchPauses({
@@ -2970,6 +2979,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       claudeTaskOrigin: claudeTaskTriggerOrigin(),
     });
     watchV2RouteDeps = {
+      ...(replayClock
+        ? { replay: watchReplay(replayClock, watchV2, watchV2Engine, db, indexDb) }
+        : {}),
       enabled: () => labFeatureEnabled(db, "watches"),
       definitions: watchV2Engine.definitions,
       compiles: compilesInFlight,
@@ -3053,7 +3065,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
             documentText: (document, terms, match) =>
               ioGate.watchDocumentText(document, terms, match),
             itemText: (request) => ioGate.watchItemText(request),
-            now: () => Date.now(),
+            now: replayClock?.now ?? Date.now,
             ontology: async () =>
               Ontology.parse(
                 await buildOntologySnapshot({ db, analyticsDb, semanticallyIndexed: () => true }),

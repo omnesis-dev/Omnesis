@@ -187,6 +187,8 @@ export interface MaterializerDeps {
   /** What a source declared its documents can be asked about. */
   readonly documentProfile: (sourceType: string) => DocumentEventProfile | null;
   readonly now?: () => number;
+  /** In replay, keep physical sweep cursors but stamp arrivals on virtual time. */
+  readonly replayNow?: () => number;
   readonly settlementMs?: number;
   /**
    * Journal events written per drain, and queue entries examined per drain.
@@ -264,7 +266,7 @@ export class Materializer {
   > | null = null;
 
   constructor(private readonly deps: MaterializerDeps) {
-    this.now = deps.now ?? Date.now;
+    this.now = deps.replayNow ?? deps.now ?? Date.now;
     this.settlementMs = deps.settlementMs ?? DEFAULT_SETTLEMENT_MS;
     this.batchSize = deps.batchSize ?? 500;
     this.itemsPerDrain = deps.itemsPerDrain ?? DEFAULT_ITEMS_PER_DRAIN;
@@ -340,7 +342,7 @@ export class Materializer {
           preloadedAnalytics ??
           (await this.deps.analyticsOutbox.readWatchOutbox(cursor, remaining));
         const outboxRows: QueuedRow[] = batch.rows.map((entry) => ({
-          at: entry.at,
+          at: this.deps.replayNow?.() ?? entry.at,
           table: entry.table,
           sourceId: entry.sourceId,
           row: entry.row,
@@ -868,7 +870,9 @@ export class Materializer {
 
     let last = stored;
     for (const row of rows) {
-      const indexedAt = toJournalInstant(row.indexed_at) ?? new Date(this.now()).toISOString();
+      const indexedAt = this.deps.replayNow
+        ? new Date(this.now()).toISOString()
+        : (toJournalInstant(row.indexed_at) ?? new Date(this.now()).toISOString());
       events.push({
         kind: "doc.indexed",
         occurredAt: indexedAt,

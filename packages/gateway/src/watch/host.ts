@@ -52,6 +52,7 @@ export interface WatchV2Tunables {
 }
 
 export interface WatchV2HostOptions {
+  readonly replayNow?: () => number;
   /**
    * The journal, already settled on its path.
    *
@@ -108,6 +109,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
   const schemas = new Map<string, JournalTableSchema | null>();
 
   const materializer = new Materializer({
+    ...(options.replayNow ? { replayNow: options.replayNow } : {}),
     db: options.db,
     indexDb: options.indexDb,
     store,
@@ -154,7 +156,11 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
       return;
     }
     queue.pushDocument(
-      capture(event, Date.now(), isReplayingHistory(options.signals, event.after.sourceId)),
+      capture(
+        event,
+        options.replayNow?.() ?? Date.now(),
+        isReplayingHistory(options.signals, event.after.sourceId),
+      ),
     );
     notifyInput();
   });
@@ -166,7 +172,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
     queue.pushDocument(
       captureDeclaration(
         event,
-        Date.now(),
+        options.replayNow?.() ?? Date.now(),
         isReplayingHistory(options.signals, event.document.sourceId),
       ),
     );
@@ -279,6 +285,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
         idle = result.idle;
         return { kind: "done", value: result };
       } catch (err) {
+        if (options.replayNow) throw err;
         log.warn(`materializer drain failed: ${err instanceof Error ? err.message : String(err)}`);
         // Idle on failure so a persistent fault backs off instead of spinning
         // the main thread every two seconds, rather than because there is
