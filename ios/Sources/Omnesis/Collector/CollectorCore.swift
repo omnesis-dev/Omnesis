@@ -560,7 +560,8 @@ public actor CollectorCore {
         items: Int,
         errorMessage: String?,
         interrupted: Bool
-    ) async -> Date? {
+    ) async
+        -> Date? {
         if let errorMessage {
             await emitLifecycle(.error(
                 sourceId: source.id,
