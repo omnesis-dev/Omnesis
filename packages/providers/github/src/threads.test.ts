@@ -453,6 +453,124 @@ describe("GithubThreadsSource overflow pagination", () => {
   });
 });
 
+describe("GithubThreadsSource nested overflow pagination", () => {
+  it("lands inline comment 16 of a review and reply 11 of a discussion comment under their parents", async () => {
+    const fake = new FakeGithub();
+    const inline = Array.from({ length: 16 }, (_, i) => ({
+      id: `PRRC_${i + 1}`,
+      author: i % 2 === 0 ? jamie : maya,
+      body: i === 15 ? "Only here: the zephyr flag needs a default." : `Inline note ${i + 1}.`,
+      path: "src/sync.ts",
+      createdAt: tick("2026-04-01T11:00:00Z", i * 60),
+      ...(i === 15 ? { replyTo: "PRRC_1" } : {}),
+    }));
+    const replies = Array.from({ length: 11 }, (_, i) => ({
+      id: `DCR_${i + 1}`,
+      author: i % 2 === 0 ? maya : jamie,
+      body: i === 10 ? "Only here: zephyr goes out on Tuesday." : `Reply ${i + 1}.`,
+      createdAt: tick("2026-04-01T12:00:00Z", i * 60),
+    }));
+    fake.addRepo(REPO, {
+      threads: [
+        {
+          number: 1,
+          kind: "pull",
+          title: "Rework sync",
+          body: "Big change.",
+          createdAt: "2026-04-01T10:00:00Z",
+          updatedAt: "2026-04-02T10:00:00Z",
+          author: maya,
+          reviews: [
+            {
+              id: "PRR_1",
+              author: jamie,
+              state: "COMMENTED",
+              body: "A few notes.",
+              submittedAt: "2026-04-01T11:30:00Z",
+              comments: inline,
+            },
+          ],
+        },
+      ],
+      discussions: [
+        {
+          number: 2,
+          title: "Release plan",
+          body: "When?",
+          createdAt: "2026-04-01T10:00:00Z",
+          updatedAt: "2026-04-02T10:00:00Z",
+          author: jamie,
+          comments: [
+            {
+              id: "DC_1",
+              author: maya,
+              body: "Soon.",
+              createdAt: "2026-04-01T11:00:00Z",
+              replies,
+            },
+          ],
+        },
+      ],
+    });
+    const { docs } = await runToCompletion(build(fake), null);
+
+    const pr = docs.find((d) => d.externalId === "acme/widgets/pull/1")!;
+    expect(pr.content).toContain("Only here: the zephyr flag needs a default.");
+    const inlineItem = pr.items!.items.find((item) => item.id === "PRRC_16")!;
+    expect(inlineItem.parent).toEqual({ id: "PRRC_1" });
+    expect(pr.content.slice(inlineItem.textStart, inlineItem.textEnd)).toBe(
+      "Only here: the zephyr flag needs a default.",
+    );
+    expect(pr.items!.items.filter((item) => item.id.startsWith("PRRC_"))).toHaveLength(16);
+
+    const discussion = docs.find((d) => d.externalId === "acme/widgets/discussions/2")!;
+    const replyItem = discussion.items!.items.find((item) => item.id === "DCR_11")!;
+    expect(replyItem.parent).toEqual({ id: "DC_1" });
+    expect(discussion.content.slice(replyItem.textStart, replyItem.textEnd)).toBe(
+      "Only here: zephyr goes out on Tuesday.",
+    );
+    expect(discussion.items!.items.filter((item) => item.id.startsWith("DCR_"))).toHaveLength(11);
+  });
+
+  it("pages the inline comments of a review that arrived on an overflow page of reviews", async () => {
+    const fake = new FakeGithub();
+    const reviews = Array.from({ length: 26 }, (_, r) => ({
+      id: `PRR_${r + 1}`,
+      author: jamie,
+      state: "COMMENTED",
+      body: `Review ${r + 1}.`,
+      submittedAt: tick("2026-04-01T11:00:00Z", r * 60),
+      comments: Array.from({ length: r === 25 ? 16 : 1 }, (_, i) => ({
+        id: `PRR_${r + 1}_C${i + 1}`,
+        author: maya,
+        body: r === 25 && i === 15 ? "Last review, last note: zephyr." : `Note ${i + 1}.`,
+        createdAt: tick("2026-04-01T12:00:00Z", r * 60 + i),
+      })),
+    }));
+    fake.addRepo(REPO, {
+      threads: [
+        {
+          number: 1,
+          kind: "pull",
+          title: "Many reviews",
+          body: "Review me.",
+          createdAt: "2026-04-01T10:00:00Z",
+          updatedAt: "2026-04-02T10:00:00Z",
+          author: maya,
+          reviews,
+        },
+      ],
+      discussions: [],
+    });
+    const { docs } = await runToCompletion(build(fake), null);
+
+    const pr = docs.find((d) => d.externalId === "acme/widgets/pull/1")!;
+    const item = pr.items!.items.find((i) => i.id === "PRR_26_C16")!;
+    expect(item.parent).toEqual({ id: "PRR_26" });
+    expect(pr.content.slice(item.textStart, item.textEnd)).toBe("Last review, last note: zephyr.");
+  });
+});
+
 describe("GithubThreadsSource with Discussions disabled", () => {
   it("repeated unknown discussion failures never corroborate absence", async () => {
     const fake = new FakeGithub();

@@ -207,11 +207,9 @@ function commentNode(
     ...(c.isAnswer !== undefined ? { isAnswer: c.isAnswer } : {}),
     ...(repliesFirst !== undefined
       ? {
-          replies: {
-            nodes: (c.replies ?? [])
-              .slice(0, repliesFirst)
-              .map((r, index) => commentNode(r, `${id}_R${index}`)),
-          },
+          replies: connectionPage(c.replies ?? [], 0, repliesFirst, (r, at) =>
+            commentNode(r, `${id}_R${at}`),
+          ),
         }
       : {}),
   };
@@ -224,7 +222,6 @@ function reviewNode(
   fallbackSubmittedAt: string,
   commentsFirst: number,
 ) {
-  const all = r.comments ?? [];
   const id = r.id ?? nodeId;
   return {
     id,
@@ -233,20 +230,22 @@ function reviewNode(
     body: r.body ?? "",
     submittedAt: r.submittedAt ?? fallbackSubmittedAt,
     lastEditedAt: r.lastEditedAt ?? null,
-    comments: {
-      pageInfo: { hasNextPage: all.length > commentsFirst },
-      nodes: all.slice(0, commentsFirst).map((c, index) => ({
-        id: c.id ?? `${id}_C${index}`,
-        author: actor(c.author),
-        body: c.body,
-        path: c.path ?? null,
-        createdAt: c.createdAt,
-        updatedAt: c.updatedAt ?? c.createdAt,
-        lastEditedAt: c.lastEditedAt ?? null,
-        replyTo: c.replyTo ? { id: c.replyTo } : null,
-      })),
-    },
+    comments: reviewCommentsPage(r, id, 0, commentsFirst),
   };
+}
+
+/** A page of a review's inline comments; `reviewId` is the id the review is served under. */
+function reviewCommentsPage(r: FakeReview, reviewId: string, offset: number, first: number) {
+  return connectionPage(r.comments ?? [], offset, first, (c, at) => ({
+    id: c.id ?? `${reviewId}_C${at}`,
+    author: actor(c.author),
+    body: c.body,
+    path: c.path ?? null,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt ?? c.createdAt,
+    lastEditedAt: c.lastEditedAt ?? null,
+    replyTo: c.replyTo ? { id: c.replyTo } : null,
+  }));
 }
 
 interface ThreadNodeLimits {
@@ -513,12 +512,65 @@ export class FakeGithub {
     return new Response("{}", { status: 404 });
   }
 
+  /**
+   * A nested connection paged by its parent's node id: a review's inline
+   * comments or a discussion comment's replies. GitHub answers an id that
+   * names nothing with a null node and a NOT_FOUND error.
+   */
+  private handleNodePage(query: string, vars: Record<string, unknown>): Response {
+    const id = String(vars.id);
+    const offset = Number(vars.after ?? 0);
+    for (const [repoName, repo] of this.repos) {
+      if (query.includes("query ReviewComments")) {
+        for (const t of repo.threads) {
+          const threadId = threadNodeId("T", repoName, t.number);
+          const at = (t.reviews ?? []).findIndex((r, i) => (r.id ?? `${threadId}_PRR${i}`) === id);
+          if (at < 0) continue;
+          const comments = reviewCommentsPage(
+            t.reviews![at]!,
+            id,
+            offset,
+            connFirst(query, "comments", 100),
+          );
+          return this.json({ data: { node: { comments } } });
+        }
+      } else {
+        for (const d of repo.discussions) {
+          const discussionId = threadNodeId("D", repoName, d.number);
+          const at = (d.comments ?? []).findIndex(
+            (c, i) => (c.id ?? `${discussionId}_DC${i}`) === id,
+          );
+          if (at < 0) continue;
+          const replies = connectionPage(
+            d.comments![at]!.replies ?? [],
+            offset,
+            connFirst(query, "replies", 100),
+            (r, position) => commentNode(r, `${id}_R${position}`),
+          );
+          return this.json({ data: { node: { replies } } });
+        }
+      }
+    }
+    return this.json({
+      data: { node: null },
+      errors: [
+        {
+          type: "NOT_FOUND",
+          message: `Could not resolve to a node with the global id of '${id}'.`,
+        },
+      ],
+    });
+  }
+
   private handleGraphql(payload: {
     query?: string;
     variables?: Record<string, unknown>;
   }): Response {
     const query = payload.query ?? "";
     const vars = payload.variables ?? {};
+    if (query.includes("query ReviewComments") || query.includes("query DiscussionReplies")) {
+      return this.handleNodePage(query, vars);
+    }
     const repoName = `${String(vars.owner)}/${String(vars.name)}`;
     const repo = this.repos.get(repoName);
     if (!repo || repo.gone404) {

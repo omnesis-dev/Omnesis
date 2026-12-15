@@ -260,7 +260,8 @@ describe("generated threads", () => {
 
       for (const selfLogin of [SELF, undefined]) {
         check(
-          discussionToDocument(discussion, REPO, providerId, sourceId, undefined, { selfLogin }),
+          discussionToDocument(discussion, REPO, providerId, sourceId, undefined, { selfLogin })
+            .doc,
           expected,
           selfLogin,
         );

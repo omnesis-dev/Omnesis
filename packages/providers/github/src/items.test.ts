@@ -424,17 +424,45 @@ describe("thread items", () => {
     expect(wordsOf(doc)).toEqual(["first copy"]);
   });
 
-  it("declares a very long thread in full, and nothing past what one document may declare", () => {
+  it("declares a very long thread in full, and continues past what one document may declare", () => {
     const many = (count: number) =>
       Array.from({ length: count }, (_, index) =>
         comment(`IC_${index}`, { body: `n${index}`, createdAt: "2026-03-13T08:15:00Z" }),
       );
     const full = thread(withComments(many(DOCUMENT_ITEM_LIMITS.items - 1)));
     expect(itemsOf(full)).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
+    expect(full.continuation).toBeUndefined();
 
-    const over = thread(withComments(many(DOCUMENT_ITEM_LIMITS.items)));
-    expect(over.items).toBeUndefined();
-    expect(over.content).toContain(`n${DOCUMENT_ITEM_LIMITS.items - 1}\n`);
+    // Post 20,001 — the opening post and 20,000 comments — is the only one
+    // that says what a watch would look for.
+    const comments = many(DOCUMENT_ITEM_LIMITS.items);
+    const last = DOCUMENT_ITEM_LIMITS.items - 1;
+    comments[last] = comment(`IC_${last}`, {
+      author: david,
+      body: "The zephyr flag rollout broke the importer.",
+      createdAt: "2026-03-13T08:15:00Z",
+    });
+    const { doc, continuations } = threadToDocument(
+      withComments(comments),
+      REPO,
+      providerId,
+      sourceId,
+    );
+    const base = `${REPO}/issues/12`;
+    expect(doc.externalId).toBe(base);
+    expect(doc.continuation).toEqual({ of: base, part: 1, parts: 2 });
+    expect(itemsOf(doc)).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
+    expect(doc.content).not.toContain("zephyr");
+
+    expect(continuations).toHaveLength(1);
+    const [second] = continuations;
+    expect(second!.externalId).toBe(`${base}#part-2`);
+    expect(second!.continuation).toEqual({ of: base, part: 2, parts: 2 });
+    expect(second!.title).toBe(`${doc.title} (part 2 of 2)`);
+    expect(second!.partitionKey).toBe(REPO);
+    expect(itemsOf(second!).map((item) => item.id)).toEqual([`IC_${last}`]);
+    expect(wordsOf(second!)).toEqual(["The zephyr flag rollout broke the importer."]);
+    expect(second!.metadata.people).toEqual([{ role: "participant", lids: ["github:dlin-eng"] }]);
   });
 });
 
@@ -679,7 +707,7 @@ describe("discussion items", () => {
     ...overrides,
   });
   const build = (node: GqlDiscussion, selfLogin?: string) =>
-    discussionToDocument(node, REPO, providerId, sourceId, undefined, { selfLogin });
+    discussionToDocument(node, REPO, providerId, sourceId, undefined, { selfLogin }).doc;
 
   it("declares the opening post, comments and replies, each reply under its comment", () => {
     const doc = build(discussion(), "maya-reeves");
@@ -913,5 +941,64 @@ describe("the threads source", () => {
     expect(top!.flags).toBeUndefined();
     expect(reply).toMatchObject({ parent: { id: top!.id }, flags: ["fromSelf"] });
     expect(wordsOf(discussionDoc)).toEqual(["Thoughts?", "Pull.", "Why?"]);
+  });
+});
+
+describe("split discussion items", () => {
+  it("names the part holding the comment a reply in a later part answers", () => {
+    const replies: GqlComment[] = Array.from({ length: DOCUMENT_ITEM_LIMITS.items - 2 }, (_, i) =>
+      comment(`DC_root_r${i}`, { body: `r${i}`, createdAt: "2026-04-02T12:00:00Z" }),
+    );
+    // Post 20,001 — the opening post, the comment and 19,998 replies before it.
+    replies.push(
+      comment("DC_root_last", {
+        author: maya,
+        body: "Only this reply mentions the zephyr flag.",
+        createdAt: "2026-04-02T13:00:00Z",
+      }),
+    );
+    const node: GqlDiscussion = {
+      id: "D_node9",
+      number: 9,
+      title: "Rollout plan",
+      body: "How should we stage it?",
+      createdAt: "2026-04-01T10:00:00Z",
+      updatedAt: "2026-04-02T13:00:00Z",
+      url: `https://github.com/${REPO}/discussions/9`,
+      author: jamie,
+      comments: {
+        totalCount: 1,
+        nodes: [
+          {
+            id: "DC_root",
+            author: david,
+            body: "Behind a flag.",
+            createdAt: "2026-04-02T11:00:00Z",
+            replies: { nodes: replies },
+          },
+        ],
+      },
+    };
+    const { doc, continuations } = discussionToDocument(
+      node,
+      REPO,
+      providerId,
+      sourceId,
+      undefined,
+      {
+        selfLogin: "jlopez-dev",
+      },
+    );
+    const base = `${REPO}/discussions/9`;
+    expect(doc.continuation).toEqual({ of: base, part: 1, parts: 2 });
+    expect(byId(doc, "DC_root_r0").parent).toEqual({ id: "DC_root" });
+
+    expect(continuations.map((part) => part.externalId)).toEqual([`${base}#part-2`]);
+    const [only] = itemsOf(continuations[0]!);
+    expect(only).toMatchObject({
+      id: "DC_root_last",
+      parent: { id: "DC_root", externalId: base },
+    });
+    expect(wordsOf(continuations[0]!)).toEqual(["Only this reply mentions the zephyr flag."]);
   });
 });
