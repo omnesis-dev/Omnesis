@@ -301,9 +301,13 @@ through the ordinary compile path:
   attempt is not repeated.
 - One compile runs at a time. The task looks every minute while there is work
   and every ten when there is none, and first looks two minutes after boot.
-- The watch keeps its id, name, status, delivery, firings, trace and cursor.
-  State held by the old plan's nodes is cleared with the swap, and the cursor
-  does not move, so nothing already seen is seen again.
+- The watch keeps its id, name, status, delivery, firings, trace and cursor,
+  and the cursor does not move, so nothing already seen is seen again.
+- A node the new plan has unchanged, reading only from nodes that are
+  themselves unchanged, keeps its state. Every other node's state is cleared
+  with the swap. A new document node takes over, as already fired, every
+  document the old plan fired on, so the watch does not speak about them
+  again.
 - A watch written by hand has no request to compile from and is left alone.
 
 Each swap is kept as a revision of the definition, with the document it
