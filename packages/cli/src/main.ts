@@ -163,9 +163,16 @@ try {
 // has flushed, so awaiting it makes the explicit exit safe. The explicit
 // exit itself stays: open handles (gateway WS, keep-alive sockets) would
 // otherwise keep the process alive.
-await new Promise<void>((resolve) => {
-  process.stdout.write("", () => resolve());
-});
+// The Mac helper closes its readiness pipe after the daemon's one acknowledged
+// frame. Even an empty write to that pipe can raise EPIPE on macOS, turning an
+// intentional Stop into a crash that the helper restarts.
+const managedDaemon =
+  rawArgs[0] === "desktop" && rawArgs[1] === "daemon" && rawArgs.includes("--background-owner");
+if (!managedDaemon || process.stdout.writableLength > 0) {
+  await new Promise<void>((resolve) => {
+    process.stdout.write("", () => resolve());
+  });
+}
 process.exit(exitCode);
 
 /**
