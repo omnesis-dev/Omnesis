@@ -3,7 +3,7 @@
 
 import { createHash } from "node:crypto";
 import { SnapshotEnumeration, type StructuredSyncResult } from "@omnesis/source-sdk";
-import { continuationExternalIds } from "@omnesis/types";
+import { continuationExternalIds, DOCUMENT_CONTINUATION_MAX_PARTS } from "@omnesis/types";
 import { historyCoverage } from "./coverage.js";
 
 /**
@@ -43,7 +43,15 @@ export function isOmatelCursor(value: unknown): value is OmatelCursor {
   if (!Object.values(v.groups).every((h) => typeof h === "string")) return false;
   if (v.parts === undefined) return true;
   if (typeof v.parts !== "object" || v.parts === null || Array.isArray(v.parts)) return false;
-  return Object.values(v.parts).every((n) => typeof n === "number" && Number.isInteger(n) && n > 1);
+  // A count past what one thing may be split into is corrupt state, refused
+  // before anything expands it into ids.
+  return Object.values(v.parts).every(
+    (n) =>
+      typeof n === "number" &&
+      Number.isSafeInteger(n) &&
+      n > 1 &&
+      n <= DOCUMENT_CONTINUATION_MAX_PARTS,
+  );
 }
 
 /** Short, stable fingerprint of a group's rows and the context they render in. */

@@ -145,11 +145,8 @@ function expectSoundDay(messages: ConversationMessage[], documents: DocumentInpu
   const items: { document: DocumentInput; item: DocumentItem }[] = [];
   documents.forEach((document, index) => {
     expect(document.externalId).toBe(continuationExternalId(base, index + 1));
-    if (documents.length === 1) expect(document.continuation).toBeUndefined();
-    else {
-      expect(document.continuation).toEqual({ of: base, part: index + 1, parts: documents.length });
-      expect(documentContinuationProblem(document.externalId, document.continuation)).toBeNull();
-    }
+    expect(document.continuation).toEqual({ of: base, part: index + 1, parts: documents.length });
+    expect(documentContinuationProblem(document.externalId, document.continuation)).toBeNull();
     const declared = itemsOf(document);
     expect(declared.length).toBeGreaterThan(0);
     // The stored turn ranges describe the same blocks as the items.
@@ -313,10 +310,10 @@ describe("renderConversationDay parts", () => {
     atMs: at(index),
   });
 
-  it("keeps a day within the limit as one document with no continuation", () => {
+  it("keeps a day within the limit as one document declared part 1 of 1", () => {
     const documents = renderConversationDay(options([turn(0, "one"), turn(1, "two")]));
     expect(documents).toHaveLength(1);
-    expect(documents[0]!.continuation).toBeUndefined();
+    expect(documents[0]!.continuation).toEqual({ of: base, part: 1, parts: 1 });
     expect(documents[0]!.externalId).toBe(base);
   });
 
@@ -416,7 +413,7 @@ describe("renderConversationDay parts", () => {
       options([turn(0, "a"), turn(1, "b")], { maxPartChars: 420 }),
     );
     expect(rest).toEqual([]);
-    expect(only!.continuation).toBeUndefined();
+    expect(only!.continuation).toEqual({ of: base, part: 1, parts: 1 });
     expect(itemsOf(only!).map((item) => item.parent)).toEqual([undefined, { id: "t0" }]);
   });
 });

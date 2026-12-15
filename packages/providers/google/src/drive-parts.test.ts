@@ -68,7 +68,7 @@ describe("GoogleDriveSource, a text longer than one document carries", () => {
     expect(doc.content).toBe(`${HEADER}${text}`);
     expect(doc.externalId).toBe("file-1");
     expect(doc.title).toBe("notes.txt");
-    expect(doc.continuation).toBeUndefined();
+    expect(doc.continuation).toEqual({ of: "file-1", part: 1, parts: 1 });
     expect(doc.extractedContentHash).toBe(computeContentHash(text));
     expect((result.cursor as { largeFiles?: unknown }).largeFiles).toBeUndefined();
   });
@@ -78,7 +78,7 @@ describe("GoogleDriveSource, a text longer than one document carries", () => {
     serveText(drive, "x".repeat(DRIVE_MAX_CONTENT_SIZE - 1));
     const result = await source.sync(null);
     expect(result.documents).toHaveLength(1);
-    expect(result.documents[0].continuation).toBeUndefined();
+    expect(result.documents[0].continuation).toEqual({ of: "file-1", part: 1, parts: 1 });
   });
 
   test("an empty text keeps the heading with no trailing line break", async () => {
@@ -245,13 +245,13 @@ describe("GoogleDriveSource, a text longer than one document carries", () => {
     expect(larger.documents[2].continuation).toEqual({ of: "file-1", part: 3, parts: 3 });
     expect((larger.cursor as { largeFiles?: unknown }).largeFiles).toEqual({ "file-1": 3 });
 
-    // Back to one document: no continuation, which is what tells the gateway
-    // to remove the parts it holds, and nothing left in the cursor.
+    // Back to one document: it declares part 1 of 1, which is what tells the
+    // gateway to remove the parts it holds, and nothing is left in the cursor.
     serveChanges(drive, [change]);
     serveText(drive, "short again");
     const shrunk = await source.sync(larger.cursor);
     expect(shrunk.documents).toHaveLength(1);
-    expect(shrunk.documents[0].continuation).toBeUndefined();
+    expect(shrunk.documents[0].continuation).toEqual({ of: "file-1", part: 1, parts: 1 });
     expect(shrunk.documents[0].externalId).toBe("file-1");
     expect((shrunk.cursor as { largeFiles?: unknown }).largeFiles).toBeUndefined();
   });

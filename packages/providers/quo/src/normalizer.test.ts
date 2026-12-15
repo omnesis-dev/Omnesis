@@ -21,7 +21,7 @@ import type { DocumentInput } from "@omnesis/types";
 function normalizeMessage(...args: Parameters<typeof normalizeMessageParts>): DocumentInput {
   const documents = normalizeMessageParts(...args);
   expect(documents).toHaveLength(1);
-  expect(documents[0]!.continuation).toBeUndefined();
+  expect(documents[0]!.continuation).toEqual({ of: documents[0]!.externalId, part: 1, parts: 1 });
   return documents[0]!;
 }
 
@@ -355,7 +355,7 @@ describe("a message longer than one document carries", () => {
       expect(docs).toHaveLength(1);
       expect(docs[0]!.content).toBe(`${text}\n${FACTS}`);
       expect(docs[0]!.content).not.toContain("…");
-      expect("continuation" in docs[0]!).toBe(false);
+      expect(docs[0]!.continuation).toEqual({ of: docs[0]!.externalId, part: 1, parts: 1 });
     }
   });
 
@@ -426,7 +426,7 @@ describe("a message longer than one document carries", () => {
     const ids = (length: number) => incoming("z".repeat(length)).map((d) => d.continuation?.parts);
     expect(ids(MAX_TEXT_CHARS * 2 + 1)).toEqual([3, 3, 3]);
     expect(ids(MAX_TEXT_CHARS + 1)).toEqual([2, 2]);
-    expect(ids(MAX_TEXT_CHARS)).toEqual([undefined]);
+    expect(ids(MAX_TEXT_CHARS)).toEqual([1]);
   });
 });
 

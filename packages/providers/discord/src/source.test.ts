@@ -757,7 +757,7 @@ describe("DiscordSource items and long days", () => {
     fake.messages.set("10", all.slice(0, 20));
     const single = await drain(src, two.cursor);
     expect(single.docs.map((d) => d.externalId)).toEqual(["10:2026-03-08"]);
-    expect(single.docs[0]).not.toHaveProperty("continuation");
+    expect(single.docs[0].continuation).toEqual({ of: "10:2026-03-08", part: 1, parts: 1 });
     expect(tombstones(single)).toEqual(["10:2026-03-08#part-2"]);
     expect(single.cursor.channels["10"]).not.toHaveProperty("lastParts");
 

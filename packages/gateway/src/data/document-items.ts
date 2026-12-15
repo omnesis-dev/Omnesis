@@ -26,6 +26,7 @@
 
 import {
   DOCUMENT_ITEM_FLAGS,
+  continuationDeclaresWhole,
   documentContinuationProblem,
   documentItemsProblem,
   itemFingerprint,
@@ -320,12 +321,22 @@ export interface ContinuationBase {
  * be). Runs on the writer, with the document.
  *
  * A part says how many parts there are now, and every stored part of the
- * same whole takes that count. A document that says nothing about
- * continuation is a whole on its own: any record of it as a part goes, and
- * the parts stored under its id are told there is one, whether or not it was
- * itself recorded as their first. In both cases a stored part numbered past
- * the count is one the source no longer writes;
+ * same whole takes that count. A document that declares itself part 1 of 1
+ * is a whole on its own: any record of it as a part goes, and the parts
+ * stored under its id are told there is one, whether or not it was itself
+ * recorded as their first. In both cases a stored part numbered past the
+ * count is one the source no longer writes;
  * {@link staleContinuationDocumentIds} finds it.
+ *
+ * A document that declares no continuation at all says nothing about the
+ * parts around it: it comes from a producer that cannot split (an older
+ * build, or an older replica that cuts the body short), so it cannot tell a
+ * whole that shrank from one it could not render in full. Its own body is
+ * stored, and the later parts stored under its id stay with their count
+ * until a producer that splits writes the whole again. Until then the first
+ * part holds the older producer's text and the later parts the last split
+ * rendering, so nothing written by either is lost from search. A later part
+ * arriving that way is recorded as a document of its own.
  */
 export function writeDocumentContinuation(
   db: Db,
@@ -339,17 +350,13 @@ export function writeDocumentContinuation(
   continuation: DocumentContinuation | undefined,
 ): ContinuationBase | null {
   if (!continuation) {
-    const own = db
-      .prepare<[string], { part: number }>(
-        "SELECT part FROM document_continuations WHERE document_id = ?",
-      )
-      .get(document.id);
-    if (own) {
-      db.prepare("DELETE FROM document_continuations WHERE document_id = ?").run(document.id);
-      // A later part arriving as a document of its own says nothing about
-      // the parts around it; only the first part stands for the whole.
-      if (own.part !== 1) return null;
-    }
+    db.prepare("DELETE FROM document_continuations WHERE document_id = ? AND part != 1").run(
+      document.id,
+    );
+    return null;
+  }
+  if (continuationDeclaresWhole(continuation)) {
+    db.prepare("DELETE FROM document_continuations WHERE document_id = ?").run(document.id);
     const later = db
       .prepare(
         `UPDATE document_continuations SET parts = 1
@@ -436,6 +443,51 @@ export function staleContinuationDocumentIds(db: Db, bases: Iterable<Continuatio
 const WHOLE_LOOKUP_CHUNK = 500;
 
 /**
+ * The external id of the whole each of `externalIds` is stored as a part of,
+ * read from the stored continuation rows: the first part names itself. An id
+ * stored as no part names nothing, so a `#part-N` suffix alone groups nothing.
+ */
+function storedWholeBases(
+  db: Db,
+  sourceId: string,
+  streamId: string,
+  externalIds: readonly string[],
+): Set<string> {
+  const bases = new Set<string>();
+  for (let from = 0; from < externalIds.length; from += WHOLE_LOOKUP_CHUNK) {
+    const chunk = externalIds.slice(from, from + WHOLE_LOOKUP_CHUNK);
+    const rows = db
+      .prepare<unknown[], { base_external_id: string }>(
+        `SELECT DISTINCT c.base_external_id
+           FROM documents d JOIN document_continuations c ON c.document_id = d.id
+          WHERE d.source_id = ? AND d.stream_id = ?
+            AND d.external_id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .all(sourceId, streamId, ...chunk);
+    for (const row of rows) bases.add(row.base_external_id);
+  }
+  return bases;
+}
+
+/**
+ * {@link wholeExternalIds} together with the id of each whole those parts
+ * belong to, whether or not a document is stored under that id. A delete for
+ * good tombstones that id too: the tombstone of a whole's own id suppresses
+ * every part it has later, and the whole itself when it returns, even when
+ * only a later part was stored when it was deleted.
+ */
+export function wholeExternalIdsWithBases(
+  db: Db,
+  sourceId: string,
+  streamId: string,
+  externalIds: readonly string[],
+): string[] {
+  const whole = wholeExternalIds(db, sourceId, streamId, externalIds);
+  if (whole.length === 0 || !sourceHasContinuations(db, sourceId, streamId)) return whole;
+  return [...new Set([...whole, ...storedWholeBases(db, sourceId, streamId, whole)])];
+}
+
+/**
  * The external ids of every stored document that shares a split whole with
  * one of `externalIds`, the given ids included: naming the first part or any
  * later one names them all. An id that is no part of a split whole stands
@@ -452,19 +504,7 @@ export function wholeExternalIds(
   }
   // A named id is a whole's base either because it is stored as a part of
   // that whole, or because parts are stored under it while it is not.
-  const bases = new Set(externalIds);
-  for (let from = 0; from < externalIds.length; from += WHOLE_LOOKUP_CHUNK) {
-    const chunk = externalIds.slice(from, from + WHOLE_LOOKUP_CHUNK);
-    const rows = db
-      .prepare<unknown[], { base_external_id: string }>(
-        `SELECT DISTINCT c.base_external_id
-           FROM documents d JOIN document_continuations c ON c.document_id = d.id
-          WHERE d.source_id = ? AND d.stream_id = ?
-            AND d.external_id IN (${chunk.map(() => "?").join(", ")})`,
-      )
-      .all(sourceId, streamId, ...chunk);
-    for (const row of rows) bases.add(row.base_external_id);
-  }
+  const bases = new Set([...externalIds, ...storedWholeBases(db, sourceId, streamId, externalIds)]);
   const whole = new Set(externalIds);
   const baseIds = [...bases];
   for (let from = 0; from < baseIds.length; from += WHOLE_LOOKUP_CHUNK) {

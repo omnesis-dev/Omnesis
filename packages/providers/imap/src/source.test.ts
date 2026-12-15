@@ -1438,7 +1438,7 @@ describe("an IMAP message too long for one document", () => {
       expect(doc!.title).toBe("Report");
       expect(doc!.content).toBe(`# Report\n${HEADER}${body}`.replace(/\n$/, ""));
       expect(doc!.contentHash).toBe(computeContentHash(doc!.content));
-      expect("continuation" in doc!).toBe(false);
+      expect(doc!.continuation).toEqual({ of: ID, part: 1, parts: 1 });
       expect(result.presentExternalIds).toEqual([ID]);
       expect(result.cursor).toEqual({
         phase: "incremental",

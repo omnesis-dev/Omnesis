@@ -328,6 +328,7 @@ describe("declaring items on ingest", () => {
 
   describe("a split document", () => {
     const BASE = "team/2026-03-02";
+    const WHOLE = { of: BASE, part: 1, parts: 1 };
     const parts = (total: number, label: string, base = BASE) =>
       Array.from({ length: total }, (_, index) =>
         plain(continuationExternalId(base, index + 1), `${label} part ${index + 1}`, {
@@ -417,10 +418,10 @@ describe("declaring items on ingest", () => {
         documents: keptIds.map((id, index) => ({ id, part: index + 1 })),
       });
 
-      // Back to one document sent without a continuation: the remaining later
-      // part goes the same way, and the first part stops being a part.
+      // Back to one document declared whole: the remaining later part goes
+      // the same way, and the first part stops being a part.
       const third = await page({
-        documents: [plain(BASE, "a quiet day after all")],
+        documents: [plain(BASE, "a quiet day after all", { continuation: WHOLE })],
         cursor: { position: 3 },
       });
       expect(await third.json()).toMatchObject({
@@ -528,7 +529,7 @@ describe("declaring items on ingest", () => {
       await push([...parts(3, "long day"), ...parts(2, "another day", "team/2026-03-03")]);
       const staleIds = partIds([2, 3]);
       for (const id of staleIds) indexChunks(id, 1);
-      const res = await push([plain(BASE, "the whole day in one body")]);
+      const res = await push([plain(BASE, "the whole day in one body", { continuation: WHOLE })]);
       expect(await res.json()).toEqual({ ingested: 1, stalePartsDeleted: 2 });
       expect(storedExternalIds()).toEqual([BASE, "team/2026-03-03", "team/2026-03-03#part-2"]);
       for (const id of staleIds) expect(chunkCount(id)).toBe(0);
@@ -536,8 +537,16 @@ describe("declaring items on ingest", () => {
       expect((await read("team/2026-03-03")).continuation).toMatchObject({ part: 1, parts: 2 });
 
       // Pushing the same whole again removes nothing more.
-      const again = await push([plain(BASE, "the whole day in one body")]);
+      const again = await push([plain(BASE, "the whole day in one body", { continuation: WHOLE })]);
       expect(await again.json()).toEqual({ ingested: 1 });
+    });
+
+    test("a push of one document declaring no continuation removes no part", async () => {
+      await push(parts(3, "long day"));
+      const res = await push([plain(BASE, "a day cut short by a producer that cannot split")]);
+      expect(await res.json()).toEqual({ ingested: 1 });
+      expect(storedExternalIds()).toEqual([BASE, `${BASE}#part-2`, `${BASE}#part-3`]);
+      expect((await read(BASE)).continuation).toMatchObject({ part: 1, parts: 3 });
     });
 
     test("a sync page naming the document deletes every part, counted and cleaned", async () => {
@@ -606,11 +615,11 @@ describe("declaring items on ingest", () => {
       expect((await read(BASE)).continuation).toMatchObject({ part: 1, parts: 3 });
     });
 
-    test("a whole pushed without a continuation removes later parts left under its id", async () => {
+    test("a whole pushed declared whole removes later parts left under its id", async () => {
       await push(parts(3, "long day"));
       // Only the first part's row is gone; its later parts are still stored.
       db.prepare("DELETE FROM documents WHERE external_id = ?").run(BASE);
-      const res = await push([plain(BASE, "the whole day in one body")]);
+      const res = await push([plain(BASE, "the whole day in one body", { continuation: WHOLE })]);
       expect(await res.json()).toEqual({ ingested: 1, stalePartsDeleted: 2 });
       expect(storedExternalIds()).toEqual([BASE]);
     });

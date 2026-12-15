@@ -125,6 +125,12 @@ export interface DocumentItems {
  * whole thing would have had; later parts take their own. Every part names
  * that first id as `of` and says how many parts there are now, so the gateway
  * can remove a part that no longer exists when the whole shrinks.
+ *
+ * A source that splits declares a whole that fits in one document as part 1
+ * of 1: that is what tells the gateway the whole is complete in one document
+ * now, so any later parts it stored go. A document that declares no
+ * continuation comes from a producer that does not split, and the gateway
+ * leaves the later parts stored under its id as they are.
  */
 export interface DocumentContinuation {
   /** The `externalId` of part 1. */
@@ -137,6 +143,11 @@ export interface DocumentContinuation {
 
 /** The most parts one thing may be split into. */
 export const DOCUMENT_CONTINUATION_MAX_PARTS = 1_000;
+
+/** Whether a continuation declares a whole complete in one document: part 1 of 1. */
+export function continuationDeclaresWhole(continuation: DocumentContinuation): boolean {
+  return continuation.parts === 1;
+}
 
 /** The `externalId` of a part: part 1 is the base id itself. */
 export function continuationExternalId(base: string, part: number): string {
@@ -482,7 +493,8 @@ export interface ItemizedBlock {
 export interface ItemizedPart {
   content: string;
   items: DocumentItems;
-  continuation?: DocumentContinuation;
+  /** Part 1 of 1 when everything fits in one document. */
+  continuation: DocumentContinuation;
   externalId: string;
 }
 
@@ -493,8 +505,8 @@ export interface ItemizedPart {
  * `maxChars` (one oversized block still gets a part to itself) or past the
  * number of items one document may declare. Every part
  * starts with `header(part, parts)` and blocks are joined by `separator`.
- * When everything fits, the result is one part with no continuation, exactly
- * what the source produced before it could split.
+ * When everything fits, the result is one part with the content the source
+ * produced before it could split, declared part 1 of 1.
  */
 export function renderItemizedParts(options: {
   externalId: string;
@@ -596,12 +608,11 @@ export function renderItemizedParts(options: {
     });
     if (footer) out.append(footer(part, parts));
     const finished = out.finish();
-    const result: ItemizedPart = {
+    return {
       ...finished,
       externalId: continuationExternalId(externalId, part),
+      continuation: { of: externalId, part, parts },
     };
-    if (parts > 1) result.continuation = { of: externalId, part, parts };
-    return result;
   });
 }
 
@@ -659,7 +670,8 @@ export function splitTextAtBoundaries(text: string, maxChars: number): string[] 
 export interface TextPart {
   externalId: string;
   content: string;
-  continuation?: DocumentContinuation;
+  /** Part 1 of 1 when the body fits in one document. */
+  continuation: DocumentContinuation;
   /** This part's position, from 1, and how many there are. */
   part: number;
   parts: number;
@@ -673,8 +685,8 @@ export interface TextPart {
  * {@link splitTextAtBoundaries}; the blank space a cut falls after is not
  * kept at the end of that part, nor the line breaks at the start of the next,
  * and a piece that held nothing else makes no part. A body within
- * the limit yields one part with no continuation, `header(1, 1) + body +
- * footer(1, 1)`: exactly what the source produced before it could split.
+ * the limit yields one part declared part 1 of 1, `header(1, 1) + body +
+ * footer(1, 1)`: the content the source produced before it could split.
  */
 export function renderTextParts(options: {
   externalId: string;
@@ -706,14 +718,13 @@ export function renderTextParts(options: {
   const parts = pieces.length;
   return pieces.map((piece, index) => {
     const part = index + 1;
-    const result: TextPart = {
+    return {
       externalId: continuationExternalId(externalId, part),
       content: `${header(part, parts)}${piece}${footer ? footer(part, parts) : ""}`,
       part,
       parts,
+      continuation: { of: externalId, part, parts },
     };
-    if (parts > 1) result.continuation = { of: externalId, part, parts };
-    return result;
   });
 }
 
@@ -728,9 +739,17 @@ function isBlank(code: number): boolean {
 /**
  * Every `externalId` a whole of `parts` documents is stored under: the base
  * id, then one per later part. A source names all of them wherever it names
- * the whole: a snapshot, an exists-check, a deletion.
+ * the whole: a snapshot, an exists-check, a deletion. A count below 2 names
+ * the base id alone. A count that is not a safe integer, or is above
+ * {@link DOCUMENT_CONTINUATION_MAX_PARTS}, is refused before anything is
+ * allocated: it can only come from corrupt state.
  */
 export function continuationExternalIds(base: string, parts: number): string[] {
+  if (!Number.isSafeInteger(parts) || parts > DOCUMENT_CONTINUATION_MAX_PARTS) {
+    throw new Error(
+      `${base} cannot have ${parts} parts: a whole has at most ${DOCUMENT_CONTINUATION_MAX_PARTS}`,
+    );
+  }
   const ids = [base];
   for (let part = 2; part <= parts; part += 1) ids.push(continuationExternalId(base, part));
   return ids;

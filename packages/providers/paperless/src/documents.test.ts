@@ -441,7 +441,7 @@ describe("PaperlessDocumentsSource", () => {
     fake.editDocument(1, { content: "Short after all." });
     state = await tick(source, state.cursor);
     expect(docIds(state.pages)).toEqual(["1"]);
-    expect(state.pages[0]!.documents![0]!.continuation).toBeUndefined();
+    expect(state.pages[0]!.documents![0]!.continuation).toEqual({ of: "1", part: 1, parts: 1 });
     expect(state.cursor.parts).toBeUndefined();
     now += 25 * 60 * 60 * 1000;
     state = await tick(source, state.cursor);

@@ -74,7 +74,7 @@ describe("daily Slack normalizer", () => {
     );
     expect(doc.externalId).toBe("CEXAMPLE:2026-05-19");
     expect(doc.title).toBe("Example Workshop · workshop — 2026-05-19");
-    expect(doc).not.toHaveProperty("continuation");
+    expect(doc.continuation).toEqual({ of: "CEXAMPLE:2026-05-19", part: 1, parts: 1 });
     expect(doc.metadata.people).toEqual([
       { name: "River Example", role: "participant", lids: ["slack:TEXAMPLE-UOTHER0"] },
       {
@@ -670,7 +670,7 @@ describe("a Slack day longer than one document", () => {
     sound([...two, ...three, ...single]);
     expect([single.length, two.length, three.length]).toEqual([1, 2, 3]);
     expect(two.map((d) => d.continuation?.parts)).toEqual([2, 2]);
-    expect(single[0]).not.toHaveProperty("continuation");
+    expect(single[0].continuation).toEqual({ of: "CEXAMPLE:2026-05-19", part: 1, parts: 1 });
     expect(single[0].title).toBe("Example Workshop · workshop — 2026-05-19");
     // The first document of a growing day keeps its body: only later ones are added.
     expect(three[0].content).toBe(two[0].content);
@@ -727,7 +727,7 @@ describe("a Slack day longer than one document", () => {
     const lone = render("2026-05-19", [{ ts: slackTs(DAY_START), user: "UOTHER0", text: huge }]);
     sound(lone);
     expect(lone).toHaveLength(1);
-    expect(lone[0]).not.toHaveProperty("continuation");
+    expect(lone[0].continuation).toEqual({ of: "CEXAMPLE:2026-05-19", part: 1, parts: 1 });
     expect(words(lone[0], items(lone[0])[0])).toBe(huge);
   });
 });

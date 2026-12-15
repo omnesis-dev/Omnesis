@@ -116,6 +116,14 @@ describe("isOmatelCursor", () => {
     expect(isOmatelCursor({ render: 1, groups: { a: "0a" }, parts: { a: "2" } })).toBe(false);
     expect(isOmatelCursor({ render: 1, groups: { a: "0a" }, parts: [] })).toBe(false);
   });
+
+  it("refuses a part count no whole can have", () => {
+    const withParts = (a: number) => ({ render: 1, groups: { a: "0a" }, parts: { a } });
+    expect(isOmatelCursor(withParts(1_000))).toBe(true);
+    expect(isOmatelCursor(withParts(1_001))).toBe(false);
+    expect(isOmatelCursor(withParts(2 ** 60))).toBe(false);
+    expect(isOmatelCursor(withParts(Number.MAX_SAFE_INTEGER + 2))).toBe(false);
+  });
 });
 
 describe("cutoffMs", () => {

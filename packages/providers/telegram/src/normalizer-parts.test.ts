@@ -91,12 +91,8 @@ function expectSound(chat: StoredChat, messages: StoredMessage[], docs: Document
   docs.forEach((doc, index) => {
     expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
     expect(doc.externalId).toBe(continuationExternalId(base, index + 1));
-    if (docs.length === 1) {
-      expect(doc.continuation).toBeUndefined();
-    } else {
-      expect(doc.continuation).toEqual({ of: base, part: index + 1, parts: docs.length });
-      expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
-    }
+    expect(doc.continuation).toEqual({ of: base, part: index + 1, parts: docs.length });
+    expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
     expect(doc.items!.items.length).toBeLessThanOrEqual(DOCUMENT_ITEM_LIMITS.items);
     ids.push(...doc.items!.items.map((item) => item.id));
   });

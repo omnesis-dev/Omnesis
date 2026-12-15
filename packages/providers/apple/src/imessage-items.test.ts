@@ -1690,11 +1690,12 @@ describe("items read from chat.db", () => {
     expect([...second.docs.keys()]).toEqual([`${MAYA}:${D2}`]);
     expect(second.listed).toEqual([base, `${base}#part-2`, `${MAYA}:${D2}`].sort());
 
-    // Shorter, the day is one document again and its second part is no longer listed.
+    // Shorter, the day is one document again, declared part 1 of 1, and its
+    // second part is no longer listed.
     fx.deleteMessage(rows[2]!);
     const third = await run(second.cursor);
     expect([...third.docs.keys()]).toEqual([base]);
-    expect(third.docs.get(base)!.continuation).toBeUndefined();
+    expect(third.docs.get(base)!.continuation).toEqual({ of: base, part: 1, parts: 1 });
     expect(third.listed).toEqual([base, `${MAYA}:${D2}`].sort());
 
     // Long again, then emptied: the day is listed under neither id.

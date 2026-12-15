@@ -166,7 +166,7 @@ describe("TelegramMessagesSource.sync", () => {
       r.sim.pushDelete(JAMIE_CHAT.id, [7]);
       const shrunk = await r.source.sync(cursor);
       expect(shrunk.documents.map((d) => d.externalId)).toEqual([JAMIE_DAY]);
-      expect(shrunk.documents[0]!.continuation).toBeUndefined();
+      expect(shrunk.documents[0]!.continuation).toEqual({ of: JAMIE_DAY, part: 1, parts: 1 });
       expect(shrunk.deletedExternalIds).toEqual([PART_2]);
       // Accepted: nothing is removed twice.
       r.sim.pushEdit(JAMIE_CHAT.id, 1, "short", T0 + 7200);

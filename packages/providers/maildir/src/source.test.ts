@@ -1348,7 +1348,7 @@ describe("a message too long for one document", () => {
       { of: base, part: 3, parts: 3 },
     ]);
     const short = gateway.byTitle("Short");
-    expect(short.continuation).toBeUndefined();
+    expect(short.continuation).toEqual({ of: short.externalId, part: 1, parts: 1 });
     expect(first.present?.sort()).toEqual(
       [short.externalId, ...long.map((d) => d.externalId)].sort(),
     );

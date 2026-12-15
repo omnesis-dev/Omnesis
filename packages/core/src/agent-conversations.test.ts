@@ -79,7 +79,7 @@ const sourceId = SourceId("nova:local");
 function renderDay(options: RenderConversationDayOptions): DocumentInput {
   const documents = renderConversationDay(options);
   expect(documents).toHaveLength(1);
-  expect(documents[0].continuation).toBeUndefined();
+  expect(documents[0].continuation).toEqual({ of: documents[0].externalId, part: 1, parts: 1 });
   return documents[0];
 }
 

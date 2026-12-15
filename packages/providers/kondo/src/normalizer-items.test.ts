@@ -95,7 +95,7 @@ describe("the items of a LinkedIn chat day", () => {
         "**09:40** Sarah Mendez: Sure, Thursday works.",
       ].join("\n"),
     );
-    expect(doc!.continuation).toBeUndefined();
+    expect(doc!.continuation).toEqual({ of: "thread-a:2026-03-08", part: 1, parts: 1 });
     const [a, b] = itemsOf(doc!);
     expect(itemsOf(doc!)).toHaveLength(2);
     expect(shown(doc!, a!)).toBe("**09:15** Maya Reeves: Are you open to a Q4 budget review chat?");
@@ -501,7 +501,7 @@ describe("a day too long for one document", () => {
     const one = render(messages.slice(0, 100));
     expect([three.length, two.length, one.length]).toEqual([3, 2, 1]);
     expect(two.map((d) => d.continuation?.parts)).toEqual([2, 2]);
-    expect(one[0]!.continuation).toBeUndefined();
+    expect(one[0]!.continuation).toEqual({ of: "thread-a:2026-03-08", part: 1, parts: 1 });
     expect(one[0]!.externalId).toBe(BASE);
     // Growing at the end leaves the documents before the last as they were.
     expect(two[0]!.contentHash).toBe(three[0]!.contentHash);
@@ -560,7 +560,7 @@ describe("the exact size at which a day starts to continue", () => {
     const docs = render(messages);
     expect(docs).toHaveLength(1);
     expect(docs[0]!.content).toHaveLength(MAX_PART_CHARS);
-    expect(docs[0]!.continuation).toBeUndefined();
+    expect(docs[0]!.continuation).toEqual({ of: "thread-a:2026-03-08", part: 1, parts: 1 });
     expect(docs[0]!.content).toBe(
       referenceDays(messages, ["Maya Reeves"], "Sarah Mendez").get("2026-03-08")!.content,
     );
@@ -691,7 +691,7 @@ describe("randomly generated chats (fixed seed)", () => {
         );
         if (parts.length === 1) {
           expect(parts[0]!.content).toBe(reference.content);
-          expect(parts[0]!.continuation).toBeUndefined();
+          expect(parts[0]!.continuation).toEqual({ of: `${threadKey}:${day}`, part: 1, parts: 1 });
           continue;
         }
         split += 1;

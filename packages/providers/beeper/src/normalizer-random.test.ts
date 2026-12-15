@@ -288,15 +288,18 @@ function check(generated: Generated[], docsByChat: DocumentInput[][]): void {
         dayMessages.map((m) => beeperItemId(chat.id, m.id)),
       );
       parts.forEach((doc, index) => {
-        expect(doc.continuation?.part ?? 1).toBe(index + 1);
-        expect(doc.continuation?.parts ?? 1).toBe(parts.length);
+        expect(doc.continuation).toEqual({
+          of: parts[0]!.externalId,
+          part: index + 1,
+          parts: parts.length,
+        });
         expect(doc.metadata.extra?.messageCount).toBe(doc.items!.items.length);
         if (doc.content.length > MAX_PART_CHARS) expect(doc.items!.items).toHaveLength(1);
       });
       if (parts.length === 1) {
         // One document: the body chat days had before they declared items.
         const doc = parts[0]!;
-        expect(doc.continuation).toBeUndefined();
+        expect(doc.continuation).toEqual({ of: doc.externalId, part: 1, parts: 1 });
         expect(doc.content).toBe(
           [`# ${doc.title}`, "", ...dayMessages.map(expectedLine)].join("\n"),
         );
@@ -320,7 +323,8 @@ describe("randomized Beeper chats", () => {
         normalizeChat(chat, messages, { ...ctx, account }),
       );
       check(generated, docs);
-      for (const doc of docs.flat()) expect(doc.continuation).toBeUndefined();
+      for (const doc of docs.flat())
+        expect(doc.continuation).toEqual({ of: doc.externalId, part: 1, parts: 1 });
     }
   });
 

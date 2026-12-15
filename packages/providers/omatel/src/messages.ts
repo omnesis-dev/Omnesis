@@ -271,12 +271,12 @@ export function buildConversationDay(
     sourceId: opts.sourceId,
     externalId,
     title: `SMS with ${label} — ${day}${
-      continuation ? ` (part ${continuation.part} of ${continuation.parts})` : ""
+      continuation.parts > 1 ? ` (part ${continuation.part} of ${continuation.parts})` : ""
     }`,
     content,
     contentHash: computeContentHash(content),
     items,
-    ...(continuation ? { continuation } : {}),
+    continuation,
     metadata: {
       documentType: "conversation",
       tags: ["SMS"],

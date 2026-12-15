@@ -29,7 +29,7 @@ import type { DocumentInput } from "@omnesis/types";
 function normalizeCall(...args: Parameters<typeof normalizeCallParts>): DocumentInput {
   const documents = normalizeCallParts(...args);
   expect(documents).toHaveLength(1);
-  expect(documents[0]!.continuation).toBeUndefined();
+  expect(documents[0]!.continuation).toEqual({ of: documents[0]!.externalId, part: 1, parts: 1 });
   return documents[0]!;
 }
 
@@ -347,7 +347,7 @@ describe("a call longer than one document carries", () => {
     };
     const at = fill(MAX_CALL_BODY_CHARS);
     expect(at).toHaveLength(1);
-    expect(at[0]!.continuation).toBeUndefined();
+    expect(at[0]!.continuation).toEqual({ of: at[0]!.externalId, part: 1, parts: 1 });
     expect(bodyOf(at[0]!.content, 0, 1)).toHaveLength(MAX_CALL_BODY_CHARS);
     const under = fill(MAX_CALL_BODY_CHARS - 1);
     expect(under).toHaveLength(1);

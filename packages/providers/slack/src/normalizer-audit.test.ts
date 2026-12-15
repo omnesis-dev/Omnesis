@@ -280,7 +280,7 @@ describe("randomized Slack conversations", () => {
       const long = seed % 10 === 0;
       const messages = history(random, start, long);
       const stored = check(messages, seed);
-      if ([...stored.values()].some((d) => d.continuation)) split += 1;
+      if ([...stored.values()].some((d) => d.continuation!.parts > 1)) split += 1;
 
       // The order messages arrive in, and a message arriving twice, change nothing.
       const shuffled = [...messages, messages[0]].sort(() => random() - 0.5);
@@ -298,7 +298,7 @@ describe("randomized Slack conversations", () => {
         const docs = normalizeDay(CHANNEL, day, own, USERS, IDENTITY, ids);
         expect(docs, `seed ${seed}`).toHaveLength(1);
         expect(docs[0].content, `seed ${seed} ${day}`).toBe(reference);
-        expect(docs[0]).not.toHaveProperty("continuation");
+        expect(docs[0].continuation).toEqual({ of: `${CHANNEL.id}:${day}`, part: 1, parts: 1 });
         compared += 1;
       }
     }

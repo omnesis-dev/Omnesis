@@ -616,9 +616,11 @@ day of calls, a thread, a session).
 - **Parts.** Part 1 keeps the whole's `externalId`; later parts are
   `continuationExternalId(base, part)` (`<id>#part-N`) and every part carries
   `continuation: { of, part, parts }`. A body that fits yields one document
-  with no `continuation`, byte-identical to what the source wrote without
-  the builder. The source sends every part of a whole whenever it sends any,
-  so the gateway can remove the parts a shrunken whole no longer has. A
+  declared part 1 of 1, with the content the source wrote without the
+  builder; that declaration is what lets the gateway retire the parts the
+  whole had, and a document sent with no `continuation` leaves them stored.
+  The source sends every part of a whole whenever it sends any, so the
+  gateway can remove the parts a shrunken whole no longer has. A
   whole that renders nothing any more (a day whose every message was
   deleted) writes no document, so the source tombstones its base id itself.
   A snapshot lists the base id; later parts follow it.

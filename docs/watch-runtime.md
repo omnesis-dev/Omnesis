@@ -113,11 +113,17 @@ whose words changed is `edited`, one the ledger never held follows the rules
 for a new item, and one the declaration leaves out is `removed` then. So a
 message is announced once however the two devices take turns.
 
-The same holds for a split day. A device that does not split sends the whole
-as one document, and the later parts are deleted as parts the source no longer
-writes. The ledger remembers which document is the first part of each later
-part (`item_ledger_wholes`), and the items of a later part deleted while the
-first part stands without a declaration are kept, placed in the first part.
+The same holds for a split day. A device that splits declares a day that fits
+in one document as part 1 of 1, and only that declaration retires the later
+parts it stored. A device that does not split sends the day as one document
+with no continuation, often cut short at its own size limit; it cannot say
+whether the day shrank, so storage replaces the first part's body and keeps
+the later parts and their count. Until a device that splits writes the day
+again, the first part holds the older device's text and the later parts the
+last split rendering, so the end of the day stays searchable. The ledger
+remembers which document is the first part of each later part
+(`item_ledger_wholes`), and the items of a later part deleted while the first
+part stands without a declaration are kept, placed in the first part.
 They are `removed` when a declaration that does not list them arrives, or when
 the first part is deleted: a removal is journaled for a declaration that drops
 the item or for the deletion of the whole, never for a missing declaration.

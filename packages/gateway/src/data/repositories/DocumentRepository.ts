@@ -92,12 +92,14 @@ import {
   staleContinuationDocumentIds,
   wholeDocumentIds,
   wholeExternalIds,
+  wholeExternalIdsWithBases,
   writeDocumentContinuation,
   writeDocumentItems,
   type ContinuationBase,
   type PreparedDocumentItems,
 } from "../document-items.js";
 import {
+  continuationDeclaresWhole,
   documentContinuationProblem,
   type DocumentContinuation,
   type DocumentInput,
@@ -808,18 +810,21 @@ export function upsertDocuments(
         }
       }
       const declarations = doc.preparedItemDeclarations ?? prepareItemDeclarations(doc);
+      // A whole declared complete in one document is what every document of a
+      // source that splits says; it has parts to retire only where the source
+      // has stored a split document.
+      const declaresParts =
+        declarations.continuation !== undefined &&
+        !continuationDeclaresWhole(declarations.continuation);
       // An unchanged document stored nothing, yet what it declares about its
       // items may be new: a source that starts declaring them re-sends bodies
-      // the gateway already holds. So may what it no longer declares: the
-      // first part of a split whole that shrank to one document arrives
-      // unchanged and without a continuation. Only a document that declares
-      // something, or whose source has stored a split document, pays for the
-      // lookup.
+      // the gateway already holds. So may its continuation: the first part of
+      // a split whole that shrank to one document arrives unchanged, declared
+      // part 1 of 1. Only a document that declares items or parts, or whose
+      // source has stored a split document, pays for the lookup.
       const documentId =
         stored?.id ??
-        (declarations.items ||
-        declarations.continuation ||
-        hasStoredContinuations(doc.sourceId, streamId)
+        (declarations.items || declaresParts || hasStoredContinuations(doc.sourceId, streamId)
           ? documentIdStmt.get(doc.providerId, doc.sourceId, doc.externalId, streamId)?.id
           : undefined);
       if (documentId !== undefined) {
@@ -835,14 +840,14 @@ export function upsertDocuments(
           );
           if (wrote !== "unchanged") itemDeclarationChanges.push(documentId);
         }
-        // A document that declares no continuation is still looked at when
-        // its source stores split documents: it may have been a part, or
-        // parts may be stored under its id. One that declared a continuation
-        // nobody here can read has not said it is whole, so what is stored
-        // about it stays.
+        // A document declared whole, or declaring no continuation, is still
+        // looked at when its source stores split documents: it may have been
+        // a part, or parts may be stored under its id. One that declared a
+        // continuation nobody here can read has not said it is whole, so what
+        // is stored about it stays.
         if (
           !declarations.continuationUnreadable &&
-          (declarations.continuation || hasStoredContinuations(doc.sourceId, streamId))
+          (declaresParts || hasStoredContinuations(doc.sourceId, streamId))
         ) {
           const base = writeDocumentContinuation(
             db,
@@ -1292,9 +1297,13 @@ export function deleteDocumentForUser(
   // suffix match is anchored on the literal `/att/`; LIKE metacharacters
   // in the external_id (URLs carry `_`, `%`) are escaped so it can't
   // over-select an unrelated doc.
-  // A split document goes as one, whichever of its parts was named, and its
-  // tombstones cover every part so none can return as an orphan.
-  const whole = wholeExternalIds(db, sourceId, streamId, [externalId]);
+  // A split document goes as one, whichever of its parts was named. A delete
+  // for good also tombstones the whole's own id when only a later part is
+  // stored, so neither the whole nor any part it has later can return; a
+  // delete of this copy names only what is stored.
+  const whole = tombstone
+    ? wholeExternalIdsWithBases(db, sourceId, streamId, [externalId])
+    : wholeExternalIds(db, sourceId, streamId, [externalId]);
   const readChildren = db.prepare<[string, string, string, string], { external_id: string }>(
     `SELECT external_id FROM documents WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND external_id LIKE ? ESCAPE '\\'`,
   );

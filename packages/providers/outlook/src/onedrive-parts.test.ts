@@ -125,7 +125,7 @@ describe("OneDriveSource, a text longer than one document carries", () => {
     expect(doc.content).toBe(`${HEADER}${text}`);
     expect(doc.externalId).toBe("f1");
     expect(doc.title).toBe("notes.txt");
-    expect(doc.continuation).toBeUndefined();
+    expect(doc.continuation).toEqual({ of: "f1", part: 1, parts: 1 });
     expect(doc.extractedContentHash).toBe(computeContentHash(text));
     expect(result.cursor.largeFiles).toBeUndefined();
     expect(result.presentExternalIds).toEqual(["f1"]);
@@ -137,7 +137,7 @@ describe("OneDriveSource, a text longer than one document carries", () => {
     serveText(graph, "x".repeat(ONEDRIVE_MAX_CONTENT_SIZE - 1));
     const result = await createSource(graph).sync(null);
     expect(result.documents).toHaveLength(1);
-    expect(result.documents[0]!.continuation).toBeUndefined();
+    expect(result.documents[0]!.continuation).toEqual({ of: "f1", part: 1, parts: 1 });
   });
 
   test("one character over, with no line break anywhere, is two documents holding all of it", async () => {
@@ -268,10 +268,10 @@ describe("OneDriveSource, the parts of a file over its life", () => {
     texts.push("now short");
     graph.get.mockResolvedValueOnce(lastPage([makePdf("f1", { eTag: "v3" })], "delta-3"));
     const shrunk = await source.sync(cursor);
-    // One plain document: the gateway removes the stored parts past it.
+    // One document declaring part 1 of 1: the gateway removes the stored parts past it.
     expect(shrunk.documents).toHaveLength(1);
     expect(shrunk.documents[0]!.externalId).toBe("f1");
-    expect(shrunk.documents[0]!.continuation).toBeUndefined();
+    expect(shrunk.documents[0]!.continuation).toEqual({ of: "f1", part: 1, parts: 1 });
     expect(shrunk.cursor.largeFiles).toBeUndefined();
     expect(shrunk.deletedExternalIds).toEqual([]);
   });

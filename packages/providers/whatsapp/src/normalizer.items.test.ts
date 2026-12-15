@@ -888,7 +888,7 @@ describe("large days", () => {
   test("a day at the declaration's bound is one document; one past it continues in a second", () => {
     const atBound = day(manyMessages(DOCUMENT_ITEM_LIMITS.items));
     expect(itemsOf(atBound)).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
-    expect(atBound.continuation).toBeUndefined();
+    expect(atBound.continuation).toEqual({ of: `${GROUP}:${DATE}`, part: 1, parts: 1 });
 
     const messages = manyMessages(DOCUMENT_ITEM_LIMITS.items + 1);
     expect(() => day(messages)).toThrow(/2 documents/);

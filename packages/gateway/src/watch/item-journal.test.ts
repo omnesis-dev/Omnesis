@@ -417,13 +417,33 @@ describe("an item that moves between the parts of a split day", () => {
     expect(read(LIVE, DAY).changes).toEqual([]);
   });
 
-  it("is kept by the first part when a member that neither splits nor declares re-sends the whole", () => {
+  it("stays in its part when a member that neither splits nor declares re-sends the whole", () => {
     split([MORNING, INVOICE], [THANKS]);
     read(CREATED, DAY);
     read(CREATED, PART_2);
-    // The whole arrives as one document with no declaration, which deletes part 2.
-    const second = ghost(PART_2);
+    // The whole arrives as one document with no continuation and no item
+    // declaration: it cannot say the day shrank, so part 2 stays stored.
     send([MORNING, INVOICE, THANKS], { undeclared: true });
+    expect(
+      db.prepare("SELECT 1 FROM documents WHERE id = ?").get(facts(PART_2).docId),
+    ).toBeDefined();
+
+    const quiet = pass((batch) => [
+      batch.readDocument(facts(DAY), LIVE),
+      batch.readDocument(facts(PART_2), LIVE),
+    ]);
+    expect(quiet.changes).toEqual([]);
+    expect(ledgerDocOf("m-3")).toBe(facts(PART_2).docId);
+  });
+
+  it("is kept by the first part when a member that does not declare items re-sends the whole", () => {
+    split([MORNING, INVOICE], [THANKS]);
+    read(CREATED, DAY);
+    read(CREATED, PART_2);
+    // The whole arrives declared part 1 of 1 with no item declaration, which
+    // deletes part 2.
+    const second = ghost(PART_2);
+    send([MORNING, INVOICE, THANKS], WHOLE_UNDECLARED);
     expect(
       db.prepare("SELECT 1 FROM documents WHERE id = ?").get(second.docId),
       "the write left the later part stored",
@@ -452,7 +472,7 @@ describe("an item that moves between the parts of a split day", () => {
     read(CREATED, DAY);
     read(CREATED, PART_2);
     const second = ghost(PART_2);
-    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    send([MORNING, INVOICE, THANKS], WHOLE_UNDECLARED);
     pass((batch) => [batch.removeDocument(second)]);
 
     const first = ghost(DAY);
@@ -466,7 +486,7 @@ describe("an item that moves between the parts of a split day", () => {
     read(CREATED, DAY);
     read(CREATED, PART_2);
     const second = ghost(PART_2);
-    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    send([MORNING, INVOICE, THANKS], WHOLE_UNDECLARED);
     pass((batch) => [batch.removeDocument(second)]);
 
     send([MORNING, INVOICE]);
@@ -483,6 +503,9 @@ describe("an item that moves between the parts of a split day", () => {
     const gone = pass((batch) => [batch.removeDocument(second)]);
     expect(gone.changes).toEqual(["removed:m-3"]);
   });
+
+  /** The whole sent as one document declared part 1 of 1, with no item declaration. */
+  const WHOLE_UNDECLARED = { undeclared: true, part: { part: 1, parts: 1 } } as const;
 
   /** A document's facts captured before it is deleted, as a deletion record keeps them. */
   function ghost(externalId: string): ItemJournalDocument {

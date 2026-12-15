@@ -684,7 +684,7 @@ describe("Slack sync", () => {
     h.server.messages = many(10);
     const single = await cycle(h, again.cursor);
     expect(single.docs.map((d) => d.externalId)).toEqual(["CEXAMPLE:2026-05-19"]);
-    expect(single.docs[0]).not.toHaveProperty("continuation");
+    expect(single.docs[0].continuation).toEqual({ of: "CEXAMPLE:2026-05-19", part: 1, parts: 1 });
     expect(single.deleted).toEqual(["CEXAMPLE:2026-05-19#part-2", "CEXAMPLE:2026-05-19#part-3"]);
 
     h.server.messages = many(450);

@@ -148,10 +148,11 @@ export function redactWebDocument(document: DocumentInput): DocumentInput {
 }
 
 /**
- * A redacted web document as the documents it is stored as: itself when its
- * text fits one document, otherwise that text divided at paragraph and line
- * ends into continuation parts. Every part carries the page's address and
- * metadata, and its own content hash; the first keeps the page's id and
+ * A redacted web document as the documents it is stored as: itself, declared
+ * part 1 of 1, when its text fits one document, so the parts a longer capture
+ * of the page left are retired; otherwise that text divided at paragraph and
+ * line ends into continuation parts. Every part carries the page's address
+ * and metadata, and its own content hash; the first keeps the page's id and
  * title. A document that already declares its place in a whole, or that is
  * not a captured page, is returned as it is.
  */
@@ -159,10 +160,12 @@ export function splitWebDocument(document: DocumentInput): DocumentInput[] {
   if (
     !isWebSourceId(document.sourceId) ||
     typeof document.content !== "string" ||
-    document.content.length <= MAX_CAPTURED_TEXT_CHARS ||
     document.continuation !== undefined
   ) {
     return [document];
+  }
+  if (document.content.length <= MAX_CAPTURED_TEXT_CHARS) {
+    return [{ ...document, continuation: { of: document.externalId, part: 1, parts: 1 } }];
   }
   // Item positions describe the undivided text; no part can keep them.
   const page: DocumentInput = { ...document };
@@ -182,7 +185,7 @@ export function splitWebDocument(document: DocumentInput): DocumentInput[] {
         : `${page.title} (part ${part} of ${total})`,
     content,
     contentHash: computeContentHash(content),
-    ...(continuation ? { continuation } : {}),
+    continuation,
   }));
 }
 

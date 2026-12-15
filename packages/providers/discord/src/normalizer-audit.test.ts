@@ -233,12 +233,12 @@ function expectSound(docs: readonly DocumentInput[], messages: readonly DiscordM
   for (const doc of docs) for (const item of doc.items!.items) homeOf.set(item.id, doc.externalId);
   docs.forEach((doc, index) => {
     expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
-    if (docs.length > 1) {
-      expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
-      expect(doc.continuation).toMatchObject({ part: index + 1, parts: docs.length });
-    } else {
-      expect(doc).not.toHaveProperty("continuation");
-    }
+    expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
+    expect(doc.continuation).toEqual({
+      of: docs[0].externalId,
+      part: index + 1,
+      parts: docs.length,
+    });
     expect(doc.metadata.extra?.messageCount).toBe(doc.items!.items.length);
     for (const item of doc.items!.items) {
       expect(seen.has(item.id)).toBe(false);
