@@ -89,6 +89,60 @@ export interface QueuedDocument {
    * when it was written, not by what the source was doing.
    */
   readonly replaying: boolean;
+  /**
+   * What earlier writes of the same document, already journaled, add to the
+   * reading of its items. Set by the drain on the document's newest entry when
+   * it journals the older ones and holds this one back.
+   */
+  readonly priorWrites?: QueuedItemContext;
+}
+
+/**
+ * The circumstances of every write a reading of a document's items covers.
+ *
+ * Items are read once per document, at its newest queued write: the stored
+ * items are those of that write, so only its projection describes them.
+ * Whatever the older writes knew that the newest does not is folded in here.
+ */
+export interface QueuedItemContext {
+  /** One of the writes created the document. */
+  readonly created: boolean;
+  /** The earliest time the gateway had held the body before any of the writes. */
+  readonly bodyHeldAtMs?: number;
+  /** When the oldest of the writes was captured. */
+  readonly firstAt: number;
+  /** A write that changed the body or the declaration arrived while the source replayed history. */
+  readonly replayedItems: boolean;
+  /** A write that changed the body or the declaration arrived live. */
+  readonly liveItems: boolean;
+}
+
+/** One write's own contribution to a {@link QueuedItemContext}. */
+export function itemContextOf(entry: QueuedDocument): QueuedItemContext {
+  const changedItems = entry.contentChanged || entry.itemsOnly === true;
+  const own: QueuedItemContext = {
+    created: entry.op === "created",
+    ...(entry.bodyHeldAtMs === undefined ? {} : { bodyHeldAtMs: entry.bodyHeldAtMs }),
+    firstAt: entry.at,
+    replayedItems: changedItems && entry.replaying,
+    liveItems: changedItems && !entry.replaying,
+  };
+  return entry.priorWrites ? mergeItemContexts(entry.priorWrites, own) : own;
+}
+
+/** Two contexts as one, for writes that are read together. */
+export function mergeItemContexts(a: QueuedItemContext, b: QueuedItemContext): QueuedItemContext {
+  const heldAt = Math.min(
+    a.bodyHeldAtMs ?? Number.POSITIVE_INFINITY,
+    b.bodyHeldAtMs ?? Number.POSITIVE_INFINITY,
+  );
+  return {
+    created: a.created || b.created,
+    ...(Number.isFinite(heldAt) ? { bodyHeldAtMs: heldAt } : {}),
+    firstAt: Math.min(a.firstAt, b.firstAt),
+    replayedItems: a.replayedItems || b.replayedItems,
+    liveItems: a.liveItems || b.liveItems,
+  };
 }
 
 /** An analytics row handed to the drain by its durable outbox (or a unit fixture). */

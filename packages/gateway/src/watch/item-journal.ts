@@ -287,6 +287,18 @@ export class ItemJournalBatch {
     return head.items_hash === this.known(docId) ? 0 : head.item_count;
   }
 
+  /**
+   * The content hash of the body a document's stored items describe, or
+   * undefined when it stores none.
+   */
+  declaredBody(docId: string): string | undefined {
+    return this.db
+      .prepare<[string], { content_hash: string }>(
+        "SELECT content_hash FROM document_item_layouts WHERE document_id = ?",
+      )
+      .get(docId)?.content_hash;
+  }
+
   /** Read a stored document's items against the ledger. */
   readDocument(document: ItemJournalDocument, mode: ItemJournalMode): ItemJournalOutcome {
     const events: NewJournalEvent[] = [];

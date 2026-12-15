@@ -135,6 +135,18 @@ on its own signal (`document.items_declared`). Its items are read against the
 ledger like any other's; no `doc.event` is written, because the document did
 not change, so no document watch wakes on it.
 
+Several writes to one document can wait for the same drain. Each journals its
+own `doc.event`, but the items are read once, at the newest write: the stored
+items are that write's, so its title, metadata and content hash are the ones
+its item events carry. The older writes contribute what the newest cannot
+know: whether one of them created the document, the earliest time the gateway
+held the body before them, and whether the writes that changed the body or the
+declaration replayed history. When the newest write is held back — past the
+batch, waiting for its people, over the item budget — that context is handed
+to it, so the reading is the same whichever drain makes it. A write stored
+before its own event reached the queue has its items read with the stored
+document's facts, which describe them.
+
 One drain does at most 5,000 items of work, an item compared counting as one
 and an item announced as twenty more. A document that would take the drain
 past that waits, whole, for the next one; a single document larger than the
@@ -181,8 +193,12 @@ these hold:
 An `edited` event follows the second and third rules, and is also silent while
 the source was replaying its history when the document arrived (a bootstrap, a
 resync or an import that meets different words in a message has met a change
-of unknown age). The live-since instant does not apply to an edit: words that
-change today on a message from before the account was connected changed today.
+of unknown age). Of several writes read together, only those that changed the
+body or the declaration count: an edit is silent when one of them replayed,
+announced when only live ones did, and when a replayed and a live write both
+changed the words, which made the edit cannot be told and it is silent. The
+live-since instant does not apply to an edit: words that change today on a
+message from before the account was connected changed today.
 
 These rules compare two clocks, the source's for the item and the gateway's for
 the instants, and make no allowance between them. Any allowance would announce
