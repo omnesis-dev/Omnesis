@@ -124,11 +124,23 @@ posixTest(
       body: JSON.stringify({
         model: instance.resource.modelId,
         messages: [{ role: "user", content: "Fixture check" }],
+        tools: [
+          { type: "function", function: { name: "example", description: "x".repeat(80 * 1024) } },
+        ],
         stream: true,
       }),
     });
     expect(await turn.text()).toContain("data: [DONE]");
     expect(instance.evidence.scriptedRequests()).toBe(1);
+    const oversized = await fetch(instance.resource.modelOrigin + "/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: instance.resource.modelId,
+        messages: [{ role: "user", content: "x".repeat(1024 * 1024) }],
+      }),
+    });
+    expect(oversized.status).toBe(400);
     expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBe(previousTls);
     expect(process.env.NODE_OPTIONS).toBe(previousOptions);
     expect(instance.evidence.productionDnsQueries.size).toBe(0);

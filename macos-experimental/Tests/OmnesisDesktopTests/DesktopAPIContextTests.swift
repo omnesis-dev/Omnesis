@@ -488,6 +488,80 @@ final class DesktopAPIContextTests: XCTestCase {
         try await wait { try DesktopAccessibilityDriver.contains("Your library is using", in: mounted.host) }
     }
 
+    func testBackupRefreshesTheSavedFileWithoutWaitingForTheIdlePoll() async throws {
+        try await exerciseGeneration(kind: "backup")
+    }
+
+    func testExportRefreshesWhileItsPageIsVisible() async throws {
+        try await exerciseGeneration(kind: "export")
+    }
+
+    private func exerciseGeneration(kind: String) async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let fileID = String(repeating: "a", count: 64)
+        let file: [String: Any] = [
+            "id": fileID, "kind": kind, "createdAt": "2026-01-10T10:00:00Z", "bytes": 1024, "encrypted": true,
+        ]
+        func routes(running: Bool, saved: Bool, holdStatus: Bool = false) -> [String: Any] {
+            [
+                "GET /admin/artifacts": ["body": ["items": saved ? [file] : []]],
+                "GET /admin/backup/status": ["hold": holdStatus, "body": ["running": running && kind == "backup"]],
+                "GET /admin/export/status": ["hold": holdStatus, "body": ["running": running && kind == "export"]],
+                "POST /admin/\(kind)": ["hold": true, "status": 202, "body": ["\(kind)Id": "fictional-run"]],
+            ]
+        }
+        try await pair.configureA(routes(running: false, saved: false))
+        let store = DesktopStore(startRuntime: false)
+        store.api = pair.apiA
+        let mounted = mount(.backups, store: store)
+        defer { mounted.window.close() }
+        let host = mounted.host
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { try DesktopAccessibilityDriver.contains("Nothing saved yet", in: host) }
+        if kind == "export" {
+            let open = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: host).first {
+                $0.accessibilityRole() == .button && $0.hasAccessibleName("Export your information")
+            })
+            XCTAssertTrue(open.accessibilityPerformPress())
+            try await wait { (try? DesktopAccessibilityDriver.element("export-create", in: host).isAccessibilityEnabled()) == true }
+        }
+        try DesktopAccessibilityDriver.press("\(kind)-create", in: host)
+        try await wait { try await pair.writesA().count == 1 }
+        try await pair.configureA(routes(running: true, saved: false))
+        let start = try await pair.requestsA().count
+        try await pair.releaseA()
+        let working = kind == "backup" ? "Backing up your library" : "Exporting…"
+        try await wait { try DesktopAccessibilityDriver.contains(working, in: host) }
+        if kind == "backup" { XCTAssertFalse(try DesktopAccessibilityDriver.contains("Nothing saved yet", in: host)) }
+        try await wait { try await pair.requestsA().dropFirst(start).contains { $0.path == "/admin/artifacts" } }
+        // Publish the new file only as the two completion responses are released.
+        try await pair.configureA(routes(running: false, saved: false, holdStatus: true))
+        let checkpoint = try await pair.requestsA().count
+        try await wait {
+            let paths = try await pair.requestsA().dropFirst(checkpoint).map(\.path)
+            return paths.contains("/admin/backup/status") && paths.contains("/admin/export/status")
+        }
+        let waiting = try await pair.requestsA()
+        XCTAssertFalse(waiting.dropFirst(checkpoint).contains { $0.path == "/admin/artifacts" })
+        try await pair.configureA(routes(running: false, saved: true))
+        try await pair.releaseA()
+        try await wait {
+            if kind == "backup" {
+                return try DesktopAccessibilityDriver.elements(in: host).contains {
+                    $0.accessibilityIdentifier() == "backup-actions-" + fileID
+                }
+            }
+            return try !DesktopAccessibilityDriver.contains(working, in: host) &&
+                DesktopAccessibilityDriver.element("export-create", in: host).isAccessibilityEnabled()
+        }
+        let requests = try await pair.requestsA()
+        let writes = requests.filter { $0.method == "POST" }
+        XCTAssertEqual(writes.map(\.path), ["/admin/\(kind)"])
+        if kind == "export" { XCTAssertEqual(writes.first?.body?["format"] as? String, "json") }
+        XCTAssertTrue(requests.dropFirst(waiting.count).contains { $0.path == "/admin/artifacts" })
+    }
+
     func testMemoryAndBackupButtonsCannotReuseReviewedOldContext() async throws {
         let pair = try await ContextHTTPPair.start()
         defer { pair.stop() }
