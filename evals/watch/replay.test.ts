@@ -15,6 +15,7 @@ const entry: Case = {
   tags: ["quiet"],
 };
 const world: World = {
+  owner: { name: "Owner", emails: ["maya@example.org"] },
   start,
   end,
   events: [
@@ -59,7 +60,9 @@ function fake() {
 
 it("withholds future arrivals until after installation and settles an idle end", async () => {
   const { actions, g } = fake();
-  const { rows, definitions } = await replay(trial, () => g);
+  const makeGateway = vi.fn(() => g);
+  const { rows, definitions } = await replay(trial, makeGateway);
+  expect(makeGateway).toHaveBeenCalledWith(world.events[1].at, trial.url, world.owner);
   expect(actions).toEqual([
     "start",
     world.events[1].at,

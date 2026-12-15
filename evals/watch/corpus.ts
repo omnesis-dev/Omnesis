@@ -12,6 +12,7 @@ import { ItemizedText, type DocumentItemFacts } from "@omnesis/types";
 import type { Arrival } from "./types.js";
 
 const self = "john.smith@example.com";
+export const owner = { name: "John Smith", emails: [self] };
 const google = `google:${self}`;
 const chatId = "stage-crew:2027-03-01";
 const bankId = "plaid-item-johnsmith";

@@ -5,7 +5,7 @@
 import "../../packages/collector/src/e2e/synth-env.js";
 // eslint-disable-next-line no-restricted-imports -- no package export for the E2E harness
 import { SyntheticE2EHarness } from "../../packages/collector/src/e2e/synth-harness.js";
-import type { Arrival } from "./types.js";
+import type { Arrival, World } from "./types.js";
 import type { Firing } from "./score.js";
 
 export const embedder = process.env.OMNESIS_TEST_EMBEDDER_MODEL ?? "Qwen/Qwen3-Embedding-0.6B";
@@ -23,7 +23,7 @@ export interface Snapshot {
 
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
-export function gateway(start: string, url: string) {
+export function gateway(start: string, url: string, owner: World["owner"]) {
   const embed = process.env.OMNESIS_TEST_EMBEDDER_URL ?? "http://127.0.0.1:8001";
   if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(embed).hostname))
     throw new Error("Use a loopback embedder");
@@ -31,6 +31,7 @@ export function gateway(start: string, url: string) {
     gatewayMode: "synthetic-experimental",
     labFeatures: { watches: true },
     universe: "e2e-minimal",
+    extraGatewayConfig: { self: owner },
     extraGatewayEnv: { OMNESIS_WATCHBENCH_START: start, TZ: "UTC" },
     extraInference: {
       backends: { bench: { type: "http", url }, localembed: { type: "http", url: embed } },
@@ -49,6 +50,8 @@ export function gateway(start: string, url: string) {
       const drained = await h.stopSyncLoopsAndDrain();
       if (drained.inflight || drained.timedOut)
         throw new Error("Unexpected synthetic sync activity");
+      const self = await h.gatewayJson<{ isSelf: boolean }>("/people/self");
+      if (!self.isSelf) throw new Error("Missing WatchBench owner");
       await tick(start);
     },
     async arrive(at: string, batch: Arrival[]) {

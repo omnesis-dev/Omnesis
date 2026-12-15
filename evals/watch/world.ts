@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { earlyReply, events, iso } from "./corpus.js";
+import { earlyReply, events, iso, owner } from "./corpus.js";
 import type { Case, World } from "./types.js";
 
 // These expectations are authored against observable outcomes. Capability
@@ -198,6 +198,7 @@ const cases: Case[] = [
 ];
 
 export const world: World = {
+  owner,
   start: iso("03-01 00:00"),
   end: iso("03-04 00:00"),
   events,

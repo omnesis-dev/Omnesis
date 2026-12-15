@@ -33,6 +33,7 @@ export interface Case {
   paraphrases?: string[];
 }
 export interface World {
+  owner: { name: string; emails: string[] };
   start: string;
   end: string;
   events: Arrival[];

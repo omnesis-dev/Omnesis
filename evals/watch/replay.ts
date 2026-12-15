@@ -52,7 +52,7 @@ export async function replay(
 ) {
   const { history, future, days } = timeline(world, variant);
   const iso = (ms: number) => new Date(ms).toISOString();
-  const g = makeGateway(iso(history[0]?.[0] ?? Date.parse(world.start)), url);
+  const g = makeGateway(iso(history[0]?.[0] ?? Date.parse(world.start)), url, world.owner);
   const definitions: Frozen = {};
   const ids = new Map<string, string>();
   const problems = new Map<string, Set<string>>();
