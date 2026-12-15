@@ -175,11 +175,21 @@ extension GatewayRoutingProxyTests {
             candidates: [GatewayDirectCandidate(address: "127.0.0.1", port: peer.info.targetPort)],
             allowLoopbackForTesting: true
         ))
-        let proxy = try GatewayRoutingProxy(route: route)
+        // Await the live listener on a stable port without racing the readiness and dial deadlines on a busy runner.
+        let proxy = try GatewayRoutingProxy(
+            route: route,
+            limits: .production,
+            listenPort: GatewayLoopbackSocket.releaseEphemeralPort(),
+            recoverInitialListener: true,
+            clock: ScriptedGatewayClock().clock,
+            listenerClock: ScriptedGatewayClock().clock
+        )
         defer { proxy.close() }
+        let ready = expectation(description: "Loopback proxy listening")
+        proxy.verifyListener { if $0 { ready.fulfill() } }
+        await fulfillment(of: [ready], timeout: 30)
+        guard proxy.isListening else { return XCTFail("Proxy listener failed to start") }
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 5
-        configuration.timeoutIntervalForResource = 8
         configuration.httpCookieStorage = nil
         proxy.configure(configuration)
         let pin = PinnedSession(
