@@ -533,6 +533,27 @@ export const membershipInventoryPageShape = z.object({
   seal: z.literal(true).optional(),
 });
 
+/**
+ * What a leading slice of a page — sent without a cursor — may not carry:
+ * every assertion about the page as a whole, and every write to the source's
+ * sync state. They travel with the request that commits the page's cursor.
+ */
+const LEADING_SLICE_REFUSED_FIELDS = [
+  "deletedExternalIds",
+  "presentExternalIds",
+  "presentClaims",
+  "membershipCoverage",
+  "inventoryPage",
+  "pendingPageId",
+  "observationId",
+  "edges",
+  "consentExpiresAt",
+  "watermark",
+  "meta",
+  "filterLists",
+  "fullReadComplete",
+] as const;
+
 export const upsertWithCursorBody = z
   .object({
     inventoryPage: membershipInventoryPageShape.optional(),
@@ -567,7 +588,12 @@ export const upsertWithCursorBody = z
     /** Stable identity of the completed sync attempt; retries add no evidence. */
     observationId: z.string().min(1).max(256).optional(),
     hasMore: z.boolean(),
-    cursor: z.record(z.string(), z.unknown()),
+    /**
+     * The cursor to commit with the page. Omitted only by a leading slice of
+     * a page too large for one request: that request writes its documents and
+     * leaves the cursor, and everything else about the source, where it is.
+     */
+    cursor: z.record(z.string(), z.unknown()).optional(),
     /** Wipe epoch the collector read at sync start; gateway rejects stale writes. */
     wipeEpoch: z.number().int().nonnegative().optional(),
     pendingPageId: z.string().uuid().optional(),
@@ -623,6 +649,22 @@ export const upsertWithCursorBody = z
         path: ["watermark"],
         message: "A watermark may only be committed with a terminal sync page",
       });
+    }
+    if (body.cursor === undefined) {
+      if (!body.hasMore)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["cursor"],
+          message: "A page that ends a sync must commit a cursor",
+        });
+      for (const field of LEADING_SLICE_REFUSED_FIELDS) {
+        if (body[field] !== undefined)
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [field],
+            message: `A page that leaves the cursor in place carries only documents; ${field} belongs with the page's cursor`,
+          });
+      }
     }
   });
 export type UpsertWithCursorBody = z.infer<typeof upsertWithCursorBody>;

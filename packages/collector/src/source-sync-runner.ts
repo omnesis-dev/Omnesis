@@ -875,6 +875,43 @@ export class SourceSyncRunner {
           containerCycle,
         );
       };
+      // A page whose documents outgrow one request writes its leading
+      // documents first, without moving the cursor; the request that commits
+      // the page carries the rest. `remaining` is the suffix of `documents`
+      // left for that request, or undefined when the gateway refused a slice
+      // and the run stopped.
+      const writeLeadingDocuments = async (
+        documents: DocumentInput[],
+      ): Promise<DocumentInput[] | undefined> => {
+        if (!this.gateway.writeLeadingPageDocuments || documents.length === 0) return documents;
+        const { remaining, refused } = await this.gateway.writeLeadingPageDocuments({
+          providerId: source.providerId,
+          sourceId: source.id,
+          documents: this.documentsWithIngestionContext(documents)!,
+          documentTemporalProjections: source.documentTemporalProjections,
+          initialInventory,
+          wipeEpoch,
+          sourceVersion: source.sourceVersion,
+        });
+        const written = documents.length - remaining.length;
+        for (const document of documents.slice(0, written))
+          writtenDocuments.add(document.externalId);
+        if (refused?.rejectedAsRemoved) {
+          log.info(`Sync stopped because ${source.id} was removed at the gateway`);
+          await this.registry.disableSource(source.id);
+          return undefined;
+        }
+        if (refused?.rejected) {
+          if (refused.reason === "parameters") await rejectChangedParameters();
+          if (refused.reason === "lease") stopLeaseLost(refused.holder);
+          else {
+            log.info(`Sync attempt for ${source.id} was superseded; stopping stale page loop`);
+            stopSuperseded();
+          }
+          return undefined;
+        }
+        return documents.slice(written);
+      };
       let hasMore = true;
       // TODO: End the tick with a log.error when a structured page carries no rows, deletes or
       // documents, leaves the cursor unchanged and still says hasMore; it is refetched at once
@@ -956,6 +993,18 @@ export class SourceSyncRunner {
                 paramsFingerprint: source.factoryParamsFingerprint,
               },
             };
+          }
+          // A stored page holds only what its commit carries; its leading
+          // documents were written before it was stored.
+          let leadingDocuments: DocumentInput[] = [];
+          if (!pendingStructuredPage && result.documents && result.documents.length > 0) {
+            const remaining = await writeLeadingDocuments(result.documents);
+            if (remaining === undefined) return;
+            leadingDocuments = result.documents.slice(
+              0,
+              result.documents.length - remaining.length,
+            );
+            result = { ...result, documents: remaining };
           }
           if (!pendingStructuredPage && this.gateway.prepareStructuredPage) {
             if (wipeEpoch === undefined)
@@ -1078,9 +1127,12 @@ export class SourceSyncRunner {
 
           // What this page may assert about what still exists. See
           // `pageSnapshot` for why the guard lives in one place.
+          // Judged on every document of the page, written ahead or not.
           const snapshot = pageSnapshot(
             source.id,
-            result,
+            leadingDocuments.length > 0
+              ? { ...result, documents: [...leadingDocuments, ...(result.documents ?? [])] }
+              : result,
             log,
             reportSnapshotAssessment,
             membershipInventory !== undefined,
@@ -1317,6 +1369,9 @@ export class SourceSyncRunner {
           // `pageSnapshot` for why the guard lives in one place.
           const snapshot = pageSnapshot(source.id, result, log, reportSnapshotAssessment);
 
+          const commitDocuments = await writeLeadingDocuments(result.documents);
+          if (commitDocuments === undefined) return;
+
           // Atomic per-page write — closes the at-least-once gap.
           //Documents + tombstones + snapshot reconcile +
           // cursor advance all commit (or all roll back) in one gateway
@@ -1325,7 +1380,7 @@ export class SourceSyncRunner {
           const writeResult = await this.gateway.upsertWithCursor({
             providerId: source.providerId,
             sourceId: source.id,
-            documents: this.documentsWithIngestionContext(result.documents),
+            documents: this.documentsWithIngestionContext(commitDocuments),
             documentTemporalProjections: source.documentTemporalProjections,
             deletedExternalIds:
               result.deletedExternalIds.length > 0 ? result.deletedExternalIds : undefined,

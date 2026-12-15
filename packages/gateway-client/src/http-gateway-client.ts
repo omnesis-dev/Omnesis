@@ -16,7 +16,11 @@ import {
   toErrorMessage,
 } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
-import { isMembershipInventoryContext } from "@omnesis/source-sdk";
+import {
+  DEFAULT_PAGE_DOCUMENT_BYTES,
+  encodedJsonBytes,
+  isMembershipInventoryContext,
+} from "@omnesis/source-sdk";
 import { DEFAULT_OCR_REQUEST_TIMEOUT_SECONDS, type OmnesisConfig } from "@omnesis/config";
 import {
   legacyDocuments,
@@ -230,6 +234,8 @@ export class HttpGatewayClient implements GatewayClient {
    */
   private peerDocumentItems = true;
   private readonly withheldParts?: WithheldDocumentParts;
+  /** The most encoded document bytes one page-commit request carries. */
+  private readonly pageDocumentBytes: number;
 
   constructor(
     private baseUrl: string,
@@ -248,10 +254,16 @@ export class HttpGatewayClient implements GatewayClient {
       beforeRequest?: () => Promise<GatewayPeerCapabilities | void>;
       /** Where later parts withheld from a gateway without `documentItems` are recorded. */
       withheldParts?: WithheldDocumentParts;
+      /**
+       * The most encoded document bytes one sync-page request carries; see
+       * `writeLeadingPageDocuments`. Defaults to `DEFAULT_PAGE_DOCUMENT_BYTES`.
+       */
+      pageDocumentBytes?: number;
     },
   ) {
     this.beforeRequest = opts?.beforeRequest;
     this.withheldParts = opts?.withheldParts;
+    this.pageDocumentBytes = opts?.pageDocumentBytes ?? DEFAULT_PAGE_DOCUMENT_BYTES;
     this.ocrRequestTimeoutMs = validateTimerMs(
       "ocrRequestTimeoutMs",
       opts?.ocrRequestTimeoutMs ?? DEFAULT_OCR_REQUEST_TIMEOUT_SECONDS * 1000,
@@ -1414,6 +1426,41 @@ export class HttpGatewayClient implements GatewayClient {
     })) as UpsertWithCursorResponse;
   }
 
+  async writeLeadingPageDocuments(args: {
+    providerId: ProviderId;
+    sourceId: SourceId;
+    documents: DocumentInput[];
+    documentTemporalProjections?: DocumentTemporalProjectionSpec[];
+    initialInventory?: InitialSourceInventory;
+    wipeEpoch?: number;
+    sourceVersion?: number;
+  }): Promise<{ remaining: DocumentInput[]; refused?: UpsertWithCursorResponse }> {
+    const { documents, ...page } = args;
+    const slices = pageDocumentSlices(documents, this.pageDocumentBytes);
+    if (slices.length === 1) return { remaining: documents };
+    // A gateway that does not store parts is sent only first parts, and
+    // refuses a page without a cursor. Asked now, not at the last request,
+    // since what it answers decides whether to slice at all.
+    const peer = await this.beforeRequest?.();
+    if (peer) this.peerDocumentItems = peer.documentItems;
+    if (!this.peerDocumentItems) return { remaining: documents };
+    let sent = 0;
+    for (const slice of slices.slice(0, -1)) {
+      const response = (await this.request("/documents/with-cursor", () => ({
+        method: "POST",
+        body: JSON.stringify({
+          ...page,
+          documents: this.documentsForPeer(slice),
+          hasMore: true,
+        }),
+      }))) as UpsertWithCursorResponse;
+      if (response.rejected || response.rejectedAsRemoved)
+        return { remaining: documents.slice(sent), refused: response };
+      sent += slice.length;
+    }
+    return { remaining: documents.slice(sent) };
+  }
+
   async listDocuments(
     opts: ListDocumentsOptions,
   ): Promise<{ documents: ListedDocument[]; hasMore: boolean; nextCursor?: string }> {
@@ -1681,6 +1728,62 @@ export class HttpGatewayClient implements GatewayClient {
       method: "DELETE",
     });
   }
+}
+
+/**
+ * Cut a sync page's documents into consecutive slices of at most `maxBytes`
+ * encoded bytes each, for `writeLeadingPageDocuments`.
+ *
+ * The parts of one whole are adjacent on a page, and a whole is kept in one
+ * slice unless it alone is larger than `maxBytes`; then it is cut between its
+ * parts like any other run of documents. A document larger than `maxBytes` on
+ * its own is a slice of its own. Every slice holds at least one document, and
+ * an empty page is one empty slice.
+ */
+export function pageDocumentSlices<T extends DocumentInput>(
+  documents: readonly T[],
+  maxBytes: number,
+): T[][] {
+  // Runs of adjacent documents that belong to one whole.
+  const wholes: Array<{ documents: T[]; sizes: number[]; bytes: number }> = [];
+  let previousBase: string | undefined;
+  for (const document of documents) {
+    const base = document.continuation?.of ?? document.externalId;
+    // One separating comma per document in the page's array.
+    const size = encodedJsonBytes(document) + 1;
+    const whole = wholes.at(-1);
+    if (whole && base === previousBase) {
+      whole.documents.push(document);
+      whole.sizes.push(size);
+      whole.bytes += size;
+    } else {
+      wholes.push({ documents: [document], sizes: [size], bytes: size });
+    }
+    previousBase = base;
+  }
+  const slices: T[][] = [];
+  let current: T[] = [];
+  let currentBytes = 0;
+  const add = (document: T, size: number): void => {
+    if (current.length > 0 && currentBytes + size > maxBytes) {
+      slices.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(document);
+    currentBytes += size;
+  };
+  for (const whole of wholes) {
+    // A whole that fits a slice but not the rest of this one starts the next.
+    if (current.length > 0 && currentBytes + whole.bytes > maxBytes && whole.bytes <= maxBytes) {
+      slices.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    whole.documents.forEach((document, index) => add(document, whole.sizes[index]!));
+  }
+  slices.push(current);
+  return slices;
 }
 
 /**
