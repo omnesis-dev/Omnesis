@@ -197,5 +197,7 @@ Watch journal, the compiler's historical preflight, recall and judges. Provider 
 raw provider parsing, physical notification delivery and background item recompilation are
 outside the measurement. A synthetic-only gateway clock advances through deadlines even with
 no new arrivals. At the exact deadline an arriving cancellation gets a chance to win.
-Model timeouts and index waits still use wall time. With the synthetic clock disabled,
+Model timeouts and index waits still use wall time. A replay step can spend up to
+30 minutes draining due work, including sequential judge retries. Individual model
+deadlines still apply. With the synthetic clock disabled,
 the normal gateway scheduler owns these operations.
