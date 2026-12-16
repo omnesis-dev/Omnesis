@@ -95,7 +95,7 @@ struct DesktopSourceSettingsView: View {
     var body: some View {
         DesktopPage(
             title: name,
-            subtitle: source.flatMap { DesktopSourceText.account($0, descriptor: flow.descriptor) } ?? flow.descriptor?.description,
+            subtitle: source.flatMap { store.sourceAccount($0) } ?? flow.descriptor?.description,
             icon: AnyView(DesktopIdentityIcon(art: identity.art, size: 40)),
             width: DesktopDesignTokens.Layout.formWidth + 120
         ) {
@@ -191,6 +191,7 @@ struct DesktopSourceSettingsView: View {
                         current: health != nil,
                         devices: devices,
                         canSignIn: flow.descriptor != nil,
+                        account: store.sourceAccount(source),
                         localId: localId,
                         reviewAccess: { reviewAccess(source, device: $0) },
                         signIn: { repairing = DesktopSourceRepair(source: source, deviceId: $0) }
@@ -352,8 +353,12 @@ extension DesktopSourceSettingsView {
             DesktopSection(title: "What to collect") {
                 SourceFieldGroup {
                     ForEach(flow.sharedParams) { param in
-                        SourceParameterField(param: param, value: sharedBinding(param.name), allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost)
-                            .disabled(flow.busy || !flow.canEditSelectedHost)
+                        SourceParameterField(
+                            param: param, value: sharedBinding(param.name),
+                            allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost,
+                            list: flow.selectedDescriptor?.listSetting(for: param)
+                        )
+                        .disabled(flow.busy || !flow.canEditSelectedHost)
                     }
                     HStack {
                         Spacer()
@@ -390,8 +395,12 @@ extension DesktopSourceSettingsView {
                             .accessibilityIdentifier("source-settings-no-computers")
                     }
                     ForEach(flow.localParams) { param in
-                        SourceParameterField(param: param, value: localBinding(param.name), allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost)
-                            .disabled(flow.busy || !flow.canEditSelectedHost)
+                        SourceParameterField(
+                            param: param, value: localBinding(param.name),
+                            allowsFilePicker: isLocalSelectedDevice && flow.canEditSelectedHost,
+                            list: flow.selectedDescriptor?.listSetting(for: param)
+                        )
+                        .disabled(flow.busy || !flow.canEditSelectedHost)
                     }
                     HStack(spacing: DesktopDesignTokens.Space.small) {
                         ForEach(moveTargets) { host in
@@ -567,7 +576,7 @@ struct DesktopSourceMoveConfirmation: View {
     var body: some View {
         DesktopPage(
             title: "Move \(flow.descriptor.name) to \(targetName)?",
-            subtitle: DesktopSourceText.account(pending.source, descriptor: flow.descriptor),
+            subtitle: store.sourceAccount(pending.source),
             icon: AnyView(DesktopIdentityIcon(art: flow.descriptor.art, size: 40)),
             width: DesktopDesignTokens.Layout.formWidth
         ) {

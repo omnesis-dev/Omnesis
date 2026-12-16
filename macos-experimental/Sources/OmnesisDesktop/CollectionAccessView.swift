@@ -262,7 +262,7 @@ struct DesktopAccessCoach: View {
     private func focused(_ target: DesktopAccessTarget) -> some View {
         let identity = target.sourceId.map { store.sourceIdentity($0, sourceType: target.descriptorId) } ?? store.sourceIdentity(type: target.descriptorId)
         let source = store.sources.first(where: { $0.id == target.sourceId })
-        let account = source.flatMap { DesktopSourceText.account($0, descriptor: nil) }
+        let account = source.flatMap { store.sourceAccount($0) }
         return DesktopPage(
             title: identity.name,
             subtitle: account,

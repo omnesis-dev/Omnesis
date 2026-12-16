@@ -287,22 +287,35 @@ final class DesktopStore {
             collectionAccess.flows.values
             .contains { $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.shownState) } ||
             (sourcesLoaded && !localSourceDescriptorsReady) ||
-            (collectionHealth.loaded && (!sourceConnectionsReady || !localCollectionIdentityReady)) || collectionHealth
-            .failure != nil || sourceMetadataFailure != nil
+            sourceConnections == .needsAction || (collectionHealth.loaded && !localCollectionIdentityReady) ||
+            collectionHealth.failure != nil || sourceMetadataFailure != nil
     }
 
-    var sourceConnectionsReady: Bool {
-        guard !localCollectionSources.isEmpty else { return true }
-        guard collectionHealth.loaded, collectionHealth.failure == nil, let local = api?.connection.collectorDeviceId else { return false }
-        return localCollectionSources.allSatisfy { source in
-            guard let report = collectionHealth.statuses[source.id] else { return false }
-            let members = report.members ?? []
+    enum SourceConnections: Equatable { case checking, ready, needsAction }
+    var sourceConnectionsReady: Bool { sourceConnections == .ready }
+
+    var sourceConnections: SourceConnections {
+        let sources = localCollectionSources
+        guard !sources.isEmpty else { return .ready }
+        guard collectionHealth.loaded, collectionHealth.failure == nil,
+              let local = api?.connection.collectorDeviceId else { return .checking }
+        var result = SourceConnections.ready
+        for source in sources {
+            let report = collectionHealth.statuses[source.id]
+            let members = report?.members ?? []
             let own = members.isEmpty ? report : members.first(where: { $0.deviceId == local })
+            if collectionHealth.awaitingActivation.contains(source.id), own?.needsAttention != true,
+               own == nil || own?.state == "paused" {
+                // Keep checking other members: a pending activation must not mask a known failure.
+                result = .checking
+                continue
+            }
             guard let own,
-                  own.deviceId == local || DesktopSourceActionPolicy(source: source, devices: devices).members == [local]
-            else { return false }
-            return !own.needsSignIn && !own.needsAttention && ["idle", "syncing", "synced", "completed"].contains(own.state)
+                  own.deviceId == local || DesktopSourceActionPolicy(source: source, devices: devices).members == [local],
+                  !own.needsAttention, ["idle", "syncing", "synced", "completed"].contains(own.state)
+            else { return .needsAction }
         }
+        return result
     }
 
     private(set) var sourcesLoaded = false
@@ -467,7 +480,8 @@ final class DesktopStore {
         for report in collectionHealth.statuses.values {
             let members = report.members ?? []
             for member in members.isEmpty ? [report] : members {
-                if ["synced", "completed"].contains(member.state), !member.needsAccessRecovery {
+                if !collectionHealth.awaitingActivation.contains(member.sourceId),
+                   ["synced", "completed"].contains(member.state), !member.needsAccessRecovery {
                     for flow in collectionAccess.flows.values
                         where flow.target?.sourceId == member.sourceId && flow.target?.deviceId == member.deviceId {
                         flow.observeSuccessfulCollection()

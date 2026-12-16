@@ -11,6 +11,11 @@ struct DesktopSourceHealthView: View {
     let current: Bool
     let devices: [DesktopDevice]
     let canSignIn: Bool
+    var account: String?
+    private var signInAccount: String {
+        account ?? DesktopSourceText.account(source, among: []) ?? "this account"
+    }
+
     /// This Mac's device, so its row reads "This Mac".
     var localId: String?
     var reviewAccess: (String?) -> Void = { _ in }
@@ -104,7 +109,7 @@ struct DesktopSourceHealthView: View {
         } else if report.needsSignIn, canSignIn, let deviceId = repairDevice(report) {
             Button("Sign in again") { signIn(deviceId) }
                 .accessibilityIdentifier("source-reauth-\(source.id)-\(deviceId)")
-                .accessibilityLabel("Sign in again for \(DesktopSourceText.account(source, descriptor: nil) ?? "this account") on \(deviceName(deviceId))")
+                .accessibilityLabel("Sign in again for \(signInAccount) on \(deviceName(deviceId))")
         }
     }
 

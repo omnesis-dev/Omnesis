@@ -346,11 +346,24 @@ export function filterAccountLabel(db: Db, sourceId: string, sourceName: string)
     )
     .get(sourceId, sourceId);
   const name = sourceName.trim().toLowerCase();
-  for (const candidate of [row?.reported, row?.declared, sourceAccountOf(sourceId)]) {
-    const label = typeof candidate === "string" ? candidate.trim() : "";
-    if (label && label.toLowerCase() !== name) return label;
+  const reported = row?.reported?.trim();
+  if (reported && reported.toLowerCase() !== name) return reported;
+  const declared = typeof row?.declared === "string" ? row.declared.trim() : "";
+  if (declared && declared.toLowerCase() !== name) {
+    // Account names can repeat within a family. An audit must still identify the account.
+    const duplicate = db
+      .prepare<[string, string, string, string], { id: string }>(
+        `SELECT id FROM sources
+          WHERE type = (SELECT type FROM sources WHERE id = ?) AND id <> ?
+            AND (account_id = ? COLLATE NOCASE
+              OR CASE WHEN json_valid(account) THEN trim(json_extract(account, '$.label')) END = ? COLLATE NOCASE)
+          LIMIT 1`,
+      )
+      .get(sourceId, sourceId, declared, declared);
+    if (!duplicate) return declared;
   }
-  return null;
+  const id = sourceAccountOf(sourceId).trim();
+  return id && id.toLowerCase() !== name ? id : null;
 }
 
 /** Provider-owned explanation of records a reread cannot refresh. */

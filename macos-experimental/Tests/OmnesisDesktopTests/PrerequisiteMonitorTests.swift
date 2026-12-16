@@ -13,11 +13,17 @@ private final class PrerequisiteFixtureProtocol: URLProtocol, @unchecked Sendabl
     private static var denied = false
     private static var needsAuth = false
     private static var hasSource = true
+    private static var paused = false
+    private static var holdHealth = false
+    private static var pending: PrerequisiteFixtureProtocol?
     private static var counts: [String: Int] = [:]
     static func reset() {
         lock.withLock { denied = false
             needsAuth = false
             hasSource = true
+            paused = false
+            holdHealth = false
+            pending = nil
             counts = [:]
         }
     }
@@ -34,6 +40,27 @@ private final class PrerequisiteFixtureProtocol: URLProtocol, @unchecked Sendabl
         lock.withLock { hasSource = false }
     }
 
+    static func pause() {
+        lock.withLock { paused = true }
+    }
+
+    static func activate() {
+        lock.withLock {
+            hasSource = true
+            paused = false
+            holdHealth = true
+        }
+    }
+
+    static func releaseHealth(_ body: String) {
+        let request = lock.withLock {
+            holdHealth = false
+            defer { pending = nil }
+            return pending
+        }
+        request?.reply(body)
+    }
+
     static func count(_ path: String) -> Int {
         lock.withLock { counts[path, default: 0] }
     }
@@ -46,28 +73,37 @@ private final class PrerequisiteFixtureProtocol: URLProtocol, @unchecked Sendabl
         request
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        Self.lock.withLock { if Self.pending === self { Self.pending = nil } }
+    }
+
     override func startLoading() {
         guard request.url?.host == "localhost", request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token" else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
         let path = request.url?.path ?? ""
-        let body = Self.lock.withLock { () -> String in
+        let body = Self.lock.withLock { () -> String? in
             Self.counts[path, default: 0] += 1
             switch path {
             case "/admin/sources":
-                return Self
-                    .hasSource ?
-                    #"{"items":[{"id":"fictional-source","type":"invented","accountId":"Fictional notebook","enabled":true,"deviceId":"fixture-device"}]}"# :
-                    #"{"items":[]}"#
+                guard Self.hasSource else { return #"{"items":[]}"# }
+                return #"""
+                {"items":[{"id":"fictional-source","type":"invented","accountId":"Fictional notebook",
+                    "enabled":\#(!Self.paused),"deviceId":"fixture-device"}]}
+                """#
             case "/admin/devices":
                 return #"{"items":[{"id":"fixture-device","name":"Example Mac","kind":"collector","online":true}]}"#
             case "/admin/source-descriptors", "/admin/sources/descriptors":
                 return #"{"deviceId":"fixture-device","items":[{"id":"invented","name":"Fictional source","description":"Chosen notebook","hasAuthFlow":false,"hasDiscover":false,"permissionRequirements":[{"id":"chosen-files","kind":"protected-files","summary":"Read selected information","scope":"Selected notebook root","blocking":true,"actions":[{"kind":"retry-access"}]}]}]}"#
             case "/admin/sync/status":
-                return Self.hasSource ? #"{"items":[{"sourceId":"fictional-source","deviceId":"fixture-device","state":"STATE"}]}"#
-                    .replacingOccurrences(of: "STATE", with: Self.needsAuth ? "needs-auth" : "synced") : #"{"items":[]}"#
+                if Self.holdHealth {
+                    Self.pending = self
+                    return nil
+                }
+                guard Self.hasSource else { return #"{"items":[]}"# }
+                let state = Self.needsAuth ? "needs-auth" : Self.paused ? "paused" : "synced"
+                return #"{"items":[{"sourceId":"fictional-source","deviceId":"fixture-device","state":"\#(state)"}]}"#
             case "/admin/sources/permissions":
                 return #"{"deviceId":"fixture-device","descriptorId":"invented","sourceId":"fictional-source","scopeDigest":"DIGEST","checkedAt":"2030-01-01T12:00:00Z","status":"STATE","target":"unverified","requirements":[{"id":"chosen-files","kind":"protected-files","summary":"Read selected information","scope":"Selected notebook root","blocking":true,"actions":[{"kind":"retry-access"}]}]}"#
                     .replacingOccurrences(of: "DIGEST", with: String(repeating: "a", count: 64))
@@ -75,6 +111,10 @@ private final class PrerequisiteFixtureProtocol: URLProtocol, @unchecked Sendabl
             default: return #"{"items":[]}"#
             }
         }
+        if let body { reply(body) }
+    }
+
+    private func reply(_ body: String) {
         client?.urlProtocol(
             self,
             didReceive: HTTPURLResponse(
@@ -242,6 +282,54 @@ final class PrerequisiteMonitorTests: XCTestCase {
         XCTAssertFalse(store.requiredSetupReady)
         XCTAssertTrue(store.state.canOpenLibrary)
         XCTAssertTrue(store.api === api)
+        await store.stopPrerequisiteMonitoring()
+    }
+
+    func testResumeDoesNotTreatThePreviousPausedReportAsAProblem() async throws {
+        try await exerciseActivation(resume: true)
+    }
+
+    func testFirstConnectionWaitsForFreshHealthAndStillReportsMissingEvidence() async throws {
+        try await exerciseActivation(resume: false)
+    }
+
+    private func exerciseActivation(resume: Bool) async throws {
+        PrerequisiteFixtureProtocol.reset()
+        if resume { PrerequisiteFixtureProtocol.pause() } else { PrerequisiteFixtureProtocol.empty() }
+        let store = DesktopStore(
+            startRuntime: false,
+            automaticStartup: DesktopAutomaticStartup(read: { .enabled }, register: {}),
+            nativeOwnerVerified: true,
+            monitorPrerequisites: true,
+            monitoringIntervals: .init(collection: .seconds(60)),
+            monitoringNotifications: NotificationCenter()
+        )
+        addTeardownBlock { await store.stopPrerequisiteMonitoring() }
+        let api = try api()
+        store.state = DesktopState(
+            phase: .ready,
+            mode: "joined",
+            connection: api.connection,
+            encrypted: true,
+            installationId: "desktop-0000000000000001"
+        )
+        store.api = api
+        try await wait { store.requiredSetupReady && store.collectionHealth.loaded }
+        XCTAssertEqual(store.collectionHealth.statuses["fictional-source"]?.state, resume ? "paused" : nil)
+        let previous = PrerequisiteFixtureProtocol.count("/admin/sync/status")
+        PrerequisiteFixtureProtocol.activate()
+        await store.refresh()
+        try await wait { store.sourceAccessReady && PrerequisiteFixtureProtocol.count("/admin/sync/status") > previous }
+        XCTAssertEqual(store.sourceConnections, .checking)
+        XCTAssertFalse(store.requiredSetupReady)
+        XCTAssertFalse(store.requiredSetupNeedsAction)
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking your sources…")
+        PrerequisiteFixtureProtocol.releaseHealth(resume
+            ? #"{"items":[{"sourceId":"fictional-source","deviceId":"fixture-device","state":"syncing"}]}"#
+            : #"{"items":[]}"#)
+        try await wait { store.sourceConnections != .checking }
+        XCTAssertEqual(store.requiredSetupReady, resume)
+        XCTAssertEqual(store.requiredSetupNeedsAction, !resume)
         await store.stopPrerequisiteMonitoring()
     }
 

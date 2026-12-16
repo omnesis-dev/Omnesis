@@ -187,7 +187,7 @@ struct DesktopStorageView: View {
     private func retentionRow(_ source: DesktopSource, sizes: [String: Int64]?) -> some View {
         let identity = store.sourceIdentity(source.id, sourceType: source.type)
         let name = identity.name
-        let account = DesktopSourceText.account(source, descriptor: nil)
+        let account = store.sourceAccount(source)
         let current = snapshot?.retention.first { $0.sourceId == source.id }?.maxAgeDays
         let size = sizes.map { ByteCountFormatter.string(fromByteCount: $0[source.id] ?? 0, countStyle: .file) }
         let detail = [account, size].compactMap(\.self).joined(separator: " · ")

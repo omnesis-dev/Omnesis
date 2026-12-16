@@ -34,6 +34,16 @@ describe("what the gateway is told about how to display a source", () => {
     expect(sourceDisplayMeta(source({ account })).account).toEqual(account);
     expect(sourceDisplayMeta(source()).account).toBeUndefined();
   });
+  test("a configured account label stays separate from public source and family names", () => {
+    const configured = source();
+    configured.instance.accountDisplayName = "Fieldwork";
+    const meta = sourceDisplayMeta(configured);
+    expect(meta.account).toEqual({ id: "conn-1", label: "Fieldwork" });
+    expect(meta.label).toBe(configured.name);
+    expect(meta.family?.label).toBe(configured.family.name);
+    configured.account = { id: "conn-1", label: "Discovered" };
+    expect(sourceDisplayMeta(configured).account).toEqual(configured.account);
+  });
   test("the source's own identity is the instance's when it overrides", () => {
     const meta = sourceDisplayMeta(
       source({

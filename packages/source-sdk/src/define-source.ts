@@ -320,6 +320,14 @@ export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
   label?: string;
 
   /**
+   * An account label for configured sources that do not discover accounts.
+   * Published in the account descriptor alongside its stable id. Unlike
+   * `label`, this leaves the source name and public icon metadata alone.
+   * Never include a local path, credentials or device-only settings.
+   */
+  accountDisplayName?: string;
+
+  /**
    * One producer per filterable field of the source's profile, each listing
    * what exists in the account for that field. Set with `withFilterLists`;
    * the host runs them and publishes the lists as part of an ordinary sync.
