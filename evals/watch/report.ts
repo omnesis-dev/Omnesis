@@ -34,6 +34,10 @@ export function breakdown(rows: Result[], calls: ModelCall[]) {
     };
   };
   return {
+    compilerRetrieval: {
+      turnsWithTools: calls.filter((c) => c.offeredTools?.length).length,
+      requested: calls.reduce((n, c) => n + (c.requestedTools?.length ?? 0), 0),
+    },
     compiledNodeTypes: [...new Set(rows.flatMap((r) => r.nodeTypes ?? []))].sort(),
     robust: robustness(rows),
     robustStandard: robustness(rows.filter((r) => !r.frontier)),
@@ -85,6 +89,7 @@ export function markdown(
     `Matched ${overall.matched} firings. Missed ${overall.missed}. Unexpected ${overall.unexpected}, including ${overall.duplicates} duplicates.`,
     `Precision ${percent(overall.precision)} · Recall ${percent(overall.recall)} · F1 ${percent(overall.f1)}`,
     "",
+    `Compiler turns offered tools: ${report.compilerRetrieval.turnsWithTools}. Tool calls requested: ${report.compilerRetrieval.requested}.`,
     `Compiler ${usage.compiler.calls} calls · Judge ${usage.judge.calls} calls · Replayed ${report.replayed} · Estimated model cost $${report.estimatedUsd.toFixed(3)}`,
     "",
     "| Sample | Request | Timeline | Exact | Matched | Missed | Extra | Faults | Change |",

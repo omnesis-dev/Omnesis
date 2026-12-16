@@ -208,3 +208,72 @@ it("separates live reuse by adapter and endpoint without saving the URL", () => 
   expect(inferenceProfile(endpoint)).not.toEqual(inferenceProfile());
   expect(inferenceProfile(endpoint)).not.toEqual(inferenceProfile(endpoint + "/other"));
 });
+
+it("requires search on compiler turns and keeps tool-free controls separate", async () => {
+  const { start, received } = await setup();
+  const bridge = await start({ compilerTools: true });
+  const tools = [{ type: "function", function: { name: "search_many" } }];
+  expect((await bridge.post("compiler", "missing")).status).toBe(409);
+  expect(bridge.calls[0].error).toBe("compiler tool mismatch");
+  expect((await bridge.post("compiler", "available", { tools })).status).toBe(200);
+  expect(bridge.calls[1].offeredTools).toEqual(["search_many"]);
+  expect((await bridge.post("judge", "verdict")).status).toBe(200);
+  const control = await start({ compilerTools: false });
+  expect((await control.post("compiler", "unexpected", { tools })).status).toBe(409);
+  expect(received).toHaveLength(2);
+});
+
+it("replays search across index clock changes but requires identical evidence", async () => {
+  const { start } = await setup();
+  const request = (stamp: string, title: string) => ({
+    messages: [
+      {
+        role: "tool",
+        content: JSON.stringify({
+          kind: "search.batch",
+          items: [
+            {
+              kind: "search.results",
+              durationMs: stamp.length,
+              coverage: { status: "scanned", corpusBoundary: stamp, publishedThrough: stamp },
+              results: [{ title }],
+            },
+          ],
+        }),
+      },
+    ],
+  });
+  const live = await start();
+  await live.post("compiler", "", request("old", "Slate"));
+  const replay = await start({ mode: "replay" });
+  expect((await replay.post("compiler", "", request("later", "Other"))).status).toBe(409);
+  expect((await replay.post("compiler", "", request("later", "Slate"))).status).toBe(200);
+});
+
+it("ignores gateway latency without changing SQL results or source dates", async () => {
+  const { start } = await setup();
+  const request = (time: number, value: number) => ({
+    messages: [
+      {
+        role: "tool",
+        content: JSON.stringify({
+          kind: "sql.rows",
+          durationMs: time,
+          rows: [{ durationMs: value }],
+        }),
+      },
+      {
+        role: "tool",
+        content: JSON.stringify({
+          kind: "document.batch",
+          items: [{ kind: "document", document: { updatedAt: time, sourceCreatedAt: value } }],
+        }),
+      },
+    ],
+  });
+  const live = await start();
+  await live.post("compiler", "", request(1, 10));
+  const replay = await start({ mode: "replay" });
+  expect((await replay.post("compiler", "", request(2, 11))).status).toBe(409);
+  expect((await replay.post("compiler", "", request(2, 10))).status).toBe(200);
+});

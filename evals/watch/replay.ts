@@ -18,6 +18,7 @@ export interface Trial {
   variant: string;
   sample: number;
   url: string;
+  compilerTools?: boolean;
   frozen?: Frozen;
   save: (name: string, data: unknown) => void;
 }
@@ -47,7 +48,7 @@ export function timeline(world: World, variant: string) {
 }
 
 export async function replay(
-  { world, cases, variant, sample, url, frozen, save }: Trial,
+  { world, cases, variant, sample, url, compilerTools = true, frozen, save }: Trial,
   makeGateway = gateway,
 ): Promise<{ rows: Result[]; definitions: Frozen }> {
   const { history, future, days } = timeline(world, variant);
@@ -74,7 +75,12 @@ export async function replay(
     });
     return { rows, definitions: {} };
   }
-  const g = makeGateway(iso(history[0]?.[0] ?? Date.parse(world.start)), url, world.owner);
+  const g = makeGateway(
+    iso(history[0]?.[0] ?? Date.parse(world.start)),
+    url,
+    world.owner,
+    compilerTools,
+  );
   const definitions: Frozen = {};
   const ids = new Map<string, string>();
   const problems = new Map<string, Set<string>>();

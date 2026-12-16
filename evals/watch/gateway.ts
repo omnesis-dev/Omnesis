@@ -24,7 +24,7 @@ export interface Snapshot {
 
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
-export function gateway(start: string, url: string, owner: World["owner"]) {
+export function gateway(start: string, url: string, owner: World["owner"], compilerTools = true) {
   const embed = process.env.OMNESIS_TEST_EMBEDDER_URL ?? "http://127.0.0.1:8001";
   if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(embed).hostname))
     throw new Error("Use a loopback embedder");
@@ -37,6 +37,8 @@ export function gateway(start: string, url: string, owner: World["owner"]) {
     extraInference: {
       backends: { bench: { type: "http", url }, localembed: { type: "http", url: embed } },
       assignments: {
+        // The compiler borrows its read-only tools from the interactive agent service.
+        ...(compilerTools ? { agent: "bench/compiler" } : {}),
         "watch-compiler": "bench/compiler",
         "watch-judge": "bench/judge",
         embedder: "localembed/" + embedder,
