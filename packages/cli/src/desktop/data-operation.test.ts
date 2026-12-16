@@ -6,7 +6,11 @@ import { PassThrough } from "node:stream";
 import { serialize } from "node:v8";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, test, vi } from "vitest";
-import { desktopProfile } from "./environment.js";
+import {
+  desktopDataOperationEnvironment,
+  desktopEnvironment,
+  desktopProfile,
+} from "./environment.js";
 import { readDesktopDataFrame, DESKTOP_DATA_INPUT_LIMIT } from "./data-operation-frame.js";
 import { runDesktopDataOperation, type DesktopDataRequest } from "./data-operation-channel.js";
 import { handleDesktopDataOperation } from "./data-operation-handler.js";
@@ -113,6 +117,23 @@ test("native authority is checked before dispatch, and no arbitrary action is ac
   const input = request();
   await handleDesktopDataOperation(input, signal(), { authorize: () => {}, erase });
   expect(erase).toHaveBeenCalledWith(input.profile, input.operationId, expect.any(AbortSignal));
+});
+test("only the exclusive data host retains the native context when isolating Keychain reads", () => {
+  const { profile } = request();
+  const parent = {
+    OMNESIS_DESKTOP_DATA_CONTEXT: "fixture-lease",
+    OMNESIS_CONFIG_DIR: "/unrelated",
+    OMNESIS_TOKEN: "excluded",
+  };
+  const ordinary = desktopEnvironment(profile, parent);
+  expect(ordinary.OMNESIS_DESKTOP_DATA_CONTEXT).toBeUndefined();
+  expect(ordinary.OMNESIS_TOKEN).toBeUndefined();
+  expect(ordinary.OMNESIS_CONFIG_DIR).toBe(profile.configDir);
+  expect(desktopDataOperationEnvironment(profile, parent)).toEqual({
+    ...ordinary,
+    OMNESIS_DESKTOP_DATA_CONTEXT: "fixture-lease",
+  });
+  expect(() => desktopDataOperationEnvironment(profile, {})).toThrow("context is unavailable");
 });
 test("source controllers cannot silently bypass the native operation lease", async () => {
   const spawn = vi.fn();

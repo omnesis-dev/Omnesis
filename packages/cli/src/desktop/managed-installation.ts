@@ -170,9 +170,13 @@ export async function declareDesktopManagedDevices(
   devices: DesktopManagedDevices,
 ): Promise<void> {
   const next = desktopManagedInstallation(devices);
+  // Status polling must leave the library directory untouched during backup review.
+  // Creating even a temporary lock changes its ctime and invalidates the confirmation.
+  const unchanged = async () =>
+    JSON.stringify(await readDeclared(profile)) === JSON.stringify(next);
+  if (await unchanged()) return;
   const written = await withDeclarationLock(profile, async () => {
-    const declared = await readDeclared(profile);
-    if (declared && JSON.stringify(declared) === JSON.stringify(next)) return false;
+    if (await unchanged()) return false;
     await write(profile, next);
     return true;
   });

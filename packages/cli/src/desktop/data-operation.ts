@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { readDesktopDataFrame } from "./data-operation-frame.js";
-import { desktopEnvironment } from "./environment.js";
+import { desktopDataOperationEnvironment } from "./environment.js";
 import { DesktopRestoreFailure } from "./restore-errors.js";
 
 // Native runtime-exec chooses this fixed entry and installs the verified FD7
@@ -62,11 +62,7 @@ try {
   )
     assertManagedDesktopDataAuthority(profile, input.purpose, input.operationId);
   else throw new Error("Invalid operation");
-  const isolated = desktopEnvironment({
-    configDir: input.profile.configDir,
-    instance: input.profile.instance,
-    secretService: input.profile.secretService,
-  });
+  const isolated = desktopDataOperationEnvironment(profile, process.env);
   for (const key of Object.keys(process.env)) if (!(key in isolated)) delete process.env[key];
   Object.assign(process.env, isolated);
   const { handleDesktopDataOperation } = await import("./data-operation-handler.js");
