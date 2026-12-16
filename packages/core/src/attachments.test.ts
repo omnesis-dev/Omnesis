@@ -507,6 +507,24 @@ describe("isTrivialExtraction", () => {
       ),
     ).toBe(false);
   });
+
+  test("thirty letters are content and twenty-nine in one word are not", () => {
+    expect(isTrivialExtraction("q".repeat(29))).toBe(true);
+    expect(isTrivialExtraction("q".repeat(30))).toBe(false);
+    expect(isTrivialExtraction(`${"q".repeat(29)} !`)).toBe(true);
+  });
+
+  test("three words are content and two are not, however they are separated", () => {
+    expect(isTrivialExtraction("logo - mark")).toBe(true);
+    expect(isTrivialExtraction("logo - mark - here")).toBe(false);
+    // Single letters are not words.
+    expect(isTrivialExtraction("logo a b c d mark")).toBe(true);
+  });
+
+  test("a long run of letters is content and a long run of punctuation is not", () => {
+    expect(isTrivialExtraction("y".repeat(ATTACHMENT_PART_CHARS))).toBe(false);
+    expect(isTrivialExtraction(`${"-".repeat(ATTACHMENT_PART_CHARS)} logo mark`)).toBe(true);
+  });
 });
 
 describe("buildAttachmentDocuments, a text that fits one document", () => {
