@@ -430,5 +430,11 @@ export async function runCompositionEntry() {
     process.off("SIGTERM", abort);
   }
 }
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url)
-  await runCompositionEntry();
+// The managed supervisor starts component-process.js, which imports this entry after
+// choosing the gateway or collector command. Preserve that dispatch as well as direct CLI use.
+if (process.argv[1]) {
+  const main = pathToFileURL(resolve(process.argv[1])).href;
+  if (main === import.meta.url) await runCompositionEntry();
+  else if (main === new URL("./desktop/component-process.js", import.meta.url).href)
+    await import(new URL(ORIGINAL_ENTRY, import.meta.url).href);
+}

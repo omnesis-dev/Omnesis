@@ -11,15 +11,18 @@ public enum DesktopBackgroundObserver {
     public enum StartupBlock: LocalizedError, Equatable, Sendable {
         case approvalRequired
         case helperUnavailable
+        case signedBuildRequired
         case ownerMismatch
         case originRequired
 
         public var errorDescription: String? {
             switch self {
             case .approvalRequired:
-                "Omnesis needs your approval to run in the background. Allow it in System Settings → General → Login Items, then choose Retry."
+                "Omnesis needs your approval to run in the background. Allow it in System Settings → General → Login Items, then choose Try Again."
             case .helperUnavailable:
-                "Omnesis couldn’t start its background service. Choose Retry. If this keeps happening, reinstall Omnesis."
+                "The background service didn’t start. If trying again doesn’t help, reinstall Omnesis."
+            case .signedBuildRequired:
+                "This development build needs an Apple signature to run its background service. Install a signed copy of Omnesis."
             case .ownerMismatch:
                 "Another copy of Omnesis is using this Mac’s background service. Review recovery before continuing."
             case .originRequired:
@@ -92,6 +95,16 @@ public enum DesktopBackgroundObserver {
             throw blocked
         } catch {
             DesktopDiagnostics.background.error("Background startup failed: \(String(describing: error), privacy: .public)")
+            #if DEBUG
+            // Diagnose a failed launch only. A valid app signature never replaces the helper handshake.
+            let verified = await Task.detached {
+                do {
+                    try DesktopRuntimeBootstrap.validateRunningApplication(appBundle)
+                    return true
+                } catch { return false }
+            }.value
+            if !verified { throw StartupBlock.signedBuildRequired }
+            #endif
             throw StartupBlock.helperUnavailable
         }
     }

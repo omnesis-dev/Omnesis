@@ -31,7 +31,8 @@ extension DesktopStore {
     /// moved library) shows the setup screens as on a first launch.
     var showsStartingScreen: Bool {
         guard setupMemory.completed, !state.canOpenLibrary else { return false }
-        guard failure == nil, interaction == nil, accountProgress == nil, backgroundStartupBlock == nil,
+        guard failure == nil, interaction == nil, accountProgress == nil, setupProgress == nil,
+              state.pending == nil, state.pendingSignIn == nil, backgroundStartupBlock == nil,
               !startupRepairRequired, !presentSettings, !startupCancelled
         else { return false }
         guard stateReported else { return true }
@@ -45,6 +46,7 @@ extension DesktopStore {
 
 /// What a launch after setup shows: the mark and one line saying what Omnesis is doing.
 struct DesktopStartingView: View {
+    var helpDelay: Duration = .seconds(30)
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
@@ -73,12 +75,17 @@ struct DesktopStartingView: View {
     @ViewBuilder private var progress: some View {
         if store.launchingRuntime || !store.stateReported {
             StartupProgress(step: store.startupStep)
+        } else if store.state.waitingForLocalLibrary {
+            DesktopLocalLibraryWait(delay: helpDelay) { spinner("Starting your library…") }
         } else {
-            HStack(spacing: DesktopDesignTokens.Space.small) {
-                ProgressView().controlSize(.small)
-                Text(store.state.phase == .waiting ? "Starting your library…" : "Checking that your library is protected…")
-                    .foregroundStyle(DesktopTheme.secondary)
-            }.accessibilityElement(children: .combine).accessibilityIdentifier("onboarding-startup-progress")
+            spinner("Checking that your library is protected…")
         }
+    }
+
+    private func spinner(_ title: String) -> some View {
+        HStack(spacing: DesktopDesignTokens.Space.small) {
+            ProgressView().controlSize(.small)
+            Text(title).foregroundStyle(DesktopTheme.secondary)
+        }.accessibilityElement(children: .combine).accessibilityIdentifier("onboarding-startup-progress")
     }
 }
