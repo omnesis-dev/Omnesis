@@ -20,3 +20,17 @@ export const DEFAULT_GATEWAY_TIMEOUT_MS = 20_000;
  * import; `oauth-token-budget.test.ts` holds the two together.
  */
 export const OAUTH_TOKEN_TIMEOUT_MS = 55_000;
+
+/**
+ * Socket budget for redeeming an agent pairing code at `POST /devices/pair`.
+ *
+ * The redemption creates the device and mints its three credentials in one
+ * transaction on the gateway's single writer thread, so, like a token request,
+ * its latency is that thread's queue and its disk flushes rather than its own
+ * work: milliseconds normally, and more than twenty seconds on a heavily
+ * loaded machine. A client that gives up first loses credentials the
+ * gateway goes on to commit, and gets them back only by running connect again
+ * with the same idempotency key. The budget is the token request's, sized to
+ * outlast such a stall.
+ */
+export const PAIRING_REDEMPTION_TIMEOUT_MS = OAUTH_TOKEN_TIMEOUT_MS;
