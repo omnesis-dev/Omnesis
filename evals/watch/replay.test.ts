@@ -162,3 +162,12 @@ it("bounds long idle advances and keeps a deadline arrival first at its instant"
     "close",
   ]);
 });
+
+it("retains portable bindings from judge-only input for the next gateway", async () => {
+  const quiet = {
+    watch: {},
+    watchbenchPeople: { "00000000-0000-4000-8000-000000000001": "reader@example.org" },
+  };
+  const { definitions } = await replay({ ...trial, frozen: { quiet } }, () => fake().g);
+  expect(definitions.quiet).toEqual(quiet);
+});

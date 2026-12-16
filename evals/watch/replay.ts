@@ -106,7 +106,7 @@ export async function replay(
       save(c.id + "-install", { status, answer });
       if (status === 201 && answer.watch) {
         ids.set(c.id, answer.watch.id);
-        definitions[c.id] = answer.watch.dsl;
+        definitions[c.id] = frozen?.[c.id] ?? answer.watch.dsl;
       } else faults.add(status === 422 ? "refused" : "installation HTTP " + status);
       log.info(`Sample ${sample} ${variant} ${c.id} HTTP ${status}`);
       save("definitions", definitions);
