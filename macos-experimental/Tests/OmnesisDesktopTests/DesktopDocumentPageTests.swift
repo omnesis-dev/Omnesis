@@ -109,11 +109,21 @@ final class DesktopDocumentPageTests: XCTestCase {
         XCTAssertEqual(facts.listedPeople.map(\.role), ["from", "to"])
         XCTAssertEqual(facts.listedPeople[1].people.map(\.label),
                        ["David Lin <david@example.org> +1 (555) 010-0142", "<team@example.com>"])
-        XCTAssertEqual(facts.extras.map(\.key), ["folder", "labels", "thread.messages"])
+        XCTAssertEqual(facts.extras.map(\.key), ["Folder", "Labels", "Thread › Messages"])
         XCTAssertEqual(facts.extras.map(\.value), ["Inbox", "work, budget", "3"])
         XCTAssertEqual(facts.attachmentInfos.map(\.filename), ["budget.pdf", "photo.heic", "plan.key"])
         XCTAssertEqual(facts.attachmentInfos.map { $0.status(hasDocument: false) }, ["Extracted", "Too large", "Link only"])
         XCTAssertEqual(facts.attachmentInfos[0].status(hasDocument: true), "Indexed")
+    }
+
+    func testAttachmentDetailsKeepTheParentWithIdentifiersAndFormatFileSize() throws {
+        let json = documentJSON.replacingOccurrences(of: #""folder":"Inbox""#, with: """
+        "mimeType":"text/plain","originalFilename":"example.txt","parentExternalId":"example-parent","sizeBytes":512
+        """)
+        let facts = try DesktopDocumentFacts(decode(DesktopDocumentRecord.self, json).document)
+        XCTAssertEqual(facts.parentExternalID, "example-parent")
+        XCTAssertEqual(facts.extras.map(\.key), ["Labels", "Media type", "Original filename", "Size", "Thread › Messages"])
+        XCTAssertEqual(facts.extras.first { $0.key == "Size" }?.value, ByteCountFormatter.string(fromByteCount: 512, countStyle: .file))
     }
 
     func testAttachmentsMatchTheirDocumentsByIdThenByName() {
