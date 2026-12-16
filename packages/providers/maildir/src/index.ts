@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { realpathSync, rmSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { realpath, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { promisify } from "node:util";
 import { resolveAttachmentConfig } from "@omnesis/core";
 import {
   config as configSchema,
@@ -26,6 +26,10 @@ export type { MaildirCursor } from "./source.js";
 
 /** The local index's file name inside the account's state directory. */
 const INDEX_FILE = "maildir-index.sqlite";
+
+// Use the asynchronous counterpart of realpathSync for the same account hash.
+// fs/promises.realpath uses native resolution, which can change Windows path casing.
+const resolveMailbox = promisify(realpath);
 
 function maildirIdentity(canonical: string) {
   const suffix = createHash("sha256").update(canonical).digest("hex").slice(0, 16);
@@ -163,7 +167,7 @@ export default defineSource({
     // custom names intact, even when the mailbox is temporarily unavailable.
     let accountDisplayName: string | undefined;
     try {
-      const identity = maildirIdentity(await realpath(expandHostPath(root)));
+      const identity = maildirIdentity(await resolveMailbox(expandHostPath(root)));
       if (identity.id === accountId) accountDisplayName = identity.label;
     } catch {
       // Read access is reported by the normal probe and sync paths.
