@@ -62,7 +62,9 @@ interpret results. Larger runs can require substantial local indexing time and m
 
 ### Using GPT via Codex
 
-With a signed-in Codex CLI supporting the requested model and flags, set both model
+Sign in to Codex and refresh the local model list first. The pinned CLI needs
+the requested models in `$CODEX_HOME/models_cache.json` (default home `~/.codex`).
+WatchBench strips native tools from a temporary copy of their catalog entries. Set both model
 names to the desired GPT model. Without `WATCHBENCH_BASE_URL`, names starting with
 `gpt-` run through ephemeral Codex CLI turns with low reasoning effort, read-only
 sandboxing, user configuration ignored and native tools disabled. The CLI receives

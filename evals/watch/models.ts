@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { ClaudeCodeRuntime } from "@omnesis/agent";
-import { codexTurn } from "./codex.js";
+import { codexTurn, prepareCodex } from "./codex.js";
 
 export interface ModelOptions {
   compiler: string;
@@ -197,7 +197,7 @@ function assistantReply(text: string, tools: Request["tools"], key: string) {
 }
 
 async function cliReply(
-  runtime: ClaudeCodeRuntime | string,
+  runtime: ClaudeCodeRuntime | Awaited<ReturnType<typeof prepareCodex>>,
   body: Request,
   model: string,
   key: string,
@@ -216,7 +216,7 @@ async function cliReply(
     (system || "Complete the user's request directly. Return only the requested output.") +
     instructions;
   const userMessage = turns.length === 1 ? (turns[0].content ?? "") : JSON.stringify(turns);
-  if (typeof runtime === "string") {
+  if (!(runtime instanceof ClaudeCodeRuntime)) {
     const { text, ...tokens } = await codexTurn(runtime, model, systemPrompt, userMessage, signal);
     return { message: assistantReply(text, body.tools, key), ...tokens };
   }
@@ -311,7 +311,18 @@ export async function startModels(
   )
     throw new Error("Supply model prices per million tokens for this backend");
   const cwd = mode !== "replay" && !url ? mkdtempSync(join(tmpdir(), "watchbench-")) : undefined;
-  const runtime = cwd ? new ClaudeCodeRuntime({ workspaceDir: cwd }) : undefined;
+  const gpt = [...new Set([options.compiler, options.judge].filter((m) => m.startsWith("gpt-")))];
+  const codex =
+    cwd && gpt.length
+      ? await prepareCodex(cwd, gpt).catch((e) => {
+          rmSync(cwd, { force: true, recursive: true });
+          throw e;
+        })
+      : undefined;
+  const runtime =
+    cwd && [options.compiler, options.judge].some((m) => !m.startsWith("gpt-"))
+      ? new ClaudeCodeRuntime({ workspaceDir: cwd })
+      : undefined;
   const calls: ModelCall[] = [];
   let spent = 0;
   let reserved = 0;
@@ -379,7 +390,7 @@ export async function startModels(
         hold = estimate;
         const reply = url
           ? await httpReply(url, body, model, signal)
-          : await cliReply(model.startsWith("gpt-") ? cwd! : runtime!, body, model, key, signal);
+          : await cliReply(model.startsWith("gpt-") ? codex! : runtime!, body, model, key, signal);
         result = recording.parse({ key, ...reply });
         call.usd =
           (result.inputTokens * prices.input +

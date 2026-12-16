@@ -178,25 +178,27 @@ it("keeps a person-bound watch on the same identity across gateway databases", a
     next = "00000000-0000-4000-8000-000000000002",
     other = "00000000-0000-4000-8000-000000000003";
   const dsl = { watch: { filter: { actors: [old] }, comment: "Keep the rule" } };
-  const read = async (path: string) =>
-    Response.json(
-      path.includes("search")
-        ? { items: [{ id: other }, { id: next }] }
-        : {
-            aliases: [
-              {
-                aliasType: "email",
-                alias: path.includes(other) ? "other@example.org" : "actor@example.org",
-              },
-            ],
-          },
+  const read = (path: string) =>
+    Promise.resolve(
+      Response.json(
+        path.includes("search")
+          ? { items: [{ id: other }, { id: next }] }
+          : {
+              aliases: [
+                {
+                  aliasType: "email",
+                  alias: path.includes(other) ? "other@example.org" : "actor@example.org",
+                },
+              ],
+            },
+      ),
     );
   const frozen = await freezePeople(dsl, read);
   expect(await restorePeople(frozen, read)).toEqual({
     watch: { filter: { actors: [next] }, comment: "Keep the rule" },
   });
   expect(dsl.watch.filter.actors).toEqual([old]);
-  await expect(restorePeople(frozen, async () => Response.json({ items: [] }))).rejects.toThrow(
-    "Missing or ambiguous",
-  );
+  await expect(
+    restorePeople(frozen, () => Promise.resolve(Response.json({ items: [] }))),
+  ).rejects.toThrow("Missing or ambiguous");
 });
