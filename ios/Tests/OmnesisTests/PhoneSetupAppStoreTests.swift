@@ -396,7 +396,7 @@ final class PhoneSetupAppStoreTests: XCTestCase {
         if paired {
             try keychain.set(credential.encoded(), forKey: PairingCredentialBundle.key)
         }
-        return AppStore(
+        let store = AppStore(
             service: PairingService(store: keychain, exchange: exchange, pinnedExchangeBuilder: { _ in nil }),
             healthSettings: health,
             photosSettings: photos,
@@ -407,6 +407,20 @@ final class PhoneSetupAppStoreTests: XCTestCase {
             localSourceOwner: LocalSourceOwnerRecord(defaults: owner),
             revocationSession: UnavailableGateway()
         )
+        // Pairing starts a device socket and an agent event stream that
+        // retry independently of the test. Keep the store alive until both
+        // are stopped, even when the test throws during setup.
+        addTeardownBlock {
+            try await bounded(.seconds(20)) {
+                await store.awaitPairingRuntimeForTesting()
+                if store.pairing != nil {
+                    await store.unpair()
+                }
+                XCTAssertFalse(store.pairingTransportRuntimeActiveForTesting)
+                XCTAssertFalse(store.localCollectionActiveForTesting)
+            }
+        }
+        return store
     }
 }
 
