@@ -15,7 +15,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
 
     private enum Phase: String {
         case materialize, ownedComposerReady, streamReady, typeDraft, sendEnabled, editorProof, returnDispatch
-        case completedAnswer, presentationRetirement, streamsRetired, finalStatus
+        case sendReceived, completedAnswer, presentationRetirement, streamsRetired, finalStatus
     }
 
     private enum Fact: String, CaseIterable {
@@ -165,10 +165,18 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             }
             NSApp.sendEvent(event)
             facts[.eventReturned] = true
-            phase = .completedAnswer
+            // Walking the whole window forces synchronous layout and display on the
+            // main actor. Let the submit task reach the server before inspecting the answer.
+            phase = .sendReceived
             try await wait {
-                try DesktopAccessibilityDriver.contains("Example reference: PROJECT-42", in: hosting) &&
-                    (try? DesktopAccessibilityDriver.element("chat-stop", in: hosting)) == nil
+                let status = try await self.observedStatus(fixture.status())
+                guard status.sends > 0 else { return false }
+                self.phase = .completedAnswer
+                let elements = try DesktopAccessibilityDriver.elements(in: hosting)
+                let reference = "Example reference: PROJECT-42"
+                return elements.contains {
+                    ($0.accessibilityLabel() ?? "").contains(reference) || ($0.accessibilityTextValue() ?? "").contains(reference)
+                } && !elements.contains { $0.accessibilityIdentifier() == "chat-stop" }
             }
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("The fictional", in: hosting))
             let completed = try await observedStatus(fixture.status())
