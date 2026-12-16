@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { realpathSync, rmSync } from "node:fs";
+import { realpath, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { promisify } from "node:util";
 import { resolveAttachmentConfig } from "@omnesis/core";
 import {
   config as configSchema,
@@ -25,6 +26,19 @@ export type { MaildirCursor } from "./source.js";
 
 /** The local index's file name inside the account's state directory. */
 const INDEX_FILE = "maildir-index.sqlite";
+
+// Use the asynchronous counterpart of realpathSync for the same account hash.
+// fs/promises.realpath uses native resolution, which can change Windows path casing.
+const resolveMailbox = promisify(realpath);
+
+function maildirIdentity(canonical: string) {
+  const suffix = createHash("sha256").update(canonical).digest("hex").slice(0, 16);
+  const label =
+    basename(canonical)
+      .replace(/[^a-zA-Z0-9._-]/g, "-")
+      .slice(0, 80) || "maildir";
+  return { id: `${label}-${suffix}`, label };
+}
 
 // The cursor type is pinned on `create`'s return rather than as a type
 // argument to `defineSource`, so the configuration schema's type is still
@@ -98,11 +112,7 @@ export default defineSource({
       }
       if (configuredCanonical === canonical) return account.accountId;
     }
-    const suffix = createHash("sha256").update(canonical).digest("hex").slice(0, 16);
-    const label = basename(canonical)
-      .replace(/[^a-zA-Z0-9._-]/g, "-")
-      .slice(0, 80);
-    return `${label || "maildir"}-${suffix}`;
+    return maildirIdentity(canonical).id;
   },
   /**
    * The source keeps no credential, but removing it should not leave its
@@ -142,7 +152,8 @@ export default defineSource({
     }),
   }),
 
-  create({
+  async create({
+    accountId,
     sourceId,
     providerId,
     dataCutoff,
@@ -151,8 +162,16 @@ export default defineSource({
     host,
   }): Promise<SourceInstance<MaildirCursor>> {
     const root = config?.path;
-    if (!root)
-      return Promise.reject(new Error("The Maildir source needs the folder its mail is in"));
+    if (!root) throw new Error("The Maildir source needs the folder its mail is in");
+    // Display only the part already present in a generated account id. Keep
+    // custom names intact, even when the mailbox is temporarily unavailable.
+    let accountDisplayName: string | undefined;
+    try {
+      const identity = maildirIdentity(await resolveMailbox(expandHostPath(root)));
+      if (identity.id === accountId) accountDisplayName = identity.label;
+    } catch {
+      // Read access is reported by the normal probe and sync paths.
+    }
     const exclude = config?.exclude ?? [];
     // `sourceConfig` is the collector's per-field merge of sources.default and
     // this source's own key — never re-derive it from the raw config.
@@ -172,7 +191,8 @@ export default defineSource({
       attachmentConfig,
       extractAttachment: host?.extractAttachment,
     });
-    return Promise.resolve({
+    return {
+      accountDisplayName,
       sync: (cursor, opts) => source.sync(cursor, opts),
       onResync: () => source.onResync(),
       dispose: () => source.dispose(),
@@ -184,6 +204,6 @@ export default defineSource({
       // rewritten with new flags, anywhere below the root.
       watchPaths: [root],
       watchDirectoryPaths: [root],
-    });
+    };
   },
 });
