@@ -10,7 +10,7 @@ import { timeline, replay } from "./replay.js";
 import { score } from "./score.js";
 import { robustness } from "./report.js";
 import { parseTurn } from "./codex.js";
-import { freezePeople, restorePeople } from "./bindings.js";
+import { freezeBindings, restoreBindings } from "./bindings.js";
 
 it("freezes all request families, dates, evidence and shared history", () => {
   const { world, ledger } = challenge(stories);
@@ -193,12 +193,35 @@ it("keeps a person-bound watch on the same identity across gateway databases", a
             },
       ),
     );
-  const frozen = await freezePeople(dsl, read);
-  expect(await restorePeople(frozen, read)).toEqual({
+  const frozen = await freezeBindings(dsl, read);
+  expect(await restoreBindings(frozen, read)).toEqual({
     watch: { filter: { actors: [next] }, comment: "Keep the rule" },
   });
   expect(dsl.watch.filter.actors).toEqual([old]);
   await expect(
-    restorePeople(frozen, () => Promise.resolve(Response.json({ items: [] }))),
+    restoreBindings(frozen, () => Promise.resolve(Response.json({ items: [] }))),
   ).rejects.toThrow("Missing or ambiguous");
+});
+
+it("restores document filters and investigation references from the installed history", async () => {
+  const old = "00000000-0000-4000-8000-000000000041",
+    current = "00000000-0000-4000-8000-000000000042";
+  const rule = (id: string) => ({
+    watch: { filter: { docId: id }, proposition: "Check " + id + " for the agreed terms." },
+  });
+  const read = async (): Promise<Response> => {
+    throw new Error("Document is not a person");
+  };
+  const frozen = await freezeBindings(
+    rule(old),
+    read,
+    new Map([
+      ["terms", old],
+      ["irrelevant", current],
+    ]),
+  );
+  expect(await restoreBindings(frozen, read, new Map([["terms", current]]))).toEqual(rule(current));
+  await expect(restoreBindings(frozen, read, new Map([["other", current]]))).rejects.toThrow(
+    "Missing or ambiguous frozen document",
+  );
 });
