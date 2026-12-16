@@ -148,6 +148,22 @@ describe("collection semantics", () => {
     );
   });
 
+  it("requires the group to be deliberate after an upstream partition", () => {
+    const verify = (key?: Record<string, string>) => {
+      const definition = plan({ inputs: { pledge: { role: "arm", ...(key ? { key } : {}) } } });
+      const upstream = definition.watch.nodes[2]!;
+      definition.watch.nodes.splice(1, 1); // No cancellation arm in this plan.
+      Object.assign(upstream, { inputs: { notice: { role: "arm", key: { document: ".doc" } } } });
+      return validateWatch(definition, ontology)
+        .diagnostics.filter((d) => d.severity === "error")
+        .map((d) => d.code);
+    };
+    expect(verify()).toContain("COLLECTION_INPUT_INVALID");
+    expect(verify({ member: ".donor" })).toContain("COLLECTION_INPUT_INVALID");
+    expect(verify({})).toEqual([]);
+    expect(verify({ drive: ".drive" })).toEqual([]);
+  });
+
   it("persists replacements and withdrawals, drops stale arrivals and rearms after a fall", async () => {
     const dir = mkdtempSync(join(tmpdir(), "watch-collection-"));
     scratch.push(dir);

@@ -199,16 +199,15 @@ export class EvaluatingNodeChecker {
       path,
     );
     // Reject an impossible quorum without trying to simplify arbitrary AND/ORs.
-    if (
+    const requiresMoreThan = (limit: number) =>
       predicate?.kind === "comparison" &&
       predicate.left.kind === "native" &&
       predicate.left.path[0] === "count" &&
       predicate.right.kind === "literal" &&
       typeof predicate.right.value === "number" &&
-      ((predicate.op === ">" && predicate.right.value >= MAX_COLLECTION_MEMBERS) ||
-        ((predicate.op === ">=" || predicate.op === "==") &&
-          predicate.right.value > MAX_COLLECTION_MEMBERS))
-    ) {
+      ((predicate.op === ">" && predicate.right.value >= limit) ||
+        ((predicate.op === ">=" || predicate.op === "==") && predicate.right.value > limit));
+    if (requiresMoreThan(MAX_COLLECTION_MEMBERS)) {
       this.ctx.diag.error(
         "COLLECTION_INPUT_INVALID",
         `${path}/fire_when`,
@@ -226,7 +225,28 @@ export class EvaluatingNodeChecker {
       );
       return;
     }
-    const edge = this.ctx.outputs.get(arms[0]![0]);
+    // A merge keyed by sender followed by an unkeyed quorum otherwise
+    // creates a separate one-member collection per sender, forever.
+    const [upstreamId, input] = arms[0]!;
+    const upstream = this.ctx.nodes.get(upstreamId);
+    if (requiresMoreThan(1)) {
+      const inherited =
+        input.key === undefined &&
+        upstream &&
+        Object.values(nodeInputs(upstream)).some((edge) => Object.keys(edge.key ?? {}).length > 0);
+      if (
+        inherited ||
+        Object.values(input.key ?? {}).some((value) => value.trim() === node.member.trim())
+      ) {
+        this.ctx.diag.error(
+          "COLLECTION_INPUT_INVALID",
+          `${path}/inputs/${upstreamId}/key`,
+          'Set the group key explicitly for a multi-member count. Use "key":{} for one shared group or key by the shared activity. Keying by member creates one group per member.',
+          { nodeId: node.id },
+        );
+      }
+    }
+    const edge = this.ctx.outputs.get(upstreamId);
     if (!edge) return;
     const expected = {
       member: ["string", "id", "number", "enum"],
