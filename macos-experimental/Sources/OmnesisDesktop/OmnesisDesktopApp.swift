@@ -70,7 +70,11 @@ struct DesktopRootView: View {
     var body: some View {
         @Bindable var store = store
         Group {
-            if store.state.canOpenLibrary { libraryNavigation }
+            if let restore = store.activeRestore {
+                NavigationStack {
+                    DesktopRestoreBackupView(flow: restore, atRoot: true)
+                }.id(ObjectIdentifier(restore))
+            } else if store.state.canOpenLibrary { libraryNavigation }
             else if store.showsStartingScreen { DesktopStartingView() }
             else {
                 NavigationStack {

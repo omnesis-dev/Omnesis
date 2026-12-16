@@ -120,6 +120,8 @@ final class DesktopStore {
     private var metadataTask: Task<Void, Never>?
     private var metadataTaskID = UUID()
     private(set) var sourceMetadataFailure: String?
+    // Applying a restore retires the API and its navigation stack before the runtime can reply.
+    var activeRestore: DesktopRestoreBackupFlow?
     var reviewModelsAfterRestore = false
     var interaction: RuntimeInteraction?
     /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
