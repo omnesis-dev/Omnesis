@@ -176,6 +176,13 @@ export interface PreflightDeps {
    * rather than one it has to wait for.
    */
   readonly now: () => number;
+  /**
+   * How much a replay reads: a span-bounded window's event ceiling, and the
+   * journal rows per page for every window. Absent, {@link MAX_REPLAY_EVENTS} and
+   * {@link REPLAY_PAGE_ROWS}, so a test can bind the ceiling with a journal a
+   * few pages long rather than one the size of the production ceiling.
+   */
+  readonly replayBounds?: ReplayBounds;
   /** This install's ontology, assembled from the running gateway. */
   readonly ontology: () => Promise<Ontology>;
   /** The analytics surface a row predicate is evaluated against. */
@@ -362,6 +369,18 @@ function observedSpanMs(events: readonly JournalEvent[]): number {
  */
 export const REPLAY_PAGE_ROWS = 2_000;
 
+/** A span-bounded window's event ceiling, and the rows a replay reads per page. */
+export interface ReplayBounds {
+  readonly maxEvents: number;
+  readonly pageRows: number;
+}
+
+/** The bounds a replay uses when its host names none. */
+export const DEFAULT_REPLAY_BOUNDS: ReplayBounds = {
+  maxEvents: MAX_REPLAY_EVENTS,
+  pageRows: REPLAY_PAGE_ROWS,
+};
+
 /**
  * Up to `limit` journal rows after `afterSeq`, as events, read a page at a
  * time: the same events one read of `limit` rows returns, unreadable rows
@@ -371,12 +390,13 @@ async function readWindow(
   replay: JournalReplayReader,
   afterSeq: number,
   limit: number,
+  pageRows: number,
 ): Promise<JournalEvent[]> {
   const events: JournalEvent[] = [];
   let cursor = afterSeq;
   let remaining = limit;
   while (remaining > 0) {
-    const asked = Math.min(REPLAY_PAGE_ROWS, remaining);
+    const asked = Math.min(pageRows, remaining);
     const page = await replay.page(cursor, asked);
     for (const event of page.events) events.push(event);
     if (page.rows < asked) break;
@@ -461,8 +481,9 @@ export async function preflight(
   const asked = opts.days;
   const byDays = asked !== undefined;
   const days = byDays ? Math.min(Math.max(1, Math.floor(asked)), MAX_REPLAY_DAYS) : 0;
+  const bounds = deps.replayBounds ?? DEFAULT_REPLAY_BOUNDS;
   const wanted = byDays
-    ? MAX_REPLAY_EVENTS
+    ? bounds.maxEvents
     : Math.min(
         Math.max(1, Math.floor(opts.events ?? DEFAULT_PREFLIGHT_EVENTS)),
         MAX_PREFLIGHT_EVENTS,
@@ -483,7 +504,7 @@ export async function preflight(
   const { afterSeq, truncated } = byDays
     ? await deps.replay.start(new Date(deps.now() - days * 86_400_000).toISOString(), head - wanted)
     : { afterSeq: Math.max(0, head - wanted), truncated: false };
-  const journal = await readWindow(deps.replay, afterSeq, wanted);
+  const journal = await readWindow(deps.replay, afterSeq, wanted, bounds.pageRows);
   // An install whose watch layer was only just enabled has an empty journal —
   // the materializer seeds its checkpoint at the newest document rather than
   // replaying the corpus. "Nothing to evaluate" and "this catches nothing" are
