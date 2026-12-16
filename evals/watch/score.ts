@@ -47,7 +47,20 @@ export function score(expected: Expected[], actual: Firing[], faults: string[] =
   const missed = expected.filter((_, i) => !assign(i, new Set()));
   const extra = actual.filter((_, i) => !owner.has(i));
   const duplicates = extra.filter((f) => expected.some((e) => matches(e, f))).length;
+  // Count evidence on the one-to-one matches only. Unmatched expectations
+  // also identify correct-time alarms that cited the wrong evidence.
+  const anchored = (e: Expected) => !!e.evidence?.length || !!e.subject;
+  const evidenceRequired = expected.filter(anchored).length;
+  const evidenceMissed = missed.filter(anchored);
   return {
+    evidenceRequired,
+    evidenceMatched: evidenceRequired - evidenceMissed.length,
+    wrongEvidence: evidenceMissed.filter((e) =>
+      extra.some((f) => matches({ at: e.at, withinMs: e.withinMs }, f)),
+    ).length,
+    lateOrEarly: missed.filter(
+      (e) => anchored(e) && extra.some((f) => matches({ ...e, at: f.observedAt }, f)),
+    ).length,
     pass: !faults.length && !missed.length && !extra.length,
     faults,
     matched: owner.size,
@@ -59,6 +72,8 @@ export function score(expected: Expected[], actual: Firing[], faults: string[] =
 
 export type Result = ReturnType<typeof score> & {
   id: string;
+  family?: string;
+  paths?: number;
   tags: string[];
   nodeTypes?: string[];
   frontier: boolean;
@@ -85,6 +100,10 @@ export function summarize(rows: Result[]) {
     installed: count((r) => r.installed),
     operational: count((r) => r.installed && !r.faults.length),
     matched: tp,
+    evidenceRequired: sum((r) => r.evidenceRequired),
+    evidenceMatched: sum((r) => r.evidenceMatched),
+    wrongEvidence: sum((r) => r.wrongEvidence),
+    lateOrEarly: sum((r) => r.lateOrEarly),
     unexpected: fp,
     missed: fn,
     duplicates: sum((r) => r.duplicates),

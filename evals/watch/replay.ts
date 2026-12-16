@@ -52,6 +52,28 @@ export async function replay(
 ) {
   const { history, future, days } = timeline(world, variant);
   const iso = (ms: number) => new Date(ms).toISOString();
+  if (variant !== "base" && frozen && cases.every((c) => !Object.hasOwn(frozen, c.id))) {
+    const rows = cases.map((c) => {
+      const expected = c.variants?.[variant];
+      if (!expected) throw new Error("Missing variant expectations");
+      const outcome = score(expected, [], ["missing frozen definition"]);
+      save(c.id, { request: c.request, expected, outcome });
+      return {
+        ...outcome,
+        id: c.id,
+        family: c.family,
+        paths: 1 + Object.keys(c.variants ?? {}).length,
+        tags: c.tags,
+        frontier: !!c.frontier,
+        compiled: false,
+        installed: false,
+        variant,
+        sample,
+        days,
+      };
+    });
+    return { rows, definitions: {} };
+  }
   const g = makeGateway(iso(history[0]?.[0] ?? Date.parse(world.start)), url, world.owner);
   const definitions: Frozen = {};
   const ids = new Map<string, string>();
@@ -119,6 +141,8 @@ export async function replay(
         nodeTypes: parsed.success ? parsed.data.watch.nodes.map((n) => n.type) : [],
         ...outcome,
         id: c.id,
+        family: c.family,
+        paths: 1 + Object.keys(c.variants ?? {}).length,
         tags: c.tags,
         frontier: !!c.frontier,
         compiled: !!w,

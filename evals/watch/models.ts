@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { ClaudeCodeRuntime } from "@omnesis/agent";
+import { codexTurn } from "./codex.js";
 
 export interface ModelOptions {
   compiler: string;
@@ -194,8 +195,8 @@ function assistantReply(text: string, tools: Request["tools"], key: string) {
   return { content: text };
 }
 
-async function claudeReply(
-  runtime: ClaudeCodeRuntime,
+async function cliReply(
+  runtime: ClaudeCodeRuntime | string,
   body: Request,
   model: string,
   key: string,
@@ -210,6 +211,14 @@ async function claudeReply(
     ? '\nFor a gateway lookup return just {"lookup":"name","arguments":{...}}. The gateway will supply its result before you continue. Otherwise answer in the requested final format. Available lookups:\n' +
       JSON.stringify(body.tools)
     : "";
+  const systemPrompt =
+    (system || "Complete the user's request directly. Return only the requested output.") +
+    instructions;
+  const userMessage = turns.length === 1 ? (turns[0].content ?? "") : JSON.stringify(turns);
+  if (typeof runtime === "string") {
+    const { text, ...tokens } = await codexTurn(runtime, model, systemPrompt, userMessage, signal);
+    return { message: assistantReply(text, body.tools, key), ...tokens };
+  }
   let text = "";
   for await (const e of runtime.runTurn({
     model,
@@ -223,10 +232,8 @@ async function claudeReply(
       history: [],
       tools: [],
       finalAnswerOnly: true,
-      systemPrompt:
-        (system || "Complete the user's request directly. Return only the requested output.") +
-        instructions,
-      userMessage: turns.length === 1 ? (turns[0].content ?? "") : JSON.stringify(turns),
+      systemPrompt,
+      userMessage,
     },
   })) {
     if (e.type === "agent.text.delta") text += e.payload.delta;
@@ -364,7 +371,7 @@ export async function startModels(
         hold = estimate;
         const reply = url
           ? await httpReply(url, body, model, signal)
-          : await claudeReply(runtime!, body, model, key, signal);
+          : await cliReply(model.startsWith("gpt-") ? cwd! : runtime!, body, model, key, signal);
         result = recording.parse({ key, ...reply });
         call.usd =
           (result.inputTokens * prices.input +
