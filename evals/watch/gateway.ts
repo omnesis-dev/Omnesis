@@ -3,6 +3,7 @@
 
 // eslint-disable-next-line no-restricted-imports -- evals share the isolated collector E2E kit
 import "../../packages/collector/src/e2e/synth-env.js";
+import { fetchAllowingSlowResponse } from "@omnesis/core";
 // eslint-disable-next-line no-restricted-imports -- no package export for the E2E harness
 import { SyntheticE2EHarness } from "../../packages/collector/src/e2e/synth-harness.js";
 import { freezePeople, restorePeople } from "./bindings.js";
@@ -45,8 +46,17 @@ export function gateway(start: string, url: string, owner: World["owner"], compi
       },
     },
   });
+  // A single boundary can drain many sequential judge retries before
+  // sending headers. Keep a wall-clock bound independent of model timeouts.
   const tick = (at: string, beforeArrival = false, indexExternalIds: string[] = []) =>
-    h.gatewayJson<Snapshot>("/admin/watch/replay", post({ at, beforeArrival, indexExternalIds }));
+    h.gatewayJson<Snapshot>(
+      "/admin/watch/replay",
+      {
+        ...post({ at, beforeArrival, indexExternalIds }),
+        signal: AbortSignal.timeout(30 * 60_000),
+      },
+      fetchAllowingSlowResponse,
+    );
   return {
     async start() {
       await h.start();
