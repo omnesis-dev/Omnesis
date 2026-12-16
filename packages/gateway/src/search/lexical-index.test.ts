@@ -207,6 +207,29 @@ describe("LexicalIndex", () => {
     expect(LexicalIndex.build(db).rank(db, "budget_review notes", 10)).toBeNull();
   });
 
+  test("with wordsOnly it scores a multi-token word's tokens and serves a quoted query", () => {
+    seedCorpus(40);
+    const index = LexicalIndex.build(db);
+    const plain = index.rank(db, "budget review notes", 10);
+    expect(plain?.length).toBeGreaterThan(0);
+    expect(index.rank(db, "budget_review notes", 10, { wordsOnly: true })).toEqual(plain);
+    expect(index.rank(db, '"budget review notes"', 10, { wordsOnly: true })).toEqual(plain);
+    expect(index.rank(db, "budget review _ notes", 10, { wordsOnly: true })).toEqual(plain);
+  });
+
+  test("bm25Search hands wordsOnly to the ranker, which then serves what it would decline", () => {
+    seedCorpus(40);
+    const index = LexicalIndex.build(db);
+    expect(bm25Search(db, "budget_review notes", {}, 10, { ranker: index }).ranker).toBe("fts5");
+    const words = bm25Search(db, "budget_review notes", {}, 10, { ranker: index, wordsOnly: true });
+    expect(words.ranker).toBe("memory");
+    expect(words.candidates.map((c) => c.chunkRowid)).toEqual(
+      bm25Search(db, "budget review notes", {}, 10, { ranker: index }).candidates.map(
+        (c) => c.chunkRowid,
+      ),
+    );
+  });
+
   test("follows a chunk rewritten in place: new words match, old words stop matching", () => {
     upsertChunks(db, [
       chunk({ id: "c1", documentId: "d1", content: "budget review" }),
@@ -783,6 +806,73 @@ describe("bm25Search — rank-first", () => {
     };
     bm25Search(db, "budget", {}, 300, { ranker: recording });
     expect(windows).toEqual([1_200]);
+  });
+
+  test("a tag filter with other predicates finds what FTS5 finds", () => {
+    let seed = 11;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32;
+    const pick = () => WORDS[Math.floor(rnd() ** 2 * WORDS.length)];
+    const types = ["email", "note", "knowledge"];
+    const tagSets = [[], ["urgent"], ["urgent", "travel"], ["travel"]];
+    upsertChunks(
+      db,
+      Array.from({ length: 300 }, (_, i) =>
+        chunk({
+          id: `t${i}`,
+          documentId: `td${i}`,
+          content: Array.from({ length: 5 + Math.floor(rnd() * 30) }, pick).join(" "),
+          title: pick(),
+          sourceId: i % 3 === 0 ? "notes" : "gmail",
+          documentType: types[i % types.length],
+          sourceCreatedAt: `2026-0${1 + (i % 6)}-15T00:00:00Z`,
+          tags: tagSets[i % tagSets.length],
+        }),
+      ),
+    );
+    const index = LexicalIndex.build(db);
+    const filterCases = [
+      { tags: ["urgent"], documentTypes: ["knowledge"] },
+      { tags: ["travel"], sourceIds: ["notes"] },
+      { tags: ["urgent"], dateFrom: "2026-03-01", dateTo: "2026-04-30" },
+      { tags: ["urgent", "travel"], documentTypes: ["email", "note"], sourceIds: ["gmail"] },
+    ];
+    for (const query of ["budget", "review notes", "quarterly budget review"]) {
+      for (const f of filterCases) {
+        const filters = { ...f, includeHidden: true };
+        const memory = bm25Search(db, query, filters, 20, { ranker: index });
+        const fts = bm25Search(db, query, filters, 20);
+        const label = `${query} ${JSON.stringify(f)}`;
+        expect(memory.ranker, label).toBe("memory");
+        expect(memory.candidates.length, label).toBeGreaterThan(0);
+        expect(memory.candidates.map((c) => c.chunkRowid).sort(), label).toEqual(
+          fts.candidates.map((c) => c.chunkRowid).sort(),
+        );
+      }
+    }
+  });
+
+  test("a tag filter still narrows the ranking by the predicates a ranker can apply", () => {
+    seedCorpus(40);
+    const asked: { k: number; filter: unknown }[] = [];
+    const recording: LexicalRanker = {
+      rules: VERSION_0,
+      rank: (_db, _q, k, opts) => {
+        asked.push({ k, filter: opts?.filter });
+        return [];
+      },
+    };
+    const result = bm25Search(
+      db,
+      "budget",
+      { documentTypes: ["email"], sourceIds: ["notes"], tags: ["urgent"], includeHidden: true },
+      10,
+      { ranker: recording },
+    );
+    expect(asked).toEqual([{ k: 200, filter: { documentTypes: ["email"], sourceIds: ["notes"] } }]);
+    expect(result).toMatchObject({ candidates: [], ranker: "memory" });
+    asked.length = 0;
+    bm25Search(db, "budget", { tags: ["urgent"], includeHidden: true }, 10, { ranker: recording });
+    expect(asked).toEqual([{ k: 200, filter: undefined }]);
   });
 
   test("a ranker that throws hands the query to FTS5", () => {

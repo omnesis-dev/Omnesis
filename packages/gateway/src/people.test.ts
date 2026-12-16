@@ -1040,6 +1040,36 @@ describe("findOrCreatePerson isSelf primitive", () => {
     expect(aliceLink!.personId).not.toBe(selfId);
   });
 
+  test("resolveDocumentPeople: one person listed under two roles keeps a link for each", () => {
+    const selfId = seedSelf();
+    insertDoc("doc-chat-day", "chat:workspace", []);
+
+    const result = resolveDocumentPeople(
+      db,
+      "doc-chat-day",
+      [
+        { role: "participant", isSelf: true, lids: ["chat:T1-USELF"] },
+        { role: "participant", name: "Bob Jones", lids: ["chat:T1-UOTHER"] },
+        { role: "mentioned", isSelf: true, lids: ["chat:T1-USELF"] },
+        { role: "mentioned", name: "Bob Jones", lids: ["chat:T1-UOTHER"] },
+      ],
+      "chat:workspace",
+      "2026-05-19",
+    );
+
+    expect(result).toMatchObject({ resolved: 4, skipped: 0 });
+    const links = getDocumentPeople(db, "doc-chat-day");
+    const river = links.find((l) => l.role === "participant" && l.personId !== selfId)!.personId;
+    expect(links.map((l) => [l.personId === selfId ? "self" : l.personId, l.role]).sort()).toEqual(
+      [
+        [river, "mentioned"],
+        [river, "participant"],
+        ["self", "mentioned"],
+        ["self", "participant"],
+      ].sort(),
+    );
+  });
+
   test("resolveDocumentPeople: isSelf with no self person yet is skipped", () => {
     insertDoc("doc-things-orphan", "things:default", []);
 

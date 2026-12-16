@@ -279,13 +279,15 @@ export interface LexicalRanker {
    * Best-first `{ rowid, score }` pairs (higher score = better), at most `k`.
    * Returns `null` when the ranker cannot serve the query — it needs positions
    * (a quoted phrase, or a word FTS5 reads as a phrase), or it cannot follow
-   * the change log just now — and the caller ranks with FTS5 instead.
+   * the change log just now — and the caller ranks with FTS5 instead. With
+   * `wordsOnly` nothing in the query is a phrase: a word that tokenizes into
+   * several tokens is scored as those tokens, so the ranker serves it.
    */
   rank(
     db: Db,
     query: string,
     k: number,
-    opts?: { prefixLastToken?: boolean; filter?: LexicalFilter },
+    opts?: { prefixLastToken?: boolean; wordsOnly?: boolean; filter?: LexicalFilter },
   ): RankedChunk[] | null;
   /**
    * The ranker's corpus statistics, read without touching FTS5, once it has
@@ -369,6 +371,12 @@ export function bm25Search(
     documentIds?: readonly string[];
     commonTokenThreshold?: number;
     prefixLastToken?: boolean;
+    /**
+     * The query is prose, not a typed query: the in-memory ranker scores a word
+     * that tokenizes into several tokens (`foo_bar`) as those tokens instead of
+     * declining it as a phrase. FTS5, when it ranks, still reads it as one.
+     */
+    wordsOnly?: boolean;
     /** In-memory ranker used in place of FTS5 ranking when it can serve the query. */
     ranker?: LexicalRanker;
   },
@@ -404,6 +412,7 @@ export function bm25Search(
               authorizeRowids: scopedRowidAuthorizer(db, filters, docIds),
             }
           : buildLexicalFilter(filters),
+        opts?.wordsOnly,
       );
       if (rows) {
         return {
@@ -501,6 +510,7 @@ function rankWithRanker(
   limit: number,
   prefixLastToken: boolean | undefined,
   lexicalFilter: LexicalFilter | null,
+  wordsOnly?: boolean,
 ): ScoredRow[] | null {
   for (let k = Math.max(RANK_FIRST_MIN_K, limit * 4); ; k *= RANK_FIRST_GROWTH) {
     const window = Math.min(k, RANK_FIRST_MAX_K);
@@ -508,6 +518,7 @@ function rankWithRanker(
     try {
       ranked = ranker.rank(db, query, window, {
         prefixLastToken,
+        ...(wordsOnly ? { wordsOnly } : {}),
         ...(lexicalFilter ? { filter: lexicalFilter } : {}),
       });
     } catch (err) {

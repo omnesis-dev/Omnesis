@@ -115,6 +115,30 @@ describe("OcrService", () => {
     expect(models).toEqual(["model-a", "model-b"]);
   });
 
+  test("calls an HTTP backend at its API path prefix, and reloads when the address changes", async () => {
+    const urls: string[] = [];
+    let resolved: ResolvedAssignment = { ...http(), apiPathPrefix: "/v1beta/openai" };
+    const svc = new OcrService({
+      resolveAssignment: () => resolved,
+      deps: {
+        fetchFn: async (url) => {
+          urls.push(String(url));
+          return chatResponse("ok");
+        },
+      },
+    });
+    await svc.recognize(png("a"), "image/png");
+    resolved = http();
+    await svc.recognize(png("b"), "image/png");
+    resolved = { ...http(), url: "http://localhost:8001" };
+    await svc.recognize(png("c"), "image/png");
+    expect(urls).toEqual([
+      "http://localhost:8000/v1beta/openai/chat/completions",
+      "http://localhost:8000/v1/chat/completions",
+      "http://localhost:8001/v1/chat/completions",
+    ]);
+  });
+
   test("HTTP backend runs concurrent recognitions in parallel (vLLM batches)", async () => {
     let active = 0;
     let maxActive = 0;

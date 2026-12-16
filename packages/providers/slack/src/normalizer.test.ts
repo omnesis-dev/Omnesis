@@ -84,6 +84,13 @@ describe("daily Slack normalizer", () => {
         emails: ["alex@example.com"],
         isSelf: true,
       },
+      {
+        name: "Alex Example",
+        role: "mentioned",
+        lids: ["slack:TEXAMPLE-USELF00"],
+        emails: ["alex@example.com"],
+        isSelf: true,
+      },
     ]);
     expect(doc.metadata.sourceUrl).toBe(
       `https://example-workshop.slack.com/archives/CEXAMPLE/p${root.replace(".", "")}`,
@@ -93,6 +100,30 @@ describe("daily Slack normalizer", () => {
       conversationKind: "channel",
       isGroup: true,
     });
+  });
+  it("records someone who both posted and was mentioned under each role, once", () => {
+    const doc = one("2026-05-19", [
+      { ts: at("2026-05-19T09:00:00Z"), text: "Morning", user: "USELF00" },
+      {
+        ts: at("2026-05-19T09:05:00Z"),
+        text: "Could <@USELF00> and <@UOTHER0> look?",
+        user: "UOTHER0",
+      },
+      { ts: at("2026-05-19T09:10:00Z"), text: "Again <@USELF00>, <!channel>", user: "UOTHER0" },
+    ]);
+    sound([doc]);
+    expect(doc.metadata.people?.map((p) => [p.lids?.[0], p.role, p.isSelf ?? false])).toEqual([
+      ["slack:TEXAMPLE-USELF00", "participant", true],
+      ["slack:TEXAMPLE-UOTHER0", "participant", false],
+      ["slack:TEXAMPLE-USELF00", "mentioned", true],
+      ["slack:TEXAMPLE-UOTHER0", "mentioned", false],
+    ]);
+    expect(doc.metadata.extra).toMatchObject({ participants: ["Alex Example", "River Example"] });
+    expect(items(doc).map((item) => words(doc, item))).toEqual([
+      "Morning",
+      "Could @Alex Example and @River Example look?",
+      "Again @Alex Example, <!channel>",
+    ]);
   });
 
   it("declares one item per message with its id, time, author, flags, parent and exact words", () => {
