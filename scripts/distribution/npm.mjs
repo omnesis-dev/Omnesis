@@ -22,7 +22,7 @@ export function publicationPolicy(
   if (dryRun) return policy;
   if (!registry || access !== "public" || !["latest", releaseLineDistTag(version)].includes(tag)) {
     throw new Error(
-      "Publishing @omnesis/cli requires --registry URL --access public --tag latest|release-X.Y",
+      "Publishing @omnesis/omnesis requires --registry URL --access public --tag latest|release-X.Y",
     );
   }
   const url = new URL(registry);
@@ -61,7 +61,7 @@ export async function buildNpm({ archives, output, version, values }) {
     readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
   );
   const pkg = {
-    name: "@omnesis/cli",
+    name: "@omnesis/omnesis",
     version,
     engines,
     license: "AGPL-3.0-or-later",

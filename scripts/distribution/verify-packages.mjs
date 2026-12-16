@@ -66,7 +66,7 @@ function check(kind) {
         "--no-fund",
         "--prefix",
         prefix,
-        join(packages, `omnesis-cli-${version}.tgz`),
+        join(packages, `omnesis-omnesis-${version}.tgz`),
       ]);
       env.OMNESIS_RUNTIME_ARCHIVE = join(input, `Omnesis-${version}-${target}.tar.gz`);
       cli = join(prefix, "bin/omnesis");

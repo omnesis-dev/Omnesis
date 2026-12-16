@@ -1389,12 +1389,12 @@ describe("what the review found", () => {
 
   test("an instance's kept data names the instance in the later purge command", async () => {
     const m = new Machine("linux").config().services();
-    const staging = join(m.home, ".config", "omnesis-staging");
+    const staging = join(m.home, ".config", "omnesis staging");
     m.write(join(staging, "omnesis.json"), "{}\n");
     m.unit("gateway", "staging", staging);
     const { text } = await uninstall(m, { instance: "staging", configDir: undefined });
     expect(text()).toContain(
-      `OMNESIS_CONFIG_DIR=${staging} npx omnesis uninstall --instance staging --purge`,
+      `OMNESIS_CONFIG_DIR='${staging}' npx omnesis uninstall --instance staging --purge`,
     );
   });
 

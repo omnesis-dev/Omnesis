@@ -62,7 +62,7 @@ describe.skipIf(process.platform === "win32")("package-owned service launchers",
     expect(() => distributionService(entry)).toThrow(/verify the package launcher/);
   });
   test("an extracted npm runtime resolves its global wrapper and original Node", () => {
-    const launcher = put(join(prefix, "lib/node_modules/@omnesis/cli/bin/omnesis.cjs"));
+    const launcher = put(join(prefix, "lib/node_modules/@omnesis/omnesis/bin/omnesis.cjs"));
     const node = put(join(prefix, "node/bin/node"));
     const { entry, command } = runtime(join(prefix, "cache"), {
       method: "npm-platform",
@@ -79,7 +79,7 @@ describe.skipIf(process.platform === "win32")("package-owned service launchers",
     expect(() => distributionService(entry, command)).toThrow(/verify the package launcher/);
   });
   test("a project-local npm install cannot own persistent services", () => {
-    const launcher = put(join(prefix, "project/node_modules/@omnesis/cli/bin/omnesis.cjs"));
+    const launcher = put(join(prefix, "project/node_modules/@omnesis/omnesis/bin/omnesis.cjs"));
     const { entry } = runtime(join(prefix, "cache"), {
       method: "npm-platform",
       launcher,

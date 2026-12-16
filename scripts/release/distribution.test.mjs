@@ -249,10 +249,10 @@ test.skipIf(!supported.includes(platform))(
           ],
           { env: publishEnv },
         );
-      const name = "@omnesis/cli";
+      const name = "@omnesis/omnesis";
       await publish("first");
       expect(uploads).toEqual([name]);
-      const launcher = readFileSync(join(root, "first", `omnesis-cli-${version}.tgz`));
+      const launcher = readFileSync(join(root, "first", `omnesis-omnesis-${version}.tgz`));
       const resume = (digest) =>
         execute(process.execPath, [join(process.cwd(), "scripts/distribution/publish.mjs")], {
           env: {
@@ -272,7 +272,7 @@ test.skipIf(!supported.includes(platform))(
       const prefix = join(root, "test prefix");
       await execute(
         "npm",
-        ["install", "-g", "--prefix", prefix, "--ignore-scripts", `@omnesis/cli@${version}`],
+        ["install", "-g", "--prefix", prefix, "--ignore-scripts", `@omnesis/omnesis@${version}`],
         { env, cwd: root },
       );
       const run = () =>

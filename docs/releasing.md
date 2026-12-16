@@ -921,16 +921,16 @@ still requires the exact `OMNESIS_RELEASE_PUBLISH=1`. That switch controls npm p
 
 Set the repository variable `OMNESIS_DISTRIBUTION_RELEASE=1` on a release that
 contains the distribution tooling. Unset or `0` preserves the historical workflow.
-Before enabling it, confirm who controls the `@omnesis/cli` npm name, where to host
+Before enabling it, confirm who controls the `@omnesis/omnesis` npm name, where to host
 the Homebrew tap and APT repository, and how users will verify the APT key.
 The following switches are independent.
 
-| Distribution | `OMNESIS_RELEASE_PUBLISH` | GitHub Release                                     | Remote npm             |
-| ------------ | ------------------------- | -------------------------------------------------- | ---------------------- |
-| Off          | Off                       | Installer and checksums                            | None                   |
-| Off          | `1`                       | Installer and checksums                            | Legacy `omnesis` graph |
-| `1`          | Off                       | Installer, checksums and eight distribution assets | None                   |
-| `1`          | `1`                       | Same eight assets plus installer and checksums     | Only `@omnesis/cli`    |
+| Distribution | `OMNESIS_RELEASE_PUBLISH` | GitHub Release                                     | Remote npm              |
+| ------------ | ------------------------- | -------------------------------------------------- | ----------------------- |
+| Off          | Off                       | Installer and checksums                            | None                    |
+| Off          | `1`                       | Installer and checksums                            | Legacy `omnesis` graph  |
+| `1`          | Off                       | Installer, checksums and eight distribution assets | None                    |
+| `1`          | `1`                       | Same eight assets plus installer and checksums     | Only `@omnesis/omnesis` |
 
 `OMNESIS_DESKTOP_RELEASE=1` additionally attaches both signed DMGs. With both
 Desktop and distribution enabled, the tap includes the cask. Image publication
@@ -954,7 +954,7 @@ To rehearse without publishing anything, dispatch `distribution.yml` directly.
    tag and verifies each GitHub upload digest before publishing. A retry
    resumes matching uploads and refuses conflicting bytes. Use the same
    run's artifacts for recovery. A rebuild can produce different bytes.
-4. When npm is armed, `launcher` downloads the published `omnesis-cli-X.Y.Z.tgz`,
+4. When npm is armed, `launcher` downloads the published `omnesis-omnesis-X.Y.Z.tgz`,
    checks it against the packaging job's digest, and publishes that exact file
    with the remote tag and dist-tag checks. Public npm uses provenance. The
    configured registry uses its own token. Retry the failed launcher job if
@@ -970,7 +970,7 @@ copies can still be in use by services. To seed a disconnected machine, copy
 the launcher and matching runtime archive from the same verified release.
 
 ```sh
-npm install -g --offline --ignore-scripts ./omnesis-cli-X.Y.Z.tgz
+npm install -g --offline --ignore-scripts ./omnesis-omnesis-X.Y.Z.tgz
 OMNESIS_RUNTIME_ARCHIVE="$PWD/Omnesis-X.Y.Z-linux-arm64.tar.gz" omnesis --version
 omnesis setup --role both --dry-run --no-model
 ```

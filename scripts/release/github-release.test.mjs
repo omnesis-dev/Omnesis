@@ -291,10 +291,10 @@ test.each([false, true])(
     for (const arch of ["amd64", "arm64"])
       writeFileSync(join(dir, `omnesis_1.2.3-1_${arch}.deb`), arch);
     expect(() => writeDistributionManifest(directory, binding)).toThrow(/Incomplete/);
-    writeFileSync(join(dir, "omnesis-cli-1.2.3.tgz"), "launcher");
+    writeFileSync(join(dir, "omnesis-omnesis-1.2.3.tgz"), "launcher");
     writeDistributionManifest(directory, binding);
     const notes = writeReleaseFiles(directory, "- notes", false, binding);
-    expect(notes).toContain("omnesis-cli-1.2.3.tgz");
+    expect(notes).toContain("omnesis-omnesis-1.2.3.tgz");
     expect(notes).not.toContain("tarballs/");
     expect(writeReleaseFiles(directory, "- notes", false, binding)).toBe(notes);
     const count = enabled ? 12 : 10;

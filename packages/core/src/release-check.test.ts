@@ -46,7 +46,7 @@ describe("shared release-check primitives", () => {
   });
 
   test("the npm platform wrapper is not a traditional global JavaScript package", () => {
-    const wrapper = join(REPO, "lib", "node_modules", "@omnesis", "cli", "bin", "omnesis.cjs");
+    const wrapper = join(REPO, "lib", "node_modules", "@omnesis", "omnesis", "bin", "omnesis.cjs");
     expect(detectInstallMethod(wrapper, fakeFs({}, wrapper))).toEqual({ method: "unknown" });
   });
 
@@ -101,7 +101,15 @@ describe("compiled distribution ownership", () => {
       const extra =
         method === "npm-platform"
           ? {
-              launcher: join(REPO, "lib", "node_modules", "@omnesis", "cli", "bin", "omnesis.cjs"),
+              launcher: join(
+                REPO,
+                "lib",
+                "node_modules",
+                "@omnesis",
+                "omnesis",
+                "bin",
+                "omnesis.cjs",
+              ),
               node: join(REPO, "bin", "node"),
             }
           : {};

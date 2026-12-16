@@ -209,7 +209,7 @@ export async function runUninstall(
       archive: "remove only the extracted Omnesis directory",
       apt: "run apt remove omnesis",
       brew: "run brew uninstall --formula omnesis",
-      "npm-platform": "run npm uninstall -g @omnesis/cli in the original prefix",
+      "npm-platform": "run npm uninstall -g @omnesis/omnesis in the original prefix",
     };
     inventory.warnings.push(
       `Package files stay. After removing all services using this installation, ${removal[binding.method]}.`,

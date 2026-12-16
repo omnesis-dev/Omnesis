@@ -4,7 +4,7 @@
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import type { DetectFs, InstallMethod } from "./release-check.js";
 
-export const NPM_PLATFORM_ENTRY = join("node_modules", "@omnesis", "cli", "bin", "omnesis.cjs");
+export const NPM_PLATFORM_ENTRY = join("node_modules", "@omnesis", "omnesis", "bin", "omnesis.cjs");
 
 /** A receipt only restricts what may run. It never grants permission to execute a manager. */
 export type Distribution =
@@ -27,7 +27,7 @@ export function distributionUpdateHint(install: Distribution): string {
   const hints = {
     apt: "Update the omnesis Debian package through APT",
     brew: "Upgrade the omnesis formula through Homebrew",
-    "npm-platform": "Update @omnesis/cli through npm in the original installation prefix",
+    "npm-platform": "Update @omnesis/omnesis through npm in the original installation prefix",
     archive: "Replace the standalone Omnesis archive with a verified release",
     "invalid-distribution":
       "The Omnesis distribution receipt is incomplete or invalid. Repair the installation",

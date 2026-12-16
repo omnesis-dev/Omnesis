@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { CliError, EXIT_USER_ERROR } from "@omnesis/cli-shared";
 import {
   detectInstallMethod,
@@ -83,7 +83,12 @@ export function distributionService(argv1: string, override?: string): Distribut
     if (!bundled && !verifiedLink(resolve(override), target)) refuse();
     if (method === "archive") command = resolve(override);
   }
-  if (!verifiedLink(command, target) || /[\r\n]/u.test(command) || /[:\r\n]/u.test(nodeBinDir))
+  if (
+    !verifiedLink(command, target) ||
+    /[\r\n]/u.test(command) ||
+    nodeBinDir.includes(delimiter) ||
+    /[\r\n]/u.test(nodeBinDir)
+  )
     refuse();
   return { method, command, target, nodeBinDir };
 }

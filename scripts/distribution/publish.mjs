@@ -12,7 +12,7 @@ import { publishGraph } from "../release/publish-graph.mjs";
 import { publicationPolicy } from "./npm.mjs";
 
 export async function publishLauncher({ version, sha256, registry, tag }) {
-  const tarball = resolve(`omnesis-cli-${version}.tgz`);
+  const tarball = resolve(`omnesis-omnesis-${version}.tgz`);
   if (
     !/^[0-9]+\.[0-9]+\.[0-9]+$/u.test(version) ||
     inspectReleaseFile(tarball, 1024 * 1024).sha256 !== sha256
@@ -25,7 +25,7 @@ export async function publishLauncher({ version, sha256, registry, tag }) {
   );
   const targets = Object.keys(pkg.archives).sort();
   if (
-    pkg.name !== "@omnesis/cli" ||
+    pkg.name !== "@omnesis/omnesis" ||
     pkg.version !== version ||
     targets.join(",") !== "darwin-arm64,darwin-x64,linux-arm64,linux-x64"
   )

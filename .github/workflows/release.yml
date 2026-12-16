@@ -501,7 +501,7 @@ jobs:
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$assets/Omnesis-$version-homebrew.tar.gz" -C "$RUNNER_TEMP/tap" .
           mv "$RUNNER_TEMP"/deb/*.deb "$RUNNER_TEMP"/npm-launcher/*.tgz "$assets"
           node scripts/distribution/release-assets.mjs release
-          echo "launcher_sha256=$(sha256sum "$assets/omnesis-cli-$version.tgz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "launcher_sha256=$(sha256sum "$assets/omnesis-omnesis-$version.tgz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           compression-level: 0
@@ -891,7 +891,7 @@ jobs:
       - name: Fetch the launcher from the published release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download "$RELEASE_TAG" --pattern "omnesis-cli-${RELEASE_TAG#v}.tgz"
+        run: gh release download "$RELEASE_TAG" --pattern "omnesis-omnesis-${RELEASE_TAG#v}.tgz"
       - name: Validate the publication registry
         run: *validate_registry
       - name: Configure the publication registry

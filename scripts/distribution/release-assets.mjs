@@ -17,7 +17,7 @@ function assets(directory, { version, sha }) {
       (target) => `Omnesis-${version}-${target}.tar.gz`,
     ),
     ...["amd64", "arm64"].map((arch) => `omnesis_${version}-1_${arch}.deb`),
-    `omnesis-cli-${version}.tgz`,
+    `omnesis-omnesis-${version}.tgz`,
     `Omnesis-${version}-homebrew.tar.gz`,
   ].sort();
   if (JSON.stringify(names) !== JSON.stringify(readdirSync(path).sort()))
