@@ -11,11 +11,14 @@ export const NODE_RUNTIME = JSON.parse(
   await readFile(new URL("./node-runtime.json", import.meta.url), "utf8"),
 );
 
-export function nodeArchiveSpec(architecture) {
-  const sha256 = NODE_RUNTIME.darwin[architecture];
-  if (!Object.hasOwn(NODE_RUNTIME.darwin, architecture))
-    throw new Error(`Unsupported desktop architecture: ${architecture}`);
-  const filename = `node-v${NODE_RUNTIME.version}-darwin-${architecture}.tar.gz`;
+export function nodeArchiveSpec(architecture, platform = "darwin") {
+  if (
+    !["darwin", "linux"].includes(platform) ||
+    !Object.hasOwn(NODE_RUNTIME[platform], architecture)
+  )
+    throw new Error(`Unsupported runtime target: ${platform}-${architecture}`);
+  const sha256 = NODE_RUNTIME[platform][architecture];
+  const filename = `node-v${NODE_RUNTIME.version}-${platform}-${architecture}.tar.gz`;
   return {
     filename,
     sha256,
@@ -24,8 +27,13 @@ export function nodeArchiveSpec(architecture) {
 }
 
 /** Download only the official pinned archive; cached files are verified again. */
-export async function acquireNodeArchive(architecture, cache, fetchArchive = fetch) {
-  const spec = nodeArchiveSpec(architecture);
+export async function acquireNodeArchive(
+  architecture,
+  cache,
+  fetchArchive = fetch,
+  platform = "darwin",
+) {
+  const spec = nodeArchiveSpec(architecture, platform);
   await mkdir(cache, { recursive: true });
   const path = join(cache, spec.filename);
   try {
@@ -49,8 +57,14 @@ export async function acquireNodeArchive(architecture, cache, fetchArchive = fet
 }
 
 /** Extraction follows checksum validation; untrusted archives are never expanded. */
-export async function extractNodeArchive(archive, architecture, output, run = execFileSync) {
-  const spec = nodeArchiveSpec(architecture);
+export async function extractNodeArchive(
+  archive,
+  architecture,
+  output,
+  run = execFileSync,
+  platform = "darwin",
+) {
+  const spec = nodeArchiveSpec(architecture, platform);
   if ((await hashFile(archive)) !== spec.sha256) throw new Error("Node archive checksum mismatch");
   await mkdir(dirname(output), { recursive: true });
   await mkdir(output);

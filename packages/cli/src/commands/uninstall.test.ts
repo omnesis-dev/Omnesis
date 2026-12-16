@@ -18,6 +18,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -35,6 +36,7 @@ import {
 } from "@omnesis/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CliError } from "@omnesis/cli-shared";
+import { checkDistributionUnits, distributionService } from "../service/distribution.js";
 import { LaunchdSupervisor, SystemdSupervisor, type ExecResult } from "../service/supervisor.js";
 import { buildServiceSpec, generateLaunchdPlist, generateSystemdUnit } from "../service/units.js";
 import { packageLauncher } from "../update/package-migration-plan.js";
@@ -1651,5 +1653,112 @@ describe("an installation another program manages", () => {
     const { code } = await uninstall(m, { components: ["openclaw"] });
     expect(code).toBe(0);
     expect(existsSync(m.path(".openclaw", "skills", "omnesis"))).toBe(false);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("package-owned uninstall", () => {
+  function packaged(machine: Machine, dir = ".local") {
+    const entry = machine.write(machine.path(dir, "packages/cli/dist/index.js"), "");
+    machine.write(machine.path(dir, "bin/node"), "");
+    const launcher = realpathSync(machine.write(machine.path(dir, "bin/omnesis"), "", 0o755));
+    machine.write(
+      machine.path(dir, "runtime.json"),
+      JSON.stringify({ format: 1, productVersion: "1.2.3" }),
+    );
+    machine.write(
+      machine.path(dir, "omnesis-distribution.json"),
+      JSON.stringify({ format: 1, method: "archive" }),
+    );
+    machine.write(
+      join(machine.configDir, "headless-setup.json"),
+      JSON.stringify({ format: 1, method: "archive", launcher, role: "both", phase: "configured" }),
+    );
+    return { ...machine.context(), argv1: entry };
+  }
+  test.each(["linux", "darwin"] as const)(
+    "on %s removes only this installation’s services and keeps the package and data",
+    async (platform) => {
+      const m = new Machine(platform).config().services().packageInstall();
+      const context = packaged(m);
+      const out = recorder();
+      expect(await runUninstall(options(), context, out.io)).toBe(0);
+      expect(m.running.size).toBe(0);
+      expect(existsSync(m.path(".local/bin/omnesis"))).toBe(true);
+      expect(existsSync(m.path(".npm-global/bin/omnesis"))).toBe(true);
+      expect(existsSync(join(m.configDir, "omnesis.db"))).toBe(true);
+      expect(m.calls.some((call) => call.argv[0] === "npm")).toBe(false);
+      expect(
+        JSON.parse(readFileSync(join(m.configDir, "headless-setup.json"), "utf8")),
+      ).toMatchObject({
+        phase: "released",
+        releasedVersion: expect.any(String),
+        role: "both",
+      });
+      expect(out.text()).toContain("extracted Omnesis directory");
+      expect(out.text()).not.toContain("npx");
+      expect(out.text()).toContain(realpathSync(m.path(".local/bin/omnesis")));
+    },
+  );
+  test("a leftover service override blocks package installation without any unit file", async () => {
+    const m = new Machine("linux").config();
+    const ctx = packaged(m);
+    const supervisor = ctx.supervisor();
+    m.write(supervisor.unitPath("collector") + ".d/override.conf", "[Service]");
+    await expect(
+      checkDistributionUnits(distributionService(ctx.argv1), supervisor, ["collector"]),
+    ).rejects.toThrow(/overrides/);
+  });
+  test("preserves both services when another installation owns a unit", async () => {
+    const m = new Machine("linux").config().services().sourceInstall();
+    const ctx = packaged(m, "portable");
+    const before = m.tree();
+    await expect(runUninstall(options(), ctx, recorder().io)).rejects.toThrow(/service belongs/);
+    expect(m.tree()).toEqual(before);
+    expect(m.running.size).toBe(2);
+  });
+  test("a legacy service command targeting a fresh profile cannot replace a packaged unit", async () => {
+    const m = new Machine("linux").config().services();
+    const ctx = packaged(m);
+    await expect(
+      checkDistributionUnits(null, ctx.supervisor(), ["collector"], undefined, m.path("other")),
+    ).rejects.toThrow(/ownership/);
+  });
+  test("rechecks both service definitions after confirmation and before the first stop", async () => {
+    const m = new Machine("linux").config().services();
+    m.interactive = true;
+    const ctx = packaged(m);
+    const out = recorder();
+    out.io.confirm = () => {
+      const path = ctx.supervisor().unitPath("gateway");
+      m.write(
+        path,
+        readFileSync(path, "utf8").replace("[Service]", "[Service]\nEnvironmentFile=/other"),
+      );
+      return Promise.resolve(true);
+    };
+    await expect(runUninstall(options({ yes: false }), ctx, out.io)).rejects.toThrow(
+      /service belongs/,
+    );
+    expect(m.running.size).toBe(2);
+  });
+  test("a missing ownership journal prevents a purge before service shutdown", async () => {
+    const m = new Machine("linux").config().services();
+    const ctx = packaged(m);
+    rmSync(join(m.configDir, "headless-setup.json"));
+    await expect(runUninstall(options({ purge: true }), ctx, recorder().io)).rejects.toThrow(
+      /ownership/,
+    );
+    expect(m.running.size).toBe(2);
+  });
+  test("another CLI cannot purge this library even when both services have gone", async () => {
+    const m = new Machine("linux").config();
+    const ctx = packaged(m);
+    await expect(
+      runUninstall(options({ purge: true }), m.context(), recorder().io),
+    ).rejects.toThrow(/ownership/);
+    expect(existsSync(join(m.configDir, "omnesis.db"))).toBe(true);
+    expect(await runUninstall(options({ purge: true }), ctx, recorder().io)).toBe(0);
+    expect(existsSync(m.configDir)).toBe(false);
+    expect(existsSync(ctx.argv1)).toBe(true);
   });
 });

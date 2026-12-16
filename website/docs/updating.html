@@ -140,6 +140,7 @@
                 <li><a href="#docker-restore">Restoring on Docker</a></li>
                 <li><a href="#restore-new-machine">Restoring on a new machine</a></li>
                 <li><a href="#updating">Updating</a></li>
+                <li><a href="#package-update">Packages and archives</a></li>
                 <li><a href="#fleet-update">Updating every machine</a></li>
                 <li><a href="#docker-update">Docker installs</a></li>
                 <li><a href="#adopt-source">Adopting a source install</a></li>
@@ -159,9 +160,9 @@
         <p class="docs-lead">
           Keeping a copy of your Omnesis data, getting it back, and moving every machine to a new
           release: <code>omnesis backup</code>, <code>restore</code> and <code>export</code>,
-          <code>omnesis update</code> on one machine or the whole fleet, Docker and source installs,
-          and how the gateway judges which device versions it still supports. Commands run on the
-          gateway machine unless a section says otherwise.
+          updating one machine or a fleet with different installation methods, and how the gateway
+          judges which device versions it still supports. Commands run on the gateway machine unless
+          a section says otherwise.
         </p>
 
         <h2 id="backup">Backup</h2>
@@ -445,11 +446,94 @@
 
         <h2 id="updating">Updating</h2>
         <p>
-          Source and package updates check the exact target's Node requirement before changing the
-          checkout or stopping services. Omnesis requires Node 24.22.1 or newer within Node 24, or
-          Node 26.12.1 or newer. Check the runtime selected by your terminal and by each gateway or
-          collector service: a service can retain a different PATH or absolute Node command after a
-          version-manager upgrade. If either selects an unsupported Node, upgrade it, ensure
+          Update the gateway first. Once it is serving the new release, update the collectors. Each
+          computer can use a different installation method. For example, a gateway in the
+          <a href="#desktop-update">Mac app</a> and a collector installed through APT stay paired
+          when you update each one separately.
+        </p>
+        <h3 id="package-update">Packages and archives</h3>
+        <p>
+          For the headless command installed through Homebrew, APT, npm or a standalone archive, use
+          the same method to replace the software. <code>omnesis update</code> tells you which one
+          owns it. These packages include the Node runtime that runs the services. The npm launcher
+          also needs a supported Node on your computer.
+        </p>
+        <ol>
+          <li>
+            On the gateway host, take a <a href="#backup">backup</a> with
+            <code>omnesis backup</code>. Package managers do not back up the library.
+          </li>
+          <li>
+            On the computer you are updating, run <code>omnesis service status</code> and note which
+            services are running. Stop those services with <code>omnesis service stop</code>.
+          </li>
+          <li>Use the matching row below to replace the software.</li>
+        </ol>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>How you installed it</th>
+                <th>How to update it</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Homebrew formula</td>
+                <td>
+                  <code>brew upgrade --formula omnesis</code>. The cask installs the
+                  <a href="#desktop-update">Mac app</a>.
+                </td>
+              </tr>
+              <tr>
+                <td>Debian or Ubuntu</td>
+                <td>
+                  With the repository configured, run <code>sudo apt update</code>, then
+                  <code>sudo apt install --only-upgrade omnesis</code>. For a local
+                  <code>.deb</code>, install the new file with
+                  <code>sudo apt install ./&lt;filename&gt;.deb</code>.
+                </td>
+              </tr>
+              <tr>
+                <td>Global npm package</td>
+                <td>
+                  Use <code>npm install -g @omnesis/cli@latest</code> in the original npm prefix.
+                  Run <code>omnesis --version</code> as the service user so the launcher can
+                  download and verify the matching runtime before the service starts.
+                </td>
+              </tr>
+              <tr>
+                <td>Standalone archive</td>
+                <td>
+                  Verify the new archive and unpack it into an empty directory. Replace the old
+                  program directory at the same path. Keep your configuration and data separate.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Check the installed version with <code>omnesis --version</code>. Restart only the services
+          you stopped. If you run a gateway, use <code>omnesis service start gateway</code> and
+          check <code>omnesis status</code> before starting any collectors with
+          <code>omnesis service start collector</code>. You do not need to pair them again. If the
+          new gateway opened the library, restoring older program files alone can leave them unable
+          to read it. See <a href="#restore">Restore</a>.
+        </p>
+
+        <p>
+          To change package managers while keeping a library, follow
+          <a href="install#switch-package">Switch packages on the same computer</a>.
+        </p>
+
+        <h3 id="host-update">Source and Docker installs</h3>
+        <p>
+          Source and traditional npm updates check the exact target's Node requirement before
+          changing the checkout or stopping services. Omnesis requires Node 24.22.1 or newer within
+          Node 24, or Node 26.12.1 or newer. Check the runtime selected by your terminal and by each
+          gateway or collector service: a service can retain a different PATH or absolute Node
+          command after a version-manager upgrade. If either selects an unsupported Node, upgrade
+          it, ensure
           <code>node</code> and <code>npm</code> select it on <code>PATH</code>, then rerun
           <code>omnesis update</code>. Rerunning the installer tries to select or install a
           supported Node before updating an existing installation. If Homebrew cannot provide a
@@ -811,9 +895,11 @@
         <p>
           The gateway checks for a newer stable release shortly after it starts and every 24 hours,
           asking the source checkout's origin or the container registry, according to how it was
-          installed. Clients do not check. A newer release shows as a quiet line in the portal
-          sidebar and in <code>omnesis doctor</code>; failures say nothing. The check never
-          downloads or installs anything. What each release changes is in the
+          installed. A gateway installed through Homebrew, APT, the npm runtime launcher or an
+          archive skips this check. Check your package manager or the release notes instead. Clients
+          do not check. A newer release shows as a quiet line in the portal sidebar and in
+          <code>omnesis doctor</code>; failures say nothing. The check never downloads or installs
+          anything. What each release changes is in the
           <a href="https://github.com/omnesis-dev/Omnesis/releases">release notes</a> and the
           <a href="https://github.com/omnesis-dev/Omnesis/blob/main/packages/cli/CHANGELOG.md"
             >changelog</a
@@ -913,13 +999,14 @@
 
         <h2 id="fleet-update">Updating every machine</h2>
         <p>
-          <code>omnesis update --fleet</code> on the gateway machine updates that machine, waits up
-          to 90 seconds for the collectors and agent harnesses that were connected to reconnect, and
-          then asks each one to run <code>omnesis update</code> on itself. You confirm each machine
-          after seeing its current and target version; <code>--yes</code> confirms them all. It then
-          waits, up to 45 minutes, for each commanded machine to report: updated, restart still
-          owed, or failed with its reason. The command exits with an error when any machine failed
-          or never answered, so a machine that refused cannot pass for one that updated.
+          On a source or Docker gateway, <code>omnesis update --fleet</code> updates that machine,
+          waits up to 90 seconds for the collectors and agent harnesses that were connected to
+          reconnect, and then asks each one to run <code>omnesis update</code> on itself. You
+          confirm each machine after seeing its current and target version;
+          <code>--yes</code> confirms them all. It then waits, up to 45 minutes, for each commanded
+          machine to report: updated, restart still owed, or failed with its reason. The command
+          exits with an error when any machine failed or never answered, so a machine that refused
+          cannot pass for one that updated.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -928,6 +1015,19 @@
             <p><span class="t-prompt">❯</span> <span class="t-cmd">omnesis update --fleet</span></p>
           </div>
         </div>
+        <p>
+          On a <a href="#package-update">packaged gateway</a>, upgrade the package and restart the
+          gateway yourself first. Then run <code>omnesis update --fleet</code> on that computer. The
+          command checks that you used this installation to set up the local gateway and that the
+          gateway is serving the installed version. You can add <code>--yes</code> to approve all
+          eligible devices. The command leaves the gateway package alone.
+        </p>
+        <p>
+          A packaged collector cannot upgrade itself on request. If it receives an update request,
+          it reports a failure with instructions for its own installation method. Update it on that
+          machine and restart its service. For a collector in the
+          <a href="#desktop-update">Mac app</a>, use the app's updater.
+        </p>
         <p>
           No code travels over the connection. A device receives only a version number, runs its own
           update against its own release source, and
@@ -938,9 +1038,9 @@
           the request and runs it when it next connects.
         </p>
         <p>
-          A collector restarts on the new release when it finishes, through its service or, when it
-          was started some other way, by exiting for its supervisor to restart. A machine with an
-          agent harness installs the new plugin and restarts the harness.
+          A collector that can update itself restarts on the new release when it finishes, through
+          its service or, when it was started some other way, by exiting for its supervisor to
+          restart. A machine with an agent harness installs the new plugin and restarts the harness.
           <strong>OpenClaw restarts at once, interrupting any agent run in progress.</strong>
           OpenClaw restarts even when its running gateway saved the new plugin but could not load
           it; the restart is what loads it. Hermes lets running work finish for up to its drain
@@ -1006,8 +1106,9 @@
         </p>
         <p>
           <strong>Update fleet</strong> works for source installs running as the standard user
-          service. For named instances, hand-started or hardened gateways and Docker installs, the
-          button explains why it is disabled; run <code>omnesis update --fleet</code> on the gateway
+          service. The portal cannot replace the gateway's <a href="#package-update">package</a>.
+          For named instances, hand-started or hardened gateways and Docker installs, the button
+          explains why it is disabled; run <code>omnesis update --fleet</code> on the gateway
           machine instead.
         </p>
         <p>

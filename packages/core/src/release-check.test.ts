@@ -7,6 +7,7 @@ import {
   compareStableReleaseVersions,
   detectDockerInstall,
   detectInstallMethod,
+  detectUpdateInstall,
   newestStableTag,
   type DetectFs,
 } from "./release-check.js";
@@ -44,6 +45,11 @@ describe("shared release-check primitives", () => {
     ).toEqual({ method: "npm-global" });
   });
 
+  test("the npm platform wrapper is not a traditional global JavaScript package", () => {
+    const wrapper = join(REPO, "lib", "node_modules", "@omnesis", "cli", "bin", "omnesis.cjs");
+    expect(detectInstallMethod(wrapper, fakeFs({}, wrapper))).toEqual({ method: "unknown" });
+  });
+
   test("Docker's installer marker outranks entry-script detection", () => {
     const state = resolve("/fixture-state");
     const fs = fakeFs({
@@ -70,5 +76,77 @@ describe("shared release-check primitives", () => {
     expect(
       newestStableTag("a refs/tags/v1.9.0\nb refs/tags/v2.0.0\nc refs/tags/v2.0.0-beta.1\n"),
     ).toBe("v2.0.0");
+  });
+});
+
+describe("compiled distribution ownership", () => {
+  const root = join(REPO, "node_modules", "omnesis", "runtime");
+  const marker = join(root, "omnesis-distribution.json");
+  const manifest = join(root, "runtime.json");
+  const entry = join(root, "packages", "cli", "dist", "index.js");
+  const runtime = {
+    [manifest]: '{"format":1,"productVersion":"1.2.3"}',
+    [join(root, "bin", "node")]: "",
+    [join(root, "bin", "omnesis")]: "",
+    [join(REPO, "install-method")]: "docker",
+    [join(REPO, "docker-compose.yml")]: "services: {}",
+  };
+  function layout(overrides: Record<string, string>): DetectFs {
+    return { ...fakeFs({ ...runtime, ...overrides }), realpath: (path) => path };
+  }
+
+  test.each(["brew", "apt", "archive", "npm-platform"])(
+    "a %s receipt takes precedence over an ancestor npm package and Docker project",
+    (method) => {
+      const extra =
+        method === "npm-platform"
+          ? {
+              launcher: join(REPO, "lib", "node_modules", "@omnesis", "cli", "bin", "omnesis.cjs"),
+              node: join(REPO, "bin", "node"),
+            }
+          : {};
+      const fs = layout({ [marker]: JSON.stringify({ format: 1, method, ...extra }) });
+      const expected = { method, rootDir: root, ...extra };
+      expect(detectUpdateInstall(REPO, entry, fs)).toEqual(expected);
+      for (const pkg of ["gateway", "collector"]) {
+        expect(detectInstallMethod(join(root, "packages", pkg, "dist", "index.js"), fs)).toEqual(
+          expected,
+        );
+      }
+    },
+  );
+  test.each([
+    {},
+    { [marker]: "{" },
+    { [marker]: '{"format":1,"method":"source"}' },
+    { [marker]: '{"format":2,"method":"archive"}' },
+    { [marker]: '{"format":1,"method":"npm-platform"}' },
+    { [marker]: '{"format":1,"method":"apt"}', [manifest]: "null" },
+  ])("invalid metadata cannot select another installation %j", (files) => {
+    expect(detectUpdateInstall(REPO, entry, layout(files))).toEqual({
+      method: "invalid-distribution",
+    });
+  });
+  test("losing both metadata files cannot hand an embedded runtime to a parent installation", () => {
+    const fs = layout({});
+    const available = fs.exists;
+    fs.exists = (path) => path !== manifest && available(path);
+    fs.readFile = () => {
+      throw new Error("missing");
+    };
+    expect(detectInstallMethod(entry, fs)).toEqual({ method: "invalid-distribution" });
+  });
+  test("rejects a linked receipt", () => {
+    const fs = layout({ [marker]: '{"format":1,"method":"archive"}' });
+    fs.realpath = (path) => (path === marker ? join(REPO, "elsewhere") : path);
+    expect(detectInstallMethod(entry, fs)).toEqual({ method: "invalid-distribution" });
+  });
+  test("ignores unrelated ancestor metadata", () => {
+    expect(
+      detectInstallMethod(
+        join(REPO, "lib", "tools", "index.js"),
+        layout({ [join(REPO, "omnesis-distribution.json")]: '{"format":1,"method":"brew"}' }),
+      ),
+    ).toEqual({ method: "unknown" });
   });
 });

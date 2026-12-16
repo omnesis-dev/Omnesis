@@ -281,8 +281,7 @@ function parsePlist(content: string): Map<string, PlistValue> {
   return root;
 }
 
-function readLaunchdInputs(content: string): InstalledInputs {
-  const plist = parsePlist(content);
+function readLaunchdInputs(content: string, plist = parsePlist(content)): InstalledInputs {
   const args = plist.get("ProgramArguments");
   if (!Array.isArray(args) || args.length === 0 || !args.every((a) => typeof a === "string")) {
     throw new Unreadable("it has no ProgramArguments to run");
@@ -327,6 +326,32 @@ function launchdLoss(before: string, after: string, dropped: ReadonlySet<string>
 }
 
 // ── Regeneration ───────────────────────────────────────────────────────
+
+/** Read the actual launch command and profile, not a path embedded in unrelated settings. */
+export function serviceInvocation(
+  platform: "darwin" | "linux",
+  content: string,
+): { exec: string[]; configDir?: string; instance?: string } | null {
+  try {
+    const plist = platform === "darwin" ? parsePlist(content) : null;
+    if (plist?.has("Program") || plist?.has("BundleProgram")) return null;
+    if (
+      !plist &&
+      /^(?:EnvironmentFile|PassEnvironment|UnsetEnvironment|Exec(?!Start=)\w+)=/mu.test(content)
+    )
+      return null;
+    const input = plist ? readLaunchdInputs(content, plist) : readSystemdInputs(content);
+    if (input.env.OMNESIS_SERVICE_MANAGER !== (plist ? "launchd-user" : "systemd-user"))
+      return null;
+    return {
+      exec: input.exec,
+      configDir: input.env.OMNESIS_CONFIG_DIR,
+      instance: input.env.OMNESIS_SERVICE_INSTANCE,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** Node selection in a readable generated service; custom executables remain operator-owned. */
 export function serviceNodeSelection(

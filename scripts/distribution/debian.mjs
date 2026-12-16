@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+import { inspectReleaseFile } from "../release/desktop-artifacts.mjs";
+import { compareStableVersions } from "../release/highest-version.mjs";
+import { receipt } from "./archives.mjs";
+
+// No maintainer scripts. dpkg installs code; user-owned setup manages state.
+export function buildDebs({ archives, output, version, revision }) {
+  if (!/^[1-9][0-9]*$/u.test(revision)) throw new Error("Use a positive integer Debian revision");
+  for (const archive of archives) {
+    const architecture = archive.architecture === "x64" ? "amd64" : "arm64";
+    const root = mkdtempSync(join(output, "deb-"));
+    const runtime = join(root, "usr/lib/omnesis");
+    const control = join(root, "DEBIAN");
+    const doc = join(root, "usr/share/doc/omnesis");
+    const bin = join(root, "usr/bin");
+    for (const dir of [runtime, control, doc, bin]) mkdirSync(dir, { recursive: true });
+    chmodSync(root, 0o755);
+    execFileSync(
+      "tar",
+      ["--extract", "--gzip", "--no-same-owner", "--file", archive.path, "--directory", runtime],
+      { env: { PATH: process.env.PATH } },
+    );
+    writeFileSync(join(runtime, receipt), '{"format":1,"method":"apt"}\n');
+    symlinkSync("../lib/omnesis/bin/omnesis", join(bin, "omnesis"));
+    copyFileSync(new URL("../../LICENSE", import.meta.url), join(doc, "copyright"));
+    writeFileSync(
+      join(control, "control"),
+      `Package: omnesis
+Version: ${version}-${revision}
+Section: utils
+Priority: optional
+Architecture: ${architecture}
+Maintainer: Omnesis <contact@omnesis.dev>
+Homepage: https://omnesis.dev
+Depends: ca-certificates, curl, libc6 (>= 2.28), libgcc-s1, libstdc++6, libatomic1
+Description: Private library gateway, collector and command-line interface
+ Run omnesis setup as your own user to host a library or join one.
+`,
+    );
+    execFileSync("dpkg-deb", [
+      "--build",
+      "--root-owner-group",
+      "-Zgzip",
+      "-z2",
+      root,
+      join(output, `omnesis_${version}-${revision}_${architecture}.deb`),
+    ]);
+    rmSync(root, { recursive: true });
+  }
+}
+
+/**
+ * Build a complete replacement snapshot. Include previous .debs in the input
+ * to retain them. Only this step has any reason to access a signing key.
+ */
+export function buildRepository({ input, output, baseUrl, fingerprint, version }) {
+  if (!/^[0-9A-Fa-f]{40}$/u.test(fingerprint))
+    throw new Error("Use a full --signing-key fingerprint");
+  const pool = "pool/main/o/omnesis";
+  mkdirSync(join(output, pool), { recursive: true });
+  const architectures = new Set();
+  const current = new Map();
+  for (const file of readdirSync(input)
+    .sort()
+    .filter((file) => file.endsWith(".deb"))) {
+    const parts = /^omnesis_([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)_(amd64|arm64)\.deb$/u.exec(file);
+    if (!parts) throw new Error("Unexpected Debian package in repository input");
+    const [, product, revision, arch] = parts;
+    const path = join(input, file);
+    inspectReleaseFile(path);
+    const metadata = execFileSync(
+      "dpkg-deb",
+      ["--show", "--showformat", "${Package}_${Version}_${Architecture}.deb", path],
+      { encoding: "utf8" },
+    );
+    if (metadata !== file) throw new Error("Debian metadata differs from filename");
+    architectures.add(arch);
+    if (compareStableVersions(product, version) > 0)
+      throw new Error("A newer release already exists in the APT input");
+    if (product === version && BigInt(revision) > (current.get(arch) ?? 0n))
+      current.set(arch, BigInt(revision));
+    copyFileSync(path, join(output, pool, file));
+  }
+  if (!baseUrl.startsWith("file:") && (!current.has("amd64") || !current.has("arm64"))) {
+    throw new Error("An HTTPS repository requires both amd64 and arm64 packages for this release");
+  }
+  if (current.size !== architectures.size || new Set(current.values()).size !== 1) {
+    throw new Error("Repository needs a matching current revision for each architecture");
+  }
+  const suite = "dists/stable";
+  for (const arch of architectures) {
+    const dir = join(output, suite, "main", "binary-" + arch);
+    mkdirSync(dir, { recursive: true });
+    const packages = execFileSync("apt-ftparchive", ["--arch", arch, "packages", pool], {
+      cwd: output,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    if (!packages.length) throw new Error("Empty Packages index");
+    writeFileSync(join(dir, "Packages"), packages);
+    writeFileSync(join(dir, "Packages.gz"), gzipSync(packages));
+  }
+  const release = execFileSync("apt-ftparchive", ["release", suite], {
+    cwd: output,
+    encoding: "utf8",
+  });
+  const releaseFile = join(output, suite, "Release");
+  writeFileSync(
+    releaseFile,
+    `Origin: Omnesis
+Label: Omnesis
+Suite: stable
+Codename: stable
+Architectures: ${[...architectures].join(" ")}
+Components: main
+${release}`,
+  );
+  const gpg = (args) => execFileSync("gpg", ["--batch", "--no-tty", ...args], { cwd: output });
+  const key = gpg(["--export", fingerprint]);
+  if (!key.length) throw new Error("No public key matched the requested fingerprint");
+  const keyFile = "omnesis-archive-keyring.gpg";
+  writeFileSync(join(output, keyFile), key);
+  gpg([
+    "--local-user",
+    fingerprint,
+    "--output",
+    join(suite, "InRelease"),
+    "--clearsign",
+    releaseFile,
+  ]);
+  gpg([
+    "--local-user",
+    fingerprint,
+    "--output",
+    join(suite, "Release.gpg"),
+    "--armor",
+    "--detach-sign",
+    releaseFile,
+  ]);
+  execFileSync("gpgv", ["--keyring", join(output, keyFile), join(output, suite, "InRelease")]);
+  writeFileSync(
+    join(output, "omnesis.sources"),
+    `Types: deb
+URIs: ${baseUrl}
+Suites: stable
+Components: main
+Architectures: ${[...architectures].join(" ")}
+Signed-By: /etc/apt/keyrings/${keyFile}
+`,
+  );
+}

@@ -199,6 +199,10 @@ jobs:
           node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --analytics-cache "$RUNNER_TEMP/desktop-analytics" --runtime-exec macos-experimental/build/Build/Products/Release/OmnesisRuntimeExec
           package_phase runtime-smoke
           node scripts/desktop/smoke-runtime.mjs --runtime "$RUNNER_TEMP/desktop-runtime"
+          package_phase headless-coexistence
+          node scripts/runtime/prepare-headless.mjs --no-build --out "$RUNNER_TEMP/headless-peer" --cache "$RUNNER_TEMP/desktop-node-cache"
+          node scripts/runtime/installed-smoke.mjs --cli "$RUNNER_TEMP/headless-peer/bin/omnesis" --desktop-runtime "$RUNNER_TEMP/desktop-runtime"
+          node -e 'require("node:fs").rmSync(process.argv[1], { recursive: true, force: true })' "$RUNNER_TEMP/headless-peer"
           package_phase release-assembly
           node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos-experimental/build/Build/Products/Release/Omnesis.app --out "$RUNNER_TEMP/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
           package_phase release-archive

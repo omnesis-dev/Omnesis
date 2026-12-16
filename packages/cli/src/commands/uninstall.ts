@@ -21,8 +21,14 @@ import {
   updateLockHolderLabel,
   type UpdateLock,
 } from "@omnesis/core";
+import {
+  checkDistributionUnits,
+  distributionService,
+  verifySetupOwner,
+} from "../service/distribution.js";
 import { c as colors, CliError, EXIT_CANCELLED, EXIT_FAILURE, EXIT_USER_ERROR } from "../utils.js";
 import { defaultUninstallContext, type UninstallContext } from "../uninstall/context.js";
+import { releaseSetup } from "../setup/journal.js";
 import { executeStep } from "../uninstall/execute.js";
 import { discoverInventory } from "../uninstall/inventory.js";
 import { planUninstall, presentComponents, type UninstallRequest } from "../uninstall/plan.js";
@@ -185,8 +191,9 @@ export async function runUninstall(
       EXIT_USER_ERROR,
     );
   }
+  const binding = distributionService(ctx.argv1 ?? "");
   const probeClients =
-    options.components.length === 0 ||
+    (!binding && options.components.length === 0) ||
     options.components.includes("claude-code") ||
     options.components.includes("codex");
   const inventory = await discoverInventory(ctx, {
@@ -194,15 +201,52 @@ export async function runUninstall(
     ...(options.instance ? { instance: options.instance } : {}),
     ...(options.dir ? { harnessDirs: { [harnesses[0]!]: options.dir } } : {}),
     probeClients,
+    packaged: !!binding,
   });
 
+  if (binding) {
+    const removal = {
+      archive: "remove only the extracted Omnesis directory",
+      apt: "run apt remove omnesis",
+      brew: "run brew uninstall --formula omnesis",
+      "npm-platform": "run npm uninstall -g @omnesis/cli in the original prefix",
+    };
+    inventory.warnings.push(
+      `Package files stay. After removing all services using this installation, ${removal[binding.method]}.`,
+    );
+  }
   let request: UninstallRequest = {
-    components: options.components,
+    components:
+      binding && options.components.length === 0 ? ["gateway", "collector"] : options.components,
+    packageLauncher: binding?.command,
     purge: options.purge,
     discardLocalChanges: options.discardLocalChanges,
   };
   let plan = planUninstall(inventory, request);
   const { c } = { c: io.colors };
+  async function verifyOwnership() {
+    if (!plan.steps.some((step) => !AGENT_INTEGRATIONS.has(step.component))) return;
+    if (binding) {
+      if (inventory.docker)
+        throw new CliError(
+          "Use the Docker installation to uninstall this library.",
+          EXIT_USER_ERROR,
+        );
+      await checkDistributionUnits(
+        binding,
+        ctx.supervisor(),
+        (["gateway", "collector"] as const).filter((component) =>
+          plan.components.includes(component),
+        ),
+        options.instance,
+        inventory.configDir,
+      );
+    }
+    for (const dir of inventory.configDirs) {
+      await verifySetupOwner(dir, binding, !!binding && plan.purge);
+    }
+  }
+  await verifyOwnership();
   // Agent integrations are this CLI's to remove; the installation itself belongs to the program
   // that manages it, when one does.
   if (plan.steps.some((step) => !AGENT_INTEGRATIONS.has(step.component)))
@@ -237,7 +281,7 @@ export async function runUninstall(
       );
     }
     const present = presentComponents(inventory);
-    if (options.components.length === 0 && present.length > 1) {
+    if (!binding && options.components.length === 0 && present.length > 1) {
       const chosen = await io.choose(present);
       if (!chosen || chosen.length === 0) throw new CliError("Cancelled.", EXIT_CANCELLED);
       if (chosen.length !== present.length) {
@@ -259,6 +303,7 @@ export async function runUninstall(
   let lock = takeUpdateLock(inventory.configDir);
   const results: StepResult[] = [];
   try {
+    await verifyOwnership();
     for (const step of plan.steps) {
       // The lock lives in the config directory a purge is about to delete.
       if (lock && step.action.type === "purge-config") {
@@ -283,6 +328,20 @@ export async function runUninstall(
           `${color}${STATUS_MARK[result.status]}${c.reset} ${step.title}${result.detail ? `${c.dim} — ${result.detail}${c.reset}` : ""}`,
         );
       }
+    }
+    if (
+      binding &&
+      !plan.purge &&
+      !options.instance &&
+      !options.components.length &&
+      results.every((result) => result.status === "done")
+    ) {
+      await releaseSetup(
+        inventory.configDir,
+        inventory.units
+          .filter((unit) => !unit.instance && !existsSync(unit.unitPath))
+          .map((unit) => unit.component),
+      );
     }
   } finally {
     lock?.release();

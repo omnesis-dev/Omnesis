@@ -3,8 +3,8 @@
 
 import {
   compareStableReleaseVersions,
-  detectDockerInstall,
-  detectInstallMethod,
+  detectUpdateInstall,
+  isDistribution,
   type InstallMethod,
   type ReleaseCheckSnapshot,
 } from "@omnesis/core/release-check";
@@ -39,9 +39,7 @@ export class ReleaseCheckService {
   constructor(private readonly options: ReleaseCheckServiceOptions) {
     this.enabled = options.enabled ?? DEFAULT_RELEASE_CHECK_ENABLED;
     this.installMethod =
-      options.installMethod ??
-      detectDockerInstall(options.configDir) ??
-      detectInstallMethod(options.argv1Path);
+      options.installMethod ?? detectUpdateInstall(options.configDir, options.argv1Path);
     this.lookup = options.lookup ?? lookupLatestRelease;
     this.lookupDeps = options.lookupDeps ?? {};
     this.now = options.now ?? Date.now;
@@ -60,7 +58,12 @@ export class ReleaseCheckService {
 
   /** Run one best-effort lookup. This method never rejects. */
   async check(signal: AbortSignal): Promise<boolean> {
-    if (!this.enabled || this.installMethod.method === "unknown") return false;
+    if (
+      !this.enabled ||
+      this.installMethod.method === "unknown" ||
+      isDistribution(this.installMethod)
+    )
+      return false;
     const generation = ++this.generation;
     try {
       const latestVersion = await this.lookup(this.installMethod, this.lookupDeps, signal);

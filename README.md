@@ -80,7 +80,9 @@ curl -fsSL https://omnesis.dev/install.sh | sh
 
 The installer requires Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, and tries to install Node 24 if needed. Homebrew availability on macOS varies; Intel Macs may need a manual Node installation from [nodejs.org](https://nodejs.org).
 
-It installs the newest stable release, sets up TLS, registers the gateway and a collector as background services, and downloads an embedding model. It asks at most a few questions, such as which embedding model to use. [Install](https://omnesis.dev/docs/install) covers the requirements and every flag. `omnesis uninstall` removes it again, all of it or the parts you name, and keeps your data unless you add `--purge`.
+For releases with [prebuilt packages](https://omnesis.dev/docs/install#packages), install one package per computer and run `omnesis setup`. Choose `both` on a single computer, or `gateway` on the server and `collector` on each computer that sends data to it. The computers can use different installation methods.
+
+The shell command above installs the newest stable release, sets up TLS, registers the gateway and a collector as background services, and downloads an embedding model. It asks at most a few questions, such as which embedding model to use. [Install](https://omnesis.dev/docs/install) covers the requirements and every flag. `omnesis uninstall` removes it again, all of it or the parts you name, and keeps your data unless you add `--purge`.
 
 For Docker on a Linux server or NAS, add `--docker --combined` to run the gateway and collector in one container. `--docker --gateway-only` runs a gateway for collectors on other machines. See the [Docker and Unraid guide](https://omnesis.dev/docs/install#docker) for persistent storage, encryption, networking, and the included Compose configuration.
 
