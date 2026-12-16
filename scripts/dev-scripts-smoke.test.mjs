@@ -2381,9 +2381,18 @@ describe("release.yml verification permissions", () => {
     const { parse } = await import("yaml");
     const workflow = parse(readFileSync(join(repoRoot, ".github/workflows/release.yml"), "utf8"));
     const verify = workflow.jobs.verify;
-    expect(
-      verify.steps.some((step) => /merge-base|on main/u.test(`${step.name}\n${step.run}`)),
-    ).toBe(false);
+    // Only a desktop preview needs main ancestry. A stable patch tag can
+    // still be cut from a release branch without reaching main first.
+    const version = verify.steps.find((step) => step.id === "version");
+    const preview = version.run.match(
+      /^if \[ "\$RELEASE_TAG" = desktop-preview \]; then\n[\s\S]*?^fi$/mu,
+    )?.[0];
+    expect(preview).toContain('git merge-base --is-ancestor "$candidate" "$GITHUB_SHA"');
+    expect(preview).toContain('test "$GITHUB_REF" = refs/heads/main');
+    for (const step of verify.steps) {
+      const run = step === version ? step.run.replace(preview, "") : step.run;
+      expect(`${step.name}\n${run}`).not.toMatch(/merge-base|on main/u);
+    }
     expect(
       verify.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with,
     ).toMatchObject({ "fetch-depth": 0 });
