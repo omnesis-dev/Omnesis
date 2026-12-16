@@ -662,7 +662,10 @@ final class DesktopChat {
                 // nothing said between opening the conversation and connecting is lost.
                 let position = cursor ?? snapshotCursor.map(String.init)
                 try await perform(binding) { [self] api in
-                    let subscription = api.agent.eventSubscription(lastEventId: position)
+                    let subscription = api.agent.eventSubscription(lastEventId: position) { [weak self] in
+                        guard let self, self.accepts(binding), self.failure == Self.interrupted else { return }
+                        self.failure = nil
+                    }
                     try await withTaskCancellationHandler {
                         do { try await consume(subscription, binding: binding) }
                         catch {
@@ -727,7 +730,6 @@ final class DesktopChat {
     private func consume(_ subscription: AgentEventSubscription, binding: Binding) async throws {
         for try await item in subscription.stream {
             guard accepts(binding) else { return }
-            if failure == Self.interrupted { failure = nil }
             if let id = item.id { cursor = id }
             if let sequence = item.id.flatMap(Int.init), let snapshotCursor, sequence <= snapshotCursor { continue }
             if case .resync = item.event {

@@ -8,12 +8,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { ClaudeCodeRuntime } from "@omnesis/agent";
+import { codexTurn, prepareCodex } from "./codex.js";
+
+// Bump when the prompt adapter or native tool policy changes. Keep
+// potentially sensitive endpoint details out of the saved run manifest.
+export function inferenceProfile(baseUrl?: string) {
+  return baseUrl
+    ? "http-v1:" + createHash("sha256").update(baseUrl).digest("hex")
+    : "cli-claude-v1-codex-v2";
+}
 
 export interface ModelOptions {
   compiler: string;
   judge: string;
   mode: "live" | "replay" | "compiler" | "judge";
   cassette: string;
+  reuse?: string;
   budgetUsd: number;
   prices?: { input: number; cached: number; output: number };
   baseUrl?: string;
@@ -194,8 +204,8 @@ function assistantReply(text: string, tools: Request["tools"], key: string) {
   return { content: text };
 }
 
-async function claudeReply(
-  runtime: ClaudeCodeRuntime,
+async function cliReply(
+  runtime: ClaudeCodeRuntime | Awaited<ReturnType<typeof prepareCodex>>,
   body: Request,
   model: string,
   key: string,
@@ -210,6 +220,14 @@ async function claudeReply(
     ? '\nFor a gateway lookup return just {"lookup":"name","arguments":{...}}. The gateway will supply its result before you continue. Otherwise answer in the requested final format. Available lookups:\n' +
       JSON.stringify(body.tools)
     : "";
+  const systemPrompt =
+    (system || "Complete the user's request directly. Return only the requested output.") +
+    instructions;
+  const userMessage = turns.length === 1 ? (turns[0].content ?? "") : JSON.stringify(turns);
+  if (!(runtime instanceof ClaudeCodeRuntime)) {
+    const { text, ...tokens } = await codexTurn(runtime, model, systemPrompt, userMessage, signal);
+    return { message: assistantReply(text, body.tools, key), ...tokens };
+  }
   let text = "";
   for await (const e of runtime.runTurn({
     model,
@@ -223,10 +241,8 @@ async function claudeReply(
       history: [],
       tools: [],
       finalAnswerOnly: true,
-      systemPrompt:
-        (system || "Complete the user's request directly. Return only the requested output.") +
-        instructions,
-      userMessage: turns.length === 1 ? (turns[0].content ?? "") : JSON.stringify(turns),
+      systemPrompt,
+      userMessage,
     },
   })) {
     if (e.type === "agent.text.delta") text += e.payload.delta;
@@ -272,7 +288,14 @@ export async function startModels(
     timeoutMs <= 0
   )
     throw new Error("Invalid model limits");
-  const replay = mode === "replay" ? loadCassette(cassette) : undefined;
+  if (options.reuse && (mode !== "live" || options.reuse === cassette))
+    throw new Error("Reuse requires a separate live recording");
+  const replay =
+    mode === "replay"
+      ? loadCassette(cassette)
+      : options.reuse
+        ? loadCassette(options.reuse)
+        : undefined;
   const url = baseUrl ? new URL(baseUrl.replace(/\/+$/, "") + "/chat/completions") : undefined;
   const loopback = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   if (
@@ -284,10 +307,10 @@ export async function startModels(
       !(url.protocol === "https:" || (loopback && url.protocol === "http:")))
   )
     throw new Error("Model URL must use HTTPS or loopback HTTP without credentials or query");
-  if (!replay && !loopback && process.env.CI !== undefined)
+  if (mode !== "replay" && !loopback && process.env.CI !== undefined)
     throw new Error("Live inference is disabled in CI");
   if (
-    !replay &&
+    mode !== "replay" &&
     !options.prices &&
     (url ||
       [options.compiler, options.judge].some(
@@ -295,8 +318,19 @@ export async function startModels(
       ))
   )
     throw new Error("Supply model prices per million tokens for this backend");
-  const cwd = !replay && !url ? mkdtempSync(join(tmpdir(), "watchbench-")) : undefined;
-  const runtime = cwd ? new ClaudeCodeRuntime({ workspaceDir: cwd }) : undefined;
+  const cwd = mode !== "replay" && !url ? mkdtempSync(join(tmpdir(), "watchbench-")) : undefined;
+  const gpt = [...new Set([options.compiler, options.judge].filter((m) => m.startsWith("gpt-")))];
+  const codex =
+    cwd && gpt.length
+      ? await prepareCodex(cwd, gpt).catch((e) => {
+          rmSync(cwd, { force: true, recursive: true });
+          throw e;
+        })
+      : undefined;
+  const runtime =
+    cwd && [options.compiler, options.judge].some((m) => !m.startsWith("gpt-"))
+      ? new ClaudeCodeRuntime({ workspaceDir: cwd })
+      : undefined;
   const calls: ModelCall[] = [];
   let spent = 0;
   let reserved = 0;
@@ -309,6 +343,7 @@ export async function startModels(
     const role = body.model;
     const model = options[role];
     const { key, ids } = cassetteKey(model, body);
+    const entry = replay?.get(key)?.shift();
     const call: ModelCall = {
       role,
       model,
@@ -318,7 +353,7 @@ export async function startModels(
       outputTokens: 0,
       durationMs: 0,
       usd: 0,
-      replayed: !!replay,
+      replayed: mode === "replay" || !!entry,
     };
     const index = calls.push(call) - 1;
     onCall?.(call, index);
@@ -327,8 +362,7 @@ export async function startModels(
     let failure = "provider failure";
     try {
       let result: Recording;
-      if (replay) {
-        const entry = replay.get(key)?.shift();
+      if (mode === "replay" || entry) {
         if (!entry || (entry.ids?.length ?? 0) !== ids.length) {
           failure = "cassette miss";
           throw new Error(failure);
@@ -364,7 +398,7 @@ export async function startModels(
         hold = estimate;
         const reply = url
           ? await httpReply(url, body, model, signal)
-          : await claudeReply(runtime!, body, model, key, signal);
+          : await cliReply(model.startsWith("gpt-") ? codex! : runtime!, body, model, key, signal);
         result = recording.parse({ key, ...reply });
         call.usd =
           (result.inputTokens * prices.input +
@@ -376,7 +410,7 @@ export async function startModels(
       call.inputTokens = result.inputTokens;
       call.cachedTokens = result.cachedTokens;
       call.outputTokens = result.outputTokens;
-      if (!replay) {
+      if (mode !== "replay") {
         failure = "cassette write failed";
         // Keep prompts with the synthetic run for diagnosis. HTTP headers,
         // provider URLs and credentials never enter this record.

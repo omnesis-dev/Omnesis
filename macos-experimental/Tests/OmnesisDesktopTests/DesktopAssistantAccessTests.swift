@@ -496,6 +496,63 @@ final class DesktopAssistantAccessTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([ScopePolicy].self, from: policies), [policy])
     }
 
+    func testDefaultPolicyLabelOnlyAddsInformationToNamedPolicies() {
+        let standard = AccessPolicyFamilySummary(id: "p1", name: "Default", revision: "r1")
+        let named = AccessPolicyFamilySummary(id: "p2", name: "Research", revision: "r1")
+        XCTAssertEqual(DesktopPrivacyPolicyPicker.label(standard, defaultId: "p1"), "Default")
+        XCTAssertEqual(DesktopPrivacyPolicyPicker.label(named, defaultId: "p2"), "Research (default)")
+        XCTAssertEqual(DesktopPrivacyPolicyPicker.label(named, defaultId: "p1"), "Research")
+        XCTAssertEqual(DesktopPrivacyPolicyPicker.label(named, defaultId: nil), "Research")
+    }
+
+    func testSavedLevelActionsFitInTheMinimumLibraryWindow() async throws {
+        let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        let selection = DesktopLevelSelection(level: try XCTUnwrap(overview.levels.first), overview: overview)
+        let split = NavigationSplitView {
+            Text("Assistants").navigationSplitViewColumnWidth(min: 180, ideal: 216, max: 276)
+        } detail: {
+            NavigationStack {
+                Text("Access levels").navigationDestination(isPresented: .constant(true)) {
+                    DesktopLevelEditor(selection: selection, context: nil, reload: {})
+                }
+            }
+        }.navigationSplitViewStyle(.balanced).environment(store)
+        try await DesktopSnapshotRenderer.render(split, name: "access-level-split", size: CGSize(width: 860, height: 600)) { hosting in
+            let window = try XCTUnwrap(hosting.window)
+            let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
+            for identifier in ["access-level-name", "access-level-cancel", "access-level-save"] {
+                let frame = try DesktopAccessibilityDriver.element(identifier, in: hosting).accessibilityFrame()
+                XCTAssertFalse(frame.isEmpty, identifier)
+                XCTAssertTrue(viewport.contains(frame), identifier)
+            }
+        }
+    }
+
+    func testStandaloneLevelActionsAreVisibleWithoutScrollingInAShortWindow() async throws {
+        let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        let selection = DesktopLevelSelection(level: try XCTUnwrap(overview.levels.first), overview: overview)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopLevelEditor(selection: selection, context: nil, reload: {}) }.environment(store),
+            name: "access-level-short", size: CGSize(width: 580, height: 480)
+        ) { hosting in
+            let window = try XCTUnwrap(hosting.window)
+            let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
+            let cancel = try DesktopAccessibilityDriver.element("access-level-cancel", in: hosting)
+            let save = try DesktopAccessibilityDriver.element("access-level-save", in: hosting)
+            for control in [cancel, save] {
+                let frame = control.accessibilityFrame()
+                XCTAssertFalse(frame.isEmpty)
+                XCTAssertTrue(viewport.contains(frame))
+            }
+            XCTAssertLessThanOrEqual(cancel.accessibilityFrame().maxX, save.accessibilityFrame().minX)
+            XCTAssertTrue(cancel.isAccessibilityEnabled())
+            XCTAssertFalse(save.isAccessibilityEnabled(), "An unchanged level cannot be saved")
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Used by 2 connections", in: hosting))
+        }
+    }
+
     func testStandaloneEditorShowsSavedFilterAndAffectedConnections() async throws {
         let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
         let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)

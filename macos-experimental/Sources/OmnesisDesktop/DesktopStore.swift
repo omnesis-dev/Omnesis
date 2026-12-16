@@ -558,7 +558,7 @@ final class DesktopStore {
                 startStatusUpdates()
             } catch is CancellationError {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
-                failure = "Starting Omnesis was cancelled. Choose Retry when you’re ready."
+                failure = "Startup was cancelled. Choose Try Again when you’re ready."
             } catch {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
                 automaticStartup.refresh()

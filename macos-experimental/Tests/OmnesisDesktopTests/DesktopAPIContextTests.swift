@@ -921,6 +921,43 @@ extension DesktopAPIContextTests {
         return ["pageInfo": info, "entries": ids.map(note)]
     }
 
+    func testRetryingNotesHistoryRecoversTheListWithoutSubmittingTheDraft() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = pair.apiA
+        store.destination = .notes
+        let model = try XCTUnwrap(store.apiContext?.notes)
+        model.draft = "Unfinished draft"
+        let history = "GET /notes/history?limit=25"
+        try await pair.configureA([history: ["status": 503, "body": [:]]])
+        let mounted = mount(.notes, store: store)
+        defer { mounted.window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+
+        @MainActor func retryButton() throws -> DesktopAccessibilityDriver.Element? {
+            try DesktopAccessibilityDriver.elements(in: mounted.host).first {
+                $0.accessibilityRole() == .button && $0.hasAccessibleName("Try Again")
+            }
+        }
+        try await wait { try retryButton()?.isAccessibilityEnabled() == true }
+        XCTAssertNotNil(model.failure)
+        XCTAssertTrue(model.notes.isEmpty)
+        let failed = try await pair.requestsA().filter { $0.path == "/notes/history" }
+        XCTAssertFalse(failed.isEmpty)
+        try await pair.configureA([history: ["body": notesPage(["recovered"])]])
+        let retry = try XCTUnwrap(retryButton())
+        XCTAssertTrue(retry.accessibilityPerformPress())
+        try await wait { try DesktopAccessibilityDriver.contains("Fictional entry recovered", in: mounted.host) }
+        let attempts = try await pair.requestsA().filter { $0.path == "/notes/history" }
+        XCTAssertEqual(attempts.count, failed.count + 1)
+        XCTAssertNil(model.failure)
+        XCTAssertNil(try retryButton())
+        XCTAssertEqual(model.notes.map(\.id), ["recovered"])
+        XCTAssertEqual(model.draft, "Unfinished draft")
+        try await assertNoWrites(pair)
+    }
+
     func testMountedNotesPageResumesDraftLoadsEarlierHistoryAndSavesOnReturn() async throws {
         let pair = try await ContextHTTPPair.start()
         defer { pair.stop() }

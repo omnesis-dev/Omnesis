@@ -10,6 +10,7 @@ struct DesktopUpdatesView: View {
     var loadStatus = true
     @Environment(DesktopStore.self) private var store
     @State private var confirmation: Action?
+    @State private var checkAfterStatus = false
 
     private struct Action: Identifiable {
         let command: String
@@ -27,20 +28,27 @@ struct DesktopUpdatesView: View {
             if let update = store.update {
                 card(update)
                 if let cleanup = update.codeCleanup { cleanupCard(cleanup) }
-            } else {
+            } else if store.busy {
                 DesktopStatusCard(kind: .working, title: "Looking for updates…").accessibilityIdentifier("update-status")
+            } else {
+                DesktopStatusCard(kind: .attention, title: "Update status unavailable") {
+                    Button("Try Again") { refresh() }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                }.accessibilityIdentifier("update-status")
             }
-            if store.busy { DesktopUpdateProgressRow() }
-            if let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
+            if store.busy, store.update != nil { DesktopUpdateProgressRow() }
+            // The library shows bridge failures in its shared banner. Standalone setup has no banner.
+            if !store.state.canOpenLibrary, let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
             Text("Updates keep your library encrypted. Omnesis backs it up before switching versions, so you can go back.")
                 .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
         }
-        .task {
-            guard loadStatus, !store.busy else { return }
-            store.command("updateStatus")
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, !store.busy, [nil, .idle, .resumed].contains(store.update?.phase) else { return }
-            store.command("updateCheck")
+        .onAppear { if loadStatus, !store.busy { refresh() } }
+        .onChange(of: store.busy) { _, busy in
+            guard !busy, checkAfterStatus else { return }
+            checkAfterStatus = false
+            if store.failure == nil, let phase = store.update?.phase, [.idle, .resumed].contains(phase) {
+                store.command("updateCheck")
+            }
         }
         .confirmationDialog(
             confirmation?.question ?? "Continue?",
@@ -53,6 +61,11 @@ struct DesktopUpdatesView: View {
             }
             .accessibilityIdentifier("update-confirm")
         } message: { action in Text(action.explanation) }
+    }
+
+    private func refresh() {
+        store.command("updateStatus")
+        checkAfterStatus = store.busy
     }
 
     // MARK: Main card

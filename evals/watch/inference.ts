@@ -35,7 +35,9 @@ function environment(opts: ModelOptions) {
   ];
   if (opts.mode !== "replay")
     names.push(
-      ...(opts.baseUrl ? ["WATCHBENCH_API_KEY"] : ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"]),
+      ...(opts.baseUrl
+        ? ["WATCHBENCH_API_KEY"]
+        : ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_HOME"]),
     );
   const env: NodeJS.ProcessEnv = {};
   for (const name of names) if (process.env[name] !== undefined) env[name] = process.env[name];

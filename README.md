@@ -191,7 +191,7 @@ npm run typecheck
 
 A development checkout is for working on Omnesis; to use it, install with the command in [Quick start](#quick-start). Tests use `vitest` and sit next to the code as `*.test.ts`, and every feature or fix comes with tests. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers setup, conventions and the pull-request process, and [`ARCHITECTURE.md`](ARCHITECTURE.md) the big picture.
 
-[WatchBench](evals/watch/README.md) measures compiled watches against a timed fictional corpus. Run `npm run eval:watch -- --list` to inspect the requests without making model calls.
+[WatchBench](evals/watch/README.md) measures compiled watches against a timed fictional corpus. Run `npm run eval:watch -- --list` for the original suite or `npm run eval:watch -- --suite challenge --list` for Hard and Frontier. Listing makes no model calls.
 
 Native macOS development lives in [`macos-experimental/`](macos-experimental/README.md). The managed runtime and packaging boundaries are described in [`docs/desktop.md`](docs/desktop.md); the desktop app keeps its state and services separate from headless installations.
 
