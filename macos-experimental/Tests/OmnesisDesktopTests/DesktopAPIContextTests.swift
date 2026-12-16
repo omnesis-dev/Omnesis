@@ -503,13 +503,21 @@ final class DesktopAPIContextTests: XCTestCase {
         let file: [String: Any] = [
             "id": fileID, "kind": kind, "createdAt": "2026-01-10T10:00:00Z", "bytes": 1024, "encrypted": true,
         ]
-        func routes(running: Bool, saved: Bool, holdStatus: Bool = false) -> [String: Any] {
-            var export: [String: Any] = ["running": running && kind == "export"]
-            if saved, kind == "export" { export["lastResult"] = ["ok": true, "exportId": "fictional-run"] as [String: Any] }
+        func routes(running: Bool, saved: Bool) -> [String: Any] {
+            func status(_ operation: String) -> [String: Any] {
+                var completed: [String: Any] = ["running": false]
+                if operation == "export", kind == operation {
+                    completed["lastResult"] = ["ok": true, "exportId": "fictional-run"] as [String: Any]
+                }
+                if saved { return ["body": completed] }
+                var route: [String: Any] = ["body": ["running": running && kind == operation]]
+                if running { route["next"] = ["hold": true, "body": completed] as [String: Any] }
+                return route
+            }
             return [
                 "GET /admin/artifacts": ["body": ["items": saved ? [file] : []]],
-                "GET /admin/backup/status": ["hold": holdStatus, "body": ["running": running && kind == "backup"]],
-                "GET /admin/export/status": ["hold": holdStatus, "body": export],
+                "GET /admin/backup/status": status("backup"),
+                "GET /admin/export/status": status("export"),
                 "POST /admin/\(kind)": ["hold": true, "status": 202, "body": ["\(kind)Id": "fictional-run"]],
             ]
         }
@@ -536,16 +544,16 @@ final class DesktopAPIContextTests: XCTestCase {
         let working = kind == "backup" ? "Backing up your library" : "Exporting…"
         try await wait { try DesktopAccessibilityDriver.contains(working, in: host) }
         if kind == "backup" { XCTAssertFalse(try DesktopAccessibilityDriver.contains("Nothing saved yet", in: host)) }
-        try await wait { try await pair.requestsA().dropFirst(start).contains { $0.path == "/admin/artifacts" } }
-        // Publish the new file only as the two completion responses are released.
-        try await pair.configureA(routes(running: false, saved: false, holdStatus: true))
-        let checkpoint = try await pair.requestsA().count
+        // The first read sees work in progress. Hold both responses to the next poll
+        // even if that poll started before the accessibility tree finished rendering.
         try await wait {
-            let paths = try await pair.requestsA().dropFirst(checkpoint).map(\.path)
-            return paths.contains("/admin/backup/status") && paths.contains("/admin/export/status")
+            let paths = try await pair.requestsA().dropFirst(start).map(\.path)
+            guard let catalog = paths.firstIndex(of: "/admin/artifacts") else { return false }
+            let poll = paths.suffix(from: catalog + 1)
+            return poll.contains("/admin/backup/status") && poll.contains("/admin/export/status")
         }
         let waiting = try await pair.requestsA()
-        XCTAssertFalse(waiting.dropFirst(checkpoint).contains { $0.path == "/admin/artifacts" })
+        XCTAssertEqual(waiting.dropFirst(start).filter { $0.path == "/admin/artifacts" }.count, 1)
         try await pair.configureA(routes(running: false, saved: true))
         try await pair.releaseA()
         try await wait {
@@ -831,7 +839,6 @@ final class DesktopAPIContextTests: XCTestCase {
         XCTAssertTrue(first.isEmpty)
         XCTAssertTrue(second.isEmpty)
     }
-
 
     private enum Screen { case models, storage, search, memory, backups, notes }
     private struct Root: View {
