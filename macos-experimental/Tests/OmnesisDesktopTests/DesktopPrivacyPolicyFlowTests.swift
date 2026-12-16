@@ -34,11 +34,18 @@ private final class PolicyLibraryProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var sessionValid = true
     nonisolated(unsafe) static var logins = 0
 
+    nonisolated(unsafe) private static var unavailable = false
+
+    static func setUnavailable(_ value: Bool) {
+        lock.withLock { unavailable = value }
+    }
+
     static func reset() {
         lock.withLock {
             families = [
                 DesktopPolicyLimits.builtInDefaultFamilyId: Family(name: "Default", versions: [Version(number: 1, action: "bootstrap", text: "# Default\nShare little.", restoredFrom: nil)]),
             ]
+            unavailable = false
             log = []
             sessionValid = true
             logins = 0
@@ -108,6 +115,7 @@ private final class PolicyLibraryProtocol: URLProtocol, @unchecked Sendable {
         }
         if method == "GET" {
             guard bearer else { return (401, #"{"error":"Unauthorized"}"#, [:]) }
+            if unavailable { return (503, "{}", [:]) }
             switch parts {
             case ["admin", "privacy", "policies"]:
                 let policies = families.map { id, family in
@@ -210,6 +218,25 @@ final class DesktopPrivacyPolicyFlowTests: XCTestCase {
             from: Data(#"{"url":"https://library.example.test","token":"invented-policy-token"}"#.utf8)
         )
         return try DesktopAPIContext(api: DesktopAPI(connection: connection, sessionOverride: URLSession(configuration: configuration)), id: 1)
+    }
+
+    func testRetryRecoversTheCatalogueAndPolicyWithoutWriting() async throws {
+        let context = try context()
+        let library = DesktopPrivacyPoliciesModel()
+        let policy = DesktopPrivacyPolicyModel(familyId: DesktopPolicyLimits.builtInDefaultFamilyId, name: "Default")
+        PolicyLibraryProtocol.setUnavailable(true)
+        await library.load(context: context)
+        await policy.loadIfNeeded(context: context)
+        XCTAssertNotNil(library.failure)
+        XCTAssertNotNil(policy.failure)
+        PolicyLibraryProtocol.setUnavailable(false)
+        await library.load(context: context)
+        await policy.loadIfNeeded(context: context)
+        XCTAssertNil(library.failure)
+        XCTAssertEqual(library.listing.map(\.name), ["Default"])
+        XCTAssertNil(policy.failure)
+        XCTAssertEqual(policy.currentVersion, 1)
+        XCTAssertTrue(PolicyLibraryProtocol.log.allSatisfy { $0.hasPrefix("GET ") })
     }
 
     /// List → template → create → edit → save → history and its diff → restore → copy → rename → delete.

@@ -107,6 +107,10 @@ final class DesktopPrivacyPolicyModel {
     }
 
     func load(context: DesktopAPIContext) async {
+        if failure != nil {
+            failure = nil
+            loaded = false
+        }
         let client = DesktopPolicyClient(context: context)
         do {
             let current = try await client.document(familyId)
