@@ -51,6 +51,87 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertTrue(script.requests.allSatisfy { $0.httpMethod == "GET" })
     }
 
+    private nonisolated static let failedBootstrap = #"""
+    {"enabled":true,"account":{"linked":true},"tunnel":{"state":"online"},
+     "certificate":{"state":"bootstrap","lastError":"certificate-renewal-failed"},
+     "publicMcp":{"ready":false,"url":"https://library.example.com/mcp"}}
+    """#
+
+    func testFailedBootstrapEndsPairingWaitWithoutIssuingACodeEvenWithAnAdvertisedAddress() async throws {
+        for ready in [false, true] {
+            let response = Self.failedBootstrap.replacingOccurrences(of: #""ready":false"#, with: #""ready":\#(ready)"#)
+            let lock = NSLock()
+            var reads = 0
+            let script = ScriptedDesktopHTTP { request in
+                if request.url?.path == "/admin/access" { return Self.overviewJSON }
+                guard request.url?.path == "/admin/cloud-relay" else { throw URLError(.unsupportedURL) }
+                // Bound a regression that would otherwise keep polling forever.
+                return try lock.withLock {
+                    reads += 1
+                    guard reads == 1 else { throw URLError(.timedOut) }
+                    return response
+                }
+            }
+            let fixture = try makeAPI(script: script)
+            defer { fixture.cleanup() }
+            let model = DesktopConnections(), pairing = DesktopPhonePairing()
+            pairing.addressRetryInterval = .milliseconds(1)
+            await pairing.requestCode(context: DesktopAPIContext(api: fixture.api, id: 1), connections: model)?.value
+            XCTAssertNil(pairing.payload)
+            XCTAssertEqual(script.requests.count, 2)
+            XCTAssertEqual(model.readiness, .certificateFailed)
+            XCTAssertTrue(model.readiness?.needsRepair == true)
+            XCTAssertEqual(model.failure, DesktopRelayReadiness.certificateFailed.message)
+            XCTAssertFalse(model.waitingForAddress)
+            XCTAssertNil(model.gatewayOrigin)
+            XCTAssertNil(model.mcpURL)
+            XCTAssertTrue(script.requests.allSatisfy { $0.httpMethod == "GET" })
+        }
+    }
+
+    func testReviewShowsReconnectForFailedBootstrapEvenWithAnOnlineTunnel() async throws {
+        let script = ScriptedDesktopHTTP { _ in Self.failedBootstrap }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.state = DesktopState(phase: .ready, mode: "home", connection: fixture.api.connection, encrypted: true)
+        store.api = fixture.api
+        try await DesktopSnapshotRenderer.render(
+            DesktopLibraryConnectionView().environment(store),
+            name: "library-connection-failed-bootstrap",
+            size: CGSize(width: 720, height: 540)
+        ) { host in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Couldn’t secure this Mac’s address", in: host))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Remote access is ready", in: host))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Preparing your secure address", in: host))
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("library-connection-reconnect", in: host).isAccessibilityEnabled())
+        }
+    }
+
+    func testReviewRequiresFreshCoordinatorEvidenceAndSeparatesFirstProbeFromFailure() async throws {
+        let cases: [(String, DesktopLibraryConnectionFlow.Summary)] = [
+            (#"{"ready":true}"#, .ready),
+            (#"{"ready":false}"#, .checking),
+            (#"{"ready":false,"lastError":"public-endpoint-unreachable"}"#, .repair),
+        ]
+        for (probe, expected) in cases {
+            let script = ScriptedDesktopHTTP { _ in
+                #"""
+                {"enabled":true,"account":{"linked":true},"tunnel":{"state":"online"},
+                 "certificate":{"state":"valid"},"publicMcp":\#(probe)}
+                """#
+            }
+            let fixture = try makeAPI(script: script)
+            defer { fixture.cleanup() }
+            let flow = DesktopLibraryConnectionFlow()
+            flow.bind(DesktopAPIContext(api: fixture.api, id: 1))
+            await flow.load()
+            XCTAssertEqual(flow.summary(route: .ready), expected)
+            XCTAssertNotEqual(flow.summary(route: .unavailable), .ready)
+            XCTAssertNotEqual(flow.summary(route: .checking), .ready)
+        }
+    }
+
     func testRelayAddressOutsideAuthorizedResourcesIsNotOffered() async throws {
         let script = ScriptedDesktopHTTP { request in
             request.url?.path == "/admin/cloud-relay"

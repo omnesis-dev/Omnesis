@@ -245,6 +245,31 @@ final class DesktopLibraryRenderTests: XCTestCase {
 
     // MARK: Devices
 
+    func testDeviceChooserKeepsCompleteRowsBesideTheSidebar() async throws {
+        // The sidebar consumes about 216 points of the window before the page margins.
+        for (width, columns) in [(864, 4), (644, 2), (420, 1)] {
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack { DesktopAddDeviceView() }.environment(DesktopStore.preview()),
+                name: "library-device-options-\(width)",
+                size: CGSize(width: CGFloat(width), height: 900)
+            ) { view in
+                let tiles = try DesktopAddDeviceView.offered.filter { $0 != .cli }.map { kind in
+                    try DesktopAccessibilityDriver.element("connect-device-\(kind.rawValue)", in: view).accessibilityFrame()
+                }
+                let first = try XCTUnwrap(tiles.first)
+                XCTAssertGreaterThan(first.height, 0)
+                for (index, tile) in tiles.enumerated() {
+                    XCTAssertEqual(tile.height, first.height, accuracy: 1)
+                    XCTAssertEqual(tile.width, first.width, accuracy: 1)
+                    XCTAssertEqual(tile.minX, tiles[index % columns].minX, accuracy: 1)
+                    XCTAssertEqual(tile.minY, tiles[index / columns * columns].minY, accuracy: 1)
+                    if index % columns > 0 { XCTAssertGreaterThan(tile.minX, tiles[index - 1].maxX) }
+                    if index >= columns { XCTAssertFalse(tile.intersects(tiles[index - columns])) }
+                }
+            }
+        }
+    }
+
     func testDevicesPopulatedAndAddDevice() async throws {
         let devices = try decode([DesktopDeviceRow].self, """
         [{"id":"d1","name":"Maya’s iPhone","kind":"ios","online":true,"pairedAt":1700000000000,"lastSeenAt":\(now)},

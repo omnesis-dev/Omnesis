@@ -337,15 +337,28 @@ struct DesktopIconTile: View {
     }
 }
 
+enum DesktopTileLayout {
+    /// Keep the four everyday choices in complete rows, including beside a wide sidebar.
+    nonisolated static func columns(for width: CGFloat, minimum: CGFloat = 180) -> Int {
+        let spacing = DesktopDesignTokens.Space.medium
+        if width >= 4 * minimum + 3 * spacing { return 4 }
+        return width >= 2 * minimum + spacing ? 2 : 1
+    }
+}
+
 struct DesktopTileGrid<Content: View>: View {
     var minimum: CGFloat = 168
     /// Reserve both text lines for each field so wrapped titles and short statuses align.
     var uniformText = false
+    /// A chooser with a small, known set can balance its rows explicitly.
+    var columnCount: Int?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: DesktopDesignTokens.Space.medium)],
-                  alignment: .leading, spacing: DesktopDesignTokens.Space.medium, content: content)
+        let spacing = DesktopDesignTokens.Space.medium
+        let columns = columnCount.map { Array(repeating: GridItem(.flexible(), spacing: spacing), count: $0) }
+            ?? [GridItem(.adaptive(minimum: minimum), spacing: spacing)]
+        LazyVGrid(columns: columns, alignment: .leading, spacing: spacing, content: content)
             .environment(\.uniformTileText, uniformText)
     }
 }
