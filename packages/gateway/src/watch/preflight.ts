@@ -69,7 +69,11 @@ import {
   type WatchNode,
 } from "@omnesis/watch";
 import { WATCH_ITEM_EVIDENCE_CHARS } from "./item-text.js";
-import { PrefetchedJournalDocuments, type JournalHistoryReader } from "./journal-document.js";
+import {
+  PrefetchedJournalDocuments,
+  type JournalHistoryReader,
+  type JournalReplayReader,
+} from "./journal-document.js";
 
 const log: Logger = createLogger("gateway").child("watch-v2:preflight");
 
@@ -144,7 +148,6 @@ export interface PreflightDeps {
   /** The live journal — the same events the runtime consumes. */
   readonly journal: {
     head(): number;
-    read(afterSeq: number, limit: number): JournalEvent[];
     /**
      * The most recent `doc.event` for a document at or before a sequence.
      *
@@ -154,9 +157,15 @@ export interface PreflightDeps {
      * the window opened resolves to nothing and its node decides on absence.
      */
     documentAt(docId: string, atSeq: number): JournalDocument | null;
-    /** Where a span-bounded window starts. A read, like everything here. */
-    firstSeqAtOrAfter(observedAtIso: string): number;
   };
+  /**
+   * Reads the replay's slice of the journal off the main thread: where a
+   * span-bounded window starts, and its events, a page at a time. A window is
+   * up to {@link MAX_REPLAY_EVENTS} events, and finding its start can walk the
+   * journal's history; on the thread that serves every request, either one
+   * held the gateway for seconds.
+   */
+  readonly replay: JournalReplayReader;
   /**
    * Reads the revision histories the window's index events ask about off the
    * main thread, before the replay. Absent, every lookup is a `documentAt`.
@@ -344,6 +353,39 @@ function observedSpanMs(events: readonly JournalEvent[]): number {
   return Number.isFinite(low) && Number.isFinite(high) ? Math.max(0, high - low) : 0;
 }
 
+/**
+ * Journal rows read per call while assembling a replay's window.
+ *
+ * Small enough that decoding one reply on the main thread is a few
+ * milliseconds; a whole window in one reply is tens of thousands of events
+ * deserialized in one go.
+ */
+export const REPLAY_PAGE_ROWS = 2_000;
+
+/**
+ * Up to `limit` journal rows after `afterSeq`, as events, read a page at a
+ * time: the same events one read of `limit` rows returns, unreadable rows
+ * skipped.
+ */
+async function readWindow(
+  replay: JournalReplayReader,
+  afterSeq: number,
+  limit: number,
+): Promise<JournalEvent[]> {
+  const events: JournalEvent[] = [];
+  let cursor = afterSeq;
+  let remaining = limit;
+  while (remaining > 0) {
+    const asked = Math.min(REPLAY_PAGE_ROWS, remaining);
+    const page = await replay.page(cursor, asked);
+    for (const event of page.events) events.push(event);
+    if (page.rows < asked) break;
+    cursor = page.throughSeq;
+    remaining -= page.rows;
+  }
+  return events;
+}
+
 /** Why a probe could not be run at all. */
 export type PreflightRefusal =
   | { readonly reason: "cannot-score" }
@@ -428,20 +470,20 @@ export async function preflight(
   // For a span, the journal answers where the window starts; for a count,
   // `head - wanted` is arithmetic on a sequence that can have holes, so it is
   // an approximation of "the most recent N" rather than a promise of one. The
-  // read's own LIMIT bounds the work either way, and the window reports what
+  // read's own limit bounds the work either way, and the window reports what
   // actually came back.
-  const spanStart = byDays
-    ? deps.journal.firstSeqAtOrAfter(new Date(deps.now() - days * 86_400_000).toISOString())
-    : Math.max(0, head - wanted);
+  //
   // When the backstop binds it has to cut the OLD end. Reading forward from the
   // start of the span would hand back the oldest 60,000 events and stop — so a
   // ninety-day request on a busy install would cover days 90 to 36 and never
   // see the last five weeks, while reporting a shortfall that reads exactly
   // like a journal that does not go back that far. The recent end is the half
-  // an operator asking "would this have fired" cares about.
-  const afterSeq = byDays ? Math.max(spanStart, head - wanted) : spanStart;
-  const truncated = byDays && afterSeq > spanStart;
-  const journal = deps.journal.read(afterSeq, wanted);
+  // an operator asking "would this have fired" cares about, so the window
+  // never starts before `head - wanted`.
+  const { afterSeq, truncated } = byDays
+    ? await deps.replay.start(new Date(deps.now() - days * 86_400_000).toISOString(), head - wanted)
+    : { afterSeq: Math.max(0, head - wanted), truncated: false };
+  const journal = await readWindow(deps.replay, afterSeq, wanted);
   // An install whose watch layer was only just enabled has an empty journal —
   // the materializer seeds its checkpoint at the newest document rather than
   // replaying the corpus. "Nothing to evaluate" and "this catches nothing" are

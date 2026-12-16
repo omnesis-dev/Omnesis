@@ -55,7 +55,7 @@ import type { LinkStats } from "../data/repositories/LinkStatsRepository.js";
 import type { SqliteTableStatsRow } from "../sqlite-catalog.js";
 import type { Scheduler } from "./scheduler.js";
 import type { PeopleDirectoryReader } from "../watch/people-directory.js";
-import type { JournalHistoryReader } from "../watch/journal-document.js";
+import type { JournalHistoryReader, JournalReplayReader } from "../watch/journal-document.js";
 import type { MessageCountsQuery } from "../domain/message-counts.js";
 import type { MessageCountsBody } from "@omnesis/agent";
 import type { Priority, Task } from "./types.js";
@@ -140,6 +140,10 @@ export interface IoGate
   ): Promise<import("../watch/firing-items.js").FiringItemSummary[]>;
   /** Recent revisions of documents in the watch journal, on the worker's journal handle. */
   watchDocumentHistories: JournalHistoryReader;
+  /** Where a preflight replay's span starts; see `journalReplayStart`. */
+  watchReplayStart: JournalReplayReader["start"];
+  /** One page of journal events after a sequence; see `journalEventsAfter`. */
+  watchJournalEvents: JournalReplayReader["page"];
   /** One catalog table's statistics, or null when it does not exist; see `computeSqliteTableStats`. */
   sqliteTableStats(tableName: string): Promise<SqliteTableStatsRow | null>;
   bootstrapCorpusByMonth(
@@ -597,6 +601,10 @@ const COMPUTE_OP_DEFS: readonly IoOpDef[] = [
   { name: "io.watchItemWords", priority: "background" },
   { name: "io.watchFiringItems", priority: "background" },
   { name: "io.watchDocumentHistories", priority: "background" },
+  // A preflight replay's window. The start walks older rows only when none of
+  // them is in the span, so it can be a journal walk on a long history.
+  { name: "io.watchReplayStart", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
+  { name: "io.watchJournalEvents", priority: "background" },
   // A catalog table's row count and MIN/MAX: one table walk per call.
   { name: "io.sqliteTableStats", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   { name: "io.bootstrapBacklog", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
@@ -766,6 +774,9 @@ export function ioGateFromScheduler(scheduler: Scheduler): IoGate {
     watchItemWords: (request) => call("io.watchItemWords", [request]),
     watchFiringItems: (items, options) => call("io.watchFiringItems", [[...items], options]),
     watchDocumentHistories: (requests) => call("io.watchDocumentHistories", [[...requests]]),
+    watchReplayStart: (observedAtIso, floorSeq) =>
+      call("io.watchReplayStart", [observedAtIso, floorSeq]),
+    watchJournalEvents: (afterSeq, limit) => call("io.watchJournalEvents", [afterSeq, limit]),
     sqliteTableStats: (tableName) => call("io.sqliteTableStats", [tableName]),
     bootstrapCorpusByMonth: (recencyFloor, todayIso) =>
       call("io.bootstrapCorpusByMonth", [recencyFloor, todayIso]),

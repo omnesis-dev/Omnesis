@@ -62,10 +62,10 @@
 import { createLogger } from "@omnesis/core";
 import { openEncryptedSqlite, type EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 import {
-  decodeEvent,
   journalDocumentAt,
-  type EventRow,
+  journalEventsAfter,
   type JournalDocumentAt,
+  type JournalEventPage,
 } from "./journal-document.js";
 import type { JournalEvent } from "@omnesis/watch/journal";
 
@@ -401,30 +401,6 @@ export class WatchJournalStore {
   }
 
   /**
-   * The first sequence observed at or after an instant, or `head + 1` when
-   * nothing has been.
-   *
-   * Read on `observed_at`, the clock that only moves forward, never
-   * `occurred_at`. Semantic time is the event's own claim about when it
-   * happened and a backfill can carry one years out in either direction — a
-   * window cut on it would pull a save-the-date dated next spring into "the
-   * last ninety days" and leave out a message that really arrived this
-   * morning. "What would this watch have done over the last ninety days" is a
-   * question about what the install *saw*.
-   *
-   * Returned as an exclusive `afterSeq`, matching {@link read}: one before the
-   * first event in the window, so `read(afterSeq, n)` starts on it.
-   */
-  firstSeqAtOrAfter(observedAtIso: string): number {
-    const row = this.db
-      .prepare<[string], { seq: number | null }>(
-        "SELECT MIN(seq) AS seq FROM watch_events WHERE observed_at >= ?",
-      )
-      .get(observedAtIso);
-    return row?.seq ? row.seq - 1 : this.head();
-  }
-
-  /**
    * How many events the journal holds.
    *
    * Read from the ends of the sequence rather than by counting rows, because
@@ -446,38 +422,32 @@ export class WatchJournalStore {
   }
 
   /**
-   * Events after `afterSeq`, oldest first.
-   *
-   * A row the current build cannot parse is dropped with a warning rather than
-   * thrown on: one unreadable event written by a build whose payload shape has
-   * since moved must not stop the consumer reaching every event after it.
+   * Events after `afterSeq`, oldest first, read on this connection. A row the
+   * current build cannot parse is skipped; see {@link journalEventsAfter}.
    */
   read(afterSeq: number, limit: number): JournalEvent[] {
-    const rows = this.db
-      .prepare<[number, number], EventRow>(
-        `SELECT seq, kind, occurred_at, observed_at, payload FROM watch_events WHERE seq > ? ORDER BY seq ASC LIMIT ?`,
-      )
-      .all(afterSeq, limit);
+    const page = journalEventsAfter(this.db, afterSeq, limit);
+    this.reportUnreadable(page.unreadable);
+    return page.events;
+  }
 
-    const events: JournalEvent[] = [];
+  /**
+   * Warn about rows a read skipped as unreadable, whichever connection read
+   * them: this one, or an io worker's.
+   *
+   * Once per event per process. An unreadable row at the head of the journal
+   * is re-read on every tick — nothing advances past it until a readable
+   * event lands behind it — so warning per read turned one bad row into
+   * hundreds of identical lines a night.
+   */
+  reportUnreadable(rows: JournalEventPage["unreadable"]): void {
     for (const row of rows) {
-      const decoded = decodeEvent(row);
-      if ("event" in decoded) {
-        events.push(decoded.event);
-        continue;
-      }
-      // Once per event per process. An unreadable row at the head of the
-      // journal is re-read on every tick — nothing advances past it until a
-      // readable event lands behind it — so warning per read turned one bad row
-      // into hundreds of identical lines a night.
-      if (!this.warnedUnreadable.has(row.seq)) {
-        this.warnedUnreadable.add(row.seq);
-        log.warn(
-          `journal event seq=${row.seq} (${row.kind}) is unreadable and was skipped: ${decoded.why}`,
-        );
-      }
+      if (this.warnedUnreadable.has(row.seq)) continue;
+      this.warnedUnreadable.add(row.seq);
+      log.warn(
+        `journal event seq=${row.seq} (${row.kind}) is unreadable and was skipped: ${row.why}`,
+      );
     }
-    return events;
   }
 
   /**
