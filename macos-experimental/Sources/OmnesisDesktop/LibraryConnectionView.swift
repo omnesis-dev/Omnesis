@@ -9,10 +9,17 @@ import SwiftUI
 /// while it is open; Reconnect is the one action, offered when the secure route needs attention.
 struct DesktopLibraryConnectionView: View {
     @Environment(DesktopStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var flow = DesktopLibraryConnectionFlow()
 
     private var state: DesktopLibraryConnectionFlow.Summary {
         flow.summary(route: store.homeServices.route)
+    }
+
+    static func openSetup(store: DesktopStore, dismissPage: () -> Void) {
+        // Setup can itself be presenting this page, so selecting the same tab won't pop it.
+        dismissPage()
+        store.destination = .setup
     }
 
     var body: some View {
@@ -74,7 +81,8 @@ struct DesktopLibraryConnectionView: View {
         case .loading: EmptyView()
         case .signIn:
             DesktopStatusCard(kind: .attention, title: "Your Omnesis account needs you", message: "Open Setup to sign in again.") {
-                Button("Open Setup") { store.destination = .setup }.buttonStyle(DesktopButtonStyle(primary: true))
+                Button("Open Setup") { Self.openSetup(store: store) { dismiss() } }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
             }
         case .checking, .reconnecting:
             DesktopStatusCard(
