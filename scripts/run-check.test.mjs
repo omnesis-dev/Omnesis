@@ -27,6 +27,7 @@ import { ESLint } from "eslint";
 import { collectLintFiles, runFullLint } from "./lib/check-lint.mjs";
 
 import { progressArgs } from "./lib/check-progress.mjs";
+import { COMPILER_HEAP_MB } from "./lib/compiler-heap.mjs";
 
 const roots = [];
 const root = () => {
@@ -157,6 +158,22 @@ describe("portable check entrypoint", () => {
   test("an explicit config retains its own reporter policy", () => {
     const args = ["--config", "custom.config.ts", "extension"];
     expect(progressArgs(args)).toEqual(args);
+  });
+  test("a typecheck starts the compiler with the compiler heap, not Node's default", () => {
+    const cwd = root();
+    const output = join(cwd, "compiler.json");
+    stub(
+      cwd,
+      "typescript/bin/tsc",
+      'import fs from "node:fs"; fs.writeFileSync(process.env.OUTPUT, JSON.stringify({ execArgv: process.execArgv, argv: process.argv.slice(2) }));',
+    );
+    const result = invoke(cwd, ["typecheck", "packages/example/tsconfig.tests.json"], {
+      OUTPUT: output,
+    });
+    expect(result.status).toBe(0);
+    const compiler = JSON.parse(readFileSync(output));
+    expect(compiler.execArgv).toContain(`--max-old-space-size=${COMPILER_HEAP_MB}`);
+    expect(compiler.argv).toEqual(["--build", "packages/example/tsconfig.tests.json"]);
   });
   test("aggregate units fail before execution when compiled prerequisites fail", () => {
     const cwd = root();

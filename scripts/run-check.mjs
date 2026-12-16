@@ -12,6 +12,7 @@ import { progressArgs, progressEnvironment } from "./lib/check-progress.mjs";
 import { assertTreeFingerprint } from "./nx/tree-state.mjs";
 import { resolveNpmInvocation } from "../packages/core/src/node-command.ts";
 import { isEntryScript } from "./lib/is-entry-script.mjs";
+import { compilerNodeArgs } from "./lib/compiler-heap.mjs";
 
 export function schedulerCommand(env = process.env) {
   if (env.OMNESIS_TEST_SCHEDULER === "0") return null;
@@ -279,7 +280,7 @@ export async function main(argv = process.argv.slice(2)) {
     else if (kind === "typecheck")
       code = await run(
         process.execPath,
-        [nodeModule("typescript/bin/tsc"), "--build", ...args],
+        [...compilerNodeArgs(), nodeModule("typescript/bin/tsc"), "--build", ...args],
         env,
       );
     else if (kind === "portal")
