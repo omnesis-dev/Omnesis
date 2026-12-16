@@ -295,6 +295,21 @@ final class DesktopLibraryRenderTests: XCTestCase {
         }
     }
 
+    func testDeviceRenameMatchesGatewayLimits() {
+        let full = String(repeating: "🌱", count: 32)
+        XCTAssertEqual(DesktopDeviceRow.renameValue("  " + full + "  "), full)
+        XCTAssertNil(DesktopDeviceRow.renameValue(full + "x"))
+        XCTAssertNil(DesktopDeviceRow.renameValue("   "))
+        XCTAssertNil(DesktopDeviceRow.renameValue("Desk\u{7}top"))
+        XCTAssertEqual(DesktopDeviceRow.renameValue("Lab 👩‍💻"), "Lab 👩‍💻")
+    }
+
+    func testDocumentRelationshipLabels() {
+        XCTAssertNil(DesktopDocumentConnections.relationship("references"))
+        XCTAssertEqual(DesktopDocumentConnections.relationship("part-of-thread"), "Part of thread")
+        XCTAssertEqual(DesktopDocumentConnections.relationship("related_item"), "Related item")
+    }
+
     func testDevicesPopulatedAndAddDevice() async throws {
         let devices = try decode([DesktopDeviceRow].self, """
         [{"id":"d1","name":"Maya’s iPhone","kind":"ios","online":true,"pairedAt":1700000000000,"lastSeenAt":\(now)},

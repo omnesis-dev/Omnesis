@@ -82,6 +82,11 @@ final class DesktopDocumentPageTests: XCTestCase {
         """)
         XCTAssertNil(bare.deviceName)
         XCTAssertNil(bare.streamId)
+        let unpartitioned = documentJSON.replacingOccurrences(of: "device-3", with: "")
+            .replacingOccurrences(of: "Studio Mac", with: " ")
+        let empty = try decode(DesktopDocumentRecord.self, unpartitioned)
+        XCTAssertNil(empty.deviceName)
+        XCTAssertNil(empty.streamId)
     }
 
     func testDatesReadAtTheGranularityTheyWereWrittenIn() throws {

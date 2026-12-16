@@ -553,7 +553,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
             DesktopAPIError.refusal(status: 409, code: "stale-revision", message: "stale-revision"),
             fallback: "x"
         )
-        XCTAssertEqual(stale.errorDescription, "These permissions changed somewhere else. Review them again, then save.")
+        XCTAssertEqual(stale.errorDescription, "These permissions changed elsewhere. Close and reopen the editor to review the latest permissions.")
         let taken = DesktopAssistantPermissions.refusal(
             DesktopAPIError.refusal(status: 409, code: "level-name-taken", message: "level-name-taken"),
             fallback: "x"
