@@ -753,10 +753,15 @@ final class DesktopStore {
             failure = message
             return // A blocked new projection cannot open a different library or certify setup.
         }
-        replyWaiter?.receive(envelope)
+        let delivered = replyWaiter?.receive(envelope) == true
         let command = envelope.id.flatMap { requests.command(for: $0) }
+        // The restore page presents a rejected file or recovery code inline. Leave unrelated
+        // failures intact, including any apply, recovery or cleanup failure.
+        let rejectedBackup = delivered && envelope.ok == false &&
+            ((command == "restoreImport" && envelope.error?.code == "RESTORE_SELECTION_REFUSED") ||
+                (command == "restorePreview" && envelope.error?.code == "RESTORE_PREVIEW_REFUSED"))
         let expectedCancellation = cancelled && command == "connect" && envelope.ok == false && envelope.error?.code == "CANCELLED"
-        if let error = envelope.error, !expectedCancellation {
+        if let error = envelope.error, !expectedCancellation, !rejectedBackup {
             // A refused platform step says why; the runtime only reports that it was cancelled.
             failure = command?.hasPrefix("update") == true ? updatePlatformFailure ?? error.message : error.message
             if command == "updateStatus" {

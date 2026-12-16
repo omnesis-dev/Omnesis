@@ -9,6 +9,55 @@ import XCTest
 
 @MainActor
 final class DesktopRestoreFlowTests: XCTestCase {
+    func testRejectedBackupStaysOnRestorePageAndPreservesOtherFailuresAfterDismissal() async throws {
+        let runtime = try UpdateStepRuntimeFixture()
+        let root = runtime.root
+        addTeardownBlock {
+            try await runtime.bridge.disconnectAndJoin()
+            try FileManager.default.removeItem(at: root)
+        }
+        try await runtime.bridge.start()
+        let store = runtime.store
+        store.state = DesktopState(phase: .waiting, mode: "home")
+        let refusals: [(String, String, String?)] = [
+            ("restorePreview", "RESTORE_PREVIEW_REFUSED", nil),
+            ("restoreImport", "RESTORE_SELECTION_REFUSED", "Check your library connection."),
+        ]
+        for (command, code, existing) in refusals {
+            store.failure = existing
+            let fixture = Fixture()
+            let flow = DesktopRestoreBackupFlow(store: store) { name, params in
+                if name == command { return try await store.request(name, params: params) }
+                return try await fixture.request(name, params: params)
+            }
+            flow.begin()
+            await idle(flow)
+            try flow.select(selection(fixture))
+            let rejected = try await runtime.request(command)
+            let message = "This backup could not be verified."
+            try runtime.publish([
+                "id": XCTUnwrap(rejected["id"] as? String), "ok": false,
+                "error": ["code": code, "message": message],
+            ])
+            await idle(flow)
+            XCTAssertEqual(flow.error, message)
+            XCTAssertFalse(flow.canApply)
+            XCTAssertEqual(store.failure, existing)
+            await flow.cancel()
+            XCTAssertNil(flow.slot)
+            XCTAssertEqual(store.failure, existing)
+        }
+        // A command without a waiting restore page still needs its error shown.
+        store.command("restorePreview")
+        let unclaimed = try await runtime.request("restorePreview", index: 1)
+        let message = "Check the backup and try again."
+        try runtime.publish([
+            "id": XCTUnwrap(unclaimed["id"] as? String), "ok": false,
+            "error": ["code": "RESTORE_PREVIEW_REFUSED", "message": message],
+        ])
+        XCTAssertEqual(store.failure, message)
+    }
+
     func testApplyingOutlivesTheBackupsPageAndStaysVisibleThroughStartupVerification() async throws {
         let fixture = Fixture()
         let store = DesktopStore.preview()
