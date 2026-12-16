@@ -228,7 +228,7 @@ export function renderPart(part, key, citations, dispatch, pillRuns, thinkingAct
               type="button"
               class="agent-part-attachment-reuse"
               onClick=${() => onReuseAttachment({ ...part, previewUrl: href })}
-            >Use again</button>`
+            >${t("agent.parts.useAgain")}</button>`
           : null;
       if (part.modality === "image" && href) {
         return html`
