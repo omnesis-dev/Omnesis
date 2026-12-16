@@ -202,10 +202,30 @@ describe("extension account sign-in", () => {
     }
   });
 
+  // The relay states expiry in whole seconds, so the fixture truncates the clock. A pinned clock
+  // keeps that truncation from moving the expiry across the client's millisecond bound.
+  it("accepts an operation lifetime exactly at the response receipt bound", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      const f = fixture({ startLifetimeSeconds: 301 });
+      await expect(f.client.signIn("Personal", AbortSignal.timeout(5000))).resolves.toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("rejects an operation lifetime beyond the response receipt bound", async () => {
-    const f = fixture({ startLifetimeSeconds: 302 });
-    await expect(f.client.signIn("Personal", AbortSignal.timeout(5000))).rejects.toThrow(/Invalid/);
-    expect(f.launch).not.toHaveBeenCalled();
+    // 999 ms past the second is where truncation brings a 302-second expiry closest to the bound.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_999);
+    try {
+      const f = fixture({ startLifetimeSeconds: 302 });
+      await expect(f.client.signIn("Personal", AbortSignal.timeout(5000))).rejects.toThrow(
+        /Invalid/,
+      );
+      expect(f.launch).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it.each([
