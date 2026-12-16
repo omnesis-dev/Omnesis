@@ -751,8 +751,8 @@ private final class IntentHarness {
         try await DesktopSnapshotRenderer.captureOwnedWindow(window, output: output, name: name, appearance: .aqua, requireActive: true)
     }
 
-    func wait(_ condition: @MainActor () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
+    func wait(timeout: Duration = .seconds(5), _ condition: @MainActor () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             let ready = try await condition()
             guard ContinuousClock.now < deadline else {
@@ -769,13 +769,20 @@ private final class IntentHarness {
     func waitForQuestion(_ expected: String, sendEnabled: Bool = true, previous: String? = nil) async throws {
         retirementObservation?.questionReadiness = .notObserved
         retirementObservation?.question = .init()
-        try await wait {
+        // The first model check can still be in flight when focus and text are
+        // ready on a loaded runner. Avoid repeated accessibility tree walks
+        // while Send cannot enable. Always verify the actual controls afterward.
+        try await wait(timeout: .seconds(15)) {
             @MainActor
             func blocked(_ clause: RetirementObservation.QuestionReadiness) -> Bool {
                 self.retirementObservation?.questionReadiness = clause
                 return false
             }
             guard let hosting = self.hosting else { return blocked(.hostingMissing) }
+            if sendEnabled, let context = self.store.apiContext, self.store.askChat(for: context).checkingModel {
+                self.retirementObservation?.question.sendGate = .checkingModel
+                return blocked(.sendNotEnabled)
+            }
             let composer = try? DesktopAccessibilityDriver.element("chat-input", in: hosting)
             let value = composer?.accessibilityTextValue()
             if let observation = self.retirementObservation {
@@ -792,7 +799,7 @@ private final class IntentHarness {
                 )
             }
             guard value == expected else { return blocked(.questionMismatch) }
-            guard let input = try? DesktopAccessibilityDriver.element("chat-input", in: hosting) else { return blocked(.inputMissing) }
+            guard let input = composer else { return blocked(.inputMissing) }
             guard let send = try? DesktopAccessibilityDriver.element("chat-send", in: hosting) else { return blocked(.sendMissing) }
             guard let window = self.window else { return blocked(.windowMissing) }
             guard hosting.window === window else { return blocked(.hostingWindowMismatch) }
