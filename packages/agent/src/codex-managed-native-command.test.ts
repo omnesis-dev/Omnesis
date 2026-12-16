@@ -3,12 +3,13 @@
 
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
+import { managedCodexPoolAuthFiles } from "./codex-managed-auth.js";
 import { resolveManagedCodexNativeCommand } from "./codex-managed-native-command.js";
 
 const execute = promisify(execFile);
@@ -66,5 +67,42 @@ test.skipIf(nativeFixtureSupported)(
         packageVersion: MANAGED_CODEX_QUALIFIED_VERSION,
       }),
     ).rejects.toThrow(/pinned native Codex executable/u);
+  },
+);
+
+test.skipIf(!nativeFixtureSupported)(
+  "credential inspection tolerates Codex command shims but still finds credentials and rejects other aliases",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "omnesis-shims-"));
+    try {
+      const command = join(
+        dirname(createRequire(import.meta.url).resolve("@openai/codex/package.json")),
+        "bin",
+        "codex.js",
+      );
+      const native = await resolveManagedCodexNativeCommand({
+        source: "managed",
+        command,
+        packageName: "@openai/codex",
+        packageVersion: MANAGED_CODEX_QUALIFIED_VERSION,
+      });
+      const dir = join(root, "state", "tmp", "arg0-macos", "codex-arg0ABC123");
+      await mkdir(dir, { recursive: true });
+      const shim = join(dir, "apply_patch");
+      await symlink(native.command, shim);
+      await symlink(native.command, join(dir, "applypatch"));
+      expect(await managedCodexPoolAuthFiles(root)).toEqual([]);
+      const auth = join(dir, "auth.json");
+      await writeFile(auth, "fixture");
+      expect(await managedCodexPoolAuthFiles(root)).toEqual([auth]);
+      await unlink(shim);
+      await symlink(root, shim);
+      await expect(managedCodexPoolAuthFiles(root)).rejects.toThrow(/unsafe state alias/);
+      await unlink(shim);
+      await symlink(native.command, join(root, "applypatch"));
+      await expect(managedCodexPoolAuthFiles(root)).rejects.toThrow(/unsafe state alias/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   },
 );
