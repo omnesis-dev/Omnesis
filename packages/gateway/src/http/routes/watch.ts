@@ -39,6 +39,7 @@ import {
   type WatchLiveState,
   type WatchStateSnapshot,
 } from "@omnesis/watch";
+import { replayStep, type watchReplay } from "../../watch/replay.js";
 import { probeArm, semanticArms, type ProbeDeps } from "../../watch/probe-run.js";
 import {
   MAX_PREFLIGHT_EVENTS,
@@ -413,6 +414,7 @@ export interface WatchWorkflowOutcome {
 }
 
 export interface WatchV2RoutesDeps {
+  readonly replay?: ReturnType<typeof watchReplay>;
   readonly definitions: WatchDefinitionStore;
   /**
    * Whether the gateway is still willing to start a compile, and what is
@@ -864,6 +866,16 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
 
   app.use("/admin/watch/*", gate);
 
+  const replay = deps.replay;
+  if (replay) {
+    app.post("/admin/watch/replay", scope.admin(), async (c) => {
+      const body = replayStep.safeParse(await c.req.json().catch(() => null));
+      if (!body.success || Date.parse(body.data.at) < replay.now())
+        throw new BadRequestError("Expected a valid forward replay step");
+      return c.json(await replay.step(body.data));
+    });
+  }
+
   /** Anchored, and matching the bare prefix as well as anything under it. */
   const LEGACY_PREFIX = /^\/admin\/watch-v2(?=\/|$)/;
 
@@ -1185,7 +1197,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
       name: parsed.watch.name,
       status: "active" as const,
       dsl: body.data.dsl,
-      addedAt: new Date().toISOString(),
+      addedAt: new Date(replay?.now() ?? Date.now()).toISOString(),
       fromSeq,
       note: null,
       // Nothing was compiled: the caller handed over a DSL document. There is
@@ -1318,7 +1330,9 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
         compileRunId: preview.compileRunId,
       });
     }
-    const result = await deps.author(asked);
+    const result = await deps.author(
+      replay ? { ...asked, requestedAt: new Date(replay.now()).toISOString() } : asked,
+    );
     if (result.status === "no-compiler") {
       throw new ServiceUnavailableError(
         "This gateway has no model assigned for compiling watches.",

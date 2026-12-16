@@ -67,6 +67,7 @@ import { readWatchItemText, readWatchItemWords, type ItemWordsRequest } from "./
 import { firstPlainWrite } from "./item-coverage.js";
 import { revertItemRevision } from "./item-recompile.js";
 import { WriteLease } from "./write-lease.js";
+import type { ReplayClock } from "./replay.js";
 import type { WatchLayerHealth } from "./health.js";
 import type { OntologyCoverage } from "./ontology.js";
 import type { PeopleDirectoryReader } from "./people-directory.js";
@@ -121,6 +122,7 @@ export interface WatchV2EngineTunables {
 }
 
 export interface WatchV2EngineOptions {
+  readonly replay?: ReplayClock;
   readonly enabled?: () => boolean;
   /**
    * The journal, already settled on its path.
@@ -498,6 +500,7 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
   const { db, adminDb, definitions, traces } = options.stores;
   const completer = watchCompleterCache(options.getCompleter, options.getCompleterKey);
   const judge = new LiveJudge({
+    ...(options.replay ? { now: options.replay.now } : {}),
     // Reused while the assignment is unchanged. Resolving per judgement would
     // rebuild a local model repeatedly; pinning it forever would keep a stale
     // provider after an operator switches or disables the role.
@@ -531,6 +534,7 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
   const analytics: AnalyticsPort = analyticsPortFor(options.analyticsDb);
 
   const host = new WatchEngineHost({
+    ...(options.replay ? { now: options.replay.now, observeFiring: options.replay.observe } : {}),
     ...(options.enabled ? { enabled: options.enabled } : {}),
     db,
     journal: options.journal,
@@ -546,7 +550,11 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
         options.writes.run(() =>
           Promise.resolve(
             revertItemRevision(
-              { definitions, db: adminDb, at: new Date().toISOString() },
+              {
+                definitions,
+                db: adminDb,
+                at: new Date(options.replay?.now() ?? Date.now()).toISOString(),
+              },
               stored,
               ontology,
             ),
@@ -629,6 +637,7 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
         }
         return { kind: "done", value: result };
       } catch (err) {
+        if (options.replay) throw err;
         log.warn(`watch evaluation failed: ${err instanceof Error ? err.message : String(err)}`);
         return {
           kind: "done",

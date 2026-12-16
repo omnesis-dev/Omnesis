@@ -34,6 +34,7 @@ export default defineConfig({
       "evals/briefs/src/**/*.test.ts",
       "evals/search/src/**/*.test.ts",
       "evals/speakers/src/**/*.test.ts",
+      "evals/watch/*.test.ts",
       "evals/universes/**/_build/*.test.mjs",
       "extension/src/**/*.test.ts",
       "extension/scripts/**/*.test.mjs",

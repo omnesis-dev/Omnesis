@@ -79,6 +79,7 @@
     "search": "NODE_EXTRA_CA_CERTS=\"${NODE_EXTRA_CA_CERTS:-${OMNESIS_CONFIG_DIR:-$HOME/.config/omnesis}/tls/cert.pem}\" tsx packages/cli/src/index.ts search",
     "test:e2e:portal": "node scripts/run-check.mjs portal",
     "briefs:backtest": "tsx evals/briefs/src/backtest/run.ts",
+    "eval:watch": "tsx evals/watch/run.ts",
     "search-eval:prepare": "tsx evals/search/src/prepare.ts",
     "search-eval:run": "tsx evals/search/src/run.ts",
     "search-eval:report": "tsx evals/search/src/report.ts",

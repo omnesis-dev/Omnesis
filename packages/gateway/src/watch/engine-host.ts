@@ -216,6 +216,7 @@ export interface EngineHostDeps {
   readonly itemFallback?: ItemPlanFallback;
   readonly eventsPerWatch?: number;
   readonly now?: () => number;
+  readonly observeFiring?: (watchId: string, firing: WatchFiring) => void;
   /**
    * Where a delivery-bearing watch's firings go.
    *
@@ -1288,6 +1289,7 @@ export class WatchEngineHost {
     );
 
     if (trace.firings.length > 0) {
+      for (const firing of trace.firings) this.deps.observeFiring?.(watchId, firing);
       log.info(
         `watch ${stored.name} fired ${trace.firings.length} time(s) over ${events.length} event(s)`,
       );
