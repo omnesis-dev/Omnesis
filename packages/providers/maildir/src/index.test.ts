@@ -72,6 +72,25 @@ async function drain(
 }
 
 describe("create", () => {
+  test("labels only generated accounts with their folder name and keeps their ids distinct", async () => {
+    const ids = new Set<string>();
+    for (const parent of ["first", "second"]) {
+      const root = join(scratch, parent, "Mail");
+      mkdirSync(root, { recursive: true });
+      const accountId = await definition.resolveAccountId!({ path: root }, []);
+      ids.add(accountId);
+      const instance = await definition.create!({
+        accountId,
+        sourceId: SourceId(`maildir:${accountId}`),
+        providerId: ProviderId(`maildir:${accountId}`),
+        config: { path: root, exclude: [] },
+      });
+      expect(instance.accountDisplayName).toBe("Mail");
+      await instance.dispose?.();
+    }
+    expect(ids.size).toBe(2);
+  });
+
   test("keeps its index in the account's state directory and watches the tree", async () => {
     const root = join(scratch, "Mail");
     deliverMessage(
@@ -88,6 +107,7 @@ describe("create", () => {
       config: { path: root, exclude: [] },
       host: fakeSourceHost({ stateDir }),
     });
+    expect(instance.accountDisplayName).toBeUndefined();
     expect(instance.watchPaths).toEqual([root]);
     expect(instance.watchDirectoryPaths).toEqual([root]);
     const { documents, present } = await drain(instance);
