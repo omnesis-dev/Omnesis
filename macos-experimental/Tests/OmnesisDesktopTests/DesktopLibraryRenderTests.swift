@@ -35,16 +35,46 @@ final class DesktopLibraryRenderTests: XCTestCase {
     // MARK: Search
 
     func testSearchPopulated() async throws {
+        let header = #"# Q4 budget review\n\n**Category:** Plan\n**Folder:** Drafts\n\n---\n\n"#
         let results = try decode([SearchResultItem].self, """
         [{"documentId":"doc-1","sourceId":"notes-1","documentType":"note","title":"Q4 budget review","sourceCreatedAt":"2026-11-30T09:15:00Z",
-          "chunkText":"Maya Reeves shared the Q4 budget review with the planning group before Friday.","score":0.9},
+          "chunkText":"\(header)Maya Reeves shared the Q4 budget review with the planning group before Friday.","score":0.9},
          {"documentId":"doc-2","sourceId":"mail-1","documentType":"email","title":"Marathon entry form","sourceCreatedAt":"2026-10-02T18:40:00Z",
           "author":"jamie@example.com","chunkText":"Your entry for the Riverside half marathon budget is confirmed.","score":0.7}]
         """)
         try await render(DesktopSearchView(initialQuery: "budget", initialCompletedQuery: "budget", initialResults: results), "library-search-results") {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Q4 budget review", in: $0))
+            let row = try DesktopAccessibilityDriver.element("search-document-doc-1", in: $0)
+            let spoken = try XCTUnwrap(row.accessibilityTextValue())
+            XCTAssertTrue(spoken.hasPrefix("Maya Reeves shared the Q4 budget review"))
+            XCTAssertFalse(spoken.contains("**"))
             try self.assertNoRawCopy($0)
         }
+    }
+
+    func testSearchSnippetPreservesMatchesInTheHeaderAndLeavesOrdinaryTextAlone() {
+        let header = "# Field notes\r\n\r\n**Section:** Garden\r\n**Folder:** Summer\r\n---\r\n"
+        let chunk = header + "The   seeds\nare ready."
+        XCTAssertEqual(DesktopHighlight.snippet(chunk, terms: []), "The seeds are ready.")
+        XCTAssertEqual(DesktopHighlight.snippet(chunk, terms: ["garden", "seeds"]), "Section: Garden · The seeds are ready.")
+        XCTAssertEqual(DesktopHighlight.snippet(chunk, terms: ["notes"]), "Field notes · The seeds are ready.")
+        XCTAssertEqual(DesktopHighlight.snippet(header, terms: []), "Field notes · Section: Garden · Folder: Summer")
+        let plain = "# Example\n**Important:** keep this\nordinary line\n---\nC#  and  #tags"
+        XCTAssertEqual(DesktopHighlight.snippet(plain, terms: []), "# Example **Important:** keep this ordinary line --- C# and #tags")
+        XCTAssertEqual(DesktopHighlight.snippet("  \n  ", terms: ["seeds"]), "")
+    }
+
+    func testSearchSnippetFindsTheLatePhraseAndHighlightsWithTheSameAccentRules() throws {
+        let context = String(repeating: "🌱 Garden notes. ", count: 25)
+        let terms = DesktopHighlight.terms(#""garden cafe" source:example"#)
+        let snippet = DesktopHighlight.snippet(context + "Garden Café opens today. " + context, terms: terms)
+        XCTAssertTrue(snippet.hasPrefix("…"))
+        XCTAssertTrue(snippet.hasSuffix("…"))
+        XCTAssertLessThanOrEqual(snippet.count, 242)
+        XCTAssertTrue(snippet.prefix(80).contains("Garden Café opens today."))
+        let highlighted = DesktopHighlight.attributed(snippet, terms: terms)
+        let match = try XCTUnwrap(highlighted.range(of: "Café"))
+        XCTAssertEqual(highlighted[match].inlinePresentationIntent, .stronglyEmphasized)
     }
 
     func testSearchNoResults() async throws {

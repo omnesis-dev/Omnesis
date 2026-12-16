@@ -251,6 +251,7 @@ struct DesktopSearchResultRow: View {
     }
 
     var body: some View {
+        let snippet = DesktopHighlight.snippet(result.chunkText, terms: terms)
         Button(action: open) {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
                 DesktopIdentityIcon(art: source.art, size: 28).padding(.top, 2)
@@ -258,8 +259,8 @@ struct DesktopSearchResultRow: View {
                     Text(result.title.isEmpty ? "Untitled" : result.title)
                         .font(DesktopDesignTokens.Typography.body.weight(.semibold)).foregroundStyle(DesktopTheme.ink)
                         .lineLimit(1)
-                    if !result.chunkText.isEmpty {
-                        Text(DesktopHighlight.attributed(DesktopHighlight.snippet(result.chunkText), terms: terms))
+                    if !snippet.isEmpty {
+                        Text(DesktopHighlight.attributed(snippet, terms: terms))
                             .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                             .lineLimit(2).multilineTextAlignment(.leading)
                     }
@@ -276,7 +277,7 @@ struct DesktopSearchResultRow: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .accessibilityLabel("Read \(result.title)")
-        .accessibilityValue([DesktopHighlight.snippet(result.chunkText), metadata].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityValue([snippet, metadata].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityIdentifier("search-document-" + result.documentId)
     }
 }

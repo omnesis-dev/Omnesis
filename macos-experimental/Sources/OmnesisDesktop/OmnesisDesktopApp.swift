@@ -215,16 +215,18 @@ struct DesktopSidebarLabel: View {
 
 /// Pages any place in the app can open: access, recovery protection, removal and runtime questions.
 private struct DesktopRootPages: ViewModifier {
+    @Environment(\.desktopLibraryNavigator) private var navigator
     @Environment(DesktopStore.self) private var store
 
     func body(content: Content) -> some View {
         @Bindable var store = store
         content
-            .desktopPage(isPresented: $store.presentAccess, onDismiss: { store.accessFocus = nil }) {
+            .desktopPage(isPresented: $store.presentAccess, navigator: navigator) {
                 DesktopAccessCoach().environment(store)
             }
-            .desktopPage(isPresented: $store.presentRecovery) { DesktopRecoveryView().environment(store) }
-            .desktopPage(isPresented: $store.presentRemoval) { DesktopRemovalView().environment(store) }
+            .onChange(of: store.presentAccess) { if !store.presentAccess { store.accessFocus = nil } }
+            .desktopPage(isPresented: $store.presentRecovery, navigator: navigator) { DesktopRecoveryView().environment(store) }
+            .desktopPage(isPresented: $store.presentRemoval, navigator: navigator) { DesktopRemovalView().environment(store) }
             // Setup shows its questions on the page; only an open library asks on a page of its own.
             .desktopPage(item: store.state.canOpenLibrary ? $store.interaction : .constant(nil)) { interaction in
                 RuntimeInteractionView(interaction: interaction).environment(store)
