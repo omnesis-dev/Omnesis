@@ -109,6 +109,11 @@ When a compiled definition names a gateway person ID, frozen definitions can car
 a `watchbenchPeople` mapping. The runner resolves a stored synthetic email in each
 fresh gateway and removes this metadata before installation. It never matches a
 person by display name. People without email aliases lack this portability.
+Each replay assigns new database IDs. WatchBench carries document references in frozen
+plans via a `watchbenchDocuments` mapping across timelines using the installation history’s unique external IDs. This
+includes references inside investigation instructions. Regenerate older frozen
+plans that reference document IDs before comparing alternate timelines.
+
 Long idle intervals advance at most one simulated day per HTTP request so a
 series of timer judgments can complete without one long-running request.
 
