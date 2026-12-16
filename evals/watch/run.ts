@@ -21,6 +21,7 @@ async function main() {
   const { values: v } = parseArgs({
     options: {
       compare: str,
+      reuse: str,
       only: str,
       tag: str,
       suite: str,
@@ -137,6 +138,22 @@ async function main() {
     dirty: !!execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim(),
     dataset: digest.digest("hex"),
   };
+  if (v.reuse) {
+    if (mode !== "live") throw new Error("--reuse requires live mode");
+    const previous = z
+      .object({
+        mode: z.literal("live"),
+        compiler: z.literal(compiler),
+        judge: z.literal(judge),
+        dataset: z.literal(meta.dataset),
+        variants: z.literal(variants),
+        samples: z.literal(samples),
+        requests: z.array(z.string()),
+      })
+      .parse(JSON.parse(readFileSync(join(v.reuse, "config.json"), "utf8")));
+    if (JSON.stringify(previous.requests) !== JSON.stringify(meta.requests))
+      throw new Error("Different requests in prior run");
+  }
   const comparison = new Map<string, boolean>();
   if (v.compare) {
     const read = (name: string): unknown =>
@@ -162,6 +179,7 @@ async function main() {
     budgetUsd,
     prices,
     baseUrl: process.env.WATCHBENCH_BASE_URL,
+    reuse: v.reuse ? join(v.reuse, "answers.jsonl") : undefined,
     cassette: v.cassette ?? join(dir, "answers.jsonl"),
   });
   delete process.env.WATCHBENCH_API_KEY;

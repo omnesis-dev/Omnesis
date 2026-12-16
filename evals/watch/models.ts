@@ -15,6 +15,7 @@ export interface ModelOptions {
   judge: string;
   mode: "live" | "replay" | "compiler" | "judge";
   cassette: string;
+  reuse?: string;
   budgetUsd: number;
   prices?: { input: number; cached: number; output: number };
   baseUrl?: string;
@@ -279,7 +280,14 @@ export async function startModels(
     timeoutMs <= 0
   )
     throw new Error("Invalid model limits");
-  const replay = mode === "replay" ? loadCassette(cassette) : undefined;
+  if (options.reuse && (mode !== "live" || options.reuse === cassette))
+    throw new Error("Reuse requires a separate live recording");
+  const replay =
+    mode === "replay"
+      ? loadCassette(cassette)
+      : options.reuse
+        ? loadCassette(options.reuse)
+        : undefined;
   const url = baseUrl ? new URL(baseUrl.replace(/\/+$/, "") + "/chat/completions") : undefined;
   const loopback = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   if (
@@ -291,10 +299,10 @@ export async function startModels(
       !(url.protocol === "https:" || (loopback && url.protocol === "http:")))
   )
     throw new Error("Model URL must use HTTPS or loopback HTTP without credentials or query");
-  if (!replay && !loopback && process.env.CI !== undefined)
+  if (mode !== "replay" && !loopback && process.env.CI !== undefined)
     throw new Error("Live inference is disabled in CI");
   if (
-    !replay &&
+    mode !== "replay" &&
     !options.prices &&
     (url ||
       [options.compiler, options.judge].some(
@@ -302,7 +310,7 @@ export async function startModels(
       ))
   )
     throw new Error("Supply model prices per million tokens for this backend");
-  const cwd = !replay && !url ? mkdtempSync(join(tmpdir(), "watchbench-")) : undefined;
+  const cwd = mode !== "replay" && !url ? mkdtempSync(join(tmpdir(), "watchbench-")) : undefined;
   const runtime = cwd ? new ClaudeCodeRuntime({ workspaceDir: cwd }) : undefined;
   const calls: ModelCall[] = [];
   let spent = 0;
@@ -316,6 +324,7 @@ export async function startModels(
     const role = body.model;
     const model = options[role];
     const { key, ids } = cassetteKey(model, body);
+    const entry = replay?.get(key)?.shift();
     const call: ModelCall = {
       role,
       model,
@@ -325,7 +334,7 @@ export async function startModels(
       outputTokens: 0,
       durationMs: 0,
       usd: 0,
-      replayed: !!replay,
+      replayed: mode === "replay" || !!entry,
     };
     const index = calls.push(call) - 1;
     onCall?.(call, index);
@@ -334,8 +343,7 @@ export async function startModels(
     let failure = "provider failure";
     try {
       let result: Recording;
-      if (replay) {
-        const entry = replay.get(key)?.shift();
+      if (mode === "replay" || entry) {
         if (!entry || (entry.ids?.length ?? 0) !== ids.length) {
           failure = "cassette miss";
           throw new Error(failure);
@@ -383,7 +391,7 @@ export async function startModels(
       call.inputTokens = result.inputTokens;
       call.cachedTokens = result.cachedTokens;
       call.outputTokens = result.outputTokens;
-      if (!replay) {
+      if (mode !== "replay") {
         failure = "cassette write failed";
         // Keep prompts with the synthetic run for diagnosis. HTTP headers,
         // provider URLs and credentials never enter this record.

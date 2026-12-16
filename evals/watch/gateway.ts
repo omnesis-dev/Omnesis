@@ -5,6 +5,7 @@
 import "../../packages/collector/src/e2e/synth-env.js";
 // eslint-disable-next-line no-restricted-imports -- no package export for the E2E harness
 import { SyntheticE2EHarness } from "../../packages/collector/src/e2e/synth-harness.js";
+import { freezePeople, restorePeople } from "./bindings.js";
 import type { Arrival, World } from "./types.js";
 import type { Firing } from "./score.js";
 
@@ -73,14 +74,17 @@ export function gateway(start: string, url: string, owner: World["owner"]) {
     },
     tick,
     async install(request: string, dsl?: unknown) {
+      const read = (path: string) => h.gatewayFetch(path);
       const res = await h.gatewayFetch(
         dsl ? "/admin/watch/watches" : "/admin/watch/compile",
-        post(dsl ? { dsl } : { request }),
+        post(dsl ? { dsl: await restorePeople(dsl, read) } : { request }),
       );
       const answer = (await res.json()) as {
         watch?: { id: string; dsl: unknown };
         reasons?: string[];
       };
+      if (res.status === 201 && answer.watch && !dsl)
+        answer.watch.dsl = await freezePeople(answer.watch.dsl, read);
       return { status: res.status, answer };
     },
     async diagnostics(id: string) {

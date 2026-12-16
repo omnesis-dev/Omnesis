@@ -183,3 +183,21 @@ it("rebinds gateway row IDs without conflating labels or repeated references", a
     ).ok,
   ).toBe(true);
 });
+
+it("reuses exact prior responses once and records a complete new cassette", async () => {
+  const { start, cassette, received } = await setup();
+  const first = await start({});
+  expect((await first.post("judge", "same")).ok).toBe(true);
+  const next = cassette + ".next";
+  const resume = await start({ reuse: cassette, cassette: next });
+  for (const question of ["same", "same", "fresh"])
+    expect((await resume.post("judge", question)).ok).toBe(true);
+  expect(received).toHaveLength(3);
+  expect(resume.calls.map((c) => c.replayed)).toEqual([true, false, false]);
+  expect(resume.calls[0].usd).toBe(0);
+  const playback = await start({ mode: "replay", cassette: next, baseUrl: undefined });
+  for (const question of ["same", "same", "fresh"])
+    expect((await playback.post("judge", question)).ok).toBe(true);
+  expect(received).toHaveLength(3);
+  await expect(start({ mode: "replay", reuse: next })).rejects.toThrow("Reuse");
+});

@@ -49,7 +49,7 @@ export function timeline(world: World, variant: string) {
 export async function replay(
   { world, cases, variant, sample, url, frozen, save }: Trial,
   makeGateway = gateway,
-) {
+): Promise<{ rows: Result[]; definitions: Frozen }> {
   const { history, future, days } = timeline(world, variant);
   const iso = (ms: number) => new Date(ms).toISOString();
   if (variant !== "base" && frozen && cases.every((c) => !Object.hasOwn(frozen, c.id))) {
@@ -112,14 +112,28 @@ export async function replay(
       save("definitions", definitions);
     }
     inspect(await g.tick(world.start));
+    // Several months of timer judgments inside a single HTTP request can
+    // exceed the transport timeout. Intermediate ticks never consume an
+    // arrival instant, preserving cancellation at the exact boundary.
+    let cursor = Date.parse(world.start);
+    const advance = async (target: number) => {
+      const day = 86400000;
+      while (ids.size && target - cursor > day) {
+        cursor += day;
+        inspect(await g.tick(iso(cursor)));
+      }
+      cursor = target;
+    };
     if (ids.size)
       for (const [ms, batch] of future) {
+        await advance(ms);
         const state = await g.arrive(iso(ms), batch);
         inspect(state);
         log.info(
           `${state.at} journal ${state.head}, ${state.watches.reduce((n, w) => n + w.firings.length, 0)} firings`,
         );
       }
+    await advance(Date.parse(world.end));
     const final = await g.tick(world.end);
     inspect(final);
     save("steps", steps);
