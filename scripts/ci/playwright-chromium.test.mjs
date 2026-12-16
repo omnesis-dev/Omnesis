@@ -36,6 +36,7 @@ afterEach(() => {
  */
 function run({
   failures,
+  feeds = {},
   env = {},
   ubuntuArchive = true,
   os = "ID=ubuntu\nVERSION_CODENAME=resolute\n",
@@ -45,9 +46,11 @@ function run({
   dirs.push(dir);
   const sources = join(dir, "sources.list.d");
   mkdirSync(sources);
+  for (const [name, content] of Object.entries(feeds)) writeFileSync(join(sources, name), content);
   const fakes = {
     playwright: `echo "$*" >> "${dir}/calls"
 if [ "$1" = install-deps ]; then
+  ls "$PLAYWRIGHT_DEPS_APT_SOURCES_DIR" >> "${dir}/visible"
   n=$(cat "${dir}/failed" 2>/dev/null || echo 0)
   if [ "$n" -lt ${failures} ]; then
     echo $((n + 1)) > "${dir}/failed"
@@ -86,7 +89,13 @@ echo "     release v=26.04,o=Ubuntu,a=resolute,n=resolute,l=Ubuntu,c=main,b=amd6
   });
   const lines = (file) =>
     existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8").trim().split("\n") : [];
-  return { ...result, calls: lines("calls"), aptGet: lines("apt-get.calls"), sources };
+  return {
+    ...result,
+    visible: lines("visible"),
+    calls: lines("calls"),
+    aptGet: lines("apt-get.calls"),
+    sources,
+  };
 }
 
 // The script runs only on the Linux runners; the fake command is a POSIX script.
@@ -118,6 +127,42 @@ describe.skipIf(process.platform === "win32")(
       const { status, calls } = run({ failures: 9, env: { PLAYWRIGHT_DEPS_ATTEMPTS: "2" } });
       expect(status).toBe(1);
       expect(calls).toHaveLength(2);
+    });
+
+    test.each([0, 1])("restores hosted Microsoft feeds after %i failures", (failures) => {
+      const url = "https://packages.microsoft.com/ubuntu/26.04/prod";
+      const feeds = {
+        "ms.list": "deb [arch=amd64] " + url + " resolute main\n",
+        "ms.sources": "Types: deb\nURIs: " + url + "\nSuites: resolute\n",
+        "mixed.list":
+          "deb " + url + " resolute main\ndeb https://archive.example.com/ubuntu resolute main\n",
+        "ubuntu.sources": "URIs: mirror+file:/etc/apt/apt-mirrors.txt\n",
+      };
+      const { status, visible, sources } = run({
+        failures,
+        feeds,
+        env: {
+          GITHUB_ACTIONS: "true",
+          RUNNER_ENVIRONMENT: "github-hosted",
+          PLAYWRIGHT_DEPS_ATTEMPTS: "1",
+        },
+      });
+      expect(status).toBe(failures);
+      expect(visible.sort()).toEqual(["mixed.list", "ubuntu.sources"]);
+      expect(readdirSync(sources).sort()).toEqual(Object.keys(feeds).sort());
+      for (const [name, content] of Object.entries(feeds))
+        expect(readFileSync(join(sources, name), "utf8")).toBe(content);
+    });
+
+    test("leaves the sources on self-hosted runners alone", () => {
+      const { visible } = run({
+        failures: 0,
+        feeds: {
+          "ms.list": "deb https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n",
+        },
+        env: { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" },
+      });
+      expect(visible).toEqual(["ms.list"]);
     });
 
     test("a runner whose apt has an Ubuntu archive keeps its sources", () => {

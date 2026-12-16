@@ -57,6 +57,43 @@ ensure_ubuntu_archive() {
     sudo tee "$sources_dir/omnesis-ubuntu-archive.sources" >/dev/null
 }
 
+# Hosted Ubuntu images include Microsoft's feed. A 403 on its InRelease
+# blocks apt even when Ubuntu has every package Chromium needs. Set aside
+# only dedicated Microsoft lists for the dependency step and its retries.
+held=""
+restore_sources() {
+  [ -n "$held" ] || return 0
+  for file in "$held"/*; do
+    [ -f "$file" ] || continue
+    sudo mv -n "$file" "$sources_dir/"
+  done
+  sudo rmdir "$held"
+  held=""
+}
+
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] &&
+   [ -r "$os_release" ] && ( . "$os_release"; [ "${ID:-}" = ubuntu ] ); then
+  trap restore_sources EXIT
+  trap 'exit 1' HUP INT TERM
+  for file in "$sources_dir"/*.list "$sources_dir"/*.sources; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    if awk '
+      /^[[:space:]]*#/ { next }
+      { for (i = 1; i <= NF; i++) {
+          if ($i ~ /^https?:\/\/packages[.]microsoft[.]com\//) microsoft = 1
+          else if ($i ~ /^[a-zA-Z][a-zA-Z0-9+.-]*:.+/) other = 1
+      } }
+      END { exit !(microsoft && !other) }
+    ' "$file"; then
+      if [ -z "$held" ]; then
+        held=$(sudo mktemp -d "$sources_dir/.chromium-XXXXXX")
+        sudo chmod 755 "$held"
+      fi
+      sudo mv "$file" "$held/"
+    fi
+  done
+fi
+
 ensure_ubuntu_archive
 
 attempts="${PLAYWRIGHT_DEPS_ATTEMPTS:-4}"
@@ -75,4 +112,5 @@ until "$@" install-deps chromium; do
   attempt=$((attempt + 1))
 done
 
+restore_sources
 exec "$@" install chromium
