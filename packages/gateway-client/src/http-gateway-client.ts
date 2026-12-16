@@ -90,7 +90,6 @@ import type {
   EdgeDeclaration,
 } from "@omnesis/core";
 
-
 const log = createLogger("collector:http");
 
 const MAX_RETRIES = 3;
