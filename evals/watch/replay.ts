@@ -49,9 +49,31 @@ export function timeline(world: World, variant: string) {
 export async function replay(
   { world, cases, variant, sample, url, frozen, save }: Trial,
   makeGateway = gateway,
-) {
+): Promise<{ rows: Result[]; definitions: Frozen }> {
   const { history, future, days } = timeline(world, variant);
   const iso = (ms: number) => new Date(ms).toISOString();
+  if (variant !== "base" && frozen && cases.every((c) => !Object.hasOwn(frozen, c.id))) {
+    const rows = cases.map((c) => {
+      const expected = c.variants?.[variant];
+      if (!expected) throw new Error("Missing variant expectations");
+      const outcome = score(expected, [], ["missing frozen definition"]);
+      save(c.id, { request: c.request, expected, outcome });
+      return {
+        ...outcome,
+        id: c.id,
+        family: c.family,
+        paths: 1 + Object.keys(c.variants ?? {}).length,
+        tags: c.tags,
+        frontier: !!c.frontier,
+        compiled: false,
+        installed: false,
+        variant,
+        sample,
+        days,
+      };
+    });
+    return { rows, definitions: {} };
+  }
   const g = makeGateway(iso(history[0]?.[0] ?? Date.parse(world.start)), url, world.owner);
   const definitions: Frozen = {};
   const ids = new Map<string, string>();
@@ -84,20 +106,34 @@ export async function replay(
       save(c.id + "-install", { status, answer });
       if (status === 201 && answer.watch) {
         ids.set(c.id, answer.watch.id);
-        definitions[c.id] = answer.watch.dsl;
+        definitions[c.id] = frozen?.[c.id] ?? answer.watch.dsl;
       } else faults.add(status === 422 ? "refused" : "installation HTTP " + status);
       log.info(`Sample ${sample} ${variant} ${c.id} HTTP ${status}`);
       save("definitions", definitions);
     }
     inspect(await g.tick(world.start));
+    // Several months of timer judgments inside a single HTTP request can
+    // exceed the transport timeout. Intermediate ticks never consume an
+    // arrival instant, preserving cancellation at the exact boundary.
+    let cursor = Date.parse(world.start);
+    const advance = async (target: number) => {
+      const day = 86400000;
+      while (ids.size && target - cursor > day) {
+        cursor += day;
+        inspect(await g.tick(iso(cursor)));
+      }
+      cursor = target;
+    };
     if (ids.size)
       for (const [ms, batch] of future) {
+        await advance(ms);
         const state = await g.arrive(iso(ms), batch);
         inspect(state);
         log.info(
           `${state.at} journal ${state.head}, ${state.watches.reduce((n, w) => n + w.firings.length, 0)} firings`,
         );
       }
+    await advance(Date.parse(world.end));
     const final = await g.tick(world.end);
     inspect(final);
     save("steps", steps);
@@ -119,6 +155,8 @@ export async function replay(
         nodeTypes: parsed.success ? parsed.data.watch.nodes.map((n) => n.type) : [],
         ...outcome,
         id: c.id,
+        family: c.family,
+        paths: 1 + Object.keys(c.variants ?? {}).length,
         tags: c.tags,
         frontier: !!c.frontier,
         compiled: !!w,

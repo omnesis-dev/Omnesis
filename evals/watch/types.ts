@@ -24,6 +24,7 @@ export interface Expected {
 }
 export interface Case {
   id: string;
+  family?: string;
   request: string;
   tags: string[];
   expected: Expected[];
