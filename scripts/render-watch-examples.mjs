@@ -113,7 +113,17 @@ function summarize(node) {
     case "llm":
       return node.mode === "investigation" ? "deliberates with tools" : "judges the evidence";
     case "stateful.wait":
+      if (node.until)
+        return [
+          node.until.timestamp,
+          node.until.before && `− ${node.until.before}`,
+          node.until.after && `+ ${node.until.after}`,
+        ]
+          .filter(Boolean)
+          .join(" ");
       return `${node.duration} after arming`;
+    case "stateful.collection":
+      return node.fire_when;
     case "stateful.and":
       return `every arm, within ${node.deadline}`;
     case "stateful.sequence":

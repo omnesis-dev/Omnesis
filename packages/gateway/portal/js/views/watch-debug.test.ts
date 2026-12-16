@@ -649,6 +649,25 @@ describe("Watch definition canvas", () => {
     expect(parsed.recall.semantic.threshold).toBe(0.42);
   });
 
+  test("shows an evidence timestamp, offset and catch-up policy", async () => {
+    const dsl = structuredClone(DELIVERING_DSL);
+    const wait = dsl.watch.nodes.find(n => n.type==="stateful.wait")!;
+    delete wait.duration;
+    Object.assign(wait,{until:{timestamp:".ready_at",before:"45 minutes",if_past:"fire_now"}});
+    await open(dsl);
+    await click(box(wait.id));
+    for(const part of [".ready_at","45 minutes","fire_now"])expect(drawerText()).toContain(part);
+  });
+
+  test("explains collection identity and the crossing predicate", async () => {
+    const dsl=structuredClone(DELIVERING_DSL);
+    const node=dsl.watch.nodes.find(n=>n.type==="stateful.wait")!;
+    Object.assign(node,{type:"stateful.collection",member:".account",active:".subscribed",fire_when:"count >= 3"});
+    await open(dsl);
+    await click(box(node.id));
+    for(const part of [".account",".subscribed","count >= 3"])expect(drawerText()).toContain(part);
+  });
+
   test("reports a stateful node's keying, inputs and behaviour", async () => {
     await open(DELIVERING_DSL);
     await click(box("unpaid_a_week"));
@@ -1830,7 +1849,7 @@ describe("Watch definition canvas", () => {
     await open(DELIVERING_DSL, {}, { seq: -2 });
 
     await click(box("unpaid_a_week"));
-    expect(drawerText()).toContain("The wait is the deadline");
+    expect(drawerText()).toContain("The timer fires at the chosen time");
     // The lit path belongs to the URL, so opening a node does not clear it.
     expect(verdictOf("unpaid_a_week")).not.toBeNull();
   });
@@ -1851,7 +1870,7 @@ describe("Watch definition canvas", () => {
     await open(DELIVERING_DSL, {}, { seq: -2 });
 
     await click(box("unpaid_a_week"));
-    expect(drawerText()).toContain("The wait is the deadline");
+    expect(drawerText()).toContain("The timer fires at the chosen time");
 
     // The path in the address bar does not change, so nothing re-derives from
     // the route — picking the row has to say so itself, or the event's pane is

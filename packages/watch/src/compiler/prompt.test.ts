@@ -582,3 +582,20 @@ it("teaches the compiler how to choose and constrain model nodes", () => {
   ])
     expect(instructions).toContain(term);
 });
+
+it("plans future evidence, crossing rules, and replaceable timers", () => {
+  const instructions = promptPrefix({ ...context(), retrieval: ["search_many"] })[0]!.content;
+  for (const fragment of [
+    "filter.bind",
+    "$e.binding",
+    "stateful.collection",
+    '"active":".committed"',
+    '"timestamp":".due_at"',
+    "item_author",
+    "directory lookup is empty",
+    "partial search",
+    "plausible channel",
+  ])
+    expect(instructions).toContain(fragment);
+  expect(instructions).not.toContain("rather than as a countdown");
+});

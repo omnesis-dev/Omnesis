@@ -46,7 +46,12 @@ import {
   type JudgeVerdict,
 } from "@omnesis/watch";
 
-import { investigate, InvestigationLimit, type InvestigationFactory } from "./investigation.js";
+import {
+  investigate,
+  InvestigationLimit,
+  type InvestigationFactory,
+  type InvestigationStep,
+} from "./investigation.js";
 import { validFields } from "./judge-output.js";
 import type { DecisionScorer } from "./decision-scorer.js";
 
@@ -390,6 +395,7 @@ export class LiveJudge implements JudgeProvider {
           "investigation tools unavailable",
           this.now() + this.providerRetryMs,
         );
+      const reads: InvestigationStep[] = [];
       const text = request.investigation
         ? await investigate(
             request.investigation,
@@ -401,19 +407,23 @@ export class LiveJudge implements JudgeProvider {
               return this.complete(request.watch, completer, input, limit);
             },
             allowed,
+            (step) => reads.push(step),
           )
         : await this.complete(request.watch, completer, prompt, 300);
       if (request.investigation && !allowed())
         return unanswered("provider", "investigation inactive", this.now() + this.providerRetryMs);
       const verdict = parseVerdict(text);
-      if (!verdict || !validFields(request.outputSchema, verdict)) {
+      // A negative classification consumes no extraction. Requiring a date
+      // on a non-invoice forces the judge to invent one or park a valid no.
+      const complete = verdict !== null && validFields(request.outputSchema, verdict);
+      if (!verdict || (verdict.decision === "matched" && !complete)) {
         const retryAtMs = this.now() + this.providerRetryMs;
         this.providerUnavailableUntil = retryAtMs;
         log.warn(`judge for ${request.watch}/${request.nodeId} returned an unreadable verdict`);
         // Kept, and this is the case the transcripts earn their keep on: a
         // reply nothing can read is the one an operator has no other way to
         // look at, and the verdict class alone says only that it happened.
-        await this.keep(request, "unreadable", prompt, text, startedMs);
+        await this.keep(request, "unreadable", prompt, text, startedMs, reads);
         return unanswered("provider", "the judge's reply could not be read", retryAtMs);
       }
       // Only declared values enter the graph. Diagnostic text can quote
@@ -421,7 +431,8 @@ export class LiveJudge implements JudgeProvider {
       const outputFor = (matched: boolean): Record<string, unknown> => {
         const output: Record<string, unknown> = {};
         for (const name of Object.keys(request.outputSchema ?? {})) {
-          if (name !== "because") output[name] = name === "decision" ? matched : verdict[name];
+          if (name === "decision") output[name] = matched;
+          else if (complete && name !== "because") output[name] = verdict[name];
         }
         if (
           !bodyBacked &&
@@ -435,7 +446,7 @@ export class LiveJudge implements JudgeProvider {
       };
       if (verdict.decision === "not_matched") {
         await this.remember(request, "declined");
-        await this.keep(request, "declined", prompt, text, startedMs);
+        await this.keep(request, "declined", prompt, text, startedMs, reads);
         return {
           fired: false,
           output: outputFor(false),
@@ -482,6 +493,7 @@ export class LiveJudge implements JudgeProvider {
         durablePrompt,
         durableReply,
         startedMs,
+        reads,
       );
       return { fired, output };
     } catch (err) {
@@ -616,10 +628,11 @@ export class LiveJudge implements JudgeProvider {
     prompt: string,
     reply: string,
     startedMs: number,
+    reads: readonly InvestigationStep[] = [],
   ): Promise<void> {
     if (request.investigation || request.accumulated) {
       prompt = "[investigation or accumulated evidence omitted]";
-      reply = JSON.stringify({ decision: verdict });
+      reply = JSON.stringify({ decision: verdict, ...(reads.length ? { reads } : {}) });
     } else if (request.item !== undefined) {
       const item = itemEvidenceOf(request);
       // Evidence that is not shaped as an item's cannot be redacted field by
@@ -748,14 +761,16 @@ function promptFor(request: JudgeRequest): string {
     "Answer with JSON only, in this shape:",
     "{",
     '  "decision": "matched" or "not_matched",',
-    '  "because": a short string',
+    '  "because": a short string' + (extra.length ? "," : ""),
     ...(extra.length > 0 ? [`${extra.join(",\n")}`] : []),
     "}",
     "",
     'Answer "matched" only when the evidence itself clearly satisfies the proposition.',
     'Ambiguity, missing evidence, or mere topical similarity is "not_matched".',
     ...(extra.length > 0
-      ? ["Fill every field above, whatever the decision — they are what the watch reports."]
+      ? [
+          "For matched, supply every declared field using supported facts. For not_matched, omit extraction fields. Never invent placeholders.",
+        ]
       : []),
   ].join("\n");
 }
@@ -879,14 +894,16 @@ function itemPromptFor(
     "Answer with JSON only, in this shape:",
     "{",
     '  "decision": "matched" or "not_matched",',
-    '  "because": a short string',
+    '  "because": a short string' + (extra.length ? "," : ""),
     ...(extra.length > 0 ? [`${extra.join(",\n")}`] : []),
     "}",
     "",
     'Answer "matched" only when item.text itself, read with its context, clearly satisfies the proposition.',
     'Ambiguity, an item with no words, or mere topical similarity is "not_matched".',
     ...(extra.length > 0
-      ? ["Fill every field above, whatever the decision — they are what the watch reports."]
+      ? [
+          "For matched, supply every declared field using supported facts. For not_matched, omit extraction fields. Never invent placeholders.",
+        ]
       : []),
   ].join("\n");
 }

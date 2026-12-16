@@ -16,6 +16,8 @@
  * agreement, not the implementation on the other side of it.
  */
 
+export { bindingTokens, type BindingToken } from "../journal/binding.js";
+
 export {
   JOURNAL_EVENT_KINDS,
   isKind,

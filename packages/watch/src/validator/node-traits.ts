@@ -136,6 +136,13 @@ export const NODE_TRAITS: Record<WatchNodeType, NodeTraits> = {
     firedBy: false,
     stateful: true,
   },
+  "stateful.collection": {
+    source: false,
+    cancellable: true,
+    collisionModes: ["accumulate"],
+    firedBy: false,
+    stateful: true,
+  },
   sql: {
     source: false,
     cancellable: true,

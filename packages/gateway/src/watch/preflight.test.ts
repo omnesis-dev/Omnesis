@@ -262,6 +262,9 @@ describe("trying a candidate against the recent past", () => {
       1,
     );
     expect(result.report.nodes[0]?.matched).toBe(0);
+    expect(result.report.nodes[0]?.diagnostics).toContain(
+      "Structural filter admitted 0 arrival(s). First exclusions: participant (1)",
+    );
     expect(result.report.firings).toBe(0);
   });
 

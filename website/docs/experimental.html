@@ -3090,8 +3090,22 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
               <tr>
                 <td><code>stateful.wait</code></td>
                 <td>
-                  Fires when its <code>duration</code> elapses after an arm, unless a cancel arrives
-                  first.
+                  Choose a fixed <code>duration</code> or a deadline from the incoming evidence. For
+                  example,
+                  <code>"until": {"timestamp": ".due_at", "before": "1 hour"}</code> schedules a
+                  reminder an hour before the supplied timestamp. Use an explicit time zone. A reset
+                  replaces the timer for that key. A cancellation at the deadline wins. Past
+                  reminders are skipped unless <code>until.if_past</code> is <code>fire_now</code>.
+                </td>
+              </tr>
+              <tr>
+                <td><code>stateful.collection</code></td>
+                <td>
+                  Keeps one contribution per <code>member</code> in each group. A new update
+                  replaces the previous one. Set <code>active</code> to a boolean field to support
+                  withdrawals. A condition such as <code>count &gt;= 2</code> fires when it becomes
+                  true. With a numeric <code>value</code> you can also test <code>total</code>. Use
+                  this for small groups with stable member identifiers.
                 </td>
               </tr>
               <tr>
@@ -3216,6 +3230,20 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           upper bound.
         </p>
 
+        <h3 id="watch-binding">Matching people and documents</h3>
+        <p>
+          A watch can match an exact address before it appears in your contacts. For example,
+          <code>"bind": {"role": "sender", "kind": "email", "value": "orders@example.org"}</code>
+          inside a document filter matches the address reported by a source with that role. For
+          individual messages use <code>item_author</code>. A name alone cannot establish the match.
+          To follow one existing document, use <code>filter.docId</code>. Older journal entries
+          without the identifier cannot establish a match during replay.
+        </p>
+        <p>
+          A trial reports how many incoming records passed each document or message filter. If a
+          record failed several checks, only the first reason counts. These totals describe the
+          trial window. A matching record can still be rejected by a later step.
+        </p>
         <h3 id="watch-model-nodes">Choosing a model node</h3>
         <p>
           Filter events first and select the evidence with <code>output_map</code>. A decision sends
@@ -3230,12 +3258,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         </p>
         <p>
           For a Watch that needs evidence from several documents, grant only the investigation tools
-          it needs. <code>search</code> looks for literal text, <code>open_document</code> reads an
-          excerpt, <code>find_people</code> looks for named participants,
-          <code>related</code> follows document links and <code>analytics</code> groups sampled
-          document counts by source or day. These are bounded samples. An empty result cannot
-          establish absence. Tool results, including document text, go to the assigned Watch judge.
-          A remote model can therefore receive more than the triggering event.
+          it needs. <code>search</code> looks for a literal phrase by default. With
+          <code>match</code> set to <code>all</code> it requires all the terms in the same document.
+          <code>open_document</code> reads an excerpt, <code>find_people</code> looks for named
+          participants, <code>related</code> follows document links and
+          <code>analytics</code> groups sampled document counts by source or day. These are bounded
+          samples. An empty result cannot establish absence. Tool results, including document text,
+          go to the assigned Watch judge. A remote model can therefore receive more than the
+          triggering event.
         </p>
         <div class="term">
           <pre>

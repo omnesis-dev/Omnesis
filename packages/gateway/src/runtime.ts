@@ -2865,6 +2865,11 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           await buildOntologySnapshot({ db, analyticsDb, semanticallyIndexed: () => true }),
         ),
       compile: createCompilePort({
+        decisionAvailable: () =>
+          decisionReadiness(
+            inferenceRegistry.resolve("decision"),
+            process.env.OMNESIS_DECISION_FIXTURE,
+          ).loadable,
         // Every compile is written into the cognition ledger — one settled run
         // plus the agent transcript, which is the only record of what the
         // compiler looked at before deciding what a watch means. Built once and

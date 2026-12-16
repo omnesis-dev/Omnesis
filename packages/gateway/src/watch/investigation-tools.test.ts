@@ -256,3 +256,18 @@ it("investigates from a search hit through a link and a document read without se
   expect(JSON.parse(result)).toEqual(verdict);
   expect(turn).toBe(6);
 });
+
+it("searches separated terms only on request and only in one visible document", async () => {
+  insert("eligible", "inbox:red", start, "Festival tickets are now available");
+  insert("elsewhere", "inbox:blue", start, "Festival available");
+  insert("partial", "inbox:red", start, "Festival tickets");
+  const execute = createInvestigationTools(db)({ ...scope, sources: ["inbox:red"] });
+  expect(await execute("search", { query: "festival available" })).toEqual(blocked);
+  expect(await execute("search", { query: "Festival  AVAILABLE", match: "all" })).toMatchObject({
+    document_ids: ["eligible"],
+    partial: true,
+  });
+  await expect(execute("search", { query: "Festival available", match: "any" })).rejects.toThrow(
+    "Invalid investigation tool call",
+  );
+});

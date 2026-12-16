@@ -19,6 +19,7 @@
 
 import { z } from "zod";
 import { DOCUMENT_ITEM_FLAGS, PERSON_ROLES } from "@omnesis/types";
+import { bindingSchema } from "../journal/binding.js";
 
 /** Node ids are snake_case identifiers so they can be spelled in `$n.<id>.…`. */
 const nodeIdSchema = z
@@ -225,6 +226,10 @@ const nodeBase = {
  */
 const documentFilterShape = {
   source: stringOrArray,
+  /** An exact gateway document id, independent of directory or corpus presence. */
+  docId: z.uuid().optional(),
+  /** A stable address on an event, optionally resolved when the event arrives. */
+  bind: bindingSchema.optional(),
   documentType: stringOrArray.optional(),
   metadata: z.array(metadataPredicateSchema).optional(),
   people: z.array(personPredicateSchema).optional(),
@@ -449,8 +454,17 @@ const waitNodeSchema = z
     ...nodeBase,
     type: z.literal("stateful.wait"),
     inputs: inputsSchema,
-    /** The wait itself is the deadline — its expiry is the fire. */
-    duration: durationSchema,
+    /** Exactly one of a relative delay or an instant on the arriving arm. */
+    duration: durationSchema.optional(),
+    until: z
+      .object({
+        timestamp: z.string().regex(/^\.[a-z][a-z0-9_]*$/, "use .field on the arm payload"),
+        before: durationSchema.optional(),
+        after: durationSchema.optional(),
+        if_past: z.enum(["skip", "fire_now"]).optional(),
+      })
+      .strict()
+      .optional(),
     on_collision: collisionModeSchema,
     max_live_instances: z.number().int().positive().optional(),
   })
@@ -511,6 +525,28 @@ const persistenceNodeSchema = z
     duration: durationSchema,
     /** How many arms inside that window constitute "kept firing". */
     min_events: z.number().int().min(2),
+    on_collision: z.literal("accumulate").optional(),
+  })
+  .strict();
+
+/** Every group is a single bounded row, including its withdrawal history. */
+export const MAX_COLLECTION_MEMBERS = 256;
+
+/** One current contribution per member in each group named by the input key. */
+const collectionNodeSchema = z
+  .object({
+    ...nodeBase,
+    type: z.literal("stateful.collection"),
+    inputs: inputsSchema,
+    member: expressionSchema,
+    /** False withdraws the member. Omitted means every update is active. */
+    active: expressionSchema.optional(),
+    /** Supplying a contribution enables the total as well as the count. */
+    value: expressionSchema.optional(),
+    /** Source revision instant, or the event time when omitted. */
+    updated_at: expressionSchema.optional(),
+    /** Rising edge of a predicate over count and, where defined, total. */
+    fire_when: expressionSchema,
     on_collision: z.literal("accumulate").optional(),
   })
   .strict();
@@ -618,6 +654,7 @@ export const nodeSchema = z.discriminatedUnion("type", [
   sequenceNodeSchema,
   cooldownNodeSchema,
   persistenceNodeSchema,
+  collectionNodeSchema,
   sqlNodeSchema,
   decisionNodeSchema,
   llmNodeSchema,
@@ -874,6 +911,7 @@ export type DocumentEventNode = NodeOfType<"source.document_event">;
 export type DocumentItemNode = NodeOfType<"source.document_item">;
 /** A source node whose filter names document sources. */
 export type DocumentSourceNode = DocumentEventNode | DocumentItemNode;
+export type CollectionNode = NodeOfType<"stateful.collection">;
 export type SqlNode = NodeOfType<"sql">;
 export type DecisionNode = NodeOfType<"decision">;
 
