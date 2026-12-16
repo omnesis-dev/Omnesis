@@ -184,7 +184,7 @@ final class DesktopDocumentPageTests: XCTestCase {
                 XCTAssertNotNil(try? DesktopAccessibilityDriver.element(identifier, in: root), "\(identifier) is shown")
             }
             for text in ["Studio Mac", "Finance", "Sender", "Recipient", "Maya Reeves owns the Q4 budget draft.", "Travel policy",
-                         "Planning meeting notes", "91% similar", "Too large", "Link only", "folder", "Inbox"] {
+                         "Planning meeting notes", "91% similar", "Too large", "Link only", "Folder", "Inbox"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: root), "\(text) is shown")
             }
         }
