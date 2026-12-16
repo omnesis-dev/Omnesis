@@ -27,11 +27,13 @@ export interface AskAttachmentCapabilities {
   readonly modalities: readonly AskAttachmentModality[];
   readonly maxFiles: number;
   readonly maxBytesPerFile: number;
+  readonly maxTotalBytes: number;
   readonly acceptMimeTypes: readonly string[];
 }
 
 export const ASK_ATTACHMENT_MAX_FILES = 5;
 export const ASK_ATTACHMENT_MAX_BYTES_PER_FILE = 20 * 1024 * 1024;
+export const ASK_ATTACHMENT_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 
 export const ASK_ATTACHMENT_MIME_BY_MODALITY: Readonly<
   Record<AskAttachmentModality, readonly string[]>
@@ -91,23 +93,22 @@ export type AskAttachmentBackendKind =
 
 /**
  * Input modalities each agent wire protocol adapter can serialize natively.
+ *
+ * The initial release enables images only across verified adapters so that
+ * every supported protocol (including HTTP Chat ↔ Responses fallback) carries
+ * attached bytes natively without silently downgrading them to text labels.
  */
 export function backendSupportedAttachmentModalities(
   backendKind: string,
 ): readonly AskAttachmentModality[] {
   switch (backendKind) {
     case "anthropic":
-      return ["image", "pdf"];
     case "http-chat":
-      return ["image", "pdf", "audio", "video"];
     case "http-responses":
-      return ["image", "pdf"];
     case "codex":
-      return ["image"];
     case "claude-code":
-      return ["image"];
     case "replay":
-      return ["image", "pdf", "audio", "video"];
+      return ["image"];
     default:
       return [];
   }
@@ -118,6 +119,7 @@ export const DISABLED_ASK_ATTACHMENT_CAPABILITIES: AskAttachmentCapabilities = O
   modalities: Object.freeze([]),
   maxFiles: ASK_ATTACHMENT_MAX_FILES,
   maxBytesPerFile: ASK_ATTACHMENT_MAX_BYTES_PER_FILE,
+  maxTotalBytes: ASK_ATTACHMENT_MAX_TOTAL_BYTES,
   acceptMimeTypes: Object.freeze([]),
 });
 
@@ -145,6 +147,7 @@ export function resolveAskAttachmentCapabilities(
     modalities,
     maxFiles: ASK_ATTACHMENT_MAX_FILES,
     maxBytesPerFile: ASK_ATTACHMENT_MAX_BYTES_PER_FILE,
+    maxTotalBytes: ASK_ATTACHMENT_MAX_TOTAL_BYTES,
     acceptMimeTypes: mimeTypesForModalities(modalities),
   };
 }

@@ -549,13 +549,17 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     );
   });
 
-  app.get("/agent/conversations/:id/attachments/:attachmentId", scope.admin(), (c) => {
+  app.get("/agent/conversations/:id/attachments/:attachmentId", scope.admin(), async (c) => {
     callerOf(c);
     const conversationId = c.req.param("id");
     const attachmentId = c.req.param("attachmentId");
     if (!conversationId || !attachmentId) {
       throw new BadRequestError("conversation id and attachment id required");
     }
+    const exists = deps.agentService
+      ? await deps.agentService.conversationExists(conversationId)
+      : (await requireConversationReader().loadConversation(conversationId)) !== null;
+    if (!exists) throw new NotFoundError(`no attachment ${attachmentId}`);
     const stored = deps.attachmentStore?.getForConversation(conversationId, attachmentId);
     if (!stored) throw new NotFoundError(`no attachment ${attachmentId}`);
     if (c.req.header("if-none-match") === stored.etag) {
@@ -972,6 +976,9 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
         throw new BadRequestError(
           "deepResearch and viewingForMs are mutually exclusive — a bounded voice surface cannot present a Deep Research turn.",
         );
+      }
+      if (body.deepResearch === true && body.attachmentIds && body.attachmentIds.length > 0) {
+        throw new BadRequestError("Deep Research does not support file attachments.");
       }
       try {
         const result = service.sendMessage(callerOf(c), sessionId, body.text, {

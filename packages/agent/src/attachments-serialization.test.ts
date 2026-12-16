@@ -86,7 +86,9 @@ describe("multimodal attachment serialization", () => {
 
     const msgs = convertHistoryToAnthropic(history, {}, lookup);
     expect(msgs).toHaveLength(1);
-    const content = msgs[0]!.content as Array<Record<string, unknown>>;
+    const rawContent = msgs[0]!.content;
+    expect(Array.isArray(rawContent)).toBe(true);
+    const content = Array.isArray(rawContent) ? rawContent : [];
     expect(content).toHaveLength(4);
     expect(content[0]).toEqual({ type: "text", text: "Check this chart" });
     expect(content[1]).toMatchObject({
@@ -127,7 +129,7 @@ describe("multimodal attachment serialization", () => {
     });
   });
 
-  it("serializes image and pdf attachments in OpenAI Responses API", () => {
+  it("serializes image and pdf attachments in OpenAI Responses API and rejects unsupported modalities", () => {
     const { input } = convertHistoryToResponsesInput([], "Summarize", "system", {}, [
       imgAtt,
       pdfAtt,
@@ -138,9 +140,12 @@ describe("multimodal attachment serialization", () => {
     };
     expect(last.role).toBe("user");
     expect(last.content.map((p) => p.type)).toEqual(["input_text", "input_image", "input_file"]);
+    expect(() => convertHistoryToResponsesInput([], "Listen", "system", {}, [audioAtt])).toThrow(
+      /cannot serialize audio attachment/i,
+    );
   });
 
-  it("serializes image attachments in claude-code user content and flattens transcript", () => {
+  it("serializes image attachments in claude-code user content and rejects unsupported modalities", () => {
     const blocks = claudeCodeUserContent({
       sessionId: "s1",
       messageId: "m1",
@@ -161,7 +166,7 @@ describe("multimodal attachment serialization", () => {
         },
       ],
       userMessage: "Now look at this",
-      attachments: [imgAtt, pdfAtt],
+      attachments: [imgAtt],
       tools: [],
       systemPrompt: "sys",
     });
@@ -171,6 +176,17 @@ describe("multimodal attachment serialization", () => {
       type: "image",
       source: { type: "base64", media_type: "image/png" },
     });
+    expect(() =>
+      claudeCodeUserContent({
+        sessionId: "s1",
+        messageId: "m2",
+        history: [],
+        userMessage: "Read pdf",
+        attachments: [pdfAtt],
+        tools: [],
+        systemPrompt: "sys",
+      }),
+    ).toThrow(/cannot serialize pdf attachment/i);
   });
 
   it("ignores base64 media payloads in promptText floor calculations", () => {

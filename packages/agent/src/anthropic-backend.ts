@@ -1143,10 +1143,9 @@ function attachmentToAnthropicBlock(att: ResolvedTurnAttachment): ContentBlockPa
       title: att.filename,
     };
   }
-  return {
-    type: "text",
-    text: `[Attached ${att.modality}: ${att.filename} (${att.mimeType})]`,
-  };
+  throw new Error(
+    `Anthropic backend cannot serialize ${att.modality} attachment "${att.filename}" (${att.mimeType}).`,
+  );
 }
 
 function convertUserPart(

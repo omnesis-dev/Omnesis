@@ -1064,10 +1064,9 @@ function attachmentToResponsesPart(att: ResolvedTurnAttachment): ResponsesUserCo
   if (att.modality === "pdf") {
     return { type: "input_file", filename: att.filename, file_data: dataUrl };
   }
-  return {
-    type: "input_text",
-    text: `[Attached ${att.modality}: ${att.filename} (${att.mimeType})]`,
-  };
+  throw new Error(
+    `OpenAI Responses backend cannot serialize ${att.modality} attachment "${att.filename}" (${att.mimeType}).`,
+  );
 }
 
 export function convertHistoryToResponsesInput(

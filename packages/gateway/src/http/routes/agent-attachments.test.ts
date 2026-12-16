@@ -18,11 +18,11 @@ import {
   type SearchPort,
   type TurnInput,
 } from "@omnesis/agent";
-import { SCOPE_ADMIN } from "@omnesis/types";
+import { SCOPE_ADMIN, type DeviceId, type Scope, type TokenId } from "@omnesis/types";
 import { AgentService } from "../../agent/service.js";
-import { AskAttachmentStore } from "../../agent/attachment-store.js";
+import { AskAttachmentPendingDeletes, AskAttachmentStore } from "../../agent/attachment-store.js";
 import { FsConversationStore } from "../../agent/conversation-store.js";
-import { errorResponse } from "../errors.js";
+import { errorResponse, HttpError } from "../errors.js";
 import { mountAgentRoutes, withCallerResolver } from "./agent.js";
 import type { AppEnv } from "./types.js";
 
@@ -99,12 +99,16 @@ function buildHarness(caps: AskAttachmentCapabilities) {
   });
 
   const app = new Hono<AppEnv>();
-  app.onError((err, c) => errorResponse(c, err));
+  app.onError((err, c) => {
+    if (err instanceof HttpError) return errorResponse(c, err);
+    throw err;
+  });
   app.use("*", async (c, next) => {
     c.set("auth", {
-      tokenId: "tokenA",
-      deviceId: "devA",
-      scopes: [SCOPE_ADMIN],
+      authMethod: "bearer",
+      tokenId: "tokenA" as TokenId,
+      deviceId: "devA" as DeviceId,
+      scopes: [SCOPE_ADMIN] as Scope[],
     });
     await next();
   });
@@ -136,7 +140,7 @@ describe("Ask attachment HTTP routes", () => {
       expect(cfgRes.status).toBe(200);
       const cfg = (await cfgRes.json()) as { attachments: AskAttachmentCapabilities };
       expect(cfg.attachments.enabled).toBe(true);
-      expect(cfg.attachments.modalities).toEqual(["image", "pdf"]);
+      expect(cfg.attachments.modalities).toEqual(["image"]);
 
       // Create a session.
       const sessRes = await app.request("/agent/sessions", {
@@ -184,6 +188,8 @@ describe("Ask attachment HTTP routes", () => {
       expect(seenInputs[0]!.attachments).toHaveLength(1);
       expect(seenInputs[0]!.attachments![0]!.filename).toBe("Screenshot\u202f1.png");
       expect(seenInputs[0]!.attachments![0]!.mimeType).toBe("image/png");
+      // Historical attachments are not auto-hydrated across turns.
+      expect(seenInputs[0]!.resolveAttachment).toBeUndefined();
 
       // Download the claimed attachment and verify ETag / 304 / CSP sandbox / RFC 5987 filename.
       const dlRes = await app.request(
@@ -241,6 +247,171 @@ describe("Ask attachment HTTP routes", () => {
     } finally {
       await service.dispose();
       attachmentStore.close();
+    }
+  });
+
+  it("rejects deep-research turns with attachments, enforces duplicate attachmentIds, and denies downloads for deleted conversations", async () => {
+    const caps = resolveAskAttachmentCapabilities(["text", "image"], "anthropic");
+    const { app, service, attachmentStore, seenInputs } = buildHarness(caps);
+    try {
+      const sessRes = await app.request("/agent/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile: "interactive" }),
+      });
+      const { sessionId } = (await sessRes.json()) as { sessionId: string };
+
+      const form = new FormData();
+      form.append("file", new File([VALID_PNG], "chart.png", { type: "image/png" }));
+      const uploadRes = await app.request("/agent/attachments", { method: "POST", body: form });
+      const uploaded = (await uploadRes.json()) as { id: string };
+
+      // Deep-research + attachments rejected on both endpoints.
+      const drSubRes = await app.request(`/agent/sessions/${sessionId}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientMessageId: "msg-dr-att",
+          text: "Research this",
+          attachmentIds: [uploaded.id],
+          deepResearch: true,
+          mode: "queue",
+        }),
+      });
+      expect(drSubRes.status).toBe(400);
+
+      const drMsgRes = await app.request(`/agent/sessions/${sessionId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: "Research this",
+          attachmentIds: [uploaded.id],
+          deepResearch: true,
+        }),
+      });
+      expect(drMsgRes.status).toBe(400);
+
+      // Valid submission reserves the attachment immediately so staged pruning cannot remove it.
+      const subRes = await app.request(`/agent/sessions/${sessionId}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientMessageId: "msg-dup-check",
+          text: "Describe",
+          attachmentIds: [uploaded.id],
+          mode: "queue",
+        }),
+      });
+      expect(subRes.status).toBe(202);
+      expect(attachmentStore.getMeta(uploaded.id)?.conversationId).toBe(sessionId);
+
+      // Reusing the same clientMessageId with different attachmentIds is rejected with 409 conflict.
+      const dupMismatchRes = await app.request(`/agent/sessions/${sessionId}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientMessageId: "msg-dup-check",
+          text: "Describe",
+          mode: "queue",
+        }),
+      });
+      expect(dupMismatchRes.status).toBe(409);
+
+      // Reusing the same clientMessageId with identical attachmentIds is idempotent.
+      const dupMatchRes = await app.request(`/agent/sessions/${sessionId}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientMessageId: "msg-dup-check",
+          text: "Describe",
+          attachmentIds: [uploaded.id],
+          mode: "queue",
+        }),
+      });
+      expect(dupMatchRes.status).toBe(202);
+
+      await vi.waitFor(() => expect(seenInputs).toHaveLength(1));
+      await vi.waitFor(async () => {
+        const ctrlRes = await app.request(`/agent/sessions/${sessionId}/controls`);
+        const ctrl = (await ctrlRes.json()) as { busy: boolean };
+        expect(ctrl.busy).toBe(false);
+      });
+
+      // Delete conversation and verify download returns 404 even if a row were left behind.
+      const delRes = await app.request(`/agent/conversations/${sessionId}`, { method: "DELETE" });
+      expect(delRes.status).toBe(200);
+      const orphan = attachmentStore.stage({
+        filename: "orphan.png",
+        mimeType: "image/png",
+        modality: "image",
+        bytes: VALID_PNG,
+      });
+      attachmentStore.claimForConversation([orphan.id], sessionId);
+      const dlDeletedRes = await app.request(
+        `/agent/conversations/${sessionId}/attachments/${orphan.id}`,
+      );
+      expect(dlDeletedRes.status).toBe(404);
+    } finally {
+      await service.dispose();
+      attachmentStore.close();
+    }
+  });
+
+  it("records deferred attachment cleanup when a conversation is deleted while the attachment store is unavailable", async () => {
+    const dir = tempDir();
+    const dbPath = join(dir, "ask-attachments.db");
+    const journalPath = join(dir, "ask-attachments-pending-deletes.json");
+    const conversationStore = new FsConversationStore(join(dir, "conversations"));
+    const pendingDeletes = new AskAttachmentPendingDeletes(journalPath);
+
+    // Seed an attachment bound to a conversation, then close the store to simulate unavailability.
+    const initialStore = AskAttachmentStore.open(dbPath, null);
+    const staged = initialStore.stage({
+      filename: "chart.png",
+      mimeType: "image/png",
+      modality: "image",
+      bytes: VALID_PNG,
+    });
+    const service = new AgentService({
+      backendFactory: () =>
+        new ReplayBackend({
+          fixtures: [
+            {
+              entries: [
+                {
+                  afterMs: 0,
+                  event: {
+                    type: "agent.message.end",
+                    payload: { sessionId: "$SESSION", messageId: "$MSG", stopReason: "end_turn" },
+                  } satisfies AgentEvent,
+                },
+              ],
+            },
+          ],
+        }),
+      ports: { search: stubSearch, document: stubDocument },
+      systemPrompt: "test",
+      store: conversationStore,
+      attachmentStore: undefined,
+      attachmentPendingDeletes: pendingDeletes,
+    });
+    try {
+      const { sessionId } = await service.createSession("token:a", { profile: "interactive" });
+      initialStore.claimForConversation([staged.id], sessionId);
+      initialStore.close();
+
+      await service.deleteConversation(sessionId);
+      expect(pendingDeletes.has(sessionId)).toBe(true);
+
+      const recovered = AskAttachmentStore.open(dbPath, null);
+      try {
+        expect(pendingDeletes.drain(recovered)).toBe(1);
+        expect(recovered.getMeta(staged.id)).toBeNull();
+      } finally {
+        recovered.close();
+      }
+    } finally {
+      await service.dispose();
     }
   });
 });

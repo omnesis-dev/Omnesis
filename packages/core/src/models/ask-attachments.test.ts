@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   ASK_ATTACHMENT_MAX_BYTES_PER_FILE,
   ASK_ATTACHMENT_MAX_FILES,
+  ASK_ATTACHMENT_MAX_TOTAL_BYTES,
   modalityForMimeType,
   openAiAudioFormatForMimeType,
   resolveAskAttachmentCapabilities,
@@ -18,24 +19,30 @@ describe("resolveAskAttachmentCapabilities", () => {
     expect(resolveAskAttachmentCapabilities([], "http-chat").modalities).toEqual([]);
   });
 
-  it("intersects model modalities with backend wire capabilities", () => {
+  it("intersects model modalities with verified image-only backend wire capabilities", () => {
     const anthropic = resolveAskAttachmentCapabilities(
       ["text", "image", "pdf", "audio", "video"],
       "anthropic",
     );
     expect(anthropic.enabled).toBe(true);
-    expect(anthropic.modalities).toEqual(["image", "pdf"]);
+    expect(anthropic.modalities).toEqual(["image"]);
     expect(anthropic.maxFiles).toBe(ASK_ATTACHMENT_MAX_FILES);
     expect(anthropic.maxBytesPerFile).toBe(ASK_ATTACHMENT_MAX_BYTES_PER_FILE);
+    expect(anthropic.maxTotalBytes).toBe(ASK_ATTACHMENT_MAX_TOTAL_BYTES);
     expect(anthropic.acceptMimeTypes).toContain("image/png");
-    expect(anthropic.acceptMimeTypes).toContain("application/pdf");
+    expect(anthropic.acceptMimeTypes).not.toContain("application/pdf");
     expect(anthropic.acceptMimeTypes).not.toContain("audio/mpeg");
 
     const httpChat = resolveAskAttachmentCapabilities(
       ["text", "image", "pdf", "audio", "video"],
       "http-chat",
     );
-    expect(httpChat.modalities).toEqual(["image", "pdf", "audio", "video"]);
+    const httpResponses = resolveAskAttachmentCapabilities(
+      ["text", "image", "pdf", "audio", "video"],
+      "http-responses",
+    );
+    expect(httpChat.modalities).toEqual(["image"]);
+    expect(httpResponses.modalities).toEqual(["image"]);
 
     const codex = resolveAskAttachmentCapabilities(["text", "image", "pdf"], "codex");
     expect(codex.modalities).toEqual(["image"]);

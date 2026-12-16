@@ -26,11 +26,25 @@ const submissionInputBaseSchema = z
   // optional field can still submit to this gateway.
   .strip();
 
-export const submissionInputSchema = submissionInputBaseSchema.refine(
-  (value) =>
-    value.text.length > 0 || (value.attachmentIds !== undefined && value.attachmentIds.length > 0),
-  { message: "Message text or at least one attachment is required", path: ["text"] },
-);
+export const submissionInputSchema = submissionInputBaseSchema
+  .refine(
+    (value) =>
+      value.text.length > 0 ||
+      (value.attachmentIds !== undefined && value.attachmentIds.length > 0),
+    { message: "Message text or at least one attachment is required", path: ["text"] },
+  )
+  .refine(
+    (value) =>
+      !(
+        value.deepResearch === true &&
+        value.attachmentIds !== undefined &&
+        value.attachmentIds.length > 0
+      ),
+    {
+      message: "Deep Research does not support file attachments.",
+      path: ["attachmentIds"],
+    },
+  );
 export type SubmissionInput = z.infer<typeof submissionInputSchema>;
 export const sendQueuedInputSchema = z
   .object({
@@ -96,8 +110,19 @@ interface ControlHost {
     submissionIds: string[],
   ): Promise<ConversationTurnReceipt | void>;
   cancel(id: string): void;
+  withinAttachmentBudget?: (ids: readonly string[]) => boolean;
 }
 const log = createLogger("gateway:agent").child("controls");
+
+function sameAttachmentIds(a?: readonly string[], b?: readonly string[]): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
 
 /** Serializes acceptance and start barriers; the conversation owns durable state. */
 export class ConversationControls {
@@ -248,6 +273,7 @@ export class ConversationControls {
           prior.mode !== input.mode ||
           !!prior.deepResearch !== !!input.deepResearch ||
           prior.spokenContext !== input.spokenContext ||
+          !sameAttachmentIds(prior.attachmentIds, input.attachmentIds) ||
           (!options.answerPendingClarification && prior.clarificationId !== input.clarificationId)
         ) {
           throw new ConversationControlError(
@@ -380,16 +406,25 @@ export class ConversationControls {
       // Accumulate pending text into one turn while retaining every retry receipt.
       const batch = [next];
       let length = next.text.length;
-      let attachmentCount = next.attachmentIds?.length ?? 0;
+      const batchAttachmentIds = [...(next.attachmentIds ?? [])];
       for (const item of state.submissions.slice(state.submissions.indexOf(next) + 1)) {
         if (item.status !== "queued") continue;
+        // Never mix Deep Research turns with ordinary (or attachment-bearing) turns in one batch.
+        if (Boolean(item.deepResearch) !== Boolean(next.deepResearch)) break;
         // Older gateways could persist a queue larger than a single prompt.
         if (length + 2 + item.text.length > 10_000) break;
-        const nextAttachments = item.attachmentIds?.length ?? 0;
-        if (attachmentCount + nextAttachments > ASK_ATTACHMENT_MAX_FILES) break;
+        const itemAttachments = item.attachmentIds ?? [];
+        if (batchAttachmentIds.length + itemAttachments.length > ASK_ATTACHMENT_MAX_FILES) break;
+        if (
+          itemAttachments.length > 0 &&
+          this.host.withinAttachmentBudget &&
+          !this.host.withinAttachmentBudget([...batchAttachmentIds, ...itemAttachments])
+        ) {
+          break;
+        }
         batch.push(item);
         length += 2 + item.text.length;
-        attachmentCount += nextAttachments;
+        batchAttachmentIds.push(...itemAttachments);
       }
       for (const item of batch) item.status = "running";
       const question = state.pendingClarification;
@@ -438,7 +473,7 @@ export class ConversationControls {
               .filter((t) => t.length > 0)
               .join("\n\n"),
             ...(combinedAttachments.length > 0 ? { attachmentIds: combinedAttachments } : {}),
-            deepResearch: batch.some((item) => item.deepResearch),
+            deepResearch: Boolean(batch[0]!.deepResearch),
             spokenContext: [...batch].reverse().find((item) => item.spokenContext !== undefined)
               ?.spokenContext,
           },

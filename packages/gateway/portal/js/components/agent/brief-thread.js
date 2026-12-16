@@ -93,7 +93,7 @@ function errorText(err) {
   return err?.serverMessage ?? err?.message ?? String(err);
 }
 
-export function BriefThread({ conversationId, turns, citations, dispatch, onEdit, canEdit = true, today = localDay() }) {
+export function BriefThread({ conversationId, turns, citations, dispatch, onEdit, canEdit = true, onReuseAttachment = null, today = localDay() }) {
   const { preamble, days } = groupBriefDays(turns);
   const latest = days.at(-1)?.day ?? null;
   // Earlier days the user opened, and the days whose footer is toggled away
@@ -148,6 +148,7 @@ export function BriefThread({ conversationId, turns, citations, dispatch, onEdit
     key=${turn.id}
     turn=${turn}
     conversationId=${conversationId}
+    onReuseAttachment=${onReuseAttachment}
     citations=${citations}
     dispatch=${dispatch}
     onEdit=${onEdit}

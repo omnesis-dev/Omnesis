@@ -22,9 +22,13 @@
  */
 
 import {
+  AskAttachmentBudgetError,
   AskAttachmentNotFoundError,
   AskAttachmentOwnershipError,
+  AskAttachmentUnsupportedModalityError,
+  type AskAttachmentPendingDeletes,
   type AskAttachmentStore,
+  type ReserveAskAttachmentsResult,
 } from "./attachment-store.js";
 import {
   clipTitle,
@@ -246,6 +250,8 @@ export interface AgentServiceDeps {
   useBrainKnowledgeMode?: AgentKnowledgeMode;
   /** Encrypted attachment store for Ask media uploads. */
   attachmentStore?: AskAttachmentStore;
+  /** Durable journal of conversation IDs awaiting deferred attachment cleanup. */
+  attachmentPendingDeletes?: AskAttachmentPendingDeletes;
   /** Effective Ask attachment capabilities for the active `agent` model/backend. */
   attachmentCapabilities?: AskAttachmentCapabilities;
   /**
@@ -958,6 +964,7 @@ export class AgentService {
   private readonly maxBufferedEvents: number;
   private readonly store: ConversationStore | undefined;
   private readonly attachmentStore: AskAttachmentStore | undefined;
+  private readonly attachmentPendingDeletes: AskAttachmentPendingDeletes | undefined;
   private readonly attachmentCapabilities: AskAttachmentCapabilities | undefined;
   private readonly recordSpend: AgentSpendRecorder | undefined;
   private readonly ensureConversationEvidence: AgentServiceDeps["ensureConversationEvidence"];
@@ -1117,6 +1124,7 @@ export class AgentService {
 
   constructor(deps: AgentServiceDeps) {
     this.attachmentStore = deps.attachmentStore;
+    this.attachmentPendingDeletes = deps.attachmentPendingDeletes;
     this.attachmentCapabilities = deps.attachmentCapabilities;
     this.labEnabled = deps.labEnabled ?? ((id) => id === "tasks" || experimentalVisible());
     this.controls = new ConversationControls({
@@ -1155,6 +1163,19 @@ export class AgentService {
       },
       start: (id, submission, submissionIds) =>
         this.runSubmittedTurn(id, submission, submissionIds),
+      withinAttachmentBudget: (ids) => {
+        if (!this.attachmentStore || !this.attachmentCapabilities) return true;
+        const seen = new Set<string>();
+        let totalBytes = 0;
+        for (const attId of ids) {
+          if (seen.has(attId)) continue;
+          seen.add(attId);
+          const meta = this.attachmentStore.getMeta(attId);
+          if (meta) totalBytes += meta.byteLength;
+          if (totalBytes > this.attachmentCapabilities.maxTotalBytes) return false;
+        }
+        return true;
+      },
     });
     this.backendFactory = deps.backendFactory;
     this.planStore = new PlanStore();
@@ -2150,7 +2171,7 @@ export class AgentService {
         await this.onConversationDeleted(id);
       }
       deleted = (await this.store.delete(id)) || existedLive;
-      this.attachmentStore?.deleteForConversation(id);
+      this.purgeConversationAttachments(id);
       if (deleted) await this.forgetReadState([id]);
       return deleted;
     } finally {
@@ -2206,7 +2227,7 @@ export class AgentService {
       ? await this.store.deleteForRetention(id)
       : await this.store.delete(id);
     if (removed) {
-      this.attachmentStore?.deleteForConversation(id);
+      this.purgeConversationAttachments(id);
       await this.forgetReadState([id]);
     }
     return removed
@@ -2271,7 +2292,7 @@ export class AgentService {
           ? await this.store.deleteForRetention(summary.id)
           : await this.store.delete(summary.id);
         if (removed) {
-          this.attachmentStore?.deleteForConversation(summary.id);
+          this.purgeConversationAttachments(summary.id);
           deleted += 1;
           forgotten.push(summary.id);
         }
@@ -2893,6 +2914,12 @@ export class AgentService {
     // plan"). Falling through to a normal turn lets the cassette play, so the
     // demo renders the same deep-research UI whether or not the user armed the
     // `/` pill.
+    if (opts.deepResearch && opts.attachmentIds && opts.attachmentIds.length > 0) {
+      throw new AgentError(
+        "invalid_attachment",
+        "Deep Research does not support file attachments.",
+      );
+    }
     if (opts.deepResearch && this.deepResearchService && entry.session.backendName !== "replay") {
       if (entry.session.busy) {
         throw new AgentError("session_busy", "session is busy; cancel the in-flight turn first");
@@ -3388,11 +3415,35 @@ export class AgentService {
     return this.startSessionTurn(callerId, sessionId, text, opts);
   }
 
-  private resolveTurnAttachments(
+  async conversationExists(id: string): Promise<boolean> {
+    if (this.conversationDeletionTombstones.has(id) || this.answerDeleteLocks.has(id)) {
+      return false;
+    }
+    if (this.sessions.has(id)) return true;
+    if (!this.store) return false;
+    return (await this.store.load(id)) !== null;
+  }
+
+  private purgeConversationAttachments(conversationId: string): void {
+    if (!this.attachmentStore) {
+      this.attachmentPendingDeletes?.record(conversationId);
+      return;
+    }
+    try {
+      this.attachmentStore.deleteForConversation(conversationId);
+    } catch (err) {
+      log.warn(
+        `failed to purge Ask attachments for conversation ${conversationId}; recording deferred cleanup: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      this.attachmentPendingDeletes?.record(conversationId);
+    }
+  }
+
+  private reserveTurnAttachments(
     sessionId: string,
     attachmentIds?: readonly string[],
-  ): { parts: UserAttachmentPart[]; resolved: ResolvedTurnAttachment[] } {
-    if (!attachmentIds || attachmentIds.length === 0) return { parts: [], resolved: [] };
+  ): ReserveAskAttachmentsResult {
+    if (!attachmentIds || attachmentIds.length === 0) return { claimed: [], newlyBoundIds: [] };
     if (!this.attachmentStore || !this.attachmentCapabilities?.enabled) {
       throw new AgentError(
         "attachments_unsupported",
@@ -3405,25 +3456,33 @@ export class AgentService {
         `At most ${this.attachmentCapabilities.maxFiles} attachments can be sent per message.`,
       );
     }
-    let claimed;
     try {
-      claimed = this.attachmentStore.claimForConversation(attachmentIds, sessionId);
+      return this.attachmentStore.reserveForConversation(attachmentIds, sessionId, {
+        allowedModalities: this.attachmentCapabilities.modalities,
+        maxTotalBytes: this.attachmentCapabilities.maxTotalBytes,
+      });
     } catch (err) {
-      if (err instanceof AskAttachmentNotFoundError || err instanceof AskAttachmentOwnershipError) {
+      if (err instanceof AskAttachmentUnsupportedModalityError) {
+        throw new AgentError("attachments_unsupported", err.message);
+      }
+      if (
+        err instanceof AskAttachmentNotFoundError ||
+        err instanceof AskAttachmentOwnershipError ||
+        err instanceof AskAttachmentBudgetError
+      ) {
         throw new AgentError("invalid_attachment", err.message);
       }
       throw err;
     }
-    const allowed = new Set<string>(this.attachmentCapabilities.modalities);
-    for (const meta of claimed) {
-      if (!allowed.has(meta.modality)) {
-        throw new AgentError(
-          "attachments_unsupported",
-          `The active agent model does not support ${meta.modality} attachments.`,
-        );
-      }
-    }
-    const hydrated = this.attachmentStore.getManyForConversation(
+  }
+
+  private resolveTurnAttachments(
+    sessionId: string,
+    attachmentIds?: readonly string[],
+  ): { parts: UserAttachmentPart[]; resolved: ResolvedTurnAttachment[] } {
+    if (!attachmentIds || attachmentIds.length === 0) return { parts: [], resolved: [] };
+    const { claimed } = this.reserveTurnAttachments(sessionId, attachmentIds);
+    const hydrated = this.attachmentStore!.getManyForConversation(
       sessionId,
       claimed.map((m) => m.id),
     );
@@ -3532,20 +3591,9 @@ export class AgentService {
         );
       }
       const turnAttachments = this.resolveTurnAttachments(sessionId, opts.attachmentIds);
-      const attachmentStore = this.attachmentStore;
-      const resolveAttachment = attachmentStore
-        ? (attachmentId: string): ResolvedTurnAttachment | null => {
-            const loaded = attachmentStore.getForConversation(sessionId, attachmentId);
-            if (!loaded) return null;
-            return {
-              attachmentId: loaded.id,
-              filename: loaded.filename,
-              mimeType: loaded.mimeType,
-              modality: loaded.modality,
-              bytes: loaded.bytes,
-            };
-          }
-        : undefined;
+      // Do not auto-hydrate historical attachments from prior turns: keeps
+      // request payloads bounded and prevents old files from silently crossing
+      // a model or provider change. Users can explicitly re-attach via "Use again".
       started = entry.session.send(text, {
         signal: opts.signal,
         ...(opts.backend ? { backend: opts.backend } : {}),
@@ -3556,7 +3604,6 @@ export class AgentService {
               resolvedAttachments: turnAttachments.resolved,
             }
           : {}),
-        ...(resolveAttachment ? { resolveAttachment } : {}),
         ...(modelNote ? { modelNote } : {}),
       });
     } catch (err) {
@@ -4319,9 +4366,40 @@ export class AgentService {
     }
     if (entry.meta.terminalFailure)
       throw new AgentError("context_window_exceeded", entry.meta.terminalFailure.message);
+    if (input.deepResearch === true && input.attachmentIds && input.attachmentIds.length > 0) {
+      throw new AgentError(
+        "invalid_attachment",
+        "Deep Research does not support file attachments.",
+      );
+    }
+    // Validate and reserve attachments BEFORE controls.submit so an invalid
+    // interrupt never cancels an in-flight answer, and queued files cannot be
+    // pruned by the staged sweep while waiting in the queue.
+    const reserved = this.reserveTurnAttachments(sessionId, input.attachmentIds);
     entry.callerId = callerId;
     this.touch(sessionId);
-    return this.controls.submit(sessionId, input, callerId);
+    try {
+      return await this.controls.submit(sessionId, input, callerId);
+    } catch (err) {
+      if (reserved.newlyBoundIds.length > 0) {
+        const stillReferenced = new Set(
+          (entry.meta.controls?.submissions ?? [])
+            .filter((s) => s.status === "queued" || s.status === "running")
+            .flatMap((s) => s.attachmentIds ?? []),
+        );
+        const releasable = reserved.newlyBoundIds.filter((id) => !stillReferenced.has(id));
+        if (releasable.length > 0) {
+          try {
+            this.attachmentStore?.releaseReservation(releasable, sessionId);
+          } catch (releaseErr) {
+            log.warn(
+              `failed to release attachment reservation for session ${sessionId}: ${releaseErr instanceof Error ? releaseErr.message : String(releaseErr)}`,
+            );
+          }
+        }
+      }
+      throw err;
+    }
   }
 
   async sendQueuedNow(callerId: CallerId, sessionId: string, submissionIds: string[]) {

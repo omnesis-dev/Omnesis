@@ -57,7 +57,10 @@ export function ConversationControls({ controls, unconfirmed, onAnswer, onSendNo
     ${unconfirmed
       ? html`<${MessageActions} text=${unconfirmed.text}><section class="agent-message-queue" aria-label=${t("agent.controls.unconfirmedAria")}>
           <small>${t("agent.controls.notYetConfirmed")}</small>
-          <p>${unconfirmed.text}</p>
+          ${unconfirmed.text ? html`<p>${unconfirmed.text}</p>` : null}
+          ${Array.isArray(unconfirmed.attachmentIds) && unconfirmed.attachmentIds.length > 0
+            ? html`<small>${unconfirmed.attachmentIds.length} ${unconfirmed.attachmentIds.length === 1 ? "attachment" : "attachments"}</small>`
+            : null}
           <button type="button" onClick=${() => onAnswer(unconfirmed.text, unconfirmed)}>
             ${t("agent.controls.retryOriginal")}
           </button>
@@ -85,7 +88,10 @@ export function ConversationControls({ controls, unconfirmed, onAnswer, onSendNo
     ${failed.map(
       (message) =>
         html`<${MessageActions} text=${message.text} key=${message.id}><section class="agent-message-queue" aria-label=${t("agent.controls.failedAria")}>
-          <p>${message.text}</p>
+          ${message.text ? html`<p>${message.text}</p>` : null}
+          ${Array.isArray(message.attachmentIds) && message.attachmentIds.length > 0
+            ? html`<small>${message.attachmentIds.length} ${message.attachmentIds.length === 1 ? "attachment" : "attachments"}</small>`
+            : null}
           <small>${message.error || t("agent.controls.failed")}</small>
           <button
             type="button"
@@ -93,6 +99,9 @@ export function ConversationControls({ controls, unconfirmed, onAnswer, onSendNo
               onAnswer(message.text, {
                 mode: "queue",
                 ...(message.deepResearch === true ? { deepResearch: true } : {}),
+                ...(Array.isArray(message.attachmentIds) && message.attachmentIds.length > 0
+                  ? { attachmentIds: message.attachmentIds }
+                  : {}),
               })}
           >
             ${t("agent.controls.retry")}

@@ -658,12 +658,17 @@ export class CodexAppServerRuntime {
         });
         const imageItems = [
           ...(input.images ?? []).map(({ url }) => ({ type: "image", url })),
-          ...(input.attachments ?? [])
-            .filter((att) => att.modality === "image")
-            .map((att) => ({
+          ...(input.attachments ?? []).map((att) => {
+            if (att.modality !== "image") {
+              throw new Error(
+                `Codex backend cannot serialize ${att.modality} attachment "${att.filename}" (${att.mimeType}).`,
+              );
+            }
+            return {
               type: "image",
               url: `data:${att.mimeType};base64,${Buffer.from(att.bytes).toString("base64")}`,
-            })),
+            };
+          }),
         ];
         const turnInputItems =
           renderedText.length === 0 && imageItems.length > 0

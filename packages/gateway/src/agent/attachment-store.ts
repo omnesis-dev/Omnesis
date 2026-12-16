@@ -24,6 +24,8 @@
  */
 
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { ASK_ATTACHMENTS_STORE_SCHEMA_VERSION } from "@omnesis/core";
 import { openEncryptedSqlite, type EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 import type { AskAttachmentModality } from "@omnesis/core/models";
@@ -77,6 +79,36 @@ export class AskAttachmentOwnershipError extends Error {
     super(`Attachment ${id} belongs to another conversation`);
     this.name = "AskAttachmentOwnershipError";
   }
+}
+
+export class AskAttachmentUnsupportedModalityError extends Error {
+  readonly code = "ATTACHMENT_MODALITY_UNSUPPORTED";
+  readonly modality: AskAttachmentModality;
+  constructor(modality: AskAttachmentModality) {
+    super(`The active agent model does not support ${modality} attachments.`);
+    this.name = "AskAttachmentUnsupportedModalityError";
+    this.modality = modality;
+  }
+}
+
+export class AskAttachmentBudgetError extends Error {
+  readonly code = "ATTACHMENT_BUDGET_EXCEEDED";
+  constructor(maxTotalBytes: number) {
+    super(
+      `Attachments exceed the ${Math.round(maxTotalBytes / (1024 * 1024))} MB total request limit.`,
+    );
+    this.name = "AskAttachmentBudgetError";
+  }
+}
+
+export interface ReserveAskAttachmentsOptions {
+  allowedModalities?: readonly AskAttachmentModality[];
+  maxTotalBytes?: number;
+}
+
+export interface ReserveAskAttachmentsResult {
+  claimed: StoredAskAttachmentMeta[];
+  newlyBoundIds: string[];
 }
 
 interface MetaRow {
@@ -193,8 +225,12 @@ export class AskAttachmentStore {
     };
   }
 
-  claimForConversation(ids: readonly string[], conversationId: string): StoredAskAttachmentMeta[] {
-    if (ids.length === 0) return [];
+  reserveForConversation(
+    ids: readonly string[],
+    conversationId: string,
+    options: ReserveAskAttachmentsOptions = {},
+  ): ReserveAskAttachmentsResult {
+    if (ids.length === 0) return { claimed: [], newlyBoundIds: [] };
     const deduped: string[] = [];
     const seen = new Set<string>();
     for (const id of ids) {
@@ -204,6 +240,9 @@ export class AskAttachmentStore {
       }
     }
 
+    const allowedSet = options.allowedModalities
+      ? new Set<string>(options.allowedModalities)
+      : null;
     const selectStmt = this.db.prepare<string, MetaRow>(
       `SELECT ${META_COLUMNS} FROM ask_attachments WHERE id = ?`,
     );
@@ -211,23 +250,60 @@ export class AskAttachmentStore {
       `UPDATE ask_attachments SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL`,
     );
 
-    const claimTx = this.db.transaction((targetIds: string[]): StoredAskAttachmentMeta[] => {
-      const result: StoredAskAttachmentMeta[] = [];
+    const claimTx = this.db.transaction((targetIds: string[]): ReserveAskAttachmentsResult => {
+      const rows: MetaRow[] = [];
+      let totalBytes = 0;
       for (const id of targetIds) {
         const row = selectStmt.get(id);
         if (!row) throw new AskAttachmentNotFoundError(id);
         if (row.conversation_id !== null && row.conversation_id !== conversationId) {
           throw new AskAttachmentOwnershipError(id);
         }
-        if (row.conversation_id === null) {
-          bindStmt.run(conversationId, id);
+        if (allowedSet && !allowedSet.has(row.modality)) {
+          throw new AskAttachmentUnsupportedModalityError(row.modality as AskAttachmentModality);
         }
-        result.push({ ...rowToMeta(row), conversationId });
+        totalBytes += row.byte_length;
+        if (options.maxTotalBytes !== undefined && totalBytes > options.maxTotalBytes) {
+          throw new AskAttachmentBudgetError(options.maxTotalBytes);
+        }
+        rows.push(row);
       }
-      return result;
+      const claimed: StoredAskAttachmentMeta[] = [];
+      const newlyBoundIds: string[] = [];
+      for (const row of rows) {
+        if (row.conversation_id === null) {
+          bindStmt.run(conversationId, row.id);
+          newlyBoundIds.push(row.id);
+        }
+        claimed.push({ ...rowToMeta(row), conversationId });
+      }
+      return { claimed, newlyBoundIds };
     });
 
     return claimTx(deduped);
+  }
+
+  claimForConversation(
+    ids: readonly string[],
+    conversationId: string,
+    options?: ReserveAskAttachmentsOptions,
+  ): StoredAskAttachmentMeta[] {
+    return this.reserveForConversation(ids, conversationId, options).claimed;
+  }
+
+  releaseReservation(ids: readonly string[], conversationId: string): number {
+    if (ids.length === 0) return 0;
+    const stmt = this.db.prepare(
+      `UPDATE ask_attachments SET conversation_id = NULL WHERE id = ? AND conversation_id = ?`,
+    );
+    const releaseTx = this.db.transaction((targetIds: readonly string[]): number => {
+      let changes = 0;
+      for (const id of targetIds) {
+        changes += stmt.run(id, conversationId).changes;
+      }
+      return changes;
+    });
+    return releaseTx(ids);
   }
 
   getMeta(id: string): StoredAskAttachmentMeta | null {
@@ -280,6 +356,68 @@ export class AskAttachmentStore {
 
   close(): void {
     this.db.close();
+  }
+}
+
+/**
+ * Durable journal of conversation IDs whose attachments still need to be purged
+ * from `ask-attachments.db` (e.g. when a conversation was deleted or pruned
+ * while the attachment store failed to open). Drained on recovery when the
+ * store opens again.
+ */
+export class AskAttachmentPendingDeletes {
+  constructor(private readonly filePath: string) {}
+
+  list(): string[] {
+    if (!existsSync(this.filePath)) return [];
+    try {
+      const raw = JSON.parse(readFileSync(this.filePath, "utf8")) as unknown;
+      if (!Array.isArray(raw)) return [];
+      return [
+        ...new Set(raw.filter((id): id is string => typeof id === "string" && id.length > 0)),
+      ];
+    } catch {
+      return [];
+    }
+  }
+
+  record(conversationId: string): void {
+    if (!conversationId) return;
+    const current = new Set(this.list());
+    if (current.has(conversationId)) return;
+    current.add(conversationId);
+    this.write([...current]);
+  }
+
+  has(conversationId: string): boolean {
+    return this.list().includes(conversationId);
+  }
+
+  drain(store: AskAttachmentStore): number {
+    const pending = this.list();
+    if (pending.length === 0) return 0;
+    const remaining: string[] = [];
+    let purged = 0;
+    for (const id of pending) {
+      try {
+        purged += store.deleteForConversation(id);
+      } catch {
+        remaining.push(id);
+      }
+    }
+    this.write(remaining);
+    return purged;
+  }
+
+  private write(ids: string[]): void {
+    if (ids.length === 0) {
+      rmSync(this.filePath, { force: true });
+      return;
+    }
+    mkdirSync(dirname(this.filePath), { recursive: true });
+    const tmpPath = `${this.filePath}.${process.pid}.${randomUUID()}.tmp`;
+    writeFileSync(tmpPath, `${JSON.stringify(ids)}\n`, { encoding: "utf8", mode: 0o600 });
+    renameSync(tmpPath, this.filePath);
   }
 }
 

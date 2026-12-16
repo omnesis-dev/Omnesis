@@ -76,7 +76,7 @@ import {
   renderSourceRestrictedAnswerSection,
   rendersTimeline,
 } from "./system-prompt.js";
-import type { AskAttachmentStore } from "./attachment-store.js";
+import type { AskAttachmentPendingDeletes, AskAttachmentStore } from "./attachment-store.js";
 import type { AnswerScopeReadObserver } from "../privacy/answer-scope.js";
 import type { AnswerHistoryReads } from "../privacy/context-reads.js";
 import type {
@@ -129,6 +129,8 @@ export interface AgentServiceDeps {
   conversationStore: FsConversationStore;
   /** Encrypted store for Ask conversation attachments. Optional. */
   attachmentStore?: AskAttachmentStore;
+  /** Durable journal of conversation IDs awaiting deferred attachment cleanup. */
+  attachmentPendingDeletes?: AskAttachmentPendingDeletes;
   /** Effective Ask attachment capabilities for the active model/backend. */
   attachmentCapabilities?: AskAttachmentCapabilities;
   /** Read handle on index.db, where chunk embeddings live. Optional. */
@@ -421,7 +423,7 @@ export function computeAskAttachmentCapabilities(
   if (!hasStore) return DISABLED_ASK_ATTACHMENT_CAPABILITIES;
   switch (resolved.kind) {
     case "anthropic":
-      return resolveAskAttachmentCapabilities(["text", "image", "pdf"], "anthropic");
+      return resolveAskAttachmentCapabilities(["text", "image"], "anthropic");
     case "http": {
       const inputModalities =
         resolved.modelModalities?.input ?? resolved.modelControls?.modalities?.input;
@@ -433,7 +435,7 @@ export function computeAskAttachmentCapabilities(
     case "claude-code":
       return resolveAskAttachmentCapabilities(["text", "image"], "claude-code");
     case "replay":
-      return resolveAskAttachmentCapabilities(["text", "image", "pdf", "audio", "video"], "replay");
+      return resolveAskAttachmentCapabilities(["text", "image"], "replay");
     default:
       return DISABLED_ASK_ATTACHMENT_CAPABILITIES;
   }
@@ -518,6 +520,7 @@ export function createAgentService(
     backendFactory,
     useBrainKnowledgeMode,
     attachmentStore: deps.attachmentStore,
+    attachmentPendingDeletes: deps.attachmentPendingDeletes,
     attachmentCapabilities: deps.attachmentCapabilities,
     namedPagesNote: knowledgeReads ? (message) => namedPagesNote(db, message) : undefined,
     ports: createGatewayAgentPorts(deps),
@@ -660,6 +663,8 @@ export interface AgentLifecycleDeps {
   conversationStore: FsConversationStore;
   /** Encrypted store for Ask conversation attachments. Optional. */
   attachmentStore?: AskAttachmentStore;
+  /** Durable journal of conversation IDs awaiting deferred attachment cleanup. */
+  attachmentPendingDeletes?: AskAttachmentPendingDeletes;
   /** Shared policy authority used by every release path in this gateway process. */
   privacyPolicyStore?: PrivacyPolicyStore;
   /** Forwarded to the watch port — whether a push can currently be delivered. */
@@ -881,7 +886,7 @@ export class AgentLifecycle {
         ? await store.deleteForRetention(candidate.id)
         : await store.delete(candidate.id);
       if (removed) {
-        this.deps.attachmentStore?.deleteForConversation(candidate.id);
+        this.purgeConversationAttachments(candidate.id);
         await this.conversationReadState.forget([candidate.id]);
       }
       return removed
@@ -933,7 +938,7 @@ export class AgentLifecycle {
             break;
           }
           if (await store.deleteForRetention(candidate.id)) {
-            this.deps.attachmentStore?.deleteForConversation(candidate.id);
+            this.purgeConversationAttachments(candidate.id);
             deleted += 1;
             forgotten.push(candidate.id);
           }
@@ -1067,6 +1072,21 @@ export class AgentLifecycle {
    * the `agent` role uses `agentFactory` and the sub-agent roles resolve fresh
    * from the inference registry (null ⇒ inherit the parent).
    */
+  private purgeConversationAttachments(conversationId: string): void {
+    if (!this.deps.attachmentStore) {
+      this.deps.attachmentPendingDeletes?.record(conversationId);
+      return;
+    }
+    try {
+      this.deps.attachmentStore.deleteForConversation(conversationId);
+    } catch (err) {
+      this.deps.log.warn(
+        `failed to purge Ask attachments for conversation ${conversationId}; recording deferred cleanup: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      this.deps.attachmentPendingDeletes?.record(conversationId);
+    }
+  }
+
   private makeAgentService(
     agentFactory: () => ChatBackend,
     maxToolIterations: number | undefined,
@@ -1094,6 +1114,7 @@ export class AgentLifecycle {
         wsServer: this.deps.wsServer,
         conversationStore: this.deps.conversationStore,
         attachmentStore: this.deps.attachmentStore,
+        attachmentPendingDeletes: this.deps.attachmentPendingDeletes,
         attachmentCapabilities: computeAskAttachmentCapabilities(
           this.deps.inferenceRegistry.resolve("agent"),
           Boolean(this.deps.attachmentStore),

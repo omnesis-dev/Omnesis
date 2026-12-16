@@ -69,6 +69,20 @@ describe("conversation draft durability", () => {
       "unacknowledged",
     );
   });
+  it("replays unconfirmed submissions with matching attachmentIds and rejects mismatched ones", () => {
+    storage();
+    const original = submissionForRetry("first", "", {
+      mode: "queue",
+      attachmentIds: ["att-1", "att-2"],
+    });
+    expect(
+      submissionForRetry("first", "", { mode: "queue", attachmentIds: ["att-1", "att-2"] }),
+    ).toEqual(original);
+    expect(() => submissionForRetry("first", "", { mode: "queue" })).toThrow("unacknowledged");
+    expect(() =>
+      submissionForRetry("first", "", { mode: "queue", attachmentIds: ["att-2", "att-1"] }),
+    ).toThrow("unacknowledged");
+  });
   it("does not clear a newer draft when an earlier send is acknowledged", () => {
     storage();
     writeConversationDraft("first", "New draft");

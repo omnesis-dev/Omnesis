@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  AskAttachmentBudgetError,
   AskAttachmentNotFoundError,
   AskAttachmentOwnershipError,
+  AskAttachmentPendingDeletes,
   AskAttachmentStore,
+  AskAttachmentUnsupportedModalityError,
 } from "./attachment-store.js";
 
 const dirs: string[] = [];
@@ -105,6 +109,88 @@ describe("AskAttachmentStore", () => {
       expect(store.getMeta(claimed.id)).not.toBeNull();
     } finally {
       store.close();
+    }
+  });
+
+  it("validates modality and total byte budget atomically before binding, and supports releasing reservations", () => {
+    const store = AskAttachmentStore.open(tempDbPath(), null);
+    try {
+      const img = store.stage({
+        filename: "pic.png",
+        mimeType: "image/png",
+        modality: "image",
+        bytes: new Uint8Array(64),
+      });
+      const pdf = store.stage({
+        filename: "doc.pdf",
+        mimeType: "application/pdf",
+        modality: "pdf",
+        bytes: new Uint8Array(64),
+      });
+
+      // Modality failure must not bind the earlier valid image.
+      expect(() =>
+        store.reserveForConversation([img.id, pdf.id], "conv-1", {
+          allowedModalities: ["image"],
+        }),
+      ).toThrow(AskAttachmentUnsupportedModalityError);
+      expect(store.getMeta(img.id)?.conversationId).toBeNull();
+
+      // Total budget failure must not bind any attachment.
+      expect(() =>
+        store.reserveForConversation([img.id], "conv-1", {
+          allowedModalities: ["image"],
+          maxTotalBytes: 32,
+        }),
+      ).toThrow(AskAttachmentBudgetError);
+      expect(store.getMeta(img.id)?.conversationId).toBeNull();
+
+      // Valid reservation binds and returns newlyBoundIds; release unbinds it.
+      const res = store.reserveForConversation([img.id], "conv-1", {
+        allowedModalities: ["image"],
+        maxTotalBytes: 128,
+      });
+      expect(res.newlyBoundIds).toEqual([img.id]);
+      expect(store.getMeta(img.id)?.conversationId).toBe("conv-1");
+
+      expect(store.releaseReservation(res.newlyBoundIds, "conv-1")).toBe(1);
+      expect(store.getMeta(img.id)?.conversationId).toBeNull();
+    } finally {
+      store.close();
+    }
+  });
+
+  it("persists pending deletes when store is unavailable and drains them on encrypted recovery", () => {
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-ask-att-rec-"));
+    dirs.push(dir);
+    const dbPath = join(dir, "ask-attachments.db");
+    const journalPath = join(dir, "ask-attachments-pending-deletes.json");
+    const key = randomBytes(32);
+
+    const store = AskAttachmentStore.open(dbPath, key);
+    const staged = store.stage({
+      filename: "secret.png",
+      mimeType: "image/png",
+      modality: "image",
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    });
+    store.claimForConversation([staged.id], "conv-gone");
+    store.close();
+
+    // Simulate conversation deletion while the store could not be opened.
+    const pendingDeletes = new AskAttachmentPendingDeletes(journalPath);
+    pendingDeletes.record("conv-gone");
+    expect(pendingDeletes.list()).toEqual(["conv-gone"]);
+
+    // On recovery, opening the encrypted store and draining purges the bound rows.
+    const recovered = AskAttachmentStore.open(dbPath, key);
+    try {
+      const purged = pendingDeletes.drain(recovered);
+      expect(purged).toBe(1);
+      expect(pendingDeletes.list()).toEqual([]);
+      expect(recovered.getMeta(staged.id)).toBeNull();
+    } finally {
+      recovered.close();
     }
   });
 });

@@ -516,10 +516,13 @@ export function chatMessagesToTurns(
         i++;
         continue;
       }
-      const hasUserText = cur.parts.some(
-        (p) => p && p.kind === "text" && typeof p.text === "string",
+      const hasUserContent = cur.parts.some(
+        (p) =>
+          p &&
+          ((p.kind === "text" && typeof p.text === "string") ||
+            (p.kind === "attachment" && typeof p.attachmentId === "string")),
       );
-      if (hasUserText) break;
+      if (hasUserContent) break;
       for (const p of cur.parts) {
         if (p && p.kind === "tool_result" && typeof p.toolCallId === "string") {
           const idx = toolIndexById.get(p.toolCallId);

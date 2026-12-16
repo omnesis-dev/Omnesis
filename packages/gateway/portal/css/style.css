@@ -20146,6 +20146,8 @@ summary.decision-card-head {
 .agent-part-attachment-name { color: var(--text-primary); text-decoration: none; }
 .agent-part-attachment-name:hover { text-decoration: underline; }
 .agent-part-attachment-size { color: var(--text-secondary); font-size: 11px; }
+.agent-part-attachment-reuse { margin-left: 8px; padding: 1px 6px; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.agent-part-attachment-reuse:hover { color: var(--text-primary); border-color: var(--text-secondary); }
 .agent-composer-actions button, .agent-clarification button { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; color: var(--text-primary); background: var(--bg-secondary); cursor: pointer; }
 .agent-composer-actions .agent-composer-submit { background: var(--accent); color: var(--on-accent); }
 .agent-composer:has(.agent-composer-actions) { padding-bottom: 10px; }

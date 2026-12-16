@@ -1662,16 +1662,21 @@ export function claudeCodeUserContent(input: TurnInput): Array<Record<string, un
       }
       return /^https?:\/\//.test(url) ? [{ type: "image", source: { type: "url", url } }] : [];
     }),
-    ...(input.attachments ?? [])
-      .filter((att) => att.modality === "image")
-      .map((att): Record<string, unknown> => ({
+    ...(input.attachments ?? []).map((att): Record<string, unknown> => {
+      if (att.modality !== "image") {
+        throw new Error(
+          `Claude Code backend cannot serialize ${att.modality} attachment "${att.filename}" (${att.mimeType}).`,
+        );
+      }
+      return {
         type: "image",
         source: {
           type: "base64",
           media_type: att.mimeType,
           data: Buffer.from(att.bytes).toString("base64"),
         },
-      })),
+      };
+    }),
   ];
   if (renderedText.length === 0 && mediaBlocks.length > 0) {
     return mediaBlocks;
