@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFile } from "node:child_process";
+import { once } from "node:events";
 import { createRequire } from "node:module";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -132,6 +133,60 @@ test("real desktop CLI refuses an unowned install record without starting a repl
   ).toBe("another-application");
   expect(await readdir(profile.configDir)).toEqual(["desktop-install.json"]);
 }, 30_000);
+
+test.skipIf(process.platform === "win32")(
+  "a clean managed daemon stop exits successfully after the helper closes the readiness pipe",
+  async () => {
+    const home = await mkdtemp(join(tmpdir(), "omnesis-daemon-exit-"));
+    roots.push(home);
+    // Exercise the real CLI dispatch and exit with only the daemon operation replaced.
+    const daemon = join(home, "daemon.mjs");
+    await writeFile(
+      daemon,
+      `
+export async function runDesktopDaemonEntry(_profile, { backgroundOwner }) {
+  if (!backgroundOwner) throw new Error("Expected the managed daemon invocation");
+  await new Promise(resolve => process.stdout.write("ready\\n", resolve));
+  process.stdin.resume();
+  await new Promise(resolve => process.stdin.once("end", resolve));
+}
+`,
+    );
+    const entry = join(home, "entry.mjs");
+    await writeFile(
+      entry,
+      `
+import { registerHooks } from 'node:module';
+registerHooks({ resolve(specifier, context, nextResolve) {
+  if (specifier === '../desktop/background-owner.js')
+    return { url: ${JSON.stringify(pathToFileURL(daemon).href)}, shortCircuit: true };
+  return nextResolve(specifier, context);
+}});
+await import(${JSON.stringify(pathToFileURL(resolve("packages/cli/src/index.ts")).href)});
+`,
+    );
+    const child = execFile(
+      process.execPath,
+      ["--import", "tsx", entry, "desktop", "daemon", "--background-owner"],
+      {
+        timeout: 20_000,
+        env: { PATH: process.env.PATH, HOME: home, OMNESIS_RUNTIME_MODE: "test" },
+      },
+    );
+    let frame = "";
+    let errors = "";
+    child.stderr!.on("data", (chunk: Buffer) => (errors += chunk.toString()));
+    child.stdout!.on("data", (chunk: Buffer) => {
+      frame += chunk.toString();
+      if (frame.includes("\n")) child.stdout!.destroy();
+    });
+    child.stdout!.once("close", () => child.stdin!.end());
+    const [code] = await once(child, "close");
+    expect(frame, errors).toBe("ready\n");
+    expect(code, errors).toBe(0);
+  },
+  30_000,
+);
 
 // Only dispatch and the transport are local fakes: index, environment selection,
 // and dotenv loading execute normally against this test's private home.
