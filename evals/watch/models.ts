@@ -24,6 +24,7 @@ export interface ModelOptions {
   mode: "live" | "replay" | "compiler" | "judge";
   cassette: string;
   reuse?: string;
+  compilerTools?: boolean;
   budgetUsd: number;
   prices?: { input: number; cached: number; output: number };
   baseUrl?: string;
@@ -90,6 +91,42 @@ export interface ModelCall extends Omit<Recording, "message" | "index" | "ids"> 
   usd: number;
   replayed: boolean;
   error?: string;
+  offeredTools?: string[];
+  requestedTools?: string[];
+}
+
+// Only the search envelope's latency and index wall clock vary on an
+// otherwise identical scan. Keep coverage status, rank, IDs and evidence.
+function searchKey(content: string | null) {
+  if (!content) return content;
+  try {
+    const parsed = z
+      .object({
+        kind: z.literal("search.batch"),
+        items: z.array(z.record(z.string(), z.unknown())),
+      })
+      .passthrough()
+      .safeParse(JSON.parse(content));
+    if (!parsed.success) return content;
+    for (const item of parsed.data.items) {
+      if (item.kind !== "search.results") continue;
+      delete item.durationMs;
+      const coverage = z.record(z.string(), z.unknown()).safeParse(item.coverage);
+      if (
+        coverage.success &&
+        coverage.data.status === "scanned" &&
+        typeof coverage.data.corpusBoundary === "string" &&
+        coverage.data.corpusBoundary === coverage.data.publishedThrough
+      ) {
+        delete coverage.data.corpusBoundary;
+        delete coverage.data.publishedThrough;
+        item.coverage = coverage.data;
+      }
+    }
+    return JSON.stringify(parsed.data);
+  } catch {
+    return content;
+  }
 }
 
 // Fresh gateways assign fresh row IDs. Compare the same input up to a
@@ -100,17 +137,19 @@ function cassetteKey(model: string, body: Request) {
   const messages = body.messages.map((m) => ({
     ...m,
     content:
-      m.content?.replace(/## People directory\n(?:- [^\n]+\n)+/g, (block) =>
-        [
-          "## People directory",
-          ...block
-            .trimEnd()
-            .split("\n")
-            .slice(1)
-            .sort((a, b) => a.slice(39).localeCompare(b.slice(39))),
-          "",
-        ].join("\n"),
-      ) ?? null,
+      m.role === "tool"
+        ? searchKey(m.content)
+        : (m.content?.replace(/## People directory\n(?:- [^\n]+\n)+/g, (block) =>
+            [
+              "## People directory",
+              ...block
+                .trimEnd()
+                .split("\n")
+                .slice(1)
+                .sort((a, b) => a.slice(39).localeCompare(b.slice(39))),
+              "",
+            ].join("\n"),
+          ) ?? null),
   }));
   const ids = new Map<string, number>();
   const normalized = JSON.stringify([model, { ...body, messages }]).replace(uuid, (id) => {
@@ -361,6 +400,18 @@ export async function startModels(
     let hold = 0;
     let failure = "provider failure";
     try {
+      if (role === "compiler") {
+        call.offeredTools = (body.tools ?? []).map((t) => t.function.name);
+        if (
+          options.compilerTools !== undefined &&
+          (options.compilerTools
+            ? !call.offeredTools.includes("search_many")
+            : call.offeredTools.length > 0)
+        ) {
+          failure = "compiler tool mismatch";
+          throw new Error(failure);
+        }
+      }
       let result: Recording;
       if (mode === "replay" || entry) {
         if (!entry || (entry.ids?.length ?? 0) !== ids.length) {
@@ -407,6 +458,8 @@ export async function startModels(
           1e6;
         spent += call.usd;
       }
+      if (role === "compiler")
+        call.requestedTools = result.message.tool_calls?.map((t) => t.function.name) ?? [];
       call.inputTokens = result.inputTokens;
       call.cachedTokens = result.cachedTokens;
       call.outputTokens = result.outputTokens;

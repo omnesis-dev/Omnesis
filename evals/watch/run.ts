@@ -38,6 +38,7 @@ async function main() {
       variants: flag,
       "base-only": flag,
       generate: flag,
+      "no-compiler-tools": flag,
       paraphrases: flag,
       prices: str,
       list: flag,
@@ -121,7 +122,9 @@ async function main() {
   const digest = createHash("sha256").update(JSON.stringify(world));
   if (dataset)
     digest.update(JSON.stringify(dataset.manifest)).update(JSON.stringify(dataset.ambient));
+  const compilerTools = !v["no-compiler-tools"];
   const meta = {
+    compilerTools,
     suite,
     density,
     batchSize,
@@ -148,6 +151,7 @@ async function main() {
         compiler: z.literal(compiler),
         judge: z.literal(judge),
         profile: z.literal(meta.profile),
+        compilerTools: z.literal(compilerTools),
         dataset: z.literal(meta.dataset),
         variants: z.literal(variants),
         samples: z.literal(samples),
@@ -181,6 +185,7 @@ async function main() {
     judge,
     budgetUsd,
     prices,
+    compilerTools,
     baseUrl: process.env.WATCHBENCH_BASE_URL,
     reuse: v.reuse ? join(v.reuse, "answers.jsonl") : undefined,
     cassette: v.cassette ?? join(dir, "answers.jsonl"),
@@ -202,6 +207,7 @@ async function main() {
             variant,
             sample,
             url: bridge.url,
+            compilerTools,
             frozen: variant === "base" ? frozen : definitions,
             save: (name, data) =>
               save(
@@ -216,6 +222,10 @@ async function main() {
           rows.push(...result.rows);
           save("results", rows);
           save("calls", bridge.calls);
+          if (bridge.calls.some((c) => c.error === "compiler tool mismatch"))
+            throw new Error(
+              "Unexpected compiler tools. Check gateway agent assignment and --no-compiler-tools.",
+            );
           if (bridge.calls.some((c) => c.error === "budget exhausted"))
             throw new Error("Budget exhausted");
         }
