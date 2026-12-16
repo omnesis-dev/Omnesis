@@ -398,6 +398,16 @@ export const LATITUDES: Readonly<Record<string, readonly Latitude[]>> = {
         "'my mum and I talk roughly every week' is one person's rhythm; there is nothing to hold apart",
     },
   ],
+  "signature-request": [
+    {
+      rule: "extra-facts",
+      because: "'Tell me when the subject' names the occasion but leaves the notice open",
+    },
+    {
+      rule: "key-vocabulary",
+      because: "'an email from Alice' names one sender and no groups to hold apart",
+    },
+  ],
   "order-problem-by-number": [
     {
       rule: "extra-facts",

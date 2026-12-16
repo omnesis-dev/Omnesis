@@ -48,6 +48,7 @@ const NODE_TRAITS = {
   "stateful.cooldown": { source: false, cancellable: true, firedBy: false, stateful: true },
   "stateful.persistence": { source: false, cancellable: true, firedBy: false, stateful: true },
   sql: { source: false, cancellable: true, firedBy: false, stateful: "by-shape" },
+  decision: { source: false, cancellable: false, firedBy: false, stateful: false },
   llm: { source: false, cancellable: true, firedBy: false, stateful: true },
 };
 
@@ -194,6 +195,7 @@ const NODE_SUMMARIES = {
     return `${events} arms within ${duration}`;
   },
   sql: (node) => firstWords(node.query),
+  decision: (node) => firstWords(node.question),
   llm: (node) => {
     const proposition = firstWords(node.proposition);
     const mode = typeof node.mode === "string" ? node.mode : null;
@@ -388,7 +390,7 @@ export function watchFiringPolicyLabel(policy) {
 
 /**
  * Every sentence this watch puts to a model, attributed to the node that puts
- * it — a recall-driven source's inline judge, or an `llm` node's own.
+ * it, including classification questions and inline source judgements.
  *
  * An installed watch stores no approved interpretation: what it was understood
  * to mean is not a field on the definition. These propositions are the nearest
@@ -411,6 +413,14 @@ export function watchPropositions(definition) {
         kind: "judge",
         proposition: node.judge.proposition,
         outputSchema: isPlainObject(node.judge.output_schema) ? node.judge.output_schema : null,
+      });
+    }
+    if (node.type === "decision" && typeof node.question === "string") {
+      found.push({
+        nodeId: node.id,
+        kind: node.type,
+        proposition: node.question,
+        outputSchema: Object.fromEntries(stringList(node.labels).map((label) => [label, "number"])),
       });
     }
     if (node.type === "llm" && typeof node.proposition === "string") {

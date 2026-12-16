@@ -534,6 +534,35 @@ const sqlNodeSchema = z
   })
   .strict();
 
+const decisionNodeSchema = z
+  .object({
+    ...nodeBase,
+    type: z.literal("decision"),
+    inputs: inputsSchema,
+    question: z.string().trim().min(1),
+    labels: z
+      .array(
+        z
+          .string()
+          .regex(/^[a-z][a-z0-9_]{0,63}$/)
+          .refine(
+            (name) => !["true", "false", "null", "and", "or", "not", "constructor"].includes(name),
+            "Choose a label that is not a reserved word",
+          ),
+      )
+      .min(2)
+      .max(10)
+      .refine((labels) => new Set(labels).size === labels.length, "Labels must be unique"),
+    /** Boolean predicate over the probability assigned to each named label. */
+    fire_when: expressionSchema,
+    /** Shadow and uncertainty routing require an independent downstream judgement. */
+    mode: z.enum(["shadow", "enforce"]).optional(),
+    escalate_below: z.number().positive().max(1).optional(),
+  })
+  .strict();
+
+export const DEFAULT_INVESTIGATION_BUDGET = { tool_calls: 4, tokens: 16000 } as const;
+
 const llmNodeSchema = z
   .object({
     ...nodeBase,
@@ -542,14 +571,31 @@ const llmNodeSchema = z
     /** `judge` sees typed upstream evidence only; `investigation` gets tools. */
     mode: z.enum(["judge", "investigation"]),
     proposition: z.string().min(1),
-    output_schema: typedOutputSchema,
-    /** A predicate over this node's own output. Defaults to `decision`. */
+    output_schema: typedOutputSchema.refine(
+      (fields) => !Object.hasOwn(fields, "because"),
+      "because is reserved for private diagnostics",
+    ),
+    /** A predicate over this node's own output. Omit to accept every match. */
     fire_when: z.string().min(1).optional(),
     /** Investigation mode: how far back the deliberation may look. */
-    scope: z.object({ horizon: durationSchema }).strict().optional(),
-    tools: z.array(z.string().min(1)).optional(),
+    scope: z
+      .object({
+        horizon: durationSchema,
+        sources: z.array(z.string().min(1)).min(1).max(64).optional(),
+        max_documents: z.number().int().min(1).max(100).optional(),
+      })
+      .strict()
+      .optional(),
+    tools: z
+      .array(z.enum(["search", "open_document", "find_people", "related", "analytics"]))
+      .min(1)
+      .max(5)
+      .optional(),
     budget: z
-      .object({ tool_calls: z.number().int().positive(), tokens: z.number().int().positive() })
+      .object({
+        tool_calls: z.number().int().positive().max(32),
+        tokens: z.number().int().positive().max(120000),
+      })
       .strict()
       .optional(),
     deadline: deadlineSchema.optional(),
@@ -573,6 +619,7 @@ export const nodeSchema = z.discriminatedUnion("type", [
   cooldownNodeSchema,
   persistenceNodeSchema,
   sqlNodeSchema,
+  decisionNodeSchema,
   llmNodeSchema,
 ]);
 
@@ -828,6 +875,13 @@ export type DocumentItemNode = NodeOfType<"source.document_item">;
 /** A source node whose filter names document sources. */
 export type DocumentSourceNode = DocumentEventNode | DocumentItemNode;
 export type SqlNode = NodeOfType<"sql">;
+export type DecisionNode = NodeOfType<"decision">;
+
+/** An independent judge gets the original evidence, blind to the scorer's answer. */
+export function forwardsDecisionEvidence(node: DecisionNode): boolean {
+  return node.mode === "shadow" || node.escalate_below !== undefined;
+}
+
 export type LlmNode = NodeOfType<"llm">;
 
 export type NodeInput = OrNode["inputs"][string];

@@ -417,15 +417,18 @@ export function lastAnchorsOwnedBy(db: Db, owner: AnchorOwner): Map<string, Anch
  */
 export function standingAnchorsOf(db: Db, watchId: string): AnchorRow[] {
   const rows = db
-    .prepare<[], AnchorSqlRow>(
+    .prepare<[string], AnchorSqlRow>(
       `SELECT ${ANCHOR_COLUMNS}
          FROM subscriptions s
          JOIN subscription_revisions r
            ON r.subscription_id = s.id AND r.revision = s.current_revision
         WHERE ${STANDING_ANCHOR_SQL}
+          AND json_valid(r.compiled_plan_json)
+          AND json_extract(r.compiled_plan_json, '$.predicate.kind') = 'watch-v2'
+          AND json_extract(r.compiled_plan_json, '$.predicate.watchId') = ?
         ${ANCHOR_ORDER}`,
     )
-    .all();
+    .all(watchId);
   const anchors: AnchorRow[] = [];
   for (const row of rows) {
     const anchor = anchorOfRow(row);
@@ -605,6 +608,71 @@ export interface WakeAnchorsDeps {
 function wakeEvidence(dsl: unknown): WatchV2EvidenceKind {
   const parsed = watchDslSchema.safeParse(dsl);
   return parsed.success ? wakeEvidenceKind(parsed.data.watch) : "condition-only";
+}
+
+/**
+ * Check the current authority before sending evidence to a model. An agent
+ * wake can lose its grant or its keeper between model turns, before the
+ * reconciliation pass holds the watch. Read them in one SQLite snapshot.
+ */
+export function canRunWatchModel(db: Db, dsl: unknown, watchId: string, now = Date.now()): boolean {
+  const parsed = watchDslSchema.safeParse(dsl);
+  if (!parsed.success) return false;
+  const wake = wakeDelivery(parsed.data);
+  if (!wake) return true;
+  return db.transaction(() => {
+    const [anchor, duplicate] = standingAnchorsOf(db, watchId);
+    if (
+      !anchor ||
+      duplicate ||
+      anchor.status !== "active" ||
+      anchor.evidence !== wakeEvidenceKind(parsed.data.watch)
+    )
+      return false;
+
+    const authority = db
+      .prepare<[string, number, number, number, number], { harness: string | null }>(
+        `SELECT CASE WHEN json_valid(d.capabilities)
+                   THEN json_extract(d.capabilities, '$.agentIntegration.harness') END AS harness
+         FROM subscriptions s
+         JOIN subscription_revisions r
+           ON r.subscription_id = s.id AND r.revision = s.current_revision
+         JOIN subscription_grants g
+           ON g.subscription_id = s.id AND g.revision = s.current_revision
+          AND g.workflow_id = r.workflow_id AND g.policy_revision = r.policy_revision
+          AND g.integration_device_id IS s.integration_device_id
+          AND g.access_grant_id IS s.access_grant_id
+         JOIN subscription_approvals a
+           ON a.id = g.approval_id AND a.subscription_id = s.id AND a.revision = s.current_revision
+         LEFT JOIN devices d
+           ON d.id = s.integration_device_id AND d.kind = 'agent' AND d.revoked_at IS NULL
+        WHERE s.id = ? AND s.current_revision = ? AND a.status = 'approved'
+          AND g.revoked_at IS NULL AND g.expires_at > ?
+          AND (s.expires_at IS NULL OR s.expires_at > ?)
+          AND (r.expires_at IS NULL OR r.expires_at > ?)`,
+      )
+      .get(anchor.subscriptionId, anchor.revision, now, now, now);
+    if (!authority) return false;
+    if (wake.kind === "agent") {
+      return (
+        anchor.owner.kind === "device" &&
+        authority.harness === wake.integration &&
+        anchor.instruction === wake.instruction &&
+        canonicalBindings(anchor.bindings) === canonicalBindings(wake.bindings)
+      );
+    }
+    return (
+      anchor.authoredBy === "integration" &&
+      sameOwner(anchor.owner, {
+        kind: "connection",
+        grantId: wake.grantId,
+        ...(wake.agent ? { agent: wake.agent } : {}),
+      }) &&
+      anchor.instruction === connectionWakeInstruction(wake.purpose) &&
+      noBindings(canonicalBindings(anchor.bindings)) &&
+      watchKeeperLive(db, wake.grantId, wake.agent, now)
+    );
+  })();
 }
 
 /** The request a watch was written from, when its document still parses. */

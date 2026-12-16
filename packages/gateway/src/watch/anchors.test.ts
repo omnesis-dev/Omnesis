@@ -31,6 +31,7 @@ import { CONNECTION_REVOKED_REASON } from "../subscriptions/store-connection-mut
 import { ANCHOR_DEVICE_GONE_NOTE, ANCHOR_UNMINTED_NOTE, holdUnarmed } from "./health.js";
 import {
   CONNECTION_WAKE_INSTRUCTION,
+  canRunWatchModel,
   connectionWakeInstruction,
   createWakeAnchors,
   lastAnchorOf,
@@ -283,6 +284,36 @@ describe("the record a watch wakes through", () => {
     h = setup();
   });
   afterEach(() => h.cleanup());
+
+  it("checks agent approval, evidence, delivery and the current device before model turns", async () => {
+    const allowed = (watch = watchWith()) => canRunWatchModel(h.db, watch.dsl, WATCH_ID, h.now);
+    const { watch } = watchWith().dsl as { watch: Record<string, unknown> };
+    expect(
+      canRunWatchModel(h.db, { watch: { ...watch, delivery: undefined } }, WATCH_ID, h.now),
+    ).toBe(true);
+    expect(allowed()).toBe(false);
+    await install(h);
+    expect(allowed()).toBe(true);
+    expect(allowed(watchWith({ integration: "hermes" }))).toBe(false);
+    expect(allowed(watchWith({ instruction: "Send a reminder." }))).toBe(false);
+    expect(allowed(watchWith({ bindings: { order: "doc-1" } }))).toBe(false);
+    expect(allowed(watchWith({ evidence: "condition-only" }))).toBe(false);
+    h.db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ?").run(h.now, h.deviceId);
+    expect(allowed()).toBe(false);
+  });
+
+  it("blocks model turns after a grant expires or is revoked", async () => {
+    await install(h);
+    const allowed = () => canRunWatchModel(h.db, watchWith().dsl, WATCH_ID, h.now);
+    h.db.prepare("UPDATE subscription_grants SET expires_at = ?").run(h.now + 1);
+    expect(allowed()).toBe(true);
+    h.now++;
+    expect(allowed()).toBe(false);
+    h.db
+      .prepare("UPDATE subscription_grants SET expires_at = ?, revoked_at = ?")
+      .run(h.now + 1, h.now);
+    expect(allowed()).toBe(false);
+  });
 
   it("is live the moment it is minted", async () => {
     // The property everything else rests on. An anchor that stopped at
@@ -1331,6 +1362,23 @@ describe("a watch a connected app owns", () => {
     h.watches.set(CONNECTION_WATCH, connectionWatch("grant-example"));
   });
   afterEach(() => h.cleanup());
+
+  it("requires an approved connection and its live Answer watch permission for each model turn", async () => {
+    const allowed = (grant = "grant-example") =>
+      canRunWatchModel(h.db, connectionWatch(grant).dsl, CONNECTION_WATCH, h.now);
+    await h.anchors.set(CONNECTION_WATCH);
+    expect(allowed()).toBe(false);
+    await h.service.resolveApproval(
+      { kind: "device", deviceId: h.deviceId, tokenId: null },
+      h.service.listApprovals()[0]!.id,
+      "approve",
+    );
+    expect(allowed()).toBe(true);
+    seedConnection(h.db, "grant-sibling");
+    expect(allowed("grant-sibling")).toBe(false);
+    h.db.prepare("DELETE FROM access_grant_capabilities WHERE grant_id = ?").run("grant-example");
+    expect(allowed()).toBe(false);
+  });
 
   it("reads the connection from the delivery block", () => {
     const dsl = connectionWatch("grant-example").dsl;

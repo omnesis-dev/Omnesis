@@ -74,6 +74,7 @@ const KINDS: Readonly<Record<string, HoldingKind>> = {
   "stateful.sequence": "slots",
   "stateful.wait": "deadline",
   sql: "predicate",
+  decision: "unfired",
   llm: "unfired",
 };
 

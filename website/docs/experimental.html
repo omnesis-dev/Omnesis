@@ -3133,11 +3133,21 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
                 </td>
               </tr>
               <tr>
+                <td><code>decision</code></td>
+                <td>
+                  Classify the input with the <code>decision</code> model. Give a
+                  <code>question</code>, two to ten mutually exclusive <code>labels</code> and a
+                  <code>fire_when</code> predicate over their probabilities, such as
+                  <code>request &gt;= 0.8</code>. Each label becomes a numeric field.
+                </td>
+              </tr>
+              <tr>
                 <td><code>llm</code></td>
                 <td>
-                  A proposition judged over the evidence its inputs carry, on the
-                  <code>watch-judge</code> role, firing when its output satisfies
-                  <code>fire_when</code>.
+                  The <code>watch-judge</code> model evaluates a <code>proposition</code>. In
+                  <code>judge</code> mode it reads upstream evidence. In
+                  <code>investigation</code> mode it can also make scoped read-only tool calls. A
+                  match fires if it passes the optional <code>fire_when</code> predicate.
                 </td>
               </tr>
             </tbody>
@@ -3206,6 +3216,62 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           upper bound.
         </p>
 
+        <h3 id="watch-model-nodes">Choosing a model node</h3>
+        <p>
+          Filter events first and select the evidence with <code>output_map</code>. A decision sends
+          those fields to the assigned decision model. With <code>mode: "shadow"</code>, the trace
+          shows whether the threshold would pass and an independent LLM reviews every input. Compare
+          outcomes before relying on a threshold. The default <code>enforce</code> mode applies the
+          gate. Add <code>escalate_below</code> to send uncertain results to an LLM when even the
+          largest probability falls below that value. Both options pass the original evidence to
+          direct LLM arms when scores are unavailable. They cannot notify directly. Without a
+          fallback, the node can park up to 50 unanswered inputs for up to 48 hours. Further
+          arrivals are refused and traced.
+        </p>
+        <p>
+          For a Watch that needs evidence from several documents, grant only the investigation tools
+          it needs. <code>search</code> looks for literal text, <code>open_document</code> reads an
+          excerpt, <code>find_people</code> looks for named participants,
+          <code>related</code> follows document links and <code>analytics</code> groups sampled
+          document counts by source or day. These are bounded samples. An empty result cannot
+          establish absence. Tool results, including document text, go to the assigned Watch judge.
+          A remote model can therefore receive more than the triggering event.
+        </p>
+        <div class="term">
+          <pre>
+{
+  "id": "check_receipt",
+  "type": "llm",
+  "mode": "investigation",
+  "inputs": { "request": { "role": "arm" } },
+  "proposition": "A receipt confirms delivery of the requested parcel.",
+  "scope": { "horizon": "14 days", "max_documents": 10 },
+  "tools": ["search", "open_document"],
+  "budget": { "tool_calls": 3, "tokens": 32000 },
+  "output_schema": { "supporting_doc_ids": "list&lt;id&gt;" },
+  "on_collision": "reset",
+  "deadline": "1 day"
+}</pre>
+        </div>
+        <p>
+          <code>scope.horizon</code> limits how far back tools can read from the event observation
+          or scheduled tick. Optional <code>scope.sources</code> restricts reads to source families
+          or accounts. <code>max_documents</code> defaults to 20 distinct returned documents and
+          allows up to 100. An investigation defaults to four tool calls and 16,000 tokens,
+          including repeated input. The gateway reserves one token per input byte and the full
+          output allowance each turn. The probe reports the potential cost without calling tools or
+          judges. Classification and investigation calls share the Watch daily caps.
+        </p>
+        <p>
+          An LLM node with <code>on_collision: "accumulate"</code> receives the current input, up to
+          eight earlier inputs and their assessments for the same key, and the previous assessment
+          separately. Historical fields can be clipped. Use a procedural node for exact counts.
+          <code>output_schema</code> declares the fields to extract. A declared
+          <code>decision</code> is a boolean reflecting the verdict. <code>fire_when</code> can
+          combine boolean fields and comparisons using <code>AND</code>, <code>OR</code>,
+          <code>NOT</code> and parentheses, for example <code>urgent AND severity == 'high'</code>.
+          A declined verdict never fires.
+        </p>
         <h3 id="watch-runtime">How watches run</h3>
         <p>
           The gateway turns its own events into an ordered, durable <strong>journal</strong>: every
@@ -3224,9 +3290,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           assigned explicitly: it does not inherit the Brain's model, and until it is assigned,
           events that need a judgement wait, with no model call and no spend. It can be Codex,
           Claude Code, a local GGUF model, an Anthropic model or an OpenAI-compatible backend that
-          speaks Chat Completions. It sees the document's id and title, its kind, time and
-          participant roles; a body excerpt is shown only in a second, veto-only check after the
-          title-based decision says yes, so a body-reviewed nomination can cost two calls.
+          speaks Chat Completions. An inline document judge sees the document's id and title, its
+          kind, time and participant roles; a body excerpt is shown only in a second, veto-only
+          check after the title-based decision says yes, so a body-reviewed nomination can cost two
+          calls.
         </p>
         <p>
           It fails closed: an error, an unparseable reply or a spent budget produces no decision and

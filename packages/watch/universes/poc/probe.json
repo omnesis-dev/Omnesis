@@ -65,7 +65,29 @@
       "title": "Invoice attached, 14-day terms",
       "source": "gmail",
       "seq": 95
+    },
+    "d0c00001-0000-4000-8000-000000000007": {
+      "for": "Probe the threshold of a contract signature request.",
+      "watch": "signature-request",
+      "output": {
+        "signature_request": 0.8,
+        "other": 0.2
+      },
+      "title": "Contract signature needed before Friday",
+      "source": "gmail",
+      "seq": 17
+    },
+    "d0c00001-0000-4000-8000-000000000002": {
+      "for": "Probe the threshold of a contract signature request.",
+      "watch": "signature-request",
+      "output": {
+        "signature_request": 0.79,
+        "other": 0.21
+      },
+      "title": "Thinking about my options",
+      "source": "gmail",
+      "seq": 59
     }
   },
-  "selective": ["invoice-and-receipt-both-arrived"]
+  "selective": ["invoice-and-receipt-both-arrived", "signature-request"]
 }

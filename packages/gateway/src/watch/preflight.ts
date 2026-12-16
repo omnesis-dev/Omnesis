@@ -49,6 +49,7 @@
 import { createLogger, type Logger } from "@omnesis/core";
 import {
   CountingJudge,
+  DEFAULT_INVESTIGATION_BUDGET,
   validateWatch,
   WatchEngine,
   type AnalyticsPort,
@@ -214,6 +215,7 @@ export interface PreflightNode {
    * a judge reports what reached it, and the judge said no to all of them.
    */
   readonly wouldAsk: number;
+  readonly investigationBudget?: { tool_calls: number; tokens: number };
   /** A bounded quotation of what it decided, newest last. */
   readonly samples: readonly PreflightSample[];
   /** What a reader has to know to read the numbers above. */
@@ -726,7 +728,19 @@ function summariseNode(
       "no event in this window reached this node — its filter admitted nothing, or nothing upstream fired",
     );
   }
-  if (wouldAsk > 0) {
+  const investigationBudget =
+    node.type === "llm" && node.mode === "investigation"
+      ? (node.budget ?? DEFAULT_INVESTIGATION_BUDGET)
+      : undefined;
+  if (wouldAsk > 0 && investigationBudget) {
+    diagnostics.push(
+      `${wouldAsk} investigation(s) could use up to ${wouldAsk * investigationBudget.tool_calls} tool calls, ${wouldAsk * (investigationBudget.tool_calls + 1)} model calls and ${wouldAsk * investigationBudget.tokens} tokens. The probe ran none.`,
+    );
+  } else if (wouldAsk > 0 && node.type === "decision") {
+    diagnostics.push(
+      `${wouldAsk} classification(s) reached the decision model. The probe uses no scores and counts independent fallback reviews conservatively.`,
+    );
+  } else if (wouldAsk > 0) {
     diagnostics.push(
       `${wouldAsk} ${node.type === "source.document_item" ? itemNoun : "document"}(s) reached the judge; a probe never asks a model, so nothing downstream of this node fired`,
     );
@@ -758,6 +772,7 @@ function summariseNode(
     matched,
     declined,
     wouldAsk,
+    ...(investigationBudget ? { investigationBudget } : {}),
     samples: mine.slice(-SAMPLES_PER_NODE).map((record) => ({
       seq: record.seq,
       transition: record.transition,

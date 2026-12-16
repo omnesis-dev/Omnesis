@@ -158,9 +158,11 @@ describe("ModelManager", () => {
       expect(stable.description).toContain("email dates");
       expect(stable.description).not.toContain("Brain");
       expect(stable.description).not.toContain("browser Find");
+      expect(stable.description).not.toContain("Watches with decision nodes");
       expect(stable).not.toHaveProperty("experimentalDescription");
       process.env.OMNESIS_EXPERIMENTAL = "1";
       expect(decision().description).toContain("browser Find");
+      expect(decision().description).toContain("Watches with decision nodes");
       expect(decision().description).toContain("Brain");
       process.env.OMNESIS_EXPERIMENTAL = "0";
       expect(decision().description).toBe(stable.description);

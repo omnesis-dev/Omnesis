@@ -557,7 +557,7 @@ const UNEXPLAINED_PAYMENT = {
   watch: {
     name: "x-unexplained-large-payment",
     nl_query:
-      "Tell me when an unusually large payment is made and it can't be explained by a bill I received or a subscription.",
+      "Tell me when an unusually large payment conflicts with a bill or subscription record.",
     firing_policy: "stays_active",
     ontology_fingerprint: FINGERPRINT,
     nodes: [
@@ -580,22 +580,28 @@ const UNEXPLAINED_PAYMENT = {
         inputs: { spend: { role: "arm" } },
         query:
           "WITH baseline AS (SELECT quantile_cont(abs(amount), 0.99) AS p99, count(*) AS n_txns FROM bank_transactions WHERE amount < 0 AND currency = $n.spend.currency AND transaction_key <> $n.spend.txn_key AND transaction_date BETWEEN $today - INTERVAL 30 DAY AND $today) SELECT baseline.n_txns >= 14 AND abs(CAST($n.spend.amount AS DECIMAL(18,4))) > baseline.p99 AS fires, round(baseline.p99, 2) AS p99 FROM baseline",
-        output_map: { p99: "p99" },
+        output_map: {
+          p99: "p99",
+          merchant: "$n.spend.merchant",
+          amount: "$n.spend.amount",
+          currency: "$n.spend.currency",
+        },
       },
       // Investigation rather than judge: deciding this needs evidence the
       // upstream nodes never carried, so the node goes and looks for it — the
       // bill itself, a renewal notice, or earlier charges of the same shape.
-      // It asks whether the charge IS explained and fires on the negation, so
-      // finding proof is what keeps the watch quiet.
       {
         id: "explained",
         type: "llm",
         mode: "investigation",
         inputs: { above_p99: { role: "arm" } },
         proposition:
-          "This charge is explained by something already in the corpus: a bill or invoice received for it, or a recurring subscription with proof of it — a confirmation, a renewal notice, or earlier charges of the same shape from the same merchant.",
-        output_schema: { explained: "bool", proof: "string" },
-        fire_when: "NOT explained",
+          "A bill, renewal notice or subscription record for this merchant conflicts with the charge amount. Give the conflicting evidence in proof.",
+        tools: ["search", "open_document"],
+        on_collision: "reset",
+        deadline: "1 day",
+        output_schema: { conflict: "bool", proof: "string" },
+        fire_when: "conflict",
         scope: { horizon: "180 days" },
         budget: { tool_calls: 12, tokens: 40000 },
         output_map: { proof: "proof" },
@@ -616,7 +622,7 @@ const UNEXPLAINED_PAYMENT = {
 export const EXAMPLES = [
   { id: "listing", tab: "Unanswered listing", dsl: LISTING },
   { id: "body", tab: "Body signals", dsl: BODY_SIGNAL },
-  { id: "payment", tab: "Unexplained payment", dsl: UNEXPLAINED_PAYMENT },
+  { id: "payment", tab: "Payment mismatch", dsl: UNEXPLAINED_PAYMENT },
 ];
 
 // ── Injection ───────────────────────────────────────────────────────────────

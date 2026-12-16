@@ -806,3 +806,173 @@ describe("what the judge writes down", () => {
     expect((await judge.judge(ask())).fired).toBe(true);
   });
 });
+
+describe("typed and investigating judges", () => {
+  const investigation = {
+    sinceMs: 1,
+    untilMs: 1000,
+    tools: ["search", "open_document"],
+    maxDocuments: 3,
+    budget: { tool_calls: 2, tokens: 20000 },
+  };
+  const search = JSON.stringify({ tool: "search", args: { query: "proposal" } });
+  const open = JSON.stringify({ tool: "open_document", args: { id: "doc1" } });
+  const answer = JSON.stringify({
+    decision: "matched",
+    supporting_doc_ids: ["doc1"],
+    because: "private excerpt",
+    unexpected: "extra",
+  });
+  const execute = vi.fn(() =>
+    Promise.resolve({
+      document_ids: ["doc1"],
+      rows: [{ text: "private excerpt" }],
+      partial: true,
+    }),
+  );
+  const request = {
+    ...ask(),
+    investigation,
+    outputSchema: { decision: "bool", supporting_doc_ids: "list<id>" },
+  };
+  it("uses multiple scoped read turns and keeps model evidence out of exchanges", async () => {
+    const factory = vi.fn(() => execute);
+    const recordExchange = vi.fn(async () => {});
+    const model = replying(search, open, answer);
+    const complete = vi.spyOn(model, "complete");
+    const judge = new LiveJudge({
+      completer: () => model,
+      createInvestigationTools: factory,
+      recordExchange,
+    });
+    expect(await judge.judge(request)).toEqual({
+      fired: true,
+      output: { decision: true, supporting_doc_ids: ["doc1"] },
+    });
+    expect(factory).toHaveBeenCalledWith(investigation);
+    expect(complete.mock.calls[1]?.[0]).toContain("private excerpt");
+    expect(execute).toHaveBeenCalledWith("open_document", { id: "doc1" });
+    expect(judge.spent().calls).toBe(3);
+    expect(recordExchange).toHaveBeenCalledOnce();
+    expect(JSON.stringify(recordExchange.mock.calls)).not.toContain("private excerpt");
+  });
+  it("keeps upstream excerpt data inside the investigation budget", async () => {
+    const model = replying(search, answer);
+    const judge = new LiveJudge({
+      completer: () => model,
+      createInvestigationTools: () => execute,
+    });
+    const result = await judge.judge({ ...request, evidence: { excerpt: "projected text" } });
+    expect(result.fired).toBe(true);
+    expect(model.calls).toBe(2);
+  });
+  it("never fires on a forbidden call, unsupported citation, or a verdict without reading", async () => {
+    for (const replies of [
+      [answer],
+      [search, answer.replace("doc1", "other")],
+      [JSON.stringify({ tool: "write", args: {} })],
+    ]) {
+      const model = replying(...replies);
+      const judge = new LiveJudge({
+        completer: () => model,
+        createInvestigationTools: () => execute,
+      });
+      expect((await judge.judge(request)).unanswered?.failure).toBe("provider");
+    }
+  });
+  it("enforces tool, token, and daily allowances before the next call", async () => {
+    for (const [tool_calls, tokens, perWatchDailyCap, calls] of [
+      [1, 20000, 20, 2],
+      [2, 10, 20, 0],
+      [2, 20000, 1, 1],
+    ] as const) {
+      const model = replying(search, open, answer);
+      const judge = new LiveJudge({
+        completer: () => model,
+        createInvestigationTools: () => execute,
+        budget: { dailyCap: 100, perWatchDailyCap },
+      });
+      const result = await judge.judge({
+        ...request,
+        investigation: { ...investigation, budget: { tool_calls, tokens } },
+      });
+      expect(result.unanswered?.failure).toBe("budget");
+      expect(model.calls).toBe(calls);
+    }
+  });
+  it("rejects missing and malformed output fields", async () => {
+    for (const fields of [
+      {},
+      { names: [1] },
+      { names: ["a"], level: "other" },
+      { names: ["a"], level: "high", count: 1.5 },
+    ]) {
+      const model = replying(JSON.stringify({ decision: "matched", ...fields }));
+      const result = await new LiveJudge({ completer: () => model }).judge({
+        ...ask(),
+        outputSchema: { names: "list<string>", level: "enum[high, low]", count: "int" },
+      });
+      expect(result.unanswered?.failure).toBe("provider");
+    }
+  });
+  it("records the classification independently from an enforced or shadow gate", async () => {
+    const recordJudgement = vi.fn(async () => {});
+    const judge = new LiveJudge({
+      completer: () => null,
+      scoreDecision: () => Promise.resolve({ yes: 0.2, no: 0.8 }),
+      recordJudgement,
+    });
+    expect(
+      await judge.judge({
+        ...ask(),
+        decision: { mode: "shadow", labels: ["yes", "no"], fireWhen: "yes >= 0.5" },
+      }),
+    ).toEqual({ fired: true, output: { yes: 0.2, no: 0.8 } });
+    expect(recordJudgement).toHaveBeenCalledWith(expect.objectContaining({ decision: "declined" }));
+  });
+});
+
+it("stops an investigation revoked during inference before reading a document", async () => {
+  let allowed = true;
+  const execute = vi.fn(() => Promise.resolve({ document_ids: [], rows: [], partial: true }));
+  const judge = new LiveJudge({
+    canRunWatchModel: () => allowed,
+    createInvestigationTools: () => execute,
+    completer: () => ({
+      ...replying(),
+      complete: () => {
+        allowed = false;
+        return Promise.resolve(JSON.stringify({ tool: "search", args: { query: "example" } }));
+      },
+    }),
+  });
+  const response = await judge.judge({
+    ...ask(),
+    investigation: {
+      sinceMs: 0,
+      untilMs: 1000,
+      maxDocuments: 5,
+      tools: ["search"],
+      budget: { tool_calls: 1, tokens: 5000 },
+    },
+  });
+  expect(response.unanswered?.failure).toBe("provider");
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("exposes the final decision after a veto and checks nested integer values", async () => {
+  const model = replying('{"decision":"matched","counts":[[2]]}', '{"decision":"veto"}');
+  const judge = new LiveJudge({
+    completer: () => model,
+    enrichEvidence: () => Promise.resolve({ excerpt: "cancellation" }),
+  });
+  const request = { ...ask(), outputSchema: { decision: "bool", counts: "list<list<int>>" } };
+  expect(await judge.judge(request)).toEqual({
+    fired: false,
+    output: { decision: false, counts: [[2]] },
+  });
+  const bad = new LiveJudge({
+    completer: () => replying('{"decision":"matched","counts":[[2.5]]}'),
+  });
+  expect((await bad.judge(request)).unanswered?.failure).toBe("provider");
+});

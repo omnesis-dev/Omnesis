@@ -237,6 +237,9 @@ class WatchValidator {
         this.evaluating.checkSqlBearingNode(node, path);
         this.lifecycle.checkEdgeDetection(node, path);
         break;
+      case "decision":
+        this.evaluating.checkDecisionNode(node, path);
+        break;
       case "llm":
         this.evaluating.checkLlmNode(node, path);
         break;
@@ -404,7 +407,7 @@ class WatchValidator {
     this.checkDatedReferentHasHorizon();
 
     for (const [id, node] of this.nodes) {
-      if (node.type !== "llm") continue;
+      if (node.type !== "llm" && node.type !== "decision") continue;
       const cadence = this.fastestUpstreamCadenceMs(id);
       if (cadence === null || cadence >= LLM_TIMER_LINT_MIN_INTERVAL_MS) continue;
       this.diag.warn(

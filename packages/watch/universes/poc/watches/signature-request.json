@@ -1,0 +1,30 @@
+{
+  "watch": {
+    "name": "signature-request",
+    "nl_query": "Tell me when the subject of an email from Alice requests a contract signature with at least 80% confidence.",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "mail",
+        "type": "source.document_event",
+        "filter": {
+          "source": "gmail",
+          "event": ["created"],
+          "documentType": "email",
+          "people": [{ "role": "sender", "person": "b3f2a9d4-0000-4000-8000-000000000002" }]
+        },
+        "output_map": { "doc_id": "$e.docId", "subject": "$e.title" }
+      },
+      {
+        "id": "classify",
+        "type": "decision",
+        "inputs": { "mail": { "role": "arm" } },
+        "question": "Does the email subject request a contract signature?",
+        "labels": ["signature_request", "other"],
+        "fire_when": "signature_request >= 0.8"
+      }
+    ],
+    "sink": { "input": "classify", "output_map": { "document": "$n.mail.doc_id" } }
+  }
+}

@@ -502,7 +502,21 @@ export class SourceChecker {
     path: string,
   ): void {
     for (const [field, type] of Object.entries(judge.output_schema)) {
-      if (parseValueType(type) !== null) continue;
+      const parsed = parseValueType(type);
+      if (parsed) {
+        if (
+          (field === "decision" && parsed.kind !== "boolean") ||
+          (field === "because" && parsed.kind !== "string")
+        ) {
+          this.ctx.diag.error(
+            "TYPE_MISMATCH",
+            `${path}/judge/output_schema/${field}`,
+            "The decision field is boolean and because is a diagnostic string.",
+            { field, value: type },
+          );
+        }
+        continue;
+      }
       this.ctx.diag.error(
         "TYPE_EXPRESSION_INVALID",
         `${path}/judge/output_schema/${field}`,

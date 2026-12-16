@@ -157,6 +157,7 @@ export type WatchCellDetail =
       readonly kind: "llm";
       readonly mode: string;
     }
+  | { readonly kind: "decision" }
   | { readonly kind: "opaque" };
 
 /** A timer the runtime will act on unprompted. */
@@ -354,6 +355,9 @@ function readDetail(node: WatchNode, cell: NodeCell): WatchCellDetail {
         persistence: node.persistence ?? null,
       };
     }
+
+    case "decision":
+      return { kind: "decision" };
 
     case "llm":
       return { kind: "llm", mode: node.mode };
