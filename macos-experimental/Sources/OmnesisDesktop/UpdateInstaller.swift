@@ -173,9 +173,12 @@ actor DesktopUpdateInstaller {
     /// Puts the verified release in place of this app, keeping the previous one among the retained
     /// applications. Without write access to this app's folder, such as an app another account
     /// installed, the release opens in Finder for the person to drag instead. True when replaced.
-    func install(receiptID: String, artifactHash: String, oldEpoch: String, candidateEpoch: String) async throws -> Bool {
+    func install(
+        receiptID: String, artifactHash: String, oldEpoch: String, candidateEpoch: String, allowFinder: Bool = true
+    ) async throws -> Bool {
         let folder = application.deletingLastPathComponent()
         guard FileManager.default.isWritableFile(atPath: folder.path), FileManager.default.isWritableFile(atPath: application.path) else {
+            guard allowFinder else { throw CocoaError(.fileWriteNoPermission) }
             try await openInstaller(receiptID: receiptID, artifactHash: artifactHash, oldEpoch: oldEpoch, candidateEpoch: candidateEpoch)
             return false
         }
@@ -208,8 +211,9 @@ actor DesktopUpdateInstaller {
     }
 
     /// Opens the app now in Applications as a new instance; the caller then quits this one.
-    @MainActor static func openReplacedApplication(_ app: URL) async throws {
+    @MainActor static func openReplacedApplication(_ app: URL, activate: Bool = true) async throws {
         let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = activate
         configuration.createsNewApplicationInstance = true
         _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
     }
