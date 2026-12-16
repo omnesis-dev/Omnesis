@@ -48,6 +48,11 @@ export interface ManagedIntegrationEnrollmentOptions {
   connectExitTimeoutMs?: number;
   /** What the approved connection's access level grants; Answer alone when omitted. */
   capabilities?: TestGrantCapability[];
+  /**
+   * The spawned gateway's recent output, appended to a failed ceremony so a
+   * slow gateway's own lines (slow writer ops, stalls) explain the failure.
+   */
+  gatewayOutput?: () => string;
 }
 
 export interface ManagedIntegrationEnrollment {
@@ -117,6 +122,10 @@ export async function enrollManagedIntegration(
       authorizationRequestId: pending.id,
       connectOutput: completed.output,
     };
+  } catch (error) {
+    const output = options.gatewayOutput?.().trim();
+    if (output && error instanceof Error) error.message += `\nGateway output:\n${output}`;
+    throw error;
   } finally {
     if (running) await terminateConnect(running);
   }
