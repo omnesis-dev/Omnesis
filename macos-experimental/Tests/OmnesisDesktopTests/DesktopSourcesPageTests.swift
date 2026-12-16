@@ -163,6 +163,27 @@ final class DesktopSourcesPageTests: XCTestCase {
         return store
     }
 
+    func testSourcesTableShrinksAfterShowingAllColumns() async throws {
+        var measured: CGFloat = 0
+        let table = DesktopSourcesTable(lines: [], open: { _ in }) { _ in EmptyView() }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured = $0 }
+        let hosting = NSHostingView(rootView: table)
+        hosting.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 300),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = hosting
+        defer { window.contentView = nil }
+        for width in [CGFloat(1100), 540, 960, 560] {
+            window.setContentSize(NSSize(width: width, height: 300))
+            let deadline = ContinuousClock.now + .seconds(2)
+            repeat {
+                hosting.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(20))
+            } while abs(measured - width) > 1 && ContinuousClock.now < deadline
+            XCTAssertEqual(measured, width, accuracy: 1)
+        }
+    }
+
     func testSourcesPageShowsEveryIconCountAndState() async throws {
         let library = try SourceRenderFixtures.library()
         defer { library.close() }
