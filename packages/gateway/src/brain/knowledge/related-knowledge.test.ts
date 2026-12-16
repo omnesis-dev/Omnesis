@@ -449,7 +449,12 @@ it("maps knowledge mirror hits to their nodes and searches only the mirrors", as
   };
   expect(await knowledgeMirrorSearch(db, port)("service charge", 5)).toEqual(["correction"]);
   expect(port.search).toHaveBeenCalledWith(
-    { query: "service charge", limit: 5, filters: { documentTypes: ["knowledge"] } },
+    {
+      query: "service charge",
+      literal: true,
+      limit: 5,
+      filters: { documentTypes: ["knowledge"] },
+    },
     undefined,
   );
 });

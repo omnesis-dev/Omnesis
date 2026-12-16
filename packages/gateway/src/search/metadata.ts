@@ -94,12 +94,15 @@ export function buildMetadataFilter(filters: SearchFilters, tableAlias: string =
 }
 
 /**
- * The same filter as {@link buildMetadataFilter}, for a lexical ranker to apply
- * while it scores. Null when the filter holds a predicate a ranker cannot
- * evaluate (tags), so the ranker scores unfiltered and the SQL join filters.
+ * The part of {@link buildMetadataFilter} a lexical ranker can apply while it
+ * scores: sources, document types and dates. Tags are not in it; the SQL join
+ * applies the whole filter to what the ranker returns, so they are checked
+ * there. Narrowing the ranking by the rest still matters when tags are set: a
+ * ranker left unfiltered widens over the whole corpus looking for rows the
+ * join will keep, and ends in the filter-first scan. Null when nothing in the
+ * filter can be applied while scoring.
  */
 export function buildLexicalFilter(filters: SearchFilters): LexicalFilter | null {
-  if (filters.tags && filters.tags.length > 0) return null;
   const hiddenSourceIds = hiddenSourceIdsToExclude(filters);
   const filter: LexicalFilter = {
     ...(filters.sourceIds && filters.sourceIds.length > 0 ? { sourceIds: filters.sourceIds } : {}),

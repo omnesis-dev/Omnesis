@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { ownedProcessCleanupReceipt, spawnOwnedChildProcess } from "@omnesis/core";
 import { Resolver } from "node:dns/promises";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -89,6 +89,50 @@ describe("the loopback DNS sink", () => {
       output.close();
       await stop();
     }
+  });
+});
+
+describe("the macOS block waits for mDNSResponder to load its resolvers", () => {
+  // `scutil --dns` output in the shape macOS prints it, with or without the
+  // two /etc/resolver entries the block writes.
+  const scutilOutput = (domains) =>
+    [
+      "DNS configuration",
+      "",
+      "resolver #1",
+      "  nameserver[0] : 192.0.2.53",
+      ...domains.flatMap((domain, index) => [
+        "",
+        `resolver #${index + 2}`,
+        `  domain   : ${domain}`,
+        "  nameserver[0] : 127.0.0.1",
+        "  port     : 5533",
+      ]),
+    ].join("\n");
+
+  const resolversLoaded = (output) => {
+    scratch = mkdtempSync(join(tmpdir(), "omnesis-network-scutil-"));
+    writeFileSync(join(scratch, "scutil.out"), output);
+    writeFileSync(join(scratch, "scutil"), `#!/bin/sh\ncat "${join(scratch, "scutil.out")}"\n`, {
+      mode: 0o755,
+    });
+    const body = readFileSync(script, "utf8").match(/^resolvers_loaded\(\) \{[\s\S]*?^\}$/mu);
+    expect(body).not.toBeNull();
+    return spawnSync(
+      "bash",
+      ["-c", `DOMAINS=(omnesis.app omnesis.dev)\n${body[0]}\nresolvers_loaded`],
+      { env: { ...process.env, PATH: `${scratch}:${process.env.PATH}` } },
+    ).status;
+  };
+
+  test("keeps waiting while either domain is missing", () => {
+    expect(resolversLoaded(scutilOutput([]))).toBe(1);
+    expect(resolversLoaded(scutilOutput(["omnesis.app"]))).toBe(1);
+    expect(resolversLoaded(scutilOutput(["xomnesis.dev", "omnesis.app"]))).toBe(1);
+  });
+
+  test("passes once both domains route to the sink", () => {
+    expect(resolversLoaded(scutilOutput(["omnesis.app", "omnesis.dev"]))).toBe(0);
   });
 });
 

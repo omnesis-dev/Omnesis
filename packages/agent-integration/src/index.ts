@@ -92,6 +92,7 @@ export {
   DEFAULT_GATEWAY_TIMEOUT_MS,
   GatewayRequestTimeoutError,
   IntegrationHttpError,
+  PAIRING_REDEMPTION_TIMEOUT_MS,
   PinnedGatewayHttpClient,
   type GatewayRequestOptions,
 } from "./http.js";

@@ -11,10 +11,12 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { ClaudeCodeRuntime } from "@omnesis/agent";
 import { ConfigStore } from "../config-store.js";
 import { managedRuntimeEnv } from "../testing/managed-runtime.js";
 import { AgentSetupConflictError, AgentSetupUnavailableError } from "./agent-assignment-setup.js";
 import { ClaudeCodeService } from "./claude-code-service.js";
+import { BACKGROUND_TOOL_TIMEOUT_MS } from "./lane-tool-timeout.js";
 import type { AgentEvent } from "@omnesis/core";
 import type { ChatBackend, ToolHandle, TurnInput } from "@omnesis/agent";
 
@@ -375,6 +377,74 @@ describe("ClaudeCodeService lanes", () => {
     };
     await collect(svc.createBackend({ model: "sonnet" }).runTurn(input({ tools: [recurse] })));
     expect(depths.some((d) => /exceeds the limit 2/.test(d))).toBe(true);
+  });
+
+  it("gives a background turn's tools the background deadline and leaves the other lanes on the backend default", async () => {
+    const deadlines = new Map<string, number>();
+    const turn = vi
+      .spyOn(ClaudeCodeRuntime.prototype, "runTurn")
+      .mockImplementation(async function* (opts) {
+        deadlines.set(opts.input.messageId, opts.toolTimeoutMs);
+        yield* [];
+      });
+    const { service: svc } = service();
+    try {
+      for (const lane of ["background", "interactive", "inference"] as const)
+        await collect(
+          svc.createBackend({ model: "sonnet", lane }).runTurn(input({ messageId: lane })),
+        );
+      expect(Object.fromEntries(deadlines)).toEqual({
+        background: BACKGROUND_TOOL_TIMEOUT_MS,
+        interactive: 60_000,
+        inference: 60_000,
+      });
+    } finally {
+      turn.mockRestore();
+    }
+  });
+
+  it("arms a tool call the CLI makes with its lane's deadline", async () => {
+    const { service: svc } = service({
+      OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+      OMNESIS_FAKE_CLAUDE_TOOL_ARGS: '{"query":"x"}',
+    });
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    let armed: number[] = [];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      armed.push(ms);
+      return realTimeout(ms);
+    });
+    const deadlineSeen = async (lane: "background" | "interactive") => {
+      let during: number[] = [];
+      let live = false;
+      const probe: ToolHandle = {
+        name: "probe",
+        description: "Report the synthetic call's abort signal",
+        schema: z.object({ query: z.string() }),
+        invoke: async (_args, ctx) => {
+          during = [...armed];
+          live = ctx.abortSignal !== undefined && !ctx.abortSignal.aborted;
+          return { kind: "error", code: "synthetic", message: "probed" };
+        },
+      };
+      armed = [];
+      const events = await collect(
+        svc.createBackend({ model: "sonnet", lane }).runTurn(input({ tools: [probe] })),
+      );
+      expect(stopReason(events)).toBe("end_turn");
+      expect(live).toBe(true);
+      return during;
+    };
+    try {
+      const background = await deadlineSeen("background");
+      expect(background).toContain(BACKGROUND_TOOL_TIMEOUT_MS);
+      expect(background).not.toContain(60_000);
+      const interactive = await deadlineSeen("interactive");
+      expect(interactive).toContain(60_000);
+      expect(interactive).not.toContain(BACKGROUND_TOOL_TIMEOUT_MS);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("runs inference turns as final-answer-only", async () => {
