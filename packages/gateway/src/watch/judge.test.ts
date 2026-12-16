@@ -850,7 +850,10 @@ describe("typed and investigating judges", () => {
       output: { decision: true, supporting_doc_ids: ["doc1"] },
     });
     expect(factory).toHaveBeenCalledWith(investigation);
+    expect(complete.mock.calls[0]?.[0]).toMatch(/First turn: return only .*No verdict yet\.$/);
     expect(complete.mock.calls[1]?.[0]).toContain("private excerpt");
+    expect(complete.mock.calls[1]?.[0]).toMatch(/or the final verdict\.$/);
+    expect(complete.mock.calls[2]?.[0]).toMatch(/Final verdict only\.$/);
     expect(execute).toHaveBeenCalledWith("open_document", { id: "doc1" });
     expect(judge.spent().calls).toBe(3);
     expect(recordExchange).toHaveBeenCalledOnce();
