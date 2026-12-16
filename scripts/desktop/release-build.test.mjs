@@ -403,3 +403,57 @@ test("a release app without the Tailscale helper is refused", async () => {
   await writeFile(join(runtime, helperProgram(false)), "helper");
   await expect(assertReleaseHasTailscaleHelper(runtime)).resolves.toBeUndefined();
 });
+
+test("desktop preview dispatch binds main, keeps both validation gates and cannot publish the product", async () => {
+  const workflow = parse(
+    readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"),
+  );
+  const jobs = workflow.jobs;
+  const cwd = fileURLToPath(new URL("../..", import.meta.url));
+  const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+  const output = join(await scratch(), "outputs");
+  const run = (id, override = {}) =>
+    execFileSync("bash", ["-eu", "-c", jobs.verify.steps.find((step) => step.id === id).run], {
+      cwd,
+      stdio: "pipe",
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_SHA: revision,
+        GITHUB_REF: "refs/heads/main",
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+        GITHUB_OUTPUT: output,
+        RELEASE_TAG: "desktop-preview",
+        ARMED: "true",
+        ...override,
+      },
+    });
+  for (const change of [
+    { GITHUB_REF: "refs/heads/other" },
+    { GITHUB_EVENT_NAME: "push" },
+    { GITHUB_SHA: "invalid" },
+  ])
+    expect(() => run("version", change)).toThrow();
+  run("version");
+  run("arming");
+  const fields = Object.fromEntries(
+    (await readFile(output, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => line.split("=")),
+  );
+  expect(fields).toMatchObject({
+    sha: revision,
+    preview: "true",
+    desktop: "true",
+    images: "false",
+    version: JSON.parse(readFileSync(join(cwd, "packages/core/package.json"), "utf8")).version,
+  });
+  for (const gate of ["ci-verdict.mjs", "upgrade-compat-gate.mjs"]) {
+    const step = jobs.verify.steps.find((s) => s.run?.includes(gate));
+    expect(step.env.TARGET_SHA).toBe("${{ steps.version.outputs.sha }}");
+    expect(step.if).toBeUndefined();
+  }
+  expect(jobs.desktop.env.RELEASE_TAG).toBe("v${{ needs.verify.outputs.version }}");
+  expect(jobs.packages.if).toContain("needs.verify.outputs.preview == 'false'");
+  expect(jobs["github-release"].if).toContain("needs.packages.result == 'success'");
+});

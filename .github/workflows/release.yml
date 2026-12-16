@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to run against (must already exist)"
+        description: "Existing release tag, or desktop-preview to build installers only from main"
         required: true
         type: string
 
@@ -54,6 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
+      preview: ${{ steps.version.outputs.preview }}
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
       short_sha: ${{ steps.version.outputs.short_sha }}
@@ -65,7 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ github.event.inputs.tag == 'desktop-preview' && github.sha || github.event.inputs.tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -76,6 +77,18 @@ jobs:
       - name: The tag equals the checked-in product version
         id: version
         run: |
+          if [ "$RELEASE_TAG" = desktop-preview ]; then
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            test "$GITHUB_REF" = refs/heads/main
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            version=$(node -p "require('./packages/core/package.json').version")
+            node scripts/release/check-product-version.mjs "v$version"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "preview=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "preview=false" >> "$GITHUB_OUTPUT"
           node scripts/release/check-product-version.mjs "$RELEASE_TAG"
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
           tag_sha=$(git rev-parse "$RELEASE_TAG^{commit}")
@@ -117,6 +130,7 @@ jobs:
       # repository's Latest release alone, and moves its images' major.minor
       # tag only when it is the highest of its line.
       - name: Report the moving release pointers
+        if: steps.version.outputs.preview == 'false'
         run: |
           node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" > "$RUNNER_TEMP/pointers"
           echo "::notice::Pointers for $RELEASE_TAG: $(tr '\n' ' ' < "$RUNNER_TEMP/pointers")"
@@ -127,6 +141,11 @@ jobs:
           IMAGE_PUBLISH: ${{ vars.OMNESIS_IMAGE_PUBLISH }}
           OMNESIS_DESKTOP_RELEASE: ${{ vars.OMNESIS_DESKTOP_RELEASE }}
         run: |
+          if [ "$RELEASE_TAG" = desktop-preview ]; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            echo "images=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           case "${OMNESIS_DESKTOP_RELEASE:-0}" in
             0|"") echo "desktop=false" >> "$GITHUB_OUTPUT" ;;
             1)
@@ -165,6 +184,7 @@ jobs:
           - arch: x64
             os: macos-26-intel
     env:
+      RELEASE_TAG: v${{ needs.verify.outputs.version }}
       RELEASE_SHA: ${{ needs.verify.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -242,7 +262,7 @@ jobs:
   # ------------------------------------------------------------------
   packages:
     needs: [verify, desktop]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.desktop.result == 'success' || (needs.verify.outputs.desktop_armed == 'false' && needs.desktop.result == 'skipped')) }}
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.preview == 'false' && (needs.desktop.result == 'success' || (needs.verify.outputs.desktop_armed == 'false' && needs.desktop.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
