@@ -164,6 +164,7 @@ conformanceDescribe("pinned external harness plugin conformance", () => {
             // Real OpenClaw installation starts several cold CLI processes:
             // capability discovery, package install, legacy removal and registry refresh.
             connectExitTimeoutMs: CONNECT_TIMEOUT_MS,
+            gatewayOutput: () => gateway.getGatewayOutput(),
             createPairingCode: async () => {
               const pairing = await gateway.json<{ pairingCode: string }>("/admin/devices/pair", {
                 method: "POST",

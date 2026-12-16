@@ -10,7 +10,11 @@ import { GatewayTrust } from "./trust.js";
 const SUBSCRIPTION_CONDITION_UNSUPPORTED = "SUBSCRIPTION_CONDITION_UNSUPPORTED";
 
 import { DEFAULT_GATEWAY_TIMEOUT_MS } from "./request-budgets.js";
-export { DEFAULT_GATEWAY_TIMEOUT_MS, OAUTH_TOKEN_TIMEOUT_MS } from "./request-budgets.js";
+export {
+  DEFAULT_GATEWAY_TIMEOUT_MS,
+  OAUTH_TOKEN_TIMEOUT_MS,
+  PAIRING_REDEMPTION_TIMEOUT_MS,
+} from "./request-budgets.js";
 
 export interface GatewayRequestOptions {
   /** Socket budget for this one call. Defaults to {@link DEFAULT_GATEWAY_TIMEOUT_MS}. */
@@ -82,8 +86,15 @@ export class IntegrationHttpError extends Error {
  * an idempotency key, which is why the answer client derives one.
  */
 export class GatewayRequestTimeoutError extends Error {
-  constructor(readonly timeoutMs: number) {
-    super(`gateway request timed out after ${timeoutMs}ms`);
+  /**
+   * `request` names the call that ran out, as method and path (`POST
+   * /devices/pair`), so a failure says which of several requests was slow.
+   */
+  constructor(
+    readonly timeoutMs: number,
+    readonly request?: string,
+  ) {
+    super(`gateway request ${request ? `${request} ` : ""}timed out after ${timeoutMs}ms`);
     this.name = "GatewayRequestTimeoutError";
   }
 }
@@ -239,7 +250,9 @@ export class PinnedGatewayHttpClient {
         },
       );
       req.on("error", (error) => reject(this.trust.classify(error)));
-      req.on("timeout", () => req.destroy(new GatewayRequestTimeoutError(timeoutMs)));
+      req.on("timeout", () =>
+        req.destroy(new GatewayRequestTimeoutError(timeoutMs, `${method} ${url.pathname}`)),
+      );
       req.end(body ?? undefined);
     });
   }

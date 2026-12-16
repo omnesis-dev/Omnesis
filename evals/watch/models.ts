@@ -24,6 +24,7 @@ export interface ModelOptions {
   mode: "live" | "replay" | "compiler" | "judge";
   cassette: string;
   reuse?: string;
+  compilerTools?: boolean;
   budgetUsd: number;
   prices?: { input: number; cached: number; output: number };
   baseUrl?: string;
@@ -90,6 +91,70 @@ export interface ModelCall extends Omit<Recording, "message" | "index" | "ids"> 
   usd: number;
   replayed: boolean;
   error?: string;
+  offeredTools?: string[];
+  requestedTools?: string[];
+}
+
+// Compare gateway envelopes without query latency, local ingestion times
+// or a completed scan's wall clock. Never walk arbitrary evidence or SQL rows.
+// The provider and recordings still receive the original tool responses.
+const envelope = z.record(z.string(), z.unknown());
+function toolKey(content: string | null) {
+  if (!content) return content;
+  try {
+    const result = envelope.parse(JSON.parse(content));
+    switch (result.kind) {
+      case "person.results":
+      case "sql.rows":
+      case "document.byUrl":
+        delete result.durationMs;
+        break;
+      case "event_trail.built": {
+        const stats = envelope.parse(result.stats);
+        delete stats.elapsedMs;
+        result.stats = stats;
+        break;
+      }
+      case "structured": {
+        if (result.resultType !== "messages.counted") return content;
+        const data = envelope.parse(result.data);
+        delete data.durationMs;
+        result.data = data;
+        break;
+      }
+      case "document.batch":
+      case "search.batch": {
+        const items = z.array(envelope).parse(result.items);
+        for (const item of items) {
+          if (result.kind === "document.batch" && item.kind === "document") {
+            const doc = envelope.parse(item.document);
+            delete doc.updatedAt;
+            item.document = doc;
+          }
+          if (result.kind !== "search.batch" || item.kind !== "search.results") continue;
+          delete item.durationMs;
+          const coverage = envelope.safeParse(item.coverage);
+          if (
+            coverage.success &&
+            coverage.data.status === "scanned" &&
+            typeof coverage.data.corpusBoundary === "string" &&
+            coverage.data.corpusBoundary === coverage.data.publishedThrough
+          ) {
+            delete coverage.data.corpusBoundary;
+            delete coverage.data.publishedThrough;
+            item.coverage = coverage.data;
+          }
+        }
+        result.items = items;
+        break;
+      }
+      default:
+        return content;
+    }
+    return JSON.stringify(result);
+  } catch {
+    return content;
+  }
 }
 
 // Fresh gateways assign fresh row IDs. Compare the same input up to a
@@ -100,17 +165,19 @@ function cassetteKey(model: string, body: Request) {
   const messages = body.messages.map((m) => ({
     ...m,
     content:
-      m.content?.replace(/## People directory\n(?:- [^\n]+\n)+/g, (block) =>
-        [
-          "## People directory",
-          ...block
-            .trimEnd()
-            .split("\n")
-            .slice(1)
-            .sort((a, b) => a.slice(39).localeCompare(b.slice(39))),
-          "",
-        ].join("\n"),
-      ) ?? null,
+      m.role === "tool"
+        ? toolKey(m.content)
+        : (m.content?.replace(/## People directory\n(?:- [^\n]+\n)+/g, (block) =>
+            [
+              "## People directory",
+              ...block
+                .trimEnd()
+                .split("\n")
+                .slice(1)
+                .sort((a, b) => a.slice(39).localeCompare(b.slice(39))),
+              "",
+            ].join("\n"),
+          ) ?? null),
   }));
   const ids = new Map<string, number>();
   const normalized = JSON.stringify([model, { ...body, messages }]).replace(uuid, (id) => {
@@ -361,6 +428,18 @@ export async function startModels(
     let hold = 0;
     let failure = "provider failure";
     try {
+      if (role === "compiler") {
+        call.offeredTools = (body.tools ?? []).map((t) => t.function.name);
+        if (
+          options.compilerTools !== undefined &&
+          (options.compilerTools
+            ? !call.offeredTools.includes("search_many")
+            : call.offeredTools.length > 0)
+        ) {
+          failure = "compiler tool mismatch";
+          throw new Error(failure);
+        }
+      }
       let result: Recording;
       if (mode === "replay" || entry) {
         if (!entry || (entry.ids?.length ?? 0) !== ids.length) {
@@ -407,6 +486,8 @@ export async function startModels(
           1e6;
         spent += call.usd;
       }
+      if (role === "compiler")
+        call.requestedTools = result.message.tool_calls?.map((t) => t.function.name) ?? [];
       call.inputTokens = result.inputTokens;
       call.cachedTokens = result.cachedTokens;
       call.outputTokens = result.outputTokens;

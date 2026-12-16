@@ -8,6 +8,8 @@ import {
   DEFAULT_GATEWAY_TIMEOUT_MS,
   GatewayRequestTimeoutError,
   IntegrationHttpError,
+  OAUTH_TOKEN_TIMEOUT_MS,
+  PAIRING_REDEMPTION_TIMEOUT_MS,
   PinnedGatewayHttpClient,
 } from "./http.js";
 import { GatewayTrust } from "./trust.js";
@@ -64,6 +66,26 @@ describe("PinnedGatewayHttpClient budgets", () => {
         timeoutMs: 50,
       }),
     ).rejects.toBeInstanceOf(GatewayRequestTimeoutError);
+  });
+
+  test("names the request that ran out of time", async () => {
+    const gatewayUrl = await slowServer(10_000);
+    const client = new PinnedGatewayHttpClient(gatewayUrl, "");
+    const error = await client
+      .postJson("/devices/pair?fictional=1", {}, undefined, { timeoutMs: 50 })
+      .catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(GatewayRequestTimeoutError);
+    expect((error as GatewayRequestTimeoutError).request).toBe("POST /devices/pair");
+    expect((error as Error).message).toBe(
+      "gateway request POST /devices/pair timed out after 50ms",
+    );
+  });
+
+  test("gives a pairing redemption the writer-queue budget of a token request", () => {
+    // Redemption mints credentials in one writer transaction; giving up early
+    // loses credentials the gateway still commits.
+    expect(PAIRING_REDEMPTION_TIMEOUT_MS).toBe(OAUTH_TOKEN_TIMEOUT_MS);
+    expect(PAIRING_REDEMPTION_TIMEOUT_MS).toBeGreaterThan(DEFAULT_GATEWAY_TIMEOUT_MS);
   });
 
   test("waits out a slow call when the caller widens the budget", async () => {

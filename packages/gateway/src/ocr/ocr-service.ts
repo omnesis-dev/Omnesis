@@ -70,7 +70,7 @@ function signatureOf(resolved: ResolvedAssignment): string {
     case "replay":
       return `replay:${resolved.fixture ?? ""}`;
     case "http":
-      return `http:${resolved.backendKey}:${resolved.model}:${resolved.available}:${confidentialSignature(resolved.confidential)}`;
+      return `http:${resolved.backendKey}:${resolved.url}:${resolved.apiPathPrefix ?? ""}:${resolved.model}:${resolved.available}:${confidentialSignature(resolved.confidential)}`;
     case "anthropic":
       return `anthropic:${resolved.catalogId}:${resolved.available}`;
     case "codex":

@@ -3,7 +3,7 @@
 
 import { cleanPersonName, computeContentHash } from "@omnesis/core";
 import { DOCUMENT_ITEM_LIMITS, personIdentifiers, renderItemizedParts } from "@omnesis/types";
-import { conversationKind, permalink, tsMs } from "./types.js";
+import { conversationKind, mentionedUserIds, permalink, tsMs } from "./types.js";
 import type {
   DocumentInput,
   DocumentItemAuthor,
@@ -270,13 +270,15 @@ export function normalizeDay(
     const mine = part.items.items.map((item) => messageOf.get(item.id)!).sort(byTs);
     const people: PersonMention[] = [];
     const added = new Set<string>();
+    // One entry per person and role: someone who posted and was also mentioned carries both.
     const add = (id: string, role: "participant" | "mentioned"): void => {
-      if (added.has(id) || isBotUser(id)) return;
-      added.add(id);
+      const key = `${role}:${id}`;
+      if (added.has(key) || isBotUser(id)) return;
+      added.add(key);
       people.push(person(id, role));
     };
     for (const m of mine) if (m.user) add(m.user, "participant");
-    for (const m of mine) for (const match of m.text.matchAll(MENTION)) add(match[1], "mentioned");
+    for (const m of mine) for (const id of mentionedUserIds(m.text)) add(id, "mentioned");
     const threadOrder: string[] = [];
     for (const m of mine) if (!threadOrder.includes(threadKey(m))) threadOrder.push(threadKey(m));
     const selfMessages = mine.filter(fromSelf);

@@ -3,6 +3,7 @@
 
 // eslint-disable-next-line no-restricted-imports -- evals share the isolated collector E2E kit
 import "../../packages/collector/src/e2e/synth-env.js";
+import { fetchAllowingSlowResponse } from "@omnesis/core";
 // eslint-disable-next-line no-restricted-imports -- no package export for the E2E harness
 import { SyntheticE2EHarness } from "../../packages/collector/src/e2e/synth-harness.js";
 import { freezePeople, restorePeople } from "./bindings.js";
@@ -24,7 +25,7 @@ export interface Snapshot {
 
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
-export function gateway(start: string, url: string, owner: World["owner"]) {
+export function gateway(start: string, url: string, owner: World["owner"], compilerTools = true) {
   const embed = process.env.OMNESIS_TEST_EMBEDDER_URL ?? "http://127.0.0.1:8001";
   if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(embed).hostname))
     throw new Error("Use a loopback embedder");
@@ -37,14 +38,25 @@ export function gateway(start: string, url: string, owner: World["owner"]) {
     extraInference: {
       backends: { bench: { type: "http", url }, localembed: { type: "http", url: embed } },
       assignments: {
+        // The compiler borrows its read-only tools from the interactive agent service.
+        ...(compilerTools ? { agent: "bench/compiler" } : {}),
         "watch-compiler": "bench/compiler",
         "watch-judge": "bench/judge",
         embedder: "localembed/" + embedder,
       },
     },
   });
+  // A single boundary can drain many sequential judge retries before
+  // sending headers. Keep a wall-clock bound independent of model timeouts.
   const tick = (at: string, beforeArrival = false, indexExternalIds: string[] = []) =>
-    h.gatewayJson<Snapshot>("/admin/watch/replay", post({ at, beforeArrival, indexExternalIds }));
+    h.gatewayJson<Snapshot>(
+      "/admin/watch/replay",
+      {
+        ...post({ at, beforeArrival, indexExternalIds }),
+        signal: AbortSignal.timeout(30 * 60_000),
+      },
+      fetchAllowingSlowResponse,
+    );
   return {
     async start() {
       await h.start();

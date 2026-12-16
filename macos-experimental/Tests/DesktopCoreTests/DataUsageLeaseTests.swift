@@ -1305,6 +1305,28 @@ final class DataUsageLeaseTests: XCTestCase {
         ))
     }
 
+    func testRestoreChildrenCanPrepareVerifyAndRollBackWithoutReadmittingTheHost() {
+        for inherited in [false, true] {
+            XCTAssertTrue(DesktopDataUsageLease.allowsRestore(phase: "stopping", inheriting: inherited))
+            for phase in ["backed-up", "verifying", "rolling-back"] {
+                XCTAssertEqual(DesktopDataUsageLease.allowsRestore(phase: phase, inheriting: inherited), inherited)
+            }
+            for phase in [
+                "staged",
+                "publishing",
+                "published",
+                "committed",
+                "starting",
+                "complete",
+                "rolled-back",
+                "recovery-required",
+                "unknown",
+            ] {
+                XCTAssertFalse(DesktopDataUsageLease.allowsRestore(phase: phase, inheriting: inherited))
+            }
+        }
+    }
+
     func testFailedRestoreStartCanRollBackButCannotRepublishAsNewRestore() throws {
         try retire()
         let parent = URL(fileURLWithPath: scope.configDir + ".bootstrap")

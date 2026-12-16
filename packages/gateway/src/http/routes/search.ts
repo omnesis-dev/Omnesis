@@ -149,6 +149,8 @@ export function mountSearchRoutes(app: RouteApp, deps: SearchRoutesDeps): void {
     // strip it here to keep the public /search route byte-identical — a client
     // can never surface the hidden cognitive mirrors through unscoped search.
     delete body.cognitiveProjection;
+    // `literal` is likewise for in-process callers that pass prose, not a typed query.
+    delete body.literal;
 
     try {
       const graphContext =

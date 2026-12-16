@@ -49,6 +49,7 @@ import {
   CodexRuntimeLifecycleConflictError,
 } from "./codex-runtime-lifecycle.js";
 import { CodexRuntimeUpdater } from "./codex-runtime-updater.js";
+import { laneToolTimeoutMs } from "./lane-tool-timeout.js";
 import type { ConfigStore } from "../config-store.js";
 
 export { parseCodexDeviceLoginOutput } from "./codex-runtime-lifecycle.js";
@@ -314,6 +315,7 @@ export class CodexRuntimeService {
       workspaceDir: this.workspaceDir,
       runtime,
       maxToolIterations: opts.maxToolIterations,
+      toolTimeoutMs: laneToolTimeoutMs(opts.lane),
       finalAnswerOnly: opts.lane === "inference",
     });
   }

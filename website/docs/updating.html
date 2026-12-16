@@ -302,16 +302,18 @@
         <h3 id="command-line-restore">From the command line</h3>
         <p>
           <code>omnesis restore &lt;backup-dir&gt;</code> puts a backup back into a configuration
-          directory, <code>~/.config/omnesis/</code> or the one <code>--target</code> names. It
-          replaces what a backup holds: the databases, <code>omnesis.json</code>,
-          <code>OMNESIS.md</code>, tokens, config secrets, pasted API keys, sweeps, TLS certificates
-          and the recovery envelope. An item of that kind the backup does not hold is removed, so an
-          index the backup was taken without does not survive beside the restored documents; the
-          gateway rebuilds it, and the search graph, at its next start. Everything else in the
-          directory stays as it was: other backups, models, exports, logs, the keyring passphrase
-          file and the keyring's own entries, and a Docker install's Compose file. In
-          <code>.env</code>, the image tag, the keyring settings and the gateway port stay this
-          machine's.
+          directory, <code>~/.config/omnesis/</code> or the one <code>--target</code> names. Before
+          replacing anything, restore checks for a nonempty database and compares each listed file
+          or directory with the byte count in the backup manifest. If a copy is incomplete, copy the
+          backup again. These checks also apply with <code>--force</code>. Restore replaces the
+          databases, <code>omnesis.json</code>, <code>OMNESIS.md</code>, tokens, config secrets,
+          pasted API keys, sweeps, TLS certificates and the recovery envelope. An item of that kind
+          the backup does not hold is removed, so an index the backup was taken without does not
+          survive beside the restored documents; the gateway rebuilds it, and the search graph, at
+          its next start. Everything else in the directory stays as it was: other backups, models,
+          exports, logs, the keyring passphrase file and the keyring's own entries, and a Docker
+          install's Compose file. In <code>.env</code>, the image tag, the keyring settings and the
+          gateway port stay this machine's.
         </p>
         <p>
           Restoring over an existing corpus needs <code>--force</code>. The restore unpacks the

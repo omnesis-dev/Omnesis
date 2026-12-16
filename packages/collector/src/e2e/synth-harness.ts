@@ -1369,8 +1369,12 @@ export class SyntheticE2EHarness {
    * missing field on an error envelope. Callers exercising a non-2xx use
    * {@link gatewayFetch}, or match `status` on the rejection.
    */
-  async gatewayJson<T = unknown>(path: string, init?: RequestInit): Promise<T> {
-    return gatewayJson<T>(this.endpoint(), path, init);
+  async gatewayJson<T = unknown>(
+    path: string,
+    init?: RequestInit,
+    transport: typeof fetch = fetch,
+  ): Promise<T> {
+    return gatewayJson<T>({ ...this.endpoint(), transport }, path, init);
   }
 
   /** The raw response, for callers asserting on a non-2xx status or body. */

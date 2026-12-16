@@ -60,6 +60,21 @@ when selected. Every group sees the same background. The simulated arrival time 
 each daily background batch is 23:55 UTC. Use the group manifest and source IDs to
 interpret results. Larger runs can require substantial local indexing time and model quota.
 
+### Compiler retrieval
+
+By default WatchBench also assigns the interactive agent role to its isolated
+compiler backend. This starts the service that provides the compiler with the
+gateway's read-only tools. A compiler turn missing `search_many` invalidates
+the run. The report counts turns offered tools and tool calls requested.
+Inspect `calls.json` for names and `answers.jsonl` for returned evidence.
+A request alone does not establish a successful lookup.
+
+Use `--no-compiler-tools` to reproduce the original setup, including when
+replaying recordings made before this change. Live recovery requires a matching
+tool configuration in the manifest. Tool replay ignores known execution timings, local fetch update times
+and the matching index timestamps of a completed scan. Differences in evidence
+or ranking still cause a cassette miss.
+
 ### Using GPT via Codex
 
 Sign in to Codex and refresh the local model list first. The pinned CLI needs
@@ -182,5 +197,7 @@ Watch journal, the compiler's historical preflight, recall and judges. Provider 
 raw provider parsing, physical notification delivery and background item recompilation are
 outside the measurement. A synthetic-only gateway clock advances through deadlines even with
 no new arrivals. At the exact deadline an arriving cancellation gets a chance to win.
-Model timeouts and index waits still use wall time. With the synthetic clock disabled,
+Model timeouts and index waits still use wall time. A replay step can spend up to
+30 minutes draining due work, including sequential judge retries. Individual model
+deadlines still apply. With the synthetic clock disabled,
 the normal gateway scheduler owns these operations.
