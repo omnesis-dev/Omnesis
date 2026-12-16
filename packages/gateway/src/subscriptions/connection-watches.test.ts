@@ -2655,6 +2655,18 @@ describe("delivery tickets for a connection's push stream", () => {
     h.compileGate = null;
   });
 
+  it("no longer counts a watch deleted after its compile settled as kept", async () => {
+    const started = await h.service.start(maya, {
+      condition: "A fictional parcel receipt arrives.",
+      idempotencyKey: "settled-compile-kept",
+    });
+    if (started.status !== "ready") throw new Error("expected completed compilation");
+    const keeper = { grantId: maya.grantId, agent: null };
+    expect(h.service.keepsStandingWatch(keeper, started.watch.watchId)).toBe(true);
+    await h.service.delete(maya, started.watch.watchId);
+    expect(h.service.keepsStandingWatch(keeper, started.watch.watchId)).toBe(false);
+  });
+
   it("does not mint a new ticket from a settled compile after its watch is deleted", async () => {
     const started = await h.service.start(maya, {
       condition: "A fictional parcel receipt arrives.",

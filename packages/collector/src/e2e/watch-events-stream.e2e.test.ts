@@ -640,17 +640,27 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     await reviewer?.close();
   }, 30_000);
 
-  test("only the claude-code client is offered get_watch_ticket", async () => {
-    expect(await toolNames({})).toEqual(
+  test("every client is offered get_watch_ticket, and only the plugin is spared check_watch_firings", async () => {
+    const plugin = await toolNames({});
+    expect(plugin).toEqual(
       expect.arrayContaining(["create_watch", "get_watch", "get_watch_ticket"]),
     );
-    // Another client that declares MCP Events gets the watch tools, but no ticket tool.
+    expect(plugin).not.toContain("check_watch_firings");
+    // Another client gets the ticket tool too, for a helper of its own, and
+    // checks for firings itself.
     const other = await toolNames({
       userAgent: "example-agent/1.0",
       clientCapabilities: { extensions: { [EVENTS_EXTENSION]: {} } },
     });
-    expect(other).toEqual(expect.arrayContaining(["create_watch", "get_watch"]));
-    expect(other).not.toContain("get_watch_ticket");
+    expect(other).toEqual(
+      expect.arrayContaining([
+        "create_watch",
+        "get_watch",
+        "get_watch_ticket",
+        "check_watch_firings",
+      ]),
+    );
+    // A watch the connection does not keep gets no ticket.
     const refused = await rpc(
       "tools/call",
       { name: "get_watch_ticket", arguments: { watchId: "watch-unknown" } },

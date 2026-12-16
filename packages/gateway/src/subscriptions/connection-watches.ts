@@ -1815,8 +1815,12 @@ export class ConnectionWatchService {
     if (watch !== null && watch !== undefined) {
       return ownedBy(watch, keeper) ? this.standing(keeper, watch) : false;
     }
+    // A compile that settled made a watch, or nothing; only a running one stands in for it.
     return [...this.compiles.values()].some(
-      (entry) => entry.watchId === watchId && keeperKey(entry.keeper) === keeperKey(keeper),
+      (entry) =>
+        entry.watchId === watchId &&
+        entry.settledAt === null &&
+        keeperKey(entry.keeper) === keeperKey(keeper),
     );
   }
 
@@ -1824,6 +1828,9 @@ export class ConnectionWatchService {
   keepsLifecycleWatch(keeper: WatchKeeper, watchId: string): boolean {
     return (
       this.keepsStandingWatch(keeper, watchId) ||
+      [...this.compiles.values()].some(
+        (entry) => entry.watchId === watchId && keeperKey(entry.keeper) === keeperKey(keeper),
+      ) ||
       ownsWatchLifecycle(this.deps.db, keeper, watchId, this.now())
     );
   }
