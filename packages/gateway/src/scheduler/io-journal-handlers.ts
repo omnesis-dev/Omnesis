@@ -10,7 +10,12 @@
  * the same `IoOps` task table.
  */
 
-import { journalDocumentHistories, type JournalHistoryRequest } from "../watch/journal-document.js";
+import {
+  journalDocumentHistories,
+  journalEventsAfter,
+  journalReplayStart,
+  type JournalHistoryRequest,
+} from "../watch/journal-document.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -18,6 +23,10 @@ type Db = Database.Database;
 export const ioJournalHandlers = {
   "io.watchDocumentHistories": (journal: Db, requests: JournalHistoryRequest[]) =>
     journalDocumentHistories(journal, requests),
+  "io.watchReplayStart": (journal: Db, observedAtIso: string, floorSeq: number) =>
+    journalReplayStart(journal, observedAtIso, floorSeq),
+  "io.watchJournalEvents": (journal: Db, afterSeq: number, limit: number) =>
+    journalEventsAfter(journal, afterSeq, limit),
 } as const;
 
 export type IoJournalHandlers = typeof ioJournalHandlers;

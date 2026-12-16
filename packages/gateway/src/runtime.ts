@@ -3061,6 +3061,14 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         preflight(
           {
             journal: watchV2.store,
+            replay: {
+              start: (observedAtIso, floorSeq) => ioGate.watchReplayStart(observedAtIso, floorSeq),
+              page: async (afterSeq, limit) => {
+                const page = await ioGate.watchJournalEvents(afterSeq, limit);
+                watchV2.store.reportUnreadable(page.unreadable);
+                return page;
+              },
+            },
             journalHistories: (requests) => ioGate.watchDocumentHistories(requests),
             documentText: (document, terms, match) =>
               ioGate.watchDocumentText(document, terms, match),

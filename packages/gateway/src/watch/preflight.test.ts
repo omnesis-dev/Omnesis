@@ -36,7 +36,13 @@ import { openEncryptedSqlite } from "../sqlite-encryption.js";
 import { buildOntologySnapshot } from "./ontology.js";
 import { itemNounOf, perReadCeiling, preflight } from "./preflight.js";
 import { WatchJournalStore } from "./store.js";
-import { journalDocumentHistories } from "./journal-document.js";
+import {
+  journalDocumentHistories,
+  journalEventsAfter,
+  journalReplayStart,
+  type JournalReadHandle,
+  type JournalReplayReader,
+} from "./journal-document.js";
 import type { Db } from "../data/types.js";
 import type { NewJournalEvent } from "./store.js";
 
@@ -46,6 +52,7 @@ const SELF = "0a1b2c3d-0000-4000-8000-000000000001";
 let dir: string;
 let db: Db;
 let journal: WatchJournalStore;
+let replayHandle: Database.Database;
 
 function at(day: number): string {
   return new Date(Date.UTC(2026, 2, day, 9)).toISOString();
@@ -102,14 +109,22 @@ const NO_ANALYTICS: AnalyticsPort = {
   query: () => Promise.resolve({ rows: [], columns: [] } as never),
 };
 
+/** A replay reader answering on `handle`, the way the gateway's io worker does. */
+function replayOn(handle: JournalReadHandle): JournalReplayReader {
+  return {
+    start: (iso, floorSeq) => Promise.resolve(journalReplayStart(handle, iso, floorSeq)),
+    page: (afterSeq, limit) => Promise.resolve(journalEventsAfter(handle, afterSeq, limit)),
+  };
+}
+
 function deps(overrides: { canScore?: boolean; now?: () => number } = {}) {
   return {
     journal: {
       head: () => journal.head(),
-      read: (afterSeq: number, limit: number) => journal.read(afterSeq, limit),
       documentAt: (docId: string, atSeq: number) => journal.documentAt(docId, atSeq),
-      firstSeqAtOrAfter: (iso: string) => journal.firstSeqAtOrAfter(iso),
     },
+    // A second, read-only connection, as the io worker holds.
+    replay: replayOn(replayHandle),
     now: overrides.now ?? (() => Date.UTC(2026, 2, 20, 9)),
     ontology: async () =>
       Ontology.parse(
@@ -156,9 +171,11 @@ beforeEach(() => {
              '{}', ?, ?, ?, ?)`,
   ).run(at(1), at(1), at(1), at(1));
   journal = WatchJournalStore.open(join(dir, "watch.db"), null);
+  replayHandle = openEncryptedSqlite(join(dir, "watch.db"), { readonly: true });
 });
 
 afterEach(() => {
+  replayHandle.close();
   journal.close();
   db.close();
   rmSync(dir, { recursive: true, force: true });

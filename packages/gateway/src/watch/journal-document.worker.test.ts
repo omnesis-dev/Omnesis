@@ -4,7 +4,9 @@
 /**
  * Per-document journal lookups of the watch engine, read ahead on the real io
  * worker against a temp journal: for every document and every position in the
- * journal, the answer equals the journal store's own read. Covered
+ * journal, the answer equals the journal store's own read. A preflight
+ * replay's window — its start and its events — read on the worker likewise
+ * equals the same reads on the journal's own connection. Covered
  * on a plaintext journal with unreadable rows in it, and on an encrypted
  * one, which the worker opens with the key it was started with.
  *
@@ -24,6 +26,8 @@ import { ioGateFromScheduler } from "../scheduler/io-ops.js";
 import { WatchJournalStore, type NewJournalEvent } from "./store.js";
 import {
   JOURNAL_HISTORY_DEPTH,
+  journalEventsAfter,
+  journalReplayStart,
   PrefetchedJournalDocuments,
   type JournalHistoryReader,
 } from "./journal-document.js";
@@ -196,6 +200,40 @@ it("opens an encrypted journal with its own key", async () => {
     );
     expect(found).toBeGreaterThan(20);
   } finally {
+    store.close();
+  }
+}, 60_000);
+
+it("finds a replay's start and reads its events on the worker, as on the journal's own connection", async () => {
+  const path = join(dir, "watch.db");
+  const key = randomBytes(32);
+  const store = WatchJournalStore.open(path, key);
+  const direct = openEncryptedSqlite(path, { key, readonly: true });
+  try {
+    store.commit({ events: history() });
+    const io = await ioWithJournal(path, key);
+    const head = store.head();
+    for (const minute of ["00", "05", "11", "59"]) {
+      const at = `2026-03-01T09:${minute}:00.000Z`;
+      for (const floorSeq of [-100, 0, 3, head - 1]) {
+        expect(await io.watchReplayStart(at, floorSeq), `${at} above ${floorSeq}`).toStrictEqual(
+          journalReplayStart(direct, at, floorSeq),
+        );
+      }
+    }
+    for (const [afterSeq, limit] of [
+      [0, 100],
+      [0, 5],
+      [7, 4],
+      [head, 10],
+    ] as const) {
+      expect(await io.watchJournalEvents(afterSeq, limit)).toStrictEqual(
+        journalEventsAfter(direct, afterSeq, limit),
+      );
+    }
+    expect((await io.watchJournalEvents(0, 100)).events).toStrictEqual(store.read(0, 100));
+  } finally {
+    direct.close();
     store.close();
   }
 }, 60_000);
