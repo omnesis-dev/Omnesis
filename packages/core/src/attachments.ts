@@ -583,10 +583,21 @@ export function isTrivialExtraction(text: string): boolean {
   if (trimmed.length === 0) return true;
   if (/[0-9@]/.test(trimmed)) return false;
   if (/https?:\/\//i.test(trimmed)) return false;
-  const letters = trimmed.match(/\p{L}/gu);
-  if (letters !== null && letters.length >= SUBSTANTIAL_LETTER_COUNT) return false;
-  const tokens = trimmed.match(/\p{L}{2,}/gu);
-  return (tokens?.length ?? 0) < MIN_CONTENT_TOKENS;
+  if (hasMatches(trimmed, /\p{L}/gu, SUBSTANTIAL_LETTER_COUNT)) return false;
+  return !hasMatches(trimmed, /\p{L}{2,}/gu, MIN_CONTENT_TOKENS);
+}
+
+/**
+ * Whether `pattern` (global, never matching empty) matches `text` at least
+ * `count` times. It stops at the `count`th match and keeps no match, so a
+ * part of half a million letters costs a few steps rather than half a
+ * million strings.
+ */
+function hasMatches(text: string, pattern: RegExp, count: number): boolean {
+  pattern.lastIndex = 0;
+  let found = 0;
+  while (found < count && pattern.exec(text) !== null) found++;
+  return found >= count;
 }
 
 /** What every attachment child records about the file that carried it. */
