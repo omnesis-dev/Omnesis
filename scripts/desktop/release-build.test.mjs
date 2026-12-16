@@ -409,8 +409,35 @@ test("desktop preview dispatch binds main, keeps both validation gates and canno
     readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"),
   );
   const jobs = workflow.jobs;
-  const cwd = fileURLToPath(new URL("../..", import.meta.url));
-  const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+  const cwd = await scratch();
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  git("init", "-q");
+  await mkdir(join(cwd, "packages/core"), { recursive: true });
+  await mkdir(join(cwd, "scripts/release"), { recursive: true });
+  await writeFile(
+    join(cwd, "scripts/release/check-product-version.mjs"),
+    "if(process.argv[2] !== 'v1.2.3') process.exit(1);",
+  );
+  await writeFile(join(cwd, "packages/core/package.json"), JSON.stringify({ version: "1.2.3" }));
+  git("add", ".");
+  const commit = () =>
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=test@example.org",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "Revision",
+    );
+  commit();
+  const ancestor = git("rev-parse", "HEAD");
+  commit();
+  const revision = git("rev-parse", "HEAD");
   const output = join(await scratch(), "outputs");
   const run = (id, override = {}) =>
     execFileSync("bash", ["-eu", "-c", jobs.verify.steps.find((step) => step.id === id).run], {
@@ -431,9 +458,15 @@ test("desktop preview dispatch binds main, keeps both validation gates and canno
     { GITHUB_REF: "refs/heads/other" },
     { GITHUB_EVENT_NAME: "push" },
     { GITHUB_SHA: "invalid" },
+    { PREVIEW_SHA: "refs/heads/feature" },
+    { PREVIEW_SHA: "0".repeat(40) },
   ])
     expect(() => run("version", change)).toThrow();
   run("version");
+  expect(await readFile(output, "utf8")).toContain("sha=" + revision);
+  await writeFile(output, "");
+  run("version", { PREVIEW_SHA: ancestor });
+  expect(git("rev-parse", "HEAD")).toBe(ancestor);
   run("arming");
   const fields = Object.fromEntries(
     (await readFile(output, "utf8"))
@@ -442,7 +475,7 @@ test("desktop preview dispatch binds main, keeps both validation gates and canno
       .map((line) => line.split("=")),
   );
   expect(fields).toMatchObject({
-    sha: revision,
+    sha: ancestor,
     preview: "true",
     desktop: "true",
     images: "false",

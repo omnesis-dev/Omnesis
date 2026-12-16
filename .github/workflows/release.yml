@@ -20,6 +20,10 @@ on:
         description: "Existing release tag, or desktop-preview to build installers only from main"
         required: true
         type: string
+      preview_sha:
+        description: "For desktop-preview only, an exact validated main revision (default is current main)"
+        required: false
+        type: string
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref }}
@@ -76,18 +80,28 @@ jobs:
 
       - name: The tag equals the checked-in product version
         id: version
+        env:
+          PREVIEW_SHA: ${{ inputs.preview_sha }}
         run: |
           if [ "$RELEASE_TAG" = desktop-preview ]; then
             test "$GITHUB_EVENT_NAME" = workflow_dispatch
             test "$GITHUB_REF" = refs/heads/main
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            # Validation can take hours while main advances. Only sign an
+            # ancestor of the immutable main dispatch, never an arbitrary ref.
+            candidate="${PREVIEW_SHA:-$GITHUB_SHA}"
+            [[ "$candidate" =~ ^[a-f0-9]{40}$ ]]
+            git merge-base --is-ancestor "$candidate" "$GITHUB_SHA"
+            git checkout --detach "$candidate"
+            test "$(git rev-parse HEAD)" = "$candidate"
             version=$(node -p "require('./packages/core/package.json').version")
             node scripts/release/check-product-version.mjs "v$version"
             echo "version=$version" >> "$GITHUB_OUTPUT"
-            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "sha=$candidate" >> "$GITHUB_OUTPUT"
             echo "preview=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          test -z "${PREVIEW_SHA:-}"
           echo "preview=false" >> "$GITHUB_OUTPUT"
           node scripts/release/check-product-version.mjs "$RELEASE_TAG"
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
