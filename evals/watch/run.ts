@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { z } from "zod";
 import { world as original } from "./world.js";
 import { buildChallenge, stories } from "./challenge.js";
+import { inferenceProfile } from "./models.js";
 import { startInference } from "./inference.js";
 import { replay, type Frozen } from "./replay.js";
 import { embedder } from "./gateway.js";
@@ -127,6 +128,7 @@ async function main() {
     mode,
     compiler,
     judge,
+    profile: inferenceProfile(process.env.WATCHBENCH_BASE_URL),
     embedder,
     budgetUsd,
     prices,
@@ -145,6 +147,7 @@ async function main() {
         mode: z.literal("live"),
         compiler: z.literal(compiler),
         judge: z.literal(judge),
+        profile: z.literal(meta.profile),
         dataset: z.literal(meta.dataset),
         variants: z.literal(variants),
         samples: z.literal(samples),

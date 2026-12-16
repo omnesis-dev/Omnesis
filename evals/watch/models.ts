@@ -10,6 +10,14 @@ import { z } from "zod";
 import { ClaudeCodeRuntime } from "@omnesis/agent";
 import { codexTurn, prepareCodex } from "./codex.js";
 
+// Bump when the prompt adapter or native tool policy changes. Keep
+// potentially sensitive endpoint details out of the saved run manifest.
+export function inferenceProfile(baseUrl?: string) {
+  return baseUrl
+    ? "http-v1:" + createHash("sha256").update(baseUrl).digest("hex")
+    : "cli-claude-v1-codex-v2";
+}
+
 export interface ModelOptions {
   compiler: string;
   judge: string;

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { startInference } from "./inference.js";
-import { startModels, type ModelOptions } from "./models.js";
+import { inferenceProfile, startModels, type ModelOptions } from "./models.js";
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -200,4 +200,11 @@ it("reuses exact prior responses once and records a complete new cassette", asyn
     expect((await playback.post("judge", question)).ok).toBe(true);
   expect(received).toHaveLength(3);
   await expect(start({ mode: "replay", reuse: next })).rejects.toThrow("Reuse");
+});
+
+it("separates live reuse by adapter and endpoint without saving the URL", () => {
+  const endpoint = "https://example.org/v1";
+  expect(inferenceProfile(endpoint)).not.toContain("example.org");
+  expect(inferenceProfile(endpoint)).not.toEqual(inferenceProfile());
+  expect(inferenceProfile(endpoint)).not.toEqual(inferenceProfile(endpoint + "/other"));
 });

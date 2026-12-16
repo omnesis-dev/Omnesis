@@ -84,8 +84,8 @@ Use the same model names, grouping, filters and variant options with
 token-equivalent. Failed calls can consume their reserved estimate.
 
 To recover a live run after an interruption, repeat its command with `--reuse RUN`.
-The runner checks the corpus, grouping, model names, variants, samples and selected
-requests. It starts a fresh gateway, consumes previously recorded answers once per
+The runner checks the corpus, grouping, model names, adapter version, HTTP endpoint digest, variants, samples and selected
+requests. Older manifests without a profile cannot resume live. It starts a fresh gateway, consumes previously recorded answers once per
 matching request, then **uses live inference for any misses**. The new cassette
 contains both kinds of responses. Cost in the new report covers new calls only.
 Use replay mode for a strict offline run.
