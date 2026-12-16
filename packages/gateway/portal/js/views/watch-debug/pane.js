@@ -326,6 +326,7 @@ function documentPredicateRows(filter) {
   return html`
     <${Rows} rows=${[
       [t("debug.watchPane.rowDocId"),filter?.docId],
+      [t("debug.watchPane.rowDocTitle"), typeof filter?.title === "string" ? t("debug.watchPane.exactTitle") : null],
       [t("debug.watchPane.rowBind"),filter?.bind ? code([filter.bind.role,filter.bind.kind,filter.bind.value ? t("debug.watchPane.exactBinding") : "$e.binding"].join(" · ")) : null],
     ]} />
     ${Array.isArray(filter?.metadata) && filter.metadata.length > 0
@@ -356,7 +357,9 @@ function recallAndJudge(node, recallNote) {
   return html`
     ${isPlainObject(node.recall)
       ? html`<${Section} title=${t("debug.watchPane.sectionRecall")}>
-          <p class="watch-pane-note">${recallNote}</p>
+          <p class="watch-pane-note">${node.recall.filtered === true
+            ? t("debug.watchPane.recallFiltered")
+            : recallNote}</p>
           <${Rows}
             rows=${[
               [t("debug.watchPane.rowSemanticQuery"), node.recall.semantic?.query],

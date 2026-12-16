@@ -118,6 +118,30 @@ describe("binding a reported handle without a directory entry", () => {
     expect(trace.firings.map((f) => f.payload)).toEqual([{ doc: docId(2) }]);
   });
 
+  it("filters a future document by its exact title without treating the title as a pattern", async () => {
+    const watch = (title: string) => plan([node(undefined, { title })]);
+    expect((await run(watch("Notice"), [event(1, [])])).firings).toHaveLength(1);
+    for (const other of ["notice", "Not", "Not.*", "Notice "]) {
+      expect((await run(watch(other), [event(1, [])])).firings).toHaveLength(0);
+    }
+  });
+
+  it("requires a specific filter and a judge for unscored nominations", () => {
+    const scoped = {
+      ...node(sender),
+      recall: { filtered: true },
+      judge: { proposition: "A definite answer", output_schema: {} },
+    };
+    expect(watchDslSchema.safeParse(plan([scoped])).success).toBe(true);
+    for (const invalid of [
+      { ...scoped, filter: node(undefined).filter },
+      { ...scoped, filter: node({ role: "sender", kind: "email" }).filter },
+      { ...scoped, judge: undefined },
+      { ...scoped, recall: { filtered: true, semantic: { query: "yes", threshold: 0.1 } } },
+    ])
+      expect(watchDslSchema.safeParse(plan([invalid])).success).toBe(false);
+  });
+
   it("refuses missing and ambiguous identity evidence", () => {
     const who = { role: "sender", emails: [address] };
     expect(
@@ -162,13 +186,13 @@ describe("binding a reported handle without a directory entry", () => {
         {
           id: "msg",
           type: "source.document_item",
-          filter: { source: "chat", bind },
+          filter: { source: "chat", bind, title: "Chat" },
           output_map: { ref: "$e.item.id" },
         },
       ],
       "msg",
     );
-    const events = [false, true].map((matches, i) => {
+    const events = [false, true, true].map((matches, i) => {
       const at = new Date(Date.UTC(2027, 1, 1, 9, i)).toISOString();
       return journalEventSchema.parse({
         seq: i + 1,
@@ -179,7 +203,7 @@ describe("binding a reported handle without a directory entry", () => {
           docId: docId(5),
           sourceId: "chat",
           providerId: "example",
-          title: "Chat",
+          title: i === 2 ? "another channel" : "Chat",
           documentType: "chat",
           bindings: bindingTokens(
             "chat",

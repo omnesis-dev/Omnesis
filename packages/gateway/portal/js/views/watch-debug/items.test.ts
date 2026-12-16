@@ -127,6 +127,31 @@ function openPane(value: unknown, state: unknown = null) {
   );
 }
 
+it.each(["source.document_event", "source.document_item"])(
+  "%s describes exact title matching without repeating the document title in the filter",
+  (type) => {
+    const title = "Private observatory roster";
+    openPane(definition({ title }, type));
+    const filter = sectionTitled("Filter");
+    expect(rowsOf(filter)).toContainEqual(["Document title", "Exact, case-sensitive"]);
+    expect(filter.textContent).not.toContain(title);
+  },
+);
+
+it.each(["source.document_event", "source.document_item"])(
+  "%s explains when every record matching the filter reaches the judge",
+  (type) => {
+    const value = definition({ title: "Observatory roster" }, type);
+    const nodes = value.watch.nodes.map((node) =>
+      node.id === "messages" ? { ...node, recall: { filtered: true } } : node,
+    );
+    openPane({ watch: { ...value.watch, nodes } });
+    const recall = sectionTitled("Recall");
+    expect(recall.querySelector(".watch-pane-note")?.textContent).toBe("Judge every matching record");
+    expect(rowsOf(recall)).toEqual([]);
+  },
+);
+
 it("the pane shows every member of an item node's filter, then its recall and judge", () => {
   openPane(definition(), STATE);
   expect(watchStateNames(STATE).get(MAYA)).toBe("Maya Reeves");

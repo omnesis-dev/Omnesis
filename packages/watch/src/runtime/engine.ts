@@ -1887,6 +1887,7 @@ export class WatchEngine {
 
     if (node.filter.docId !== undefined && node.filter.docId !== document.docId)
       return "document id";
+    if (node.filter.title !== undefined && node.filter.title !== document.title) return "title";
     if (node.filter.bind && "item" in document && document.item.author?.kind !== "person")
       return "missing item author";
     if (node.filter.bind && !resolveBinding(node.filter.bind, document.bindings, document.sourceId))
@@ -2071,7 +2072,7 @@ export class WatchEngine {
     if (!item.hasText) return decline("the item has no words of its own");
 
     const reasons: string[] = [];
-    let nominated = false;
+    let nominated: boolean = recall.filtered === true;
     let literalMatch = false;
     let unscored = false;
 
@@ -2383,7 +2384,7 @@ export class WatchEngine {
     const document = held.event;
     const recall = node.recall!;
     const reasons: string[] = [];
-    let nominated = false;
+    let nominated: boolean = recall.filtered === true;
     let literalMatch = false;
 
     // The arms are OR-composed: the first that nominates ends the question,

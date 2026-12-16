@@ -586,6 +586,8 @@ it("teaches the compiler how to choose and constrain model nodes", () => {
 it("plans future evidence, crossing rules, and replaceable timers", () => {
   const instructions = promptPrefix({ ...context(), retrieval: ["search_many"] })[0]!.content;
   for (const fragment of [
+    "filter.title",
+    '"filtered":true',
     "filter.bind",
     "$e.binding",
     "stateful.collection",

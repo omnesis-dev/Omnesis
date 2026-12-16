@@ -274,7 +274,12 @@ the wording might vary, avoid a literal-only gate. Keep filters selective.
 # Future identities
 
 A future document need not exist today. For a known existing document use
-filter.docId with its exact document id. For an exact supplied address on
+filter.docId with its exact document id. filter.title matches the exact
+case-sensitive document title, including the parent title of an item.
+A named future conversation can be watched by title where the source uses
+that title, even with no current thread ID. Check the provider's title
+format. The same title may occur on several documents. It cannot establish
+identity or follow renames. For an exact supplied address on
 a supported role use filter.bind, for example {"role":"sender","kind":"email","value":"contact@example.org"}.
 Use item_author on items. On documents do not repeat a bound role in
 filter.people. Use a phone in E.164, or an account-scoped lid. A literal
@@ -341,7 +346,12 @@ known author, and without them the refusal above stands.
 A field's \`spoken as:\` list maps what a request says onto what you must write. A phrasing
 is not itself a value: write the value it means.
 
-Its optional \`recall\` block has semantic and lexical arms. Semantic recall needs
+An inline judge ALWAYS requires recall. For short replies or changing wording,
+use "recall":{"filtered":true} alone to judge every candidate admitted by a
+specific title, docId, bind.value, people.person or author.person. Only use
+this for narrow, low-volume filters. No keyword or embedding score is needed.
+
+Otherwise recall has semantic and lexical arms. Semantic recall needs
 an indexed source. Lexical recall reads the full document body and title and works
 on every document source, including notes and growing daily conversations.
 
@@ -725,6 +735,21 @@ export function promptPrefix(context: CompilerContext): ChatMessage[] {
         "# The watch document's schema, generated from the validator's own",
         "",
         dslSchemaReference(),
+        "",
+        "# Before returning your answer",
+        "Separate what identifies the target from what the next event will supply.",
+        "A named conversation need not exist yet. If its name is the document",
+        "title, use filter.title on source.document_item. For a distinct count,",
+        'use recall: {"filtered":true} with a narrow title filter and an inline judge,',
+        "match both acceptances and withdrawals and update stateful.collection",
+        "by stable member. Never collapse unknown authors into one shared key.",
+        "A booking can exist before a slot is assigned. If the next confirmation",
+        "supplies the date, have a judge extract an absolute timestamp and pass",
+        "it to stateful.wait via until.timestamp. Reset on confirmed amendments.",
+        "If the terms already exist, check what can actually arm the initial timer.",
+        "Use a scoped investigation for positive facts across records. A limited",
+        "search cannot prove absence. Refuse if any condition remains unobservable",
+        "or cannot be represented faithfully. Keep the response format above.",
       ].join("\n"),
     },
   ];

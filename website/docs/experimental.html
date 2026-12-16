@@ -3236,8 +3236,15 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <code>"bind": {"role": "sender", "kind": "email", "value": "orders@example.org"}</code>
           inside a document filter matches the address reported by a source with that role. For
           individual messages use <code>item_author</code>. A name alone cannot establish the match.
-          To follow one existing document, use <code>filter.docId</code>. Older journal entries
-          without the identifier cannot establish a match during replay.
+          Use <code>filter.title</code> for an exact, case-sensitive document title, including the
+          parent title of a message. It can match multiple documents with the same title. To follow
+          one existing document, use <code>filter.docId</code>. Older journal entries without the
+          identifier cannot establish a match during replay.
+        </p>
+        <p>
+          For short replies, <code>"recall": {"filtered": true}</code> sends each matching candidate
+          directly to the judge. This requires a specific document ID, title, address or person. Use
+          it only for low-volume filters. Busy conversations can cause many model calls.
         </p>
         <p>
           A trial reports how many incoming records passed each document or message filter. If a

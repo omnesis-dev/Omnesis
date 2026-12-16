@@ -43,6 +43,16 @@ function itemNode(filter: Record<string, unknown> = {}, rest: Record<string, unk
   };
 }
 
+test.each(["source.document_event", "source.document_item"])(
+  "%s reports a document title filter without exposing the title",
+  (type) => {
+    const title = "Private observatory roster";
+    const summary = watchNodeSummary({ type, filter: { title } });
+    expect(summary).toContain("Document title");
+    expect(summary).not.toContain(title);
+  },
+);
+
 const LABELS: Record<string, string> = { "whatsapp-messages": "WhatsApp", "apple-notes": "Notes" };
 const NOUNS: Record<string, string> = {
   "whatsapp-messages": "message",

@@ -889,6 +889,22 @@ describe("reading an item's words", () => {
 describe("semantic recall on an item", () => {
   const SEMANTIC = { semantic: { query: "an unpaid invoice", threshold: 0.4 } };
 
+  it("judges short replies in the named conversation without a score", async () => {
+    const words = new Words().set("m1-1", "Yes").set("m2-1", "Yes");
+    const { judge, asked } = judgeWith(() => YES);
+    const trace = await run(
+      single({
+        filter: { title: "maya — 1 June" },
+        recall: { filtered: true },
+        judge: ABOUT_INVOICE,
+      }),
+      [message({ seq: 1, id: "m1" }), message({ seq: 2, id: "m2", channel: "other" })],
+      { words, judge },
+    );
+    expect(asked.map((r) => r.item?.id)).toEqual(["m1"]);
+    expect(firedItems(trace)).toEqual(["m1"]);
+  });
+
   it("scores the item's own words and judges those it nominates", async () => {
     const words = new Words().set("m1-1", "You still owe me for March").set("m2-1", "Lunch?");
     const requests: ItemRecallRequest[] = [];

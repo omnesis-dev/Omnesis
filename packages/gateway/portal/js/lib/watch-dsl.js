@@ -120,6 +120,7 @@ const NODE_SUMMARIES = {
     const documentType = textList(filter.documentType);
     if (documentType) parts.push(documentType);
     if (filter.docId) parts.push(t("debug.watchPane.rowDocId"));
+    if (typeof filter.title === "string") parts.push(t("debug.watchPane.rowDocTitle"));
     if (filter.bind?.role && filter.bind?.kind) parts.push(`${filter.bind.role} · ${filter.bind.kind}`);
     const events = textList(filter.event);
     if (events) parts.push(`on ${events}`);
@@ -144,6 +145,7 @@ const NODE_SUMMARIES = {
     const documentType = textList(filter.documentType);
     if (documentType) parts.push(documentType);
     if (filter.docId) parts.push(t("debug.watchPane.rowDocId"));
+    if (typeof filter.title === "string") parts.push(t("debug.watchPane.rowDocTitle"));
     if (filter.bind?.role && filter.bind?.kind) parts.push(`${filter.bind.role} · ${filter.bind.kind}`);
     const required = wordList(stringList(filter.flags?.required).map(itemFlagLabel), "conjunction");
     if (required) parts.push(t("debug.watchItem.flagsRequired", { flags: required }));

@@ -131,7 +131,7 @@ const personPredicateSchema = z
  * arm did the nominating; the judge is the only thing that turns a nomination
  * into a signal, and it is mandatory wherever `recall` appears.
  *
- * Two arms today, and they are blind in opposite places. Embedding similarity
+ * The two text arms are blind in opposite places. Embedding similarity
  * captures meaning and is near-useless on rare tokens — an order number scored
  * 0.066 against a 0.35 floor on a document where a topical phrase fired, which
  * is why identifier requests were refused outright. Literal terms are exact
@@ -139,6 +139,8 @@ const personPredicateSchema = z
  */
 const recallSchema = z
   .object({
+    // Explicitly nominate every record passing a narrow structural filter.
+    filtered: z.literal(true).optional(),
     semantic: z
       .object({
         query: z.string().min(1),
@@ -195,9 +197,15 @@ const recallSchema = z
       .optional(),
   })
   .strict()
-  .refine((recall) => recall.semantic !== undefined || recall.lexical !== undefined, {
-    message: "recall needs at least one arm: semantic, lexical, or both",
-  });
+  .refine(
+    (recall) => {
+      const text = recall.semantic !== undefined || recall.lexical !== undefined;
+      return recall.filtered ? !text : text;
+    },
+    {
+      message: "choose filtered alone or at least one of semantic and lexical",
+    },
+  );
 
 const judgeSchema = z
   .object({
@@ -228,6 +236,8 @@ const documentFilterShape = {
   source: stringOrArray,
   /** An exact gateway document id, independent of directory or corpus presence. */
   docId: z.uuid().optional(),
+  /** Exact event-time parent title. Never a unique identifier. */
+  title: z.string().min(1).max(1024).optional(),
   /** A stable address on an event, optionally resolved when the event arrives. */
   bind: bindingSchema.optional(),
   documentType: stringOrArray.optional(),
@@ -261,6 +271,27 @@ const JUDGE_NEEDS_A_NOMINATION = {
   path: ["recall"],
 };
 
+function scopedRecall(node: {
+  recall?: z.infer<typeof recallSchema> | undefined;
+  filter: {
+    title?: string | undefined;
+    docId?: string | undefined;
+    bind?: z.infer<typeof bindingSchema> | undefined;
+    people?: z.infer<typeof personPredicateSchema>[] | undefined;
+    author?: { person?: string | string[] | undefined } | undefined;
+  };
+}): boolean {
+  const f = node.filter;
+  return (
+    !node.recall?.filtered ||
+    !!(f.docId || f.title || f.bind?.value || f.author?.person || f.people?.some((p) => p.person))
+  );
+}
+const FILTERED_SCOPE = {
+  message: "filtered recall needs a specific document id, title, address or person",
+  path: ["filter"],
+};
+
 const documentEventSourceSchema = z
   .object({
     ...nodeBase,
@@ -274,6 +305,7 @@ const documentEventSourceSchema = z
     ...recallAndJudgeShape,
   })
   .strict()
+  .refine(scopedRecall, FILTERED_SCOPE)
   .refine(nominationNeedsAJudge, NOMINATION_NEEDS_A_JUDGE)
   .refine(
     (node) => node.judge === undefined || node.recall !== undefined,
@@ -344,6 +376,7 @@ const documentItemSourceSchema = z
     ...recallAndJudgeShape,
   })
   .strict()
+  .refine(scopedRecall, FILTERED_SCOPE)
   .refine(nominationNeedsAJudge, NOMINATION_NEEDS_A_JUDGE)
   .refine(
     (node) => node.judge === undefined || node.recall !== undefined,
