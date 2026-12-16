@@ -9,6 +9,7 @@ import { lstat, mkdir, mkdtemp, open, readFile, realpath, writeFile } from "node
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { waitForChild } from "../lib/check-process.mjs";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 import { treeFingerprint } from "../nx/tree-state.mjs";
@@ -318,6 +319,67 @@ export function releasedContainerArguments({
   ];
 }
 
+const printedTailBytes = 4096;
+const secretName = /TOKEN|SECRET|PASS|KEY|AUTH|CREDENTIAL|COOKIE|SESSION/iu;
+const secretPatterns = [
+  [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/giu, "$1 [redacted]"],
+  [
+    /([?&;](?:[a-z_-]*token|password|secret|signature|sig|key|x-amz-[a-z-]+)=)[^&\s"';]+/giu,
+    "$1[redacted]",
+  ],
+  [/(\/\/)[^/\s:@]+:[^/\s@]+@/gu, "$1[redacted]@"],
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/gu, "[redacted]"],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/gu, "[redacted]"],
+];
+
+/**
+ * The last few KiB of a failed step's combined output, made safe to print in a CI log:
+ * terminal control sequences are removed, progress-bar carriage returns become line
+ * breaks, the value of every environment variable whose name suggests a credential is
+ * replaced, and so is anything shaped like a credential. The full capped tail stays in
+ * the private evidence directory.
+ */
+export function printableOutputTail(tail, env = {}) {
+  let text = Buffer.from(tail.subarray(-printedTailBytes)).toString("utf8");
+  // A cut through the middle of a line could start with part of a value no pattern
+  // recognizes any more, so a truncated tail starts at its first whole line.
+  const firstBreak = text.indexOf("\n");
+  if (tail.length > printedTailBytes && firstBreak >= 0) text = text.slice(firstBreak + 1);
+  text = text
+    // eslint-disable-next-line no-control-regex -- removes terminal escape sequences
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, "")
+    .replace(/\r\n?/gu, "\n")
+    .replace(/[^\n\t\P{Cc}]/gu, "");
+  const values = Object.entries(env)
+    .filter(([name, value]) => secretName.test(name) && typeof value === "string")
+    .map(([, value]) => value)
+    .filter((value) => value.length >= 6)
+    .sort((a, b) => b.length - a.length);
+  for (const value of values) text = text.split(value).join("[redacted]");
+  for (const [pattern, replacement] of secretPatterns) text = text.replace(pattern, replacement);
+  return text
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => `  | ${line}`)
+    .join("\n");
+}
+
+function describeFailedStep(stage, closed, env) {
+  const outcome = closed.forced
+    ? `stopped at its ${closed.limitMs} ms limit`
+    : closed.exitCode === null
+      ? "did not report an exit code"
+      : `exited ${closed.exitCode}`;
+  const shown = Math.min(closed.tail.length, printedTailBytes);
+  const body = printableOutputTail(closed.tail, env);
+  return (
+    `Released peer ${stage} step failed: ${outcome} after ${closed.elapsedMs} ms; ` +
+    (body
+      ? `last ${shown} of ${closed.seenBytes} output bytes:\n${body}\n`
+      : "it wrote no output.\n")
+  );
+}
+
 async function command(executable, args, { signal, env, cwd, milliseconds = 30000, onClosed }) {
   signal?.throwIfAborted();
   const started = performance.now();
@@ -379,6 +441,7 @@ async function command(executable, args, { signal, env, cwd, milliseconds = 3000
     elapsedMs: Math.round(finished - started),
     limitMs: milliseconds,
     forced,
+    exitCode: failure ? null : code,
   });
   if (failure) throw failure;
   if (forced || code !== 0) throw Error("Released fixture command failed");
@@ -481,9 +544,12 @@ async function receipt(path) {
   }
 }
 
+const pullMilliseconds = 900000;
+const pullRetryMinimumMilliseconds = 30000;
+
 /**
- * Docker and sync executables are injectable only by unit callers, never via the runtime
- * environment.
+ * Docker and sync executables, and the pause before each pull retry, are injectable only
+ * by unit callers, never via the runtime environment.
  */
 export async function runReleasedPeerContainer({
   root,
@@ -494,6 +560,7 @@ export async function runReleasedPeerContainer({
   docker = "docker",
   sync = "sync",
   env = process.env,
+  pullRetryDelaysMs = [2000, 10000],
 }) {
   direction = releasedDirection(direction);
   if (process.platform !== "linux") throw Error("Released peer container requires Linux");
@@ -555,6 +622,8 @@ export async function runReleasedPeerContainer({
       process.stdout.write(
         `Released peer ${stage} step: ${closed.elapsedMs} ms${closed.forced ? ` (stopped; limit ${closed.limitMs} ms)` : ""}\n`,
       );
+      if (closed.forced || closed.exitCode !== 0)
+        process.stdout.write(describeFailedStep(stage, closed, env));
       phases.push({ ...closed, number, stage });
     };
   };
@@ -566,6 +635,33 @@ export async function runReleasedPeerContainer({
       milliseconds,
       onClosed: capture(args[0]),
     });
+  // A pull of a digest-pinned reference is idempotent, so a registry or network error
+  // that ends the command on its own is retried within the one pull budget. A pull
+  // stopped by its limit, its output bound or cancellation is not retried.
+  const pullWithRetry = async () => {
+    const deadline = performance.now() + pullMilliseconds;
+    for (let attempt = 1; ; attempt++) {
+      const remaining = Math.round(deadline - performance.now());
+      try {
+        return await execute(["pull", "--platform", pin.platform, pin.reference], true, remaining);
+      } catch (error) {
+        const last = phases.at(-1);
+        const wait = pullRetryDelaysMs[attempt - 1];
+        if (
+          wait === undefined ||
+          last?.stage !== "pull" ||
+          last.forced ||
+          signal?.aborted ||
+          deadline - performance.now() - wait < pullRetryMinimumMilliseconds
+        )
+          throw error;
+        process.stdout.write(
+          `Retrying the released image pull in ${wait} ms (attempt ${attempt + 1} of ${pullRetryDelaysMs.length + 1}).\n`,
+        );
+        await delay(wait, undefined, signal ? { signal } : undefined);
+      }
+    }
+  };
   const inspect = async () =>
     ownedContainer(
       JSON.parse(await execute(["container", "inspect", id], false)),
@@ -580,7 +676,7 @@ export async function runReleasedPeerContainer({
     if (!native.includes(daemon))
       throw Error("Released collector requires a matching native Linux Docker daemon");
     process.stdout.write(`Preparing the digest-pinned ${direction} image.\n`);
-    await execute(["pull", "--platform", pin.platform, pin.reference], true, 900000);
+    await pullWithRetry();
     verifiedImage = verifyReleasedCollectorImage(
       JSON.parse(await execute(["image", "inspect", pin.reference])),
       architecture,
