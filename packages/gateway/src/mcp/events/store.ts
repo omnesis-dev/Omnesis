@@ -1187,7 +1187,7 @@ export function settleWebhookDelivery(
   })();
 }
 
-/** Bounded retention: old events, settled messages and ended webhooks. */
+/** Bounded retention: old events, settled messages, ended webhooks and long-idle pollers. */
 export function pruneMcpEvents(db: Db, input: { now: number; limit: number }): number {
   return db.transaction((): number => {
     let removed = 0;
@@ -1231,6 +1231,12 @@ export function pruneMcpEvents(db: Db, input: { now: number; limit: number }): n
             WHERE revoked_at IS NOT NULL AND revoked_at < ? LIMIT ?)`,
       )
       .run(input.now - 7 * 24 * 60 * 60_000, input.limit).changes;
+    removed += db
+      .prepare(
+        `DELETE FROM mcp_event_polls WHERE id IN (
+           SELECT id FROM mcp_event_polls WHERE last_polled_at < ? LIMIT ?)`,
+      )
+      .run(input.now - MCP_EVENT_RETENTION_MS, input.limit).changes;
     return removed;
   })();
 }

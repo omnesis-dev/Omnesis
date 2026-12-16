@@ -142,6 +142,11 @@ export interface McpToolInvocationSubject {
   instructionsChange?: boolean;
   /** `create_watch` answered while the compile was still running. */
   compiling?: boolean;
+  /**
+   * `get_watch_ticket` asked for by the agent itself, not by the Claude Code
+   * plugin's helper fetching its own ticket.
+   */
+  fromModel?: boolean;
 }
 
 export interface McpToolInvocationAuditInput {

@@ -144,7 +144,7 @@ const streamParams = z
   .passthrough();
 const anyResult = z.object({}).passthrough();
 
-interface StreamContext {
+interface StreamContext extends KeeperReadContext {
   mcpReq: {
     id: string | number;
     signal: AbortSignal;
@@ -173,46 +173,8 @@ async function serveEventStream(
   const parsed = streamParams.safeParse(raw ?? {});
   if (!parsed.success) throw new ProtocolError(EVENTS_ERROR.invalidParams, "Invalid params.");
   const input = parsed.data;
-  const headerName = context.http?.req?.headers?.get("mcp-name");
-  if (headerName !== null && headerName !== undefined && headerName !== input.name) {
-    throw new ProtocolError(-32020, "The Mcp-Name header must match params.name.");
-  }
-  if (input.name !== WATCH_FIRED_EVENT) {
-    throw new ProtocolError(EVENTS_ERROR.notFound, "Unknown event.", { kind: "event" });
-  }
-  const args = watchFiredArgumentsSchema.safeParse(input.arguments ?? {});
-  if (!args.success) {
-    throw new ProtocolError(EVENTS_ERROR.invalidParams, "Invalid event arguments.");
-  }
+  const { watchId, cursor } = await admitKeeperRead(deps, input, context, log, now());
   const { scope } = deps;
-  let watchId: string | null = args.data.watchId ?? null;
-  if (scope.ticket) {
-    if (watchId !== null && watchId !== scope.ticket.watchId) {
-      throw new ProtocolError(
-        EVENTS_ERROR.forbidden,
-        "This ticket receives only its own watch's firings.",
-      );
-    }
-    watchId = scope.ticket.watchId;
-  } else if (watchId !== null && !deps.keepsWatch(watchId)) {
-    throw new ProtocolError(EVENTS_ERROR.notFound, "No such watch.", { kind: "watch" });
-  }
-  const access =
-    scope.ticket && input.includeLifecycle !== true && watchId && !deps.keepsWatch(watchId)
-      ? "ended"
-      : deps.access();
-  if (access === "ended") {
-    await endTicket(deps, now(), log);
-    throw new ProtocolError(EVENTS_ERROR.notFound, "This watch has ended.", { kind: "watch" });
-  }
-  if (access === "held") {
-    throw new ProtocolError(EVENTS_ERROR.forbidden, "This stream may not receive firings now.");
-  }
-  let cursor: { sequence: number; issuedAt: number } | null = null;
-  if (input.cursor !== null && input.cursor !== undefined) {
-    cursor = decodeCursor(input.cursor);
-    if (!cursor) throw new ProtocolError(EVENTS_ERROR.invalidParams, "Unknown cursor.");
-  }
   const heartbeatMs = Math.min(
     timing.maxHeartbeatMs,
     Math.max(timing.minHeartbeatMs, input.heartbeatMs ?? timing.defaultHeartbeatMs),
@@ -313,10 +275,7 @@ async function serveEventStream(
       }
       if (now() - lastCheck >= timing.recheckMs) {
         lastCheck = now();
-        const access =
-          scope.ticket && input.includeLifecycle !== true && watchId && !deps.keepsWatch(watchId)
-            ? "ended"
-            : deps.access();
+        const access = keeperReadAccess(deps, watchId, input.includeLifecycle === true);
         if (access === "ended") {
           ended = "watch ended";
           await endTicket(deps, now(), log);
@@ -369,8 +328,98 @@ async function serveEventStream(
   }
 }
 
-/** Revoke every ticket of a ticket stream's watch, which has ended. */
-async function endTicket(deps: EventStreamDeps, at: number, log: Logger): Promise<void> {
+/** What a stream or a poll asks for: the event, which watch, and where to start. */
+export interface KeeperReadRequest {
+  name: string;
+  arguments?: unknown;
+  cursor?: string | null;
+  includeLifecycle?: boolean;
+}
+
+/** The headers of the HTTP request a read arrived on, when it arrived on one. */
+export interface KeeperReadContext {
+  http?: { req?: { headers?: { get(name: string): string | null } } };
+}
+
+/**
+ * Admit a read of a keeper's events, by push stream or poll: the event must
+ * be the watch event, a ticket reads only its own watch, a sign-in read
+ * narrowed to a watch must name one the keeper keeps, and the read must be
+ * allowed now. Returns the watch read (null for every watch the keeper
+ * keeps) and the decoded cursor; throws the refusal the client reads.
+ */
+export async function admitKeeperRead(
+  deps: Pick<EventStreamDeps, "scope" | "access" | "keepsWatch"> & {
+    writer: Pick<EventStreamWriter, "revokeMcpEventTickets">;
+  },
+  input: KeeperReadRequest,
+  context: KeeperReadContext,
+  log: Logger,
+  at: number,
+): Promise<{ watchId: string | null; cursor: { sequence: number; issuedAt: number } | null }> {
+  const headerName = context.http?.req?.headers?.get("mcp-name");
+  if (headerName !== null && headerName !== undefined && headerName !== input.name) {
+    throw new ProtocolError(-32020, "The Mcp-Name header must match params.name.");
+  }
+  if (input.name !== WATCH_FIRED_EVENT) {
+    throw new ProtocolError(EVENTS_ERROR.notFound, "Unknown event.", { kind: "event" });
+  }
+  const args = watchFiredArgumentsSchema.safeParse(input.arguments ?? {});
+  if (!args.success) {
+    throw new ProtocolError(EVENTS_ERROR.invalidParams, "Invalid event arguments.");
+  }
+  const { scope } = deps;
+  let watchId: string | null = args.data.watchId ?? null;
+  if (scope.ticket) {
+    if (watchId !== null && watchId !== scope.ticket.watchId) {
+      throw new ProtocolError(
+        EVENTS_ERROR.forbidden,
+        "This ticket receives only its own watch's firings.",
+      );
+    }
+    watchId = scope.ticket.watchId;
+  } else if (watchId !== null && !deps.keepsWatch(watchId)) {
+    throw new ProtocolError(EVENTS_ERROR.notFound, "No such watch.", { kind: "watch" });
+  }
+  const access = keeperReadAccess(deps, watchId, input.includeLifecycle === true);
+  if (access === "ended") {
+    await endTicket(deps, at, log);
+    throw new ProtocolError(EVENTS_ERROR.notFound, "This watch has ended.", { kind: "watch" });
+  }
+  if (access === "held") {
+    throw new ProtocolError(EVENTS_ERROR.forbidden, "This connection may not receive firings now.");
+  }
+  let cursor: { sequence: number; issuedAt: number } | null = null;
+  if (input.cursor !== null && input.cursor !== undefined) {
+    cursor = decodeCursor(input.cursor);
+    if (!cursor) throw new ProtocolError(EVENTS_ERROR.invalidParams, "Unknown cursor.");
+  }
+  return { watchId, cursor };
+}
+
+/**
+ * Whether a read may go on: `ended` for a ticket whose watch no longer stands
+ * (unless it asked for lifecycle receipts, which outlive the watch), else what
+ * the connection's access says.
+ */
+export function keeperReadAccess(
+  deps: Pick<EventStreamDeps, "scope" | "access" | "keepsWatch">,
+  watchId: string | null,
+  includeLifecycle: boolean,
+): EventStreamAccess {
+  return deps.scope.ticket && !includeLifecycle && watchId && !deps.keepsWatch(watchId)
+    ? "ended"
+    : deps.access();
+}
+
+/** Revoke every ticket of a ticket read's watch, which has ended. */
+export async function endTicket(
+  deps: Pick<EventStreamDeps, "scope"> & {
+    writer: Pick<EventStreamWriter, "revokeMcpEventTickets">;
+  },
+  at: number,
+  log: Logger,
+): Promise<void> {
   const watchId = deps.scope.ticket?.watchId;
   if (!watchId) return;
   try {

@@ -38,6 +38,7 @@ export function watchRouteText(route) {
       ? t("content.watches.delivery.hookSuspended", { host: route.host })
       : t("content.watches.delivery.hookActive", { host: route.host });
   }
+  if (route?.kind === "poll") return t("content.watches.delivery.poll");
   return t("content.watches.delivery.noRoute");
 }
 
@@ -72,6 +73,7 @@ export function watchRouteSummary(route, app = null) {
   if (route?.kind === "stream") return route.open
     ? { label: t("content.watches.delivery.appConnected", { app: name }), tone: "success" }
     : { label: t("content.watches.delivery.waitingFor", { app: name }), tone: "warning" };
+  if (route?.kind === "poll") return { label: t("content.watches.delivery.appChecks", { app: name }), tone: "success" };
   if (route?.kind === "watch_hook" || route?.kind === "webhook" || route?.kind === "hook") {
     return {
       label: route.host
@@ -90,7 +92,8 @@ export function watchRouteSummary(route, app = null) {
  * `delivery` is a firing's delivery record (`state`, `deliveredAt` — when the
  * app received it — `handledAt`, `ownerToldAt`); `route` is where the watch's
  * firings go now, which is what tells a firing still being sent to a closed
- * push stream ("Waiting for Claude Code") from one in flight to a webhook.
+ * push stream ("Waiting for Claude Code") or waiting for an app that polls
+ * from one in flight to a webhook.
  * `app` names the connected app; without it the sentence says "the app".
  *
  * Returns `{ label, tone, detail }`: the short status, its tone, and one
@@ -108,6 +111,13 @@ export function firingDeliveryStatus(delivery, { route = null, app = null } = {}
           detail: since !== null
             ? t("content.watches.delivery.waitingSince", { app: name, time: formatPrivacyTimeOfDay(since) })
             : t("content.watches.delivery.waitingNoSession", { app: name }),
+        };
+      }
+      if (route?.kind === "poll") {
+        return {
+          label: t("content.watches.delivery.waitingForCheck", { app: name }),
+          tone: "muted",
+          detail: t("content.watches.delivery.detailWaitingForCheck", { app: name }),
         };
       }
       return {
