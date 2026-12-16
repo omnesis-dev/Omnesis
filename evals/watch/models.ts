@@ -95,35 +95,63 @@ export interface ModelCall extends Omit<Recording, "message" | "index" | "ids"> 
   requestedTools?: string[];
 }
 
-// Only the search envelope's latency and index wall clock vary on an
-// otherwise identical scan. Keep coverage status, rank, IDs and evidence.
-function searchKey(content: string | null) {
+// Compare gateway envelopes without query latency, local ingestion times
+// or a completed scan's wall clock. Never walk arbitrary evidence or SQL rows.
+// The provider and recordings still receive the original tool responses.
+const envelope = z.record(z.string(), z.unknown());
+function toolKey(content: string | null) {
   if (!content) return content;
   try {
-    const parsed = z
-      .object({
-        kind: z.literal("search.batch"),
-        items: z.array(z.record(z.string(), z.unknown())),
-      })
-      .passthrough()
-      .safeParse(JSON.parse(content));
-    if (!parsed.success) return content;
-    for (const item of parsed.data.items) {
-      if (item.kind !== "search.results") continue;
-      delete item.durationMs;
-      const coverage = z.record(z.string(), z.unknown()).safeParse(item.coverage);
-      if (
-        coverage.success &&
-        coverage.data.status === "scanned" &&
-        typeof coverage.data.corpusBoundary === "string" &&
-        coverage.data.corpusBoundary === coverage.data.publishedThrough
-      ) {
-        delete coverage.data.corpusBoundary;
-        delete coverage.data.publishedThrough;
-        item.coverage = coverage.data;
+    const result = envelope.parse(JSON.parse(content));
+    switch (result.kind) {
+      case "person.results":
+      case "sql.rows":
+      case "document.byUrl":
+        delete result.durationMs;
+        break;
+      case "event_trail.built": {
+        const stats = envelope.parse(result.stats);
+        delete stats.elapsedMs;
+        result.stats = stats;
+        break;
       }
+      case "structured": {
+        if (result.resultType !== "messages.counted") return content;
+        const data = envelope.parse(result.data);
+        delete data.durationMs;
+        result.data = data;
+        break;
+      }
+      case "document.batch":
+      case "search.batch": {
+        const items = z.array(envelope).parse(result.items);
+        for (const item of items) {
+          if (result.kind === "document.batch" && item.kind === "document") {
+            const doc = envelope.parse(item.document);
+            delete doc.updatedAt;
+            item.document = doc;
+          }
+          if (result.kind !== "search.batch" || item.kind !== "search.results") continue;
+          delete item.durationMs;
+          const coverage = envelope.safeParse(item.coverage);
+          if (
+            coverage.success &&
+            coverage.data.status === "scanned" &&
+            typeof coverage.data.corpusBoundary === "string" &&
+            coverage.data.corpusBoundary === coverage.data.publishedThrough
+          ) {
+            delete coverage.data.corpusBoundary;
+            delete coverage.data.publishedThrough;
+            item.coverage = coverage.data;
+          }
+        }
+        result.items = items;
+        break;
+      }
+      default:
+        return content;
     }
-    return JSON.stringify(parsed.data);
+    return JSON.stringify(result);
   } catch {
     return content;
   }
@@ -138,7 +166,7 @@ function cassetteKey(model: string, body: Request) {
     ...m,
     content:
       m.role === "tool"
-        ? searchKey(m.content)
+        ? toolKey(m.content)
         : (m.content?.replace(/## People directory\n(?:- [^\n]+\n)+/g, (block) =>
             [
               "## People directory",

@@ -71,7 +71,7 @@ A request alone does not establish a successful lookup.
 
 Use `--no-compiler-tools` to reproduce the original setup, including when
 replaying recordings made before this change. Live recovery requires a matching
-tool configuration in the manifest. Search replay ignores elapsed query time
+tool configuration in the manifest. Tool replay ignores known execution timings, local fetch update times
 and the matching index timestamps of a completed scan. Differences in evidence
 or ranking still cause a cassette miss.
 

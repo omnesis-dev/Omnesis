@@ -249,3 +249,31 @@ it("replays search across index clock changes but requires identical evidence", 
   expect((await replay.post("compiler", "", request("later", "Other"))).status).toBe(409);
   expect((await replay.post("compiler", "", request("later", "Slate"))).status).toBe(200);
 });
+
+it("ignores gateway latency without changing SQL results or source dates", async () => {
+  const { start } = await setup();
+  const request = (time: number, value: number) => ({
+    messages: [
+      {
+        role: "tool",
+        content: JSON.stringify({
+          kind: "sql.rows",
+          durationMs: time,
+          rows: [{ durationMs: value }],
+        }),
+      },
+      {
+        role: "tool",
+        content: JSON.stringify({
+          kind: "document.batch",
+          items: [{ kind: "document", document: { updatedAt: time, sourceCreatedAt: value } }],
+        }),
+      },
+    ],
+  });
+  const live = await start();
+  await live.post("compiler", "", request(1, 10));
+  const replay = await start({ mode: "replay" });
+  expect((await replay.post("compiler", "", request(2, 11))).status).toBe(409);
+  expect((await replay.post("compiler", "", request(2, 10))).status).toBe(200);
+});
