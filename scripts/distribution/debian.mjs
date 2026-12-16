@@ -3,7 +3,6 @@
 
 import { execFileSync } from "node:child_process";
 import {
-  chmodSync,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
@@ -29,7 +28,6 @@ export function buildDebs({ archives, output, version, revision }) {
     const doc = join(root, "usr/share/doc/omnesis");
     const bin = join(root, "usr/bin");
     for (const dir of [runtime, control, doc, bin]) mkdirSync(dir, { recursive: true });
-    chmodSync(root, 0o755);
     execFileSync(
       "tar",
       ["--extract", "--gzip", "--no-same-owner", "--file", archive.path, "--directory", runtime],
@@ -52,6 +50,9 @@ Description: Private library gateway, collector and command-line interface
  Run omnesis setup as your own user to host a library or join one.
 `,
     );
+    // The build account can have a private umask. dpkg installs as root,
+    // but every user must be able to traverse the tree and run the CLI.
+    execFileSync("chmod", ["-R", "u=rwX,go=rX", root]);
     execFileSync("dpkg-deb", [
       "--build",
       "--root-owner-group",

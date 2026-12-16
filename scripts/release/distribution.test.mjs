@@ -551,7 +551,7 @@ test.skipIf(process.platform !== "linux" || spawnSync("dpkg-deb", ["--version"])
     const output = join(root, "outputs");
     execFileSync(
       "bash",
-      ["-eu", "-c", packages.steps.find((step) => step.id === "distribution").run],
+      ["-eu", "-c", "umask 077\n" + packages.steps.find((step) => step.id === "distribution").run],
       {
         cwd: root,
         env: {
@@ -569,6 +569,11 @@ test.skipIf(process.platform !== "linux" || spawnSync("dpkg-deb", ["--version"])
     );
     const files = releaseAssets(dir, { version, sha });
     expect(files).toHaveLength(8);
+    const deb = files.find((file) => file.name.endsWith("_amd64.deb"));
+    const listing = execFileSync("dpkg-deb", ["--contents", deb.path], { encoding: "utf8" });
+    expect(listing).toMatch(/^drwxr-xr-x .* \.\/usr\/lib\/$/mu);
+    expect(listing).toMatch(/^-rwxr-xr-x .* \.\/usr\/lib\/omnesis\/bin\/omnesis$/mu);
+    expect(listing).toMatch(/^-rw-r--r-- .* \.\/usr\/lib\/omnesis\/omnesis-distribution.json$/mu);
     const launcher = files.find((file) => file.name.endsWith(".tgz"));
     expect(readFileSync(output, "utf8").trim()).toBe("launcher_sha256=" + launcher.sha256);
     expect(
