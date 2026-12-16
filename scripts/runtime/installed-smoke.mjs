@@ -45,7 +45,7 @@ listener.close();
 await once(listener, "close");
 assert(port >= 17601);
 const url = `https://127.0.0.1:${port}`;
-const scratch = mkdtempSync(join(tmpdir(), "omnesis-topology-"));
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-topology-")));
 const children = new Set();
 function kill(child, signal) {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;

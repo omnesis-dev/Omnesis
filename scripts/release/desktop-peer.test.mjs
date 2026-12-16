@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -14,7 +14,11 @@ test.skipIf(process.platform === "win32")(
     const root = await mkdtemp(join(tmpdir(), "omnesis-peer-test-"));
     try {
       const source = join(root, "Desktop");
-      const gateway = { home: join(root, "gateway"), config: join(root, "gateway", "config") };
+      // macOS often exposes its temporary directory through a symlink.
+      const home = join(root, "gateway");
+      await mkdir(join(root, "physical-home"));
+      await symlink("physical-home", home);
+      const gateway = { home, config: join(home, "config") };
       await mkdir(source);
       await mkdir(gateway.config, { recursive: true });
       const launcher = join(source, "runtime-exec");

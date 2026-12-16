@@ -51,7 +51,7 @@ export async function checkDesktopPeer(source, gateway, url, version) {
       maxBuffer: 65_536,
       env: {
         ...smokeRuntimeEnvironment(runtime, home),
-        OMNESIS_CONFIG_DIR: gateway.config,
+        OMNESIS_CONFIG_DIR: await realpath(gateway.config),
         OMNESIS_GATEWAY_URL: url,
       },
     },
