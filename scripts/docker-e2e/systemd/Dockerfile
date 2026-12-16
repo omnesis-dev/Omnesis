@@ -8,6 +8,11 @@ FROM node:24-bookworm AS node
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Keep noble-security indexes on security.ubuntu.com. When a server has the
+# index before its .deb files, APT can fetch the same verified bytes elsewhere.
+# The ports archive on non-amd64 images keeps its existing sources.
+COPY scripts/docker-e2e/systemd/security-mirrors.txt /etc/apt/security-mirrors.txt
+
 # systemd and dbus for the service manager; git to fetch releases; a compiler
 # toolchain for native modules without a prebuilt binary; sudo, because an
 # operator runs the admin command through it; curl and procps for the
@@ -16,6 +21,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # fails a stalled mirror instead of hanging.
 RUN --mount=type=bind,source=scripts/docker/apt-get-bounded.sh,target=/tmp/apt-get-bounded.sh \
   printf 'Acquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-retries \
+  && sed -i -E 's|^URIs: https?://security[.]ubuntu[.]com/ubuntu/?$|URIs: mirror+file:/etc/apt/security-mirrors.txt|' /etc/apt/sources.list.d/ubuntu.sources \
   && sh /tmp/apt-get-bounded.sh update \
   && sh /tmp/apt-get-bounded.sh install -y --no-install-recommends \
     systemd systemd-sysv dbus ca-certificates curl git python3 make g++ procps sudo \
