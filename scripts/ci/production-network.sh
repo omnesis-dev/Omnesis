@@ -85,6 +85,28 @@ block_macos() {
   done
   sudo dscacheutil -flushcache
   sudo killall -HUP mDNSResponder || true
+  # mDNSResponder rereads /etc/resolver after the signal returns, and a slow
+  # runner can still answer from public DNS for a few seconds. Wait until the
+  # system's resolver configuration routes every domain to the sink.
+  tries=0
+  until resolvers_loaded; do
+    ((++tries < 100)) || {
+      echo "::error::mDNSResponder never loaded the /etc/resolver files" >&2
+      scutil --dns >&2 || true
+      return 1
+    }
+    sleep 0.2
+  done
+  sudo dscacheutil -flushcache
+}
+
+# True once `scutil --dns` lists a resolver for every blocked domain.
+resolvers_loaded() {
+  local config domain
+  config="$(scutil --dns 2>/dev/null)" || return 1
+  for domain in "${DOMAINS[@]}"; do
+    grep -qE "^[[:space:]]*domain[[:space:]]*:[[:space:]]*${domain//./\\.}\$" <<<"$config" || return 1
+  done
 }
 
 # Refused questions recorded so far, one line each.
