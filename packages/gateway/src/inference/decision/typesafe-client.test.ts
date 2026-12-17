@@ -157,10 +157,12 @@ describe("TypeSafeDecision", () => {
   it("refuses a remote endpoint when remote inference is off", async () => {
     const fetchFn = vi.fn(async () => jsonResponse(200, okBody));
     const remote = client(fetchFn as unknown as typeof fetch, {
-      url: "https://api.typesafe.ai/v1/systemone",
+      url: "https://192.0.2.5/v1/systemone",
       maxRetries: 0,
     });
-    await expect(remote.decide(request)).rejects.toThrow();
+    await expect(remote.decide(request)).rejects.toMatchObject({
+      code: "remote_inference_disabled",
+    });
     expect(fetchFn).not.toHaveBeenCalled();
   });
 });

@@ -88,8 +88,8 @@ async function run<T>(task: PeriodicTask<unknown, T>): Promise<T> {
 
 // Wait for the precise revisions in this step, not an unrelated aggregate
 // "index idle" signal. Fixture ids must be unique across source accounts.
-async function waitForIndex(db: Db, indexDb: Db, ids: string[]): Promise<void> {
-  if (!ids.length) return;
+async function waitForIndex(db: Db, indexDb: Db, ids: string[]) {
+  if (!ids.length) return [];
   const rows = db
     .prepare<
       [string],
@@ -120,13 +120,14 @@ async function waitForIndex(db: Db, indexDb: Db, ids: string[]): Promise<void> {
         !settled.get(r.id)
       );
     });
-    if (!remaining.length) return;
+    if (!remaining.length) break;
     if (Date.now() >= deadline)
       throw new Error(
         `Watch replay still waiting for ${remaining.length} indexed and resolved revisions`,
       );
     await delay(100);
   }
+  return rows.map(({ id, external_id }) => ({ id, externalId: external_id }));
 }
 
 async function drain(host: WatchV2Host): Promise<void> {
@@ -176,12 +177,13 @@ export function watchReplay(
     step: (step: Step) =>
       steps.run(async () => {
         if (Date.parse(step.at) < clock.now()) throw new Error("Cannot replay backwards");
-        await waitForIndex(db, indexDb, step.indexExternalIds ?? []);
+        const indexed = await waitForIndex(db, indexDb, step.indexExternalIds ?? []);
         await drain(host);
         await clock.advance(step, () => evaluate(engine));
         return {
           at: new Date(clock.now()).toISOString(),
           head: host.store.head(),
+          indexed,
           watches: engine.definitions.list().map(({ id, status, note }) => ({
             id,
             status,

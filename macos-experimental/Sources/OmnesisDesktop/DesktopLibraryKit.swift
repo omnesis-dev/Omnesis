@@ -135,7 +135,7 @@ enum DesktopHighlight {
         var result = AttributedString(text)
         for term in terms {
             var searchRange = result.startIndex ..< result.endIndex
-            while let found = result[searchRange].range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) {
+            while let found = result[searchRange].range(of: term, options: matchOptions) {
                 result[found].inlinePresentationIntent = .stronglyEmphasized
                 result[found].foregroundColor = DesktopTheme.ink
                 result[found].backgroundColor = DesktopTheme.accent.opacity(0.16)
@@ -145,9 +145,45 @@ enum DesktopHighlight {
         return result
     }
 
-    /// Collapses whitespace so a snippet reads as one paragraph.
-    static func snippet(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    /// Some indexed chunks begin with a Markdown title and labelled fields above a divider.
+    /// Prefer the body, keeping any field that explains a match absent from the body.
+    static func snippet(_ text: String, terms: [String]) -> String {
+        let lines = text.split(whereSeparator: \.isNewline).map {
+            $0.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }.filter { !$0.isEmpty }
+        guard let first = lines.first, first.hasPrefix("# "), let divider = lines.firstIndex(of: "---"), divider > 1 else {
+            return excerpt(lines.joined(separator: " "), terms: terms)
+        }
+        var fields = [String(first.dropFirst(2))]
+        for line in lines[1 ..< divider] {
+            let field = line.dropFirst(2)
+            guard line.hasPrefix("**"), let end = field.range(of: ":**"), end.lowerBound > field.startIndex,
+                  !field[..<end.lowerBound].contains("*") else {
+                return excerpt(lines.joined(separator: " "), terms: terms)
+            }
+            fields.append("\(field[..<end.lowerBound]):\(field[end.upperBound...])")
+        }
+        let body = lines.dropFirst(divider + 1).joined(separator: " ")
+        if body.isEmpty { return excerpt(fields.joined(separator: " · "), terms: terms) }
+        let missing = terms.filter { body.range(of: $0, options: matchOptions) == nil }
+        let matches = fields.filter { field in missing.contains { field.range(of: $0, options: matchOptions) != nil } }
+        return excerpt((matches + [body]).joined(separator: " · "), terms: terms)
+    }
+
+    private static let matchOptions: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+
+    /// Leave enough context for a two-line row, even for a match late in the chunk.
+    private static func excerpt(_ text: String, terms: [String]) -> String {
+        let phrase = terms.joined(separator: " ")
+        let match = text.range(of: phrase, options: matchOptions)?.lowerBound ??
+            terms.compactMap { text.range(of: $0, options: matchOptions)?.lowerBound }.min()
+        var start = text.startIndex
+        if let match, text.distance(from: start, to: match) > 60 {
+            start = text.index(match, offsetBy: -36)
+            if let space = text[..<start].suffix(16).lastIndex(of: " ") { start = text.index(after: space) }
+        }
+        let visible = text[start...].prefix(240)
+        return (start == text.startIndex ? "" : "…") + String(visible) + (visible.endIndex == text.endIndex ? "" : "…")
     }
 }
 
