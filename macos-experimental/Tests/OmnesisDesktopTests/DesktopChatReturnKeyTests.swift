@@ -165,13 +165,15 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             }
             NSApp.sendEvent(event)
             facts[.eventReturned] = true
-            // Walking the whole window forces synchronous layout and display on the
-            // main actor. Let the submit task reach the server before inspecting the answer.
+            // The fixture acknowledges the POST before streaming the answer. Wait for its
+            // saved reply before forcing synchronous layout, then poll only the window.
             phase = .sendReceived
             try await wait {
                 let status = try await self.observedStatus(fixture.status())
-                guard status.sends > 0 else { return false }
-                self.phase = .completedAnswer
+                return status.sends > 0 && status.messages.last?.role == "assistant"
+            }
+            phase = .completedAnswer
+            try await wait {
                 let elements = try DesktopAccessibilityDriver.elements(in: hosting)
                 let reference = "Example reference: PROJECT-42"
                 return elements.contains {
