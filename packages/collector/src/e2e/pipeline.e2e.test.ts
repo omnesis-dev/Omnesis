@@ -9,6 +9,7 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { E2EHarness } from "./harness.js";
 import { mockDoc } from "./mock-source.js";
 import { getDocumentCount, getSourceStats, getSyncState } from "./helpers.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { MockSource } from "./mock-source.js";
 
 describe("E2E Pipeline", () => {
@@ -33,7 +34,7 @@ describe("E2E Pipeline", () => {
     );
 
     await harness.start();
-  }, 30000);
+  }, gatewayBootBudgetMs() + 30_000);
 
   afterAll(async () => {
     await harness.destroy();

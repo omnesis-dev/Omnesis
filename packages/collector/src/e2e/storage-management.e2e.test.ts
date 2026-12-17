@@ -84,7 +84,7 @@ describe("gateway storage admission and explicit retention", () => {
       })),
     });
     expect(registered.errors).toEqual([]);
-  }, 90_000);
+  }, gatewayBootBudgetMs() + 90_000);
   afterAll(async () => {
     await harness?.destroy();
   }, 20_000);
@@ -477,7 +477,7 @@ describe("independent storage accounting without an indexer", () => {
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ errors: [] });
-  }, 90_000);
+  }, gatewayBootBudgetMs() + 90_000);
   afterAll(async () => {
     await harness?.destroy();
   }, 20_000);
@@ -734,7 +734,7 @@ describe("manual storage history cleanup", () => {
     mkdirSync(join(backupsDir, "2017-01-01T00-00-00"), { recursive: true });
     writeFileSync(join(backupsDir, "2017-01-01T00-00-00", "incomplete"), "Keep unfinished backup");
     await harness.start();
-  }, 90_000);
+  }, gatewayBootBudgetMs() + 90_000);
   afterAll(async () => {
     await harness?.destroy();
   }, 20_000);

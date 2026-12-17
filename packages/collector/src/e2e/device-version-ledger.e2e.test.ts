@@ -31,6 +31,7 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import Database from "better-sqlite3";
 import { MINIMUM_CLIENT_VERSIONS, compareProductVersions } from "@omnesis/core";
 import { MultiCollectorHarness, waitForCondition } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 /**
  * Exactly at the floor a collector's kind declares: old enough to be behind
@@ -99,7 +100,7 @@ describe("device version ledger (gateway)", () => {
       name: "silent-host",
       hostableSourceTypes: ["things-synth"],
     });
-  }, 90_000);
+  }, gatewayBootBudgetMs() + 90_000);
 
   afterAll(async () => {
     await harness.destroy();

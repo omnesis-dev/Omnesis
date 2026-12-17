@@ -35,7 +35,12 @@ import {
   waitForCollectorSocket,
   type CollectorSocketObserver,
 } from "./collector-socket-wait.js";
-import { spawnE2ESubprocess, e2eApplicationStatus } from "./e2e-owned-process.js";
+import {
+  spawnE2ESubprocess,
+  e2eApplicationPid,
+  e2eApplicationStatus,
+} from "./e2e-owned-process.js";
+import { gatewayBootFailure } from "./gateway-boot-failure.js";
 import {
   MockSource,
   createMockProvider,
@@ -637,9 +642,14 @@ export class E2EHarness {
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    throw new Error(
-      `Gateway did not start (or auth) within ${timeout}ms${gatewayLogTail(join(this.tempDir, "gateway.log"))}`,
-    );
+    const proc = this.gatewayProcess;
+    throw gatewayBootFailure({
+      budgetMs: timeout,
+      elapsedMs: Date.now() - startTime,
+      pid: proc ? e2eApplicationPid(proc) : undefined,
+      status: proc ? e2eApplicationStatus(proc) : null,
+      logTail: gatewayLogTail(join(this.tempDir, "gateway.log")),
+    });
   }
 
   private async killGatewaySubprocess(): Promise<void> {

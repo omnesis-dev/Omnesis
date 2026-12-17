@@ -32,7 +32,7 @@ describe("whole-source removal across members", () => {
         }),
       );
     }
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

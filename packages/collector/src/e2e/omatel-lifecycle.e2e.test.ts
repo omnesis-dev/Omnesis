@@ -23,6 +23,7 @@ import {
 } from "@omnesis/provider-omatel/src/testing/fixtures.js";
 import { SyncEngine } from "../sync-engine.js";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { RegisteredSource } from "../sync-engine-types.js";
 
 /**
@@ -170,7 +171,7 @@ describe("omatel analytics deletion through the gateway's absence sweep", () => 
     });
     await tick(calls);
     await tick(messages);
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await engine?.stopSyncLoopAndDrain();

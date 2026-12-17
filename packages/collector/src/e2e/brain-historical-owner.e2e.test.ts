@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import "./synth-env.js";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createDocAnnotation } from "@omnesis/gateway/src/brain/storage/annotations.js";
 import { convertKnowledgeOwner } from "@omnesis/gateway/src/brain/knowledge/owner-adapters.js";
 import { enqueueKnowledgeWork } from "@omnesis/gateway/src/brain/knowledge/work.js";
@@ -14,6 +14,11 @@ import {
   preserveCurrentOwner,
   waitFor,
 } from "./brain-bench/index.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// The test boots a gateway, which may take the whole shared boot budget; the
+// fixed part covers the rest of its work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 90_000 });
 
 compressCognitionCadences();
 let bench: BrainBench | undefined;
@@ -118,4 +123,4 @@ it("settles a retired canonical frontier before a model turn without losing its 
     )
     .all();
   expect(runs).toEqual([{ usage_json: null }]);
-}, 90_000);
+});

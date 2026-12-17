@@ -8,6 +8,7 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { loadActiveUniverse } from "@omnesis/providers-synth-common";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import { getDocumentCount, getSourceStats } from "./helpers.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 /**
  * Smoke test for the synthetic-providers framework: bring up an isolated
@@ -96,7 +97,7 @@ describe("Synthetic providers — full pipeline", () => {
   beforeAll(async () => {
     harness = new SyntheticE2EHarness({ gatewayMode: "stable" });
     await harness.start();
-  }, 60000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

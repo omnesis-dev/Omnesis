@@ -8,6 +8,7 @@
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { E2EHarness } from "./harness.js";
 import { mockDoc } from "./mock-source.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { MockSource } from "./mock-source.js";
 
 describe("E2E Portal", () => {
@@ -42,7 +43,7 @@ describe("E2E Portal", () => {
 
     await harness.start();
     await harness.triggerSyncAndWait(sourceId);
-  }, 30000);
+  }, gatewayBootBudgetMs() + 30_000);
 
   afterAll(async () => {
     await harness.destroy();

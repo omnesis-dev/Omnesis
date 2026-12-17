@@ -88,7 +88,7 @@ describe("a collector that predates this branch, against the new gateway", () =>
         accountIds: ["old@example.com"],
       }),
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

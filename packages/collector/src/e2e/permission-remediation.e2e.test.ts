@@ -134,7 +134,7 @@ describe("structured remediation on a source's status", () => {
       (await bulkUpsert(linuxbox, [{ type: "notes-synth", accountId: "shared@example.com" }]))
         .errors,
     ).toEqual([]);
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();
