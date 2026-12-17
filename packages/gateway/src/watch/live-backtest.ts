@@ -60,7 +60,7 @@ export interface LiveBacktestTiming {
  */
 export function loopBacktestFrom(report: PreflightReport, name: string): LoopBacktest | null {
   const days = report.window.observedMs / MS_PER_DAY;
-  if (report.window.events === 0 || days <= 0) return null;
+  if (report.window.events === 0 || (days <= 0 && !report.ambiguousItemAuthor)) return null;
 
   const reachByNode: Record<string, number> = {};
   for (const node of report.nodes) {
@@ -74,6 +74,7 @@ export function loopBacktestFrom(report: PreflightReport, name: string): LoopBac
 
   return {
     watch: name,
+    ...(report.ambiguousItemAuthor ? { ambiguousItemAuthor: true } : {}),
     events: report.window.events,
     days,
     ...(report.window.daysRequested === undefined
@@ -81,7 +82,7 @@ export function loopBacktestFrom(report: PreflightReport, name: string): LoopBac
       : { daysRequested: report.window.daysRequested }),
     ...(report.window.truncated === true ? { windowWasCapped: true } : {}),
     firings: report.firings,
-    ...(!report.window.ended && !failed
+    ...(days > 0 && !report.window.ended && !failed
       ? {
           firingEstimate: {
             ...(report.unavailableBodyRevisions

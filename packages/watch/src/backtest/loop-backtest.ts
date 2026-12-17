@@ -17,6 +17,7 @@
  */
 
 export interface LoopBacktestFacts {
+  readonly ambiguousItemAuthor?: true;
   /** The watch's name, for a report the model reads. */
   readonly watch: string;
   /** Journal events replayed. */

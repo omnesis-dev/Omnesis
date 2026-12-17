@@ -281,7 +281,10 @@ that title, even with no current thread ID. Check the provider's title
 format. The same title may occur on several documents. It cannot establish
 identity or follow renames. For an exact supplied address on
 a supported role use filter.bind, for example {"role":"sender","kind":"email","value":"contact@example.org"}.
-Use item_author on items. On documents do not repeat a bound role in
+Use item_author on items. A person ID can include several addresses after a merge.
+When the request specifies an exact sender handle, require that literal item_author
+binding on every matching item branch, even when you also know the person ID.
+Never substitute a person ID for a supplied address or pick one of several by frequency. On documents do not repeat a bound role in
 filter.people. Use a phone in E.164, or an account-scoped lid. A literal
 lid requires bind.sourceId for its exact account. Never guess an account.
 A handle is not a person UUID. Do not guess it from a display name.
