@@ -80,7 +80,9 @@ curl -fsSL https://omnesis.dev/install.sh | sh
 
 The installer requires Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, and tries to install Node 24 if needed. Homebrew availability on macOS varies; Intel Macs may need a manual Node installation from [nodejs.org](https://nodejs.org).
 
-It installs the newest stable release, sets up TLS, registers the gateway and a collector as background services, and downloads an embedding model. It asks at most a few questions, such as which embedding model to use. [Install](https://omnesis.dev/docs/install) covers the requirements and every flag. `omnesis uninstall` removes it again, all of it or the parts you name, and keeps your data unless you add `--purge`.
+For releases with [prebuilt packages](https://omnesis.dev/docs/install#packages), install one package per computer and run `omnesis setup`. Choose `both` on a single computer, or `gateway` on the server and `collector` on each computer that sends data to it. The computers can use different installation methods.
+
+The shell command above installs the newest stable release, sets up TLS, registers the gateway and a collector as background services, and downloads an embedding model. It asks at most a few questions, such as which embedding model to use. [Install](https://omnesis.dev/docs/install) covers the requirements and every flag. `omnesis uninstall` removes it again, all of it or the parts you name, and keeps your data unless you add `--purge`.
 
 For Docker on a Linux server or NAS, add `--docker --combined` to run the gateway and collector in one container. `--docker --gateway-only` runs a gateway for collectors on other machines. See the [Docker and Unraid guide](https://omnesis.dev/docs/install#docker) for persistent storage, encryption, networking, and the included Compose configuration.
 
@@ -228,6 +230,6 @@ reserved; see [`TRADEMARKS.md`](TRADEMARKS.md).
 Two larger features are experimental: unstable research and exploration projects within the Omnesis code base, hidden unless the gateway starts with `OMNESIS_EXPERIMENTAL=1`.
 
 - **Omnesis Brain** reads your records in the background, without waiting for a question, and records what it learns: dates and deadlines buried in documents, open commitments, cited notes about documents and people, and a once-a-day morning brief of what you may want to know. What you accept, ignore or give a thumbs to teaches it what you care about. It spends model tokens with nobody asking, so it has its own spend limits.
-- **Omnesis Watch** notices when a condition becomes true — an unanswered renewal notice, a trend in your health data — and can notify your phone or wake a paired agent. Each watch is a validated definition you can trial against history before turning delivery on.
+- **Omnesis Watch** notices when a condition becomes true — an unanswered renewal notice, a trend in your health data — and can notify your phone or wake a paired agent. Each watch is a validated definition you can trial against history before turning delivery on. Watches can follow a changing deadline, count distinct active participants, classify events and investigate a question with scoped read-only tools.
 
 [Experimental](https://omnesis.dev/docs/experimental) documents both in detail. [Learn more about the Omnesis Brain →](https://omnesis.dev/brain)

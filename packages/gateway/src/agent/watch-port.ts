@@ -151,16 +151,17 @@ function visibilityFor(watch: StoredWatch, caller: ToolCaller): Visibility {
  * itself is unreadable prose to whoever asked, and a proposition is the one
  * part of it written to be decided in plain language.
  *
- * Two places carry one. A recall-driven source declares its judge inline —
+ * A recall-driven source declares its judge inline —
  * nomination is never firing, so the DSL requires it there — and a deliberate
- * `llm` node carries its own. Both are read, in node order, because a watch
- * that has either is better described by it than by its name; a purely
+ * `llm` node carries its own. A classifier supplies its question. A watch
+ * that has one is better described by it than by its name; a purely
  * structural watch has neither and falls back.
  */
 function propositionOf(definition: WatchDefinition): string | undefined {
   for (const node of definition.nodes) {
     if ("judge" in node && node.judge) return node.judge.proposition;
     if (node.type === "llm") return node.proposition;
+    if (node.type === "decision") return node.question;
   }
   return undefined;
 }

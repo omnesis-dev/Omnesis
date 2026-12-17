@@ -31,6 +31,8 @@ import {
 } from "@omnesis/core";
 import {
   CLI_PACKAGE,
+  distributionUpdateHint,
+  isDistribution,
   IMAGE_TAG_KEY,
   normalizeVersion,
   type InstallMethod,
@@ -44,6 +46,7 @@ export {
   IMAGE_TAG_KEY,
   detectDockerInstall,
   detectInstallMethod,
+  detectUpdateInstall,
   isResolvedVersion,
   newestStableTag,
   nodeDetectFs,
@@ -985,6 +988,8 @@ export function planUpdate(detection: InstallMethod, flags: UpdateFlags): Update
       message: `Unknown --channel: ${flags.channel} (expected ${UPDATE_CHANNELS.join(" | ")}).`,
     };
   }
+  if (isDistribution(detection))
+    return { kind: "refuse", message: distributionUpdateHint(detection) };
   if (detection.method === "unknown") return { kind: "manual" };
   if (detection.method === "npm-global") {
     if (flags.edge) {

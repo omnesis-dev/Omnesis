@@ -37,7 +37,7 @@
         "scope": {
           "horizon": "7 days"
         },
-        "tools": ["context.search"],
+        "tools": ["search"],
         "output_schema": {
           "decision": "bool"
         },

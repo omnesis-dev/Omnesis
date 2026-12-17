@@ -1,0 +1,12 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "INVESTIGATION_SCOPE_INVALID",
+      "severity": "error",
+      "path": "/watch/nodes/1",
+      "message": "An investigation requires read-only tools and scope.horizon of at most 3660 days.",
+      "details": {}
+    }
+  ]
+}

@@ -19,6 +19,7 @@ import {
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const HANDOFF = "calendar-synth:shared@example.com";
 const REPLICATED = "notes-synth:shared@example.com";
@@ -147,7 +148,7 @@ describe("the sync lease across collectors", () => {
     ]);
     expect(rejected.errors).toHaveLength(2);
     expect(rejected.errors.every((entry) => entry.error.includes("does not support"))).toBe(true);
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

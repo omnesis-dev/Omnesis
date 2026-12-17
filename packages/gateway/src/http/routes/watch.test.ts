@@ -281,6 +281,7 @@ beforeEach(() => {
       ),
     judgeSpend: () => ({ calls: 0, deferrals: 0, errors: 0, byWatch: {} }),
     judgeReadiness: () => judgeReadiness,
+    decisionReadiness: () => ({ loadable: false, reason: "No decision assignment" }),
     judgeBudget: () => ({
       dailyCap: 200,
       perWatchDailyCap: 50,
@@ -538,6 +539,32 @@ describe("the report on a layer that has stopped", () => {
     expect(body.watches.find((watch) => watch.id !== plain)).toMatchObject({
       judgeRequired: true,
       pendingNominations: 0,
+    });
+  });
+
+  test("reports a decision-only Watch independently from the completion model", async () => {
+    const dsl = emailWatch(await fingerprint()) as {
+      watch: { nodes: unknown[]; sink: unknown };
+    };
+    dsl.watch.nodes.push({
+      id: "classify",
+      type: "decision",
+      inputs: { mail: { role: "arm" } },
+      question: "Does the evidence indicate a delay?",
+      labels: ["delayed", "other"],
+      fire_when: "delayed >= 0.8",
+    });
+    dsl.watch.sink = { input: "classify" };
+    const res = await req("/admin/watch/watches", {
+      method: "POST",
+      body: JSON.stringify({ dsl }),
+    });
+    expect(res.status, await res.text()).toBe(201);
+    const report = await req("/admin/watch/report");
+    expect(await report.json()).toMatchObject({
+      judge: { loadable: true },
+      decision: { loadable: false, reason: "No decision assignment" },
+      watches: [{ judgeRequired: false, decisionUse: "required" }],
     });
   });
 

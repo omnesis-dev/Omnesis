@@ -19,6 +19,7 @@
 
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -40,7 +41,7 @@ describe("multi-collector disambiguation (gateway)", () => {
       name: "linuxbox",
       hostableSourceTypes: ["gmail-synth", "notion-synth"],
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();
@@ -546,7 +547,7 @@ describe("multi-collector CLI surface", () => {
       name: "linuxbox",
       hostableSourceTypes: ["gmail-synth", "notion-synth"],
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();
@@ -624,7 +625,7 @@ describe("resync of a push-only source (gateway)", () => {
       hostableSourceTypes: ["transcript-synth"],
       pushBasedSourceTypes: ["transcript-synth"],
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

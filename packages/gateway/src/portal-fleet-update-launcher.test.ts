@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
@@ -352,4 +352,30 @@ describe("ServiceManagerPortalFleetUpdateLauncher", () => {
     await expect(launcher.cleanup(spec)).resolves.toBeUndefined();
     expect(existsSync(plistPath)).toBe(false);
   });
+});
+
+test("a stale source release snapshot cannot start an update from a packaged gateway", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-fleet-launcher-")));
+  try {
+    mkdirSync(join(root, "packages/cli/dist"), { recursive: true });
+    const cliEntry = join(root, "packages/cli/dist/index.js");
+    writeFileSync(cliEntry, "");
+    writeFileSync(join(root, "runtime.json"), "{}");
+    const spawnAndWait = vi.fn<SpawnAndWait>();
+    const launcher = new ServiceManagerPortalFleetUpdateLauncher({
+      cliEntry,
+      spawnAndWait,
+      platform: "linux",
+    });
+    expect(launcher.capability(RELEASE)).toMatchObject({
+      supported: false,
+      unsupportedReason: expect.stringContaining("receipt"),
+    });
+    await expect(
+      launcher.launch({ operationId: "123e4567-e89b-42d3-a456-426614174000", configDir: root }),
+    ).rejects.toThrow(/receipt/);
+    expect(spawnAndWait).not.toHaveBeenCalled();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

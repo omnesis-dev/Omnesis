@@ -159,7 +159,9 @@ describe("Watch judge provider cache", () => {
 
     first.complete.mockResolvedValueOnce('{"decision":"matched"}');
     await lease.completer.complete("portable evidence");
+    expect(lease.isCurrent()).toBe(true);
     assignment = "judge/b";
+    expect(lease.isCurrent()).toBe(false);
     expect(cache.get()?.name).toBe("second");
     expect(first.dispose).not.toHaveBeenCalled();
     first.complete.mockResolvedValueOnce('{"decision":"confirm"}');

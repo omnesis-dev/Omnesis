@@ -31,11 +31,26 @@ const walkSchema = z.object({
   floor: z.number(),
   /** Newest activity this walk has listed; the account's watermark once it finishes. */
   target: z.number(),
+  /**
+   * Whether the account's recent messages still have pages to search. A walk
+   * that starts from a watermark searches them before listing chats, since a
+   * reply posted only in a thread leaves its chat's activity where it was.
+   */
+  searching: z.boolean().optional(),
+  /** The cursor for the next (older) page of the message search. */
+  searchCursor: z.string().optional(),
+  /** Pages of the message search read so far this walk. */
+  searchPages: z.number().int().nonnegative().optional(),
+  /**
+   * Newest message the search found in each chat, by chat id, for the chats
+   * the listing has not reached yet. Queued once the listing ends.
+   */
+  searched: z.record(z.string(), z.number()).optional(),
   /** Whether the chat list still has pages to walk. */
   listing: z.boolean(),
   /** The cursor for the next (older) page of the chat list. */
   listCursor: z.string().optional(),
-  /** Chats listed and still to read. Never more than one list page. */
+  /** Chats listed or found by the search and still to read. */
   pending: z.array(chatRefSchema),
   /** Activity of every chat this walk has read or found unchanged, by chat id. */
   seen: z.record(z.string(), z.number()),

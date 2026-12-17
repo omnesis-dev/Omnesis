@@ -18,6 +18,7 @@ import {
   OMNESIS_SECRET_SERVICE,
 } from "@omnesis/core";
 import { skillFilePath } from "../commands/connect.js";
+import { shellQuote } from "../service/hardened-bootstrap.js";
 import { serviceUnitReferencesPath } from "../service/rebind.js";
 import { INTEGRATION_PLUGIN_ID, LEGACY_PLUGIN_ID } from "./harness-config.js";
 import { COMPONENT_LABELS, UNINSTALL_COMPONENTS } from "./types.js";
@@ -34,6 +35,8 @@ import type {
 export interface UninstallRequest {
   /** Components named on the command line; empty means everything found. */
   components: UninstallComponent[];
+  /** A package stays on disk and remains the authority for a later purge. */
+  packageLauncher?: string;
   purge: boolean;
   /** Remove an installer checkout even with local changes in it. */
   discardLocalChanges: boolean;
@@ -593,10 +596,12 @@ export function planUninstall(inv: Inventory, request: UninstallRequest): Plan {
     components.some((c) => c === "gateway" || c === "collector" || c === "cli")
   ) {
     const defaultDir = resolve(join(inv.home, ".config", "omnesis"));
-    const env = inv.configDir !== defaultDir ? `OMNESIS_CONFIG_DIR=${inv.configDir} ` : "";
+    const env =
+      inv.configDir !== defaultDir ? `OMNESIS_CONFIG_DIR=${shellQuote(inv.configDir)} ` : "";
+    const cli = request.packageLauncher ? shellQuote(request.packageLauncher) : "npx omnesis";
     const instance = inv.instance ? ` --instance ${inv.instance}` : "";
     kept.push(
-      `Your data stays in ${inv.configDirs.join(", ")}. To delete it and its keys later, run: ${env}npx omnesis uninstall${instance} --purge`,
+      `Your data stays in ${inv.configDirs.join(", ")}. To delete it and its keys later, run: ${env}${cli} uninstall${instance} --purge`,
     );
   }
   // A hardened purge refused nothing above, but its data steps still wait for the service.

@@ -87,8 +87,15 @@ const WATCHES_REST =
   "update_watch with instructions or prefer asks the user again; the approved version keeps serving until they decide. " +
   "To have a Claude scheduled task handle a watch's firings, pass deliverTo with the task's API trigger address and token; the user confirms the task when approving the watch, and each firing then fires the task with the firingId to ask about. " +
   "Each watch says in route where its firings go; test_watch_route sends a test firing through it. " +
-  "On an agent host, each agent keeps and sees only its own watches; pass target.thread with create_watch and every firing carries the person, the agent and that thread. " +
   "Use list_watches, get_watch, update_watch (pause, resume, or change instructions) and delete_watch to manage watches you created.";
+
+/**
+ * Said only to a connection bound to an agent host: target.thread routes a
+ * firing among the host's agents and conversations, and any other connection
+ * is refused it.
+ */
+export const WATCHES_HOST_MCP_INSTRUCTIONS =
+  "This connection belongs to an agent host: each agent keeps and sees only its own watches; pass target.thread with create_watch and every firing carries the person, the agent and that thread.";
 
 /** What the server tells an MCP client that can receive pushed events about watches. */
 export const WATCHES_MCP_INSTRUCTIONS =
@@ -192,6 +199,12 @@ export const createWatchInputSchema = z.strictObject({
       "A Claude scheduled task that receives each firing instead of your webhook. Only a Claude task's trigger address is accepted; the user confirms it when approving the watch. Omnesis never shows the token again.",
     ),
 });
+
+/**
+ * create_watch as a connection not bound to an agent host sees it: without
+ * target, which only an agent host's agent may name.
+ */
+export const connectionCreateWatchInputSchema = createWatchInputSchema.omit({ target: true });
 
 export const watchIdInputSchema = z.strictObject({ watchId });
 
@@ -615,12 +628,16 @@ const readAnnotations = { ...writeAnnotations, readOnlyHint: true };
 export function registerWatchMcpTools(
   server: McpServer,
   client: McpWatchClient,
-  options: { push: boolean } = { push: true },
+  options: {
+    push: boolean;
+    /** Whether the connection is bound to an agent host, whose agents may name a thread. */
+    hostBound?: boolean;
+  } = { push: true },
 ): void {
   // The Omnesis plugin follows each watch itself; every other client follows
   // it with get_watch.
   const { plugin } = client;
-  const { push } = options;
+  const { push, hostBound = false } = options;
   server.registerTool(
     "create_watch",
     {
@@ -636,7 +653,12 @@ export function registerWatchMcpTools(
         (push
           ? "To be woken when it fires, subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method), or hold an MCP events/stream open for it; a client that cannot receive pushed events calls check_watch_firings instead."
           : "To learn when it fires, call check_watch_firings whenever you start a run or check in for the user."),
-      inputSchema: createWatchInputSchema,
+      // A connection not bound to an agent host is not offered target at all:
+      // its plain schema refuses the key. The handler reads the host form,
+      // whose fields are a superset of the plain one's.
+      inputSchema: hostBound
+        ? createWatchInputSchema
+        : (connectionCreateWatchInputSchema as unknown as typeof createWatchInputSchema),
       outputSchema: createWatchOutputSchema,
       annotations: writeAnnotations,
     },

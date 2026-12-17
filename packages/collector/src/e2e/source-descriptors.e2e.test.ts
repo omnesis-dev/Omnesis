@@ -19,6 +19,7 @@ import {
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 interface Listed {
   id: string;
@@ -72,7 +73,7 @@ describe("source descriptors across collectors", () => {
       descriptors: [descriptor("shared-synth", "Shared (beta)"), descriptor("beta-synth", "B")],
       descriptorsAnswer: 1_500,
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

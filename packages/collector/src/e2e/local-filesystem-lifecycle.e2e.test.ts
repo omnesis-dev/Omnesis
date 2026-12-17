@@ -10,6 +10,7 @@ import { isStateEnvelope, withVersionedState } from "@omnesis/source-sdk";
 import definition from "@omnesis/provider-obsidian";
 import { SyncEngine } from "../sync-engine.js";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { RegisteredSource } from "../sync-engine-types.js";
 
 describe("real filesystem lifecycle through the collector", () => {
@@ -70,7 +71,7 @@ describe("real filesystem lifecycle through the collector", () => {
       credentialState: async () => ({ status: "connected" }),
       sources: [source],
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await engine?.stopSyncLoopAndDrain();

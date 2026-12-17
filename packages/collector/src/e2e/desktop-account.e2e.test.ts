@@ -70,6 +70,11 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
   let authority: Awaited<ReturnType<typeof localAcmeAuthority>>;
   let gatewayHostname: string | undefined;
   let linkedReady = false;
+  // The launcher mounts only the qualified runtime at this fixed, read-only path.
+  const installedCli =
+    process.env.OMNESIS_DESKTOP_ACCOUNT_HEADLESS === "1"
+      ? "/run/omnesis-headless/bin/omnesis"
+      : undefined;
   const additionalJoined: DesktopRuntimeFixture[] = [];
   const trustFiles = [
     "/usr/local/share/ca-certificates/omnesis-desktop-relay.crt",
@@ -352,9 +357,9 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     await assertHomeRosterUnchanged(managed, before);
   }, 120_000);
 
-  test("an ordinary Linux source collector pairs by code and syncs directly to the managed home", async () => {
+  test("a headless Linux collector pairs by code and syncs directly to the managed home", async () => {
     if (!linkedReady) throw new Error("The real account home was not linked");
-    const sourceId = await addRestoreMaildirSource(home, { pairing: "code" });
+    const sourceId = await addRestoreMaildirSource(home, { pairing: "code", installedCli });
     const sources = (await home.request("/admin/sources")) as {
       items: Array<{ id: string; deviceId: string; enabled: boolean }>;
     };
@@ -384,13 +389,12 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     });
   }, 180_000);
 
-  test("a Desktop joined collector enrolls and collects directly into an ordinary protected Linux source gateway", async () => {
+  test("a Desktop joined collector enrolls and collects directly into a protected headless Linux gateway", async () => {
     if (!linkedReady) throw new Error("The real fixture account was not established");
-    sourceGateway = await EnrollmentGateway.start(
-      world,
-      "source-linux",
-      protectedSourceGateway(home),
-    );
+    sourceGateway = await EnrollmentGateway.start(world, "source-linux", {
+      ...protectedSourceGateway(home),
+      installedCli,
+    });
     expect(await sourceGateway.json("/whoami")).toMatchObject({
       storageProtection: { version: 1, atRest: "encrypted" },
     });

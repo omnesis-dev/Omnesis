@@ -58,6 +58,8 @@ export type FiringItemReader = (
 export interface FiringItemReadOptions {
   /** The most characters of an item's words to return. */
   readonly excerptChars?: number;
+  /** A private Answer is authorized only for the recorded document. */
+  readonly originalDocumentOnly?: boolean;
 }
 
 /** How much of an item's words a list of firings shows. */
@@ -123,7 +125,9 @@ export function readFiringItemSummaries(
    */
   const locate = (item: FiringItem): { row: StoredItemRow; words: string | null } | null => {
     const own = itemRowIn(db, item.docId, item.id);
+    if (options.originalDocumentOnly && own?.atMs !== Date.parse(item.at)) return null;
     if (own) return { row: own, words: wordsIn(own) };
+    if (options.originalDocumentOnly) return null;
     // A source that splits a long day into parts moves an item between them
     // without changing it, and one that re-keys a day replaces its document.
     const home = streamOf.get(item.docId);

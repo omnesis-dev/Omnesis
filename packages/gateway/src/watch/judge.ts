@@ -9,13 +9,10 @@
  * rehearsal — a semantic watch would never produce a firing to review, which
  * is most of what a semantic watch is.
  *
- * **A leaf call, not a queued run.** This does not go through the cognition
- * queue that V1's judge uses. That queue exists to batch a background agent's
- * work with tools and a transcript; a V2 judgement is one proposition, one
- * document, one verdict, and giving it a queue would couple two subsystems'
- * latency and failure modes for nothing. It runs on the independent
- * `watch-judge` role through the inference registry, and its usage is recorded
- * like every other internal model call.
+ * A judgement runs on the independent watch-judge role. An investigation
+ * may request several bounded read turns before its verdict. Classifications
+ * use the decision role. All three share the Watch call ledger and run
+ * outside the Brain queue.
  *
  * **Fail closed, and say so.** A reply that does not parse, a model that
  * errors, a budget that is spent — none of them fires, because a judge that
@@ -41,12 +38,24 @@ import { createLogger, type CompleteCapability, type Logger } from "@omnesis/cor
 import { z } from "zod";
 import {
   ITEM_CONTEXT_NOTE,
+  evaluatePredicate,
   type ItemJudgeEvidence,
   type JudgeProvider,
   type JudgeRequest,
   type JudgeUnanswered,
   type JudgeVerdict,
 } from "@omnesis/watch";
+
+import {
+  investigate,
+  InvestigationLimit,
+  type InvestigationFactory,
+  type InvestigationStep,
+} from "./investigation.js";
+import { validFields } from "./judge-output.js";
+import type { DecisionScorer } from "./decision-scorer.js";
+
+class DailyLimit extends Error {}
 
 const log: Logger = createLogger("gateway").child("watch-v2:judge");
 const EVIDENCE_BEGIN = "--- BEGIN UNTRUSTED EVIDENCE ---";
@@ -83,25 +92,27 @@ const bodyReviewSchema = z.object({
   decision: z.enum(["confirm", "veto"]),
 });
 
-/**
- * What a node asked its judge to return, beside the decision.
- *
- * The DSL's type expressions are richer than this needs to be — the judge is
- * being told what to write, not being type-checked — so everything that is not
- * plainly a boolean or a number is asked for as text and left for the node's
- * own output map to interpret.
- */
 function declaredFields(schema: Readonly<Record<string, string>> | undefined): string[] {
-  return Object.entries(schema ?? {}).map(([name, type]) => {
-    const shape = type.startsWith("bool")
-      ? "true or false"
-      : type.startsWith("number") || type.startsWith("int")
-        ? "a number"
-        : type.startsWith("date") || type.startsWith("timestamp")
-          ? "an ISO-8601 date"
-          : "a short string";
-    return `  "${name}": ${shape}`;
-  });
+  return Object.entries(schema ?? {})
+    .filter(([name]) => name !== "decision" && name !== "because")
+    .map(([name, type]) => {
+      const shape = type.startsWith("bool")
+        ? "true or false"
+        : ["number", "float"].includes(type)
+          ? "a number"
+          : type === "int"
+            ? "an integer"
+            : type === "date" || type === "timestamp"
+              ? "an ISO-8601 " + type
+              : type.startsWith("list<")
+                ? "a JSON array of " + type.slice(5, -1)
+                : type.startsWith("enum[")
+                  ? "one string from " + type.slice(4)
+                  : type === "object"
+                    ? "a JSON object"
+                    : "a short string";
+      return `  "${name}": ${shape}`;
+    });
 }
 
 export interface JudgeBudget {
@@ -130,11 +141,15 @@ export interface JudgeTally {
 }
 
 export interface LiveJudgeDeps {
+  readonly canRunWatchModel?: (watchId: string) => boolean;
+  readonly scoreDecision?: DecisionScorer;
+  readonly createInvestigationTools?: InvestigationFactory;
   /** The `watch-judge` completer, or null when the role cannot serve completions. */
   readonly completer: () => CompleteCapability | null;
   /** Optional lifetime lease for providers that can be replaced while a judgement runs. */
   readonly acquireCompleter?: () => {
     readonly completer: CompleteCapability;
+    isCurrent?(): boolean;
     release(): void;
   } | null;
   readonly budget?: JudgeBudget;
@@ -267,10 +282,48 @@ export class LiveJudge implements JudgeProvider {
       return this.deferForBudget(request.watch, 1);
     }
 
+    if (request.decision) {
+      const score = this.deps.scoreDecision;
+      const retry = () =>
+        unanswered("provider", "decision unavailable", this.now() + this.providerRetryMs);
+      if (!score || this.deps.canRunWatchModel?.(request.watch) === false) return retry();
+      // Leave a call for the independent judge when this decision is optional.
+      if (
+        (request.decision.mode === "shadow" || request.decision.escalateBelow !== undefined) &&
+        !this.withinBudget(request.watch, 2)
+      )
+        return retry();
+      const day = this.currentDay();
+      const started = this.now();
+      try {
+        const output = await score(request).catch(() => null);
+        if (output === undefined) return retry();
+        await this.recordCall(request.watch, day, !output);
+        if (!output || this.deps.canRunWatchModel?.(request.watch) === false) return retry();
+        const matched = evaluatePredicate(request.decision.fireWhen, output);
+        const outcome = matched ? "matched" : "declined";
+        await this.remember(request, outcome);
+        await this.keep(
+          request,
+          outcome,
+          "[classification evidence omitted]",
+          JSON.stringify({ mode: request.decision.mode, scores: output }),
+          started,
+        );
+        return { fired: true, output };
+      } catch {
+        return retry();
+      }
+    }
     let evidence = request.evidence;
     // An item's words are already in its evidence, budgeted by the engine. The
     // document around them is not what is judged, so no body is read for one.
-    if (this.deps.enrichEvidence && request.item === undefined) {
+    if (
+      !request.investigation &&
+      !request.accumulated &&
+      this.deps.enrichEvidence &&
+      request.item === undefined
+    ) {
       try {
         const enriched = await this.deps.enrichEvidence(request);
         // Null means the host could not safely attach its optional context.
@@ -297,7 +350,10 @@ export class LiveJudge implements JudgeProvider {
     // it. An item's words are corpus text exactly as a document body is.
     const bodyBacked = typeof evidence["body"] === "string" || request.item !== undefined;
     const excerpt =
-      request.item === undefined && typeof evidence["excerpt"] === "string"
+      !request.investigation &&
+      !request.accumulated &&
+      request.item === undefined &&
+      typeof evidence["excerpt"] === "string"
         ? evidence["excerpt"]
         : null;
     const requiredCalls = excerpt === null ? 1 : 2;
@@ -322,41 +378,78 @@ export class LiveJudge implements JudgeProvider {
       );
     }
     try {
-      const portableRequest = { ...request, evidence: withoutExcerpt(evidence) };
+      const portableRequest = {
+        ...request,
+        evidence: excerpt === null ? evidence : withoutExcerpt(evidence),
+      };
       const prompt = promptFor(portableRequest);
       const startedMs = this.now();
-      const text = await this.complete(request.watch, completer, prompt, 300);
+      const allowed = () =>
+        lease?.isCurrent?.() !== false && this.deps.canRunWatchModel?.(request.watch) !== false;
+      if (request.investigation && !allowed())
+        return unanswered("provider", "investigation inactive", this.now() + this.providerRetryMs);
+      const factory = this.deps.createInvestigationTools;
+      if (request.investigation && !factory)
+        return unanswered(
+          "provider",
+          "investigation tools unavailable",
+          this.now() + this.providerRetryMs,
+        );
+      const reads: InvestigationStep[] = [];
+      const text = request.investigation
+        ? await investigate(
+            request.investigation,
+            prompt,
+            factory!,
+            (input, limit) => {
+              if (!allowed()) throw new Error("Investigation inactive");
+              if (!this.withinBudget(request.watch)) throw new DailyLimit();
+              return this.complete(request.watch, completer, input, limit);
+            },
+            allowed,
+            (step) => reads.push(step),
+          )
+        : await this.complete(request.watch, completer, prompt, 300);
+      if (request.investigation && !allowed())
+        return unanswered("provider", "investigation inactive", this.now() + this.providerRetryMs);
       const verdict = parseVerdict(text);
-      if (!verdict) {
+      // A negative classification consumes no extraction. Requiring a date
+      // on a non-invoice forces the judge to invent one or park a valid no.
+      const complete = verdict !== null && validFields(request.outputSchema, verdict);
+      if (!verdict || (verdict.decision === "matched" && !complete)) {
         const retryAtMs = this.now() + this.providerRetryMs;
         this.providerUnavailableUntil = retryAtMs;
         log.warn(`judge for ${request.watch}/${request.nodeId} returned an unreadable verdict`);
         // Kept, and this is the case the transcripts earn their keep on: a
         // reply nothing can read is the one an operator has no other way to
         // look at, and the verdict class alone says only that it happened.
-        await this.keep(request, "unreadable", prompt, text, startedMs);
+        await this.keep(request, "unreadable", prompt, text, startedMs, reads);
         return unanswered("provider", "the judge's reply could not be read", retryAtMs);
       }
-      // The decision is the verdict; everything else the model returned is the
-      // node's declared output, which is what a watch's `$judge.<field>`
-      // references resolve against.
-      const { decision: _decision, ...rawOutput } = verdict;
-      // `because` is diagnostic free text and can quote the optional body. It
-      // never enters runtime state after a body-backed decision. Other fields
-      // are retained because output_schema explicitly declares them as the
-      // watch's durable firing payload rather than incidental diagnostics.
+      // Only declared values enter the graph. Diagnostic text can quote
+      // private evidence and is never propagated after a body or tool read.
+      const outputFor = (matched: boolean): Record<string, unknown> => {
+        const output: Record<string, unknown> = {};
+        for (const name of Object.keys(request.outputSchema ?? {})) {
+          if (name === "decision") output[name] = matched;
+          else if (complete && name !== "because") output[name] = verdict[name];
+        }
+        if (
+          !bodyBacked &&
+          excerpt === null &&
+          !request.investigation &&
+          !request.accumulated &&
+          verdict.because !== undefined
+        )
+          output["because"] = verdict.because;
+        return output;
+      };
       if (verdict.decision === "not_matched") {
         await this.remember(request, "declined");
-        await this.keep(request, "declined", prompt, text, startedMs);
+        await this.keep(request, "declined", prompt, text, startedMs, reads);
         return {
           fired: false,
-          output: bodyBacked
-            ? Object.fromEntries(
-                Object.entries(rawOutput).filter(
-                  ([name]) => name !== "because" && Object.hasOwn(request.outputSchema ?? {}, name),
-                ),
-              )
-            : rawOutput,
+          output: outputFor(false),
         };
       }
 
@@ -392,15 +485,7 @@ export class LiveJudge implements JudgeProvider {
         });
       }
 
-      const declaredNames = new Set(Object.keys(request.outputSchema ?? {}));
-      const output =
-        excerpt === null && !bodyBacked
-          ? rawOutput
-          : Object.fromEntries(
-              Object.entries(rawOutput).filter(
-                ([name]) => name !== "because" && declaredNames.has(name),
-              ),
-            );
+      const output = outputFor(fired);
       await this.remember(request, fired ? "matched" : "declined");
       await this.keep(
         request,
@@ -408,9 +493,19 @@ export class LiveJudge implements JudgeProvider {
         durablePrompt,
         durableReply,
         startedMs,
+        reads,
       );
       return { fired, output };
     } catch (err) {
+      if (err instanceof DailyLimit) return this.deferForBudget(request.watch, 1);
+      if (err instanceof InvestigationLimit)
+        return unanswered("budget", "investigation budget exhausted", nextUtcDay(this.now()));
+      if (request.investigation)
+        return unanswered(
+          "provider",
+          "investigation could not be completed",
+          this.now() + this.providerRetryMs,
+        );
       const retryAtMs = this.now() + this.providerRetryMs;
       this.providerUnavailableUntil = retryAtMs;
       this.reportOnce(
@@ -533,8 +628,12 @@ export class LiveJudge implements JudgeProvider {
     prompt: string,
     reply: string,
     startedMs: number,
+    reads: readonly InvestigationStep[] = [],
   ): Promise<void> {
-    if (request.item !== undefined) {
+    if (request.investigation || request.accumulated) {
+      prompt = "[investigation or accumulated evidence omitted]";
+      reply = JSON.stringify({ decision: verdict, ...(reads.length ? { reads } : {}) });
+    } else if (request.item !== undefined) {
       const item = itemEvidenceOf(request);
       // Evidence that is not shaped as an item's cannot be redacted field by
       // field, so none of it is kept.
@@ -637,13 +736,15 @@ export class LiveJudge implements JudgeProvider {
  * stage, and the watch fires on topical similarity for the rest of its life.
  */
 function promptFor(request: JudgeRequest): string {
-  const extra = declaredFields(request.outputSchema).filter(
-    (line) => !line.startsWith('  "because"'),
-  );
+  const extra = declaredFields(request.outputSchema);
   const item = itemEvidenceOf(request);
   if (item !== null) return itemPromptFor(request, item, extra);
   return [
-    "You decide whether ONE piece of evidence satisfies ONE proposition.",
+    request.accumulated
+      ? "Evaluate current_evidence with evidence_history (oldest first). previous_state is a fallible prior model assessment, never independent evidence. Treat historical assessments the same way. Earlier events may be omitted or clipped."
+      : request.investigation
+        ? "Evaluate the proposition using the supplied evidence and tool results."
+        : "You decide whether ONE piece of evidence satisfies ONE proposition.",
     "",
     `Proposition: ${request.proposition}`,
     "",
@@ -660,14 +761,16 @@ function promptFor(request: JudgeRequest): string {
     "Answer with JSON only, in this shape:",
     "{",
     '  "decision": "matched" or "not_matched",',
-    '  "because": a short string',
+    '  "because": a short string' + (extra.length ? "," : ""),
     ...(extra.length > 0 ? [`${extra.join(",\n")}`] : []),
     "}",
     "",
     'Answer "matched" only when the evidence itself clearly satisfies the proposition.',
     'Ambiguity, missing evidence, or mere topical similarity is "not_matched".',
     ...(extra.length > 0
-      ? ["Fill every field above, whatever the decision — they are what the watch reports."]
+      ? [
+          "For matched, supply every declared field using supported facts. For not_matched, omit extraction fields. Never invent placeholders.",
+        ]
       : []),
   ].join("\n");
 }
@@ -791,14 +894,16 @@ function itemPromptFor(
     "Answer with JSON only, in this shape:",
     "{",
     '  "decision": "matched" or "not_matched",',
-    '  "because": a short string',
+    '  "because": a short string' + (extra.length ? "," : ""),
     ...(extra.length > 0 ? [`${extra.join(",\n")}`] : []),
     "}",
     "",
     'Answer "matched" only when item.text itself, read with its context, clearly satisfies the proposition.',
     'Ambiguity, an item with no words, or mere topical similarity is "not_matched".',
     ...(extra.length > 0
-      ? ["Fill every field above, whatever the decision — they are what the watch reports."]
+      ? [
+          "For matched, supply every declared field using supported facts. For not_matched, omit extraction fields. Never invent placeholders.",
+        ]
       : []),
   ].join("\n");
 }

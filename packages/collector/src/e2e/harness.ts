@@ -35,7 +35,12 @@ import {
   waitForCollectorSocket,
   type CollectorSocketObserver,
 } from "./collector-socket-wait.js";
-import { spawnE2ESubprocess, e2eApplicationStatus } from "./e2e-owned-process.js";
+import {
+  spawnE2ESubprocess,
+  e2eApplicationPid,
+  e2eApplicationStatus,
+} from "./e2e-owned-process.js";
+import { gatewayBootFailure } from "./gateway-boot-failure.js";
 import {
   MockSource,
   createMockProvider,
@@ -72,6 +77,8 @@ export interface HarnessOptions {
   readGatewayToken?: (configDir: string) => Promise<string | null>;
   /** Alternate bootstrap for fixtures that observe the real gateway process. */
   gatewayEntry?: string;
+  /** Execute the packaged launcher with its bundled Node in distribution tests. */
+  installedCli?: string;
   /** Explicit environment for an isolated gateway under test. Fixed state paths win. */
   extraGatewayEnv?: NodeJS.ProcessEnv;
   /** Route collector and assertion traffic through a test transport after gateway boot. */
@@ -574,9 +581,9 @@ export class E2EHarness {
     // bootstrap token against the wrong DB (→ 401 storm).
     const startTime = Date.now();
     const timeout = gatewayBootBudgetMs();
-    const gatewayCommand = e2eTsxCommand(
-      this.options.gatewayEntry ?? "packages/gateway/src/index.ts",
-    );
+    const gatewayCommand = this.options.installedCli
+      ? { command: this.options.installedCli, args: ["gateway", "serve"] }
+      : e2eTsxCommand(this.options.gatewayEntry ?? "packages/gateway/src/index.ts");
     try {
       this.gatewayProcess = spawnE2ESubprocess(gatewayCommand.command, gatewayCommand.args, {
         env,
@@ -637,9 +644,14 @@ export class E2EHarness {
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    throw new Error(
-      `Gateway did not start (or auth) within ${timeout}ms${gatewayLogTail(join(this.tempDir, "gateway.log"))}`,
-    );
+    const proc = this.gatewayProcess;
+    throw gatewayBootFailure({
+      budgetMs: timeout,
+      elapsedMs: Date.now() - startTime,
+      pid: proc ? e2eApplicationPid(proc) : undefined,
+      status: proc ? e2eApplicationStatus(proc) : null,
+      logTail: gatewayLogTail(join(this.tempDir, "gateway.log")),
+    });
   }
 
   private async killGatewaySubprocess(): Promise<void> {

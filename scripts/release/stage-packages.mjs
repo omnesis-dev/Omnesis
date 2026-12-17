@@ -38,6 +38,7 @@ const EXCLUDED = new Set();
 
 /** Per-package runtime assets to copy in addition to dist/. */
 const EXTRA_ASSETS = {
+  omnesis: [{ from: "../../scripts/install.sh", to: "dist/install.sh" }],
   "@omnesis/cloud-relay": [{ from: "src/account-browser.js", to: "dist/account-browser.js" }],
   "@omnesis/agent-integration": [
     // Canonical builtin-only helpers keep the standalone runtime manifest

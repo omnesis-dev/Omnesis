@@ -228,26 +228,41 @@
           is the installer's; see <a href="install#docker">Docker installation</a>.
         </p>
         <p>
-          For a native install, the <a href="install">installer</a> registers the gateway and
-          collector as user services: launchd LaunchAgents on macOS, systemd user units on Linux.
-          Both start at login and restart on failure. On macOS the gateway runs as a standard
-          service rather than a background job, so macOS does not throttle the answers it gives the
-          apps, search and agents; the collector runs as a background job, so its syncing gives way
-          to the programs you are using. <code>omnesis service install</code> sets them up on a
-          machine where the installer did not. Name a component to install just one, for example
-          <code>omnesis service install collector</code> on a machine that only syncs.
+          The <a href="install">source installer</a> or <code>omnesis setup</code> registers the
+          roles you chose as user services. macOS uses launchd LaunchAgents and Linux uses systemd
+          user units. Both start at login and restart on failure. On macOS the gateway runs as a
+          standard service rather than a background job, so macOS does not throttle the answers it
+          gives the apps, search and agents; the collector runs as a background job, so its syncing
+          gives way to the programs you are using. <code>omnesis service install</code> sets them up
+          on a machine where the installer did not. Name a component to install just one, for
+          example <code>omnesis service install collector</code> on a machine that only syncs.
+        </p>
+        <p>
+          With Homebrew, APT, npm or an archive, installing the command and choosing what runs are
+          separate steps. Run <code>omnesis setup --role gateway</code> on the computer that holds
+          the library, <code>omnesis setup --role collector</code> on a computer sending data to it,
+          or <code>omnesis setup --role both</code> to do both locally. Run setup as the user who
+          will run the services. For npm, use <code>npm install -g @omnesis/omnesis</code> so the
+          service can still find the launcher at the next login.
+        </p>
+        <p>
+          The services keep using the launcher that set them up. Installing another copy or changing
+          your shell's <code>PATH</code> does not transfer them. If a command reports an ownership
+          conflict, check <code>command -v omnesis</code> and use the original launcher and
+          configuration directory. See
+          <a href="updating#package-update">Updating packages and archives</a>.
         </p>
         <p>
           The other verbs are <code>start</code>, <code>stop</code>, <code>restart</code>,
           <code>status</code>, <code>logs</code> (<code>-f</code> to follow, <code>-n</code> for the
-          number of lines) and <code>uninstall</code>, which removes only the units (<a
-            href="install#uninstall"
-            ><code>omnesis uninstall</code></a
-          >
-          removes the rest of the install too); a bare <code>omnesis service</code> shows status.
-          <code>stop</code> returns only once the daemon has exited and released its stores, and the
-          service stays down until <code>start</code> or the next login on macOS, so offline
-          maintenance such as <code>omnesis restore</code> can rely on it.
+          number of lines) and <code>uninstall</code>, which removes only the units. A bare
+          <code>omnesis service</code> shows status. For a complete removal, see
+          <a href="install#uninstall"><code>omnesis uninstall</code></a
+          >. Package installations keep the program files until you remove them with the original
+          package manager or remove the extracted archive directory. <code>stop</code> returns only
+          once the daemon has exited and released its stores, and the service stays down until
+          <code>start</code> or the next login on macOS, so offline maintenance such as
+          <code>omnesis restore</code> can rely on it.
         </p>
         <p>
           Every verb accepts <code>--config-dir</code>, which points the unit at another

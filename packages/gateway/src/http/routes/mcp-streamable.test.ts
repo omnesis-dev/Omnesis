@@ -1304,6 +1304,21 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       expect(instructions).toContain("This client declared no MCP Events support");
     });
 
+    it("offers create_watch's target and the agent-host guidance only to a connection bound to an agent host", async () => {
+      const plain = await toolsAndCapabilities(watchesToken, {
+        connectionWatches: anyWatchService,
+      });
+      expect(plain.inputProperties["create_watch"]).not.toContain("target");
+      expect(plain.instructions).not.toContain("target.thread");
+      expect(plain.instructions).not.toContain("agent host");
+      const bound = await toolsAndCapabilities(watchesToken, {
+        connectionWatches: anyWatchService,
+        hostCalls: { authorize: async () => ({ kind: "unidentified" }) },
+      });
+      expect(bound.inputProperties["create_watch"]).toContain("target");
+      expect(bound.instructions).toContain("pass target.thread with create_watch");
+    });
+
     it("offers instructions and prefer on create_watch and update_watch only with the Lab feature", async () => {
       const on = await toolsAndCapabilities(watchesToken, { connectionWatches: anyWatchService });
       expect(on.inputProperties["create_watch"]).toEqual(
@@ -1672,11 +1687,11 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
 
     function watches(overrides: Partial<Record<keyof ConnectionWatchService, unknown>> = {}) {
       return {
-        authorizeFiringAnswer: vi.fn((_caller: unknown, firingId: string) => {
+        prepareFiringAnswer: vi.fn((_caller: unknown, firingId: string) => {
           if (firingId !== "sf-mine") {
             throw new ConnectionWatchError("not_found", "No such firing.");
           }
-          return authority;
+          return { ...authority, answerEvidence: authority.evidence.firingEvidence };
         }),
         conversationInWorkflow: vi.fn(
           (conversationId: string, workflowId: string) =>
@@ -1714,6 +1729,36 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       closeables.push(client, transport);
       return { ...built, client };
     }
+
+    it("keeps the particular message inside the reviewed Answer boundary", async () => {
+      const answerEvidence = {
+        kind: "documents",
+        documentIds: ["d1"],
+        firedAt: 1234,
+        conditionSummary: "An update",
+        matchedItems: [
+          {
+            docId: "d1",
+            at: "2027-01-01T00:00:00Z",
+            author: "Jamie",
+            excerpt: "Private rehearsal update.",
+          },
+        ],
+      };
+      const connection = watches({
+        prepareFiringAnswer: vi.fn(async () => ({ ...authority, answerEvidence })),
+      });
+      const { client, answerWithProfile } = await fixture(connection);
+      const result = await client.callTool({
+        name: "ask_omnesis",
+        arguments: { question: "What landed?", requestId: "item-query", firingId: "sf-mine" },
+      });
+      expect(
+        (answerWithProfile.mock.calls[0] as unknown as [Record<string, unknown>])[0],
+      ).toMatchObject({ firingEvidence: answerEvidence });
+      expect(result.structuredContent).toMatchObject({ answer: "Fictional firing answer." });
+      expect(JSON.stringify(result)).not.toContain("Private rehearsal update.");
+    });
 
     it("runs in the firing's workflow under its owner, and releases through the firing's boundary", async () => {
       const connection = watches();
