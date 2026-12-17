@@ -3,6 +3,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 import {
   AudioRejectedError,
   AudioUnreadableError,
@@ -37,6 +38,7 @@ import {
   DEFAULT_UPSERT_CHUNK,
   DEFAULT_UPSERT_CHUNK_BYTES,
 } from "./tunables.js";
+import { GatewayHealthError } from "./source-contract.js";
 import type {
   AnalyticsPageIngest,
   AccountDescriptor,
@@ -300,7 +302,11 @@ export class HttpGatewayClient implements GatewayClient {
    * Send one request. `init` may be a function, called after each
    * compatibility check, for a body that depends on what that check found.
    */
-  private async request(path: string, init: RequestInit | (() => RequestInit) = {}) {
+  private async request(
+    path: string,
+    init: RequestInit | (() => RequestInit) = {},
+    guardRetries = MAX_RETRIES,
+  ) {
     let options: RequestInit = typeof init === "function" ? {} : init;
     let lastError: Error | null = null;
     // Cap backpressure waits separately from retries — at 10 waits
@@ -309,6 +315,7 @@ export class HttpGatewayClient implements GatewayClient {
     // loop if the gateway is permanently overloaded.
     const MAX_BACKPRESSURE_WAITS = DEFAULT_MAX_BACKPRESSURE_WAITS;
     let backpressureWaits = 0;
+    let extraGuardWaits = 0;
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       // A compatibility refusal must not be retried as though it were a
@@ -325,12 +332,23 @@ export class HttpGatewayClient implements GatewayClient {
       } catch (err) {
         if (isCloudflareRefusalError(err)) throw err;
         const guardMessage = toErrorMessage(err);
-        if (attempt < MAX_RETRIES && (isTransportFailure(guardMessage) || hasTimeoutCause(err))) {
-          const delay = INITIAL_BACKOFF_MS * Math.pow(2, attempt);
+        const transient =
+          err instanceof GatewayHealthError
+            ? isRetryable(err.status)
+            : isTransportFailure(guardMessage) || hasTimeoutCause(err);
+        const probe = attempt + extraGuardWaits;
+        if (transient && probe < guardRetries) {
+          const delay = INITIAL_BACKOFF_MS * Math.pow(2, probe);
           log.warn(
-            `Network error on the gateway compatibility check before ${path}: ${guardMessage}, retrying in ${delay}ms (attempt ${attempt + 1}/${MAX_RETRIES})`,
+            `Gateway compatibility check before ${path}: ${guardMessage}, retrying in ${delay}ms (attempt ${probe + 1}/${guardRetries})`,
           );
-          await new Promise((r) => setTimeout(r, delay));
+          if (options.signal) await wait(delay, undefined, { signal: options.signal });
+          else await new Promise((resolve) => setTimeout(resolve, delay));
+          // Extra health probes must never extend the mutation retry budget.
+          if (attempt === MAX_RETRIES) {
+            extraGuardWaits++;
+            attempt--;
+          }
           continue;
         }
         throw err;
@@ -952,11 +970,17 @@ export class HttpGatewayClient implements GatewayClient {
     options: { signal?: AbortSignal; attemptId?: string } = {},
   ): Promise<number | undefined> {
     try {
-      const data = await this.request(`/sync-state/${encodeURIComponent(sourceId)}/begin`, {
-        method: "POST",
-        signal: options.signal,
-        body: JSON.stringify({ attemptId: options.attemptId }),
-      });
+      // A file change can be the only wake-up during a gateway restart.
+      // Allow 31s of backoff for its preflight before starting any work.
+      const data = await this.request(
+        `/sync-state/${encodeURIComponent(sourceId)}/begin`,
+        {
+          method: "POST",
+          signal: options.signal,
+          body: JSON.stringify({ attemptId: options.attemptId }),
+        },
+        5,
+      );
       return typeof data.wipeEpoch === "number" ? data.wipeEpoch : undefined;
     } catch (error) {
       if (error instanceof Error && error.message.startsWith("Gateway error 404:")) {

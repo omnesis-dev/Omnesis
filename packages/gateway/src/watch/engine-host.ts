@@ -63,7 +63,7 @@ import {
   watchWaitsForTheIndex,
 } from "@omnesis/watch";
 import { assertNever } from "@omnesis/core";
-import { watchV2FiringKey } from "../subscriptions/watch-v2-plan.js";
+import { watchV2FiringKey, watchV2FiringIdentity } from "../subscriptions/watch-v2-plan.js";
 import {
   driftNote,
   layerHealth,
@@ -989,6 +989,14 @@ export class WatchEngineHost {
     });
   }
 
+  /** A connection may ask about one firing, never its neighbours on the same tick. */
+  firingItems(watchId: string, eventKey: string) {
+    const identity = watchV2FiringIdentity(eventKey, watchId);
+    return identity
+      ? this.state.firingItems(watchId, identity.seq, identity.nodeId, identity.keyHash)
+      : [];
+  }
+
   /** What one watch has said, read from the state the engine keeps. */
   firings(watchId: string, limit?: number): ReturnType<WatchStateStore["firings"]> {
     return this.state.firings(watchId, limit);
@@ -1225,7 +1233,12 @@ export class WatchEngineHost {
 
     const parsedWatch = watchDslSchema.parse(dsl).watch;
     const from = this.state.cursor(watchId);
-    let events = this.deps.journal.read(from, this.eventsPerWatch);
+    // Snapshot the clock before the read and keep one event of lookahead. A
+    // cancellation can tie a deadline across a slice boundary. Never let the
+    // host clock sweep that timer while older journal work is still waiting.
+    const timeReachedMs = this.now();
+    const page = this.deps.journal.read(from, this.eventsPerWatch + 1);
+    let events = page.slice(0, this.eventsPerWatch);
     // A watch an item recompile moved onto items hears nothing from a producer
     // that writes documents without them. The pass stops short of the first
     // such document; with nothing before it, the plan the recompile replaced
@@ -1265,7 +1278,9 @@ export class WatchEngineHost {
       // Real time, which is what decides whether a deadline has come due. A
       // replay takes this from the journal's own end; a live runtime cannot,
       // because the journal ending says nothing about what o'clock it is.
-      timeReachedMs: this.now(),
+      timeReachedMs,
+      // A fallback can shorten the slice further than the normal page limit.
+      ...(page[events.length] ? { nextEvent: page[events.length] } : {}),
       // The store owns its own rows, the journal can be asked rather than
       // remembered, and the state lives on a connection this host opened.
       analytics: this.deps.analytics,

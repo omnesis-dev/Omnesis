@@ -35,6 +35,11 @@ final class DesktopAPIContext: Identifiable {
     }
 
     private var requests: [UUID: Request] = [:]
+    var idleForUpdate: Bool {
+        isCurrent && requests.isEmpty && operations.isEmpty && cleanup.isEmpty &&
+            !notes.saving && notes.changing.isEmpty && notes.editing == nil && notes.draft.isEmpty && notes.previousFailure == nil
+    }
+
     private var predecessor: DesktopAPIContext?
 
     init(api: DesktopAPI, id: UInt64, predecessor: DesktopAPIContext? = nil) {

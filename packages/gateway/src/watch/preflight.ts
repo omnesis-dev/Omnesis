@@ -49,6 +49,8 @@
 import { createLogger, type Logger } from "@omnesis/core";
 import {
   CountingJudge,
+  type DocItemEvent,
+  DEFAULT_INVESTIGATION_BUDGET,
   validateWatch,
   WatchEngine,
   type AnalyticsPort,
@@ -221,6 +223,7 @@ export interface PreflightNode {
    * a judge reports what reached it, and the judge said no to all of them.
    */
   readonly wouldAsk: number;
+  readonly investigationBudget?: { tool_calls: number; tokens: number };
   /** A bounded quotation of what it decided, newest last. */
   readonly samples: readonly PreflightSample[];
   /** What a reader has to know to read the numbers above. */
@@ -235,6 +238,8 @@ export interface PreflightSample {
 }
 
 export interface PreflightReport {
+  /** Only a flag crosses the replay boundary, never sender names or tokens. */
+  readonly ambiguousItemAuthor?: true;
   /** The slice replayed, so a zero can be read against what it was zero of. */
   readonly window: {
     /** Events the engine actually consumed — it may stop before the slice ends. */
@@ -537,7 +542,35 @@ export async function preflight(
   let unavailableReads = 0;
   const unavailableItems = new Set<string>();
   const judge = new CountingJudge();
+  const filters = new Map<string, Map<string, number>>();
+  // A directory merge can make several senders satisfy one author filter.
+  // Compare like identifiers within one source account. A rename on one
+  // handle or several handles bearing the same label alone prove nothing.
+  const senders = new Map<string, { name: string; token: string }>();
+  let ambiguousItemAuthor = false;
+  function observeAuthor(event: DocItemEvent): void {
+    const author = event.item.author;
+    const name = author?.name?.normalize("NFKC").trim().toLowerCase();
+    if (!author?.personId || !name || author.isSelf || !event.bindings) return;
+    const person = ontology.canonicalPersonId(author.personId) ?? author.personId;
+    for (const binding of event.bindings) {
+      if (binding.role !== "item_author") continue;
+      const key = JSON.stringify([event.sourceId, person, binding.kind]);
+      const first = senders.get(key);
+      if (!first) senders.set(key, { name, token: binding.token });
+      else if (first.token !== binding.token && first.name !== name) ambiguousItemAuthor = true;
+    }
+  }
   const engine = new WatchEngine({
+    observeFilter(node, reason, namedItem) {
+      if (namedItem && !ambiguousItemAuthor) observeAuthor(namedItem);
+      let counts = filters.get(node);
+      if (!counts) {
+        counts = new Map();
+        filters.set(node, counts);
+      }
+      counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    },
     watch,
     ontology,
     journal,
@@ -602,6 +635,7 @@ export async function preflight(
   const ran = journal.slice(0, engine.eventsConsumed);
   const nodes = watch.nodes.map((node) =>
     summariseNode(node, trace.records, reaches[node.id] ?? 0, {
+      filters: filters.get(node.id),
       hasBodyReader: deps.documentText !== undefined,
       hasItemReader: deps.itemText !== undefined,
       itemNoun: node.type === "source.document_item" ? itemNounOf(node, ontology) : "item",
@@ -625,6 +659,7 @@ export async function preflight(
   return {
     outcome: "probed",
     report: {
+      ...(ambiguousItemAuthor ? { ambiguousItemAuthor: true } : {}),
       window: {
         events: ran.length,
         offered: journal.length,
@@ -705,6 +740,7 @@ const LET_IT_PAST: ReadonlySet<TraceRecord["transition"]> = new Set([
 
 /** What a node's summary needs to know about the host and the source. */
 interface SummaryContext {
+  readonly filters?: ReadonlyMap<string, number> | undefined;
   readonly hasBodyReader?: boolean;
   readonly hasItemReader?: boolean;
   /** What the node's source calls one of its items: a message, a note. */
@@ -747,7 +783,28 @@ function summariseNode(
       "no event in this window reached this node — its filter admitted nothing, or nothing upstream fired",
     );
   }
-  if (wouldAsk > 0) {
+  if (context.filters?.size) {
+    const rejected = [...context.filters].filter(([reason]) => reason !== "admitted");
+    diagnostics.push(
+      `Structural filter admitted ${context.filters.get("admitted") ?? 0} arrival(s)` +
+        (rejected.length
+          ? `. First exclusions: ${rejected.map(([name, n]) => `${name} (${n})`).join(", ")}`
+          : ""),
+    );
+  }
+  const investigationBudget =
+    node.type === "llm" && node.mode === "investigation"
+      ? (node.budget ?? DEFAULT_INVESTIGATION_BUDGET)
+      : undefined;
+  if (wouldAsk > 0 && investigationBudget) {
+    diagnostics.push(
+      `${wouldAsk} investigation(s) could use up to ${wouldAsk * investigationBudget.tool_calls} tool calls, ${wouldAsk * (investigationBudget.tool_calls + 1)} model calls and ${wouldAsk * investigationBudget.tokens} tokens. The probe ran none.`,
+    );
+  } else if (wouldAsk > 0 && node.type === "decision") {
+    diagnostics.push(
+      `${wouldAsk} classification(s) reached the decision model. The probe uses no scores and counts independent fallback reviews conservatively.`,
+    );
+  } else if (wouldAsk > 0) {
     diagnostics.push(
       `${wouldAsk} ${node.type === "source.document_item" ? itemNoun : "document"}(s) reached the judge; a probe never asks a model, so nothing downstream of this node fired`,
     );
@@ -779,6 +836,7 @@ function summariseNode(
     matched,
     declined,
     wouldAsk,
+    ...(investigationBudget ? { investigationBudget } : {}),
     samples: mine.slice(-SAMPLES_PER_NODE).map((record) => ({
       seq: record.seq,
       transition: record.transition,

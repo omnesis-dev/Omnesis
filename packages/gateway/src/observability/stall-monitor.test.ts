@@ -8,7 +8,7 @@
  * Nothing asserts how fast anything is. A blocked loop can only be measured
  * as longer than it was under load, never shorter, so durations are checked
  * against a floor well below the busy time, and every wait polls for the
- * outcome with a generous deadline.
+ * outcome until the test's budget is nearly spent.
  */
 
 import { execFileSync } from "node:child_process";
@@ -18,12 +18,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectWindowsPrivatePathSync, resolveWorkerEntry } from "@omnesis/core";
 
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { listProfileSummaries, type ProfileSummary } from "./flight-recorder.js";
 import { withActivity } from "./main-activity.js";
 import { StallMonitor } from "./stall-monitor.js";
-import type { StallReport } from "./stall-report.js";
+import type { StallReport, StallView } from "./stall-report.js";
 import type { StallSettings } from "./stall-settings.js";
 
 const WATCHDOG = resolveWorkerEntry(
@@ -56,14 +56,64 @@ function firstOfTwoForStallTest(ms: number): number {
   return spin(ms);
 }
 
-async function eventually<T>(read: () => Promise<T | undefined>, timeoutMs = 30_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
+/**
+ * Every wait in a test shares one deadline, a little short of the test's own
+ * Vitest timeout. A watchdog that never arms, or never reports the stall a
+ * test is waiting for, then fails with an error naming what was awaited and
+ * what the watchdog had reported, instead of Vitest's bare test timeout;
+ * and a slow start on a loaded runner still has the whole budget.
+ */
+const MARGIN_MS = 2_000;
+let startedAt = 0;
+let deadline = 0;
+/** How far into the test its last monitor reported ready, for a failure message. */
+let armedAfterMs: number | null = null;
+beforeEach(({ task }) => {
+  startedAt = Date.now();
+  deadline = startedAt + task.timeout - MARGIN_MS;
+  armedAfterMs = null;
+});
+
+/** Poll `read` until it returns a value; past the deadline, fail naming `what`. */
+async function eventually<T>(
+  what: string,
+  read: () => Promise<T | undefined>,
+  seen: () => Promise<string> = async () => "",
+): Promise<T> {
   for (;;) {
     const value = await read();
     if (value !== undefined) return value;
-    if (Date.now() > deadline) throw new Error("timed out waiting for the watchdog");
+    if (Date.now() > deadline) {
+      const detail = await seen();
+      throw new Error(
+        `test budget spent waiting for ${what}` +
+          (detail ? `; the watchdog had reported: ${detail}` : ""),
+      );
+    }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+}
+
+/** The stalls a monitor has recorded, as a failure message lists them. */
+async function recordedStalls(m: StallMonitor): Promise<string> {
+  const { recent, enabled } = await read(m);
+  const stalls = recent.map(
+    (s) => `${s.durationMs}ms ${s.attribution} activity=${s.activity ?? "none"}`,
+  );
+  return `armed ${armedAfterMs}ms into the test, ${enabled ? "running" : "not running"}; ${stalls.length > 0 ? stalls.join(", ") : "no stalls"}`;
+}
+
+/** Wait for the first recorded stall that matches `match`. */
+function stallWhere(
+  m: StallMonitor,
+  what: string,
+  match: (s: StallView) => boolean,
+): Promise<StallView> {
+  return eventually(
+    what,
+    async () => (await read(m)).recent.find(match),
+    () => recordedStalls(m),
+  );
 }
 
 const dirs: string[] = [];
@@ -88,7 +138,26 @@ async function startMonitor(profile: StallSettings["profile"] = null): Promise<{
   });
   monitors.push(monitor);
   monitor.start();
-  await monitor.ready;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      monitor.ready,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `test budget spent waiting for the watchdog thread to report ready (${monitor.running ? "still starting" : "exited"})`,
+              ),
+            ),
+          deadline - Date.now(),
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+  armedAfterMs = Date.now() - startedAt;
   return { monitor, profileDir };
 }
 
@@ -100,8 +169,10 @@ describe("StallMonitor", () => {
     const { monitor } = await startMonitor();
     withActivity("test.outer", () => withActivity("test.busy", () => spin(800)));
 
-    const stall = await eventually(async () =>
-      (await read(monitor)).recent.find((s) => s.activity === "test.busy"),
+    const stall = await stallWhere(
+      monitor,
+      "a stall named for test.busy",
+      (s) => s.activity === "test.busy",
     );
     expect(stall).toMatchObject({
       attribution: "running",
@@ -122,8 +193,10 @@ describe("StallMonitor", () => {
       spin(800);
     });
 
-    const stall = await eventually(async () =>
-      (await read(monitor)).recent.find((s) => s.culprit === "test.async"),
+    const stall = await stallWhere(
+      monitor,
+      "a stall blamed on test.async",
+      (s) => s.culprit === "test.async",
     );
     expect(stall).toMatchObject({
       activity: null,
@@ -136,9 +209,7 @@ describe("StallMonitor", () => {
     const { monitor } = await startMonitor();
     unmarkedStallForTest(1_500);
 
-    const stall = await eventually(async () =>
-      (await read(monitor)).recent.find((s) => s.durationMs >= 1_000),
-    );
+    const stall = await stallWhere(monitor, "a stall of 1s or more", (s) => s.durationMs >= 1_000);
     expect(stall).toMatchObject({ activity: null, codeActivity: null, attribution: "code" });
     expect(stall.stack.map((f) => f.functionName)).toContain("unmarkedStallForTest");
     expect(stall.code?.file).toMatch(/stall-monitor\.test\.ts$/);
@@ -155,9 +226,7 @@ describe("StallMonitor", () => {
     withActivity("test.first", () => firstOfTwoForStallTest(3_000));
     withActivity("test.second", () => spin(6_000));
 
-    const stall = await eventually(async () =>
-      (await read(monitor)).recent.find((s) => s.durationMs >= 3_000),
-    );
+    const stall = await stallWhere(monitor, "a stall of 3s or more", (s) => s.durationMs >= 3_000);
     expect(stall).toMatchObject({ activity: "test.second", attribution: "running" });
     // The code is the first activity's, and the record says so rather than
     // presenting it as where the second one was.
@@ -171,9 +240,7 @@ describe("StallMonitor", () => {
     execFileSync(process.execPath, ["-e", "setTimeout(() => {}, 1500)"]);
     spinForStallTest(100);
 
-    const stall = await eventually(async () =>
-      (await read(monitor)).recent.find((s) => s.durationMs >= 1_000),
-    );
+    const stall = await stallWhere(monitor, "a stall of 1s or more", (s) => s.durationMs >= 1_000);
     expect(stall).toMatchObject({
       code: null,
       codeSampledAfterMs: null,
@@ -196,10 +263,14 @@ describe("StallMonitor", () => {
       });
       // The stall that spends the budget; the capture starts after it.
       withActivity("test.trigger", () => spin(500));
-      await eventually(async () => (await read(monitor)).capturing ?? undefined);
+      await eventually(
+        "the flight recorder to start a capture",
+        async () => (await read(monitor)).capturing ?? undefined,
+        () => recordedStalls(monitor),
+      );
       // The capture's profiler starts once any snapshot of the trigger stall has
       // finished, so keep the loop busy in bursts until a summary is kept.
-      const [summary] = await eventually<ProfileSummary[]>(async () => {
+      const [summary] = await eventually<ProfileSummary[]>("a kept profile summary", async () => {
         withActivity("test.profiled", () => spinForStallTest(600));
         await new Promise((resolve) => setTimeout(resolve, 300));
         const kept = await listProfileSummaries(profileDir);
@@ -222,7 +293,7 @@ describe("StallMonitor", () => {
         ).toBe(true);
       else expect(statSync(join(profileDir, `${summary!.id}.json`)).mode & 0o777).toBe(0o600);
 
-      const report = await eventually(async () => {
+      const report = await eventually("the capture to finish", async () => {
         const r = await read(monitor);
         return r.capturing === null ? r : undefined;
       });

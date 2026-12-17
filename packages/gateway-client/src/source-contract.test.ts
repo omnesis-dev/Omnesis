@@ -88,6 +88,62 @@ describe("collector request compatibility", () => {
     },
   );
 
+  test("a sync waits through a restart and warming health endpoint before starting once", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(supported))
+      .mockResolvedValueOnce(Response.json({ wipeEpoch: 8 }));
+    vi.stubGlobal("fetch", fetcher);
+    const client = new HttpGatewayClient(url, "fictional-token", {
+      beforeRequest: () => requireGatewaySourceContract(url),
+    });
+    const pending = client.beginSyncAttempt(sourceId);
+    await vi.advanceTimersByTimeAsync(31000);
+    await expect(pending).resolves.toBe(8);
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+      ...Array(6).fill(url + "/health"),
+      url + "/sync-state/fictional%3Aaccount/begin",
+    ]);
+  });
+
+  test("aborting a sync interrupts the preflight backoff without a write", async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetcher);
+    const client = new HttpGatewayClient(url, "fictional-token", {
+      beforeRequest: () => requireGatewaySourceContract(url),
+    });
+    const pending = client.beginSyncAttempt(sourceId, { signal: controller.signal });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    [503, 6],
+    [403, 1],
+  ])("a persistent health %i never starts a sync", async (status, attempts) => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockImplementation(async () => new Response(null, { status }));
+    vi.stubGlobal("fetch", fetcher);
+    const client = new HttpGatewayClient(url, "fictional-token", {
+      beforeRequest: () => requireGatewaySourceContract(url),
+    });
+    const failed = expect(client.beginSyncAttempt(sourceId)).rejects.toThrow(
+      "health returned HTTP " + status,
+    );
+    await vi.advanceTimersByTimeAsync(32000);
+    await failed;
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual(Array(attempts).fill(url + "/health"));
+  });
+
   test("a health deadline retries the compatibility read before sending the cursor once", async () => {
     vi.useFakeTimers();
     const fetcher = vi

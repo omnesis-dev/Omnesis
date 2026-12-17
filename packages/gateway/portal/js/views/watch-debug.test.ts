@@ -26,7 +26,7 @@ const {
 } = vi.hoisted(() => ({
   getWatchV2History: vi.fn(),
   getWatchV2JudgeExchanges: vi.fn(),
-  getWatchV2Report: vi.fn(async () => null),
+  getWatchV2Report: vi.fn(async (): Promise<unknown> => null),
   getWatchV2Watch: vi.fn(),
   getWatchV2WatchState: vi.fn(),
   listWatchV2Watches: vi.fn(),
@@ -510,6 +510,80 @@ describe("Watch definition canvas", () => {
     expect(texts(".watch-dag-note.derived")).toEqual(["derives key"]);
   });
 
+  test("shows decision thresholds and pending retries alongside the investigation scope", async () => {
+    const state = holdingNothing();
+    getWatchV2WatchState.mockResolvedValue({
+      ...state,
+      nodes: [
+        {
+          ...state.nodes[0],
+          id: "classify",
+          type: "decision",
+          cells: 1,
+          instances: [
+            { ...personCell(MAYA, "Maya Reeves", 1, "h-maya"), detail: { kind: "decision" } },
+          ],
+        },
+      ],
+    });
+    await open({
+      watch: {
+        name: "schedule",
+        nodes: [
+          DELIVERING_DSL.watch.nodes[0],
+          {
+            id: "classify",
+            type: "decision",
+            question: "Has the schedule changed?",
+            inputs: { invoice_arrived: { role: "arm" } },
+            labels: ["delay", "other"],
+            fire_when: "delay >= 0.8",
+            escalate_below: 0.65,
+          },
+          {
+            id: "confirm",
+            type: "llm",
+            mode: "investigation",
+            proposition: "The schedule has changed.",
+            inputs: { classify: { role: "arm" } },
+            scope: { sources: ["example"], max_documents: 12, horizon: "3 days" },
+            tools: ["search"],
+            budget: { tokens: 12000, tool_calls: 3 },
+            output_schema: { decision: "bool" },
+            on_collision: "reset",
+            deadline: "1 day",
+          },
+        ],
+        sink: { input: "confirm" },
+      },
+    });
+    await click(box("classify"));
+    const decision = drawerText();
+    expect(decision).toContain("Waiting for a decision model retry");
+    expect(decision).toContain("Classification");
+    expect(decision).toContain("delay, other");
+    expect(decision).toContain("delay >= 0.8");
+    expect(decision).toContain("highest score is below 0.65");
+    await click(box("confirm"));
+    expect(drawerText()).toContain("Document limit12");
+    expect(drawerText()).toContain("Sourceexample");
+  });
+
+  test("reports a required decision role independently of the completion role", async () => {
+    listWatchV2Watches.mockResolvedValue({ watches: [] });
+    getWatchV2Report.mockResolvedValue({
+      judge: { loadable: false, reason: "No judge available" },
+      decision: { loadable: false, reason: "Assign a decision model" },
+      watches: [{ status: "active", judgeRequired: false, decisionUse: "required" }],
+    });
+    await act(async () => {
+      render(h(WatchDebugTab, {}), host);
+    });
+    await settle();
+    expect(host.textContent).toContain("Assign a decision model");
+    expect(host.textContent).not.toContain("No judge available");
+  });
+
   test("opens a node's whole configuration in the right pane", async () => {
     await open(DELIVERING_DSL);
     expect(host.querySelector(".watch-dag-drawer")).toBeNull();
@@ -573,6 +647,25 @@ describe("Watch definition canvas", () => {
     const parsed = JSON.parse(raw!.querySelector("pre")!.textContent!);
     expect(parsed.id).toBe("invoice_arrived");
     expect(parsed.recall.semantic.threshold).toBe(0.42);
+  });
+
+  test("shows an evidence timestamp, offset and catch-up policy", async () => {
+    const dsl = structuredClone(DELIVERING_DSL);
+    const wait = dsl.watch.nodes.find(n => n.type==="stateful.wait")!;
+    delete wait.duration;
+    Object.assign(wait,{until:{timestamp:".ready_at",before:"45 minutes",if_past:"fire_now"}});
+    await open(dsl);
+    await click(box(wait.id));
+    for(const part of [".ready_at","45 minutes","fire_now"])expect(drawerText()).toContain(part);
+  });
+
+  test("explains collection identity and the crossing predicate", async () => {
+    const dsl=structuredClone(DELIVERING_DSL);
+    const node=dsl.watch.nodes.find(n=>n.type==="stateful.wait")!;
+    Object.assign(node,{type:"stateful.collection",member:".account",active:".subscribed",fire_when:"count >= 3"});
+    await open(dsl);
+    await click(box(node.id));
+    for(const part of [".account",".subscribed","count >= 3"])expect(drawerText()).toContain(part);
   });
 
   test("reports a stateful node's keying, inputs and behaviour", async () => {
@@ -1756,7 +1849,7 @@ describe("Watch definition canvas", () => {
     await open(DELIVERING_DSL, {}, { seq: -2 });
 
     await click(box("unpaid_a_week"));
-    expect(drawerText()).toContain("The wait is the deadline");
+    expect(drawerText()).toContain("The timer fires at the chosen time");
     // The lit path belongs to the URL, so opening a node does not clear it.
     expect(verdictOf("unpaid_a_week")).not.toBeNull();
   });
@@ -1777,7 +1870,7 @@ describe("Watch definition canvas", () => {
     await open(DELIVERING_DSL, {}, { seq: -2 });
 
     await click(box("unpaid_a_week"));
-    expect(drawerText()).toContain("The wait is the deadline");
+    expect(drawerText()).toContain("The timer fires at the chosen time");
 
     // The path in the address bar does not change, so nothing re-derives from
     // the route — picking the row has to say so itself, or the event's pane is

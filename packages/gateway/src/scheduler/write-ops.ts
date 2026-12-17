@@ -606,6 +606,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "mcpEvents.closeStream", priority: "user" },
   { name: "mcpEvents.closeAllStreams", priority: "user" },
   { name: "mcpEvents.recordStreamDeliveries", priority: "user" },
+  { name: "mcpEvents.recordPoll", priority: "user" },
   { name: "subscriptions.claimFiringFollowUps", priority: "background" },
   { name: "subscriptions.recordFiringOwnerTold", priority: "background" },
   { name: "subscriptions.reconcilePolicy", priority: "background" },

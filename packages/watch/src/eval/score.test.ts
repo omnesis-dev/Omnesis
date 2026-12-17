@@ -84,6 +84,20 @@ describe("a watch compared with itself", () => {
 });
 
 describe("the reaches the scorer counts", () => {
+  it("detects a classifier threshold change even with identical decision reaches", async () => {
+    const reference = "signature-request";
+    const expected = await behaviourOf(loadWatch(reference), { reference });
+    const altered = loadWatch(reference);
+    for (const node of altered.nodes) {
+      if (node.type === "decision") node.fire_when = "signature_request >= 0.79";
+    }
+    const actual = await behaviourOf(altered, { reference });
+    expect(expected.firings).toHaveLength(1);
+    expect(actual.firings).toHaveLength(2);
+    expect(actual.reaches).toEqual(expected.reaches);
+    expect(compareBehaviour(expected, actual).equivalent).toBe(false);
+  }, 120_000);
+
   it("names every reach of a watch whose judgement an event arms", async () => {
     const judged = await referenceBehaviour("important-email-unanswered");
     expect(judged.totalReaches).toBeGreaterThan(0);

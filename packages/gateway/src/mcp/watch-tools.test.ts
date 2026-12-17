@@ -94,6 +94,11 @@ describe("create_watch's deliverTo", () => {
       setPaused: async () => view,
       changeInstructions: async () => view,
       delete: async () => {},
+      checkFirings: async () => ({ firings: [], more: false }),
+      plugin: false,
+      issueTicket: async () => {
+        throw new Error("not issued in this test");
+      },
     });
     const answer = await handlers.get("create_watch")!({
       ...base,
@@ -175,11 +180,12 @@ describe("get_watch_ticket", () => {
     return { handlers, configs };
   }
 
-  it("exists only for a client that is offered tickets", () => {
-    expect(tools({}).handlers.has("get_watch_ticket")).toBe(false);
-    const { handlers, configs } = tools({ issueTicket: async () => TICKET });
+  it("is offered to every client, for a helper that streams or polls without the sign-in", () => {
+    const { handlers, configs } = tools({});
     expect(handlers.has("get_watch_ticket")).toBe(true);
-    expect(configs.get("get_watch_ticket")?.description).toContain("omnesis-watches");
+    const description = configs.get("get_watch_ticket")?.description ?? "";
+    expect(description).toContain("events/poll");
+    expect(description).toContain("revokes the oldest");
   });
 
   it("answers with the ticket and the event its stream carries, as structured content and as JSON text", async () => {
@@ -216,6 +222,7 @@ describe("get_watch_ticket", () => {
 
   it("is never put in create_watch's answer, which tells such a client its plugin opens the stream", async () => {
     const { handlers } = tools({
+      plugin: true,
       create: async () => ({ status: "ready", watch: view }),
       issueTicket: async () => TICKET,
     });
@@ -233,6 +240,7 @@ describe("get_watch_ticket", () => {
         status: "ready",
         watch: { ...view, status: "pending_approval", approvalId: "approval-1" },
       }),
+      plugin: true,
       issueTicket: async () => TICKET,
     });
     const answer = await handlers.get("create_watch")!(base);
@@ -253,7 +261,7 @@ describe("get_watch_ticket", () => {
       watchId: "watch-earlier",
       route: { kind: "stream" as const, open: false },
     };
-    const plugin = tools({ list: async () => [earlier], issueTicket: async () => TICKET });
+    const plugin = tools({ plugin: true, list: async () => [earlier] });
     const listed = await plugin.handlers.get("list_watches")!({});
     const text = JSON.stringify(listed["content"]);
     expect(text).not.toContain("closed");
@@ -268,7 +276,7 @@ describe("get_watch_ticket", () => {
     // A stream open now is reported open to the plugin as well.
     const opened = tools({
       get: async () => ({ ...earlier, route: { kind: "stream" as const, open: true } }),
-      issueTicket: async () => TICKET,
+      plugin: true,
     });
     expect(
       (await opened.handlers.get("get_watch")!({ watchId: "watch-earlier" }))["structuredContent"],
@@ -461,16 +469,14 @@ describe("watch metadata disclosure boundary", () => {
           changeInstructions: async () => view,
           delete: async () => {},
           testRoute: async () => ({ route: { kind: "none" }, results: [] }),
-          ...(plugin
-            ? {
-                issueTicket: async () => ({
-                  watchId: view.watchId,
-                  ticket: `omtk_${"a".repeat(43)}`,
-                  cursor: "c1_5_abc",
-                  resource: "https://gateway.example.com/mcp",
-                }),
-              }
-            : {}),
+          checkFirings: async () => ({ firings: [], more: false }),
+          plugin,
+          issueTicket: async () => ({
+            watchId: view.watchId,
+            ticket: `omtk_${"a".repeat(43)}`,
+            cursor: "c1_5_abc",
+            resource: "https://gateway.example.com/mcp",
+          }),
         });
         const requests = [
           ["create_watch", base],
@@ -495,12 +501,6 @@ describe("watch metadata disclosure boundary", () => {
 });
 
 describe("a watch still compiling", () => {
-  const TICKET = {
-    watchId: "watch-slow",
-    ticket: `omtk_${"b".repeat(43)}`,
-    cursor: "c1_5_abc",
-    resource: "https://gateway.example.com/mcp",
-  };
   const compiling = {
     status: "compiling" as const,
     requestId: "request-0001",
@@ -561,7 +561,7 @@ describe("a watch still compiling", () => {
   });
 
   it("tells the plugin's session that its plugin follows it, and that it may create others", async () => {
-    const { handlers } = tools({ create: async () => compiling, issueTicket: async () => TICKET });
+    const { handlers } = tools({ create: async () => compiling, plugin: true });
     const answer = await handlers.get("create_watch")!(base);
     const next =
       "The plugin follows compilation and approval automatically; do not poll or ask the user to report approval. You may create other watches meanwhile.";
@@ -664,8 +664,148 @@ describe("a watch still compiling", () => {
     expect(generic.get("create_watch")?.description).toContain("one to several minutes");
     expect(generic.get("create_watch")?.description).toContain("get_watch about once a minute");
     expect(generic.get("get_watch")?.description).toContain("still compiling");
-    const plugin = tools({ issueTicket: async () => TICKET }).configs;
+    const plugin = tools({ plugin: true }).configs;
     expect(plugin.get("create_watch")?.description).toContain("plugin follows compilation");
     expect(plugin.get("create_watch")?.description).not.toContain("get_watch about once a minute");
+  });
+});
+
+describe("create_watch's registered schema", () => {
+  function createSchema(options?: { push: boolean; hostBound?: boolean }) {
+    let schema: { safeParse: (value: unknown) => { success: boolean } } | undefined;
+    const server = {
+      registerTool: (name: string, config: { inputSchema: typeof schema }) => {
+        if (name === "create_watch") schema = config.inputSchema;
+      },
+    } as unknown as McpServer;
+    registerWatchMcpTools(server, {} as McpWatchClient, options);
+    return schema!;
+  }
+  const withThread = { ...base, target: { thread: "thread-42" } };
+
+  it("refuses target on a connection not bound to an agent host", () => {
+    expect(createSchema().safeParse(base).success).toBe(true);
+    expect(createSchema().safeParse(withThread).success).toBe(false);
+    expect(createSchema({ push: false }).safeParse(withThread).success).toBe(false);
+  });
+
+  it("accepts target from an agent host's agent", () => {
+    expect(createSchema({ push: true, hostBound: true }).safeParse(withThread).success).toBe(true);
+  });
+});
+
+describe("check_watch_firings", () => {
+  function tools(client: Partial<McpWatchClient>, options?: { push: boolean }) {
+    const handlers = new Map<string, (args: unknown) => Promise<Record<string, unknown>>>();
+    const configs = new Map<string, { description?: string }>();
+    const server = {
+      registerTool: (
+        name: string,
+        config: { description?: string },
+        handler: (args: unknown) => Promise<Record<string, unknown>>,
+      ) => {
+        handlers.set(name, handler);
+        configs.set(name, config);
+      },
+    } as unknown as McpServer;
+    registerWatchMcpTools(server, client as McpWatchClient, options);
+    return { handlers, configs };
+  }
+  const textOf = (answer: Record<string, unknown>) =>
+    (answer["content"] as Array<{ text: string }>)[0]!.text;
+  const firing = {
+    watchId: "watch-1",
+    firingId: "firing-1",
+    firedAt: "2026-03-02T09:30:00.000Z",
+    condition: base.condition,
+    label: "Invoices",
+    matchCount: 1,
+    seenBefore: false,
+  };
+
+  it("is not offered to a session of the watches plugin, which brings firings itself", () => {
+    expect(tools({ plugin: true }).handlers.has("check_watch_firings")).toBe(false);
+    expect(tools({}).handlers.has("check_watch_firings")).toBe(true);
+  });
+
+  it("answers an empty inbox in a few words, so a check on every run costs almost nothing", async () => {
+    const { handlers } = tools({ checkFirings: async () => ({ firings: [], more: false }) });
+    const answer = await handlers.get("check_watch_firings")!({});
+    expect(textOf(answer)).toBe("No new firings.");
+    expect(answer["structuredContent"]).toEqual({ firings: [], more: false });
+  });
+
+  it("lists each firing with the firingId to ask Omnesis about, and passes a watch filter through", async () => {
+    const asked: Array<string | undefined> = [];
+    const { handlers } = tools({
+      checkFirings: async (watchId) => {
+        asked.push(watchId);
+        return {
+          firings: [firing, { ...firing, firingId: "firing-2", seenBefore: true }],
+          more: true,
+        };
+      },
+    });
+    const answer = await handlers.get("check_watch_firings")!({ watchId: "watch-1" });
+    expect(asked).toEqual(["watch-1"]);
+    const text = textOf(answer);
+    expect(text).toMatch(/^2 firings to handle\./);
+    expect(text).toContain("ask_omnesis with firingId firing-1");
+    expect(text).toContain("firingId firing-2 (seen before)");
+    expect(text).toContain("More firings wait");
+    expect(answer["structuredContent"]).toMatchObject({ more: true });
+  });
+
+  it("passes a refusal through as a tool error", async () => {
+    const { handlers } = tools({
+      checkFirings: async () => {
+        throw new McpWatchToolError("This connection may not receive watch firings now.");
+      },
+    });
+    const answer = await handlers.get("check_watch_firings")!({});
+    expect(answer["isError"]).toBe(true);
+    expect(textOf(answer)).toContain("may not receive watch firings now");
+  });
+
+  it("tells a client that cannot receive pushed events to check, never to subscribe", async () => {
+    const view: ConnectionWatchView = {
+      watchId: "watch-1",
+      condition: base.condition,
+      label: "Invoices",
+      purpose: null,
+      status: "active",
+      createdAt: new Date(0).toISOString(),
+      lastFiredAt: null,
+      firingCount: 0,
+      route: { kind: "none" },
+      deliverTo: null,
+      thread: null,
+      instructions: null,
+      prefer: null,
+      instructionsChange: null,
+    };
+    const { handlers, configs } = tools(
+      { create: async () => ({ status: "ready", watch: view }) },
+      { push: false },
+    );
+    const description = configs.get("create_watch")?.description ?? "";
+    expect(description).toContain("check_watch_firings");
+    expect(description).not.toContain("events/subscribe");
+    const text = textOf(await handlers.get("create_watch")!(base));
+    expect(text).toContain("call check_watch_firings");
+    expect(text).not.toContain("events/subscribe");
+    // A client that can be pushed to is told to subscribe, with checking as its fallback.
+    const push = tools({ create: async () => ({ status: "ready", watch: view }) });
+    const pushText = textOf(await push.handlers.get("create_watch")!(base));
+    expect(pushText).toContain("events/subscribe");
+    expect(pushText).toContain("check_watch_firings");
+  });
+
+  it("describes a poll route, and sends no test through it", async () => {
+    const polled = { route: { kind: "poll" as const }, results: [] };
+    const { handlers } = tools({ testRoute: async () => polled });
+    const text = textOf(await handlers.get("test_watch_route")!({ watchId: "watch-1" }));
+    expect(text).toContain("Nothing was sent");
+    expect(text).toContain("wait in Omnesis for the app's next check");
   });
 });

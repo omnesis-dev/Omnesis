@@ -16,7 +16,12 @@
  */
 
 import { createLogger } from "@omnesis/core";
-import type { RecordedSurfaceEntry, WatchDelivery } from "@omnesis/watch";
+import {
+  forwardsDecisionEvidence,
+  type RecordedSurfaceEntry,
+  type WatchDelivery,
+  type WatchNode,
+} from "@omnesis/watch";
 import type { EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 
 const log = createLogger("gateway").child("watch-v2:definitions");
@@ -417,16 +422,23 @@ export class WatchDefinitionStore {
     return this.list().filter((watch) => watch.status === "active");
   }
 
-  /** Whether this accepted definition contains a semantic judge node. */
-  requiresJudge(watch: StoredWatch): boolean {
-    const root = watch.dsl as { watch?: { nodes?: unknown[] } } | null;
-    return (
-      root?.watch?.nodes?.some((raw) => {
-        if (typeof raw !== "object" || raw === null) return false;
-        const node = raw as { type?: unknown; judge?: unknown };
-        return node.type === "llm" || node.judge !== undefined;
-      }) ?? false
-    );
+  /** Shadow probes and uncertain classifications can fall through to a judge. */
+  modelRequirements(watch: StoredWatch): {
+    judgeRequired: boolean;
+    decisionUse: "none" | "optional" | "required";
+  } {
+    const root = watch.dsl as { watch?: { nodes?: WatchNode[] } } | null;
+    let judgeRequired = false;
+    let decisionUse: "none" | "optional" | "required" = "none";
+    for (const node of root?.watch?.nodes ?? []) {
+      if (typeof node !== "object" || node === null) continue;
+      if (node.type === "llm" || ("judge" in node && node.judge !== undefined))
+        judgeRequired = true;
+      if (node.type === "decision" && decisionUse !== "required") {
+        decisionUse = forwardsDecisionEvidence(node) ? "optional" : "required";
+      }
+    }
+    return { judgeRequired, decisionUse };
   }
 
   /** Remove a watch, with its revisions and its record of recompiles. */

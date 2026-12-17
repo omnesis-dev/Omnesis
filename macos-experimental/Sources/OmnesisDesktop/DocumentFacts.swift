@@ -19,8 +19,12 @@ struct DesktopDocumentRecord: Decodable {
     init(from decoder: Decoder) throws {
         document = try DocumentDetail(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        streamId = try container.decodeIfPresent(String.self, forKey: .streamId)
-        deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName)
+        streamId = try container.decodeIfPresent(String.self, forKey: .streamId).flatMap {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+        }
+        deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName).flatMap {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+        }
     }
 }
 
@@ -163,6 +167,7 @@ struct DesktopDocumentFacts {
     let tags: [String]
     let listedPeople: [(role: String, people: [DesktopListedPerson])]
     let extras: [(key: String, value: String)]
+    let parentExternalID: String?
     let attachmentInfos: [DesktopAttachmentInfo]
 
     init(_ document: DocumentDetail) {
@@ -185,11 +190,22 @@ struct DesktopDocumentFacts {
         }
         listedPeople = roles.map { ($0, grouped[$0] ?? []) }
         let extra: [String: JSONValue] = if case .object(let object)? = meta["extra"] { object } else { [:] }
+        parentExternalID = Self.string(extra["parentExternalId"])
         var rows: [(String, String)] = []
         for key in extra.keys.sorted() where key != "attachments" {
+            if key == "parentExternalId", parentExternalID != nil { continue }
             if let value = extra[key] { Self.flatten(value, path: key, into: &rows) }
         }
-        extras = rows
+        extras = rows.map { key, value in
+            switch key {
+            case "mimeType": return ("Media type", value)
+            case "originalFilename": return ("Original filename", value)
+            case "sizeBytes":
+                guard let bytes = Int64(value), bytes >= 0 else { return ("Size in bytes", value) }
+                return ("Size", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+            default: return (Self.detailLabel(key), value)
+            }
+        }
         var infos: [DesktopAttachmentInfo] = []
         if case .array(let items)? = extra["attachments"] {
             for case .object(let item) in items {
@@ -223,6 +239,14 @@ struct DesktopDocumentFacts {
         case .double(let number): number
         default: nil
         }
+    }
+
+    private static func detailLabel(_ key: String) -> String {
+        key.components(separatedBy: ".").map { part in
+            let words = part.replacingOccurrences(of: #"([a-z0-9])([A-Z])"#, with: "$1 $2", options: .regularExpression)
+                .replacingOccurrences(of: "_", with: " ")
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }.joined(separator: " › ")
     }
 
     private static func flatten(_ value: JSONValue, path: String, into rows: inout [(String, String)]) {

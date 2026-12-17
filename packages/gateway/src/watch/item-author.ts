@@ -12,6 +12,7 @@
  * same few people costs a few lookups.
  */
 
+import { bindingTokens, type BindingToken } from "@omnesis/watch/journal";
 import { itemAuthorPersonResolver } from "../domain/document-item-view.js";
 import type { DocumentItemAuthor } from "@omnesis/types";
 import type { Db } from "../data/types.js";
@@ -26,6 +27,8 @@ export interface ResolvedItemAuthor {
   /** The shown name, else the resolved person's canonical name. */
   readonly name: string | null;
   readonly kind: "person" | "agent";
+  /** The source's asserted handles, never aliases inferred from its contacts. */
+  readonly bindings: (sourceId: string) => BindingToken[];
 }
 
 /** A resolver over stored author JSON, memoised for as long as it is held. */
@@ -65,6 +68,7 @@ export function itemAuthorResolver(db: Db): ItemAuthorResolver {
       const shown = typeof author.name === "string" && author.name.length > 0 ? author.name : null;
       answer = {
         personId,
+        bindings: (sourceId) => bindingTokens(sourceId, [author], true),
         isSelf: author.isSelf === true,
         shownName: shown,
         name:

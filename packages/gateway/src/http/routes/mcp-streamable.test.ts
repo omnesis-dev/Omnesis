@@ -1164,16 +1164,20 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       expect(tools).toEqual(expect.arrayContaining(WATCH_TOOLS));
     });
 
-    it("hides the tools from a client that declares no Events support, but still advertises Events", async () => {
+    it("offers the tools to a client that declares no Events support, and tells it to check for firings", async () => {
       const { tools, capabilities, instructions } = await toolsAndCapabilities(
         watchesToken,
         { connectionWatches: anyWatchService },
         null,
       );
-      expect(tools).toContain("ask_omnesis");
-      expect(tools).not.toEqual(expect.arrayContaining(["create_watch"]));
+      expect(tools).toEqual(
+        expect.arrayContaining(["ask_omnesis", ...WATCH_TOOLS, "check_watch_firings"]),
+      );
       expect(capabilities?.["extensions"]).toEqual({ "io.modelcontextprotocol/events": {} });
-      expect(instructions).not.toContain("create_watch");
+      expect(instructions).toContain("create_watch");
+      expect(instructions).toContain("This client declared no MCP Events support");
+      expect(instructions).toContain("check_watch_firings");
+      expect(instructions).not.toContain("events/subscribe method, which registers a webhook");
       expect(instructions).not.toContain("Watches access is granted but currently unavailable");
     });
 
@@ -1187,7 +1191,14 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
           userAgent,
         );
         expect(tools).toEqual(expect.arrayContaining(WATCH_TOOLS));
-        expect(tools).not.toContain("get_watch_ticket");
+        const { instructions } = await toolsAndCapabilities(
+          watchesToken,
+          { connectionWatches: anyWatchService },
+          null,
+          "2026-07-28",
+          userAgent,
+        );
+        expect(instructions).toContain("events/subscribe method, which registers a webhook");
       }
     });
 
@@ -1202,12 +1213,19 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       expect(tools).toEqual(expect.arrayContaining([...WATCH_TOOLS, "get_watch_ticket"]));
     });
 
-    it("offers get_watch_ticket to no client but the one whose plugin streams with it", async () => {
-      const declared = await toolsAndCapabilities(watchesToken, {
-        connectionWatches: anyWatchService,
-      });
-      expect(declared.tools).toEqual(expect.arrayContaining(WATCH_TOOLS));
-      expect(declared.tools).not.toContain("get_watch_ticket");
+    it("offers get_watch_ticket and check_watch_firings to every client with watches", async () => {
+      for (const declared of [DECLARES_EVENTS, null]) {
+        const { tools, instructions } = await toolsAndCapabilities(
+          watchesToken,
+          { connectionWatches: anyWatchService },
+          declared,
+        );
+        expect(tools).toEqual(
+          expect.arrayContaining([...WATCH_TOOLS, "get_watch_ticket", "check_watch_firings"]),
+        );
+        // Only the plugin's session is told that its plugin follows each watch.
+        expect(instructions).not.toContain("the plugin follows its lifecycle");
+      }
     });
 
     it.each([
@@ -1263,25 +1281,42 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       },
     );
 
-    it("does not treat an unknown User-Agent as able to receive Events", async () => {
-      const { tools } = await toolsAndCapabilities(
+    it("does not treat an unknown User-Agent as able to receive Events: it checks for firings", async () => {
+      const { tools, instructions } = await toolsAndCapabilities(
         watchesToken,
         { connectionWatches: anyWatchService },
         null,
         "2026-07-28",
         "example-agent/2.0 (mentions openai-mcp/1.0)",
       );
-      expect(tools).not.toEqual(expect.arrayContaining(["create_watch"]));
+      expect(tools).toEqual(expect.arrayContaining([...WATCH_TOOLS, "check_watch_firings"]));
+      expect(instructions).toContain("This client declared no MCP Events support");
     });
 
-    it("hides the tools from a client on an older revision, which cannot declare per request", async () => {
-      const { tools } = await toolsAndCapabilities(
+    it("offers the tools to a client on an older revision, which cannot declare per request, as one that checks", async () => {
+      const { tools, instructions } = await toolsAndCapabilities(
         watchesToken,
         { connectionWatches: anyWatchService },
         DECLARES_EVENTS,
         "2025-11-25",
       );
-      expect(tools).not.toEqual(expect.arrayContaining(["create_watch"]));
+      expect(tools).toEqual(expect.arrayContaining([...WATCH_TOOLS, "check_watch_firings"]));
+      expect(instructions).toContain("This client declared no MCP Events support");
+    });
+
+    it("offers create_watch's target and the agent-host guidance only to a connection bound to an agent host", async () => {
+      const plain = await toolsAndCapabilities(watchesToken, {
+        connectionWatches: anyWatchService,
+      });
+      expect(plain.inputProperties["create_watch"]).not.toContain("target");
+      expect(plain.instructions).not.toContain("target.thread");
+      expect(plain.instructions).not.toContain("agent host");
+      const bound = await toolsAndCapabilities(watchesToken, {
+        connectionWatches: anyWatchService,
+        hostCalls: { authorize: async () => ({ kind: "unidentified" }) },
+      });
+      expect(bound.inputProperties["create_watch"]).toContain("target");
+      expect(bound.instructions).toContain("pass target.thread with create_watch");
     });
 
     it("offers instructions and prefer on create_watch and update_watch only with the Lab feature", async () => {
@@ -1652,11 +1687,11 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
 
     function watches(overrides: Partial<Record<keyof ConnectionWatchService, unknown>> = {}) {
       return {
-        authorizeFiringAnswer: vi.fn((_caller: unknown, firingId: string) => {
+        prepareFiringAnswer: vi.fn((_caller: unknown, firingId: string) => {
           if (firingId !== "sf-mine") {
             throw new ConnectionWatchError("not_found", "No such firing.");
           }
-          return authority;
+          return { ...authority, answerEvidence: authority.evidence.firingEvidence };
         }),
         conversationInWorkflow: vi.fn(
           (conversationId: string, workflowId: string) =>
@@ -1694,6 +1729,36 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       closeables.push(client, transport);
       return { ...built, client };
     }
+
+    it("keeps the particular message inside the reviewed Answer boundary", async () => {
+      const answerEvidence = {
+        kind: "documents",
+        documentIds: ["d1"],
+        firedAt: 1234,
+        conditionSummary: "An update",
+        matchedItems: [
+          {
+            docId: "d1",
+            at: "2027-01-01T00:00:00Z",
+            author: "Jamie",
+            excerpt: "Private rehearsal update.",
+          },
+        ],
+      };
+      const connection = watches({
+        prepareFiringAnswer: vi.fn(async () => ({ ...authority, answerEvidence })),
+      });
+      const { client, answerWithProfile } = await fixture(connection);
+      const result = await client.callTool({
+        name: "ask_omnesis",
+        arguments: { question: "What landed?", requestId: "item-query", firingId: "sf-mine" },
+      });
+      expect(
+        (answerWithProfile.mock.calls[0] as unknown as [Record<string, unknown>])[0],
+      ).toMatchObject({ firingEvidence: answerEvidence });
+      expect(result.structuredContent).toMatchObject({ answer: "Fictional firing answer." });
+      expect(JSON.stringify(result)).not.toContain("Private rehearsal update.");
+    });
 
     it("runs in the firing's workflow under its owner, and releases through the firing's boundary", async () => {
       const connection = watches();

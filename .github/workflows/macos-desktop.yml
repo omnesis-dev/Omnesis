@@ -35,10 +35,10 @@ jobs:
             ui_tests: false
             system_icons: false
     runs-on: ${{ matrix.os }}
-    # A cold Intel build includes analytics, both Swift configurations, Go and runtime qualification.
+    # A cold Intel build can spend 100 minutes on analytics and reach app assembly at 270 minutes.
     # A cold ARM build can spend 20 minutes on analytics and reach archiving at 90 minutes.
     # Both app inventories and archives still run after runtime qualification; command timeouts apply.
-    timeout-minutes: ${{ matrix.arch == 'x64' && 270 || 135 }}
+    timeout-minutes: ${{ matrix.arch == 'x64' && 330 || 135 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

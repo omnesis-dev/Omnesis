@@ -41,6 +41,7 @@ const NODE_TRAITS = {
   "source.time": { source: true, cancellable: false, firedBy: false, stateful: false },
   "stateless.or": { source: false, cancellable: false, firedBy: true, stateful: false },
   "stateless.transform": { source: false, cancellable: false, firedBy: false, stateful: false },
+  "stateful.collection": { source: false, cancellable: true, firedBy: false, stateful: true },
   "stateful.wait": { source: false, cancellable: true, firedBy: false, stateful: true },
   "stateful.and": { source: false, cancellable: true, firedBy: false, stateful: true },
   "stateful.threshold": { source: false, cancellable: true, firedBy: true, stateful: true },
@@ -48,6 +49,7 @@ const NODE_TRAITS = {
   "stateful.cooldown": { source: false, cancellable: true, firedBy: false, stateful: true },
   "stateful.persistence": { source: false, cancellable: true, firedBy: false, stateful: true },
   sql: { source: false, cancellable: true, firedBy: false, stateful: "by-shape" },
+  decision: { source: false, cancellable: false, firedBy: false, stateful: false },
   llm: { source: false, cancellable: true, firedBy: false, stateful: true },
 };
 
@@ -117,6 +119,9 @@ const NODE_SUMMARIES = {
     const parts = [textList(filter.source) ?? "any source"];
     const documentType = textList(filter.documentType);
     if (documentType) parts.push(documentType);
+    if (filter.docId) parts.push(t("debug.watchPane.rowDocId"));
+    if (typeof filter.title === "string") parts.push(t("debug.watchPane.rowDocTitle"));
+    if (filter.bind?.role && filter.bind?.kind) parts.push(`${filter.bind.role} · ${filter.bind.kind}`);
     const events = textList(filter.event);
     if (events) parts.push(`on ${events}`);
     return parts.join(" · ");
@@ -139,6 +144,9 @@ const NODE_SUMMARIES = {
     const parts = [source ? t("debug.watchItem.inSource", { subject, source }) : subject];
     const documentType = textList(filter.documentType);
     if (documentType) parts.push(documentType);
+    if (filter.docId) parts.push(t("debug.watchPane.rowDocId"));
+    if (typeof filter.title === "string") parts.push(t("debug.watchPane.rowDocTitle"));
+    if (filter.bind?.role && filter.bind?.kind) parts.push(`${filter.bind.role} · ${filter.bind.kind}`);
     const required = wordList(stringList(filter.flags?.required).map(itemFlagLabel), "conjunction");
     if (required) parts.push(t("debug.watchItem.flagsRequired", { flags: required }));
     const forbidden = wordList(
@@ -173,7 +181,9 @@ const NODE_SUMMARIES = {
   },
   "stateless.transform": (node) => firstWords(node.query),
   "stateful.wait": (node) =>
-    typeof node.duration === "string" ? `${node.duration} after arming` : null,
+    typeof node.duration === "string" ? `${node.duration} after arming` :
+    typeof node.until?.timestamp === "string" ? [node.until.timestamp, node.until.before && `− ${node.until.before}`,node.until.after && `+ ${node.until.after}`].filter(Boolean).join(" ") : null,
+  "stateful.collection": (node) => firstWords(node.fire_when),
   "stateful.and": (node) => `every arm ${withinLabel(node.deadline)}`,
   "stateful.threshold": (node) => {
     const n = Number.isInteger(node.n) ? node.n : "?";
@@ -194,6 +204,7 @@ const NODE_SUMMARIES = {
     return `${events} arms within ${duration}`;
   },
   sql: (node) => firstWords(node.query),
+  decision: (node) => firstWords(node.question),
   llm: (node) => {
     const proposition = firstWords(node.proposition);
     const mode = typeof node.mode === "string" ? node.mode : null;
@@ -388,7 +399,7 @@ export function watchFiringPolicyLabel(policy) {
 
 /**
  * Every sentence this watch puts to a model, attributed to the node that puts
- * it — a recall-driven source's inline judge, or an `llm` node's own.
+ * it, including classification questions and inline source judgements.
  *
  * An installed watch stores no approved interpretation: what it was understood
  * to mean is not a field on the definition. These propositions are the nearest
@@ -411,6 +422,14 @@ export function watchPropositions(definition) {
         kind: "judge",
         proposition: node.judge.proposition,
         outputSchema: isPlainObject(node.judge.output_schema) ? node.judge.output_schema : null,
+      });
+    }
+    if (node.type === "decision" && typeof node.question === "string") {
+      found.push({
+        nodeId: node.id,
+        kind: node.type,
+        proposition: node.question,
+        outputSchema: Object.fromEntries(stringList(node.labels).map((label) => [label, "number"])),
       });
     }
     if (node.type === "llm" && typeof node.proposition === "string") {

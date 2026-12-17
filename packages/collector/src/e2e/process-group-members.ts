@@ -34,6 +34,15 @@ export function memberIsDead(member: ProcessGroupMember): boolean {
   return member.state.startsWith("Z") || member.state.startsWith("X");
 }
 
+/**
+ * Whether a member is blocked in the kernel in uninterruptible sleep, usually
+ * waiting for disk I/O: Linux and the BSDs report `D`, macOS `U`. Such a process
+ * acts on a pending SIGKILL only once the kernel call it is blocked in returns.
+ */
+export function memberInUninterruptibleSleep(member: ProcessGroupMember): boolean {
+  return member.state.startsWith("D") || member.state.startsWith("U");
+}
+
 function shorten(text: string): string | undefined {
   const trimmed = text.trim();
   if (!trimmed) return undefined;

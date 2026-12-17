@@ -92,3 +92,15 @@ export function durationMs(duration: Duration): number {
       return duration.amount * 7 * DAY_MS;
   }
 }
+
+/** Bound even the longest weekend-spanning interpretation and require
+ * representable millisecond boundaries for the host's read filter. */
+export function investigationHorizon(text: string): Duration | null {
+  const span = parseDuration(text);
+  if (!span) return null;
+  const maxMs =
+    span.unit === "business_days"
+      ? (span.amount + 2 * Math.ceil(span.amount / 5)) * DAY_MS
+      : durationMs(span);
+  return Number.isSafeInteger(maxMs) && maxMs <= 3660 * DAY_MS ? span : null;
+}

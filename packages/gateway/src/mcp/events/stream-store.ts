@@ -13,14 +13,15 @@ import type { Db } from "../../data/types.js";
 
 /**
  * The push streams (`events/stream`) clients hold open on the MCP endpoint,
- * and the delivery tickets that open one for a single watch.
+ * the polls (`events/poll`, `check_watch_firings`) clients make instead, and
+ * the delivery tickets that open a stream or poll for a single watch.
  *
  * A ticket is a receive-only bearer for one watch's firings, handed to the
  * connection that keeps the watch by the `get_watch_ticket` tool, for a
  * helper that cannot hold the connection's own sign-in. Only its SHA-256 is
- * stored. It opens `events/stream` for that watch and nothing else, and is
- * refused whenever its connection, its keeper or the Watches Lab feature is
- * not live. It is revoked when its watch is deleted or ends, its connection
+ * stored. It opens `events/stream` or calls `events/poll` for that watch and
+ * nothing else, and is refused whenever its connection, its keeper or the
+ * Watches Lab feature is not live. It is revoked when its watch is deleted or ends, its connection
  * is gone, or Watches is turned off.
  *
  * The writers run on the writer and touch one row, or a bounded batch; the
@@ -170,6 +171,91 @@ export function recordStreamDeliveries(
   input: { firingIds: readonly string[]; now: number },
 ): void {
   db.transaction(() => {
+    for (const firingId of input.firingIds.slice(0, 100)) {
+      recordFiringDelivered(db, firingId, input.now);
+    }
+  })();
+}
+
+/**
+ * Who polls for firings: a keeper with the connection's sign-in, or one
+ * delivery ticket for its watch. One row per poller holds when it last polled.
+ */
+export interface EventPoller {
+  grantId: string;
+  agent: HostWatchAgent | null;
+  /** Set for a ticket's poll: the ticket and its watch. */
+  ticket: { id: string; watchId: string } | null;
+  /**
+   * The one watch a sign-in poll asked about; absent or null when it asked
+   * about every watch the keeper keeps. A ticket's poll is for its own watch.
+   */
+  watchId?: string | null;
+}
+
+/** The watch a poll counts for, or null for every watch of its keeper. */
+function polledWatchId(poller: EventPoller): string | null {
+  return poller.ticket?.watchId ?? poller.watchId ?? null;
+}
+
+/**
+ * How stale a poller's recorded time may get before a poll writes it again.
+ * A poll whose time is fresher and that returned no new firing writes nothing.
+ */
+export const POLL_RECORD_INTERVAL_MS = 5 * 60_000;
+
+function pollerId(poller: EventPoller): string {
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify([
+        poller.grantId,
+        poller.ticket?.id ?? null,
+        polledWatchId(poller),
+        ...hostWatchAgentColumns(poller.agent),
+      ]),
+      "utf8",
+    )
+    .digest("hex");
+  return `mcppl_${digest.slice(0, 32)}`;
+}
+
+/**
+ * When a poller last polled, as recorded; null for one that never has. A
+ * reader, which a poll asks before it decides whether to write.
+ */
+export function eventPollerLastPolledAt(db: Db, poller: EventPoller): number | null {
+  return (
+    db
+      .prepare<[string], { last_polled_at: number }>(
+        "SELECT last_polled_at FROM mcp_event_polls WHERE id = ?",
+      )
+      .get(pollerId(poller))?.last_polled_at ?? null
+  );
+}
+
+/**
+ * Record a poll: when the poller polled, and the firings it returned, each
+ * delivered the first time. One short writer op per poll that needs it.
+ */
+export function recordEventPoll(
+  db: Db,
+  input: { poller: EventPoller; firingIds: readonly string[]; now: number },
+): void {
+  const { poller } = input;
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO mcp_event_polls
+         (id, access_grant_id, ticket_id, watch_id, host_issuer, host_person, host_agent, last_polled_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET last_polled_at = MAX(last_polled_at, excluded.last_polled_at)`,
+    ).run(
+      pollerId(poller),
+      poller.grantId,
+      poller.ticket?.id ?? null,
+      polledWatchId(poller),
+      ...hostWatchAgentColumns(poller.agent),
+      input.now,
+    );
     for (const firingId of input.firingIds.slice(0, 100)) {
       recordFiringDelivered(db, firingId, input.now);
     }
