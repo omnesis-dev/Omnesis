@@ -2972,6 +2972,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // other asker uses; only the delivery block and the owner differ.
     connectionWatches = new ConnectionWatchService({
       notifyPendingApprovals: () => watchApprovalNotifier.drain(),
+      firingFocus: {
+        refs: (id, key) => watchV2Engine.firingItems(id, key),
+        read: (items, options) => ioGate.watchFiringItems(items, options),
+      },
       ownerWatchSample: (seq) => readWatchOwnerSample(watchV2.store, seq),
       maxAutoApprovedFiringsPerDay: () => {
         const gateway = configStore.get().gateway;

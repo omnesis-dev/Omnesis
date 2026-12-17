@@ -431,6 +431,12 @@ predicates, which describe the document the item sits in, and four of its own:
   \`{"isSelf": false}\`. "Messages to me" is \`{"isSelf": false}\`; "messages I send" is
   \`{"isSelf": true}\`. Allowed only where the source's items line says \`author known\`.
   An item whose author could not be matched to a person never matches a named person.
+  For a new message from one named person, use changes ["added"] and
+  filter.author.person with that person's verified ID. Require this on every
+  matching branch, including group conversations. A conversation participant,
+  a shared surname or isSelf:false alone cannot establish the author.
+  Check a counterexample: another member writes while the target stays silent.
+  This must produce zero matches, including when the conversation is updated.
 - \`flags\` — \`required\` and \`forbidden\` lists of the flags that source's items line
   names, and no others. \`mentionsSelf\` is a platform mention of the owner,
   \`repliesToSelf\` an answer to something the owner wrote, \`automated\` a bot or an

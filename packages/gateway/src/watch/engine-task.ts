@@ -232,6 +232,8 @@ export interface WatchV2Engine {
   readonly definitions: WatchDefinitionStore;
   readonly traces: WatchTraceStore;
   readonly task: PeriodicTask<unknown, EvaluationResult>;
+  /** The exact items for one subscription event. */
+  firingItems(watchId: string, eventKey: string): FiringItem[];
   /** What a watch has said. Keyed by the definition's id, not its DSL name. */
   firings(
     watchId: string,
@@ -681,6 +683,7 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     definitions,
     traces,
     task,
+    firingItems: (watchId, eventKey) => host.firingItems(watchId, eventKey),
     firings: (watchId, limit) => host.firings(watchId, limit),
     deliveries: (watchId) => host.deliveries(watchId),
     reconcilePushRetryOutcomes: (outcomes) => host.reconcilePushRetryOutcomes(outcomes),
