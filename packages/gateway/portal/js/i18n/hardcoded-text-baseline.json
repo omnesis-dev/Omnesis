@@ -4,7 +4,6 @@
   "components/attachment-strip.js": 1,
   "components/auth-flow.js": 2,
   "components/data-table.js": 1,
-  "components/fleet-host-update.js": 3,
   "components/indexer-warming-card.js": 1,
   "components/relay-problems.js": 1,
   "components/telemetry.js": 1,
