@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnOwnedChildProcess } from "@omnesis/core";
 import { createMailbox, deliverMessage } from "@omnesis/provider-maildir/testing";
 import { waitForCondition } from "./multi-collector-harness.js";
@@ -14,7 +14,7 @@ const moduleUrl = (name: string) =>
 /** Ordinary headless collection seeds a real backup; desktop account gating remains intact. */
 export async function addRestoreMaildirSource(
   source: DesktopRuntimeFixture,
-  options: { pairing?: "admin" | "code"; messageText?: string } = {},
+  options: { pairing?: "admin" | "code"; messageText?: string; installedCli?: string } = {},
 ): Promise<string> {
   const path = join(source.root, "restore-mail");
   deliverMessage(createMailbox(join(path, "INBOX")), "restore-fixture-message", {
@@ -27,6 +27,9 @@ export async function addRestoreMaildirSource(
   });
   const home = join(source.root, "headless-home"),
     configDir = join(home, "config");
+  const devicesModule = options.installedCli
+    ? new URL("../packages/cli/dist/commands/devices.js", pathToFileURL(options.installedCli))
+    : new URL("../../../cli/src/commands/devices.ts", import.meta.url);
   const setup = JSON.parse(
     await source.script(`
     const {mkdir,writeFile,readFile}=await import('node:fs/promises');
@@ -69,7 +72,7 @@ export async function addRestoreMaildirSource(
     }
     const connection=await readDesktopConnection(profile);
     const paired=${JSON.stringify(options.pairing === "code")} ? await (async()=>{
-      const {redeemPairingCode}=await import(${JSON.stringify(new URL("../../../cli/src/commands/devices.ts", import.meta.url).href)});
+      const {redeemPairingCode}=await import(${JSON.stringify(devicesModule.href)});
       const issued=await requestDesktopGateway(profile,'/admin/devices/pair',{method:'POST',body:{kind:'collector',name:'source Linux reader'}});
       if(typeof issued.pairingCode!=='string')throw new Error('The collector pairing code was not issued');
       return redeemPairingCode(connection.url,issued.pairingCode,configDir,new X509Certificate(connection.certificatePEM).fingerprint256,'source Linux reader');
@@ -92,7 +95,7 @@ export async function addRestoreMaildirSource(
       state:'paired',deviceName:paired.device.name,deviceId:paired.device.id,gatewayUrl:connection.url,
       tokenFingerprint:tokenFingerprint(paired.token),lastAuthenticatedAt:null,unauthorizedAt:null,repairCommand:null
     }))throw new Error('The owned collector pairing could not be saved');
-    await writeFile(join(home,'parent-lifetime.mjs'),"process.stdin.resume();process.stdin.once('end',()=>process.kill(process.pid,'SIGTERM'));",{mode:0o600,flag:'wx'});
+    await writeFile(join(home,'parent-lifetime.mjs'),"delete process.env.NODE_OPTIONS;process.stdin.resume();process.stdin.once('end',()=>process.kill(process.pid,'SIGTERM'));",{mode:0o600,flag:'wx'});
     // Public connection metadata only: the real paired credential remains sealed in its own config.
     process.stdout.write(JSON.stringify({deviceId:paired.device.id,service,url:connection.url,
       fingerprint:new X509Certificate(connection.certificatePEM).fingerprint256}));
@@ -101,19 +104,26 @@ export async function addRestoreMaildirSource(
   if (!setup.deviceId || !/^dev\.omnesis\.fixture\.[a-f0-9]{64}$/u.test(setup.service))
     throw new Error("The real headless collector setup was not confirmed");
   // A fresh ordinary-headless environment excludes inherited desktop capabilities and credentials.
+  const lifetime = join(home, "parent-lifetime.mjs");
   const owner = spawnOwnedChildProcess(
-    process.execPath,
-    [
-      "--import",
-      "tsx",
-      "--import",
-      join(home, "parent-lifetime.mjs"),
-      fileURLToPath(new URL("../../../cli/src/index.ts", import.meta.url)),
-      "collector",
-      "run",
-    ],
+    options.installedCli ?? process.execPath,
+    options.installedCli
+      ? ["collector", "run"]
+      : [
+          "--import",
+          "tsx",
+          "--import",
+          lifetime,
+          fileURLToPath(new URL("../../../cli/src/index.ts", import.meta.url)),
+          "collector",
+          "run",
+        ],
     {
       env: {
+        // Keep the parent-death guard even through the installed shell launcher.
+        ...(options.installedCli
+          ? { NODE_OPTIONS: "--import=" + pathToFileURL(lifetime).href }
+          : {}),
         HOME: home,
         USERPROFILE: home,
         PATH: source.environment.PATH,

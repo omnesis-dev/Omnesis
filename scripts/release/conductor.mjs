@@ -60,7 +60,7 @@ import {
   resolveTargetVersion,
 } from "./plan.mjs";
 import {
-  publishDesktopGitHubRelease,
+  publishBinaryGitHubRelease,
   releaseRunEvidence,
   writeReleaseFiles,
 } from "./github-release.mjs";
@@ -509,7 +509,7 @@ export function assertDesktopRecoveryRun(run, runId, sha) {
 }
 
 /** Refetch enabled recovery evidence from GitHub.com, never from inherited GH_HOST/default-repo metadata. */
-export function readDesktopRecoveryRun(runId, sha, read = capture) {
+export function readDesktopRecoveryRun(runId, sha, read = capture, desktopRequired = true) {
   if (!/^\d+$/u.test(runId) || !/^[a-f0-9]{40}$/u.test(sha))
     throw new Error("Invalid desktop recovery run binding.");
   const run = JSON.parse(
@@ -540,7 +540,7 @@ export function readDesktopRecoveryRun(runId, sha, read = capture) {
     ),
   );
   assertDesktopRecoveryRun(metadata, runId, sha);
-  const evidence = releaseRunEvidence(run.jobs, true);
+  const evidence = releaseRunEvidence(run.jobs, desktopRequired);
   if (evidence.refusal) throw new Error(evidence.refusal);
   return { run, evidence };
 }
@@ -622,12 +622,25 @@ function commandGithubRelease({ requestedVersion, runId, dryRun }) {
       },
     );
     const policy = readDesktopReleasePolicy(dir);
-    if (policy?.enabled) {
+    const distribution = existsSync(join(dir, "distribution.json"));
+    const staged = (jobs) =>
+      jobs.some(
+        (job) =>
+          job.name === "packages" &&
+          job.steps?.some(
+            (step) => step.name === "Stage distribution assets" && step.conclusion === "success",
+          ),
+      );
+    if (staged(workflowRun.jobs) !== distribution)
+      throw new Error("Distribution evidence does not match this run.");
+    if (policy?.enabled || distribution) {
       // Initial artifacts already use the canonical repo when their claimed URL is canonical;
       // reject a different context and replace every job/arming fact with canonical evidence.
       if (workflowRun.url !== `https://github.com/omnesis-dev/Omnesis/actions/runs/${runId}`)
         throw new Error("Desktop recovery cannot consume another repository's artifacts.");
-      const canonical = readDesktopRecoveryRun(runId, sha);
+      const canonical = readDesktopRecoveryRun(runId, sha, capture, Boolean(policy?.enabled));
+      if (staged(canonical.run.jobs) !== distribution)
+        throw new Error("Distribution evidence does not match the canonical run.");
       workflowRun = canonical.run;
       evidence = canonical.evidence;
     }
@@ -658,7 +671,7 @@ function commandGithubRelease({ requestedVersion, runId, dryRun }) {
       dir,
       extractChangelogSection(changelog, version),
       evidence.packagesPublished,
-      { version, sha },
+      { version, sha, distribution },
     );
     const args = [
       "release",
@@ -684,7 +697,8 @@ function commandGithubRelease({ requestedVersion, runId, dryRun }) {
       console.log("Dry run — nothing created.");
       return 0;
     }
-    if (policy?.enabled) publishDesktopGitHubRelease({ directory: dir, version, sha });
+    if (policy?.enabled || distribution)
+      publishBinaryGitHubRelease({ directory: dir, version, sha, distribution });
     else {
       const existing = tryCapture("gh", ["release", "view", tag, "--json", "url", "--jq", ".url"]);
       if (!existing) run("gh", args);

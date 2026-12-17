@@ -149,6 +149,12 @@ export function parsePublishedVersion(stdout) {
   return { integrity: parsed["dist.integrity"], distTags: distTags ?? {} };
 }
 
+// npm gives a scoped registry priority over --registry, even if the latter
+// came from the command line. Keep every operation on the approved registry.
+function registryArgs(registry) {
+  return ["--registry", registry, `--@omnesis:registry=${registry}`];
+}
+
 /**
  * What the registry holds for name@version: `null` when the version is
  * absent, else its artifact integrity and the dist-tags of the package.
@@ -162,8 +168,7 @@ export async function viewPublishedVersion(name, version, registry) {
       "dist.integrity",
       "dist-tags",
       "--json",
-      "--registry",
-      registry,
+      ...registryArgs(registry),
     ]);
     ({ stdout: output } = await execFileAsync(invocation.command, invocation.args, {
       encoding: "utf8",
@@ -179,11 +184,11 @@ export async function viewPublishedVersion(name, version, registry) {
 }
 
 export function publishTarball(tarball, { registry, tag, access }) {
-  return runNpm(["publish", tarball, "--registry", registry, "--tag", tag, "--access", access]);
+  return runNpm(["publish", tarball, ...registryArgs(registry), "--tag", tag, "--access", access]);
 }
 
 export function addDistTag(name, version, tag, registry) {
-  return runNpm(["dist-tag", "add", `${name}@${version}`, tag, "--registry", registry]);
+  return runNpm(["dist-tag", "add", `${name}@${version}`, tag, ...registryArgs(registry)]);
 }
 
 /**

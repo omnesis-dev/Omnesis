@@ -7,6 +7,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import { parseArgs } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { waitForChild } from "../lib/check-process.mjs";
 import { ensureBundledExtensions } from "../duckdb-extensions.mjs";
@@ -22,6 +23,34 @@ const mountedDependencies = "/run/desktop-account-dependencies/node_modules";
 const dependencyAliases = modules.startsWith(root + "/")
   ? []
   : ["--mount", `type=bind,source=${modules},target=${modules},readonly`];
+// CI can qualify the exact archive extracted for the package checks. Only
+// this mount crosses the boundary, never the host environment or its secrets.
+const { values } = parseArgs({ options: { "headless-peer": { type: "string" } } });
+const peerMount = [];
+const mountedInputs = [root, modules];
+if (values["headless-peer"] !== undefined) {
+  const peer = await realpath(values["headless-peer"]);
+  const metadata = JSON.parse(await readFile(join(peer, "runtime.json"), "utf8"));
+  const receipt = JSON.parse(await readFile(join(peer, "omnesis-distribution.json"), "utf8"));
+  if (
+    /[,"\\\p{Cc}]/u.test(peer) ||
+    metadata.format !== 1 ||
+    receipt.format !== 1 ||
+    metadata.platform !== "linux" ||
+    metadata.architecture !== process.arch ||
+    receipt.method !== "archive" ||
+    metadata.productVersion !==
+      JSON.parse(await readFile(join(root, "packages/cli/package.json"), "utf8")).version
+  )
+    throw Error("Expected a native Linux archive matching this checkout");
+  mountedInputs.push(peer);
+  peerMount.push(
+    "--mount",
+    `type=bind,source=${peer},target=/run/omnesis-headless,readonly`,
+    "--env",
+    "OMNESIS_DESKTOP_ACCOUNT_HEADLESS=1",
+  );
+}
 const dockerfile = join(root, "scripts/desktop/account-test.Dockerfile");
 const image =
   "omnesis-desktop-account-e2e:" +
@@ -40,7 +69,7 @@ if (
 )
   throw Error("Account fixture requires the local default Docker endpoint");
 const scratch = await realpath(await mkdtemp(join(tmpdir(), "omnesis-account-container-")));
-for (const mounted of [root, modules]) {
+for (const mounted of mountedInputs) {
   if (scratch === mounted || scratch.startsWith(mounted + "/") || mounted.startsWith(scratch + "/"))
     throw Error("Account private control overlaps a mounted input");
 }
@@ -215,6 +244,7 @@ exec timeout --foreground 900 npm run test:e2e -- packages/collector/src/e2e/des
       "--mount",
       `type=bind,source=${modules},target=${mountedDependencies},readonly`,
       ...dependencyAliases,
+      ...peerMount,
       "--mount",
       `type=bind,source=${marker},target=/run/desktop-account-container.json,readonly`,
       "--env",

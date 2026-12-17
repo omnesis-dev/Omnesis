@@ -329,3 +329,43 @@ test("a malformed direct SQLite prebuild cannot stand in for its required .node 
   await put(join(f.directory, "prebuilds/darwin-arm64"), bytes);
   expect(() => copy(f, "arm64")).toThrow("layout changed");
 });
+
+test.each([
+  ["bare-buffer", "3.7.3"],
+  ["better-sqlite3", "13.2.0"],
+  ["better-sqlite3-multiple-ciphers", "13.0.3"],
+  ["usearch", "2.26.5"],
+])("headless Linux keeps the glibc binary for %s on the selected CPU", async (name, version) => {
+  for (const architecture of ["arm64", "x64"]) {
+    const f = await fixture(name, version);
+    copyProductionDependencies(
+      join(f.input, f.scope),
+      join(f.target, f.scope),
+      undefined,
+      createNativeDependencyFilter(f.input, f.lock, architecture, "linux"),
+    );
+    const host = "linux-" + architecture + (f.layout === "sqlite" ? ".node" : "");
+    expect((await readdir(join(f.target, f.key, "prebuilds"))).sort()).toEqual([
+      "NOTICE.txt",
+      host,
+    ]);
+  }
+});
+
+test.each([
+  ["smart-whisper", "1.0.0"],
+  ["usearch", "2.26.5"],
+  ["better-sqlite3", "13.2.0"],
+])("omits %s local build paths and keeps its native addon", async (name, version) => {
+  const f = await fixture(name, version, true);
+  const build = join(f.directory, "build");
+  await put(join(build, "Makefile"), "build host");
+  await put(join(build, "config.gypi"), "build host");
+  await put(join(build, "Release/.deps/example.o.d"), "build host");
+  await put(join(build, "Release/example.node"), "native addon");
+  await symlink("/missing/python", join(build, "python"));
+  copy(f, "arm64");
+  const out = join(f.target, f.key, "build");
+  expect(await readdir(out)).toEqual(["Release"]);
+  expect(await readdir(join(out, "Release"))).toEqual(["example.node"]);
+});

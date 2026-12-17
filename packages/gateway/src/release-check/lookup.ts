@@ -400,6 +400,12 @@ export async function lookupLatestRelease(
       return lookupPackageLatest(deps, signal);
     case "docker":
       return lookupDockerLatest(install.composeFile, deps, signal);
+    // Manager availability cannot be inferred from a git tag or a public npm dist-tag.
+    case "archive":
+    case "brew":
+    case "apt":
+    case "npm-platform":
+    case "invalid-distribution":
     case "unknown":
       return null;
     default:

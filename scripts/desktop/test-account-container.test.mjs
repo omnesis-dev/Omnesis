@@ -185,8 +185,8 @@ else if(command==='create') {
         }),
       );
     };
-    const launch = (repository, mode) =>
-      execute(process.execPath, [join(scripts, "test-account-container.mjs")], {
+    const launch = (repository, mode, ...args) =>
+      execute(process.execPath, [join(scripts, "test-account-container.mjs"), ...args], {
         cwd: root,
         env: {
           ...process.env,
@@ -613,6 +613,49 @@ test.skipIf(process.platform === "win32")(
       expect(await present(join(root, "attach-term"))).toBe(false);
       expect((await recorded()).some(({ command }) => command === "rm")).toBe(true);
       expect(await readdir(temporary)).toEqual([]);
+    });
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "the account container uses only the matching read-only package peer",
+  async () => {
+    await fixture(async ({ root, temporary, bytes, serve, configure, launch, recorded }) => {
+      const repository = await serve(bytes);
+      await configure(repository);
+      const peer = join(temporary, "installed");
+      await mkdir(peer);
+      await mkdir(join(root, "packages/cli"));
+      await writeFile(
+        join(root, "packages/cli/package.json"),
+        JSON.stringify({ version: "1.0.0" }),
+      );
+      const metadata = {
+        format: 1,
+        platform: "linux",
+        architecture: process.arch,
+        productVersion: "1.0.0",
+      };
+      await writeFile(
+        join(peer, "omnesis-distribution.json"),
+        JSON.stringify({ format: 1, method: "archive" }),
+      );
+      await writeFile(
+        join(peer, "runtime.json"),
+        JSON.stringify({ ...metadata, productVersion: "1.0.1" }),
+      );
+      await expect(launch(repository, "normal", "--headless-peer", peer)).rejects.toThrow(
+        /Expected a native Linux archive/,
+      );
+      expect(await recorded()).toHaveLength(0);
+      await writeFile(join(peer, "runtime.json"), JSON.stringify(metadata));
+      await launch(repository, "normal", "--headless-peer", peer);
+      const create = (await recorded()).find(({ command }) => command === "create");
+      expect(create.args).toContain(
+        `type=bind,source=${peer},target=/run/omnesis-headless,readonly`,
+      );
+      expect(create.args).toContain("OMNESIS_DESKTOP_ACCOUNT_HEADLESS=1");
+      expect(create.args[create.args.indexOf("--network") + 1]).toEqual("none");
     });
   },
 );
