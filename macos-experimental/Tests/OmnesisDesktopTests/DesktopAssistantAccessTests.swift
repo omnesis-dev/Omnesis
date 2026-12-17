@@ -505,6 +505,30 @@ final class DesktopAssistantAccessTests: XCTestCase {
         XCTAssertEqual(DesktopPrivacyPolicyPicker.label(named, defaultId: nil), "Research")
     }
 
+    func testSavedLevelActionsFitInTheMinimumLibraryWindow() async throws {
+        let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        let selection = DesktopLevelSelection(level: try XCTUnwrap(overview.levels.first), overview: overview)
+        let split = NavigationSplitView {
+            Text("Assistants").navigationSplitViewColumnWidth(min: 180, ideal: 216, max: 276)
+        } detail: {
+            NavigationStack {
+                Text("Access levels").navigationDestination(isPresented: .constant(true)) {
+                    DesktopLevelEditor(selection: selection, context: nil, reload: {})
+                }
+            }
+        }.navigationSplitViewStyle(.balanced).environment(store)
+        try await DesktopSnapshotRenderer.render(split, name: "access-level-split", size: CGSize(width: 860, height: 600)) { hosting in
+            let window = try XCTUnwrap(hosting.window)
+            let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
+            for identifier in ["access-level-name", "access-level-cancel", "access-level-save"] {
+                let frame = try DesktopAccessibilityDriver.element(identifier, in: hosting).accessibilityFrame()
+                XCTAssertFalse(frame.isEmpty, identifier)
+                XCTAssertTrue(viewport.contains(frame), identifier)
+            }
+        }
+    }
+
     func testStandaloneLevelActionsAreVisibleWithoutScrollingInAShortWindow() async throws {
         let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
         let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
