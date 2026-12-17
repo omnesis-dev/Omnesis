@@ -265,14 +265,23 @@ enum DesktopSnapshotRenderer {
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        let activationSucceeded = NSRunningApplication.current.activate(options: [.activateAllWindows])
+        let activationSucceeded = NSRunningApplication.current.activate(options: [])
         let deadline = ContinuousClock.now + .seconds(2)
-        while !NSApp.isActive || !window.isKeyWindow, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        window.displayIfNeeded()
-        try await Task.sleep(for: .milliseconds(100))
-        let frontmostIsOwnProcess = NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        // Activation and the first display pass can change the key window.
+        // Qualify the requested window after layout has settled, even when
+        // another window of this same process became key in the meantime.
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        repeat {
+            if NSApp.isActive, !window.isKeyWindow, window.canBecomeKey {
+                window.makeKeyAndOrderFront(nil)
+            }
+            window.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            if NSApp.isActive, window.isKeyWindow, NSWorkspace.shared.frontmostApplication?.processIdentifier == ownPID {
+                break
+            }
+        } while ContinuousClock.now < deadline
+        let frontmostIsOwnProcess = NSWorkspace.shared.frontmostApplication?.processIdentifier == ownPID
         let active = NSApp.isActive && window.isKeyWindow && frontmostIsOwnProcess
         let policy = switch NSApp.activationPolicy() {
         case .regular: "regular"
