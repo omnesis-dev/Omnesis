@@ -107,6 +107,9 @@ struct DesktopDocumentInspector: View {
         return VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             DesktopInspectorField(label: "Document", value: document.id, monospaced: true)
             DesktopInspectorField(label: "In its source", value: document.externalId, monospaced: true)
+            if let parent = content.facts.parentExternalID {
+                DesktopInspectorField(label: "Parent in its source", value: parent, monospaced: true)
+            }
             DesktopInspectorField(label: "Source", value: document.sourceId, monospaced: true)
             DesktopInspectorField(label: "Provider", value: document.providerId, monospaced: true)
             if let stream = content.streamId { DesktopInspectorField(label: "Computer", value: stream, monospaced: true) }

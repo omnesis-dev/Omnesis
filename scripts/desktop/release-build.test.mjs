@@ -467,7 +467,7 @@ test("desktop preview dispatch binds main, keeps both validation gates and canno
   await writeFile(output, "");
   run("version", { PREVIEW_SHA: ancestor });
   expect(git("rev-parse", "HEAD")).toBe(ancestor);
-  run("arming");
+  run("arming", { DISTRIBUTION_RELEASE: "1", IMAGE_PUBLISH: "1" });
   const fields = Object.fromEntries(
     (await readFile(output, "utf8"))
       .trim()
@@ -477,6 +477,7 @@ test("desktop preview dispatch binds main, keeps both validation gates and canno
   expect(fields).toMatchObject({
     sha: ancestor,
     preview: "true",
+    distribution: "false",
     desktop: "true",
     images: "false",
     version: JSON.parse(readFileSync(join(cwd, "packages/core/package.json"), "utf8")).version,
@@ -487,6 +488,8 @@ test("desktop preview dispatch binds main, keeps both validation gates and canno
     expect(step.if).toBeUndefined();
   }
   expect(jobs.desktop.env.RELEASE_TAG).toBe("v${{ needs.verify.outputs.version }}");
+  expect(jobs.runtimes.if).toContain("needs.verify.outputs.distribution == 'true'");
+  expect(jobs.launcher.if).toContain("needs.packages.result == 'success'");
   expect(jobs.packages.if).toContain("needs.verify.outputs.preview == 'false'");
   expect(jobs["github-release"].if).toContain("needs.packages.result == 'success'");
 });

@@ -49,6 +49,7 @@
 import { createLogger, type Logger } from "@omnesis/core";
 import {
   CountingJudge,
+  type DocItemEvent,
   DEFAULT_INVESTIGATION_BUDGET,
   validateWatch,
   WatchEngine,
@@ -237,6 +238,8 @@ export interface PreflightSample {
 }
 
 export interface PreflightReport {
+  /** Only a flag crosses the replay boundary, never sender names or tokens. */
+  readonly ambiguousItemAuthor?: true;
   /** The slice replayed, so a zero can be read against what it was zero of. */
   readonly window: {
     /** Events the engine actually consumed — it may stop before the slice ends. */
@@ -540,8 +543,27 @@ export async function preflight(
   const unavailableItems = new Set<string>();
   const judge = new CountingJudge();
   const filters = new Map<string, Map<string, number>>();
+  // A directory merge can make several senders satisfy one author filter.
+  // Compare like identifiers within one source account. A rename on one
+  // handle or several handles bearing the same label alone prove nothing.
+  const senders = new Map<string, { name: string; token: string }>();
+  let ambiguousItemAuthor = false;
+  function observeAuthor(event: DocItemEvent): void {
+    const author = event.item.author;
+    const name = author?.name?.normalize("NFKC").trim().toLowerCase();
+    if (!author?.personId || !name || author.isSelf || !event.bindings) return;
+    const person = ontology.canonicalPersonId(author.personId) ?? author.personId;
+    for (const binding of event.bindings) {
+      if (binding.role !== "item_author") continue;
+      const key = JSON.stringify([event.sourceId, person, binding.kind]);
+      const first = senders.get(key);
+      if (!first) senders.set(key, { name, token: binding.token });
+      else if (first.token !== binding.token && first.name !== name) ambiguousItemAuthor = true;
+    }
+  }
   const engine = new WatchEngine({
-    observeFilter(node, reason) {
+    observeFilter(node, reason, namedItem) {
+      if (namedItem && !ambiguousItemAuthor) observeAuthor(namedItem);
       let counts = filters.get(node);
       if (!counts) {
         counts = new Map();
@@ -637,6 +659,7 @@ export async function preflight(
   return {
     outcome: "probed",
     report: {
+      ...(ambiguousItemAuthor ? { ambiguousItemAuthor: true } : {}),
       window: {
         events: ran.length,
         offered: journal.length,

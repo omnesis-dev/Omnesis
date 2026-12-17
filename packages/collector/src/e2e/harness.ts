@@ -72,6 +72,8 @@ export interface HarnessOptions {
   readGatewayToken?: (configDir: string) => Promise<string | null>;
   /** Alternate bootstrap for fixtures that observe the real gateway process. */
   gatewayEntry?: string;
+  /** Execute the packaged launcher with its bundled Node in distribution tests. */
+  installedCli?: string;
   /** Explicit environment for an isolated gateway under test. Fixed state paths win. */
   extraGatewayEnv?: NodeJS.ProcessEnv;
   /** Route collector and assertion traffic through a test transport after gateway boot. */
@@ -574,9 +576,9 @@ export class E2EHarness {
     // bootstrap token against the wrong DB (→ 401 storm).
     const startTime = Date.now();
     const timeout = gatewayBootBudgetMs();
-    const gatewayCommand = e2eTsxCommand(
-      this.options.gatewayEntry ?? "packages/gateway/src/index.ts",
-    );
+    const gatewayCommand = this.options.installedCli
+      ? { command: this.options.installedCli, args: ["gateway", "serve"] }
+      : e2eTsxCommand(this.options.gatewayEntry ?? "packages/gateway/src/index.ts");
     try {
       this.gatewayProcess = spawnE2ESubprocess(gatewayCommand.command, gatewayCommand.args, {
         env,

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import { writeDistributionManifest } from "../distribution/release-assets.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import {
   desktopArtifactName,
@@ -17,7 +18,7 @@ import {
   composeReleaseNotes,
   releaseRunEvidence,
   writeReleaseFiles,
-  publishDesktopGitHubRelease,
+  publishBinaryGitHubRelease,
 } from "./github-release.mjs";
 
 const dirs = [];
@@ -182,7 +183,7 @@ function githubTransport(options = {}) {
         state: "uploaded",
       });
     } else if (args[0] === "api" && args.includes("PATCH")) {
-      expect(release.assets).toHaveLength(4);
+      expect(release.assets).toHaveLength(options.count ?? 4);
       expect(args).toContain("make_latest=legacy");
       release.draft = false;
     } else throw new Error("Unexpected test transport command");
@@ -206,7 +207,7 @@ test("desktop publication uploads a draft, verifies actual GitHub digests, then 
   const directory = desktopDir(),
     transport = githubTransport();
   writeReleaseFiles(directory, "- release", false, desktopBinding);
-  publishDesktopGitHubRelease({ directory, ...desktopBinding, gh: transport.gh });
+  publishBinaryGitHubRelease({ directory, ...desktopBinding, gh: transport.gh });
   expect(transport.current().draft).toBe(false);
   for (const args of transport.commands) {
     if (args[0] === "api") expect(args[args.indexOf("--hostname") + 1]).toBe("github.com");
@@ -215,7 +216,7 @@ test("desktop publication uploads a draft, verifies actual GitHub digests, then 
   expect(transport.commands.filter((args) => args[1] === "upload")).toHaveLength(4);
   expect(transport.commands.some((args) => args[1] === "graphql")).toBe(true);
   const before = transport.commands.length;
-  publishDesktopGitHubRelease({ directory, ...desktopBinding, gh: transport.gh });
+  publishBinaryGitHubRelease({ directory, ...desktopBinding, gh: transport.gh });
   expect(transport.commands.slice(before).every((args) => args[1] === "--include")).toBe(true);
 });
 test("a partial upload remains a draft and resumes without replacing its completed attachment", () => {
@@ -223,11 +224,11 @@ test("a partial upload remains a draft and resumes without replacing its complet
     transport = githubTransport({ failUpload: 2 });
   writeReleaseFiles(directory, "- release", false, desktopBinding);
   expect(() =>
-    publishDesktopGitHubRelease({ directory, ...desktopBinding, gh: transport.gh }),
+    publishBinaryGitHubRelease({ directory, ...desktopBinding, gh: transport.gh }),
   ).toThrow("did not complete");
   expect(transport.current().draft).toBe(true);
   expect(transport.current().assets).toHaveLength(1);
-  publishDesktopGitHubRelease({ directory, ...desktopBinding, gh: transport.gh });
+  publishBinaryGitHubRelease({ directory, ...desktopBinding, gh: transport.gh });
   expect(transport.current().draft).toBe(false);
   const uploads = transport.commands.filter((args) => args[1] === "upload");
   expect(uploads.filter((args) => args[3].endsWith("macos-arm64.dmg"))).toHaveLength(1);
@@ -240,7 +241,7 @@ test.each([{ badDigest: true }, { changeTag: true }])(
       transport = githubTransport(options);
     writeReleaseFiles(directory, "- release", false, desktopBinding);
     expect(() =>
-      publishDesktopGitHubRelease({ directory, ...desktopBinding, gh: transport.gh }),
+      publishBinaryGitHubRelease({ directory, ...desktopBinding, gh: transport.gh }),
     ).toThrow();
     expect(transport.current().draft).toBe(true);
     expect(transport.commands.some((args) => args.includes("PATCH"))).toBe(false);
@@ -260,7 +261,7 @@ test("a published release with missing/conflicting assets cannot be reported com
     });
   writeReleaseFiles(directory, "- release", false, desktopBinding);
   expect(() =>
-    publishDesktopGitHubRelease({ directory, ...desktopBinding, gh: transport.gh }),
+    publishBinaryGitHubRelease({ directory, ...desktopBinding, gh: transport.gh }),
   ).toThrow(/attachment/);
   expect(transport.commands.every((args) => args[1] === "--include")).toBe(true);
 });
@@ -276,3 +277,34 @@ test("manual completion requires both successful desktop jobs when the same-run 
     ).toMatch(/desktop/);
   expect(releaseRunEvidence(finished, true).refusal).toMatch(/desktop/);
 });
+
+test.each([false, true])(
+  "distribution draft pins every release asset, Desktop enabled = %s",
+  (enabled) => {
+    const binding = { ...desktopBinding, distribution: true };
+    const directory = enabled ? desktopDir() : releaseDir();
+    if (!enabled) writeDesktopReleasePolicy(directory, { ...desktopBinding, enabled: false });
+    const dir = join(directory, "distribution");
+    mkdirSync(dir);
+    for (const target of ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "homebrew"])
+      writeFileSync(join(dir, `Omnesis-1.2.3-${target}.tar.gz`), target);
+    for (const arch of ["amd64", "arm64"])
+      writeFileSync(join(dir, `omnesis_1.2.3-1_${arch}.deb`), arch);
+    expect(() => writeDistributionManifest(directory, binding)).toThrow(/Incomplete/);
+    writeFileSync(join(dir, "omnesis-omnesis-1.2.3.tgz"), "launcher");
+    writeDistributionManifest(directory, binding);
+    const notes = writeReleaseFiles(directory, "- notes", false, binding);
+    expect(notes).toContain("omnesis-omnesis-1.2.3.tgz");
+    expect(notes).not.toContain("tarballs/");
+    expect(writeReleaseFiles(directory, "- notes", false, binding)).toBe(notes);
+    const count = enabled ? 12 : 10;
+    const transport = githubTransport({ count });
+    publishBinaryGitHubRelease({ directory, ...binding, gh: transport.gh });
+    expect(transport.current().draft).toBe(false);
+    expect(transport.current().assets).toHaveLength(count);
+    writeFileSync(join(dir, "extra"), "unrelated");
+    expect(() => publishBinaryGitHubRelease({ directory, ...binding, gh: transport.gh })).toThrow(
+      /unexpected/,
+    );
+  },
+);

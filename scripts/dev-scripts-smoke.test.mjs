@@ -2324,7 +2324,9 @@ describe("release.yml verification permissions", () => {
     const dryRun = packageSteps.find((step) => step.name === "Publication dry run (not armed)");
 
     expect(workflow.env.ARMED).toBe("${{ vars.OMNESIS_RELEASE_PUBLISH == '1' }}");
-    expect(workflow.jobs.verify.outputs.armed).toBe("${{ vars.OMNESIS_RELEASE_PUBLISH == '1' }}");
+    expect(workflow.jobs.verify.outputs.armed).toBe(
+      "${{ vars.OMNESIS_RELEASE_PUBLISH == '1' && steps.arming.outputs.distribution == 'false' }}",
+    );
     expect(workflow.env.PACKAGE_REGISTRY).toBe(
       "${{ vars.OMNESIS_RELEASE_REGISTRY || 'https://registry.npmjs.org' }}",
     );
@@ -2363,11 +2365,15 @@ describe("release.yml verification permissions", () => {
     const workflow = parse(readFileSync(join(repoRoot, ".github/workflows/release.yml"), "utf8"));
     const steps = workflow.jobs["github-release"].steps;
     const create = steps.find((step) => step.name === "Create the GitHub Release");
-    expect(create.if).toBe("needs.verify.outputs.desktop_armed != 'true'");
+    expect(create.if).toBe(
+      "needs.verify.outputs.desktop_armed != 'true' && needs.verify.outputs.distribution == 'false'",
+    );
     const desktop = steps.find(
       (step) => step.name === "Publish complete verified desktop release from a draft",
     );
-    expect(desktop.if).toBe("needs.verify.outputs.desktop_armed == 'true'");
+    expect(desktop.if).toBe(
+      "needs.verify.outputs.desktop_armed == 'true' && needs.verify.outputs.distribution == 'false'",
+    );
     expect(desktop.run).toBe("node scripts/release/github-release.mjs release --publish-desktop");
     const notes = steps.find((step) => step.name === "Compose the release notes");
     expect(notes.env.PACKAGES_PUBLISHED).toBe("${{ needs.verify.outputs.armed }}");

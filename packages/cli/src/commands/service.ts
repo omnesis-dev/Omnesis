@@ -41,6 +41,11 @@ import {
   loadCredentialSupportWarning,
   systemdUnitPath,
 } from "../service/units.js";
+import {
+  checkDistributionUnits,
+  distributionService,
+  verifySetupOwner,
+} from "../service/distribution.js";
 import { stableNodeBinDir } from "../service/node-bin-dir.js";
 import { createSupervisor, defaultExecRunner, type ExecRunner } from "../service/supervisor.js";
 import { dockerServiceRefusal } from "../service/docker-refusal.js";
@@ -165,6 +170,24 @@ export function parseLinesFlag(raw: unknown): number {
 function parseConfigDirFlag(raw: unknown): string {
   const dir = typeof raw === "string" && raw !== "" ? raw : DEFAULT_CONFIG_DIR;
   return resolve(dir);
+}
+
+/** Resolve one profile before ownership checks, keyring selection or unit generation. */
+export function serviceInstallProfile(configFlag: unknown, rawArgs: string[]) {
+  const extraEnv = parseEnvFlags(collectEnvFlags(rawArgs));
+  const override = extraEnv.OMNESIS_CONFIG_DIR;
+  const configDir = parseConfigDirFlag(configFlag ?? override);
+  if (override !== undefined) {
+    if (!isAbsolute(override) || resolve(override) !== configDir)
+      throw new CliError(
+        "Use --config-dir to select one profile. An --env OMNESIS_CONFIG_DIR override must be absolute and match --config-dir.",
+        EXIT_USER_ERROR,
+      );
+    // Keep the normalized path in the dedicated field. An extra env value
+    // would otherwise overwrite it after the preflight checks.
+    delete extraEnv.OMNESIS_CONFIG_DIR;
+  }
+  return { configDir, extraEnv };
 }
 
 /**
@@ -817,18 +840,24 @@ const serviceInstallCommand = defineCommand({
     },
   },
   async run(ctx) {
-    refuseInsideDocker(ctx.args["config-dir"], "install", ctx.args.component);
     if (ctx.args.hardened) {
+      refuseInsideDocker(ctx.args["config-dir"], "install", ctx.args.component);
       await runHardenedInstall(ctx);
       return;
     }
     const components = parseComponentSelection(ctx.args.component, ["gateway", "collector"]);
     const instance = parseInstanceFlag(ctx.args.instance);
-    const configDir = parseConfigDirFlag(ctx.args["config-dir"]);
-    const extraEnv = parseEnvFlags(collectEnvFlags(ctx.rawArgs));
+    const { configDir, extraEnv } = serviceInstallProfile(ctx.args["config-dir"], ctx.rawArgs);
+    refuseInsideDocker(configDir, "install", ctx.args.component);
     const execFlag = typeof ctx.args.exec === "string" && ctx.args.exec ? ctx.args.exec : undefined;
     const supervisor = createSupervisor();
     const resolveDeps = defaultExecResolveDeps();
+    const binding = distributionService(
+      resolveDeps.argv1 ?? "",
+      execFlag ?? resolveDeps.env.OMNESIS_SERVICE_EXEC,
+    );
+    await verifySetupOwner(configDir, binding);
+    await checkDistributionUnits(binding, supervisor, components, instance, configDir);
     const wiring = await resolveKeyringWiring(
       {
         secretStore: ctx.args["secret-store"],
@@ -866,7 +895,7 @@ const serviceInstallCommand = defineCommand({
             : { ...extraEnv, OMNESIS_GATEWAY_URL: loopbackGatewayUrl },
         platform: supervisor.platform,
         homeDir: homedir(),
-        nodeBinDir: stableNodeBinDir(process.execPath),
+        nodeBinDir: binding?.nodeBinDir ?? stableNodeBinDir(process.execPath),
         ...wiring,
       });
       const afterUnit = collectorAfterUnit({
@@ -1031,6 +1060,19 @@ function lifecycleCommand(verb: LifecycleVerb, description: string) {
       const components = parseComponentSelection(ctx.args.component, [...SERVICE_COMPONENTS]);
       const instance = parseInstanceFlag(ctx.args.instance);
       const supervisor = createSupervisor();
+      const binding = distributionService(process.argv[1] ?? "");
+      const configDir = parseConfigDirFlag(ctx.args["config-dir"]);
+      if (!instance || ctx.args["config-dir"] || process.env.OMNESIS_CONFIG_DIR)
+        await verifySetupOwner(configDir, binding);
+      await checkDistributionUnits(
+        binding,
+        supervisor,
+        components,
+        instance,
+        instance && !ctx.args["config-dir"] && !process.env.OMNESIS_CONFIG_DIR
+          ? undefined
+          : configDir,
+      );
       // Explicit single-component invocations error on a missing unit; the
       // default/`all` sweep just skips components that aren't installed.
       const explicit =

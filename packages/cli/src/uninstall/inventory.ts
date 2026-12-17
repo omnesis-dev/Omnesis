@@ -60,6 +60,8 @@ const CLI_PACKAGE = "omnesis";
 const OMNESIS_REPOSITORY = "omnesis-dev/Omnesis";
 
 export interface DiscoverOptions {
+  /** The invoking package manager owns the command. Leave other installations alone. */
+  packaged?: boolean;
   /** OMNESIS_CONFIG_DIR as the operator set it, if they did. */
   configDir?: string;
   instance?: string;
@@ -464,7 +466,10 @@ export async function discoverInventory(
   const warnings: string[] = [];
   const { platform, home } = ctx;
   const binDir = join(home, ".local", "bin");
-  const launcher = readLauncher(join(binDir, "omnesis"));
+  const command = join(binDir, "omnesis");
+  const launcher = opts.packaged
+    ? { kind: "absent" as const, path: command }
+    : readLauncher(command);
   const units = findUnits(platform, home);
   const instanceUnits = units.filter((unit) => unit.instance === opts.instance);
 
@@ -501,10 +506,15 @@ export async function discoverInventory(
         : null;
   const docker = dockerFiles ? { ...dockerFiles, ...dockerHostExtras(dockerFiles, home) } : null;
 
-  const sourceRoot =
-    launcher.kind === "source" ? launcher.sourceRoot : recordedSourceRoot(configDir);
+  const sourceRoot = opts.packaged
+    ? null
+    : launcher.kind === "source"
+      ? launcher.sourceRoot
+      : recordedSourceRoot(configDir);
   const checkout = sourceRoot ? await inspectCheckout(ctx, sourceRoot) : null;
-  const packages = await findPackages(ctx, launcher.kind === "package" ? launcher.prefix : null);
+  const packages = opts.packaged
+    ? []
+    : await findPackages(ctx, launcher.kind === "package" ? launcher.prefix : null);
   const libDir = join(home, ".local", "lib", "omnesis");
 
   const harnesses: FoundHarness[] = [];
@@ -528,7 +538,7 @@ export async function discoverInventory(
   }
 
   const profiles: FoundProfile[] = [];
-  for (const path of profileCandidates(home)) {
+  for (const path of opts.packaged ? [] : profileCandidates(home)) {
     const text = readText(path);
     if (text === null) continue;
     const { removed } = removeInstallerPathLines(text, binDir);
@@ -581,14 +591,14 @@ export async function discoverInventory(
     ...(opts.instance ? { instance: opts.instance } : {}),
     binDir,
     binDirOthers,
-    binDirLeftovers,
+    binDirLeftovers: opts.packaged ? [] : binDirLeftovers,
     launcher,
     checkout,
     packages,
-    libDir: existsSync(libDir) ? libDir : null,
+    libDir: !opts.packaged && existsSync(libDir) ? libDir : null,
     units,
-    legacyRunner: legacyRunnerInstalled(platform, home, opts.instance),
-    hardened: findHardened(platform, ctx.systemRoot),
+    legacyRunner: !opts.packaged && legacyRunnerInstalled(platform, home, opts.instance),
+    hardened: opts.packaged ? null : findHardened(platform, ctx.systemRoot),
     docker,
     inContainer: ctx.inContainer,
     harnesses,

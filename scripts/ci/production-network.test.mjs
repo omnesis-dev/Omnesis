@@ -154,6 +154,7 @@ const GUARDED_WORKFLOWS = [
   "watch-plugin-compat.yml",
   "windows.yml",
   "ci.yml",
+  "distribution.yml",
   "android.yml",
   "ios.yml",
   "mobile-journeys.yml",

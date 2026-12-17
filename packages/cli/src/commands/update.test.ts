@@ -26,6 +26,8 @@ import {
   UpdateLockBusyError,
 } from "@omnesis/core";
 import * as core from "@omnesis/core";
+import * as utils from "../utils.js";
+import * as hostState from "../update/host-state.js";
 import { planDockerDaemonHomes, applyDockerDaemonHomes } from "../update/docker-home.js";
 import { UpdateProcessCleanupUncertainError } from "../update/process-cleanup.js";
 import { assertSourceNodeVersion } from "../update/source-node.js";
@@ -6904,3 +6906,94 @@ describe("hand-over paths a single run never had", () => {
 function unexpectedSuccess(): never {
   throw new Error("expected the update to fail");
 }
+
+describe("package-managed gateway fleet updates", () => {
+  test("requires a local running gateway configured by this installation", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-packaged-fleet-")));
+    const original = process.argv[1];
+    const local = vi.spyOn(utils, "targetsLocalGateway").mockReturnValue(true);
+    const running = vi.spyOn(hostState, "gatewayRunning").mockReturnValue(true);
+    const trust = vi.spyOn(core, "ensureGatewayTrust").mockResolvedValue({ action: "skipped" });
+    const gateway = vi.spyOn(utils, "gatewayJson").mockRejectedValue(new Error("Unexpected call"));
+    vi.stubEnv("OMNESIS_CONFIG_DIR", root);
+    try {
+      const entry = join(root, "packages/cli/dist/index.js");
+      mkdirSync(dirname(entry), { recursive: true });
+      writeFileSync(entry, "");
+      mkdirSync(join(root, "bin"));
+      const launcher = join(root, "bin/omnesis");
+      writeFileSync(launcher, "");
+      writeFileSync(join(root, "bin/node"), "");
+      writeFileSync(
+        join(root, "runtime.json"),
+        JSON.stringify({ format: 1, productVersion: "1.2.3" }),
+      );
+      writeFileSync(
+        join(root, "omnesis-distribution.json"),
+        JSON.stringify({ format: 1, method: "archive" }),
+      );
+      const journal = join(root, "headless-setup.json");
+      const record = { format: 1, method: "archive", launcher, role: "both", phase: "configured" };
+      process.argv[1] = entry;
+      const invoke = (...rawArgs: string[]) => runCommand(updateCommand, { rawArgs });
+      await expect(invoke()).rejects.toThrow(/archive/);
+      await expect(invoke("--fleet", "--edge")).rejects.toThrow(/only --fleet/);
+      await expect(invoke("--fleet")).rejects.toThrow(/ownership/);
+      writeFileSync(journal, JSON.stringify(record));
+      local.mockReturnValueOnce(false);
+      await expect(invoke("--fleet")).rejects.toThrow(/gateway host/);
+      running.mockReturnValueOnce(false);
+      await expect(invoke("--fleet")).rejects.toThrow(/gateway host/);
+      writeFileSync(journal, JSON.stringify({ ...record, role: "collector" }));
+      await expect(invoke("--fleet")).rejects.toThrow(/gateway host/);
+      writeFileSync(journal, JSON.stringify({ ...record, launcher: join(root, "other") }));
+      await expect(invoke("--fleet")).rejects.toThrow(/ownership/);
+      expect(trust).not.toHaveBeenCalled();
+      expect(gateway).not.toHaveBeenCalled();
+
+      writeFileSync(journal, JSON.stringify(record));
+      const version = core.readPackageVersion(import.meta.url);
+      const old = { version: "0.0.0" };
+      gateway
+        .mockResolvedValueOnce(old)
+        .mockResolvedValueOnce({ devices: [] })
+        .mockResolvedValueOnce(old);
+      await expect(invoke("--fleet", "--yes")).rejects.toThrow(/still serving/);
+      expect(gateway.mock.calls.some(([, request]) => request?.method === "POST")).toBe(false);
+      const plan = {
+        targetVersion: version,
+        devices: [
+          {
+            id: "paired",
+            name: "laptop",
+            kind: "collector",
+            version: "0.0.0",
+            disposition: { kind: "update" },
+          },
+        ],
+      };
+      gateway
+        .mockResolvedValueOnce({ version })
+        .mockResolvedValueOnce(plan)
+        .mockResolvedValueOnce({ version })
+        .mockResolvedValueOnce(plan)
+        .mockResolvedValueOnce({ devices: [{ id: "paired", name: "laptop", state: "pending" }] });
+      await invoke("--fleet", "--yes");
+      expect(gateway).toHaveBeenLastCalledWith("/admin/fleet/update", {
+        method: "POST",
+        body: JSON.stringify({ deviceIds: ["paired"] }),
+      });
+      await expect(runWithUpdateLock(root, false, () => Promise.resolve())).rejects.toThrow(
+        /ownership/,
+      );
+    } finally {
+      process.argv[1] = original;
+      vi.unstubAllEnvs();
+      local.mockRestore();
+      running.mockRestore();
+      trust.mockRestore();
+      gateway.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

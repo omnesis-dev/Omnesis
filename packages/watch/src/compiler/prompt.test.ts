@@ -94,6 +94,8 @@ describe("the world the prefix describes", () => {
     expect(content).toContain("recall.lexical.exact: true");
     expect(content).toContain("mutually contradictory constraints");
     expect(content).toContain("self-authored");
+    expect(content).toContain("filter.author.person");
+    expect(content).toContain("another member writes while the target stays silent");
     expect(content).toContain("Missing or ambiguous evidence means no");
   });
 

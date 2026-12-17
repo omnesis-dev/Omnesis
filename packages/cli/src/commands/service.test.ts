@@ -30,6 +30,7 @@ import {
   resolveKeyringWiring,
   resolveSudoUserHome,
   serviceCommand,
+  serviceInstallProfile,
   uninstallLegacyRunnerService,
   warnOnUnsupportedCredential,
 } from "./service.js";
@@ -368,6 +369,27 @@ describe("parseEnvFlags", () => {
     // Ordinary values, including spaces and =, keep working.
     expect(parseEnvFlags(["A=two words", "B=a=b"])).toEqual({ A: "two words", B: "a=b" });
   });
+});
+
+describe("serviceInstallProfile", () => {
+  const profile = join(tmpdir(), "example profile");
+  it("selects one absolute path for ownership, credentials and the generated service", () => {
+    const flags = ["--env", "OTHER=value", "--env=OMNESIS_CONFIG_DIR=" + profile + "/."];
+    for (const explicit of [undefined, profile]) {
+      expect(serviceInstallProfile(explicit, flags)).toEqual({
+        configDir: profile,
+        extraEnv: { OTHER: "value" },
+      });
+    }
+  });
+  it.each(["", "relative", join(tmpdir(), "another profile")])(
+    "refuses an ambiguous override %j before accessing either profile",
+    (value) => {
+      expect(() =>
+        serviceInstallProfile(profile, ["--env", "OMNESIS_CONFIG_DIR=" + value]),
+      ).toThrow(/--config-dir/);
+    },
+  );
 });
 
 describe("collectEnvFlags", () => {

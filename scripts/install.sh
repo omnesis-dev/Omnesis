@@ -155,7 +155,7 @@
 #                                  refused because the installer resolves images
 #                                  cut at releases, not branch images.
 #   --combined                     (--docker) gateway and collector in one container
-#   --gateway-only                 (--docker) run only the gateway
+#   --gateway-only                 run only the gateway (native or Docker)
 #   --docker-network host|bridge   (--docker) host enables Linux LAN discovery
 #   --build                        (--docker) build the images from the checkout
 #                                  this script came from instead of pulling the
@@ -330,6 +330,8 @@ DOCKER=0
 DOCKER_BUILD_FLAG=0
 DOCKER_COMBINED=0
 DOCKER_GATEWAY_ONLY=0
+SETUP_INSTALLED=0
+RESUME_PAIRED=0
 DOCKER_NETWORK=bridge
 DOCKER_NETWORK_FLAG=0
 DOCKER_DAEMON_UID=""
@@ -493,6 +495,7 @@ show_install_plan() {
     elif [ "$COLLECTOR" = 1 ]; then PLAN_ROLE="collector for another gateway"
     elif [ -n "$HARNESS" ]; then PLAN_ROLE="$(harness_label "$HARNESS") integration for another gateway"
     elif [ "$CLIENT_ONLY" = 1 ]; then PLAN_ROLE="CLI only"
+    elif [ "$DOCKER_GATEWAY_ONLY" = 1 ]; then PLAN_ROLE="gateway only"
     elif [ "$WANT_HARDENED" = 1 ]; then PLAN_ROLE="dedicated-account gateway"
     elif [ "$ACCOUNT_CHOICE_DEFERRED" = 1 ]; then
       PLAN_ROLE="gateway and collector; account choice deferred to the real install"
@@ -526,6 +529,10 @@ show_install_plan() {
     fi
   fi
 
+  if [ "$SETUP_INSTALLED" = 1 ]; then
+    PLAN_DELIVERY="installed CLI (no download or rebuild)"
+    PLAN_TARGET="$OMNESIS_BIN"
+  fi
   stage "Install plan"
   printf '  Platform:  %s/%s\n' "$PLATFORM" "$ARCH"
   printf '  Role:      %s\n' "$PLAN_ROLE"
@@ -4461,11 +4468,21 @@ service_install() {
 
 start_services() {
   if [ "$WANT_SERVICE" != 1 ]; then
-    warn "Skipping service registration (--no-service). Start manually: omnesis gateway serve / omnesis collector run"
+    if [ "$DOCKER_GATEWAY_ONLY" = 1 ]; then
+      warn "Skipping service registration (--no-service). Start manually: omnesis gateway serve"
+    else
+      warn "Skipping service registration (--no-service). Start manually: omnesis gateway serve / omnesis collector run"
+    fi
+    return 0
+  fi
+  if [ "$DOCKER_GATEWAY_ONLY" = 1 ]; then
+    info "Registering gateway service..."
+    service_install gateway || fail "Could not register the gateway service."
     return 0
   fi
   info "Registering gateway + collector services..."
   if ! service_install; then
+    [ "$SETUP_INSTALLED" = 0 ] || fail "Could not register gateway and collector services."
     # No supervisor available (e.g. a container without systemd) — degrade
     # honestly instead of aborting the install.
     warn "Service registration failed — start the daemons manually:"
@@ -4607,6 +4624,9 @@ wait_for_gateway() {
   GATEWAY_EXPECTED_VERSION=""
   if [ "$METHOD" = package ]; then
     GATEWAY_EXPECTED_VERSION="$PACKAGE_INSTALLED_VERSION"
+  elif [ "$SETUP_INSTALLED" = 1 ]; then
+    GATEWAY_EXPECTED_VERSION="$("$OMNESIS_BIN" --version)" || fail "Cannot verify the installed gateway version."
+    [ -n "$GATEWAY_EXPECTED_VERSION" ] || fail "Missing installed gateway version."
   elif [ "$SOURCE_MOVED" = 1 ]; then
     GATEWAY_EXPECTED_VERSION="$("$OMNESIS_BIN" --version 2>/dev/null || true)"
   fi
@@ -5469,6 +5489,7 @@ collector_register_service() {
   # environment: without it the collector would browse the LAN on every start
   # and could settle on a different gateway than the one it is paired with.
   if ! service_install collector --env "OMNESIS_GATEWAY_URL=$PAIR_GATEWAY_URL"; then
+    [ "$SETUP_INSTALLED" = 0 ] || fail "Could not register the collector service."
     warn "Service registration failed — start the collector manually:"
     warn "  OMNESIS_GATEWAY_URL=$PAIR_GATEWAY_URL $NATIVE_CMD collector run"
     WANT_SERVICE=0
@@ -5583,7 +5604,11 @@ print_collector_banner() {
   echo ""
   print_full_disk_access_hint
   echo "  Manage services:  $NATIVE_CMD service status|logs|restart"
-  echo "  Update later:     $NATIVE_CMD update"
+  if [ "$SETUP_INSTALLED" = 1 ]; then
+    echo "  Update later using the same installation method."
+  else
+    echo "  Update later:     $NATIVE_CMD update"
+  fi
   if [ "$BESIDE_DOCKER" = 1 ]; then
     echo "  Remove:           $NATIVE_CMD uninstall"
     echo ""
@@ -8889,7 +8914,7 @@ docker_refuse_native_install() {
     if grep -q '^OMNESIS_IMAGE_TAG=' "$CONFIG_DIR/.env" 2>/dev/null; then
       info "Using the data an earlier Docker install left in $CONFIG_DIR."
     else
-      warn "$CONFIG_DIR already holds a native gateway's corpus, with no native service registered: the Docker gateway takes it over."
+      fail "$CONFIG_DIR already holds a native gateway's corpus. Use a separate OMNESIS_CONFIG_DIR for Docker or explicitly move the library first."
     fi
   fi
   if [ "$NATIVE_LAUNCHER_HERE" = 1 ] && [ "$DOCKER_MARKED" = 0 ]; then
@@ -9388,17 +9413,21 @@ print_banner() {
     printf ''"$C_BOLD"''"$C_GREEN"'Omnesis is installed'"$C_RESET"' (services not registered — start the daemons yourself):\n'
     echo ""
     echo "    omnesis gateway serve    # terminal 1"
-    echo "    omnesis collector run    # terminal 2"
+    [ "$DOCKER_GATEWAY_ONLY" = 1 ] || echo "    omnesis collector run    # terminal 2"
   fi
   echo ""
   print_portal_lines "$PORTAL_URL"
   echo ""
   print_trust_warning
-  printf ''"$C_BOLD"'Add your first source:'"$C_RESET"'\n'
-  echo ""
-  echo "    omnesis sources add gmail"
-  echo ""
-  print_full_disk_access_hint
+  if [ "$DOCKER_GATEWAY_ONLY" = 1 ]; then
+    echo "  Pair a collector before adding a source."
+  else
+    printf ''"$C_BOLD"'Add your first source:'"$C_RESET"'\n'
+    echo ""
+    echo "    omnesis sources add gmail"
+    echo ""
+    print_full_disk_access_hint
+  fi
   print_mac_server_guidance
   print_phone_lines
   print_browser_lines
@@ -9406,7 +9435,11 @@ print_banner() {
   print_port_move_lines
   print_agent_certificate_lines
   echo "  Manage services:  omnesis service status|logs|restart"
-  echo "  Update later:     omnesis update"
+  if [ "$SETUP_INSTALLED" = 1 ]; then
+    echo "  Update later using the same installation method."
+  else
+    echo "  Update later:     omnesis update"
+  fi
   print_path_hints
   echo ""
 }
@@ -9819,6 +9852,7 @@ plan_existing_update() {
   elif [ "$(cd "$SOURCE_DIR" 2>/dev/null && pwd -P)" != "$(cd "$RECORDED_SOURCE_ROOT" && pwd -P)" ]; then
     return 0
   fi
+  [ "$DOCKER_GATEWAY_ONLY" = 0 ] || [ "$REGISTERED_BEFORE_RUN" = " gateway" ] || fail "Changing the services of an existing install requires an explicit migration."
   [ "$RECONFIGURE_FLAG" = 0 ] && [ -z "$HARNESS" ] && [ "$METHOD" = source ] && [ -z "$PIN_COMMIT" ] || return 0
   [ "$PAIR_CODE_FLAG$PAIR_GATEWAY_URL_FLAG$PAIR_FINGERPRINT_FLAG" = 000 ] || return 0
   [ "$MKCERT_EXPLICIT$EMBEDDER_FLAG$KEYRING_PASSPHRASE_FLAG$GATEWAY_PORT_EXPLICIT" = 0000 ] || return 0
@@ -9923,6 +9957,7 @@ parse_args() {
       --port)       GATEWAY_PORT="$2"; GATEWAY_PORT_EXPLICIT=1; shift 2 ;;
       --mkcert)     USE_MKCERT=1; MKCERT_EXPLICIT=1; shift ;;
       --client-only) CLIENT_ONLY=1; CLIENT_ONLY_FLAG=1; WANT_SERVICE=0; WANT_MODEL=0; WANT_TLS=0; shift ;;
+      --resume-paired) [ "$SETUP_INSTALLED" = 1 ] || fail "Unknown flag: $1"; RESUME_PAIRED=1; shift ;;
       --collector)  COLLECTOR=1; shift ;;
       --openclaw)   set_harness_role openclaw; shift ;;
       --hermes)     set_harness_role hermes; shift ;;
@@ -10002,11 +10037,23 @@ main() {
     docker_render_wrapper
     exit 0
   fi
+  # A packaged CLI uses this same setup adapter after installation. No
+  # acquisition, launcher replacement or update is allowed on this path.
+  if [ "${1:-}" = --setup-installed ]; then
+    SETUP_INSTALLED=1
+    OMNESIS_BIN="$2"
+    shift 2
+    METHOD=source
+    CHANNEL=stable
+    REGISTRY=""
+    EDGE=0
+    NO_HARDENED_FLAG=1
+  fi
   parse_args "$@"
   valid_gateway_port "$GATEWAY_PORT" || fail "--port must be a whole number from 1 through 65535."
   validate_hardened_flags
-  if [ "$DOCKER_COMBINED" = 1 ] || [ "$DOCKER_GATEWAY_ONLY" = 1 ] || [ "$DOCKER_NETWORK_FLAG" = 1 ]; then
-    [ "$DOCKER" = 1 ] || fail "--combined, --gateway-only and --docker-network are only meaningful with --docker."
+  if [ "$DOCKER_COMBINED" = 1 ] || [ "$DOCKER_NETWORK_FLAG" = 1 ]; then
+    [ "$DOCKER" = 1 ] || fail "--combined and --docker-network are only meaningful with --docker."
   fi
   case "$DOCKER_NETWORK" in host|bridge) ;; *) fail "--docker-network must be host or bridge." ;; esac
   if [ "$DOCKER_COMBINED" = 1 ]; then
@@ -10111,6 +10158,10 @@ main() {
       fail "--collector and --$HARNESS are two roles for one machine; install one role per invocation."
     ROLE_FLAG="--$HARNESS"
   fi
+  if [ "$DOCKER_GATEWAY_ONLY" = 1 ] && [ "$DOCKER" = 0 ]; then
+    [ "$CLIENT_ONLY_FLAG$HARDENED_FLAG" = 00 ] && [ -z "$ROLE_FLAG" ] || fail "--gateway-only cannot be combined with another role."
+    NO_HARDENED_FLAG=1
+  fi
   if [ -n "$ROLE_FLAG" ]; then
     # One role per invocation. Each of these already installs the CLI the way
     # `--client-only` does, so naming both is a contradiction, not a shorthand.
@@ -10131,7 +10182,7 @@ main() {
     [ "$PAIR_FINGERPRINT_FLAG" = 0 ] || fail "--trust-fingerprint is only meaningful with --collector, --openclaw or --hermes."
     [ "$PAIR_CODE_FLAG" = 0 ] || fail "--code is only meaningful with --collector, --openclaw or --hermes."
   fi
-  read_pairing_code_file
+  [ "$RESUME_PAIRED" = 1 ] || read_pairing_code_file
   if [ "$EMBEDDER_FLAG" = 1 ] && [ "$WANT_MODEL" = 0 ]; then
     fail "--embedder names a model to install; it cannot be combined with --no-model, --client-only, --collector, --openclaw or --hermes."
   fi
@@ -10160,6 +10211,28 @@ main() {
   echo ""
   detect_platform
   print_telemetry_notice
+  if [ -e "$CONFIG_DIR/managed-installation.json" ]; then
+    fail "This profile is managed by another application. Use that application or a separate OMNESIS_CONFIG_DIR."
+  fi
+  if [ "$SETUP_INSTALLED" = 0 ] && [ -e "$CONFIG_DIR/headless-setup.json" ]; then
+    fail "This profile belongs to an installed CLI. Use its own updater or a separate OMNESIS_CONFIG_DIR."
+  fi
+  if [ "$SETUP_INSTALLED" = 1 ]; then
+    [ "$DOCKER$HARDENED_FLAG$METHOD_FLAG$CLIENT_ONLY_FLAG" = 0000 ] && [ -z "$HARNESS" ] || fail "Setup cannot change the installation method."
+    [ ! -e "$CONFIG_DIR/install-method" ] || fail "This configuration is managed by another installer."
+    ensure_supported_linux_libc
+    [ "$CLIENT_ONLY" = 1 ] || choose_gateway_account
+    show_install_plan
+    [ "$DRY_RUN" = 0 ] || return 0
+    [ -x "$OMNESIS_BIN" ] || fail "The installed CLI is missing."
+    if [ "$CLIENT_ONLY" = 0 ] && [ "$WANT_SERVICE" = 1 ]; then
+      command -v curl >/dev/null 2>&1 || fail "Install curl before starting the gateway service."
+    fi
+    configure_network_budget
+    choose_embedder final
+    configure_native
+    return 0
+  fi
   plan_beside_docker
   note_registered_services
   plan_existing_update
@@ -10216,6 +10289,12 @@ main() {
   if [ "$METHOD" = package ]; then install_package; else install_source; fi
   choose_embedder final
   info "Installed: $("$OMNESIS_BIN" --version 2>/dev/null || echo '(version unavailable)')"
+  configure_native
+}
+
+# Source, npm and preassembled installations converge here. Keep this in the
+# standalone script so old release tags and piped source installs still work.
+configure_native() {
   stage "Configuring this machine"
   if [ "$CLIENT_ONLY" = 1 ]; then
     # A harness host has nothing of Omnesis's to seal — the harness keeps its
@@ -10227,10 +10306,22 @@ main() {
     fi
     if [ "$COLLECTOR" = 1 ]; then
       setup_collector_storage_keys
-      resolve_gateway
-      collector_save_access_token
-      read_pairing_code collector
-      collector_pair
+      if [ "$RESUME_PAIRED" = 1 ]; then
+        # A retry after a successful redeem must neither consume another
+        # pairing code nor point the saved token at a different host.
+        SAVED_ORIGIN=$(node -e '
+          const u = new URL(JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).gatewayUrl);
+          if (u.protocol !== "https:") process.exit(1);
+          process.stdout.write(u.origin);
+        ' "$CONFIG_DIR/collector-pairing-state.json" 2>/dev/null) || fail "Check the existing collector pairing before resuming setup."
+        [ -z "$PAIR_GATEWAY_URL" ] || [ "${PAIR_GATEWAY_URL%/}" = "$SAVED_ORIGIN" ] || fail "This collector was paired to a different gateway."
+        PAIR_GATEWAY_URL="$SAVED_ORIGIN"
+      else
+        resolve_gateway
+        collector_save_access_token
+        read_pairing_code collector
+        collector_pair
+      fi
       collector_register_service
       PACKAGE_SERVICE_REBOUND=1
       if [ "$WANT_SERVICE" = 1 ] && { ! restart_package_service_for_wrapper collector ||
@@ -10238,6 +10329,9 @@ main() {
         PACKAGE_SERVICE_REBOUND=0
       fi
       collector_wait_online
+      if [ "$SETUP_INSTALLED" = 1 ] && [ "$WANT_SERVICE" = 1 ] && { [ "$COLLECTOR_ONLINE" != 1 ] || ! package_service_is_running collector; }; then
+        fail "The collector is paired but its connection has not been verified. Check service status, then retry setup."
+      fi
       if [ "$WANT_SERVICE" = 1 ] && [ "$COLLECTOR_ONLINE" = 1 ] && [ "$PACKAGE_SERVICE_REBOUND" = 1 ]; then
         finalize_package_source_wrapper healthy
       else
@@ -10302,9 +10396,9 @@ main() {
       warn "Services not registered — start the gateway, then run: omnesis model install $EMBEDDER_ID"
     fi
   elif [ "$PACKAGE_SERVICE_REBOUND" = 1 ] && wait_for_gateway; then
-    if [ "$METHOD" != package ] || package_service_is_running gateway; then
+    if { [ "$METHOD" != package ] && [ "$SETUP_INSTALLED" = 0 ]; } || package_service_is_running gateway; then
       GATEWAY_HEALTHY=1
-      if restart_package_service_for_wrapper collector && restart_moved_source_service collector; then
+      if [ "$DOCKER_GATEWAY_ONLY" = 1 ] || { restart_package_service_for_wrapper collector && restart_moved_source_service collector; }; then
         install_model
         setup_codex_agent
         setup_claude_code_agent

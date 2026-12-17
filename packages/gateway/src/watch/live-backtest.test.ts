@@ -50,6 +50,15 @@ function node(id: string, wouldAsk: number): PreflightReport["nodes"][number] {
 }
 
 describe("what the loop is told about a live replay", () => {
+  it("preserves sender ambiguity even during a simultaneous burst without a measurable rate", () => {
+    const measured = loopBacktestFrom(
+      report({ window: { ...report().window, observedMs: 0 }, ambiguousItemAuthor: true }),
+      "messages",
+    );
+    expect(measured?.ambiguousItemAuthor).toBe(true);
+    expect(measured?.firingEstimate).toBeUndefined();
+  });
+
   it("does not extrapolate an ingest burst over a whole day", () => {
     const measured = loopBacktestFrom(
       report({ window: { ...report().window, observedMs: 10 }, firings: 43 }),

@@ -281,7 +281,10 @@ that title, even with no current thread ID. Check the provider's title
 format. The same title may occur on several documents. It cannot establish
 identity or follow renames. For an exact supplied address on
 a supported role use filter.bind, for example {"role":"sender","kind":"email","value":"contact@example.org"}.
-Use item_author on items. On documents do not repeat a bound role in
+Use item_author on items. A person ID can include several addresses after a merge.
+When the request specifies an exact sender handle, require that literal item_author
+binding on every matching item branch, even when you also know the person ID.
+Never substitute a person ID for a supplied address or pick one of several by frequency. On documents do not repeat a bound role in
 filter.people. Use a phone in E.164, or an account-scoped lid. A literal
 lid requires bind.sourceId for its exact account. Never guess an account.
 A handle is not a person UUID. Do not guess it from a display name.
@@ -431,6 +434,12 @@ predicates, which describe the document the item sits in, and four of its own:
   \`{"isSelf": false}\`. "Messages to me" is \`{"isSelf": false}\`; "messages I send" is
   \`{"isSelf": true}\`. Allowed only where the source's items line says \`author known\`.
   An item whose author could not be matched to a person never matches a named person.
+  For a new message from one named person, use changes ["added"] and
+  filter.author.person with that person's verified ID. Require this on every
+  matching branch, including group conversations. A conversation participant,
+  a shared surname or isSelf:false alone cannot establish the author.
+  Check a counterexample: another member writes while the target stays silent.
+  This must produce zero matches, including when the conversation is updated.
 - \`flags\` — \`required\` and \`forbidden\` lists of the flags that source's items line
   names, and no others. \`mentionsSelf\` is a platform mention of the owner,
   \`repliesToSelf\` an answer to something the owner wrote, \`automated\` a bot or an

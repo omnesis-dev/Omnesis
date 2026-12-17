@@ -12,13 +12,26 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 
+import { distributionAtEntry, isDistribution, type Distribution } from "./distribution.js";
+
+export {
+  isDistribution,
+  distributionUpdateHint,
+  NPM_PLATFORM_ENTRY,
+  type Distribution,
+} from "./distribution.js";
+
 export type InstallMethod =
+  | Distribution
   | { method: "npm-global" }
   | { method: "source"; rootDir: string }
   | { method: "docker"; composeFile: string; projectDir: string }
   | { method: "unknown" };
 
-export type ReleaseInstallMethod = Exclude<InstallMethod["method"], "unknown">;
+export type ReleaseInstallMethod = Exclude<
+  InstallMethod["method"],
+  "unknown" | Distribution["method"]
+>;
 
 /** Last successful answer from the gateway-owned release check. */
 export interface ReleaseCheckSnapshot {
@@ -55,6 +68,9 @@ export function detectInstallMethod(argv1Path: string, fs: DetectFs = nodeDetect
     return { method: "unknown" };
   }
 
+  const distribution = distributionAtEntry(real, fs);
+  if (distribution) return distribution;
+
   if (NPM_GLOBAL_PATTERN.test(sep === "\\" ? real.replaceAll("\\", "/") : real)) {
     return { method: "npm-global" };
   }
@@ -78,6 +94,16 @@ export function detectInstallMethod(argv1Path: string, fs: DetectFs = nodeDetect
     dir = parent;
   }
   return { method: "unknown" };
+}
+
+/** Packaged CLIs cannot own a second installation merely because its config directory was selected. */
+export function detectUpdateInstall(
+  configDir: string,
+  argv1: string,
+  fs: DetectFs = nodeDetectFs,
+): InstallMethod {
+  const entry = detectInstallMethod(argv1, fs);
+  return isDistribution(entry) ? entry : (detectDockerInstall(configDir, fs) ?? entry);
 }
 
 const INSTALL_METHOD_FILE = "install-method";

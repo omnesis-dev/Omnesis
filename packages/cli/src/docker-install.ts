@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, relative, isAbsolute } from "node:path";
 import { detectDockerInstall } from "@omnesis/core/release-check";
+import { planServices } from "./setup/plan.js";
 import { detectDockerRoles } from "./update/detect.js";
 
 /** The compose services that run an Omnesis daemon. */
@@ -49,9 +50,11 @@ export function detectDockerContext(
     // Unreadable reads as declaring nothing; callers say so.
   }
   const roles = detectDockerRoles(composeText, install.composeFile);
-  const services: DockerDaemonService[] = [];
-  if (roles.gateway.present) services.push("gateway");
-  if (roles.collector.present) services.push("collector");
+  const { services } = planServices({
+    kind: "docker",
+    gateway: roles.gateway.present,
+    collector: roles.collector.present,
+  });
   return {
     projectDir: install.projectDir,
     composeFile: install.composeFile,

@@ -28,6 +28,10 @@ export interface CommandEntry {
 }
 
 export const COMMANDS: Readonly<Record<string, CommandEntry>> = {
+  setup: {
+    description: "Configure this computer as a gateway, collector or both",
+    load: () => import("./commands/setup.js").then((m) => m.setupCommand),
+  },
   desktop: {
     description: "Manage the native desktop application's private runtime",
     load: () => import("./commands/desktop.js").then((m) => m.desktopCommand),

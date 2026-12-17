@@ -3236,10 +3236,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <code>"bind": {"role": "sender", "kind": "email", "value": "orders@example.org"}</code>
           inside a document filter matches the address reported by a source with that role. For
           individual messages use <code>item_author</code>. A name alone cannot establish the match.
-          Use <code>filter.title</code> for an exact, case-sensitive document title, including the
-          parent title of a message. It can match multiple documents with the same title. To follow
-          one existing document, use <code>filter.docId</code>. Older journal entries without the
-          identifier cannot establish a match during replay.
+          When replay finds different sender identifiers with different displayed names for one
+          named author on the same account, the compiler asks for clarification. Specify the exact
+          sender address or phone number, or check the linked contacts. This check needs messages
+          with sender identifiers in the replay window. Use <code>filter.title</code> for an exact,
+          case-sensitive document title, including the parent title of a message. It can match
+          multiple documents with the same title. To follow one existing document, use
+          <code>filter.docId</code>. Older journal entries without the identifier cannot establish a
+          match during replay.
         </p>
         <p>
           For short replies, <code>"recall": {"filtered": true}</code> sends each matching candidate
@@ -3668,6 +3672,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           receives one watch's firings and can do nothing else. A connection that checked within the
           last day is its watches' route, so their firings wait for its next check instead of going
           straight to you; you are told about one nobody asks about within 30 minutes.
+        </p>
+        <p>
+          When a connected agent asks about a firing on an individual message, Omnesis uses the
+          recorded message reference to identify the author, time and current excerpt inside the
+          approved document. If that message is gone or has moved outside the document, the answer
+          can be unavailable. Polling itself carries no message text.
         </p>
         <p>
           When a watch fires, the gateway POSTs an <code>omnesis.watch.fired</code> event to each of
