@@ -4,8 +4,8 @@
 /**
  * An in-memory Beeper Client API, shaped after the OpenAPI document the real
  * app serves at `/v1/spec`: server info, the OAuth endpoints, the account
- * list, the chat list ordered by last activity, a chat, and a chat's messages
- * in pages from the newest back. It is handed to the client as `fetch`, so no
+ * list, the chat list ordered by last activity, a chat, a chat's messages
+ * in pages from the newest back, one message, and the message search. It is handed to the client as `fetch`, so no
  * port is opened and nothing reaches a real Beeper.
  *
  * Every person, chat and message here is invented.
@@ -44,6 +44,13 @@ export interface FakeMessage {
   isDeleted?: boolean;
   isHidden?: boolean;
   editedTimestamp?: string;
+  /** The id of the message this one replies to. */
+  linkedMessageID?: string;
+  /**
+   * A reply posted only in a thread. As in Beeper Desktop, it leaves its
+   * chat's last activity where it was.
+   */
+  inThread?: boolean;
   attachments?: unknown[];
   reactions?: unknown[];
   /** Anything else a test wants on the wire, merged last. */
@@ -330,6 +337,9 @@ export class FakeBeeper {
       );
     }
     if (path === "/v1/chats") return this.listChats(query);
+    if (path === "/v1/messages/search") return this.searchMessages(query);
+    const one = /^\/v1\/chats\/([^/]+)\/messages\/([^/]+)$/.exec(path);
+    if (one) return this.getMessage(decodeURIComponent(one[1]), decodeURIComponent(one[2]));
     const messages = /^\/v1\/chats\/([^/]+)\/messages$/.exec(path);
     if (messages) return this.listMessages(decodeURIComponent(messages[1]), query);
     const chat = /^\/v1\/chats\/([^/]+)$/.exec(path);
@@ -344,7 +354,7 @@ export class FakeBeeper {
 
   private activity(chat: FakeChat): number {
     if (chat.lastActivity) return Date.parse(chat.lastActivity);
-    const own = chat.messages.map((m) => Date.parse(m.timestamp));
+    const own = chat.messages.filter((m) => !m.inThread).map((m) => Date.parse(m.timestamp));
     const members = (chat.merge ?? []).map((id) => {
       const member = this.chats.get(id);
       return member ? this.activity(member) : -Infinity;
@@ -394,6 +404,50 @@ export class FakeBeeper {
     });
   }
 
+  private messageJson(
+    chat: FakeChat,
+    message: FakeMessage,
+    sortKey: string,
+  ): Record<string, unknown> & { timestamp: string } {
+    const { raw, inThread: _thread, ...wire } = message;
+    return { chatID: chat.id, accountID: chat.accountID, sortKey, ...wire, ...raw };
+  }
+
+  private getMessage(chatId: string, messageId: string): Response {
+    const chat = this.chats.get(chatId);
+    const message = chat?.messages.find((m) => m.id === messageId);
+    if (!chat || !message) return json(404, { code: "NOT_FOUND", message: "Message not found" });
+    return json(200, this.messageJson(chat, message, "000000000"));
+  }
+
+  /**
+   * Messages after `dateAfter` in the chats of `accountIDs`, newest first, at
+   * most 20 a page; deleted and hidden messages are left out, as Beeper does.
+   * Only the parameters the source sends are honoured.
+   */
+  private searchMessages(query: Record<string, string>): Response {
+    const after = query.dateAfter ? Date.parse(query.dateAfter) : -Infinity;
+    const limit = Math.min(20, Math.max(1, Number(query.limit ?? 20)));
+    const hits = [...this.chats.values()]
+      .filter((chat) => !chat.merge && (!query.accountIDs || chat.accountID === query.accountIDs))
+      .flatMap((chat) =>
+        chat.messages
+          .filter((m) => !m.isDeleted && !m.isHidden && Date.parse(m.timestamp) > after)
+          .map((message) => ({ chat, message })),
+      )
+      .sort((a, b) => Date.parse(b.message.timestamp) - Date.parse(a.message.timestamp));
+    const offset = query.cursor ? Number(query.cursor.replace("search:", "")) : 0;
+    const slice = hits.slice(offset, offset + limit);
+    const end = offset + slice.length;
+    return json(200, {
+      items: slice.map(({ chat, message }) => this.messageJson(chat, message, "000000000")),
+      chats: {},
+      hasMore: end < hits.length,
+      oldestCursor: slice.length > 0 ? `search:${end}` : null,
+      newestCursor: slice.length > 0 ? `search:${offset}` : null,
+    });
+  }
+
   /** The newest page first; `cursor` with `direction=before` continues toward older ones. */
   private listMessages(chatId: string, query: Record<string, string>): Response {
     const chat = this.chats.get(chatId);
@@ -406,13 +460,9 @@ export class FakeBeeper {
     const end = offset + slice.length;
     return json(200, {
       items: slice
-        .map(({ raw, ...message }, i) => ({
-          chatID: chat.id,
-          accountID: chat.accountID,
-          sortKey: String(1_000_000 - offset - i).padStart(9, "0"),
-          ...message,
-          ...raw,
-        }))
+        .map((message, i) =>
+          this.messageJson(chat, message, String(1_000_000 - offset - i).padStart(9, "0")),
+        )
         .sort((a, b) =>
           this.messageOrder === "ascending"
             ? Date.parse(a.timestamp) - Date.parse(b.timestamp)

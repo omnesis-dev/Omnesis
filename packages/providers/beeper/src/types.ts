@@ -240,6 +240,36 @@ export const listEnvelopeSchema = z.object({
   newestCursor: z.string().nullish(),
 });
 
+/**
+ * Where a message found by `GET /v1/messages/search` is: the chat and account
+ * it belongs to and when it was sent. The search finds messages a chat's
+ * activity does not show, such as a reply posted only in a thread.
+ */
+export interface BeeperMessageHit {
+  chatId: string;
+  accountId?: string;
+  /** Epoch milliseconds. */
+  time: number;
+}
+
+const messageHitSchema = z.object({
+  chatID: z.string().min(1),
+  accountID: z.string().nullish(),
+  timestamp,
+});
+
+export function parseMessageHit(value: unknown): BeeperMessageHit | null {
+  const parsed = messageHitSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const time = Date.parse(parsed.data.timestamp);
+  if (!Number.isFinite(time)) return null;
+  return {
+    chatId: parsed.data.chatID,
+    ...(parsed.data.accountID ? { accountId: parsed.data.accountID } : {}),
+    time,
+  };
+}
+
 export interface ListPage<T> {
   items: T[];
   /** Rows present but unreadable, skipped. */
@@ -276,6 +306,14 @@ export interface BeeperTuning {
   maxMessagePagesPerChat: number;
   /** Participants asked for when a chat is read (the API allows up to 500). */
   maxParticipants: number;
+  /**
+   * Most pages of recent messages searched in one cycle (the API returns at
+   * most 20 messages a page). Past it, a chat whose only new messages are
+   * older than what was searched waits for its next activity.
+   */
+  maxSearchPages: number;
+  /** Most replied-to messages fetched for one chat when they fall before the days read. */
+  maxParentsPerChat: number;
   /** Longest one request may take. */
   requestTimeoutMs: number;
 }
@@ -285,6 +323,8 @@ export const DEFAULT_TUNING: BeeperTuning = {
   chatsPerCall: 5,
   maxMessagePagesPerChat: 2_000,
   maxParticipants: 200,
+  maxSearchPages: 50,
+  maxParentsPerChat: 20,
   requestTimeoutMs: 30_000,
 };
 
