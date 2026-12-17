@@ -115,7 +115,9 @@ class AgreeableJudge implements JudgeProvider {
 
   judge(request: JudgeRequest): JudgeVerdict {
     this.reached += 1;
-    const shape = stubFor(this.schemas.get(request.nodeId));
+    const shape = request.decision
+      ? Object.fromEntries(request.decision.labels.map((label, i) => [label, i === 0 ? 1 : 0]))
+      : stubFor(this.schemas.get(request.nodeId));
 
     // A scripted verdict where one is declared, keyed by document rather than
     // by node so a compilation that named its nodes differently is handed
@@ -142,7 +144,13 @@ class AgreeableJudge implements JudgeProvider {
           entry !== undefined &&
           (entry.answers.length === 0 || entry.answers.some((word) => asked.includes(word))),
       );
-    if (verdict) return { fired: verdict.fired, output: { ...shape, ...verdict.output } };
+    // A scripted decision must describe the whole distribution. Mixing in the
+    // agreeing probe would invent scores for labels missing from the recording.
+    if (verdict)
+      return {
+        fired: verdict.fired,
+        output: request.decision ? verdict.output : { ...shape, ...verdict.output },
+      };
 
     // No verdict applies — either the document is unnamed, or it is named for
     // another question than the one being asked. On a watch that names its own
@@ -350,7 +358,10 @@ export async function behaviourOf(
   // so the sequences and the counter agree, which `score.test.ts` pins.
   const judged = new Set(
     watch.nodes
-      .filter((node) => node.type === "llm" || ("judge" in node && node.judge))
+      .filter(
+        (node) =>
+          node.type === "llm" || node.type === "decision" || ("judge" in node && node.judge),
+      )
       .map((node) => node.id),
   );
   const evaluations = trace.records.filter(

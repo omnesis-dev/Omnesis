@@ -51,6 +51,7 @@ import {
   e2eProcessOutput,
   requestE2EProcessShutdown,
 } from "./e2e-owned-process.js";
+import { gatewayBootFailure, GATEWAY_OUTPUT_TAIL_CHARS } from "./gateway-boot-failure.js";
 import type { ChildProcess } from "node:child_process";
 import type {
   WsCommandType,
@@ -704,7 +705,9 @@ export class MultiCollectorHarness {
       throw error;
     }
     const recordOutput = (chunk: Buffer | string): void => {
-      this.gatewayOutput = `${this.gatewayOutput}${String(chunk)}`.slice(-8_000);
+      this.gatewayOutput = `${this.gatewayOutput}${String(chunk)}`.slice(
+        -GATEWAY_OUTPUT_TAIL_CHARS,
+      );
     };
     const output = e2eProcessOutput(this.gatewayProcess);
     output.stdout?.on("data", recordOutput);
@@ -767,17 +770,13 @@ export class MultiCollectorHarness {
       await sleep(100);
     }
     const proc = this.gatewayProcess;
-    const status = proc ? e2eApplicationStatus(proc) : null;
-    const fate =
-      status?.exitCode !== null && status?.exitCode !== undefined
-        ? `the gateway process exited with code ${status.exitCode}`
-        : status?.signalCode
-          ? `the gateway process was killed by ${status.signalCode}`
-          : "the gateway process was still running — this is the harness giving up on a slow boot, not a gateway that failed";
-    const diagnosticOutput = this.gatewayOutput.trim();
-    throw new Error(
-      `The harness stopped waiting for the gateway after ${timeout}ms (the shared boot budget in scripts/lib/gateway-boot-budget.json): ${fate}.${diagnosticOutput ? `\nGateway output:\n${diagnosticOutput}` : ""}`,
-    );
+    throw gatewayBootFailure({
+      budgetMs: timeout,
+      elapsedMs: Date.now() - startTime,
+      pid: proc ? e2eApplicationPid(proc) : undefined,
+      status: proc ? e2eApplicationStatus(proc) : null,
+      output: this.gatewayOutput,
+    });
   }
 
   private async killGateway(signal?: NodeJS.Signals): Promise<void> {

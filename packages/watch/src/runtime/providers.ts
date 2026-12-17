@@ -26,11 +26,27 @@ import type { FailureClass } from "./trace.js";
 
 /** What a judge is being asked, and what it has to go on. */
 export interface JudgeRequest {
+  readonly accumulated?: boolean;
+  readonly investigation?: {
+    readonly sinceMs: number;
+    readonly untilMs: number;
+    readonly sources?: readonly string[];
+    readonly maxDocuments: number;
+    readonly tools: readonly string[];
+    readonly budget: { readonly tool_calls: number; readonly tokens: number };
+  };
   readonly watch: string;
   readonly nodeId: string;
   /** The instance key, rendered readably. */
   readonly key: string;
   readonly proposition: string;
+  /** A finite choice request. Its output maps each label to its probability. */
+  readonly decision?: {
+    readonly labels: readonly string[];
+    readonly mode: "shadow" | "enforce";
+    readonly fireWhen: string;
+    readonly escalateBelow?: number;
+  };
   /** Documents the judge is expected to have read. */
   readonly documentIds: readonly string[];
   /** Content revision the host must still observe before adding body context. */

@@ -152,6 +152,7 @@ export function boundContent(watch: WatchDefinition): { at: string; text: string
         found.push({ at: `${node.id}.lexical_terms.${index}`, text });
       }
     }
+    if (node.type === "decision") found.push({ at: `${node.id}.question`, text: node.question });
     if (node.type === "llm") found.push({ at: `${node.id}.proposition`, text: node.proposition });
     return found;
   });

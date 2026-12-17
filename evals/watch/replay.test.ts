@@ -28,7 +28,7 @@ const trial: Trial = { sample: 1, url: "", world, cases: [entry], save: () => {}
 
 function fake() {
   const actions: string[] = [];
-  const state: Snapshot = { at: start, head: 0, watches: [] };
+  const state: Snapshot = { at: start, head: 0, indexed: [], watches: [] };
   const g = {
     start() {
       actions.push("start");

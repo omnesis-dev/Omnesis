@@ -66,6 +66,9 @@ export function loopBacktestFrom(report: PreflightReport, name: string): LoopBac
   for (const node of report.nodes) {
     if (node.wouldAsk > 0) reachByNode[node.nodeId] = node.wouldAsk;
   }
+  const investigations = report.nodes.flatMap((node) =>
+    node.investigationBudget ? [[node.nodeId, node.investigationBudget] as const] : [],
+  );
   const failed = report.failed?.[0];
   const nominations = report.nodes.reduce((total, node) => total + node.wouldAsk, 0);
 
@@ -112,6 +115,7 @@ export function loopBacktestFrom(report: PreflightReport, name: string): LoopBac
         }
       : {}),
     reachByNode,
+    ...(investigations.length ? { investigations: Object.fromEntries(investigations) } : {}),
     totalReaches: report.nodes.reduce((total, node) => total + node.wouldAsk, 0),
     ...(report.window.ended === undefined ? {} : { endedEarly: report.window.ended }),
     ...(failed

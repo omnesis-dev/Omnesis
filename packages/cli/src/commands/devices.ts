@@ -55,8 +55,10 @@ import { isFetchConnectionError } from "@omnesis/cli-shared";
 import {
   AGENT_INTEGRATION_PROTOCOL_MIN_VERSION,
   AGENT_INTEGRATION_PROTOCOL_VERSION,
+  GatewayRequestTimeoutError,
   IntegrationHttpError,
   GatewayTrust,
+  PAIRING_REDEMPTION_TIMEOUT_MS,
   PinnedGatewayHttpClient,
   type TlsTrust,
 } from "@omnesis/agent-integration";
@@ -1287,7 +1289,7 @@ export async function redeemAgentIntegrationPairingCode(
           gatewayUrl,
           "",
           new GatewayTrust({ gatewayUrl, trust: options.tls, harness }),
-        ).postJson("/devices/pair", body),
+        ).postJson("/devices/pair", body, undefined, { timeoutMs: PAIRING_REDEMPTION_TIMEOUT_MS }),
       );
     } else {
       const res = await withSpinner("Provisioning agent integration", () =>
@@ -1313,6 +1315,17 @@ export async function redeemAgentIntegrationPairingCode(
           `Copy its cert to ${pathJoin(DEFAULT_CONFIG_DIR, "tls", "cert.pem")}, or set ` +
             `OMNESIS_TRUST_FINGERPRINT to its SHA-256 fingerprint and retry.`,
         )}${c.reset}`,
+        EXIT_FAILURE,
+      );
+    } else if (err instanceof GatewayRequestTimeoutError) {
+      // The gateway may still commit this redemption. Its idempotency key lets
+      // the same request, sent again, collect the credentials it minted.
+      throw new CliError(
+        `${c.red}The gateway at ${gatewayUrl} did not answer the pairing in time (${err.message}).` +
+          (options.idempotencyKey
+            ? ` Run the same command again: it resumes this pairing with the same code.`
+            : "") +
+          c.reset,
         EXIT_FAILURE,
       );
     } else if (isFetchConnectionError(err)) {

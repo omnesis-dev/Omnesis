@@ -193,11 +193,15 @@ export class LexicalIndex implements LexicalRanker {
     db: Db,
     query: string,
     k: number,
-    opts?: { prefixLastToken?: boolean; filter?: LexicalFilter },
+    opts?: { prefixLastToken?: boolean; wordsOnly?: boolean; filter?: LexicalFilter },
   ): RankedChunk[] | null {
     const trimmed = query.trim();
+    const wordsOnly = opts?.wordsOnly === true;
     // Quoted phrases need positions, which this index does not keep.
-    if (!trimmed || (trimmed.length > 1 && trimmed.startsWith('"') && trimmed.endsWith('"'))) {
+    if (
+      !trimmed ||
+      (!wordsOnly && trimmed.length > 1 && trimmed.startsWith('"') && trimmed.endsWith('"'))
+    ) {
       return null;
     }
     const words = queryWords(trimmed, opts?.prefixLastToken);
@@ -209,8 +213,13 @@ export class LexicalIndex implements LexicalRanker {
     for (let i = 0; i < words.length; i++) {
       if (i === prefixWord) continue;
       // FTS5 reads a word that tokenizes into several tokens (`foo_bar`) as a
-      // phrase, which needs positions.
-      if (tokens[i].length !== 1) return null;
+      // phrase, which needs positions. Prose has no phrases: its tokens are
+      // scored one by one.
+      if (tokens[i].length !== 1) {
+        if (!wordsOnly) return null;
+        phrases.push(...tokens[i]);
+        continue;
+      }
       phrases.push(tokens[i][0]);
     }
     let prefix = "";

@@ -22,6 +22,7 @@ import {
   CodexRuntimeLifecycleConflictError,
 } from "./codex-runtime-lifecycle.js";
 import { CodexRuntimeUpdater } from "./codex-runtime-updater.js";
+import { BACKGROUND_TOOL_TIMEOUT_MS } from "./lane-tool-timeout.js";
 import { CodexGenerationSupervisor } from "./codex-generation-supervisor.js";
 import {
   CodexRuntimeService,
@@ -827,6 +828,106 @@ describe("CodexRuntimeService parsers", () => {
     },
     10000,
   );
+
+  it("gives a background turn's tools the background deadline and leaves the other lanes on the backend default", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "omnesis-codex-tool-deadline-"));
+    const deadlines = new Map<string, number>();
+    const turn = vi
+      .spyOn(CodexAppServerRuntime.prototype, "runTurn")
+      .mockImplementation(async function* (opts) {
+        deadlines.set(opts.input.messageId, opts.toolTimeoutMs);
+        yield* [];
+      });
+    const service = new CodexRuntimeService({ configDir: dir });
+    try {
+      for (const lane of ["background", "interactive", "inference"] as const)
+        for await (const event of service
+          .createBackend({ model: "gpt-example-frontier", lane })
+          .runTurn({
+            sessionId: "synthetic-session",
+            messageId: lane,
+            userMessage: "synthetic",
+            systemPrompt: "",
+            history: [],
+            tools: [],
+          }))
+          void event;
+      expect(Object.fromEntries(deadlines)).toEqual({
+        background: BACKGROUND_TOOL_TIMEOUT_MS,
+        interactive: 60_000,
+        inference: 60_000,
+      });
+    } finally {
+      turn.mockRestore();
+      await service.dispose();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("arms a tool call the app server makes with its lane's deadline", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "omnesis-codex-tool-deadline-live-"));
+    const service = new CodexRuntimeService({
+      configDir: dir,
+      command: process.execPath,
+      args: [fakeCodexPath, "app-server", "--listen", "stdio://"],
+      versionArgs: [fakeCodexPath, "--version"],
+      env: { ...process.env, OMNESIS_FAKE_CODEX_SCENARIO: "tool" },
+      refreshTimeoutMs: 2_000,
+    });
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    let armed: number[] = [];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      armed.push(ms);
+      return realTimeout(ms);
+    });
+    const deadlineSeen = async (lane: "background" | "interactive") => {
+      let during: number[] = [];
+      let live = false;
+      armed = [];
+      for await (const event of service
+        .createBackend({ model: "gpt-example-frontier", lane })
+        .runTurn({
+          sessionId: "synthetic-session",
+          messageId: `deadline-${lane}`,
+          userMessage: "Search the fictional notes.",
+          systemPrompt: "",
+          history: [],
+          tools: [
+            {
+              name: "search_documents",
+              description: "Search fictional documents.",
+              schema: z.object({ query: z.string().optional() }),
+              async invoke(_args, ctx) {
+                during = [...armed];
+                live = ctx.abortSignal !== undefined && !ctx.abortSignal.aborted;
+                return {
+                  kind: "search.results" as const,
+                  query: "fictional notes",
+                  durationMs: 1,
+                  results: [],
+                };
+              },
+              summarize: () => "fictional notes",
+            },
+          ],
+        }))
+        void event;
+      expect(live).toBe(true);
+      return during;
+    };
+    try {
+      const background = await deadlineSeen("background");
+      expect(background).toContain(BACKGROUND_TOOL_TIMEOUT_MS);
+      expect(background).not.toContain(60_000);
+      const interactive = await deadlineSeen("interactive");
+      expect(interactive).toContain(60_000);
+      expect(interactive).not.toContain(BACKGROUND_TOOL_TIMEOUT_MS);
+    } finally {
+      timeout.mockRestore();
+      await service.dispose();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it("defaults to four background turns with independent interactive capacity and immediate refill", async () => {
     const dir = await mkdtemp(join(tmpdir(), "omnesis-codex-capacity-"));

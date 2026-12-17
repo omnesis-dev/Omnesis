@@ -9,7 +9,12 @@ const person = z.object({
   aliases: z.array(z.object({ aliasType: z.string(), alias: z.string() })),
 });
 const matches = z.object({ items: z.array(z.object({ id: z.uuid() })) });
-const recorded = z.object({ watchbenchPeople: z.record(z.uuid(), z.email()) }).passthrough();
+const recorded = z
+  .object({
+    watchbenchPeople: z.record(z.uuid(), z.email()).optional(),
+    watchbenchDocuments: z.record(z.uuid(), z.string().min(1)).optional(),
+  })
+  .passthrough();
 
 async function emails(read: Read, id: string) {
   const reply = await read("/people/" + id);
@@ -22,25 +27,52 @@ async function emails(read: Read, id: string) {
     .sort();
 }
 
-// Each fresh gateway assigns its own people IDs. Retain only aliases from
+// Each fresh gateway assigns its own document and people IDs. Use only known
+// external IDs and aliases from
 // installed history. Never infer a match from the person's display name.
-export async function freezePeople(dsl: unknown, read: Read) {
+export async function freezeBindings(
+  dsl: unknown,
+  read: Read,
+  documents: ReadonlyMap<string, string> = new Map(),
+) {
   const ids = new Set(JSON.stringify(dsl).match(uuid));
   if (!ids.size) return dsl;
   const watchbenchPeople: Record<string, string> = {};
+  const watchbenchDocuments: Record<string, string> = {};
+  for (const [externalId, id] of documents) {
+    if (ids.delete(id)) watchbenchDocuments[id] = externalId;
+  }
   for (const id of ids) {
     const [email] = await emails(read, id);
     if (email) watchbenchPeople[id] = email;
   }
-  return Object.keys(watchbenchPeople).length
-    ? { ...z.object({}).passthrough().parse(dsl), watchbenchPeople }
-    : dsl;
+  if (!Object.keys(watchbenchPeople).length && !Object.keys(watchbenchDocuments).length) return dsl;
+  return {
+    ...z.object({}).passthrough().parse(dsl),
+    ...(Object.keys(watchbenchPeople).length ? { watchbenchPeople } : {}),
+    ...(Object.keys(watchbenchDocuments).length ? { watchbenchDocuments } : {}),
+  };
 }
 
-export async function restorePeople(dsl: unknown, read: Read) {
-  if (!dsl || typeof dsl !== "object" || !Object.hasOwn(dsl, "watchbenchPeople")) return dsl;
-  const { watchbenchPeople, ...rest } = recorded.parse(dsl);
+export async function restoreBindings(
+  dsl: unknown,
+  read: Read,
+  documents: ReadonlyMap<string, string> = new Map(),
+) {
+  if (
+    !dsl ||
+    typeof dsl !== "object" ||
+    (!Object.hasOwn(dsl, "watchbenchPeople") && !Object.hasOwn(dsl, "watchbenchDocuments"))
+  )
+    return dsl;
+  const { watchbenchPeople = {}, watchbenchDocuments = {}, ...rest } = recorded.parse(dsl);
   const replacements = new Map<string, string>();
+  for (const [old, externalId] of Object.entries(watchbenchDocuments)) {
+    const current = documents.get(externalId);
+    if (!current || Object.hasOwn(watchbenchPeople, old))
+      throw new Error("Missing or ambiguous frozen document");
+    replacements.set(old, current);
+  }
   for (const [old, email] of Object.entries(watchbenchPeople)) {
     const reply = await read("/people/search?limit=20&q=" + encodeURIComponent(email));
     if (!reply.ok) throw new Error("Failed to resolve benchmark person");

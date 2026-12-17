@@ -101,6 +101,7 @@ struct DesktopLevelEditor: View {
             )
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .frame(minHeight: 0, maxHeight: .infinity)
         .disabled(saving)
         .onChange(of: context?.id) { dismiss() }
     }

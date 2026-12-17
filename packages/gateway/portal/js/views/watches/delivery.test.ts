@@ -56,6 +56,17 @@ describe("a watch's route", () => {
     ).toEqual({ tone: "success", text: "The hook at agents.example.com accepted the test." });
   });
 
+  test("says firings wait for an app that checks for them, and that the owner hears of one left unasked", () => {
+    expect(watchRouteText({ kind: "poll" })).toBe(
+      "Firings wait in Omnesis until the app next checks for them. Omnesis tells you about one nobody asks about within 30 minutes.",
+    );
+    expect(watchRouteSummary({ kind: "poll" }, "deskbot 5")).toEqual({
+      label: "deskbot 5 checks for firings",
+      tone: "success",
+    });
+    expect(routeTestSummary({ route: { kind: "poll" }, results: [] })?.tone).toBe("error");
+  });
+
   test("says the owner is told when nothing receives the firings", () => {
     expect(watchRouteText({ kind: "none" })).toContain("Omnesis tells you");
   });
@@ -76,6 +87,15 @@ describe("a firing's delivery state", () => {
       .toBe("No session of deskbot 5 is connected. It gets this when a session starts.");
     expect(firingDeliveryStatus({ state: "sending" }, { route: { kind: "webhook", host: "hooks.example.com" }, app }).label)
       .toBe("Sending to deskbot 5…");
+  });
+
+  test("a firing for an app that polls waits for its next check", () => {
+    expect(firingDeliveryStatus({ state: "sending" }, { route: { kind: "poll" }, app })).toEqual({
+      label: "Waiting for deskbot 5 to check",
+      tone: "muted",
+      detail:
+        "deskbot 5 checks for new firings itself and gets this at its next check. Omnesis tells you if nobody asks about it within 30 minutes.",
+    });
   });
 
   test("received and handled name the app and the time; handled says when it was received", () => {

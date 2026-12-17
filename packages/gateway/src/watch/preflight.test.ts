@@ -182,6 +182,46 @@ afterEach(() => {
 });
 
 describe("trying a candidate against the recent past", () => {
+  it("estimates investigation cost behind a shadow decision without reading tools", async () => {
+    journal.commit({ events: [mail(1, "d0000000-0000-4000-8000-000000000001", "one")] });
+    const base = fromAlice(await fingerprint()) as { nodes: unknown[] };
+    const result = await preflight(deps(), {
+      ...base,
+      nodes: [
+        ...base.nodes,
+        {
+          id: "score",
+          type: "decision",
+          question: "Is this a request?",
+          labels: ["request", "other"],
+          fire_when: "request >= 0.7",
+          mode: "shadow",
+          inputs: { mail: { role: "arm" } },
+        },
+        {
+          id: "review",
+          type: "llm",
+          mode: "investigation",
+          proposition: "The request is complete",
+          output_schema: {},
+          tools: ["search"],
+          scope: { horizon: "7 days" },
+          budget: { tool_calls: 2, tokens: 7000 },
+          inputs: { score: { role: "arm" } },
+          deadline: "1 day",
+          on_collision: "reset",
+        },
+      ],
+      sink: { input: "review" },
+    } as never);
+    expect(result.outcome).toBe("probed");
+    if (result.outcome !== "probed") return;
+    expect(result.report.firings).toBe(0);
+    expect(result.report.nodes.map((n) => n.wouldAsk)).toEqual([0, 1, 1]);
+    expect(result.report.nodes[2]?.diagnostics.join(" ")).toContain(
+      "2 tool calls, 3 model calls and 7000 tokens",
+    );
+  });
   it("says how many events reached each node and how many it took up", async () => {
     // The whole question: a filter that admits nothing and a quiet week look
     // the same from a stored watch, and this is what separates them.
@@ -222,6 +262,9 @@ describe("trying a candidate against the recent past", () => {
       1,
     );
     expect(result.report.nodes[0]?.matched).toBe(0);
+    expect(result.report.nodes[0]?.diagnostics).toContain(
+      "Structural filter admitted 0 arrival(s). First exclusions: participant (1)",
+    );
     expect(result.report.firings).toBe(0);
   });
 

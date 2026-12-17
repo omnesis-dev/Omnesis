@@ -116,7 +116,7 @@ public final class DesktopDataUsageLease {
             // EX may have won after the caller read its profile. Revalidate only after SH/EX
             // is held so a queued consumer never reopens erased/replaced state.
             try validateProfile(scope)
-            if let operation { try validateOperation(scope, operation) }
+            if let operation { try validateOperation(scope, operation, inheriting: inheriting) }
             else { try validateConsumer(scope, epoch: epoch, keychainSetup: keychainSetup, keychainRead: keychainRead) }
             var info = stat()
             guard fstat(descriptor, &info) == 0, validFile(info) else { throw Failure.unsafeRecord }
@@ -408,7 +408,13 @@ public final class DesktopDataUsageLease {
         }
     }
 
-    private static func validateOperation(_ scope: Scope, _ operation: Operation) throws {
+    /// A fresh host can only start before the recovery copy. The existing host needs
+    /// child processes to prepare and verify stores and to recover a failed swap.
+    static func allowsRestore(phase: String, inheriting: Bool) -> Bool {
+        phase == "stopping" || (inheriting && ["backed-up", "verifying", "rolling-back"].contains(phase))
+    }
+
+    private static func validateOperation(_ scope: Scope, _ operation: Operation, inheriting: Bool) throws {
         try requireProcessAuthority(scope)
         let update = operation.purpose == .updateSnapshot || operation.purpose == .updateRollback
         let name = operation.purpose == .erase ? "retirement.json" : (update ? "update.json" : "restore.json")
@@ -424,7 +430,7 @@ public final class DesktopDataUsageLease {
         } else if operation.purpose == .updateRollback {
             guard phase == "recovery-required" else { throw Failure.blocked }
         } else if operation.purpose == .restore {
-            guard phase == "stopping" else { throw Failure.blocked }
+            guard allowsRestore(phase: phase, inheriting: inheriting) else { throw Failure.blocked }
         } else {
             guard phase == "starting" || [
                 "stopping",

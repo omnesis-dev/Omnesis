@@ -23,6 +23,7 @@ import {
   listEnvelopeSchema,
   parseChat,
   parseMessage,
+  parseMessageHit,
   serverInfoSchema,
 } from "./types.js";
 import type { SyncRemediation } from "@omnesis/types";
@@ -30,6 +31,7 @@ import type {
   BeeperAccount,
   BeeperChat,
   BeeperMessage,
+  BeeperMessageHit,
   BeeperServerInfo,
   ListPage,
 } from "./types.js";
@@ -48,6 +50,8 @@ export const READ_PATHS: readonly RegExp[] = [
   /^\/v1\/chats$/,
   /^\/v1\/chats\/[^/]+$/,
   /^\/v1\/chats\/[^/]+\/messages$/,
+  /^\/v1\/chats\/[^/]+\/messages\/[^/]+$/,
+  /^\/v1\/messages\/search$/,
 ];
 
 /** Where the bearer token comes from: a stored grant, or one held in memory during sign-in. */
@@ -185,6 +189,52 @@ export class BeeperClient {
     });
     if (body === undefined) return { items: [], skipped: 0, hasMore: false };
     return this.page(body, parseMessage, "message list");
+  }
+
+  /**
+   * One message of a chat by its id; `null` when Beeper no longer has it or
+   * sent one this build cannot read.
+   */
+  async getMessage(
+    chatId: string,
+    messageId: string,
+    signal?: AbortSignal,
+  ): Promise<BeeperMessage | null> {
+    const body = await this.get(
+      `/v1/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}`,
+      {},
+      signal,
+      { missingIsUndefined: true },
+    );
+    return body === undefined ? null : parseMessage(body);
+  }
+
+  /**
+   * One page of an account's messages sent after `after` (epoch ms), newest
+   * first, or the page older than `cursor`. Searched with no words, in every
+   * chat of the account, muted and low-priority ones included, and thread
+   * replies with them.
+   */
+  async searchMessages(
+    params: { accountId: string; after: number; cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<ListPage<BeeperMessageHit>> {
+    const query: Record<string, string> = {
+      accountIDs: params.accountId,
+      dateAfter: new Date(params.after).toISOString(),
+      limit: "20",
+      includeMuted: "true",
+      excludeLowPriority: "false",
+    };
+    if (params.cursor) {
+      query.cursor = params.cursor;
+      query.direction = "before";
+    }
+    return this.page(
+      await this.get("/v1/messages/search", query, signal),
+      parseMessageHit,
+      "message search",
+    );
   }
 
   private page<T>(body: unknown, parse: (row: unknown) => T | null, what: string): ListPage<T> {

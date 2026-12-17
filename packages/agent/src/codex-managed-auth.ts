@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { lstat, opendir, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, opendir, readlink, unlink } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join, relative } from "node:path";
 import { runsInManagedRuntime } from "@omnesis/core";
+import { resolveManagedCodexNativeCommand } from "./codex-managed-native-command.js";
+import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
 import {
   assertManagedCodexProcessPolicy,
   managedCodexProcessArgs,
@@ -95,11 +98,23 @@ export async function assertNoManagedCodexAuthFile(
   }
 }
 
+async function pinnedCodexExecutable(): Promise<string> {
+  const manifest = createRequire(import.meta.url).resolve("@openai/codex/package.json");
+  const native = await resolveManagedCodexNativeCommand({
+    source: "managed",
+    command: join(dirname(manifest), "bin", "codex.js"),
+    packageName: "@openai/codex",
+    packageVersion: MANAGED_CODEX_QUALIFIED_VERSION,
+  });
+  return native.command;
+}
+
 /** Bounded owned pool traversal; never follow a member alias to other credentials. */
 export async function managedCodexPoolAuthFiles(poolHome: string): Promise<string[]> {
   const pending = [poolHome];
   const files: string[] = [];
   let entries = 0;
+  let executable: string | undefined;
   while (pending.length) {
     const directory = pending.pop()!;
     try {
@@ -114,8 +129,19 @@ export async function managedCodexPoolAuthFiles(poolHome: string): Promise<strin
         const path = join(directory, entry.name);
         if (entry.name === "auth.json") files.push(path);
         else if (entry.isDirectory()) pending.push(path);
-        else if (entry.isSymbolicLink())
+        else if (entry.isSymbolicLink()) {
+          // The native CLI leaves two temporary command links after a model probe.
+          // Never follow the link. Resolve the pinned executable independently.
+          if (
+            /(?:^|\/)tmp\/arg0-macos\/codex-arg0[A-Za-z0-9]+\/apply_?patch$/u.test(
+              relative(poolHome, path),
+            )
+          ) {
+            executable ??= await pinnedCodexExecutable().catch(() => "");
+            if (executable && (await readlink(path).catch(() => null)) === executable) continue;
+          }
           throw new Error("The desktop Codex pool contains an unsafe state alias.");
+        }
       }
     } catch (error) {
       if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT"))

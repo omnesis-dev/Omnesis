@@ -1,0 +1,3 @@
+http://security.ubuntu.com/ubuntu/	priority:1
+http://azure.archive.ubuntu.com/ubuntu/	priority:2 type:deb
+http://archive.ubuntu.com/ubuntu/	priority:3 type:deb

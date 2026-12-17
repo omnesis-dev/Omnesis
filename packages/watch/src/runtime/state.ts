@@ -90,6 +90,12 @@ export interface WatchLiveState {
   cursorSeq: number | null;
 }
 
+/** Evidence retained across a collection crossing, without retaining document bodies. */
+export interface CollectionEvidence {
+  readonly documentId: string;
+  readonly item?: FiringItem;
+}
+
 /** A node instance: what it is waiting for, and until when. */
 export interface NodeCell {
   readonly watchId: string;
@@ -130,6 +136,8 @@ export interface NodeCell {
     {
       seq: number;
       payload: Record<string, unknown>;
+      /** Active collection members keep only the references to their latest evidence. */
+      evidence?: readonly CollectionEvidence[];
       provenance?: Record<
         string,
         {
@@ -138,6 +146,7 @@ export interface NodeCell {
           firedBy?: unknown;
           documentId?: string;
           item?: FiringItem;
+          contributors?: readonly CollectionEvidence[];
         }
       >;
     }
@@ -159,6 +168,7 @@ export interface NodeCell {
       firedBy?: unknown;
       documentId?: string;
       item?: FiringItem;
+      contributors?: readonly CollectionEvidence[];
     }
   >;
   /** When this node last fired on this key, for cooldown. */
@@ -781,6 +791,15 @@ export class WatchStateStore {
       );
     }
     return cells[0] ?? null;
+  }
+
+  /** Bound a node's retry queue across every key, without reading its payloads. */
+  atCellLimit(watchId: string, nodeId: string, limit: number): boolean {
+    return (
+      this.db
+        .prepare("SELECT 1 FROM node_cells WHERE watch_id = ? AND node_id = ? LIMIT 1 OFFSET ?")
+        .get(watchId, nodeId, limit - 1) !== undefined
+    );
   }
 
   /** The next free instance ordinal for a key. */

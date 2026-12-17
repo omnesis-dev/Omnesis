@@ -673,6 +673,9 @@ function coveredFraction(report: LoopBacktest): number {
  */
 function asksAModel(watch: WatchDefinition): boolean {
   return watch.nodes.some(
-    (node) => node.type === "llm" || ("judge" in node && node.judge !== undefined),
+    (node) =>
+      node.type === "llm" ||
+      node.type === "decision" ||
+      ("judge" in node && node.judge !== undefined),
   );
 }

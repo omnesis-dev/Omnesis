@@ -1043,16 +1043,27 @@ const traceCommand = defineCommand({
       watchRequest(ctx.args.id, (id) => `/admin/watch/watches/${id}/trace${limit}`),
     );
     if (!res.ok) throw gatewayError(res.status, await res.text(), false);
-    const { watch, records, judgeExchanges, hasFirings } = (await res.json()) as {
+    const { watch, records, judgeExchanges, hasFirings, comparisons } = (await res.json()) as {
       watch: string;
       records: TraceRecord[];
+      comparisons?: {
+        gate: string;
+        review: string;
+        precision: number | null;
+        recall: number | null;
+        unpaired: number;
+        hits: number;
+        misses: number;
+        extra: number;
+        correctHolds: number;
+      }[];
       /** Absent from a gateway that predates the exchanges. */
       judgeExchanges?: boolean;
       hasFirings?: boolean;
     };
 
     if (isJSON) {
-      console.log(JSON.stringify({ watch, records }, null, 2));
+      console.log(JSON.stringify({ watch, records, comparisons }, null, 2));
       return;
     }
     if (records.length === 0) {
@@ -1071,6 +1082,12 @@ const traceCommand = defineCommand({
       console.log(
         `${c.dim}seq ${String(record.seq).padStart(6)}${c.reset}  ${record.nodeId}${key}  ${c.bold}${record.transition}${c.reset}` +
           (record.detail ? `  ${c.dim}${record.detail}${c.reset}` : ""),
+      );
+    }
+    for (const sample of comparisons ?? []) {
+      const rate = (n: number | null) => (n === null ? "n/a" : (n * 100).toFixed(1) + "%");
+      console.log(
+        `Shadow ${sample.gate} vs ${sample.review} in this trace: precision ${rate(sample.precision)}, recall ${rate(sample.recall)}, ${sample.hits} hits, ${sample.misses} misses, ${sample.extra} extra, ${sample.correctHolds} correct holds, ${sample.unpaired} unpaired`,
       );
     }
     // A judge leaves no transition of its own — its decision surfaces as the
@@ -1580,7 +1597,8 @@ export function watchJudgeNeedsAttention(report: {
     report.judge.loadable === false &&
     report.watches.some(
       (watch) =>
-        watch.pendingNominations > 0 || (watch.status === "active" && watch.judgeRequired === true),
+        (watch.pendingNominations > 0 && watch.judgeRequired !== false) ||
+        (watch.status === "active" && watch.judgeRequired === true),
     )
   );
 }
@@ -1593,6 +1611,7 @@ const reportCommand = defineCommand({
     const report = (await res.json()) as {
       journalHead: number;
       journalEvents: number;
+      decision?: { loadable: boolean; reason: string | null };
       judge: {
         loadable?: boolean;
         reason?: string | null;
@@ -1638,6 +1657,7 @@ const reportCommand = defineCommand({
         status: string;
         note: string | null;
         judgeRequired?: boolean;
+        decisionUse?: "required" | "optional" | "none";
         firings: number;
         traceRecords: number;
         judge: { calls: number; deferrals: number };
@@ -1660,6 +1680,14 @@ const reportCommand = defineCommand({
     console.log(
       `${c.dim}judge: ${report.judge.calls} call(s), ${report.judge.deferrals} deferred, ${report.judge.errors} error(s)${c.reset}`,
     );
+    if (
+      report.decision?.loadable === false &&
+      report.watches.some((watch) => watch.status === "active" && watch.decisionUse === "required")
+    ) {
+      console.log(
+        `${c.yellow}A Watch needs a decision model. ${report.decision.reason ?? "Check the decision assignment and backend."}${c.reset}`,
+      );
+    }
     if (watchJudgeNeedsAttention(report)) {
       console.log(
         `${c.yellow}judge model: cannot be loaded — ${report.judge.reason ?? "check the watch-judge assignment and backend"}; semantic nominations remain parked${c.reset}`,

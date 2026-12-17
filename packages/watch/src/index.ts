@@ -31,10 +31,13 @@ export {
   nodeInputs,
   nodeSchema,
   watchDslSchema,
+  DEFAULT_INVESTIGATION_BUDGET,
   CURRENT_NOTIFY_KIND,
   SOURCE_NODE_TYPES,
   type NodeInput,
   type WatchConstant,
+  forwardsDecisionEvidence,
+  type DecisionNode,
   type DocumentEventNode,
   type DocumentItemNode,
   type DocumentSourceNode,
@@ -87,6 +90,7 @@ export {
   type WatchValueTypes,
 } from "./validator/diagnostics.js";
 
+export { evaluatePredicate } from "./runtime/evaluate.js";
 export { validateWatch } from "./validator/validate.js";
 
 /**
