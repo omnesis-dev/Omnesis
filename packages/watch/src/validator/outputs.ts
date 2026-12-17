@@ -16,8 +16,14 @@
  * keyed on null and an instance is armed that nothing can ever cancel.
  */
 
-import { nodeInputs, type WatchNode } from "../dsl/schema.js";
-import { UNKNOWN, parseValueType, typesCompatible, type ValueType } from "../dsl/value-type.js";
+import { forwardsDecisionEvidence, nodeInputs, type WatchNode } from "../dsl/schema.js";
+import {
+  NUMBER,
+  UNKNOWN,
+  parseValueType,
+  typesCompatible,
+  type ValueType,
+} from "../dsl/value-type.js";
 import { traitsOf } from "./node-traits.js";
 import {
   eventFieldsFor,
@@ -118,6 +124,11 @@ export class OutputDeriver {
           fieldsIncomplete: analysis.unaliasedOutputCount > 0 || analysis.problem !== null,
         });
       }
+      case "decision":
+        if (forwardsDecisionEvidence(node)) return this.passthroughOutput(node);
+        return makeNodeOutput(
+          new Map(node.labels.map((label) => [label, { type: NUMBER, nullable: false }])),
+        );
       case "llm": {
         const fields = new Map<string, FieldInfo>();
         for (const [field, type] of Object.entries(node.output_schema)) {

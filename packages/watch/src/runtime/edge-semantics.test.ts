@@ -751,3 +751,125 @@ describe("a predicate that must hold for a duration", () => {
     expect(fired[0]).toBe("2026-03-07T12:00:00.000Z");
   });
 });
+
+describe("explicit model context", () => {
+  const [mail, verdict] = SPAWN_NO_DEADLINE.watch.nodes;
+  function definition(settings: Record<string, unknown>) {
+    return {
+      watch: {
+        ...SPAWN_NO_DEADLINE.watch,
+        nodes: [
+          { ...mail, output_map: { ...mail!.output_map, title: "$e.title" } },
+          {
+            ...verdict,
+            max_live_instances: undefined,
+            on_collision: "accumulate",
+            deadline: undefined,
+            ...settings,
+          },
+        ],
+      },
+    };
+  }
+  it("keeps a bounded sequence of distinct arrivals and separates each key's prior model assessment", async () => {
+    const seen: unknown[] = [];
+    await run(
+      definition({ output_schema: { summary: "string" } }),
+      [...Array.from({ length: 11 }, (_, i) => email(i + 1, "one", i + 1)), email(12, "two", 12)],
+      {
+        judge(request) {
+          seen.push(request.evidence);
+          return { fired: seen.length % 2 === 0, output: { summary: "review " + seen.length } };
+        },
+      },
+    );
+    expect(seen).toHaveLength(12);
+    expect(seen[10]).toMatchObject({
+      events_seen: 11,
+      current_evidence: { title: "message 11" },
+      previous_state: { output: { summary: "review 10" } },
+      evidence_history: Array.from({ length: 8 }, (_, i) => ({
+        evidence: { title: "message " + (i + 3) },
+        assessment: { summary: "review " + (i + 3) },
+      })),
+    });
+    expect(seen[11]).toMatchObject({ events_seen: 1, previous_state: null, evidence_history: [] });
+  });
+
+  it("passes the replay clock and bounds through the judge port without live reads", async () => {
+    const event = email(1, "one", 1);
+    const seen: unknown[] = [];
+    const raw = definition({
+      mode: "investigation",
+      scope: { horizon: "2 days", sources: ["gmail"], max_documents: 6 },
+      tools: ["search"],
+      budget: { tokens: 8000, tool_calls: 2 },
+    });
+    await run(raw, [event], {
+      judge(request) {
+        seen.push(request.investigation);
+        return { fired: true, output: { decision: true } };
+      },
+    });
+    const untilMs = Date.parse(event.observedAt);
+    expect(seen).toEqual([
+      {
+        sinceMs: untilMs - 2 * 86400000,
+        untilMs,
+        sources: ["gmail"],
+        maxDocuments: 6,
+        tools: ["search"],
+        budget: { tokens: 8000, tool_calls: 2 },
+      },
+    ]);
+  });
+  it("rejects unbounded or unknown tool permissions", () => {
+    for (const settings of [
+      { tools: ["search"] },
+      { scope: { horizon: "7 days" } },
+      { scope: { horizon: "7 days" }, tools: ["write"] },
+      { scope: { horizon: "7 days", max_documents: 101 }, tools: ["search"] },
+    ]) {
+      expect(
+        validateWatch(definition({ mode: "investigation", ...settings }), ontology).valid,
+      ).toBe(false);
+    }
+  });
+});
+
+it("a fresh accumulated verdict supersedes the previous retry without firing twice", async () => {
+  const [mail, judge] = SPAWN_NO_DEADLINE.watch.nodes;
+  const watch = {
+    ...SPAWN_NO_DEADLINE.watch,
+    nodes: [
+      mail,
+      {
+        ...judge,
+        max_live_instances: undefined,
+        on_collision: "accumulate",
+        fire_when: "decision",
+      },
+    ],
+  };
+  const first = email(1, "one", 1);
+  const last = email(3, "two", 3);
+  let calls = 0;
+  const trace = await run({ watch }, [first, email(2, "one", 2), last], {
+    judge() {
+      calls++;
+      if (calls === 1)
+        return {
+          fired: false,
+          output: {},
+          unanswered: {
+            failure: "provider",
+            reason: "test",
+            retryAtMs: Date.parse(last.observedAt) - 1000,
+          },
+        };
+      return { fired: true, output: {} };
+    },
+  });
+  expect(calls).toBe(3);
+  expect(trace.firings).toHaveLength(2);
+});

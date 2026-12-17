@@ -143,6 +143,13 @@ export const NODE_TRAITS: Record<WatchNodeType, NodeTraits> = {
     firedBy: false,
     stateful: "by-shape",
   },
+  decision: {
+    source: false,
+    cancellable: false,
+    collisionModes: [],
+    firedBy: false,
+    stateful: false,
+  },
   llm: {
     source: false,
     cancellable: true,

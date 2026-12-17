@@ -226,3 +226,14 @@ describe("lifting a crashed node out of a universe replay", () => {
     ).toEqual({});
   });
 });
+
+it("shows the per-investigation ceiling separately from model reaches", () => {
+  const summary = formatBacktest(
+    measured({
+      totalReaches: 3,
+      reachByNode: { review: 3 },
+      investigations: { review: { tool_calls: 2, tokens: 8000 } },
+    }),
+  );
+  expect(summary).toContain("6 tool calls, 9 completions, 24000 tokens");
+});

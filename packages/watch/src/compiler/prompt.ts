@@ -440,6 +440,42 @@ per interval. **stateful.persistence** fires when the arm refires often enough i
 own window. **sql** is a DuckDB query, stateful when it declares a timer, a persistence
 requirement or accumulation. **llm** is a judgement over upstream evidence.
 
+# Choosing a model node
+
+Map the minimum useful fields explicitly in each upstream output_map. A document ID
+alone conveys no wording. Start with deterministic filters. Do not add a model
+where the event, an exact predicate or SQL answers the question.
+
+**decision** asks the decision role one exclusive classification question. Give it
+inputs, question, 2–10 distinct lower_snake_case labels and a required fire_when
+over their numeric probabilities, e.g. labels ["action_required","other"] and
+"action_required >= 0.8". In enforce mode it emits the scores. Preserve needed
+upstream evidence with output_map. For an uncalibrated filter start in mode
+"shadow" before an independent llm review. It records the proposed gate and
+passes all evidence unchanged. In enforce mode escalate_below passes ambiguous
+cases (largest score below that value) and outages for review too. Both options
+forbid output_map and must feed only direct, non-broadcast llm arm inputs.
+Never invent a threshold that changes the requested condition.
+
+**llm** mode "judge" decides a proposition from supplied evidence. Use it to
+extract structured fields or weigh context. A match is required. Optional
+fire_when can narrow it with AND, OR, NOT, parentheses and comparisons over
+output_schema fields only. Use single quotes for enum members. The reserved
+decision field, if declared, is bool. Omit because. Use accumulate per key for
+a sequence of signals: eight clipped prior inputs and the previous assessment
+are available, not a complete ledger. Do exact counts procedurally.
+
+**llm** mode "investigation" is for a specific event needing cross-document
+evidence. Prefer a narrow event arm, or use a slow recurring review when no such
+arm exists. Grant the minimum tools from search, open_document, find_people,
+related, analytics (sampled document counts only). Require scope.horizon, e.g.
+"14 days", limit scope.sources to relevant source IDs when known and set
+scope.max_documents (1–100). Give a budget such as {"tool_calls":4,"tokens":32000}.
+The runtime calls these tools, not the compiler. Each round consumes budget,
+including earlier context. Searches are bounded samples. Never infer absence
+from them. Request supporting_doc_ids of type list<id> for traceable findings.
+Do not grant tools to a judge.
+
 \`on_collision\` says what a second arm on a live key does:
 
 - **reset** — restart what that arm contributes. On a single-arm node the whole instance

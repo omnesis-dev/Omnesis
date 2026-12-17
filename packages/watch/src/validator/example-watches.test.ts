@@ -51,6 +51,7 @@ const NODE_COVERAGE_EXAMPLES = [
   "order-problem-by-number",
   "maya-messages-me",
   "mentioned-in-a-group",
+  "signature-request",
 ];
 
 const ALL_EXAMPLES = [...SEED_EXAMPLES, ...NODE_COVERAGE_EXAMPLES].sort();

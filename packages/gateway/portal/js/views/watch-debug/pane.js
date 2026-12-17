@@ -27,6 +27,7 @@ import { highlightSqlToHtml } from "../../lib/sql-editor.js";
 import { JsonCode } from "../../components/json-code.js";
 
 import { navigate } from "../../lib/router.js";
+import { formatNumber } from "../../lib/locale-format.js";
 import { sourceItemNoun, sourceLabel } from "../../lib/format.js";
 import {
   isPlainObject,
@@ -242,11 +243,13 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
           [t("debug.watchPane.rowInOneLine"), watchNodeSummary(raw, { names, sourceLabel, itemNoun: sourceItemNoun })],
           [
             t("debug.watchPane.rowHoldsState"),
-            traits === null
-              ? t("debug.watchPane.stateUnknown")
-              : isWatchNodeStateful(raw)
-                ? t("debug.watchPane.stateYes")
-                : t("debug.watchPane.stateNo"),
+            node.type === "decision"
+              ? t("debug.watchPane.decisionRetry")
+              : traits === null
+                ? t("debug.watchPane.stateUnknown")
+                : isWatchNodeStateful(raw)
+                  ? t("debug.watchPane.stateYes")
+                  : t("debug.watchPane.stateNo"),
           ],
         ]}
       />
@@ -281,9 +284,11 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
         rows=${[
           [
             t("debug.watchPane.rowKeyed"),
-            node.keyed
-              ? t("debug.watchPane.keyedYes", { components: node.keyComponents.join(", ") })
-              : t("debug.watchPane.keyedNo"),
+            node.type === "decision"
+              ? node.keyed ? node.keyComponents.join(", ") : t("debug.watchPane.no")
+              : node.keyed
+                ? t("debug.watchPane.keyedYes", { components: node.keyComponents.join(", ") })
+                : t("debug.watchPane.keyedNo"),
           ],
           [t("debug.watchPane.rowCancellable"), traits === null ? null : traits.cancellable ? t("debug.watchPane.yes") : t("debug.watchPane.no")],
         ]}
@@ -508,6 +513,20 @@ const NODE_DETAILS = {
       />
     <//>
   `,
+  decision: (node) => html`
+    <${Section} title=${t("debug.watchPane.sectionDecision")}>
+      <p class="watch-pane-prose">${node.question}</p>
+      <${Rows}
+        rows=${[
+          [t("debug.watchPane.rowMode"), code(node.mode ?? "enforce")],
+          [t("debug.watchPane.rowLabels"), textList(node.labels)],
+          [t("debug.watchPane.rowFiresWhen"), code(node.fire_when)],
+          [t("debug.watchPane.rowEscalation"), Number.isFinite(node.escalate_below) ? t("debug.watchPane.lowConfidence", { threshold: formatNumber(node.escalate_below, { maximumSignificantDigits: 17 }) }) : null],
+        ]}
+      />
+      ${node.mode === "shadow" ? html`<p class="watch-pane-note">${t("debug.watchPane.decisionShadow")}</p>` : null}
+    <//>
+  `,
   llm: (node) => html`
     <${Section} title=${t("debug.watchPane.sectionDeliberation")}>
       <${Rows} rows=${[[t("debug.watchPane.rowMode"), node.mode]]} />
@@ -517,6 +536,8 @@ const NODE_DETAILS = {
         rows=${[
           [t("debug.watchPane.rowFiresWhen"), code(node.fire_when ?? "decision")],
           [t("debug.watchPane.rowHorizon"), node.scope?.horizon],
+          [t("debug.watchPane.rowSource"), textList(node.scope?.sources)],
+          [t("debug.watchPane.rowMaxDocuments"), Number.isInteger(node.scope?.max_documents) ? formatNumber(node.scope.max_documents) : null],
           [t("debug.watchPane.rowTools"), textList(node.tools)],
           [
             t("debug.watchPane.rowBudget"),

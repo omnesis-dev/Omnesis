@@ -22,14 +22,23 @@
 import { parsePredicate, type Expression, type Predicate } from "../dsl/expression.js";
 import {
   BOOLEAN,
+  NUMBER,
   formatValueType,
   parseValueType,
   typesCompatible,
   type ValueType,
 } from "../dsl/value-type.js";
+import { investigationHorizon } from "../time/duration.js";
 import { parseExpression } from "../dsl/expression.js";
+import {
+  forwardsDecisionEvidence,
+  nodeInputs,
+  type DecisionNode,
+  type LlmNode,
+  type SqlNode,
+  type WatchNode,
+} from "../dsl/schema.js";
 import { analyzeSql, type SqlAnalysis } from "./sql.js";
-import type { LlmNode, SqlNode, WatchNode } from "../dsl/schema.js";
 import type { FieldInfo } from "./node-output.js";
 import type { OutputDeriver } from "./outputs.js";
 import type { ReferenceResolver } from "./references.js";
@@ -180,6 +189,28 @@ export class EvaluatingNodeChecker {
       });
     }
   }
+
+  checkDecisionNode(node: DecisionNode, path: string): void {
+    const fields = new Map(node.labels.map((label) => [label, { type: NUMBER, nullable: false }]));
+    this.checkPredicate(node.fire_when, fields, path);
+    if (!forwardsDecisionEvidence(node)) return;
+
+    // A bypass can only nominate evidence for independent review. In particular
+    // it may never notify or cancel anything just because the scorer was offline.
+    const unsafe = this.ctx.watch.nodes.some((target) => {
+      const edge = nodeInputs(target)[node.id];
+      return edge && (target.type !== "llm" || edge.role !== "arm" || edge.broadcast);
+    });
+    if (this.ctx.watch.sink.input === node.id || unsafe || node.output_map !== undefined) {
+      this.ctx.diag.error(
+        "DECISION_REQUIRES_INDEPENDENT_JUDGE",
+        path,
+        "Shadow and escalating decisions must pass unchanged evidence directly to an llm arm. Remove output_map and connect only to non-broadcast llm arms.",
+        { nodeId: node.id },
+      );
+    }
+  }
+
   checkLlmNode(node: LlmNode, path: string): void {
     const fields = new Map<string, FieldInfo>();
     for (const [field, type] of Object.entries(node.output_schema)) {
@@ -197,20 +228,30 @@ export class EvaluatingNodeChecker {
     }
 
     if (node.fire_when !== undefined) {
-      const parsed = parsePredicate(node.fire_when);
-      if (!parsed.ok) {
-        this.ctx.diag.error(
-          "EXPRESSION_PARSE_ERROR",
-          `${path}/fire_when`,
-          `${parsed.error.message} (at offset ${parsed.error.offset}).`,
-          { offset: parsed.error.offset },
-        );
-      } else {
-        this.checkFireWhen(parsed.value, fields, `${path}/fire_when`);
-      }
+      this.checkPredicate(node.fire_when, fields, path);
     }
 
+    if (
+      node.output_schema["decision"] !== undefined &&
+      fields.get("decision")?.type.kind !== "boolean"
+    ) {
+      this.ctx.diag.error(
+        "TYPE_MISMATCH",
+        `${path}/output_schema/decision`,
+        "The verdict field decision must be boolean.",
+        {},
+      );
+    }
     if (node.mode === "investigation") {
+      const horizon = investigationHorizon(node.scope?.horizon ?? "");
+      if (!node.tools?.length || !horizon) {
+        this.ctx.diag.error(
+          "INVESTIGATION_SCOPE_INVALID",
+          path,
+          "An investigation requires read-only tools and scope.horizon of at most 3660 days.",
+          {},
+        );
+      }
       if (node.budget === undefined) {
         this.ctx.diag.warn(
           "LINT_INVESTIGATION_WITHOUT_BUDGET",
@@ -231,6 +272,20 @@ export class EvaluatingNodeChecker {
       );
     }
   }
+  private checkPredicate(text: string, fields: ReadonlyMap<string, FieldInfo>, path: string): void {
+    const parsed = parsePredicate(text);
+    if (!parsed.ok) {
+      this.ctx.diag.error(
+        "EXPRESSION_PARSE_ERROR",
+        `${path}/fire_when`,
+        `${parsed.error.message} (at offset ${parsed.error.offset}).`,
+        { offset: parsed.error.offset },
+      );
+    } else {
+      this.checkFireWhen(parsed.value, fields, `${path}/fire_when`);
+    }
+  }
+
   /** `fire_when` reads the node's own typed output and nothing else. */
   checkFireWhen(predicate: Predicate, fields: ReadonlyMap<string, FieldInfo>, path: string): void {
     const resolveOperand = (expression: Expression): ValueType | null => {

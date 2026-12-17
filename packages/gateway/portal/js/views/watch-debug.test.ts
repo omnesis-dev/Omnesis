@@ -26,7 +26,7 @@ const {
 } = vi.hoisted(() => ({
   getWatchV2History: vi.fn(),
   getWatchV2JudgeExchanges: vi.fn(),
-  getWatchV2Report: vi.fn(async () => null),
+  getWatchV2Report: vi.fn(async (): Promise<unknown> => null),
   getWatchV2Watch: vi.fn(),
   getWatchV2WatchState: vi.fn(),
   listWatchV2Watches: vi.fn(),
@@ -508,6 +508,80 @@ describe("Watch definition canvas", () => {
     ]);
     // The key is first computed on the edge below the OR.
     expect(texts(".watch-dag-note.derived")).toEqual(["derives key"]);
+  });
+
+  test("shows decision thresholds and pending retries alongside the investigation scope", async () => {
+    const state = holdingNothing();
+    getWatchV2WatchState.mockResolvedValue({
+      ...state,
+      nodes: [
+        {
+          ...state.nodes[0],
+          id: "classify",
+          type: "decision",
+          cells: 1,
+          instances: [
+            { ...personCell(MAYA, "Maya Reeves", 1, "h-maya"), detail: { kind: "decision" } },
+          ],
+        },
+      ],
+    });
+    await open({
+      watch: {
+        name: "schedule",
+        nodes: [
+          DELIVERING_DSL.watch.nodes[0],
+          {
+            id: "classify",
+            type: "decision",
+            question: "Has the schedule changed?",
+            inputs: { invoice_arrived: { role: "arm" } },
+            labels: ["delay", "other"],
+            fire_when: "delay >= 0.8",
+            escalate_below: 0.65,
+          },
+          {
+            id: "confirm",
+            type: "llm",
+            mode: "investigation",
+            proposition: "The schedule has changed.",
+            inputs: { classify: { role: "arm" } },
+            scope: { sources: ["example"], max_documents: 12, horizon: "3 days" },
+            tools: ["search"],
+            budget: { tokens: 12000, tool_calls: 3 },
+            output_schema: { decision: "bool" },
+            on_collision: "reset",
+            deadline: "1 day",
+          },
+        ],
+        sink: { input: "confirm" },
+      },
+    });
+    await click(box("classify"));
+    const decision = drawerText();
+    expect(decision).toContain("Waiting for a decision model retry");
+    expect(decision).toContain("Classification");
+    expect(decision).toContain("delay, other");
+    expect(decision).toContain("delay >= 0.8");
+    expect(decision).toContain("highest score is below 0.65");
+    await click(box("confirm"));
+    expect(drawerText()).toContain("Document limit12");
+    expect(drawerText()).toContain("Sourceexample");
+  });
+
+  test("reports a required decision role independently of the completion role", async () => {
+    listWatchV2Watches.mockResolvedValue({ watches: [] });
+    getWatchV2Report.mockResolvedValue({
+      judge: { loadable: false, reason: "No judge available" },
+      decision: { loadable: false, reason: "Assign a decision model" },
+      watches: [{ status: "active", judgeRequired: false, decisionUse: "required" }],
+    });
+    await act(async () => {
+      render(h(WatchDebugTab, {}), host);
+    });
+    await settle();
+    expect(host.textContent).toContain("Assign a decision model");
+    expect(host.textContent).not.toContain("No judge available");
   });
 
   test("opens a node's whole configuration in the right pane", async () => {

@@ -65,6 +65,7 @@ import {
   type JournalEvent,
 } from "../journal/event.js";
 import { isAnalyticsColumnType } from "../ontology/snapshot.js";
+import { decisionOutcome, decisionRequest } from "./decision.js";
 import { VirtualClock } from "./clock.js";
 import { evaluateMap, evaluatePredicate, type EvaluationScope } from "./evaluate.js";
 import {
@@ -86,6 +87,7 @@ import {
   type WatchTrace,
 } from "./trace.js";
 import { lexicalHitOffset, scanLexical, type LexicalMatch, type LexicalScan } from "./lexical.js";
+import { accumulatedContext, investigationFor } from "./judgement-context.js";
 import { ITEM_CONTEXT_NOTE } from "./providers.js";
 import type { WatchValueTypes } from "../validator/diagnostics.js";
 import type { ValueType } from "../dsl/value-type.js";
@@ -585,6 +587,8 @@ export class WatchEngine {
    * off the event rather than off a clock, because this package reads none.
    */
   private currentObservedAt: string | null = null;
+  private readonly accumulatesJudgements: boolean;
+  private readonly pendingAssessments = new Set<string>();
   /**
    * How much of the journal this run actually took in.
    *
@@ -598,6 +602,9 @@ export class WatchEngine {
 
   constructor(private readonly options: EngineOptions) {
     this.watchId = options.watchId ?? options.watch.name;
+    this.accumulatesJudgements = options.watch.nodes.some(
+      (node) => node.type === "llm" && node.on_collision === "accumulate",
+    );
     this.nodes = new Map(options.watch.nodes.map((node) => [node.id, node]));
     this.waitingNodes = options.watch.nodes.filter(
       (node): node is DocumentEventNode =>
@@ -780,6 +787,10 @@ export class WatchEngine {
         const nextAtMs = this.options.journal[index + 1]?.occurredAt;
         const instantExhausted = nextAtMs === undefined || Date.parse(nextAtMs) !== atMs;
 
+        if (this.accumulatesJudgements && nextDueMs !== null && nextDueMs < atMs) {
+          await this.catchUpAssessments(this.drainThrough(atMs - 1));
+          if (this.paused || !this.store.isActive(this.watchId)) break;
+        }
         // One event, one unit of work: its effects and its cursor advance
         // commit together, so a crash leaves the event untouched rather than
         // half-applied and marked consumed. The timer drains are inside that
@@ -839,10 +850,12 @@ export class WatchEngine {
       const end = this.options.journal.at(-1);
       const reachedMs = this.options.timeReachedMs ?? (end ? Date.parse(end.occurredAt) : null);
       if (reachedMs !== null && !this.paused && this.store.isActive(this.watchId)) {
-        await this.transact(async () => {
-          await this.drainTimers(reachedMs);
-          return this.paused ? "stop" : "continue";
-        });
+        if (this.accumulatesJudgements) await this.catchUpAssessments(reachedMs);
+        else
+          await this.transact(async () => {
+            await this.drainTimers(reachedMs);
+            return this.paused ? "stop" : "continue";
+          });
       }
 
       // The horizon is a fact about time passing, not about the journal, so a
@@ -976,6 +989,7 @@ export class WatchEngine {
         // stall back to whatever else writes this file.
         const attempt = await serialize(async () => {
           this.needed.clear();
+          this.pendingAssessments.clear();
           this.store.begin();
           try {
             const outcome = await work();
@@ -2812,6 +2826,10 @@ export class WatchEngine {
         await this.armSql(node, signal, keyHash, rendered, broadcastInstance);
         return;
 
+      case "decision":
+        await this.armDecision(node, signal, keyHash, rendered);
+        return;
+
       case "llm":
         await this.armLlm(node, signal, keyHash, rendered);
         return;
@@ -3322,6 +3340,91 @@ export class WatchEngine {
     await this.propagate(node.id, this.emit(node, signal, payload, undefined, instance));
   }
 
+  private async armDecision(
+    node: Extract<WatchNode, { type: "decision" }>,
+    signal: Signal,
+    keyHash: string,
+    rendered: string,
+    retry?: NodeCell,
+  ): Promise<void> {
+    const verdict = this.judgeVerdict({
+      watch: this.watchId,
+      nodeId: node.id,
+      key: rendered,
+      documentIds: collectDocumentIds(signal.payload),
+      evidence: signal.payload,
+      ...decisionRequest(node),
+    });
+    // Wait for a score before scheduling a downstream review. A speculative
+    // pass must never spend a real judge call on a candidate about to be held.
+    if (verdict === SPECULATIVE_VERDICT) return;
+    const outcome = decisionOutcome(node, verdict);
+    if (verdict.unanswered && !outcome.fired) {
+      // An enforcing classifier with no fallback must not turn a provider
+      // outage into a decline. Park each arrival separately, even on a shared
+      // key. Retry within a fixed window so an outage cannot retain it forever.
+      const reached = this.options.timeReachedMs ?? this.clock.nowMs;
+      if (!retry && this.store.atCellLimit(this.watchId, node.id, PENDING_DRAIN_LIMIT)) {
+        this.trace.record(signal.seq, node.id, rendered, "refused", "decision retry queue full");
+        return;
+      }
+      const armedAtMs = retry?.armedAtMs ?? reached;
+      const deadlineAtMs = armedAtMs + MAX_UNANSWERED_RETRY_MS;
+      const dueAtMs = normalizedTimerRetryAt(verdict.unanswered.retryAtMs, reached);
+      const instance =
+        retry?.instance ?? Math.max(1, this.store.nextInstance(this.watchId, node.id, keyHash));
+      this.trace.unanswered(
+        signal.seq,
+        node.id,
+        rendered,
+        verdict.unanswered.failure,
+        verdict.unanswered.reason,
+        instance,
+      );
+      this.saveCell(node.id, keyHash, instance, signal.key, {
+        state: "live",
+        armedAtMs,
+        deadlineAtMs,
+        level: null,
+        slots: {},
+        payload: signal.payload,
+        lastFiredAtMs: null,
+        arrivals: [],
+        provenance: Object.fromEntries(signal.provenance),
+        heldSinceMs: null,
+      });
+      this.store.setTimer({
+        watchId: this.watchId,
+        nodeId: node.id,
+        keyHash,
+        instance,
+        key: signal.key,
+        dueAtMs: Math.min(dueAtMs, deadlineAtMs),
+        kind: dueAtMs < deadlineAtMs ? "poll" : "deadline",
+      });
+      return;
+    }
+    if (retry) this.store.dropCell(this.watchId, node.id, keyHash, retry.instance);
+    this.trace.record(
+      signal.seq,
+      node.id,
+      rendered,
+      outcome.fired ? "fired" : "held",
+      outcome.detail,
+      retry?.instance,
+    );
+    if (!outcome.fired) return;
+
+    const payload = outcome.scores
+      ? evaluateMap(
+          node.output_map,
+          { ...this.scopeFor(signal), native: outcome.scores },
+          outcome.scores,
+        )
+      : signal.payload;
+    await this.propagate(node.id, this.emit(node, signal, payload, undefined, retry?.instance));
+  }
+
   private async armLlm(
     node: Extract<WatchNode, { type: "llm" }>,
     signal: Signal,
@@ -3340,13 +3443,31 @@ export class WatchEngine {
       .cellsForKey(this.watchId, node.id, keyHash)
       .find((c) => c.instance === instance);
 
-    // An accumulate cell gathers evidence across evaluations, so the judge sees
-    // what earlier arms contributed rather than only the latest.
-    const evidence = { ...(mode === "accumulate" ? existing?.payload : {}), ...signal.payload };
-    const documentIds = collectDocumentIds(evidence);
+    // A journal event can arrive after its semantic date. Use its observation
+    // to include the triggering revision. Timers retain their own boundary.
+    const observed =
+      signal.seq > 0 && this.currentObservedAt ? Date.parse(this.currentObservedAt) : signal.atMs;
+    const assessmentKey = JSON.stringify([node.id, keyHash, instance]);
+    if (mode === "accumulate" && this.pendingAssessments.has(assessmentKey)) return;
+    const investigation = investigationFor(node, this.drainThrough(observed), this.tz);
+    const memory =
+      mode === "accumulate"
+        ? accumulatedContext(
+            existing,
+            signal.payload,
+            signal.atMs,
+            signal.seq,
+            reevaluating !== undefined,
+            investigation?.sinceMs,
+          )
+        : undefined;
+    const evidence = memory?.evidence ?? signal.payload;
+    const documentIds = collectDocumentIds(signal.payload);
 
     const verdict = this.judgeVerdict({
       watch: this.watchId,
+      investigation,
+      accumulated: memory ? true : undefined,
       nodeId: node.id,
       key: rendered,
       proposition: node.proposition,
@@ -3355,6 +3476,17 @@ export class WatchEngine {
       outputSchema: node.output_schema,
     });
 
+    if (verdict === SPECULATIVE_VERDICT) {
+      if (memory) this.pendingAssessments.add(assessmentKey);
+      return;
+    }
+    // A fresh answer supersedes a pending retry for this exact cell, even
+    // when the accumulating cell survives the firing.
+    if (existing) this.store.clearTimer(this.watchId, node.id, keyHash, instance, "poll");
+    const output =
+      !verdict.unanswered && Object.hasOwn(node.output_schema, "decision")
+        ? { ...verdict.output, decision: verdict.fired }
+        : verdict.output;
     // A question the judge never answered is not a judgement. The instance
     // keeps its cell either way — an unfired one is live — so the next arm or
     // poll asks again; what must not happen is the trace calling it a decline,
@@ -3363,7 +3495,7 @@ export class WatchEngine {
     const fired =
       unanswered === undefined &&
       verdict.fired &&
-      (node.fire_when === undefined || evaluatePredicate(node.fire_when, verdict.output));
+      (node.fire_when === undefined || evaluatePredicate(node.fire_when, output));
 
     const deadline =
       node.deadline === undefined || node.deadline === "infinite"
@@ -3393,8 +3525,8 @@ export class WatchEngine {
         armedAtMs: anchorMs,
         deadlineAtMs,
         level: null,
-        slots: {},
-        payload: { ...evidence, ...verdict.output },
+        slots: memory?.save(unanswered ? undefined : output) ?? {},
+        payload: signal.payload,
         lastFiredAtMs: fired ? signal.atMs : (existing?.lastFiredAtMs ?? null),
         arrivals: [],
         provenance: Object.fromEntries(signal.provenance),
@@ -3452,8 +3584,8 @@ export class WatchEngine {
     if (mode !== "accumulate") this.store.dropCell(this.watchId, node.id, keyHash, instance);
     const payload = evaluateMap(
       node.output_map,
-      { ...this.scopeFor(signal), native: verdict.output },
-      verdict.output,
+      { ...this.scopeFor(signal), native: output },
+      output,
     );
     await this.propagate(node.id, this.emit(node, signal, payload, undefined, instance));
   }
@@ -3526,6 +3658,25 @@ export class WatchEngine {
   }
 
   /**
+   * Each overdue boundary can depend on the preceding model answer. Commit
+   * timer-only work one boundary at a time to avoid paying for speculative
+   * histories or exhausting the graph-depth limit during a long catch-up.
+   * Timers at an event's own instant still commit with that event.
+   */
+  private async catchUpAssessments(untilMs: number): Promise<void> {
+    const end = Math.min(this.horizonMs ?? Infinity, untilMs);
+    while (!this.paused && this.store.isActive(this.watchId)) {
+      const due = this.store.nextTimerDueAt(this.watchId);
+      if (due === null || due > end) return;
+      const result = await this.transact(async () => {
+        await this.drainTimers(due);
+        return this.paused ? "stop" : "continue";
+      });
+      if (result === "stop") return;
+    }
+  }
+
+  /**
    * Fire timers due through `untilMs`, never past the horizon.
    *
    * A deadline that came due before the watch expired is a deadline the watch
@@ -3594,10 +3745,12 @@ export class WatchEngine {
       if (timer.kind === "tick" && node.type === "source.time") {
         consume();
         this.trace.record(seq, node.id, SINGLETON_KEY, "fired");
-        await this.propagate(
-          node.id,
-          this.emit(node, signal, { timerId: node.id, dueAt: signal.payload.dueAt as string }),
+        const payload = evaluateMap(
+          node.output_map,
+          { event: signal.payload, native: signal.payload, constants: this.constants },
+          signal.payload,
         );
+        await this.propagate(node.id, this.emit(node, signal, payload));
         // Catch-up re-arms from the boundary, so an outage produces the
         // boundaries it missed in order rather than a burst at the resume.
         const next = this.nextTick(node, timer.dueAtMs);
@@ -3638,6 +3791,17 @@ export class WatchEngine {
         // Re-run the query without an arm. The cell already holds the payload
         // the original arm carried, so bindings stay the ones it was armed on.
         await this.armSql(node, cellSignal, timer.keyHash, rendered, timer.instance);
+        continue;
+      }
+
+      if (
+        timer.kind === "poll" &&
+        node.type === "decision" &&
+        (cell.deadlineAtMs === null ||
+          (this.options.timeReachedMs ?? this.clock.nowMs) < cell.deadlineAtMs)
+      ) {
+        consume();
+        await this.armDecision(node, cellSignal, timer.keyHash, rendered, cell);
         continue;
       }
 

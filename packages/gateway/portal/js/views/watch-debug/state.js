@@ -403,9 +403,12 @@ function CellDetail({ cell, node }) {
         />
       `;
 
+    case "decision":
     case "llm":
       return html`
-        <p class="watch-cell-line">${t("debug.watchState.llmDeliberating", { mode: cell.detail.mode })}</p>
+        <p class="watch-cell-line">${cell.detail.kind === "decision"
+          ? t("debug.watchState.decisionWaiting")
+          : t("debug.watchState.llmDeliberating", { mode: cell.detail.mode })}</p>
         <${Countdown}
           fromIso=${cell.armedAt}
           toIso=${cell.deadlineAt}

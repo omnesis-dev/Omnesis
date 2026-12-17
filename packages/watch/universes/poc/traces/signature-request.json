@@ -1,0 +1,342 @@
+{
+  "trace": {
+    "watch": "signature-request",
+    "records": [
+      {
+        "seq": 17,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 17,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "fired",
+        "detail": "scores passed"
+      },
+      {
+        "seq": 59,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 59,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 177,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 177,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 243,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 243,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 392,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 392,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 402,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 402,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 421,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 421,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 535,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 535,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 549,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 549,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 596,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 596,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 629,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 629,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 668,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 668,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 682,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 682,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 694,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 694,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 787,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 787,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 806,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 806,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 913,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 913,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 922,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 922,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 938,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 938,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 1043,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 1043,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 1060,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 1060,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 1075,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 1075,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 1170,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 1170,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      },
+      {
+        "seq": 1185,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 1185,
+        "nodeId": "classify",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "scores held"
+      }
+    ],
+    "firings": [
+      {
+        "seq": 17,
+        "nodeId": "classify",
+        "keyHash": "e3b0c44298fc1c149afbf4c8996fb924:0",
+        "key": "singleton",
+        "firedAt": "2026-03-02T09:00:00.000Z",
+        "payload": {
+          "document": "d0c00001-0000-4000-8000-000000000007"
+        },
+        "documentIds": ["d0c00001-0000-4000-8000-000000000007"]
+      }
+    ]
+  },
+  "backtest": {
+    "events": 1220,
+    "days": 90,
+    "firings": 0,
+    "reachByNode": {
+      "classify": 24
+    },
+    "totalReaches": 24,
+    "unboundedNodes": []
+  }
+}

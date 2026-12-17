@@ -783,6 +783,15 @@ export class WatchStateStore {
     return cells[0] ?? null;
   }
 
+  /** Bound a node's retry queue across every key, without reading its payloads. */
+  atCellLimit(watchId: string, nodeId: string, limit: number): boolean {
+    return (
+      this.db
+        .prepare("SELECT 1 FROM node_cells WHERE watch_id = ? AND node_id = ? LIMIT 1 OFFSET ?")
+        .get(watchId, nodeId, limit - 1) !== undefined
+    );
+  }
+
   /** The next free instance ordinal for a key. */
   nextInstance(watchId: string, nodeId: string, keyHash: string): number {
     const row = this.db

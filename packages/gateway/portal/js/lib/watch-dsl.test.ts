@@ -56,6 +56,31 @@ afterEach(async () => {
   await __setLocaleForTest("en");
 });
 
+test("a decision is an immediate classification over incoming evidence", () => {
+  const node = {
+    id: "classify",
+    type: "decision",
+    labels: ["delay", "other"],
+    question: "Does the schedule change?",
+    fire_when: "delay >= 0.8",
+  };
+  expect(watchNodeTraits(node.type)).toEqual({
+    source: false,
+    cancellable: false,
+    firedBy: false,
+    stateful: false,
+  });
+  expect(watchNodeSummary(node)).toBe(node.question);
+  expect(watchPropositions({ nodes: [node] })).toEqual([
+    {
+      kind: "decision",
+      nodeId: node.id,
+      proposition: node.question,
+      outputSchema: { delay: "number", other: "number" },
+    },
+  ]);
+});
+
 describe("the item node's traits", () => {
   test("it is a stateless trip-wire that reports no branch", () => {
     const node = itemNode();

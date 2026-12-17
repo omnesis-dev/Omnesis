@@ -54,7 +54,9 @@ describe("scripted fixtures", () => {
       // sibling now, and asking the old question silently dropped eight watches
       // out of this guarantee while the test stayed green on the three that
       // still use a bare `llm` node.
-      return watch.nodes.some((node) => node.type === "llm" || "judge" in node);
+      return watch.nodes.some(
+        (node) => node.type === "llm" || node.type === "decision" || "judge" in node,
+      );
     });
 
     expect(needsScript.length, "no watch in the corpus reaches a model").toBeGreaterThan(0);

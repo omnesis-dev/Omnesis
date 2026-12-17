@@ -96,6 +96,7 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
     "NODE_MISSING_INPUTS",
     "SINK_INPUT_UNKNOWN",
   ],
+  "investigation-missing-horizon": ["INVESTIGATION_SCOPE_INVALID"],
   "investigation-leash-and-unbounded-state": [
     "LINT_INFINITE_DEADLINE",
     "LINT_INVESTIGATION_WITHOUT_BUDGET",
@@ -143,6 +144,7 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
   ],
   "semantic-match-on-unindexed-source": ["RECALL_SOURCE_NOT_INDEXED"],
   "sequence-order-mismatch": ["SEQUENCE_ORDER_MISMATCH"],
+  "shadow-decision-notifies": ["DECISION_REQUIRES_INDEPENDENT_JUDGE"],
   "spawn-with-cancel-input": ["SPAWN_WITH_CANCEL_INPUT"],
   "spawn-without-max-live": ["SPAWN_REQUIRES_MAX_LIVE_INSTANCES"],
   "sql-missing-fires-and-alias": ["SQL_MISSING_FIRES_COLUMN", "SQL_SELECT_ITEM_UNALIASED"],
