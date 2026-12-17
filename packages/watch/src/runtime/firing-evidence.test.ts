@@ -41,6 +41,26 @@ const FIRED_AT = "2026-05-04T09:15:00.000Z";
 const QUOTE = "d1e2f3a4-0000-4000-8000-000000000001";
 const ATTACHMENT = "d1e2f3a4-0000-4000-8000-000000000002";
 
+it("distinguishes two items in one document fired on the same tick after restart", () => {
+  const path = join(tempDir(), "items.db");
+  const store = new WatchStateStore(path);
+  for (const id of ["first", "second"])
+    store.recordFiring("w", -7, "node", id + ":0", FIRED_AT, {}, null, [QUOTE], false, [
+      { id, docId: QUOTE, at: FIRED_AT },
+    ]);
+  store.close();
+  const reopened = new WatchStateStore(path);
+  try {
+    expect(reopened.firingItems("w", -7, "node", "second:0")).toEqual([
+      { id: "second", docId: QUOTE, at: FIRED_AT },
+    ]);
+    expect(reopened.firingItems("w", -7, "node", "second:1")).toEqual([]);
+    expect(reopened.firingItems("other", -7, "node", "second:0")).toEqual([]);
+  } finally {
+    reopened.close();
+  }
+});
+
 describe("what a firing was reached through", () => {
   it("survives a restart, in the order it was collected", () => {
     // Order is the runtime's, not the ids'. A join over two document arms

@@ -17,6 +17,8 @@ import { parseValueType } from "../dsl/value-type.js";
 import { parseCron } from "../time/cron.js";
 import { normalizeForMatch, type LexicalArm } from "../runtime/lexical.js";
 import { compileWatchPattern, MAX_PATTERNS_PER_ARM } from "../runtime/pattern.js";
+import { instantMs } from "../time/instant.js";
+import { checkBinding } from "./binding.js";
 import { analyzeSql } from "./sql.js";
 import { sourceIdsOf, type ValidationContext } from "./context.js";
 import type {
@@ -54,20 +56,8 @@ const MAX_IDENTIFIER_TOKEN_LENGTH = 64;
 const FLOOD_PRONE_SHARE = 0.2;
 const NOTABLE_SHARE = 0.05;
 
-/**
- * ISO-8601 with an explicit zone. `Date.parse` is deliberately not the check:
- * the spec leaves non-ISO input implementation-defined, so it accepts
- * `"March 5, 2026"`, rolls `"2026-02-30"` over into March, and reads a
- * zone-less string as host-local time — none of which the message claims.
- */
-const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
-
 export function isIsoInstant(text: string): boolean {
-  if (!ISO_INSTANT.test(text)) return false;
-  const parsed = Date.parse(text);
-  if (!Number.isFinite(parsed)) return false;
-  // A syntactically fine `2026-02-30T00:00:00Z` rolls over; reject the roll.
-  return new Date(parsed).toISOString().slice(0, 10) === text.slice(0, 10);
+  return instantMs(text) !== null;
 }
 
 export class SourceChecker {
@@ -320,6 +310,8 @@ export class SourceChecker {
       }
     }
 
+    if (node.filter.bind) checkBinding(this.ctx, node, node.filter.bind, path);
+
     (node.filter.metadata ?? []).forEach((predicate, i) => {
       this.checkMetadataPredicate(sourceIds, predicate, `${path}/filter/metadata/${i}`);
     });
@@ -502,7 +494,21 @@ export class SourceChecker {
     path: string,
   ): void {
     for (const [field, type] of Object.entries(judge.output_schema)) {
-      if (parseValueType(type) !== null) continue;
+      const parsed = parseValueType(type);
+      if (parsed) {
+        if (
+          (field === "decision" && parsed.kind !== "boolean") ||
+          (field === "because" && parsed.kind !== "string")
+        ) {
+          this.ctx.diag.error(
+            "TYPE_MISMATCH",
+            `${path}/judge/output_schema/${field}`,
+            "The decision field is boolean and because is a diagnostic string.",
+            { field, value: type },
+          );
+        }
+        continue;
+      }
       this.ctx.diag.error(
         "TYPE_EXPRESSION_INVALID",
         `${path}/judge/output_schema/${field}`,

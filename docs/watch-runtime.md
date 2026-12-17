@@ -57,6 +57,107 @@ The journal is part of `omnesis backup`. That matters more than it sounds: the
 event stream can be replayed from the corpus, but a watch's definition — what
 you asked to be told about — is held nowhere else.
 
+## Replaying changing evidence
+
+- [Identity binding](watch-binding.md) matches a source-reported handle even
+  before it has a directory entry. A dynamic binding can join later events.
+- [Evidence deadlines](watch-deadlines.md) let a keyed wait follow an
+  upstream timestamp, including replacements and cancellations.
+- [Collections](watch-collection.md) retain one current contribution per
+  member of a bounded group. Prefer SQL for large or historical aggregates.
+
+During preflight each document or non-removal item arrival contributes at
+most one structural outcome per corresponding source node. The report counts
+admissions and first exclusions before recall or judging, including events
+the engine can skip. This is a diagnostic on the replay window. It cannot
+prove that a missing document was indexed or that a model would accept it.
+It adds no persistent record of rejected documents.
+
+## Model nodes
+
+The live compiler is told when the separate decision role is unavailable.
+A negative judge reply may omit extraction fields. A positive one must
+provide the declared values. A partial extraction from a negative reply
+is discarded as a unit so a later assessment cannot reuse it.
+
+A decision classifies the explicitly projected payload. An enforcing node needs
+a complete distribution from the decision role. The labels are mutually
+exclusive and the scores must sum to one within 0.001. A backend returning
+only the winning label cannot serve this node. Attach this example to a
+source named `mail` that projects its title and document id.
+
+```json
+{
+  "id": "route",
+  "type": "decision",
+  "inputs": { "mail": { "role": "arm" } },
+  "mode": "shadow",
+  "question": "Does this ask the owner to sign something?",
+  "labels": ["signature_requested", "other"],
+  "fire_when": "signature_requested >= 0.8"
+}
+```
+
+Wire this straight to an LLM arm. Shadow records the proposed classification
+and passes all inputs unchanged. Compare its proposed pass/hold with the
+independent review, checking misses and extra nominations as well as calls
+and latency. For a reviewer with one arm, `omnesis watch trace <id>` compares
+unique predictions and answers at the same journal sequence. Precision and
+recall measure agreement with the reviewer in this trace window. Ambiguous
+or unanswered pairs are counted separately. Calibrate separately for each model. Enforce with
+`escalate_below` to keep passing ambiguous or unavailable scores for review.
+Both forms omit `output_map`. A plain enforcing gate emits the scores,
+supports an output map and parks unavailable decisions for up to 48 hours,
+at most 50 at a time per node. Overflow appears as a refused transition.
+
+An explicit LLM verdict supplies its own boolean `decision` when declared.
+The provider checks the other fields against their declared types. Missing
+or malformed fields produce an unanswered judgement. The optional
+`fire_when` predicate reads only these fields and can veto a match.
+Keep `because` for diagnostics. Use declared fields for durable output.
+
+Accumulation persists the most recent signal, the prior assessment, a count
+and eight ordered historical inputs with their assessments in the cell.
+Each snapshot is clipped at 1,600 characters of JSON. The host labels
+assessments as fallible. Retries and broadcasts do not count as new inputs.
+Legacy merged state is marked unverified on the next arm. Timers catch up
+one boundary at a time when the next question depends on an earlier answer.
+
+An investigation uses the Watch judge completion role. Each turn requests
+one named read with JSON arguments or returns a verdict. The host enforces
+the tool allowlist, horizon, source list, document ceiling and budget.
+The optional source list selects source families or exact accounts.
+The horizon must be a whole number of milliseconds and at most 3,660 days
+including weekends. Event observations and timer boundaries anchor the
+window. Scope limits tool reads. The incoming graph payload remains explicit
+evidence, so filter and project it separately. A completed investigation’s
+redacted exchange reports the tool name, result count and partial flag per
+read. It omits arguments, record identifiers and returned text.
+
+| Tool            | Arguments                             | Result                                                                                                                                           |
+| --------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `search`        | `query`, optional `match`             | Literal phrase by default. `all` requires all whitespace-separated terms (up to 12) in one title and body sample of up to 8,000 body characters. |
+| `open_document` | `id`                                  | A bounded document excerpt                                                                                                                       |
+| `find_people`   | `query`                               | Named participants evidenced in permitted text                                                                                                   |
+| `related`       | `id`                                  | Visible documents linked in either direction                                                                                                     |
+| `analytics`     | `group_by` equal to `day` or `source` | Document counts in the sample                                                                                                                    |
+
+The recent sample covers at most 512 candidates across at most 256 source
+accounts. Search returns up to eight hits. A partial result cannot establish
+absence. The default scope returns up to 20 distinct documents across calls
+(maximum 100). The default budget is four tool calls and 16,000 tokens
+(maxima 32 and 120,000). Each completion reserves the input byte length and
+the full output allowance, so the budget can stop a review early. A tool
+turn and the final verdict each spend a daily model call. Tool transcripts
+are transient. Declared output, including any summary, can persist and reach
+delivery. A declared `supporting_doc_ids` must cite returned documents.
+
+A historical probe counts nominations, including possible independent
+reviews, and reports the allowance for reached investigations. It executes
+no tools. Scripted replay supplies verdicts and scores through the same
+provider port. An old experimental investigation with missing scope or
+unsupported tool names needs review and recompilation before it can read.
+
 ## Watching the items of a document
 
 Some sources send one document for many things: a day of a chat is one
@@ -999,6 +1100,14 @@ and then researches the corpus like any other question. Its reply passes through
 the reviewer and the ledger on its way out, which is what makes the research
 safe: the evidence says _which_ occurrence is under discussion, and the reviewer
 decides what may be said about it.
+
+When an MCP connection asks about a specific firing, the gateway uses the
+approved watch ID and the complete event key to look up the recorded items.
+The private Answer turn receives the condition, firing time and current excerpts
+with their authors and times. Each reference must still resolve in the approved
+document at the recorded item time. Missing words, a moved item or revoked
+access make the answer unavailable. A whole-document firing has no item focus.
+Polls and webhooks carry no excerpts.
 
 ### What the run did
 

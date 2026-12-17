@@ -1,0 +1,59 @@
+{
+  "trace": {
+    "watch": "distinct-mail-threads",
+    "records": [
+      {
+        "seq": 17,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 17,
+        "nodeId": "threads",
+        "key": "singleton",
+        "transition": "held",
+        "detail": "collection count 1, predicate false"
+      },
+      {
+        "seq": 59,
+        "nodeId": "mail",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 59,
+        "nodeId": "threads",
+        "key": "singleton",
+        "transition": "fired",
+        "detail": "collection count 2, predicate true"
+      }
+    ],
+    "firings": [
+      {
+        "seq": 59,
+        "nodeId": "threads",
+        "keyHash": "e3b0c44298fc1c149afbf4c8996fb924:0",
+        "key": "singleton",
+        "firedAt": "2026-03-05T08:30:00.000Z",
+        "payload": {
+          "count": 2
+        },
+        "documentIds": [
+          "d0c00001-0000-4000-8000-000000000007",
+          "d0c00001-0000-4000-8000-000000000002"
+        ]
+      }
+    ],
+    "ended": "fired"
+  },
+  "backtest": {
+    "events": 59,
+    "days": 4,
+    "firings": 1,
+    "reachByNode": {},
+    "totalReaches": 0,
+    "unboundedNodes": [],
+    "endedEarly": "fired"
+  }
+}

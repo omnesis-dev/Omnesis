@@ -4307,7 +4307,7 @@
               aria-selected="false"
               data-wt-tab="payment"
             >
-              Unexplained payment
+              Payment mismatch
             </button>
           </div>
 
@@ -5888,8 +5888,11 @@
           >
             <p class="wt-ask">
               <span class="wt-ask-mark" aria-hidden="true">&ldquo;</span>Tell me when an unusually
-              large payment is made and it can't be explained by a bill I received or a
-              subscription.<span class="wt-ask-mark" aria-hidden="true">&rdquo;</span>
+              large payment conflicts with a bill or subscription record.<span
+                class="wt-ask-mark"
+                aria-hidden="true"
+                >&rdquo;</span
+              >
             </p>
             <div class="wt-showcase">
               <div class="wt-code-cell">
@@ -5914,8 +5917,8 @@
                         >&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key">&quot;nl_query&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str"
-                          >&quot;Tell me when an unusually large payment is made and it can't be
-                          explained by a bill I received or a subscription.&quot;</span
+                          >&quot;Tell me when an unusually large payment conflicts with a bill or
+                          subscription record.&quot;</span
                         >,</span
                       >
                       <span class="buf-ln">5</span>
@@ -6101,51 +6104,75 @@
                           class="buf-key"
                           >&quot;p99&quot;</span
                         ><span class="buf-val">:</span>
-                        <span class="buf-str">&quot;p99&quot;</span></span
+                        <span class="buf-str">&quot;p99&quot;</span>,</span
                       >
                       <span class="buf-ln" data-buf-node="above_p99">34</span>
                       <span data-buf-node="above_p99"
-                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}</span
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
+                          class="buf-key"
+                          >&quot;merchant&quot;</span
+                        ><span class="buf-val">:</span>
+                        <span class="buf-str">&quot;$n.spend.merchant&quot;</span>,</span
                       >
                       <span class="buf-ln" data-buf-node="above_p99">35</span>
+                      <span data-buf-node="above_p99"
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
+                          class="buf-key"
+                          >&quot;amount&quot;</span
+                        ><span class="buf-val">:</span>
+                        <span class="buf-str">&quot;$n.spend.amount&quot;</span>,</span
+                      >
+                      <span class="buf-ln" data-buf-node="above_p99">36</span>
+                      <span data-buf-node="above_p99"
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
+                          class="buf-key"
+                          >&quot;currency&quot;</span
+                        ><span class="buf-val">:</span>
+                        <span class="buf-str">&quot;$n.spend.currency&quot;</span></span
+                      >
+                      <span class="buf-ln" data-buf-node="above_p99">37</span>
+                      <span data-buf-node="above_p99"
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}</span
+                      >
+                      <span class="buf-ln" data-buf-node="above_p99">38</span>
                       <span data-buf-node="above_p99">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},</span>
-                      <span class="buf-ln" data-buf-node="explained">36</span>
+                      <span class="buf-ln" data-buf-node="explained">39</span>
                       <span data-buf-node="explained">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{</span>
-                      <span class="buf-ln" data-buf-node="explained">37</span>
+                      <span class="buf-ln" data-buf-node="explained">40</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;id&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;explained&quot;</span>,</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">38</span>
+                      <span class="buf-ln" data-buf-node="explained">41</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;type&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;llm&quot;</span>,</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">39</span>
+                      <span class="buf-ln" data-buf-node="explained">42</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;mode&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;investigation&quot;</span>,</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">40</span>
+                      <span class="buf-ln" data-buf-node="explained">43</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;inputs&quot;</span
                         ><span class="buf-val">:</span> {</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">41</span>
+                      <span class="buf-ln" data-buf-node="explained">44</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
                           class="buf-key"
                           >&quot;above_p99&quot;</span
                         ><span class="buf-val">:</span> {</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">42</span>
+                      <span class="buf-ln" data-buf-node="explained">45</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
                           class="buf-key"
@@ -6153,41 +6180,78 @@
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;arm&quot;</span></span
                       >
-                      <span class="buf-ln" data-buf-node="explained">43</span>
+                      <span class="buf-ln" data-buf-node="explained">46</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">44</span>
+                      <span class="buf-ln" data-buf-node="explained">47</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">45</span>
+                      <span class="buf-ln" data-buf-node="explained">48</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;proposition&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str"
-                          >&quot;This charge is explained by something already in the corpus: a bill
-                          or invoice received for it, or a recurring subscription with proof of it —
-                          a confirmation, a renewal notice, or earlier charges of the same shape
-                          from the same merchant.&quot;</span
+                          >&quot;A bill, renewal notice or subscription record for this merchant
+                          conflicts with the charge amount. Give the conflicting evidence in
+                          proof.&quot;</span
                         >,</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">46</span>
+                      <span class="buf-ln" data-buf-node="explained">49</span>
+                      <span data-buf-node="explained"
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
+                          >&quot;tools&quot;</span
+                        ><span class="buf-val">:</span> [</span
+                      >
+                      <span class="buf-ln" data-buf-node="explained">50</span>
+                      <span data-buf-node="explained"
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
+                          class="buf-str"
+                          >&quot;search&quot;</span
+                        >,</span
+                      >
+                      <span class="buf-ln" data-buf-node="explained">51</span>
+                      <span data-buf-node="explained"
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
+                          class="buf-str"
+                          >&quot;open_document&quot;</span
+                        ></span
+                      >
+                      <span class="buf-ln" data-buf-node="explained">52</span>
+                      <span data-buf-node="explained"
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;],</span
+                      >
+                      <span class="buf-ln" data-buf-node="explained">53</span>
+                      <span data-buf-node="explained"
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
+                          >&quot;on_collision&quot;</span
+                        ><span class="buf-val">:</span>
+                        <span class="buf-str">&quot;reset&quot;</span>,</span
+                      >
+                      <span class="buf-ln" data-buf-node="explained">54</span>
+                      <span data-buf-node="explained"
+                        >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
+                          >&quot;deadline&quot;</span
+                        ><span class="buf-val">:</span>
+                        <span class="buf-str">&quot;1 day&quot;</span>,</span
+                      >
+                      <span class="buf-ln" data-buf-node="explained">55</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;output_schema&quot;</span
                         ><span class="buf-val">:</span> {</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">47</span>
+                      <span class="buf-ln" data-buf-node="explained">56</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
                           class="buf-key"
-                          >&quot;explained&quot;</span
+                          >&quot;conflict&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;bool&quot;</span>,</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">48</span>
+                      <span class="buf-ln" data-buf-node="explained">57</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
                           class="buf-key"
@@ -6195,24 +6259,24 @@
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;string&quot;</span></span
                       >
-                      <span class="buf-ln" data-buf-node="explained">49</span>
+                      <span class="buf-ln" data-buf-node="explained">58</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">50</span>
+                      <span class="buf-ln" data-buf-node="explained">59</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;fire_when&quot;</span
                         ><span class="buf-val">:</span>
-                        <span class="buf-str">&quot;NOT explained&quot;</span>,</span
+                        <span class="buf-str">&quot;conflict&quot;</span>,</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">51</span>
+                      <span class="buf-ln" data-buf-node="explained">60</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;scope&quot;</span
                         ><span class="buf-val">:</span> {</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">52</span>
+                      <span class="buf-ln" data-buf-node="explained">61</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
                           class="buf-key"
@@ -6220,41 +6284,41 @@
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;180 days&quot;</span></span
                       >
-                      <span class="buf-ln" data-buf-node="explained">53</span>
+                      <span class="buf-ln" data-buf-node="explained">62</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">54</span>
+                      <span class="buf-ln" data-buf-node="explained">63</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;budget&quot;</span
                         ><span class="buf-val">:</span> {</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">55</span>
+                      <span class="buf-ln" data-buf-node="explained">64</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
                           class="buf-key"
                           >&quot;tool_calls&quot;</span
                         ><span class="buf-val">:</span> <span class="buf-num">12</span>,</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">56</span>
+                      <span class="buf-ln" data-buf-node="explained">65</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
                           class="buf-key"
                           >&quot;tokens&quot;</span
                         ><span class="buf-val">:</span> <span class="buf-num">40000</span></span
                       >
-                      <span class="buf-ln" data-buf-node="explained">57</span>
+                      <span class="buf-ln" data-buf-node="explained">66</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">58</span>
+                      <span class="buf-ln" data-buf-node="explained">67</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;output_map&quot;</span
                         ><span class="buf-val">:</span> {</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">59</span>
+                      <span class="buf-ln" data-buf-node="explained">68</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span
                           class="buf-key"
@@ -6262,74 +6326,74 @@
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;proof&quot;</span></span
                       >
-                      <span class="buf-ln" data-buf-node="explained">60</span>
+                      <span class="buf-ln" data-buf-node="explained">69</span>
                       <span data-buf-node="explained"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}</span
                       >
-                      <span class="buf-ln" data-buf-node="explained">61</span>
+                      <span class="buf-ln" data-buf-node="explained">70</span>
                       <span data-buf-node="explained">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}</span>
-                      <span class="buf-ln">62</span>
+                      <span class="buf-ln">71</span>
                       <span>&nbsp;&nbsp;&nbsp;&nbsp;],</span>
-                      <span class="buf-ln" data-buf-node="__sink">63</span>
+                      <span class="buf-ln" data-buf-node="__sink">72</span>
                       <span data-buf-node="__sink"
                         >&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key">&quot;sink&quot;</span
                         ><span class="buf-val">:</span> {</span
                       >
-                      <span class="buf-ln" data-buf-node="__sink">64</span>
+                      <span class="buf-ln" data-buf-node="__sink">73</span>
                       <span data-buf-node="__sink"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;input&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;explained&quot;</span>,</span
                       >
-                      <span class="buf-ln" data-buf-node="__sink">65</span>
+                      <span class="buf-ln" data-buf-node="__sink">74</span>
                       <span data-buf-node="__sink"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;output_map&quot;</span
                         ><span class="buf-val">:</span> {</span
                       >
-                      <span class="buf-ln" data-buf-node="__sink">66</span>
+                      <span class="buf-ln" data-buf-node="__sink">75</span>
                       <span data-buf-node="__sink"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;evidence&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;$n.spend.txn_key&quot;</span>,</span
                       >
-                      <span class="buf-ln" data-buf-node="__sink">67</span>
+                      <span class="buf-ln" data-buf-node="__sink">76</span>
                       <span data-buf-node="__sink"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;merchant&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;$n.spend.merchant&quot;</span>,</span
                       >
-                      <span class="buf-ln" data-buf-node="__sink">68</span>
+                      <span class="buf-ln" data-buf-node="__sink">77</span>
                       <span data-buf-node="__sink"
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;proof&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;$n.explained.proof&quot;</span></span
                       >
-                      <span class="buf-ln" data-buf-node="__sink">69</span>
+                      <span class="buf-ln" data-buf-node="__sink">78</span>
                       <span data-buf-node="__sink">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}</span>
-                      <span class="buf-ln" data-buf-node="__sink">70</span>
+                      <span class="buf-ln" data-buf-node="__sink">79</span>
                       <span data-buf-node="__sink">&nbsp;&nbsp;&nbsp;&nbsp;},</span>
-                      <span class="buf-ln">71</span>
+                      <span class="buf-ln">80</span>
                       <span
                         >&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key">&quot;delivery&quot;</span
                         ><span class="buf-val">:</span> {</span
                       >
-                      <span class="buf-ln">72</span>
+                      <span class="buf-ln">81</span>
                       <span
                         >&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="buf-key"
                           >&quot;kind&quot;</span
                         ><span class="buf-val">:</span>
                         <span class="buf-str">&quot;omnesis-notify&quot;</span></span
                       >
-                      <span class="buf-ln">73</span>
+                      <span class="buf-ln">82</span>
                       <span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
-                      <span class="buf-ln">74</span>
+                      <span class="buf-ln">83</span>
                       <span>&nbsp;&nbsp;}</span>
-                      <span class="buf-ln">75</span>
+                      <span class="buf-ln">84</span>
                       <span>}</span>
                     </div>
                   </div>
@@ -6455,7 +6519,8 @@
                           />
                           <path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></svg
                         >LLM investigation</span
-                      ><span class="wd-badge">horizon 180 days</span></span
+                      ><span class="wd-badge">horizon 180 days</span
+                      ><span class="wd-badge">collision: reset</span></span
                     >
                   </div>
                   <div

@@ -24,6 +24,17 @@
  * read every chat it listed, and only while Beeper reports the account
  * connected.
  *
+ * A chat's activity is not the whole story: Beeper leaves it where it was
+ * when someone replies only in a thread (Slack, Discord, Matrix). So a walk
+ * that starts from a watermark first searches the account's messages sent
+ * after the floor, and a chat counts as active at its newest message there
+ * when that is later than what the chat list says. A chat the search found
+ * that the listing does not reach is read all the same.
+ *
+ * A reply names the message it answers. When that message is older than the
+ * days a chat's read covers, it is fetched on its own, so the reply's parent
+ * is named in that older day's document.
+ *
  * One bounded step per `sync()` call (the account list, one page of the chat
  * list, or a few chats), with the cursor handed back in between, so a cycle
  * that stops (Beeper was closed) resumes where it was. Polling the list is the
@@ -131,11 +142,15 @@ export class BeeperSource {
       if (pass.walked || pass.queue?.length === 0) return this.finish(cur, pass, signal);
       delete pass.queue;
       const account = this.opts.account;
-      const floor = this.floorFor(cur.accounts?.[account]?.watermark);
+      const watermark = cur.accounts?.[account]?.watermark;
+      const floor = this.floorFor(watermark);
       pass.walk = {
         account,
         floor,
-        target: cur.accounts?.[account]?.watermark ?? floor,
+        target: watermark ?? floor,
+        // A first walk reads every chat above the history window whole, so
+        // only a walk from a watermark has replies to look for.
+        ...(watermark !== undefined ? { searching: true, searched: {} } : {}),
         listing: true,
         pending: [],
         seen: {},
@@ -150,6 +165,11 @@ export class BeeperSource {
         hasMore: true,
         ...(deleted.length > 0 ? { deletedExternalIds: deleted } : {}),
       });
+    }
+
+    if (walk.searching) {
+      await this.searchPage(pass, walk, signal);
+      return syncPage([], cur, { hasMore: true });
     }
 
     if (walk.listing) {
@@ -216,7 +236,50 @@ export class BeeperSource {
     return skipped;
   }
 
-  /** One page of the chat list; queues every changed chat above the floor. */
+  /** One page of the account's messages sent after the floor; notes each chat's newest. */
+  private async searchPage(
+    pass: BeeperPass,
+    walk: BeeperWalk,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const page = await this.opts.client.searchMessages(
+      { accountId: walk.account, after: walk.floor, cursor: walk.searchCursor },
+      signal,
+    );
+    // Not counted as skipped: an unreadable message is counted when its chat is read.
+    if (page.skipped > 0)
+      log.warn(`Skipped ${page.skipped} unreadable messages in the message search`);
+    const searched = (walk.searched ??= {});
+    for (const hit of page.items) {
+      // The filter is the server's; a message of another account is never taken on trust.
+      if (hit.accountId !== undefined && hit.accountId !== walk.account) continue;
+      if (hit.time <= walk.floor) continue;
+      searched[hit.chatId] = Math.max(searched[hit.chatId] ?? hit.time, hit.time);
+    }
+    walk.searchPages = (walk.searchPages ?? 0) + 1;
+
+    const stuck = page.oldestCursor !== undefined && page.oldestCursor === walk.searchCursor;
+    if (stuck) log.warn("Beeper returned the same message-search cursor twice; ending the search");
+    const capped = walk.searchPages >= this.tuning.maxSearchPages;
+    if (capped && page.hasMore) {
+      log.info(
+        `Searched ${walk.searchPages} pages of recent messages; older ones wait for their chat's next activity`,
+      );
+    }
+    if (capped || !page.hasMore || !page.oldestCursor || stuck) {
+      walk.searching = false;
+      delete walk.searchCursor;
+      delete walk.searchPages;
+      return;
+    }
+    walk.searchCursor = page.oldestCursor;
+  }
+
+  /**
+   * One page of the chat list; queues every changed chat above the floor.
+   * Once the listing ends, queues the changed chats the search found that it
+   * did not reach.
+   */
   private async listPage(
     pass: BeeperPass,
     walk: BeeperWalk,
@@ -237,7 +300,10 @@ export class BeeperSource {
     for (const chat of page.items) {
       // The filter is the server's; a chat of another account is never taken on trust.
       if (chat.accountID !== walk.account) continue;
-      const activity = chat.lastActivity;
+      const found = walk.searched?.[chat.id];
+      if (found !== undefined) delete walk.searched![chat.id];
+      const activity =
+        found === undefined ? chat.lastActivity : Math.max(chat.lastActivity ?? found, found);
       // A chat with no activity has no message to place on a day.
       if (activity === undefined) continue;
       if (activity <= walk.floor) {
@@ -265,9 +331,29 @@ export class BeeperSource {
     if (reachedFloor || !page.hasMore || !page.oldestCursor || stuck) {
       walk.listing = false;
       delete walk.listCursor;
+      this.queueSearched(walk, recent, queued);
       return;
     }
     walk.listCursor = page.oldestCursor;
+  }
+
+  /** Queue the chats the search found and the listing did not reach, unless unchanged. */
+  private queueSearched(
+    walk: BeeperWalk,
+    recent: Readonly<Record<string, number>>,
+    queued: Set<string>,
+  ): void {
+    for (const [chatId, activity] of Object.entries(walk.searched ?? {})) {
+      walk.target = Math.max(walk.target, activity);
+      if (queued.has(chatId)) continue;
+      if (recent[chatId] === activity) {
+        remember(walk, chatId, activity);
+        continue;
+      }
+      queued.add(chatId);
+      walk.pending.push({ chatId, activityAt: activity });
+    }
+    delete walk.searched;
   }
 
   /**
@@ -301,10 +387,11 @@ export class BeeperSource {
       const read = await this.readMessages(ref.chatId, fromDay, signal);
       skipped += read.skipped;
       if (read.truncated) truncated++;
+      const parents = await this.readParents(ref.chatId, read.messages, read.fromDay, signal);
       try {
         const rendered = normalizeChat(
           chat,
-          read.messages,
+          [...read.messages, ...parents],
           {
             providerId: this.opts.providerId,
             sourceId: this.opts.sourceId,
@@ -393,6 +480,38 @@ export class BeeperSource {
     }
     if (skipped > 0) log.warn(`Skipped ${skipped} unreadable messages in a chat`);
     return { messages, skipped, truncated: false, fromDay };
+  }
+
+  /**
+   * The messages that replies on the rendered days answer and that were not
+   * read with them, because they are older than `fromDay`. They are never
+   * rendered; they place each reply's parent on its own day.
+   */
+  private async readParents(
+    chatId: string,
+    messages: readonly BeeperMessage[],
+    fromDay: string,
+    signal: AbortSignal | undefined,
+  ): Promise<BeeperMessage[]> {
+    const dayStart = utcDayStart(fromDay);
+    const have = new Set(messages.map((m) => m.id));
+    const wanted = new Set<string>();
+    for (const message of messages) {
+      const linked = message.linkedMessageID;
+      if (message.time < dayStart || !linked || have.has(linked)) continue;
+      wanted.add(linked);
+    }
+    const parents: BeeperMessage[] = [];
+    for (const id of [...wanted].slice(0, this.tuning.maxParentsPerChat)) {
+      const parent = await this.opts.client.getMessage(chatId, id, signal);
+      if (parent && parent.time < dayStart) parents.push(parent);
+    }
+    if (wanted.size > this.tuning.maxParentsPerChat) {
+      log.warn(
+        `A chat has ${wanted.size} replies to older messages; ${this.tuning.maxParentsPerChat} were looked up`,
+      );
+    }
+    return parents;
   }
 
   /**

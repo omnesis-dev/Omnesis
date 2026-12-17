@@ -48,6 +48,7 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
     "NODE_MISSING_INPUTS",
     "NODE_UNREACHABLE_FROM_SINK",
   ],
+  "collection-broadcast-arm": ["COLLECTION_INPUT_INVALID"],
   "collision-mode-on-an-instant-sql-node": [
     "COLLISION_MODE_NOT_APPLICABLE",
     "MAX_LIVE_INSTANCES_WITHOUT_SPAWN",
@@ -96,6 +97,7 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
     "NODE_MISSING_INPUTS",
     "SINK_INPUT_UNKNOWN",
   ],
+  "investigation-missing-horizon": ["INVESTIGATION_SCOPE_INVALID"],
   "investigation-leash-and-unbounded-state": [
     "LINT_INFINITE_DEADLINE",
     "LINT_INVESTIGATION_WITHOUT_BUDGET",
@@ -124,6 +126,7 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
   "not-a-watch-at-all": ["DSL_SCHEMA_INVALID"],
   "nullable-reference-into-sql": ["REF_NULLABLE_UNSAFE"],
   "ontology-fingerprint-drift": ["ONTOLOGY_FINGERPRINT_MISMATCH"],
+  "unkeyed-binding": ["IDENTITY_BINDING_INVALID"],
   "person-predicate-names-nobody": ["PERSON_PREDICATE_UNBOUND"],
   "reference-not-upstream": ["NODE_UNREACHABLE_FROM_SINK", "REF_NODE_NOT_UPSTREAM"],
   "reference-targets-do-not-exist": [
@@ -143,6 +146,7 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
   ],
   "semantic-match-on-unindexed-source": ["RECALL_SOURCE_NOT_INDEXED"],
   "sequence-order-mismatch": ["SEQUENCE_ORDER_MISMATCH"],
+  "shadow-decision-notifies": ["DECISION_REQUIRES_INDEPENDENT_JUDGE"],
   "spawn-with-cancel-input": ["SPAWN_WITH_CANCEL_INPUT"],
   "spawn-without-max-live": ["SPAWN_REQUIRES_MAX_LIVE_INSTANCES"],
   "sql-missing-fires-and-alias": ["SQL_MISSING_FIRES_COLUMN", "SQL_SELECT_ITEM_UNALIASED"],
@@ -165,6 +169,7 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
     "REGEX_UNSUPPORTED",
   ],
   "unreachable-node": ["NODE_UNREACHABLE_FROM_SINK"],
+  "wait-unknown-timestamp": ["WAIT_DEADLINE_INVALID"],
 };
 
 function caseNames(): string[] {

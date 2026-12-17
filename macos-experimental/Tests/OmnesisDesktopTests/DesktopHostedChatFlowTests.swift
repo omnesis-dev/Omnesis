@@ -39,7 +39,6 @@ final class DesktopHostedChatFlowTests: XCTestCase {
             "connection": ["url": fixture.url.absoluteString, "token": "gui-fixture-token"],
         ]))
         store.api = try DesktopAPI(connection: connection)
-        let context = try XCTUnwrap(store.apiContext)
         let hosting = NSHostingView(rootView: DesktopRootView().environment(store))
         hosting.frame = NSRect(x: 0, y: 0, width: 1080, height: 740)
         let window = NSWindow(
@@ -60,6 +59,19 @@ final class DesktopHostedChatFlowTests: XCTestCase {
 
         stage = "opening the event stream"
         try await wait { try await fixture.status().streams == 1 }
+        let chat = store.askChat(for: try XCTUnwrap(store.apiContext))
+        @MainActor func waitForPartial(_ text: String, turn: Int) async throws {
+            stage = "receiving answer \(turn) over the event stream"
+            try await wait {
+                // Walking the accessibility tree flushes layout. Let the stream apply the
+                // thinking, tool and text events before asking AppKit to display the turn.
+                guard chat.busy, chat.latestAnswerText == text else { return false }
+                self.stage = "rendering answer \(turn) in the transcript"
+                return try DesktopAccessibilityDriver.contains(text, in: hosting)
+            }
+            let status = try await fixture.status()
+            XCTAssertEqual(status.sends, turn)
+        }
         try await capture(window, name: "hosted-chat-initial")
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
         stage = "finding the actual input control"
@@ -69,12 +81,7 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         try await wait { try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled() }
         try await capture(window, name: "hosted-chat-ready-to-send")
         try DesktopAccessibilityDriver.press("chat-send", in: hosting)
-        stage = "receiving the streaming answer over SSE"
-        try await wait { store.askChat(for: context).latestAnswerText == "The fictional" }
-        let firstStream = try await fixture.status()
-        XCTAssertEqual(firstStream.sends, 1)
-        stage = "rendering the streaming answer"
-        try await wait { try DesktopAccessibilityDriver.contains("The fictional", in: hosting) }
+        try await waitForPartial("The fictional", turn: 1)
         XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-stop", in: hosting).isAccessibilityEnabled())
         try await capture(window, name: "hosted-chat-streaming")
 
@@ -211,18 +218,15 @@ final class DesktopHostedChatFlowTests: XCTestCase {
             ? document.bounds.maxY - transcriptScroll.contentView.bounds.maxY
             : transcriptScroll.contentView.bounds.minY
         XCTAssertLessThanOrEqual(remaining, 44, "Jump must return the real scroll view to the latest message")
-        window.setContentSize(NSSize(width: 1080, height: 740))
 
+        // Keep the verified reading width through Stop. Resizing here can dock the
+        // citations and reflow the transcript while the second answer arrives.
+        try requirePresentation(.closed, in: hosting, window: window, name: "hosted-chat-before-follow-up")
         try DesktopAccessibilityDriver.type("Start another fictional answer", into: "chat-input", in: hosting)
         stage = "enabling Send after actual input"
         try await wait { try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled() }
         try DesktopAccessibilityDriver.press("chat-send", in: hosting)
-        stage = "receiving the streaming answer over SSE"
-        try await wait { store.askChat(for: context).latestAnswerText == "Another fictional" }
-        let secondStream = try await fixture.status()
-        XCTAssertEqual(secondStream.sends, 2)
-        stage = "rendering the streaming answer"
-        try await wait { try DesktopAccessibilityDriver.contains("Another fictional", in: hosting) }
+        try await waitForPartial("Another fictional", turn: 2)
         try DesktopAccessibilityDriver.press("chat-stop", in: hosting)
         stage = "cancelling the actual gateway request"
         try await wait { try await fixture.status().cancels == 1 }
@@ -234,6 +238,7 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         XCTAssertEqual(status.creates, 1, "Answers update the open conversation in place; it is created once")
         XCTAssertEqual(status.sends, 2, "No automatic resend may duplicate a user's message")
         XCTAssertEqual(status.cancels, 1)
+        XCTAssertEqual(status.messages.last?.parts.last?.text, "Another fictional", "Stopping must retain the partial second answer")
         XCTAssertEqual(status.unauthorized, 0)
         XCTAssertTrue(status.messages
             .contains { $0.role == "user" && $0.parts.contains { $0.text == "Summarize the fictional fixture" } })

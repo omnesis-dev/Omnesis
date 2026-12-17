@@ -41,6 +41,8 @@ export type HoldingKind =
   | "suppressing"
   /** Persistence: an arrival still inside the window it is counted against. */
   | "window"
+  /** Collection: at least one member is active. */
+  | "collection"
   /** Join and sequence: an arm has arrived, and the deadline has not passed. */
   | "slots"
   /** Wait: it has not reached the deadline whose expiry is its fire. */
@@ -69,11 +71,13 @@ export interface WatchHoldingSpec {
 const KINDS: Readonly<Record<string, HoldingKind>> = {
   "stateful.cooldown": "suppressing",
   "stateful.persistence": "window",
+  "stateful.collection": "collection",
   "stateful.and": "slots",
   "stateful.threshold": "slots",
   "stateful.sequence": "slots",
   "stateful.wait": "deadline",
   sql: "predicate",
+  decision: "unfired",
   llm: "unfired",
 };
 
@@ -146,6 +150,7 @@ function durationOf(node: Record<string, unknown> | null, kind: HoldingKind): nu
 const HOLDING_KINDS = [
   "suppressing",
   "window",
+  "collection",
   "slots",
   "deadline",
   "predicate",
@@ -217,6 +222,7 @@ export function specRow(spec: WatchHoldingSpec): [string, string, string, number
 export const HOLDING_SQL = `CASE s.kind
       WHEN 'suppressing' THEN c.last_fired_at_ms IS NOT NULL AND c.last_fired_at_ms + s.ms > :now
       WHEN 'window'      THEN (SELECT MAX(a.value) FROM json_each(c.arrivals_json) a) + s.ms > :now
+      WHEN 'collection'  THEN json_extract(c.payload_json, '$.count') > 0
       WHEN 'slots'       THEN c.slots_json <> '{}'
                           AND (c.deadline_at_ms IS NULL OR c.deadline_at_ms > :now)
       WHEN 'deadline'    THEN c.deadline_at_ms IS NULL OR c.deadline_at_ms > :now

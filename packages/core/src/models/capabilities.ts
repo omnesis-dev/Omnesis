@@ -405,7 +405,7 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityRole, CapabilityMeta
     role: "watch-judge",
     title: "Watch judge",
     description:
-      "Makes bounded semantic decisions for Watches whose conditions cannot be decided deterministically. Supports local GGUF, Anthropic, Codex, or OpenAI-compatible Chat Completions; Replay and Responses-only HTTP backends cannot serve this role.",
+      "Evaluates Watch evidence and receives results from read-only tools when a Watch calls for an investigation. Supports local GGUF, Anthropic, Codex, or OpenAI-compatible Chat Completions; Replay and Responses-only HTTP backends cannot serve this role.",
     icon: "scan-search",
     experimental: true,
     section: "cognition",
@@ -442,7 +442,7 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityRole, CapabilityMeta
     description:
       "Makes small routing and scoring decisions: whether an Apple Watch capture asks for a response or is a note to save, and, when the mention worth gate is on, which email dates time queries leave out. Runs on a decision model — Ollaya or Ollama on this machine, TypeSafe Jev, or a hosted decision API — which receives the transcript or email excerpt.",
     experimentalDescription:
-      "In experimental mode, also routes browser Find and helps the Brain prioritize, check memory and task changes, and select observations for briefs, sending that context to the decision model. A local or HTTP chat model that returns token log-probabilities can serve it too, though it may need the decision thresholds moved to match its scores.",
+      "In experimental mode, the model also receives evidence from Watches with decision nodes, routes browser Find and helps the Brain prioritize, check memory and task changes, and select observations for briefs using the supplied context. A local or HTTP chat model that returns token log-probabilities can serve it too, though it may need the decision thresholds moved to match its scores.",
     icon: "scale",
     section: "cognition",
     backendFamily: "typed-decision",

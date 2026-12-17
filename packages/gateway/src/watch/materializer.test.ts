@@ -204,6 +204,28 @@ afterEach(() => {
 });
 
 describe("a document whose people have not settled", () => {
+  it("keeps a source-declared sender key without copying handles or linking a person", async () => {
+    const address = "new-desk@example.org";
+    const after = projection({
+      metadata: {
+        documentType: "email",
+        people: [
+          { role: "sender", identifiers: [{ kind: "email", value: address }] },
+          { role: "contact", emails: ["another@example.com"] },
+        ],
+      },
+    });
+    insertDocument(after, true);
+    queue.pushDocument(upserted(after, null));
+    await build().drain();
+    const [event] = store.read(0, 10);
+    if (event?.kind !== "doc.event") throw new Error("expected a document event");
+    expect(event.payload.bindings).toEqual([
+      { role: "sender", kind: "email", token: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    ]);
+    expect(JSON.stringify(event)).not.toContain(address);
+  });
+
   it("waits rather than journaling an event nobody can key on", async () => {
     const after = projection();
     insertDocument(after, false);

@@ -1,0 +1,39 @@
+{
+  "watch": {
+    "name": "investigation-missing-horizon",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "tick",
+        "type": "source.time",
+        "recurring": "0 9 * * *"
+      },
+      {
+        "id": "judge",
+        "type": "llm",
+        "mode": "investigation",
+        "inputs": {
+          "tick": {
+            "role": "arm"
+          }
+        },
+        "on_collision": "ignore",
+        "deadline": "1 hours",
+        "proposition": "Something notable happened today",
+        "tools": ["search"],
+        "output_schema": {
+          "decision": "bool"
+        },
+        "fire_when": "decision",
+        "budget": {
+          "tokens": 16000,
+          "tool_calls": 4
+        }
+      }
+    ],
+    "sink": {
+      "input": "judge"
+    }
+  }
+}

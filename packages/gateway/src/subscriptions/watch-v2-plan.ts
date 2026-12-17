@@ -141,6 +141,11 @@ export function watchV2FiringKey(input: {
  * built from a guess would open a canvas showing somebody else's moment.
  */
 export function watchV2FiringSeq(eventKey: string, watchId: string): number | null {
+  return watchV2FiringIdentity(eventKey, watchId)?.seq ?? null;
+}
+
+/** A sequence may have multiple keyed firings. Preserve the complete instance hash. */
+export function watchV2FiringIdentity(eventKey: string, watchId: string) {
   const prefix = `${watchId}:`;
   if (!eventKey.startsWith(prefix)) return null;
   const rest = eventKey.slice(prefix.length);
@@ -154,7 +159,9 @@ export function watchV2FiringSeq(eventKey: string, watchId: string): number | nu
   // hand-fired firings below zero, and those are moments the canvas addresses
   // exactly like an arrival.
   if (!/^-?\d+$/.test(seq)) return null;
-  return Number(seq);
+  if (!Number.isSafeInteger(Number(seq))) return null;
+  const identity = { watchId, seq: Number(seq), nodeId, keyHash: hash.join(":") };
+  return watchV2FiringKey(identity) === eventKey ? identity : null;
 }
 
 /**

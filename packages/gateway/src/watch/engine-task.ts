@@ -62,11 +62,13 @@ import {
 import { WATCH_JOURNAL_FILENAME } from "./journal-path.js";
 import { LiveRecall } from "./recall.js";
 import { WatchTraceStore } from "./traces.js";
+import { createInvestigationTools, type InvestigationReads } from "./investigation-tools.js";
 import { readWatchDocumentText } from "./document-text.js";
 import { readWatchItemText, readWatchItemWords, type ItemWordsRequest } from "./item-text.js";
 import { firstPlainWrite } from "./item-coverage.js";
 import { revertItemRevision } from "./item-recompile.js";
 import { WriteLease } from "./write-lease.js";
+import type { DecisionScorer } from "./decision-scorer.js";
 import type { ReplayClock } from "./replay.js";
 import type { WatchLayerHealth } from "./health.js";
 import type { OntologyCoverage } from "./ontology.js";
@@ -147,6 +149,8 @@ export interface WatchV2EngineOptions {
    */
   readonly journalHistories?: JournalHistoryReader;
   readonly documentText?: DocumentTextReader;
+  readonly investigationReads?: InvestigationReads;
+  readonly investigationExclusions?: () => readonly string[];
   /** Reads one item's words and context off the main thread. Absent, read on `ontologyDb`. */
   readonly itemText?: ItemTextReader;
   /** Reads one item's own words for a semantic score. Absent, read on `ontologyDb`. */
@@ -165,6 +169,8 @@ export interface WatchV2EngineOptions {
   readonly tunables?: WatchV2EngineTunables;
   readonly getEmbedder: () => { embedQuery(text: string): Promise<number[]> } | null;
   readonly getCompleter: () => CompleteCapability | null;
+  readonly canRunWatchModel?: (watchId: string) => boolean;
+  readonly scoreDecision?: DecisionScorer;
   /** Cheap readiness check used by reports; must not instantiate a local model. */
   readonly completerReadiness?: () => { loadable: boolean; reason: string | null };
   /**
@@ -226,6 +232,8 @@ export interface WatchV2Engine {
   readonly definitions: WatchDefinitionStore;
   readonly traces: WatchTraceStore;
   readonly task: PeriodicTask<unknown, EvaluationResult>;
+  /** The exact items for one subscription event. */
+  firingItems(watchId: string, eventKey: string): FiringItem[];
   /** What a watch has said. Keyed by the definition's id, not its DSL name. */
   firings(
     watchId: string,
@@ -506,12 +514,19 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     // provider after an operator switches or disables the role.
     completer: () => null,
     acquireCompleter: completer.acquire,
+    canRunWatchModel: options.canRunWatchModel,
+    ...(options.scoreDecision ? { scoreDecision: options.scoreDecision } : {}),
     budget: {
       dailyCap: options.tunables?.judge?.dailyCap ?? DEFAULT_JUDGE_BUDGET.dailyCap,
       perWatchDailyCap:
         options.tunables?.judge?.perWatchDailyCap ?? DEFAULT_JUDGE_BUDGET.perWatchDailyCap,
     },
     enrichEvidence: createJudgeEvidenceReader(options.ontologyDb),
+    createInvestigationTools: createInvestigationTools(
+      options.ontologyDb,
+      options.investigationReads,
+      options.investigationExclusions,
+    ),
     // Recorded beside the traces, on the admin connection, so a decision
     // outlives the process that made it — and through the same lease as every
     // other write to that file, because the engine and the materializer write
@@ -668,6 +683,7 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     definitions,
     traces,
     task,
+    firingItems: (watchId, eventKey) => host.firingItems(watchId, eventKey),
     firings: (watchId, limit) => host.firings(watchId, limit),
     deliveries: (watchId) => host.deliveries(watchId),
     reconcilePushRetryOutcomes: (outcomes) => host.reconcilePushRetryOutcomes(outcomes),
@@ -718,7 +734,7 @@ export function watchCompleterCache(
   key?: () => string,
 ): {
   get: () => CompleteCapability | null;
-  acquire: () => { completer: CompleteCapability; release(): void } | null;
+  acquire: () => { completer: CompleteCapability; isCurrent(): boolean; release(): void } | null;
   dispose: () => Promise<void>;
 } {
   interface Entry {
@@ -827,6 +843,8 @@ export function watchCompleterCache(
       let released = false;
       return {
         completer: facade,
+        isCurrent: () =>
+          !released && !entry.retired && held === entry && (!key || key() === heldKey),
         release: () => {
           if (released) return;
           released = true;

@@ -134,6 +134,14 @@ function WatchEngineReport() {
   const latency = report?.evaluation ?? null;
   const delivery = report?.delivery ?? null;
   const judge = report?.judge ?? null;
+  const active = Array.isArray(report?.watches)
+    ? report.watches.filter((watch) => watch?.status === "active")
+    : [];
+  const needsJudge = active.some((watch) => watch.judgeRequired !== false);
+  const decision = active.some((watch) => ["required", "optional"].includes(watch.decisionUse))
+    ? report?.decision
+    : null;
+  const needsDecision = active.some((watch) => watch.decisionUse === "required");
   const compiles = report?.compiles ?? null;
 
   return html`<div class="watch-engine">
@@ -167,16 +175,20 @@ function WatchEngineReport() {
         ${liveness?.journalHeadAt ? html`<${ReportCard} label=${t("debug.watch.journalHeadAt")} value=${formatPrivacyRelativeDate(Date.parse(liveness.journalHeadAt))} />` : null}
       </div>
     </section>
-    ${compiles || judge || delivery ? html`<section class="debug-section">
+    ${compiles || judge || decision || delivery ? html`<section class="debug-section">
       <h2 class="debug-section-title">${t("debug.watch.workTitle")}</h2>
       <div class="debug-queue-cards">
         ${compiles ? html`<${ReportCard} label=${t("debug.watch.compiles")}
           value=${compiles.accepting === false ? t("debug.watch.compilesClosed", { count: compiles.running }) : compiles.running}
           tone=${compiles.accepting === false ? "warning" : null} />` : null}
         ${judge ? html`<${ReportCard} label=${t("debug.watch.judge")}
-          value=${judge.loadable === false ? t("debug.watch.judgeUnavailable") : t("debug.watch.judgeCalls", { calls: judge.calls ?? 0, deferrals: judge.deferrals ?? 0 })}
-          tone=${judge.loadable === false || judge.errors > 0 ? "warning" : null}
-          note=${judge.loadable === false ? judge.reason ?? null : null} />` : null}
+          value=${needsJudge && judge.loadable === false ? t("debug.watch.judgeUnavailable") : t("debug.watch.judgeCalls", { calls: judge.calls ?? 0, deferrals: judge.deferrals ?? 0 })}
+          tone=${(needsJudge && judge.loadable === false) || judge.errors > 0 ? "warning" : null}
+          note=${needsJudge && judge.loadable === false ? judge.reason ?? null : null} />` : null}
+        ${decision ? html`<${ReportCard} label=${t("debug.watch.decision")}
+          value=${decision.loadable ? t("debug.watch.decisionReady") : t("debug.watch.judgeUnavailable")}
+          tone=${needsDecision && !decision.loadable ? "warning" : null}
+          note=${!decision.loadable ? (needsDecision ? decision.reason ?? null : t("debug.watch.decisionFallback")) : null} />` : null}
         ${delivery ? html`<${ReportCard} label=${t("debug.watch.deliveryToday")}
           value=${t("debug.watch.deliveryOfCap", { attempted: delivery.attempted ?? 0, cap: delivery.dailyCap ?? "—" })} />` : null}
       </div>
