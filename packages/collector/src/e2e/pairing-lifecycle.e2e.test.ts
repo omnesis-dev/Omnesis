@@ -33,6 +33,7 @@ import {
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const EXCLUSIVE = "gmail-synth:operator@example.com";
 const REPLICATED = "notes-synth:operator@example.com";
@@ -211,7 +212,7 @@ describe("pairing lifecycle: revoke, repair, re-pair", () => {
       { sourceId: REPLICATED, externalId: "note-1", title: "Workshop checklist" },
       { sourceId: PARTITIONED, externalId: "day-1", title: "Daily activity summary" },
     ]);
-  }, 90_000);
+  }, gatewayBootBudgetMs() + 90_000);
 
   afterAll(async () => {
     await harness.destroy();

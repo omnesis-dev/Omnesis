@@ -32,7 +32,7 @@ describe("Gmail live bootstrap checkpoints through a real gateway", () => {
       sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
     });
     client = new HttpGatewayClient(harness.gatewayUrl, device.token);
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness?.destroy();

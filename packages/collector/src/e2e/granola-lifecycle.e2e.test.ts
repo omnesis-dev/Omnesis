@@ -10,6 +10,7 @@ import { GranolaClient } from "@omnesis/provider-granola/src/client.js";
 import { granolaMeetingsStateSpec } from "@omnesis/provider-granola/src/state.js";
 import { SyncEngine } from "../sync-engine.js";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type {
   GranolaMeetingsCursor,
   GranolaNoteDetail,
@@ -138,7 +139,7 @@ describe("real Granola lifecycle through collector and gateway", () => {
       credentialState: async () => ({ status: "connected" }),
       sources: [source],
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await engine?.stopSyncLoopAndDrain();

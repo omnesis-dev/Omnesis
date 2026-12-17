@@ -13,6 +13,7 @@ import { SourceId, ProviderId } from "@omnesis/types";
 import { E2EHarness } from "./harness.js";
 import { type MockSource } from "./mock-source.js";
 import { getDocumentCount, getJson } from "./helpers.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { DocumentInput } from "@omnesis/types";
 
 const PROVIDER_TYPE = "mock-mail";
@@ -143,7 +144,7 @@ beforeAll(async () => {
   });
 
   await harness.start();
-}, 30000);
+}, gatewayBootBudgetMs() + 30_000);
 
 afterAll(async () => {
   await harness.destroy();

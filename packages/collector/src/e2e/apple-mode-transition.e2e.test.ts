@@ -15,7 +15,10 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { AccountId, SourceType } from "@omnesis/types";
 import { SyntheticE2EHarness, type HarnessDevice } from "./synth-harness.js";
 import { getDocumentCount } from "./helpers.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
+/** Setup boots twice, so it outlasts two boot budgets and the harness reports a slow boot itself. */
+const SETUP_TIMEOUT_MS = 2 * gatewayBootBudgetMs() + 120_000;
 const SOURCE_TYPE = "apple-call-log";
 const ACCOUNT_ID = "john.smith@icloud.example";
 const SOURCE_ID = `${SOURCE_TYPE}:${ACCOUNT_ID}`;
@@ -108,7 +111,7 @@ describe("Apple hybrid source mode transition", () => {
         db.close();
       }
     });
-  }, 120_000);
+  }, SETUP_TIMEOUT_MS);
 
   afterAll(async () => {
     await harness.destroy();

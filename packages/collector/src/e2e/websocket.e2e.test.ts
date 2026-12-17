@@ -16,6 +16,7 @@ import { PROTOCOL_VERSION } from "@omnesis/core";
 import { E2EHarness } from "./harness.js";
 import { mockDoc } from "./mock-source.js";
 import { waitForOpen, waitForClose, waitForMessage, waitForMessageMatching } from "./helpers.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { MockSource } from "./mock-source.js";
 
 let harness: E2EHarness;
@@ -33,7 +34,7 @@ beforeAll(async () => {
   source.setDocuments([mockDoc("msg-1"), mockDoc("msg-2")], [mockDoc("msg-3")]);
 
   await harness.start();
-}, 30000);
+}, gatewayBootBudgetMs() + 30_000);
 
 afterAll(async () => {
   await harness.destroy();

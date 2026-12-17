@@ -23,6 +23,7 @@ import { createServer, type Server } from "node:http";
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { HttpGatewayClient } from "@omnesis/gateway-client";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { AddressInfo } from "node:net";
 
 describe("OCR round-trip (E2E)", () => {
@@ -33,7 +34,7 @@ describe("OCR round-trip (E2E)", () => {
     harness = new SyntheticE2EHarness({ gatewayMode: "stable", ocrBackend: "replay" });
     await harness.start();
     client = new HttpGatewayClient(harness.gatewayUrl, harness.apiKey);
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();
@@ -117,7 +118,7 @@ describe("OCR through an HTTP vision backend with its own API path prefix (E2E)"
     });
     await harness.start();
     client = new HttpGatewayClient(harness.gatewayUrl, harness.apiKey);
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness?.destroy();

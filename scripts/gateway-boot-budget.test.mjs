@@ -225,13 +225,18 @@ describe("every consumer reads the shared budget", () => {
  * budget substituted, so `n * gatewayBootBudgetMs() + margin` passes for any
  * budget and a literal passes only while it covers the boots.
  *
- * Boots are the calls the harnesses expose: `restartGateway()`, and `start()`
- * on a harness constructed in the same test body. A boot inside a helper
- * defined elsewhere is not seen.
+ * Boots are the calls the harnesses expose: `restartGateway()`, `start()` on a
+ * harness constructed in the same test body, and the static factories that
+ * construct and boot one (`BrainBench.start()`). A boot inside a helper defined
+ * elsewhere is not seen.
  */
 describe("every E2E test that boots a gateway in its body", () => {
   const E2E_DIR = "packages/collector/src/e2e";
   const HARNESSES = new Set(["E2EHarness", "MultiCollectorHarness", "SyntheticE2EHarness"]);
+  /** Static factories that construct a harness and boot its gateway before returning. */
+  const BOOTING_FACTORIES = new Set(["BrainBench.start", "EnrollmentGateway.start"]);
+  /** Vitest's `hookTimeout` when neither the config nor the file sets one. */
+  const VITEST_DEFAULT_HOOK_TIMEOUT_MS = 10_000;
   const budgetMs = gatewayBootBudgetMs();
   const defaultTimeoutMs = Number(
     /testTimeout:\s*([\d_]+)/
@@ -262,6 +267,7 @@ describe("every E2E test that boots a gateway in its body", () => {
   const timeoutsOf = (sf) => {
     const consts = new Map();
     let fileTimeout;
+    let fileHookTimeout;
     const scan = (node) => {
       if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
         consts.set(node.name.text, node.initializer);
@@ -272,15 +278,17 @@ describe("every E2E test that boots a gateway in its body", () => {
         node.arguments[0] &&
         ts.isObjectLiteralExpression(node.arguments[0])
       ) {
-        const prop = node.arguments[0].properties.find(
-          (p) => p.name?.getText(sf) === "testTimeout",
-        );
-        if (prop && ts.isPropertyAssignment(prop)) fileTimeout = prop.initializer;
+        for (const prop of node.arguments[0].properties) {
+          if (!ts.isPropertyAssignment(prop)) continue;
+          const name = prop.name?.getText(sf);
+          if (name === "testTimeout") fileTimeout = prop.initializer;
+          if (name === "hookTimeout") fileHookTimeout = prop.initializer;
+        }
       }
       ts.forEachChild(node, scan);
     };
     scan(sf);
-    return { consts, fileTimeout };
+    return { consts, fileTimeout, fileHookTimeout };
   };
 
   /**
@@ -349,7 +357,12 @@ describe("every E2E test that boots a gateway in its body", () => {
     expect(evaluate(sf.statements[0].expression, new Map())).not.toBeGreaterThan(budgetMs);
   });
 
-  const bootsIn = (body) => {
+  /**
+   * Boots in `body`. A harness counts when it is constructed inside `scope`,
+   * which is the body itself for a test and the whole file for a hook, since a
+   * hook usually starts a harness the file constructs or declares outside it.
+   */
+  const bootsIn = (body, scope = body) => {
     const harnesses = new Set();
     const collect = (node) => {
       const assigned =
@@ -369,13 +382,14 @@ describe("every E2E test that boots a gateway in its body", () => {
       }
       ts.forEachChild(node, collect);
     };
-    collect(body);
+    collect(scope);
     let boots = 0;
     const count = (node) => {
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
         const method = node.expression.name.text;
         const receiver = node.expression.expression;
         if (method === "restartGateway") boots += 1;
+        if (BOOTING_FACTORIES.has(node.expression.getText())) boots += 1;
         if (method === "start" && ts.isIdentifier(receiver) && harnesses.has(receiver.text))
           boots += 1;
       }
@@ -440,6 +454,71 @@ describe("every E2E test that boots a gateway in its body", () => {
     expect(
       offenders,
       "these boot a gateway in their body under a limit the boots alone can use up",
+    ).toEqual([]);
+  });
+
+  /**
+   * The same holds for a setup hook, with a worse failure when it does not: a
+   * hook that times out while the harness is still inside its boot wait fails
+   * the whole file with Vitest's bare `HookTimeoutError`, before the harness
+   * can say whether the gateway died, was still booting, or how far it got.
+   * Only a hook limit above the boots lets the harness's own boot error be the
+   * one reported. That is how a 30 s `beforeAll` around one boot failed on
+   * Windows with nothing but a hook timeout.
+   *
+   * A hook with no limit of its own gets the file's `hookTimeout`, else the
+   * config's, else Vitest's default.
+   */
+  it("gives every setup hook that boots a gateway a limit larger than its boots", () => {
+    const config = readFileSync(join(ROOT, "vitest.config.ts"), "utf8");
+    const configHookTimeoutMs = Number(
+      /hookTimeout:\s*([\d_]+)/.exec(config)?.[1]?.replace(/_/g, "") ??
+        VITEST_DEFAULT_HOOK_TIMEOUT_MS,
+    );
+    const files = execFileSync("git", ["ls-files", "-z", "--", E2E_DIR], {
+      cwd: ROOT,
+      encoding: "utf8",
+    })
+      .split("\0")
+      .filter((file) => file.endsWith(".e2e.test.ts"));
+    const offenders = [];
+    let checked = 0;
+    for (const file of files) {
+      const sf = ts.createSourceFile(
+        file,
+        readFileSync(join(ROOT, file), "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      const { consts, fileHookTimeout } = timeoutsOf(sf);
+      const visit = (node) => {
+        if (
+          ts.isCallExpression(node) &&
+          ["beforeAll", "beforeEach"].includes(calleeRoot(node.expression))
+        ) {
+          const fn = node.arguments[0];
+          const boots =
+            fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))
+              ? bootsIn(fn.body, sf)
+              : 0;
+          if (boots > 0) {
+            checked += 1;
+            const limit = node.arguments[1] ?? fileHookTimeout;
+            const ms = limit === undefined ? configHookTimeoutMs : evaluate(limit, consts);
+            if (ms === undefined || ms <= boots * budgetMs) {
+              const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+              offenders.push(`${file}:${line + 1} ${calleeRoot(node.expression)}`);
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+    expect(checked).toBeGreaterThan(50);
+    expect(
+      offenders,
+      "these setup hooks boot a gateway under a limit that expires before the harness can report",
     ).toEqual([]);
   });
 });
