@@ -56,11 +56,17 @@ final class DocumentReaderLayoutTests: XCTestCase {
     }
 
     func testDocumentReaderOpensInTheWindowWithItsWholeBodyReachable() async throws {
+        // Keep one control connection across the matrix. Each case replaces all routes,
+        // creates its own API context and drains it before the next configuration.
+        let fixture = try await ScriptedAgentFixture.start(scriptName: "api-context-fixture.mjs")
+        defer { fixture.stop() }
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
         var completed = 0
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             for width in [CGFloat(860), CGFloat(720)] {
                 for scenario in ["normal", "long", "error", "loading"] {
-                    try await exercise(scenario, appearance: appearance, parentWidth: width)
+                    try await exercise(scenario, appearance: appearance, parentWidth: width, fixture: fixture, session: session)
                     completed += 1
                 }
             }
@@ -68,12 +74,14 @@ final class DocumentReaderLayoutTests: XCTestCase {
         XCTAssertEqual(completed, 16)
     }
 
-    private func exercise(_ scenario: String, appearance: NSAppearance.Name, parentWidth: CGFloat) async throws {
-        let fixture = try await ScriptedAgentFixture.start(scriptName: "api-context-fixture.mjs")
-        defer { fixture.stop() }
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
-        let id = "fictional-reader-document"
+    private func exercise(
+        _ scenario: String,
+        appearance: NSAppearance.Name,
+        parentWidth: CGFloat,
+        fixture: ScriptedAgentFixture,
+        session: URLSession
+    ) async throws {
+        let id = "fictional-reader-document-" + UUID().uuidString
         let loadedTitle = scenario == "long" ? "A fictional planning document whose title is long enough to wrap onto a second line"
             : "Fictional indexed document"
         let finalParagraph = "Fictional final paragraph. The complete indexed document ends here."
