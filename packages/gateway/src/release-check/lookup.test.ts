@@ -213,3 +213,73 @@ describe("OCI tag listing boundaries", () => {
     ).rejects.toThrow(/size limit/u);
   });
 });
+
+describe("prebuilt package release channels", () => {
+  const install = {
+    method: "npm-platform",
+    rootDir: "/cache",
+    launcher: "/prefix/bin/omnesis",
+    node: "/prefix/bin/node",
+  } as const;
+  const target = `${process.platform}-${process.arch}`;
+  const pkg = {
+    name: "@omnesis/omnesis",
+    version: "1.5.3",
+    archives: { [target]: { bytes: 123, sha256: "a".repeat(64) } },
+  };
+
+  test.each([
+    ["", "https://registry.npmjs.org/@omnesis%2fomnesis/latest"],
+    ["https://npm.example.org/custom/", "https://npm.example.org/custom/latest"],
+  ])(
+    "requests only the scoped launcher's latest metadata with index override %s",
+    async (base, url) => {
+      const fetchFn = vi.fn<typeof fetch>(async () => Response.json(pkg));
+      const deps = { fetchFn, env: { OMNESIS_PACKAGE_INDEX_URL: base } };
+      expect(await lookupLatestRelease(install, deps, SIGNAL)).toBe(pkg.version);
+      expect(fetchFn).toHaveBeenCalledExactlyOnceWith(url, {
+        headers: { Accept: "application/json" },
+        redirect: "error",
+        signal: SIGNAL,
+      });
+    },
+  );
+
+  test.each([
+    { ...pkg, name: "omnesis" },
+    { ...pkg, version: "1.5.3-rc.1" },
+    { ...pkg, archives: { other: pkg.archives[target] } },
+    { ...pkg, archives: { [target]: { bytes: 0, sha256: "a".repeat(64) } } },
+    { ...pkg, archives: { [target]: { bytes: 12, sha256: "invalid" } } },
+    { version: "1.5.3" },
+  ])("ignores metadata without a usable scoped release %#", async (body) => {
+    expect(
+      await lookupLatestRelease(install, { fetchFn: async () => Response.json(body) }, SIGNAL),
+    ).toBeNull();
+  });
+
+  test("bounds scoped npm metadata before parsing it", async () => {
+    const fetchFn = async () => new Response(" ".repeat(256 * 1024 + 1));
+    await expect(lookupLatestRelease(install, { fetchFn }, SIGNAL)).rejects.toThrow("size limit");
+  });
+
+  test.each([
+    ["apt", "1.6.0-12", "1.6.0"],
+    ["apt", "1.6.0-beta.1-1", null],
+    ["brew", "1.6.0", "1.6.0"],
+    ["brew", "1.6.0-1", null],
+    ["brew", null, null],
+  ] as const)(
+    "reduces %s candidate %s to the stable product version",
+    async (method, candidate, expected) => {
+      const managerCandidate = vi.fn(async () => candidate);
+      const fetchFn = vi.fn<typeof fetch>();
+      const local = { method, rootDir: "/install" };
+      expect(await lookupLatestRelease(local, { managerCandidate, fetchFn }, SIGNAL)).toBe(
+        expected,
+      );
+      expect(managerCandidate).toHaveBeenCalledExactlyOnceWith(local, SIGNAL);
+      expect(fetchFn).not.toHaveBeenCalled();
+    },
+  );
+});

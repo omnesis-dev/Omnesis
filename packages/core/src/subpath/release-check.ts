@@ -3,3 +3,4 @@
 
 /** Node-specific install detection and passive release-check wire types. */
 export * from "../release-check.js";
+export { managerCandidate } from "../manager-candidate.js";

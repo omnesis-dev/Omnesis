@@ -4,7 +4,6 @@
 import {
   compareStableReleaseVersions,
   detectUpdateInstall,
-  isDistribution,
   type InstallMethod,
   type ReleaseCheckSnapshot,
 } from "@omnesis/core/release-check";
@@ -61,7 +60,9 @@ export class ReleaseCheckService {
     if (
       !this.enabled ||
       this.installMethod.method === "unknown" ||
-      isDistribution(this.installMethod)
+      this.installMethod.method === "archive" ||
+      this.installMethod.method === "invalid-distribution" ||
+      signal.aborted
     )
       return false;
     const generation = ++this.generation;
@@ -70,7 +71,13 @@ export class ReleaseCheckService {
       const compared = latestVersion
         ? compareStableReleaseVersions(this.options.currentVersion, latestVersion)
         : null;
-      if (!latestVersion || compared === null || !this.enabled || generation !== this.generation) {
+      if (
+        !latestVersion ||
+        signal.aborted ||
+        compared === null ||
+        !this.enabled ||
+        generation !== this.generation
+      ) {
         return false;
       }
       this.value = Object.freeze({
