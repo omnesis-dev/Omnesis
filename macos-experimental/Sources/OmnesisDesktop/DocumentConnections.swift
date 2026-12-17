@@ -17,6 +17,12 @@ struct DesktopDocumentConnections: View {
     let loadMore: @MainActor (DesktopDocumentPagedList) async throws -> Void
     @State private var tab = Tab.kinds
 
+    static func relationship(_ kind: String) -> String? {
+        guard kind != "references", !kind.isEmpty else { return nil }
+        let words = kind.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     enum Tab: Hashable { case kinds, timeline }
 
     static func hasEdges(_ content: DesktopDocumentContent, attachmentInfos: [DesktopAttachmentInfo]) -> Bool {
@@ -67,7 +73,7 @@ struct DesktopDocumentConnections: View {
             group("Links to", hint: "documents this one references") {
                 ForEach(linked) { ref in
                     documentRow(id: ref.targetDocId ?? "", title: ref.targetTitle, sourceId: ref.targetSourceId,
-                                extra: ref.linkType == "references" ? nil : ref.linkType)
+                                extra: Self.relationship(ref.linkType))
                 }
             }
         }
@@ -75,7 +81,7 @@ struct DesktopDocumentConnections: View {
             group("Linked from", hint: "documents that reference this one") {
                 ForEach(content.inbound) { ref in
                     documentRow(id: ref.sourceDocId, title: ref.sourceTitle, sourceId: ref.sourceSourceId,
-                                extra: ref.linkType == "references" ? nil : ref.linkType)
+                                extra: Self.relationship(ref.linkType))
                 }
                 if content.inboundPage?.hasMore == true {
                     DesktopActionButton(title: "Load More", workingTitle: "Loading…") { try await loadMore(.inbound) }

@@ -376,8 +376,8 @@ public final class AgentClient: Sendable {
         eventSubscription(lastEventId: lastEventId).stream
     }
 
-    /// A caller that owns the connection can cancel and await its producer and watchdog.
-    public func eventSubscription(lastEventId: String? = nil) -> AgentEventSubscription {
+    /// Notify the owner once the gateway accepts the stream, even when only heartbeat comments follow.
+    public func eventSubscription(lastEventId: String? = nil, onOpen: (@MainActor @Sendable () -> Void)? = nil) -> AgentEventSubscription {
         let lifetime = AgentEventLifetime()
         let stream = AsyncThrowingStream<AgentStreamItem, Error> { continuation in
             let activity = ActivityClock()
@@ -404,16 +404,16 @@ public final class AgentClient: Sendable {
                     request.timeoutInterval = 600
                     let (bytes, response) = try await session.bytes(for: request)
                     lifetime.install(transport: bytes.task)
-                    if let http = response as? HTTPURLResponse, http.statusCode == 401 {
-                        throw GatewayClient.Error.unauthorized
+                    guard let http = response as? HTTPURLResponse else {
+                        throw GatewayClient.Error.invalidResponse
                     }
-                    if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-                        throw GatewayClient.Error
-                            .serverError(status: http.statusCode, body: "")
+                    if http.statusCode == 401 { throw GatewayClient.Error.unauthorized }
+                    guard http.statusCode == 200 else {
+                        throw GatewayClient.Error.serverError(status: http.statusCode, body: "")
                     }
-                    // Drive the byte stream through `SSEFrameParser` and
-                    // dispatch each completed frame as one event. Every byte
-                    // (including heartbeat comments) resets the idle clock.
+                    if !Task.isCancelled { await onOpen?() }
+                    // Every byte resets the idle clock. Heartbeat comments carry
+                    // no event and must leave the caller's resume cursor intact.
                     var parser = SSEFrameParser()
                     for try await byte in bytes {
                         if Task.isCancelled { break }

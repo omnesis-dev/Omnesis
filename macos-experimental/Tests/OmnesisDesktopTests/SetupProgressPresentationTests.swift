@@ -54,6 +54,20 @@ final class SetupProgressPresentationTests: XCTestCase {
             XCTAssertFalse(try DesktopAccessibilityDriver.elements(in: host).contains { $0.accessibilityIdentifier() == "use-this-mac" })
         }
 
+        try send(bridge, base.merging(["step": "start"]) { $1 })
+        let progress = try XCTUnwrap(store.setupProgress)
+        try await DesktopSnapshotRenderer.render(
+            DesktopSetupProgressView(progress: progress, helpDelay: .zero),
+            name: "setup-progress-start-delayed",
+            size: CGSize(width: 700, height: 480)
+        ) { host in
+            let row = try DesktopAccessibilityDriver.element("setup-step-start", in: host)
+            XCTAssertTrue(row.accessibilityLabel()?.contains("In progress") == true)
+            XCTAssertTrue(row.accessibilityLabel()?.contains("can take a few minutes") == true)
+            let elements = try DesktopAccessibilityDriver.elements(in: host)
+            XCTAssertFalse(elements.contains { $0.accessibilityIdentifier() == "waiting-local-login-items" })
+        }
+
         try send(bridge, ["id": "setup-1", "kind": "ended"])
         XCTAssertNil(store.setupProgress)
     }

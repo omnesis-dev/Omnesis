@@ -982,7 +982,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <li>
             <strong>One machine per mailbox.</strong> Each machine's Maildir is its own source. The
             same account mirrored on two machines and added on both is two sources with the same
-            messages; add it on one.
+            messages; add it on one. For an automatically named account, the collector supplies a
+            short folder label. Folders with the same name keep separate account IDs.
           </li>
         </ul>
 

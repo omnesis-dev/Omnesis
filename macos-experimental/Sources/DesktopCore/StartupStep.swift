@@ -15,7 +15,7 @@ public enum DesktopStartupStep: Equatable, Sendable, CustomStringConvertible {
         switch self {
         case .checkingSignature: "Checking that this copy of Omnesis is intact…"
         case .installingComponents: "Installing Omnesis’s components on this Mac (first launch only)…"
-        case .checkingFiles(let checked, let total): "Checking Omnesis’s files: \(checked) of \(total)"
+        case .checkingFiles(let checked, let total): "Checking app files · \(checked.formatted()) of \(total.formatted())"
         case .startingBackground: "Starting Omnesis’s background service…"
         case .connecting: "Connecting to Omnesis…"
         }

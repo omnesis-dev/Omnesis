@@ -153,7 +153,7 @@ describe("a firing the agent's session collects", () => {
     expect(watchActivityDisplay({ ...base, status: "delivered", attempts: 1 })).toEqual({
       sentence: "Omnesis told Assistant that “Parcel” fired",
       chip: { label: "Received", tone: "released" },
-      detail: "by a connected session",
+      detail: "by a connected session or a check",
       href: "/portal/watches/w1/firings/sf_1?record=sub_1",
     });
     expect(watchActivityDisplay({ ...base, status: "pending" }).chip).toEqual({ label: "Waiting", tone: "waiting" });

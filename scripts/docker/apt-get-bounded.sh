@@ -23,7 +23,8 @@
 # 2.5 Mbit/s. An attempt that is stopped keeps what it fetched (finished
 # packages stay in apt's cache and a partial one resumes), so across three
 # attempts it still arrives at under 1 Mbit/s. A stuck mirror costs at most
-# 15 minutes per command, well inside a CI job's limit.
+# 15 minutes per fetch. A missing package can also require a bounded index
+# refresh between attempts.
 #
 # `install` and `upgrade` fetch their packages with --download-only under that
 # bound, then run for real with every package already in the cache, so a timeout
@@ -32,15 +33,46 @@ set -u
 
 seconds="${APT_BOUNDED_SECONDS:-300}"
 attempts="${APT_BOUNDED_ATTEMPTS:-3}"
+pause="${APT_BOUNDED_RETRY_PAUSE:-15}"
 
-fetch() {
+bounded_apt() {
+  # timeout signals the entire process group, including apt's download methods.
+  timeout --kill-after=10 "$seconds" apt-get "$@"
+}
+
+fetch() (
+  errors=""
+  case "${1:-}" in
+    install | upgrade | dist-upgrade | full-upgrade)
+      errors=$(mktemp) || exit 1
+      trap 'rm -f "$errors"' EXIT
+      export LC_ALL=C
+      ;;
+  esac
   attempt=1
   while :; do
-    # `timeout` signals its whole process group, so apt-get's download methods
-    # stop with it.
-    timeout --kill-after=10 "$seconds" apt-get "$@"
-    status=$?
+    if [ -n "$errors" ]; then
+      bounded_apt "$@" 2>"$errors"
+      status=$?
+      cat "$errors" >&2
+    else
+      bounded_apt "$@"
+      status=$?
+    fi
     case "$status" in
+      100)
+        # A mirror can drop a superseded .deb after we read its index.
+        # Retrying that URL cannot help. Refresh the signed indexes before
+        # asking apt to resolve the original packages again.
+        [ -n "$errors" ] || return 100
+        [ "$attempt" -lt "$attempts" ] || return 100
+        grep -Eq '^(E|Error): Failed to fetch .*\.deb[[:space:]]+404[[:space:]]' "$errors" || return 100
+        echo "Package missing from mirror (attempt $attempt of $attempts). Refreshing indexes." >&2
+        sleep "$((pause * attempt))"
+        bounded_apt update --error-on=any -o Acquire::http::No-Cache=true || return
+        attempt=$((attempt + 1))
+        continue
+        ;;
       124 | 137) ;;
       *) return "$status" ;;
     esac
@@ -51,7 +83,7 @@ fetch() {
     echo "apt-get $* did not finish within ${seconds}s (attempt $attempt of $attempts); trying again." >&2
     attempt=$((attempt + 1))
   done
-}
+)
 
 case "${1:-}" in
   update)
@@ -60,7 +92,6 @@ case "${1:-}" in
     # makes a failed index fetch exit 100, which here is the mirror being
     # unreachable, so it is tried again after a pause.
     shift
-    pause="${APT_BOUNDED_RETRY_PAUSE:-15}"
     try=1
     while :; do
       fetch update --error-on=any "$@"

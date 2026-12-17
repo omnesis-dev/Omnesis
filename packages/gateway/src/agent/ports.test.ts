@@ -535,6 +535,23 @@ describe("createGatewaySearchPort.search", () => {
     score: 1,
   };
 
+  test("hands a literal query to the pipeline as literal, and a typed one as typed", async () => {
+    const seen: { text: string; literal?: boolean }[] = [];
+    const pipeline = {
+      search: async (query: { text: string; literal?: boolean }) => {
+        seen.push({ text: query.text, ...(query.literal ? { literal: true } : {}) });
+        return { timing: { totalMs: 1 }, results: [] };
+      },
+    } as unknown as SearchPipeline;
+    const port = createGatewaySearchPort(pipeline);
+    await port.search({ query: "Ticket #4821 moved from:billing", literal: true });
+    await port.search({ query: "budget" });
+    expect(seen).toEqual([
+      { text: "Ticket #4821 moved from:billing", literal: true },
+      { text: "budget" },
+    ]);
+  });
+
   test("stable search surfaces grounded memory without experimental loops", async () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     vi.stubEnv("OMNESIS_SYNTHETIC", "0");
@@ -684,6 +701,31 @@ describe("createGatewaySearchPort.search", () => {
       port.search({ query: "budget type:email after:2026-01-01" }),
     ).resolves.toMatchObject({ results: [] });
     expect(search).toHaveBeenCalledOnce();
+  });
+
+  test("a restricted literal search keeps filter-like words as text and stays inside the grant", async () => {
+    insertDocument({ id: "alpha", sourceId: "mail:alpha", title: "Alpha", content: "safe" });
+    insertDocument({ id: "beta", sourceId: "mail:beta", title: "Beta", content: "safe" });
+    const search = vi.fn<SearchPipeline["search"]>(async () => ({
+      query: { original: "" },
+      timing: { totalMs: 1 },
+      results: [],
+    }));
+    const port = createGatewaySearchPort(
+      { search } as unknown as SearchPipeline,
+      undefined,
+      db,
+      restrictedAuthorization("allowlist", ["mail:alpha"]),
+    );
+    await expect(
+      port.search({ query: "Ask from:maya about #work", literal: true }),
+    ).resolves.toMatchObject({ results: [] });
+    expect(search).toHaveBeenCalledOnce();
+    const [asked, boundary] = search.mock.calls[0];
+    expect(asked).toMatchObject({ text: "Ask from:maya about #work", literal: true });
+    expect(asked.filters).toBeUndefined();
+    expect(boundary?.sourceIds).toContain("mail:alpha");
+    expect(boundary?.sourceIds).not.toContain("mail:beta");
   });
 
   test("a refused filter is a typed error naming the token as the caller typed it", async () => {

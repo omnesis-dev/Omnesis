@@ -33,7 +33,13 @@ import {
   type JournalReplayReader,
 } from "./journal-document.js";
 import { buildOntologySnapshot } from "./ontology.js";
-import { MAX_REPLAY_EVENTS, preflight, REPLAY_PAGE_ROWS } from "./preflight.js";
+import {
+  DEFAULT_REPLAY_BOUNDS,
+  MAX_REPLAY_EVENTS,
+  preflight,
+  REPLAY_PAGE_ROWS,
+  type ReplayBounds,
+} from "./preflight.js";
 import { WatchJournalStore, type NewJournalEvent } from "./store.js";
 import type { Db } from "../data/types.js";
 
@@ -313,8 +319,9 @@ describe("a span-bounded replay", () => {
   /**
    * Replay deps whose main-thread journal answers its head and document
    * lookups and throws on anything else, and whose reader records each call.
+   * Without `replayBounds` the replay uses the production ceiling and page.
    */
-  function depsRecording(calls: string[], now: number) {
+  function depsRecording(calls: string[], now: number, replayBounds?: ReplayBounds) {
     const allowed = new Set(["head", "documentAt"]);
     const store = new Proxy(journal, {
       get(target, property, receiver) {
@@ -339,6 +346,7 @@ describe("a span-bounded replay", () => {
       journal: store,
       replay,
       now: () => now,
+      ...(replayBounds ? { replayBounds } : {}),
       ontology: async () => Ontology.parse(await snapshot()),
       analytics: () => NO_ANALYTICS,
       recall: { score: () => 0 },
@@ -374,13 +382,23 @@ describe("a span-bounded replay", () => {
     expect(result.report.window.truncated).toBeUndefined();
   });
 
+  it("bounds a replay by the production ceiling and page unless its host narrows them", () => {
+    expect(DEFAULT_REPLAY_BOUNDS).toEqual({
+      maxEvents: MAX_REPLAY_EVENTS,
+      pageRows: REPLAY_PAGE_ROWS,
+    });
+  });
+
   it("keeps the recent end when the span holds more events than the ceiling", async () => {
-    journalOf(MAX_REPLAY_EVENTS + 25);
+    // A ceiling of a few pages, so the journal that binds it is hundreds of
+    // events rather than the production ceiling's tens of thousands.
+    const bounds: ReplayBounds = { maxEvents: 600, pageRows: 200 };
+    journalOf(bounds.maxEvents + 25);
     const head = journal.head();
     const calls: string[] = [];
 
     const result = await preflight(
-      depsRecording(calls, T0 + (MAX_REPLAY_EVENTS + 100) * MINUTE) as never,
+      depsRecording(calls, T0 + (bounds.maxEvents + 100) * MINUTE, bounds) as never,
       (await candidate()) as never,
       { days: 365 },
     );
@@ -388,10 +406,16 @@ describe("a span-bounded replay", () => {
     expect(result.outcome).toBe("probed");
     if (result.outcome !== "probed") return;
     expect(result.report.window.truncated).toBe(true);
-    expect(result.report.window.offered).toBe(MAX_REPLAY_EVENTS);
-    expect(result.report.window.fromSeq).toBe(head - MAX_REPLAY_EVENTS + 1);
+    expect(result.report.window.offered).toBe(bounds.maxEvents);
+    expect(result.report.window.fromSeq).toBe(head - bounds.maxEvents + 1);
     expect(result.report.window.toSeq).toBe(head);
-    expect(calls).toHaveLength(1 + MAX_REPLAY_EVENTS / REPLAY_PAGE_ROWS);
+    const from = head - bounds.maxEvents;
+    expect(calls).toEqual([
+      `start ${from}`,
+      `page ${from}+${bounds.pageRows}`,
+      `page ${from + bounds.pageRows}+${bounds.pageRows}`,
+      `page ${from + 2 * bounds.pageRows}+${bounds.pageRows}`,
+    ]);
   });
 
   it("refuses an empty window with where it landed, read the same way", async () => {

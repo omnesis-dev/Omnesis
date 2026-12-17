@@ -268,6 +268,30 @@ test("home preparation protects first, starts only owned runtime and waits for v
   expect(state.connection).toBeUndefined();
 });
 
+test("a slow home continues checking automatically after setup without replaying installation", async () => {
+  const f = fixture();
+  const deadline = new AbortController();
+  const timer = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+  try {
+    f.deps.request.mockRejectedValueOnce(new Error("still starting"));
+    f.deps.sleep.mockImplementationOnce(async () => {
+      deadline.abort();
+      throw new Error("interrupted sleep");
+    });
+    expect(await f.run("prepare", { mode: "home" })).toMatchObject({
+      phase: "waiting",
+      mode: "home",
+    });
+    expect(f.prompts.at(-1)).toMatchObject({ kind: "ended" });
+    expect(f.deps.searchModel).not.toHaveBeenCalled();
+    expect(await f.run("status")).toMatchObject({ phase: "accountRequired" });
+    expect(f.deps.prepareInstall).toHaveBeenCalledOnce();
+    expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+  } finally {
+    timer.mockRestore();
+  }
+});
+
 test("home preparation shows each setup stage as it starts and takes the progress down", async () => {
   const f = fixture();
   f.deps.startDaemon.mockImplementation(async () => {

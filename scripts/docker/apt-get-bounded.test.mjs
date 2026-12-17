@@ -19,15 +19,18 @@ afterEach(() => {
 /**
  * Run the script with a fake `apt-get` first on PATH. `behaviour` is a list of
  * what each successive call does: "ok", "hang" (never returns, as apt-get does
- * on a mirror that keeps the request open) or an exit status. Calls past the
- * end of the list succeed. Returns every argument list the fake received.
+ * on a mirror that keeps the request open), "missing" (an archived package is
+ * gone from the mirror) or an exit status. Calls past the end of the list
+ * succeed. Returns every argument list the fake received.
  */
 function run(args, behaviour, env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-apt-get-bounded-"));
   dirs.push(dir);
-  const steps = behaviour.map((step) =>
-    step === "ok" ? "exit 0" : step === "hang" ? "exec sleep 60" : `exit ${step}`,
-  );
+  const steps = behaviour.map((step) => {
+    if (step === "missing")
+      return 'echo "E: Failed to fetch http://archive.example.org/pool/tool_1_amd64.deb  404  Not Found" >&2; exit 100';
+    return step === "ok" ? "exit 0" : step === "hang" ? "exec sleep 60" : `exit ${step}`;
+  });
   const cases = steps.map((step, index) => `  ${index + 1}) ${step} ;;`).join("\n");
   const fake = join(dir, "apt-get");
   writeFileSync(
@@ -89,6 +92,44 @@ describe.skipIf(process.platform !== "linux")("apt-get with bounded downloads", 
     const { status, calls } = run(["install", "-y", "curl"], [100]);
     expect(status).toBe(100);
     expect(calls).toEqual(["install -y curl --download-only"]);
+  });
+
+  const refresh = "update --error-on=any -o Acquire::http::No-Cache=true";
+  test.each(["install", "upgrade", "dist-upgrade", "full-upgrade"])(
+    "%s refreshes stale indexes after a missing package and installs only after a successful download",
+    (command) => {
+      const args = [command, "-y", "--no-install-recommends"];
+      if (command === "install") args.push("tool");
+      const download = args.join(" ") + " --download-only";
+      const { status, calls, stderr } = run(args, ["missing", "ok", "ok", "ok"]);
+      expect(status).toBe(0);
+      expect(calls).toEqual([download, refresh, download, args.join(" ")]);
+      expect(stderr).toContain("404  Not Found");
+    },
+  );
+
+  test.each([
+    [100, 100],
+    ["hang", 124],
+  ])("a refresh that fails (%s) aborts without installing from stale indexes", (failure, code) => {
+    const { status, calls } = run(["install", "-y", "tool"], ["missing", failure]);
+    expect(status).toBe(code);
+    expect(calls).toEqual(["install -y tool --download-only", refresh]);
+  });
+
+  test("a second missing package exhausts the configured download budget", () => {
+    const { status, calls } = run(["install", "-y", "tool"], ["missing", "ok", "missing"], {
+      APT_BOUNDED_ATTEMPTS: "2",
+    });
+    expect(status).toBe(100);
+    const download = "install -y tool --download-only";
+    expect(calls).toEqual([download, refresh, download]);
+  });
+
+  test("a real install failure never triggers a retry", () => {
+    const { status, calls } = run(["install", "-y", "tool"], ["ok", "missing"]);
+    expect(status).toBe(100);
+    expect(calls).toEqual(["install -y tool --download-only", "install -y tool"]);
   });
 
   test("an update that cannot fetch every index is tried again, not ignored", () => {

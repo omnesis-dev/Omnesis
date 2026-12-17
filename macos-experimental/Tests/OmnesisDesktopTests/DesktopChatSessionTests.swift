@@ -45,6 +45,24 @@ final class DesktopChatSessionTests: XCTestCase {
         XCTAssertFalse(chat.lastAnswerStopped, "An idle cancel acknowledgment does not prove a completed answer was interrupted")
     }
 
+    func testAnIdleStreamReconnectingClearsTheWarningBeforeAnyQuestion() async throws {
+        let fixture = try await ScriptedAgentFixture.start()
+        defer { fixture.stop() }
+        let api = try makeAPI(fixture), chat = DesktopChat()
+        try await fixture.setStreamsOpen(false)
+        chat.attach(api)
+        defer { chat.detach() }
+        try await wait { chat.failure == DesktopChat.interrupted }
+        // The library accepts the retry with just an SSE comment. No event will arrive until a question is sent.
+        try await fixture.setStreamsOpen(true)
+        try await wait { chat.failure == nil }
+        let status = try await fixture.status()
+        XCTAssertEqual(status.streams, 1)
+        XCTAssertEqual(status.creates, 0)
+        XCTAssertEqual(status.sends, 0)
+        await chat.stopAndJoin()
+    }
+
     func testAStoppedAnswerRemainsMarkedIncompleteWhenReopenedInAnotherChat() async throws {
         let fixture = try await ScriptedAgentFixture.start()
         defer { fixture.stop() }
@@ -65,6 +83,10 @@ final class DesktopChatSessionTests: XCTestCase {
         defer { reopened.detach() }
         await reopened.open(id)
         XCTAssertTrue(reopened.lastAnswerStopped)
+        guard case .assistant(let answer) = reopened.engine.turns.last else { return XCTFail("Expected the stopped answer") }
+        XCTAssertEqual(answer.stopReason, "canceled")
+        XCTAssertNotNil(answer.stopped)
+        XCTAssertNil(answer.failure, "A reopened stop must not show a failure alongside its incomplete answer")
         XCTAssertEqual(reopened.latestAnswerText, "The fictional")
         XCTAssertNil(reopened.terminalFailure, "A stopped answer must not permanently lock the conversation")
         XCTAssertEqual(reopened.announcementRevision, 0)

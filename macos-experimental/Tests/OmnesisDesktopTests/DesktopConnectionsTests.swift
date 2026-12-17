@@ -11,6 +11,17 @@ import XCTest
 
 @MainActor
 final class DesktopConnectionsTests: XCTestCase {
+    func testOpenSetupClosesConnectionDetailsEvenWhenAlreadyInSetup() {
+        let store = DesktopStore(startRuntime: false)
+        for origin in [DesktopStore.Destination.setup, .settings] {
+            store.destination = origin
+            var dismissed = false
+            DesktopLibraryConnectionView.openSetup(store: store) { dismissed = true }
+            XCTAssertTrue(dismissed)
+            XCTAssertEqual(store.destination, .setup)
+        }
+    }
+
     func testReadyAuthorizedRelayIsTheOnlyCopiedAddress() async throws {
         let script = ScriptedDesktopHTTP { request in
             switch request.url?.path {

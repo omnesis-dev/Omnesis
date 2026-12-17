@@ -51,6 +51,17 @@ final class DesktopUpdateStepTests: XCTestCase {
         }
     }
 
+    func testFailedStatusOffersRetryWithoutRepeatingTheLibraryBanner() async throws {
+        let store = try store(#"{"phase":"ready","mode":"home","encrypted":true,"connection":{"url":"https://localhost:18601","token":"fixture-only"}}"#)
+        store.failure = "The background service is unavailable."
+        try await render(NavigationStack { DesktopUpdatesView(loadStatus: false) }.environment(store), "update-unavailable") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Update status unavailable", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Looking for updates", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("The background service is unavailable.", in: view))
+            XCTAssertEqual(try self.buttons(in: view), ["Try Again"])
+        }
+    }
+
     func testSettingsOffersAReleaseAsOneUpdateButtonAndNoSecondCard() async throws {
         let store = try store(#"{"phase":"ready","mode":"home","encrypted":true}"#)
         store.update = try update(

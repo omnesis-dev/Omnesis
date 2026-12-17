@@ -35,16 +35,63 @@ final class DesktopLibraryRenderTests: XCTestCase {
     // MARK: Search
 
     func testSearchPopulated() async throws {
+        let header = #"# Q4 budget review\n\n**Category:** Plan\n**Folder:** Drafts\n\n---\n\n"#
         let results = try decode([SearchResultItem].self, """
         [{"documentId":"doc-1","sourceId":"notes-1","documentType":"note","title":"Q4 budget review","sourceCreatedAt":"2026-11-30T09:15:00Z",
-          "chunkText":"Maya Reeves shared the Q4 budget review with the planning group before Friday.","score":0.9},
+          "chunkText":"\(header)Maya Reeves shared the Q4 budget review with the planning group before Friday.","score":0.9},
          {"documentId":"doc-2","sourceId":"mail-1","documentType":"email","title":"Marathon entry form","sourceCreatedAt":"2026-10-02T18:40:00Z",
           "author":"jamie@example.com","chunkText":"Your entry for the Riverside half marathon budget is confirmed.","score":0.7}]
         """)
-        try await render(DesktopSearchView(initialQuery: "budget", initialCompletedQuery: "budget", initialResults: results), "library-search-results") {
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Q4 budget review", in: $0))
-            try self.assertNoRawCopy($0)
+        let store = DesktopStore.preview()
+        var gaps: [CGFloat] = []
+        for name in ["library-search-results", "library-search-one-filter"] {
+            let view = DesktopSearchView(initialQuery: "budget", initialCompletedQuery: "budget", initialResults: results)
+            try await render(view, name, store: store) { hosting in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Q4 budget review", in: hosting))
+                try self.assertNoRawCopy(hosting)
+                let submit = try DesktopAccessibilityDriver.element("library-search-submit", in: hosting)
+                let first = try DesktopAccessibilityDriver.element("search-document-doc-1", in: hosting)
+                let spoken = try XCTUnwrap(first.accessibilityTextValue())
+                XCTAssertTrue(spoken.hasPrefix("Maya Reeves shared the Q4 budget review"))
+                XCTAssertFalse(spoken.contains("**"))
+                gaps.append(submit.accessibilityFrame().minY - first.accessibilityFrame().maxY)
+            }
+            if store.sources.isEmpty {
+                store.sources = try decode([DesktopSource].self, """
+                [{"id":"notes-1","type":"notes","accountId":"a1","enabled":true,"deviceId":"d1"}]
+                """)
+            }
         }
+        XCTAssertEqual(gaps.count, 4)
+        for (plain, filtered) in zip(gaps.prefix(2), gaps.suffix(2)) {
+            XCTAssertGreaterThan(filtered - plain, 0)
+            XCTAssertLessThan(filtered - plain, 90, "A single row of filters should not reserve the full scrolling height.")
+        }
+    }
+
+    func testSearchSnippetPreservesMatchesInTheHeaderAndLeavesOrdinaryTextAlone() {
+        let header = "# Field notes\r\n\r\n**Section:** Garden\r\n**Folder:** Summer\r\n---\r\n"
+        let chunk = header + "The   seeds\nare ready."
+        XCTAssertEqual(DesktopHighlight.snippet(chunk, terms: []), "The seeds are ready.")
+        XCTAssertEqual(DesktopHighlight.snippet(chunk, terms: ["garden", "seeds"]), "Section: Garden · The seeds are ready.")
+        XCTAssertEqual(DesktopHighlight.snippet(chunk, terms: ["notes"]), "Field notes · The seeds are ready.")
+        XCTAssertEqual(DesktopHighlight.snippet(header, terms: []), "Field notes · Section: Garden · Folder: Summer")
+        let plain = "# Example\n**Important:** keep this\nordinary line\n---\nC#  and  #tags"
+        XCTAssertEqual(DesktopHighlight.snippet(plain, terms: []), "# Example **Important:** keep this ordinary line --- C# and #tags")
+        XCTAssertEqual(DesktopHighlight.snippet("  \n  ", terms: ["seeds"]), "")
+    }
+
+    func testSearchSnippetFindsTheLatePhraseAndHighlightsWithTheSameAccentRules() throws {
+        let context = String(repeating: "🌱 Garden notes. ", count: 25)
+        let terms = DesktopHighlight.terms(#""garden cafe" source:example"#)
+        let snippet = DesktopHighlight.snippet(context + "Garden Café opens today. " + context, terms: terms)
+        XCTAssertTrue(snippet.hasPrefix("…"))
+        XCTAssertTrue(snippet.hasSuffix("…"))
+        XCTAssertLessThanOrEqual(snippet.count, 242)
+        XCTAssertTrue(snippet.prefix(80).contains("Garden Café opens today."))
+        let highlighted = DesktopHighlight.attributed(snippet, terms: terms)
+        let match = try XCTUnwrap(highlighted.range(of: "Café"))
+        XCTAssertEqual(highlighted[match].inlinePresentationIntent, .stronglyEmphasized)
     }
 
     func testSearchNoResults() async throws {
@@ -233,6 +280,13 @@ final class DesktopLibraryRenderTests: XCTestCase {
         ]
         try await render(DesktopNotesView(model: DesktopNotesModel(notes: notes, loaded: true)), "library-notes")
         try await render(DesktopNotesView(model: DesktopNotesModel(loaded: true)), "library-notes-empty")
+        let unavailable = DesktopNotesModel(loaded: true)
+        unavailable.failure = "Your notes could not be loaded."
+        unavailable.draft = "Unfinished draft"
+        try await render(DesktopNotesView(model: unavailable), "library-notes-retry") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Try Again", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your notes could not be loaded.", in: view))
+        }
         let history = DesktopNotesModel(notes: notes, loaded: true, nextCursor: "earlier")
         history.draft = "Check the garden gate tomorrow."
         history.saveFailure = "Your library can’t be reached right now."
@@ -268,6 +322,21 @@ final class DesktopLibraryRenderTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testDeviceRenameMatchesGatewayLimits() {
+        let full = String(repeating: "🌱", count: 32)
+        XCTAssertEqual(DesktopDeviceRow.renameValue("  " + full + "  "), full)
+        XCTAssertNil(DesktopDeviceRow.renameValue(full + "x"))
+        XCTAssertNil(DesktopDeviceRow.renameValue("   "))
+        XCTAssertNil(DesktopDeviceRow.renameValue("Desk\u{7}top"))
+        XCTAssertEqual(DesktopDeviceRow.renameValue("Lab 👩‍💻"), "Lab 👩‍💻")
+    }
+
+    func testDocumentRelationshipLabels() {
+        XCTAssertNil(DesktopDocumentConnections.relationship("references"))
+        XCTAssertEqual(DesktopDocumentConnections.relationship("part-of-thread"), "Part of thread")
+        XCTAssertEqual(DesktopDocumentConnections.relationship("related_item"), "Related item")
     }
 
     func testDevicesPopulatedAndAddDevice() async throws {

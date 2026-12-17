@@ -6,6 +6,117 @@ including three frontier requests, a silence-only request and a cancellation cou
 The expected firings live in [world.ts](world.ts), independently of the compiler and the DSL.
 The [corpus](corpus.ts) contains only invented evidence.
 
+## Hard and Frontier
+
+Hard has 30 requests and Frontier has 15. Together they form the `challenge` suite.
+The owner buys equipment, volunteers at a book fair and plans studio work.
+The [money](money.ts), [people](social.ts) and [planning](plans.ts) stories define a
+private ledger of facts, alternative futures and reasons for the expected outcomes.
+The [renderer](render.ts) sends only normalized evidence with opaque identifiers.
+Dates are in 2027 UTC. Install on July 1 and observe through September 30 at 23:59.
+Each story has one decision per future. A watch that retires after that decision can pass.
+An early, late, duplicate or unrelated alert fails the timeline.
+
+Every request has a paraphrase and six futures, except the kiln refund with eight.
+The 272 scenarios include 131 expected alerts and 141 silences. For example, the kiln
+refund can post in full a minute before the deadline, post late, arrive only in part,
+come from the wrong merchant, or be promised again without ever landing. An agreed
+extension changes the deadline. The ledger records the credited amount at the deadline.
+Each path reuses the same compiled definition and starts from identical history.
+A compiler refusal fails every path, even if the expected outcome is silence.
+
+```sh
+npm run eval:watch -- --suite hard --list
+npm run eval:watch -- --suite challenge --density scale --generate
+npm run eval:watch -- --suite hard --only clay-refund
+npm run eval:watch -- --suite frontier --batch-size 3 --base-only
+```
+
+The new suites include variants by default. Use `--base-only` for exploration.
+`--batch-size N` groups consecutive selected stories in one gateway. By default all
+selected stories coexist. Smaller groups reduce unrelated judge calls. Changing the
+grouping, selection or density changes the corpus and its digest. The primary score
+counts requests correct across **all** futures. Base-only runs omit this score.
+Reports split the two difficulty levels, record installation, check time and required
+evidence together, and count correct-time candidates with wrong evidence and vice versa.
+Timers and bank events without document IDs are scored on timing and count. With
+`--paraphrases`, agreement includes pairs that both fail. Check the separate count of
+pairs where both pass.
+
+### Background activity
+
+- `focused` (default) uses the authored stories with their own near misses.
+- `daily` adds 273 days of community activities from January through September.
+- `scale` uses the same nine months with 25,000 WhatsApp messages, 8,000 emails,
+  1,500 transactions, 600 events, 1,000 files, 15,000 browser visits, 90 activity
+  reports and 400 contacts. Messages and browser visits arrive in daily documents.
+  Health and browser records are text summaries. Bank rows use the normalized Plaid schema.
+  The background is deterministic and templated. Use it to measure sensitivity to noise.
+
+Generate without inference using `--generate`. The run directory includes `ledger.json`
+with private answer rationales and source facts, `world.json` with the rendered stories,
+and `config.json` with the replay groups. A shared `background.json` is written once
+when selected. Every group sees the same background. The simulated arrival time of
+each daily background batch is 23:55 UTC. Use the group manifest and source IDs to
+interpret results. Larger runs can require substantial local indexing time and model quota.
+
+### Compiler retrieval
+
+By default WatchBench also assigns the interactive agent role to its isolated
+compiler backend. This starts the service that provides the compiler with the
+gateway's read-only tools. A compiler turn missing `search_many` invalidates
+the run. The report counts turns offered tools and tool calls requested.
+Inspect `calls.json` for names and `answers.jsonl` for returned evidence.
+A request alone does not establish a successful lookup.
+
+Use `--no-compiler-tools` to reproduce the original setup, including when
+replaying recordings made before this change. Live recovery requires a matching
+tool configuration in the manifest. Tool replay ignores known execution timings, local fetch update times
+and the matching index timestamps of a completed scan. Differences in evidence
+or ranking still cause a cassette miss.
+
+### Using GPT via Codex
+
+Sign in to Codex and refresh the local model list first. The pinned CLI needs
+the requested models in `$CODEX_HOME/models_cache.json` (default home `~/.codex`).
+WatchBench strips native tools from a temporary copy of their catalog entries. Set both model
+names to the desired GPT model. Without `WATCHBENCH_BASE_URL`, names starting with
+`gpt-` run through ephemeral Codex CLI turns with low reasoning effort, read-only
+sandboxing, user configuration ignored and native tools disabled. The CLI receives
+the gateway instructions and messages on stdin. Gateway lookups follow the same
+protocol as the Claude adapter. Use only synthetic data. CLI usage includes CLI
+prompt overhead. Supply explicit accounting rates. This example uses the same
+token weights as the original benchmark for comparison, **not provider pricing**.
+
+```sh
+npm run eval:watch -- --suite hard --only lunch-drift \
+  --compiler gpt-6.1-terra --judge gpt-6.1-terra \
+  --prices '{"input":6.25,"cached":0.5,"output":25}' --budget 10
+```
+
+Use the same model names, grouping, filters and variant options with
+`--mode replay --cassette RUN/answers.jsonl --compare RUN`. Reported usage is
+token-equivalent. Failed calls can consume their reserved estimate.
+
+To recover a live run after an interruption, repeat its command with `--reuse RUN`.
+The runner checks the corpus, grouping, model names, adapter version, HTTP endpoint digest, variants, samples and selected
+requests. Older manifests without a profile cannot resume live. It starts a fresh gateway, consumes previously recorded answers once per
+matching request, then **uses live inference for any misses**. The new cassette
+contains both kinds of responses. Cost in the new report covers new calls only.
+Use replay mode for a strict offline run.
+
+When a compiled definition names a gateway person ID, frozen definitions can carry
+a `watchbenchPeople` mapping. The runner resolves a stored synthetic email in each
+fresh gateway and removes this metadata before installation. It never matches a
+person by display name. People without email aliases lack this portability.
+Each replay assigns new database IDs. WatchBench carries document references in frozen
+plans via a `watchbenchDocuments` mapping across timelines using the installation history’s unique external IDs. This
+includes references inside investigation instructions. Regenerate older frozen
+plans that reference document IDs before comparing alternate timelines.
+
+Long idle intervals advance at most one simulated day per HTTP request so a
+series of timer judgments can complete without one long-running request.
+
 ## Run
 
 Use the same Node and dependency setup as the repository. Run from the repository root.
@@ -91,5 +202,7 @@ Watch journal, the compiler's historical preflight, recall and judges. Provider 
 raw provider parsing, physical notification delivery and background item recompilation are
 outside the measurement. A synthetic-only gateway clock advances through deadlines even with
 no new arrivals. At the exact deadline an arriving cancellation gets a chance to win.
-Model timeouts and index waits still use wall time. With the synthetic clock disabled,
+Model timeouts and index waits still use wall time. A replay step can spend up to
+30 minutes draining due work, including sequential judge retries. Individual model
+deadlines still apply. With the synthetic clock disabled,
 the normal gateway scheduler owns these operations.

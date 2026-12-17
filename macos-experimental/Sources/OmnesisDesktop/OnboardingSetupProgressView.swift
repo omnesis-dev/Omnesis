@@ -8,10 +8,15 @@ import SwiftUI
 /// moment, and what is left. The runtime moves it on by itself.
 struct DesktopSetupProgressView: View {
     let progress: DesktopSetupProgress
+    var helpDelay: Duration = .seconds(30)
+    @State private var prolonged: DesktopSetupProgress?
 
     var body: some View {
         DesktopRowGroup {
             ForEach(Array(progress.steps.enumerated()), id: \.element.id) { index, step in
+                let detail = step.state == .current && prolonged == progress
+                    ? "Starting the library can take a few minutes. Keep Omnesis open while it waits for the background service."
+                    : step.detail
                 if index > 0 { DesktopRowSeparator() }
                 HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
                     mark(step.state).frame(width: 20, height: 20)
@@ -21,7 +26,7 @@ struct DesktopSetupProgressView: View {
                                 DesktopDesignTokens.Typography.body)
                             .foregroundStyle(step.state == .upcoming ? DesktopTheme.secondary : DesktopTheme.ink)
                             .fixedSize(horizontal: false, vertical: true)
-                        if let detail = step.detail {
+                        if let detail {
                             Text(detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("setup-step-detail")
@@ -31,11 +36,17 @@ struct DesktopSetupProgressView: View {
                 }
                 .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([step.title, Self.spoken(step.state), step.detail].compactMap { $0 }.joined(separator: " · "))
+                .accessibilityLabel([step.title, Self.spoken(step.state), detail].compactMap { $0 }.joined(separator: " · "))
                 .accessibilityIdentifier("setup-step-" + step.id)
             }
         }
         .accessibilityIdentifier("setup-progress")
+        .task(id: progress) {
+            prolonged = nil
+            guard progress.mode == .home, progress.current == "start" else { return }
+            do { try await Task.sleep(for: helpDelay) } catch { return }
+            prolonged = progress
+        }
     }
 
     @ViewBuilder private func mark(_ state: DesktopSetupProgress.StepState) -> some View {

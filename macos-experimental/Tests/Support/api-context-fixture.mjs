@@ -51,6 +51,8 @@ const server = createServer(async (request, response) => {
     reply(response, 404, { error: "No scripted route" });
     return;
   }
+  // Install the next response before yielding so a fast poll cannot outrun the test.
+  if (route.next) routes[`${request.method} ${request.url}`] = route.next;
   if (route.hold) await new Promise((resolve) => held.add(resolve));
   reply(response, route.status ?? 200, route.body);
 });

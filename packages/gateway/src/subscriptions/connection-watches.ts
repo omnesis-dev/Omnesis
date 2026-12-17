@@ -1455,10 +1455,11 @@ export class ConnectionWatchService {
   private async sendTest(keeper: WatchKeeper, watch: ConnectionWatchView): Promise<WatchRouteTest> {
     const { grantId } = keeper;
     // A revoked connection's webhook gets nothing, a test included; a push
-    // stream carries firings only.
+    // stream and a poll carry firings only.
     if (
       watch.route.kind === "none" ||
       watch.route.kind === "stream" ||
+      watch.route.kind === "poll" ||
       !this.deps.sendRouteTest ||
       !connectionGrantLive(this.deps.db, grantId, this.now())
     ) {
@@ -1802,17 +1803,25 @@ export class ConnectionWatchService {
   }
 
   /**
-   * Whether this keeper keeps a watch that has not ended: what a delivery
-   * ticket for it, and a push stream narrowed to it, rest on. A reader.
+   * Whether this keeper keeps a watch that has not ended, one still compiling
+   * included: what a delivery ticket for it, and a push stream or poll
+   * narrowed to it, rest on. A reader.
    */
   keepsStandingWatch(
     keeper: { grantId: string; agent: HostWatchAgent | null },
     watchId: string,
   ): boolean {
     const watch = this.deps.definitions.get(watchId);
-    return watch !== null && watch !== undefined && ownedBy(watch, keeper)
-      ? this.standing(keeper, watch)
-      : false;
+    if (watch !== null && watch !== undefined) {
+      return ownedBy(watch, keeper) ? this.standing(keeper, watch) : false;
+    }
+    // A compile that settled made a watch, or nothing; only a running one stands in for it.
+    return [...this.compiles.values()].some(
+      (entry) =>
+        entry.watchId === watchId &&
+        entry.settledAt === null &&
+        keeperKey(entry.keeper) === keeperKey(keeper),
+    );
   }
 
   /** A ticket may receive its terminal receipt after the watch stops evaluating. */
@@ -1975,9 +1984,10 @@ export class ConnectionWatchService {
   }
 
   /**
-   * A delivery ticket for one of this caller's standing watches, for the
-   * client's plugin to open the watch's push stream with. `not_found` for a
-   * watch the caller does not keep, as `get` answers.
+   * A delivery ticket for one of this caller's standing watches, for a helper
+   * that streams or polls the watch's firings without the connection's
+   * sign-in. `not_found` for a watch the caller does not keep, as `get`
+   * answers.
    */
   async issueTicket(caller: ConnectionCaller, watchId: string): Promise<DeliveryTicket> {
     this.requireAvailable(caller);
@@ -1988,7 +1998,7 @@ export class ConnectionWatchService {
       if (!this.standing(keeper, watch))
         throw new ConnectionWatchError(
           "invalid",
-          "This watch has ended, so it has no push stream to open.",
+          "This watch has ended, so it has no firings to receive.",
         );
     } else if (!this.isCompiling(keeper, watchId)) {
       throw new ConnectionWatchError("not_found", "No such watch.");

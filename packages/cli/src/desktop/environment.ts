@@ -108,6 +108,20 @@ export function desktopEnvironment(
   };
 }
 
+/**
+ * Only the fixed data host calls this after verifying the native operation and descriptor.
+ * The Keychain subprocess needs both FD 7 and its matching context to inherit the lease.
+ * Never forward this through the general controller or daemon environment.
+ */
+export function desktopDataOperationEnvironment(
+  profile: DesktopProfile,
+  parent: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const context = parent.OMNESIS_DESKTOP_DATA_CONTEXT;
+  if (!context) throw new Error("The native data operation context is unavailable");
+  return { ...desktopEnvironment(profile, parent), OMNESIS_DESKTOP_DATA_CONTEXT: context };
+}
+
 const desktopLogNames = new Set(["bridge.log", "background.log", "gateway.log", "collector.log"]);
 
 /** The native app's private log directory, mirroring `DesktopRuntimeEnvironment.logDirectory`. */

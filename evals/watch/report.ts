@@ -3,6 +3,23 @@
 import { summarize, type Result } from "./score.js";
 import type { ModelCall } from "./models.js";
 
+export function robustness(rows: Result[]) {
+  const groups = Map.groupBy(rows, (r) => JSON.stringify([r.sample, r.id]));
+  const complete = [...groups.values()].filter(
+    (g) => (g[0].paths ?? 1) > 1 && new Set(g.map((r) => r.variant)).size === g[0].paths,
+  );
+  const paraphrases = [
+    ...Map.groupBy(rows, (r) => JSON.stringify([r.sample, r.family ?? r.id, r.variant])).values(),
+  ].filter((g) => g.length > 1);
+  return {
+    attempts: complete.length,
+    passed: complete.filter((g) => g.every((r) => r.pass)).length,
+    paraphraseGroups: paraphrases.length,
+    sameVerdict: paraphrases.filter((g) => g.every((r) => r.pass === g[0].pass)).length,
+    allPhrasingsCorrect: paraphrases.filter((g) => g.every((r) => r.pass)).length,
+  };
+}
+
 export function breakdown(rows: Result[], calls: ModelCall[]) {
   const tags = new Set(rows.flatMap((r) => r.tags));
   const aggregate = (role: ModelCall["role"]) => {
@@ -17,7 +34,14 @@ export function breakdown(rows: Result[], calls: ModelCall[]) {
     };
   };
   return {
+    compilerRetrieval: {
+      turnsWithTools: calls.filter((c) => c.offeredTools?.length).length,
+      requested: calls.reduce((n, c) => n + (c.requestedTools?.length ?? 0), 0),
+    },
     compiledNodeTypes: [...new Set(rows.flatMap((r) => r.nodeTypes ?? []))].sort(),
+    robust: robustness(rows),
+    robustStandard: robustness(rows.filter((r) => !r.frontier)),
+    robustFrontier: robustness(rows.filter((r) => r.frontier)),
     overall: summarize(rows),
     base: summarize(rows.filter((r) => r.variant === "base")),
     standard: summarize(rows.filter((r) => !r.frontier)),
@@ -26,6 +50,7 @@ export function breakdown(rows: Result[], calls: ModelCall[]) {
       [...tags].map((tag) => [tag, summarize(rows.filter((r) => r.tags.includes(tag)))]),
     ),
     calls: calls.length,
+    replayed: calls.filter((c) => c.replayed).length,
     errors: calls.filter((c) => c.error).length,
     estimatedUsd: calls.reduce((s, c) => s + c.usd, 0),
     usage: { compiler: aggregate("compiler"), judge: aggregate("judge") },
@@ -50,10 +75,22 @@ export function markdown(
       : "",
     `Base timeline **${base.passed}/${base.attempts}** exact. Across all timelines **${overall.passed}/${overall.attempts}** exact.`,
     "",
+    `Installed on the base timeline **${base.installed}/${base.attempts}**.`,
+    ...(report.robust.attempts
+      ? [`Correct across every future **${report.robust.passed}/${report.robust.attempts}**.`]
+      : []),
+    ...(report.robust.paraphraseGroups
+      ? [
+          `Paraphrases agreed in ${report.robust.sameVerdict}/${report.robust.paraphraseGroups} groups. All phrasings passed in ${report.robust.allPhrasingsCorrect}.`,
+        ]
+      : []),
+    `Matched time and evidence on ${overall.evidenceMatched}/${overall.evidenceRequired} evidence-constrained alerts. ${overall.wrongEvidence} misses had a candidate at the right time with other evidence. ${overall.lateOrEarly} had matching evidence at the wrong time.`,
+    "",
     `Matched ${overall.matched} firings. Missed ${overall.missed}. Unexpected ${overall.unexpected}, including ${overall.duplicates} duplicates.`,
     `Precision ${percent(overall.precision)} · Recall ${percent(overall.recall)} · F1 ${percent(overall.f1)}`,
     "",
-    `Compiler ${usage.compiler.calls} calls · Judge ${usage.judge.calls} calls · Estimated model cost $${report.estimatedUsd.toFixed(3)}`,
+    `Compiler turns offered tools: ${report.compilerRetrieval.turnsWithTools}. Tool calls requested: ${report.compilerRetrieval.requested}.`,
+    `Compiler ${usage.compiler.calls} calls · Judge ${usage.judge.calls} calls · Replayed ${report.replayed} · Estimated model cost $${report.estimatedUsd.toFixed(3)}`,
     "",
     "| Sample | Request | Timeline | Exact | Matched | Missed | Extra | Faults | Change |",
     "|---|---|---|---|---:|---:|---:|---|---|",

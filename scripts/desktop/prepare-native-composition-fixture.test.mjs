@@ -204,6 +204,22 @@ posixTest(
       });
       expect(JSON.parse(await readFile(output, "utf8"))).toEqual(args);
     }
+    // The owner starts a component, which imports the CLI after rewriting the command.
+    const component = join(dirname(entry), "desktop/component-process.js");
+    await mkdir(dirname(component), { recursive: true });
+    await writeFile(component, 'await import("../index.js");');
+    for (const args of [
+      ["gateway", "serve"],
+      ["collector", "run"],
+    ]) {
+      await rm(output, { force: true });
+      await execute(process.execPath, [component, ...args], {
+        timeout: 3000,
+        env: { ...process.env, QA_FORWARD_OUTPUT: output },
+      });
+      expect(JSON.parse(await readFile(output, "utf8"))).toEqual(args);
+    }
+    await rm(component);
     const manifest = JSON.parse(await readFile(join(runtime, "desktop-runtime.json"), "utf8"));
     expect(manifest.inventory).toEqual(
       (await inventoryBundle(runtime, "arm64")).filter(

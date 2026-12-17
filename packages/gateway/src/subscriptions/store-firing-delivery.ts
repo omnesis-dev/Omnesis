@@ -13,7 +13,8 @@ import type { Db } from "../data/types.js";
  * it from Omnesis (`handled_at`). A firing nobody handled within
  * {@link UNHANDLED_AFTER_MS}, one that went nowhere, one Omnesis gave up
  * delivering, and one that waited on a closed push stream for
- * {@link STREAM_CLOSED_AFTER_MS} are each taken off the follow-up worklist once
+ * {@link STREAM_CLOSED_AFTER_MS} while its keeper does not poll either are
+ * each taken off the follow-up worklist once
  * (`followed_up_at`), and recorded as told (`owner_told_at`, with an audit
  * event) only once the owner's notification was sent.
  *
@@ -30,6 +31,13 @@ export const UNHANDLED_AFTER_MS = 30 * 60_000;
  * say) is away.
  */
 export const STREAM_CLOSED_AFTER_MS = 10 * 60_000;
+
+/**
+ * How long a poll keeps a keeper's watches routed to its polls. A keeper that
+ * polled within this window is expected to poll again, so its firings wait in
+ * the log for it instead of going straight to the owner.
+ */
+export const POLL_ROUTE_WINDOW_MS = 24 * 60 * 60_000;
 
 export type FiringDeliveryRoute = "webhook" | "plugin" | "none";
 
@@ -154,10 +162,13 @@ export interface FiringFollowUp {
  * however the sweep is interrupted. A firing withdrawn before it was handled
  * (its evidence deleted) is closed without a word.
  *
- * A firing routed to a push stream that nobody has received is taken once no
- * stream that receives it has been open for `streamClosedMs`
+ * A firing routed to the keeper's log inbox that nobody has received is taken
+ * once no stream that receives it has been open for `streamClosedMs`
  * ({@link STREAM_CLOSED_AFTER_MS} unless a test names less): one opened
- * since, or one closed less than that long ago, keeps it waiting.
+ * since, or one closed less than that long ago, keeps it waiting. A keeper
+ * that polls for the watch's firings ({@link POLL_ROUTE_WINDOW_MS}) is not
+ * away either: its firing waits for the next poll, and the owner hears of it
+ * only once it goes {@link UNHANDLED_AFTER_MS} unhandled, like any other.
  */
 export function claimFiringFollowUps(
   db: Db,
@@ -169,7 +180,7 @@ export function claimFiringFollowUps(
     // the agent whose streams receive the firing.
     const waiting = db
       .prepare<
-        [number, number, number],
+        [number, number, number, number],
         {
           id: string;
           subscription_id: string;
@@ -192,10 +203,20 @@ export function claimFiringFollowUps(
                  AND st.host_issuer IS s.host_issuer AND st.host_person IS s.host_person
                  AND st.host_agent IS s.host_agent
                  AND (st.closed_at IS NULL OR st.closed_at > ?))
+            AND NOT EXISTS (
+              SELECT 1 FROM mcp_event_polls p
+               WHERE p.access_grant_id = ev.access_grant_id
+                 AND (p.watch_id IS NULL OR p.watch_id = ev.watch_id)
+                 AND p.host_issuer IS s.host_issuer AND p.host_person IS s.host_person
+                 AND p.host_agent IS s.host_agent
+                 AND p.last_polled_at > ?
+                 AND (p.ticket_id IS NULL OR EXISTS (
+                   SELECT 1 FROM mcp_event_tickets t
+                    WHERE t.id = p.ticket_id AND t.revoked_at IS NULL)))
           ORDER BY f.routed_at, f.id
           LIMIT ?`,
       )
-      .all(closedCutoff, closedCutoff, input.limit);
+      .all(closedCutoff, closedCutoff, input.now - POLL_ROUTE_WINDOW_MS, input.limit);
     const rows = db
       .prepare<
         [number, number],

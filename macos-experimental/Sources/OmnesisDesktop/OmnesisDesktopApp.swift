@@ -70,7 +70,21 @@ struct DesktopRootView: View {
     var body: some View {
         @Bindable var store = store
         Group {
-            if let restore = store.activeRestore {
+            if store.awaitingUpdateRelaunch {
+                VStack {
+                    Text("Restart Omnesis to finish the update").font(.title2)
+                    Button("Restart Omnesis") { store.reopenAsNewVersion() }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .disabled(store.reopeningUpdate)
+                        .accessibilityIdentifier("update-relaunch")
+                    if let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
+                }.padding()
+            } else if store.installingAutomatically {
+                VStack {
+                    Text("Updating Omnesis").font(.title2)
+                    DesktopUpdateProgressRow()
+                }.frame(maxWidth: DesktopDesignTokens.Layout.readingWidth).padding()
+            } else if let restore = store.activeRestore {
                 NavigationStack {
                     DesktopRestoreBackupView(flow: restore, atRoot: true)
                 }.id(ObjectIdentifier(restore))
@@ -94,6 +108,12 @@ struct DesktopRootView: View {
             store.destination = .settings
         } }
         .omnesisTheme().omnesisWindowChrome()
+    }
+
+    private var availableUpdate: String? {
+        guard store.destination != .setup, store.destination != .settings || store.settingsTab != "updates",
+              store.failure == nil, !store.busy else { return nil }
+        return store.updateSchedule?.notice(store.update)
     }
 
     /// At most one calm strip above a page, and only when something needs the person. Setup itself
@@ -121,6 +141,18 @@ struct DesktopRootView: View {
                     if let target = issue.target { store.accessFocus = target
                         store.presentAccess = true
                     } else { store.destination = .sources }
+                }
+            } else if let version = availableUpdate {
+                DesktopStatusStrip(
+                    kind: .attention,
+                    text: "Omnesis \(version) is available.",
+                    actionTitle: "Review Update",
+                    identifier: "available-update",
+                    dismissTitle: "Dismiss",
+                    dismiss: { store.updateSchedule?.acknowledge(version) }
+                ) {
+                    store.updateSchedule?.acknowledge(version)
+                    store.openSettings("updates")
                 }
             }
         }
@@ -160,7 +192,7 @@ struct DesktopRootView: View {
         guard store.state.canOpenLibrary else { return false }
         let destination = store.destination ?? .ask
         let setup = destination != .setup && (store.requiredSetupNeedsAction && !store.requiredSetupReady || !accessIssues.isEmpty)
-        return setup || store.failure != nil || store.approvals.waiting.contains { $0.kind.destination != destination }
+        return setup || availableUpdate != nil || store.failure != nil || store.approvals.waiting.contains { $0.kind.destination != destination }
     }
 
     /// The page of the place in front; a missing place shows Ask.
@@ -215,16 +247,18 @@ struct DesktopSidebarLabel: View {
 
 /// Pages any place in the app can open: access, recovery protection, removal and runtime questions.
 private struct DesktopRootPages: ViewModifier {
+    @Environment(\.desktopLibraryNavigator) private var navigator
     @Environment(DesktopStore.self) private var store
 
     func body(content: Content) -> some View {
         @Bindable var store = store
         content
-            .desktopPage(isPresented: $store.presentAccess, onDismiss: { store.accessFocus = nil }) {
+            .desktopPage(isPresented: $store.presentAccess, navigator: navigator) {
                 DesktopAccessCoach().environment(store)
             }
-            .desktopPage(isPresented: $store.presentRecovery) { DesktopRecoveryView().environment(store) }
-            .desktopPage(isPresented: $store.presentRemoval) { DesktopRemovalView().environment(store) }
+            .onChange(of: store.presentAccess) { if !store.presentAccess { store.accessFocus = nil } }
+            .desktopPage(isPresented: $store.presentRecovery, navigator: navigator) { DesktopRecoveryView().environment(store) }
+            .desktopPage(isPresented: $store.presentRemoval, navigator: navigator) { DesktopRemovalView().environment(store) }
             // Setup shows its questions on the page; only an open library asks on a page of its own.
             .desktopPage(item: store.state.canOpenLibrary ? $store.interaction : .constant(nil)) { interaction in
                 RuntimeInteractionView(interaction: interaction).environment(store)

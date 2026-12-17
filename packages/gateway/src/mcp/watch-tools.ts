@@ -14,6 +14,7 @@ import {
 } from "../subscriptions/watch-instructions.js";
 import { WATCH_FIRED_EVENT } from "./events/protocol.js";
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { PendingFiring } from "./events/poll.js";
 import type { WatchRoute } from "../subscriptions/watch-route.js";
 import type {
   ConnectionWatchReport,
@@ -26,11 +27,13 @@ import type {
 
 /**
  * Watch tools for an MCP connection granted Watches access: create, list,
- * read, pause or resume, and delete the watches this connection owns.
+ * read, pause or resume, and delete the watches this connection owns, and
+ * check for their firings.
  *
  * A watch is a standing question Omnesis evaluates as new data arrives. When
  * it fires, a connection that subscribed to the `omnesis.watch.fired` event
- * is told so, with identifiers only; what the watch saw comes from asking
+ * is told so, with identifiers only; a connection Omnesis cannot push to
+ * finds the firing when it next checks. What the watch saw comes from asking
  * Answer about the firing.
  */
 
@@ -62,11 +65,23 @@ const WATCHES_FOLLOW_PLUGIN =
 const WATCHES_SUBSCRIBE =
   "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. ";
 
+/** How any client that cannot keep a subscription finds its firings. */
+const WATCHES_CHECK =
+  "Call check_watch_firings whenever you start a run or check in for the user: it lists the firings of your watches you have not asked about yet, each with its watchId and firingId, and answers in a few words when there are none. " +
+  "A helper process that runs without a model can poll instead with the MCP events/poll method, using this connection's sign-in or a ticket from get_watch_ticket, and wake you only when a firing comes back. ";
+
+const WATCHES_PUSH_FALLBACK =
+  "If your client cannot receive pushed events, check for firings instead. " + WATCHES_CHECK;
+
+const WATCHES_POLL =
+  "This client declared no MCP Events support, so find firings by checking for them. " +
+  WATCHES_CHECK;
+
 const WATCHES_SUBSCRIBE_PLUGIN_NOTE =
   "In Claude Code, the Omnesis plugin holds the stream for you and wakes the session with the firingId. ";
 
 const WATCHES_REST =
-  "To learn what happened, call ask_omnesis with that firingId. " +
+  "To learn what happened, call ask_omnesis with a firing's firingId. " +
   "When you create a watch, say in purpose why the user wants it, and in instructions what to do when it fires; the user approves both with the watch. " +
   "Asking about a firing returns the watch's approved instructions and prefer, so a fresh run knows what to do: prefer same_conversation to continue the conversation that made the watch, fresh_run to have each firing start a new run. " +
   "update_watch with instructions or prefer asks the user again; the approved version keeps serving until they decide. " +
@@ -75,9 +90,16 @@ const WATCHES_REST =
   "On an agent host, each agent keeps and sees only its own watches; pass target.thread with create_watch and every firing carries the person, the agent and that thread. " +
   "Use list_watches, get_watch, update_watch (pause, resume, or change instructions) and delete_watch to manage watches you created.";
 
-/** What the server tells any MCP client about watches. */
+/** What the server tells an MCP client that can receive pushed events about watches. */
 export const WATCHES_MCP_INSTRUCTIONS =
-  WATCHES_INTRO + WATCHES_FOLLOW_GENERIC + WATCHES_SUBSCRIBE + WATCHES_REST;
+  WATCHES_INTRO + WATCHES_FOLLOW_GENERIC + WATCHES_SUBSCRIBE + WATCHES_PUSH_FALLBACK + WATCHES_REST;
+
+/**
+ * What the server tells an MCP client that declares no MCP Events support:
+ * it learns of firings by checking for them.
+ */
+export const WATCHES_POLL_MCP_INSTRUCTIONS =
+  WATCHES_INTRO + WATCHES_FOLLOW_GENERIC + WATCHES_POLL + WATCHES_REST;
 
 /**
  * What the server tells a session of the Omnesis Claude Code plugin, the
@@ -212,6 +234,9 @@ const routeSchema = z.discriminatedUnion("kind", [
       ),
   }),
   z.object({ kind: z.literal("hook"), host: z.string(), suspended: z.boolean() }),
+  z
+    .object({ kind: z.literal("poll") })
+    .describe("Firings wait for the connection's next check_watch_firings or events/poll."),
   z.object({ kind: z.literal("none") }),
   z
     .object({ kind: z.literal("pending") })
@@ -307,6 +332,12 @@ const createWatchOutputSchema = watchViewSchema.partial().extend({
 });
 
 export interface McpWatchClient {
+  /**
+   * Whether the client is the Omnesis watches plugin's, which asks for each
+   * new watch's delivery ticket and follows its compilation and approval
+   * itself.
+   */
+  plugin: boolean;
   create(input: {
     condition: string;
     label?: string;
@@ -326,12 +357,13 @@ export interface McpWatchClient {
   /** Ask the user to change the watch's instructions; the approved ones keep serving. */
   changeInstructions(watchId: string, patch: WatchInstructionsPatch): Promise<ConnectionWatchView>;
   delete(watchId: string): Promise<void>;
+  /** The firings of the connection's watches nobody has asked about yet. */
+  checkFirings(watchId?: string): Promise<{ firings: PendingFiring[]; more: boolean }>;
   /**
-   * A delivery ticket for one of the connection's watches. Present only for
-   * a client whose plugin opens a watch's push stream with one; the
-   * `get_watch_ticket` tool exists only then.
+   * A delivery ticket for one of the connection's watches, for a helper that
+   * streams or polls its firings without the connection's sign-in.
    */
-  issueTicket?(watchId: string): Promise<DeliveryTicket & { resource: string }>;
+  issueTicket(watchId: string): Promise<DeliveryTicket & { resource: string }>;
 }
 
 /** A refusal the agent can act on, phrased from fixed sentences only. */
@@ -430,13 +462,16 @@ function describeForPlugin(view: z.infer<typeof watchViewSchema>): string {
 }
 
 /** One line per receiver a route test reached, or why it reached none. */
-function describeRouteTest(watchId: string, test: WatchRouteTest): string {
+function describeRouteTest(watchId: string, test: WatchRouteTest, push: boolean): string {
   if (test.route.kind === "stream") {
     return `Nothing was sent: watch ${watchId}'s firings go to a push stream, which receives firings only. ${describeWatchRoute(test.route)}`;
   }
+  if (test.route.kind === "poll") {
+    return `Nothing was sent: watch ${watchId}'s firings wait for your next check, which finds firings only. ${describeWatchRoute(test.route)}`;
+  }
   if (test.results.length === 0) {
     return test.route.kind === "none"
-      ? `Nothing was sent: no route receives watch ${watchId}. ${subscribeReminder(watchId)}`
+      ? `Nothing was sent: no route receives watch ${watchId}. ${receiveReminder(watchId, push)}`
       : `Nothing was sent: the route for watch ${watchId} is not taking deliveries now. ${describeWatchRoute(test.route)}`;
   }
   const claudeTask = test.route.kind === "watch_hook" && test.route.format === "claude_task";
@@ -513,6 +548,36 @@ const deliveryTicketSchema = z.object({
   resource: z.string().url(),
 });
 
+const checkFiringsOutputSchema = z.object({
+  firings: z.array(
+    z.object({
+      watchId: z.string(),
+      firingId: z.string(),
+      firedAt: z.string(),
+      condition: z.string(),
+      label: z.string().nullable(),
+      matchCount: z.number().int().nonnegative(),
+      prefer: preferField.optional(),
+      seenBefore: z.boolean(),
+    }),
+  ),
+  more: z.boolean().describe("More firings wait than one check lists; check again after asking."),
+});
+
+/**
+ * A check as the agent reads it: a few words when nothing waits, so an agent
+ * that checks on every run spends almost nothing on an empty inbox.
+ */
+function describeCheck(checked: { firings: PendingFiring[]; more: boolean }): string {
+  if (checked.firings.length === 0) return "No new firings.";
+  const lines = checked.firings.map(
+    (firing) =>
+      `- ${firing.label ?? firing.condition} (watch ${firing.watchId}) fired at ${firing.firedAt}: ask_omnesis with firingId ${firing.firingId}${firing.seenBefore ? " (seen before)" : ""}`,
+  );
+  const more = checked.more ? "\nMore firings wait; check again after asking about these." : "";
+  return `${checked.firings.length === 1 ? "1 firing" : `${checked.firings.length} firings`} to handle. For each, call ask_omnesis with its firingId to learn what happened and what to do:\n${lines.join("\n")}${more}`;
+}
+
 const routeTestOutputSchema = z.object({
   route: routeSchema,
   results: z.array(
@@ -526,15 +591,17 @@ const routeTestOutputSchema = z.object({
 });
 
 /**
- * Said with every watch create_watch returns. A watch reaches its agent only
- * through a webhook the agent registered, and agents have been seen creating a
- * watch and never subscribing, which leaves it firing to nobody.
+ * Said with a watch create_watch returns while nothing receives it. Agents
+ * have been seen creating a watch and never subscribing or checking, which
+ * leaves it firing to nobody but the owner.
  */
-function subscribeReminder(watchId: string): string {
-  return (
-    `It reaches you only through a webhook or a push stream: unless one you hold already covers all your watches, ` +
-    `subscribe to the ${WATCH_FIRED_EVENT} event for watchId ${watchId} through your client's event subscription (the MCP events/subscribe method), or open an MCP events/stream for it.`
-  );
+function receiveReminder(watchId: string, push: boolean): string {
+  const check =
+    "call check_watch_firings whenever you start a run or check in for the user, or poll with the MCP events/poll method";
+  return push
+    ? `Unless a subscription you hold already covers all your watches, ` +
+        `subscribe to the ${WATCH_FIRED_EVENT} event for watchId ${watchId} through your client's event subscription (the MCP events/subscribe method) or open an MCP events/stream for it; if your client cannot receive pushed events, ${check}.`
+    : `To learn when it fires, ${check}; until you have checked once, the user is told about its firings instead.`;
 }
 
 const writeAnnotations = {
@@ -545,10 +612,15 @@ const writeAnnotations = {
 };
 const readAnnotations = { ...writeAnnotations, readOnlyHint: true };
 
-export function registerWatchMcpTools(server: McpServer, client: McpWatchClient): void {
-  // A client offered delivery tickets is the Omnesis plugin's, which follows
-  // each watch itself; every other client follows it with get_watch.
-  const plugin = client.issueTicket !== undefined;
+export function registerWatchMcpTools(
+  server: McpServer,
+  client: McpWatchClient,
+  options: { push: boolean } = { push: true },
+): void {
+  // The Omnesis plugin follows each watch itself; every other client follows
+  // it with get_watch.
+  const { plugin } = client;
+  const { push } = options;
   server.registerTool(
     "create_watch",
     {
@@ -560,7 +632,10 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
           ? "The Omnesis plugin follows compilation and approval for you. "
           : "Then check it with get_watch about once a minute until it is no longer compiling; do not call create_watch again for it, and never reword the condition to retry. ") +
         "Several different watches may compile at once; beyond what Omnesis compiles together, a new one waits its turn (queuedAhead) and starts by itself. " +
-        "The watch may wait for the user's approval in Omnesis. To be woken when it fires, subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method), or hold an MCP events/stream open for it.",
+        "The watch may wait for the user's approval in Omnesis. " +
+        (push
+          ? "To be woken when it fires, subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method), or hold an MCP events/stream open for it; a client that cannot receive pushed events calls check_watch_firings instead."
+          : "To learn when it fires, call check_watch_firings whenever you start a run or check in for the user."),
       inputSchema: createWatchInputSchema,
       outputSchema: createWatchOutputSchema,
       annotations: writeAnnotations,
@@ -606,8 +681,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
         const parsed = watchViewSchema.parse(started.watch);
         // The plugin asks for the delivery ticket next, and the push stream
         // that ticket opens is the route; say so now rather than "none".
-        const forPlugin =
-          parsed.route.kind === "none" && parsed.deliverTo === null && client.issueTicket;
+        const forPlugin = parsed.route.kind === "none" && parsed.deliverTo === null && plugin;
         const watch = forPlugin
           ? { ...parsed, route: { kind: "stream" as const } }
           : forClient(parsed, plugin);
@@ -619,7 +693,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
                 ? describeForPlugin(watch)
                 : watch.route.kind !== "none" || watch.deliverTo !== null
                   ? describe(watch)
-                  : `${describe(watch)} ${subscribeReminder(watch.watchId)}`,
+                  : `${describe(watch)} ${receiveReminder(watch.watchId, push)}`,
             },
           ],
           structuredContent: watch,
@@ -642,39 +716,68 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
       }
     },
   );
-  const issueTicket = client.issueTicket?.bind(client);
-  if (issueTicket) {
+  // The Claude Code plugin brings firings to the session itself.
+  if (!client.plugin)
     server.registerTool(
-      "get_watch_ticket",
+      "check_watch_firings",
       {
-        title: "WATCHES — Get a watch's delivery ticket",
+        title: "WATCHES — Check for firings",
         description:
-          "For the omnesis-watches Claude Code plugin, which calls it itself after create_watch and hides it from the model. " +
-          "Issues a receive-only ticket that opens the MCP events/stream for one of your watches.",
-        inputSchema: watchIdInputSchema,
-        outputSchema: deliveryTicketSchema,
-        annotations: { ...writeAnnotations, idempotentHint: false },
+          "List the firings of your watches you have not asked Omnesis about yet, oldest first, from the last seven days. " +
+          "Call it whenever you start a run or check in for the user. For each firing, call ask_omnesis with its firingId to learn what happened and the watch's approved instructions; a firing you have asked about is no longer listed. " +
+          "seenBefore is true for a firing an earlier check or delivery already handed you.",
+        inputSchema: z.strictObject({
+          watchId: watchId
+            .optional()
+            .describe("Only this watch's firings. Omit for all your watches."),
+        }),
+        outputSchema: checkFiringsOutputSchema,
+        annotations: { ...writeAnnotations, idempotentHint: true },
       },
       async ({ watchId: id }) => {
         try {
-          const issued = await issueTicket(id);
-          const ticket = {
-            watchId: issued.watchId,
-            ticket: issued.ticket,
-            cursor: issued.cursor,
-            event: WATCH_FIRED_EVENT,
-            resource: issued.resource,
-          };
+          const checked = await client.checkFirings(id);
           return {
-            content: [{ type: "text" as const, text: JSON.stringify(ticket) }],
-            structuredContent: ticket,
+            content: [{ type: "text" as const, text: describeCheck(checked) }],
+            structuredContent: checked,
           };
         } catch (error) {
-          return failure("get_watch_ticket", error);
+          return failure("check_watch_firings", error);
         }
       },
     );
-  }
+  server.registerTool(
+    "get_watch_ticket",
+    {
+      title: "WATCHES — Get a watch's delivery ticket",
+      description:
+        "Issue a receive-only ticket for one of your watches, for a helper process that receives its firings without this connection's sign-in, such as a scheduled script with no model in it. " +
+        "The helper sends MCP events/poll (or holds events/stream open) at the returned resource with the ticket as its bearer token, starting from the returned cursor; the ticket reads that watch's firings and nothing else. " +
+        "Call it once for each helper and keep the ticket: a watch holds at most four, and each new one revokes the oldest. " +
+        "The Omnesis Claude Code plugin calls it itself after create_watch.",
+      inputSchema: watchIdInputSchema,
+      outputSchema: deliveryTicketSchema,
+      annotations: { ...writeAnnotations, idempotentHint: false },
+    },
+    async ({ watchId: id }) => {
+      try {
+        const issued = await client.issueTicket(id);
+        const ticket = {
+          watchId: issued.watchId,
+          ticket: issued.ticket,
+          cursor: issued.cursor,
+          event: WATCH_FIRED_EVENT,
+          resource: issued.resource,
+        };
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(ticket) }],
+          structuredContent: ticket,
+        };
+      } catch (error) {
+        return failure("get_watch_ticket", error);
+      }
+    },
+  );
   server.registerTool(
     "list_watches",
     {
@@ -739,7 +842,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
       try {
         const test = await client.testRoute(id);
         return {
-          content: [{ type: "text" as const, text: describeRouteTest(id, test) }],
+          content: [{ type: "text" as const, text: describeRouteTest(id, test, push) }],
           structuredContent: test,
         };
       } catch (error) {

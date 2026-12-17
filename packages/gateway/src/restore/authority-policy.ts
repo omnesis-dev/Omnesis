@@ -51,6 +51,7 @@ const groups: Record<
     "lab_features",
     // MCP event delivery belongs to the destination's connections, like subscriptions.
     "mcp_event_deliveries",
+    "mcp_event_polls",
     "mcp_event_streams",
     "mcp_event_subscriptions",
     "mcp_event_tickets",

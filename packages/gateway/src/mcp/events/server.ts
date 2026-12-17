@@ -36,12 +36,13 @@ import type { Db } from "../../data/types.js";
 import type { WebhookTransport } from "./webhook-transport.js";
 
 /**
- * The `events/*` methods on the MCP endpoint, for one authenticated
- * connection whose client declared Events support. The endpoint is
- * stateless: a server is built per request, and these handlers keep nothing
- * between requests that the database does not. Firings are pushed to a
- * webhook registered here, or down an `events/stream` the client holds open
- * (see `stream.ts`); there is no `events/poll`.
+ * The `events/*` methods on the MCP endpoint that list the event and manage
+ * webhooks, for one authenticated connection with watches on, answered in
+ * the dialect its client speaks. The endpoint is stateless: a server is built per request, and
+ * these handlers keep nothing between requests that the database does not.
+ * Firings are pushed to a webhook registered here, or down an `events/stream`
+ * the client holds open (see `stream.ts`), or wait for the client's
+ * `events/poll` (see `poll.ts`).
  */
 
 /** The writer operations the handlers need. */

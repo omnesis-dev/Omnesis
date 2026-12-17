@@ -141,6 +141,14 @@ final class DesktopStore {
     var failure: String?
     var restartGeneration = 0
     var update: DesktopUpdatePresentation?
+    private let allowsScheduledUpdates: Bool
+    private(set) var updateSchedule: DesktopUpdateSchedule?
+    private var scheduledCheck: (id: String, schedule: DesktopUpdateSchedule, context: DesktopAPIContext)?
+    private(set) var installingAutomatically = false
+    private(set) var awaitingUpdateRelaunch = false
+    private(set) var reopeningUpdate = false
+    private(set) var releaseChecked = false
+    var checkingForUpdates: Bool { requests.pendingID(for: "updateCheck") != nil }
     /// The step the running update last reported.
     var updateProgress: DesktopUpdateProgress?
     /// Set when the app's own platform step failed, so its reason outlives the runtime's cancellation.
@@ -353,6 +361,7 @@ final class DesktopStore {
         setupMemory: DesktopSetupMemory? = nil
     ) {
         // Only the app's own store remembers setup across launches; tests and previews start clean.
+        allowsScheduledUpdates = startRuntime && runtimeBridge == nil && !nativeOwnerVerified && DesktopUpdateSchedule.enabled
         self.setupMemory = setupMemory ?? DesktopSetupMemory(defaults: startRuntime ? .standard : nil)
         self.allowsAutomaticStartup = startRuntime && automaticStartup == nil
         self.automaticStartup = automaticStartup ?? DesktopAutomaticStartup()
@@ -558,7 +567,7 @@ final class DesktopStore {
                 startStatusUpdates()
             } catch is CancellationError {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
-                failure = "Starting Omnesis was cancelled. Choose Retry when you’re ready."
+                failure = "Startup was cancelled. Choose Try Again when you’re ready."
             } catch {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
                 automaticStartup.refresh()
@@ -760,8 +769,23 @@ final class DesktopStore {
         let rejectedBackup = delivered && envelope.ok == false &&
             ((command == "restoreImport" && envelope.error?.code == "RESTORE_SELECTION_REFUSED") ||
                 (command == "restorePreview" && envelope.error?.code == "RESTORE_PREVIEW_REFUSED"))
+        let scheduled = command == "updateCheck" && envelope.id == scheduledCheck?.id ? scheduledCheck : nil
+        if let scheduled {
+            scheduledCheck = nil
+            guard scheduled.schedule === updateSchedule, scheduled.context === apiContext, readyForScheduledUpdates else {
+                scheduled.schedule.record(nil, now: Date())
+                requests.completed(id: scheduled.id)
+                return
+            }
+        }
+        if command == "updateCheck" {
+            releaseChecked = envelope.ok == true && envelope.update?.verified == true
+            updateSchedule?.record(releaseChecked ? envelope.update : nil, now: Date())
+        }
         let expectedCancellation = cancelled && command == "connect" && envelope.ok == false && envelope.error?.code == "CANCELLED"
-        if let error = envelope.error, !expectedCancellation, !rejectedBackup {
+        let automaticCancellation = installingAutomatically && command == "updateApply" &&
+            envelope.error?.code == "CANCELLED" && updatePlatformFailure == nil
+        if let error = envelope.error, !expectedCancellation, !automaticCancellation, !rejectedBackup, scheduled == nil {
             // A refused platform step says why; the runtime only reports that it was cancelled.
             failure = command?.hasPrefix("update") == true ? updatePlatformFailure ?? error.message : error.message
             if command == "updateStatus" {
@@ -770,6 +794,15 @@ final class DesktopStore {
             }
         }
         if let id = envelope.id { requests.completed(id: id) }
+        let automaticApply = command == "updateApply" && installingAutomatically
+        if automaticApply {
+            installingAutomatically = false
+            if envelope.ok != true {
+                // A cancelled download may already have recorded a verified candidate.
+                update = nil
+                updateStatusRequested = false
+            }
+        }
         if envelope.ok == true, command == "restart", envelope.result?.canOpenLibrary == true {
             restartGeneration += 1
         }
@@ -826,13 +859,15 @@ final class DesktopStore {
             state = DesktopState(phase: .waiting, message: outcome.message, retired: true)
         }
         if let command, command.hasPrefix("update"), envelope.ok == true {
-            if let update = envelope.update, update.verified { self.update = update
+            if let update = envelope.update, update.verified {
+                self.update = update
+                if update.phase == .resumed, let version = update.targetVersion { updateSchedule?.preventRetry(version) }
                 if command == "updateStatus" {
                     updateStatusNeedsRetry = false
                     if failure == updateStatusFailure { failure = nil }
                     updateStatusFailure = nil
                 }
-                if update.phase == .installerOpened, relaunchAfterUpdate { reopenAsNewVersion() }
+                if update.phase == .installerOpened, relaunchAfterUpdate { reopenAsNewVersion(automatic: automaticApply) }
             } else { update = nil
                 if command == "updateStatus" { updateStatusNeedsRetry = true }
                 failure = "Omnesis could not verify the update response. Check its status again before continuing."
@@ -841,7 +876,15 @@ final class DesktopStore {
         }
         if let prompt = envelope.interaction {
             if prompt.kind == "desktopUpdateProgress" {
-                if let progress = DesktopUpdateProgress(prompt.payload) { updateProgress = progress }
+                if let progress = DesktopUpdateProgress(prompt.payload) {
+                    updateProgress = progress
+                    if installingAutomatically, [.download, .verify, .prepare, .backup].contains(progress.stage),
+                       !readyForScheduledUpdates || !DesktopUpdateSchedule.unattended ||
+                       (progress.stage == .backup && !canInstallUnattended) {
+                        self.command("cancel", params: ["interactionId": .string(prompt.id)])
+                        return
+                    }
+                }
                 self.command("respond", params: ["interactionId": .string(prompt.id), "value": .string("continue")])
             } else if DesktopUpdateInteraction.supported.contains(prompt.kind) {
                 handleUpdateInteraction(prompt)
@@ -909,10 +952,73 @@ final class DesktopStore {
             }
             rememberVerifiedReads()
         }
+        if command == "status", envelope.ok == true, envelope.result != nil { considerScheduledCheck() }
+        if let scheduled, envelope.ok == true, let update {
+            considerInstallation(update, schedule: scheduled.schedule, context: scheduled.context)
+        }
         continueUpdateAutomatically(after: envelope.ok == true ? command : nil)
     }
 
+    private var readyForScheduledUpdates: Bool {
+        allowsScheduledUpdates && nativeOwnerReady && applicationInstallationCurrent && installationIdentityReady &&
+            backgroundStartupBlock == nil && runtime.selectedRuntime != nil &&
+            askChatSlot?.chat.busy != true && askChatSlot?.chat.opening != true && !sourceDrafts.values.contains(where: { $0.busy }) &&
+            updateSchedule?.accepts(state) == true &&
+            failure == nil && interaction == nil && accountProgress == nil && setupProgress == nil &&
+            activeRestore == nil && !reviewModelsAfterRestore && !presentRecovery && recoveryDraft == nil &&
+            !presentRemoval && removalPlan == nil && !presentAccess && !awaitingUpdateRelaunch
+    }
+
+    private var canInstallUnattended: Bool {
+        guard requiredSetupReady, updateSchedule?.installs == true, DesktopUpdateSchedule.unattended, DesktopUpdateSchedule.writable,
+              approvals.waiting.isEmpty, DesktopActionRouter.shared.pending == nil,
+              !sourceDrafts.values.contains(where: { !$0.complete }), apiContext?.idleForUpdate == true else { return false }
+        if let chat = askChatSlot?.chat, !chat.input.isEmpty || chat.editingRestore != nil { return false }
+        return true
+    }
+
+    private func considerScheduledCheck() {
+        guard allowsScheduledUpdates, applicationInstallationCurrent, installationIdentityReady, state.canOpenLibrary,
+              let identity = state.installationId else { return }
+        if updateSchedule?.installation != identity {
+            updateSchedule = DesktopUpdateSchedule(installation: identity, defaults: .standard)
+            if update?.phase == .resumed, let version = update?.targetVersion { updateSchedule?.preventRetry(version) }
+        }
+        // Discovery occupies the lifecycle bridge while the network replies. Wait until
+        // the user switches away. Installation has stricter checks including closed windows.
+        guard !NSApp.isActive, !busy, requests.canPoll, readyForScheduledUpdates, let context = apiContext, context.idleForUpdate,
+              let schedule = updateSchedule, let update, schedule.due(update, idle: canInstallUnattended, now: Date()),
+              commandAutomatically("updateCheck"), let id = requests.pendingID(for: "updateCheck") else { return }
+        scheduledCheck = (id, schedule, context)
+    }
+
+    private func considerInstallation(_ offer: DesktopUpdatePresentation, schedule: DesktopUpdateSchedule, context: DesktopAPIContext) {
+        guard let token = schedule.candidate(offer), let version = offer.targetVersion, DesktopUpdateSchedule.unattended else { return }
+        schedule.deferInstallation(now: Date())
+        guard !busy, requests.canPoll, canInstallUnattended else { return }
+        // Backup and export jobs can outlive the settings page that started them.
+        Task {
+            struct Job: Decodable { let running: Bool }
+            do {
+                for path in ["admin/backup/status", "admin/export/status"] {
+                    let status: Job = try await context.request("GET", path)
+                    guard !status.running else { return }
+                }
+            } catch { return }
+            guard !busy, requests.canPoll, context === apiContext, schedule === updateSchedule, update == offer,
+                  readyForScheduledUpdates, canInstallUnattended, schedule.candidate(offer) == token else { return }
+            schedule.preventRetry(version)
+            command("updateApply", params: ["confirmationId": .string(token)])
+            installingAutomatically = requests.pendingID(for: "updateApply") != nil
+        }
+    }
+
     private func resetUpdateObservation() {
+        scheduledCheck = nil
+        releaseChecked = false
+        updateSchedule = nil
+        installingAutomatically = false
+        awaitingUpdateRelaunch = false
         updateInteractionTask?.cancel()
         update = nil
         updateProgress = nil
@@ -949,13 +1055,24 @@ final class DesktopStore {
         Task { await performUpdateCommand("updateFinish", params: ["confirmationId": .string(token)]) }
     }
 
-    private func reopenAsNewVersion() {
+    func reopenAsNewVersion(automatic: Bool = false) {
+        guard !reopeningUpdate else { return }
         relaunchAfterUpdate = false
+        reopeningUpdate = true
         Task {
+            guard !automatic || DesktopUpdateSchedule.unattended else {
+                awaitingUpdateRelaunch = true
+                reopeningUpdate = false
+                return
+            }
             do {
-                try await DesktopUpdateInstaller.openReplacedApplication(Bundle.main.bundleURL)
+                try await DesktopUpdateInstaller.openReplacedApplication(Bundle.main.bundleURL, activate: !automatic)
                 DesktopApplicationTermination.request()
-            } catch { failure = "Omnesis was updated. Quit Omnesis and open it again to finish." }
+            } catch {
+                reopeningUpdate = false
+                awaitingUpdateRelaunch = true
+                failure = "Omnesis was updated. Quit Omnesis and open it again to finish."
+            }
         }
     }
 
@@ -1050,7 +1167,7 @@ final class DesktopStore {
         updateInteractionTask?.cancel()
         updateInteractionTask = Task {
             do {
-                let reply = try await DesktopUpdateInteraction.respond(to: prompt, installer: installer)
+                let reply = try await DesktopUpdateInteraction.respond(to: prompt, installer: installer, allowFinder: !installingAutomatically)
                 try Task.checkCancellation()
                 if reply.relaunch { relaunchAfterUpdate = true }
                 command("respond", params: ["interactionId": .string(prompt.id), "value": reply.value])

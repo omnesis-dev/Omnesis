@@ -28,7 +28,7 @@ const trial: Trial = { sample: 1, url: "", world, cases: [entry], save: () => {}
 
 function fake() {
   const actions: string[] = [];
-  const state: Snapshot = { at: start, head: 0, watches: [] };
+  const state: Snapshot = { at: start, head: 0, indexed: [], watches: [] };
   const g = {
     start() {
       actions.push("start");
@@ -62,7 +62,7 @@ it("withholds future arrivals until after installation and settles an idle end",
   const { actions, g } = fake();
   const makeGateway = vi.fn(() => g);
   const { rows, definitions } = await replay(trial, makeGateway);
-  expect(makeGateway).toHaveBeenCalledWith(world.events[1].at, trial.url, world.owner);
+  expect(makeGateway).toHaveBeenCalledWith(world.events[1].at, trial.url, world.owner, true);
   expect(actions).toEqual([
     "start",
     world.events[1].at,
@@ -137,4 +137,37 @@ it("accepts retirement only for a requested one-shot with a matching firing", as
     );
     expect(rows[0].pass).toBe(once);
   }
+});
+
+it("bounds long idle advances and keeps a deadline arrival first at its instant", async () => {
+  const { g, actions } = fake();
+  const end = "2027-01-06T00:00:00.000Z";
+  await replay(
+    {
+      ...trial,
+      world: {
+        ...world,
+        end,
+        events: [{ at: "2027-01-05T00:00:00.000Z", doc: { externalId: "cancel" } }],
+      },
+    },
+    () => g,
+  );
+  expect(actions.slice(-6)).toEqual([
+    "tick " + start,
+    "tick 2027-01-03T00:00:00.000Z",
+    "tick 2027-01-04T00:00:00.000Z",
+    "2027-01-05T00:00:00.000Z",
+    "tick " + end,
+    "close",
+  ]);
+});
+
+it("retains portable bindings from judge-only input for the next gateway", async () => {
+  const quiet = {
+    watch: {},
+    watchbenchPeople: { "00000000-0000-4000-8000-000000000001": "reader@example.org" },
+  };
+  const { definitions } = await replay({ ...trial, frozen: { quiet } }, () => fake().g);
+  expect(definitions.quiet).toEqual(quiet);
 });

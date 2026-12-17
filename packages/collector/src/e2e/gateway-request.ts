@@ -29,6 +29,8 @@ export interface GatewayRequestError extends Error {
 export interface GatewayEndpoint {
   gatewayUrl: string;
   apiKey: string;
+  /** Per-request transport override for long-running synthetic operations. */
+  transport?: typeof fetch;
   /** Where the spawned gateway writes its log, when the harness captures one. */
   gatewayLogPath?: string;
 }
@@ -42,7 +44,7 @@ export async function gatewayFetch(
   const headers = new Headers(init?.headers);
   headers.set("Authorization", `Bearer ${endpoint.apiKey}`);
   if (init?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  return fetch(`${endpoint.gatewayUrl}${path}`, { ...init, headers });
+  return (endpoint.transport ?? fetch)(`${endpoint.gatewayUrl}${path}`, { ...init, headers });
 }
 
 /**

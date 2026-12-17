@@ -3427,25 +3427,24 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
 
         <h3 id="watch-mcp">Watches for MCP agents</h3>
         <p>
-          An agent connected over MCP can keep its own watches and be woken when they fire. Omnesis
-          pushes each firing to the agent, so this works only with agents that support the MCP
-          Events extension. In ChatGPT, that means Work chats (on the web, and in the desktop app
-          with Cloud selected) and agents that run on their own; ordinary ChatGPT chats do not
-          support it. An agent that cannot be pushed to is not offered watches at all.
+          An agent connected over MCP can keep its own watches and learn when they fire. Omnesis
+          pushes each firing to an agent that supports the MCP Events extension or the Omnesis
+          plugin for Claude Code. In ChatGPT, that means Work chats (on the web, and in the desktop
+          app with Cloud selected) and agents that run on their own. Any other agent checks for its
+          firings instead (see <a href="#watch-polling">Checking for firings</a>).
         </p>
         <p>
           Turn on Watches in Omnesis Lab. In <strong>Settings → Access</strong>, create or edit the
           agent’s access level and choose how to approve watches in the
           <strong>Watches</strong> step. The default is <strong>No watches</strong>. Watches require
           Answer over every source without filters, including new sources, because the agent learns
-          what a watch saw only by asking Answer about the firing. An agent that declares Events
-          support in its requests, or that Omnesis recognises as delivering Events without declaring
-          them (ChatGPT does this), then gets six tools: <code>create_watch</code> (one sentence
-          describing what to watch for, and optionally the purpose it is for and what to do when it
-          fires), <code>list_watches</code>, <code>get_watch</code>,
-          <code>update_watch</code> (pause or resume, or change what to do when it fires),
-          <code>delete_watch</code> and <code>test_watch_route</code>. It sees and changes only the
-          watches its own connection created.
+          what a watch saw only by asking Answer about the firing. The agent then gets these tools:
+          <code>create_watch</code> (one sentence describing what to watch for, and optionally the
+          purpose it is for and what to do when it fires), <code>list_watches</code>,
+          <code>get_watch</code>, <code>update_watch</code> (pause or resume, or change what to do
+          when it fires), <code>delete_watch</code>, <code>test_watch_route</code>,
+          <code>check_watch_firings</code> and <code>get_watch_ticket</code>. It sees and changes
+          only the watches its own connection created.
         </p>
         <p>
           Turning a sentence into a watch uses the <strong>Watch compiler</strong> model, or the
@@ -3553,6 +3552,19 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           expiry. The gateway never posts to a private or local address and never follows a
           redirect.
         </p>
+        <p id="watch-polling">
+          An agent whose client can neither receive a webhook nor hold a stream open still keeps
+          watches, and checks for their firings instead. Its model can call
+          <code>check_watch_firings</code>, which lists the firings of the last seven days nobody
+          has asked Omnesis about yet; asking about one with <code>ask_omnesis</code> takes it off
+          the list. A scheduled script with no model in it can send <code>events/poll</code> with a
+          cursor and get the firings since, waiting up to a minute with <code>waitMs</code>, and
+          wake the agent only when one comes back. The script can use the connection's own sign-in,
+          or a delivery ticket from <code>get_watch_ticket</code>: an <code>omtk_</code> token that
+          receives one watch's firings and can do nothing else. A connection that checked within the
+          last day is its watches' route, so their firings wait for its next check instead of going
+          straight to you; you are told about one nobody asks about within 30 minutes.
+        </p>
         <p>
           When a watch fires, the gateway POSTs an <code>omnesis.watch.fired</code> event to each of
           the connection's webhooks, signed with the Standard Webhooks scheme and retried for up to
@@ -3600,20 +3612,23 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           otherwise to the keeping agent's own webhooks when it has any, otherwise to a push stream
           it holds open with its own sign-in, otherwise to the connection's hook, otherwise to the
           push stream of a delivery ticket (see
-          <a href="#watch-claude-code">Watches in Claude Code</a>), otherwise to you. A hook
-          suspended after a day of failed deliveries resumes when you save it again. While Watches
-          is off in Omnesis Lab, nothing is sent to the hook and it cannot be set or tested; a hook
-          set before still shows under the agent host, so you can remove it.
+          <a href="#watch-claude-code">Watches in Claude Code</a>) while one is open, otherwise to
+          the agent's next check when it checked for firings in the last day, otherwise to the push
+          stream of a delivery ticket that is closed, otherwise to you. A hook suspended after a day
+          of failed deliveries resumes when you save it again. While Watches is off in Omnesis Lab,
+          nothing is sent to the hook and it cannot be set or tested; a hook set before still shows
+          under the agent host, so you can remove it.
         </p>
         <p>
           Each watch names its route: its own hook, the webhook its firings go to, a push stream,
-          the connection's hook, or none. A watch's page shows the route and its latest firings,
-          each one sending, delivered (a webhook accepted it, or a push stream sent it), handled
-          (the agent asked Omnesis about it), not delivered (every try failed) or with nowhere to
-          go. For a watch a connected app keeps, the page names the app: a firing still on its way
-          reads <strong>Waiting for</strong> the app, with when a session of it was last connected,
-          and one the app's open push stream or webhook took reads <strong>Received by</strong> the
-          app, with the time. <strong>Send test</strong> on that page, like the agent's own
+          the connection's hook, the app's next check, or none. A watch's page shows the route and
+          its latest firings, each one sending, delivered (a webhook accepted it, a push stream sent
+          it, or a check returned it), handled (the agent asked Omnesis about it), not delivered
+          (every try failed) or with nowhere to go. For a watch a connected app keeps, the page
+          names the app: a firing still on its way reads <strong>Waiting for</strong> the app, with
+          when a session of it was last connected, or for its next check when the app polls, and one
+          the app's open push stream or webhook took reads <strong>Received by</strong> the app,
+          with the time. <strong>Send test</strong> on that page, like the agent's own
           <code>test_watch_route</code>, posts a signed test event marked
           <code>test: true</code>
           through the route and reports what each webhook answered; tests of one watch are at least
@@ -3657,14 +3672,16 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         <p>
           Right after Claude creates a watch, the plugin asks the same Omnesis connection for the
           watch's delivery ticket with the <code>get_watch_ticket</code> tool, even while
-          compilation is still running. Omnesis offers that tool only to Claude Code, and the plugin
-          hides it from the model, so the ticket never appears in the conversation. Omnesis issues a
-          ticket only to the connection, or the agent, that keeps the watch. Terminal lifecycle
-          receipts remain available briefly so the session can learn why a request ended. The plugin
-          asks only after the Omnesis plugin's server's <code>create_watch</code>, so a watch's
-          firings come back to the session that created it. A ticket is a receive-only credential:
-          it opens the <code>events/stream</code> push stream for its one watch and nothing else,
-          with no tools, no other watch and no question to Answer. Omnesis keeps only a hash of it.
+          compilation is still running. The plugin hides that tool from the model, so the ticket
+          never appears in the conversation, and the session is not offered
+          <code>check_watch_firings</code>, since the plugin brings its firings to it. Omnesis
+          issues a ticket only to the connection, or the agent, that keeps the watch. Terminal
+          lifecycle receipts remain available briefly so the session can learn why a request ended.
+          The plugin asks only after the Omnesis plugin's server's <code>create_watch</code>, so a
+          watch's firings come back to the session that created it. A ticket is a receive-only
+          credential: it opens the <code>events/stream</code> push stream, or sends
+          <code>events/poll</code>, for its one watch and nothing else, with no tools, no other
+          watch and no question to Answer. Omnesis keeps only a hash of it.
         </p>
         <p>
           A ticket ends when Claude deletes its watch, when Watches is turned off in Omnesis Lab, or
@@ -3678,9 +3695,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         <p>
           The ticket's stream is the watch's route only when nothing you chose comes first. A
           connection hook you set takes the firing instead (the plugin still tells the session about
-          it). Without a hook, a firing waits for the stream. A watch Claude Code creates without
-          the plugin gets no ticket; if it still has no route two minutes after it starts, you are
-          told so, as for any watch that runs with none.
+          it). Without a hook, a firing waits for the stream, or for the agent's next check when the
+          stream is closed and the agent checked for firings in the last day. A watch Claude Code
+          creates without the plugin gets no ticket; if it still has no route two minutes after it
+          starts, you are told so, as for any watch that runs with none.
         </p>
         <p>
           Tickets are bound to the complete MCP URL that issued them, including its path and query.

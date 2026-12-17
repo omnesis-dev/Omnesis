@@ -19,8 +19,12 @@ struct DesktopDocumentRecord: Decodable {
     init(from decoder: Decoder) throws {
         document = try DocumentDetail(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        streamId = try container.decodeIfPresent(String.self, forKey: .streamId)
-        deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName)
+        streamId = try container.decodeIfPresent(String.self, forKey: .streamId).flatMap {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+        }
+        deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName).flatMap {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+        }
     }
 }
 

@@ -5,7 +5,7 @@ import DesktopCore
 import SwiftUI
 
 /// Settings › Updates: one card that says where an update stands and offers its one next step, which
-/// carries the update to its end. Omnesis looks for updates by itself when the tab opens.
+/// carries the update to its end. Opening the tab only reads local status.
 struct DesktopUpdatesView: View {
     var loadStatus = true
     @Environment(DesktopStore.self) private var store
@@ -27,20 +27,33 @@ struct DesktopUpdatesView: View {
             if let update = store.update {
                 card(update)
                 if let cleanup = update.codeCleanup { cleanupCard(cleanup) }
-            } else {
+            } else if store.busy {
                 DesktopStatusCard(kind: .working, title: "Looking for updates…").accessibilityIdentifier("update-status")
+            } else {
+                DesktopStatusCard(kind: .attention, title: "Update status unavailable") {
+                    Button("Try Again") { refresh() }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                }.accessibilityIdentifier("update-status")
             }
-            if store.busy { DesktopUpdateProgressRow() }
-            if let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
+            if store.busy, store.update != nil { DesktopUpdateProgressRow() }
+            if store.state.canOpenLibrary, let update = store.update, DesktopUpdateSchedule.supportsChecks(update) {
+                if let schedule = store.updateSchedule {
+                    DesktopAutomaticUpdateSettings(schedule: schedule)
+                }
+                if update.phase != .available || store.updateSchedule != nil {
+                    Button(store.checkingForUpdates ? "Checking…" : "Check for Updates") { store.command("updateCheck") }
+                        .disabled(store.busy)
+                        .accessibilityIdentifier("update-check")
+                }
+            }
+            // The library shows bridge failures in its shared banner. Standalone setup has no banner.
+            if !store.state.canOpenLibrary, let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
             Text("Updates keep your library encrypted. Omnesis backs it up before switching versions, so you can go back.")
                 .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
         }
-        .task {
-            guard loadStatus, !store.busy else { return }
-            store.command("updateStatus")
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, !store.busy, [nil, .idle, .resumed].contains(store.update?.phase) else { return }
-            store.command("updateCheck")
+        .onAppear { if loadStatus, !store.busy { refresh() } }
+        .onChange(of: store.update, initial: true) {
+            if let schedule = store.updateSchedule, let version = schedule.notice(store.update) { schedule.acknowledge(version) }
         }
         .confirmationDialog(
             confirmation?.question ?? "Continue?",
@@ -55,6 +68,10 @@ struct DesktopUpdatesView: View {
         } message: { action in Text(action.explanation) }
     }
 
+    private func refresh() {
+        store.command("updateStatus")
+    }
+
     // MARK: Main card
 
     @ViewBuilder
@@ -62,7 +79,11 @@ struct DesktopUpdatesView: View {
         let target = update.targetVersion.map { "Omnesis \($0)" } ?? "The new version"
         switch update.phase {
         case .idle, .resumed:
-            DesktopStatusCard(kind: .ready, title: "Omnesis is up to date", message: "Version \(update.currentVersion)")
+            let current = store.releaseChecked
+            DesktopStatusCard(
+                kind: .ready, title: "Omnesis \(update.currentVersion)",
+                message: current && update.phase == .idle ? "Omnesis is up to date." : update.message
+            )
                 .accessibilityIdentifier("update-status")
         case .available:
             DesktopStatusCard(
@@ -199,5 +220,38 @@ struct DesktopUpdatesView: View {
         Task {
             await store.performUpdateCommand(command, params: token.map { ["confirmationId": .string($0)] } ?? [:])
         }
+    }
+}
+
+struct DesktopAutomaticUpdateSettings: View {
+    @Bindable var schedule: DesktopUpdateSchedule
+    @Environment(DesktopStore.self) private var store
+
+    private var status: String? {
+        if schedule.failed { return "The last check failed. You can check again now." }
+        guard let date = schedule.checked else { return nil }
+        return "Last checked \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
+
+    var body: some View {
+        DesktopSection(title: "Automatic updates", footnote: status) {
+            DesktopRowGroup {
+                DesktopSettingsRow(title: "Check for updates automatically", detail: "Check GitHub daily while Omnesis runs in the background.") {
+                    Toggle("Check for updates automatically", isOn: $schedule.checks)
+                        .toggleStyle(.switch).labelsHidden()
+                        .accessibilityIdentifier("update-check-automatically")
+                }
+                Divider()
+                DesktopSettingsRow(
+                    title: "Install updates automatically",
+                    detail: "When you close all Omnesis windows, the app can back up your library, pause collection and restart."
+                ) {
+                    Toggle("Install updates automatically", isOn: $schedule.installs)
+                        .toggleStyle(.switch).labelsHidden().disabled(!schedule.checks)
+                        .accessibilityIdentifier("update-install-automatically")
+                }
+            }
+        }
+        .disabled(store.busy)
     }
 }

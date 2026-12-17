@@ -16,6 +16,8 @@ struct DesktopBackupsView: View {
     @State private var exportStatus: GenerationStatus?
     @State private var loaded = false
     @State private var creating = false
+    @State private var generation = UUID()
+    @State private var latestRead = UUID()
     @State private var readProblem: String?
     @State private var problem: String?
     @State private var saving: DesktopArtifact?
@@ -46,13 +48,28 @@ struct DesktopBackupsView: View {
         backupStatus?.running == true || exportStatus?.running == true
     }
 
+    private struct Poll: Equatable {
+        let context: UInt64?
+        let generation: UUID
+        let page: Page?
+    }
+
+    private var poll: Poll { Poll(context: context?.id, generation: generation, page: page) }
+    private var interval: Duration { running ? .seconds(2) : .seconds(60) }
+
+    private var emptyFilesTitle: String {
+        if readProblem != nil { return "Saved files unavailable" }
+        if running { return "Preparing your file…" }
+        return loaded ? "Nothing saved yet" : "Loading…"
+    }
+
     var body: some View {
         DesktopSettingsPane {
             statusCard
             DesktopSection(title: "Saved backups and exports", footnote: savedFootnote) {
                 if artifacts.isEmpty {
                     DesktopRowGroup {
-                        DesktopSettingsRow(title: readProblem != nil ? "Saved files unavailable" : loaded ? "Nothing saved yet" : "Loading…", symbol: "tray")
+                        DesktopSettingsRow(title: emptyFilesTitle, symbol: "tray")
                     }
                 } else {
                     DesktopRowGroup {
@@ -98,8 +115,8 @@ struct DesktopBackupsView: View {
             }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
         }
-        .desktopSettingsKeepsCurrent(every: { running ? .seconds(3) : .seconds(60) }, id: context?.id) {
-            if !creating { await refresh() }
+        .desktopSettingsKeepsCurrent(every: { interval }, id: poll) {
+            if page == nil { await refresh() }
         }
         .desktopPage(item: $page) { destination($0) }
         .confirmationDialog(
@@ -179,7 +196,7 @@ struct DesktopBackupsView: View {
 
     private func backUpButton(_ title: String) -> some View {
         DesktopActionButton(title: title, workingTitle: "Starting…", doneTitle: "Started", primary: true, identifier: "backup-create") {
-            try await create(kind: "backup", format: nil)
+            _ = try await create(kind: "backup", format: nil)
         }
         .disabled(store.api == nil || creating || saving != nil || running)
     }
@@ -234,8 +251,16 @@ struct DesktopBackupsView: View {
     private func destination(_ page: Page) -> some View {
         switch page {
         case .export:
-            DesktopExportPage(running: exportStatus?.running == true, failed: exportStatus?.lastResult?.ok == false) { format in
+            DesktopExportPage(
+                running: exportStatus?.running == true,
+                failed: exportStatus?.lastResult?.ok == false,
+                completedID: exportStatus?.lastResult?.ok == true ? exportStatus?.lastResult?.exportId : nil
+            ) { format in
                 try await create(kind: "export", format: format)
+            }
+            // Navigation can suspend the presenting page's task while the export page is visible.
+            .desktopSettingsKeepsCurrent(every: { interval }, id: poll) {
+                if self.page == .export { await refresh() }
             }
         case .recoveryCopies:
             DesktopSettingsSubpage(
@@ -255,40 +280,51 @@ struct DesktopBackupsView: View {
     // MARK: Requests
 
     private func refresh() async {
-        guard let context, context.isCurrent else { return }
+        guard let context, context.isCurrent, !creating, !Task.isCancelled else { return }
+        let read = UUID()
+        latestRead = read
         do {
-            async let catalog: Catalog = context.request("GET", "admin/artifacts")
             async let backup: GenerationStatus = context.request("GET", "admin/backup/status")
             async let exported: GenerationStatus = context.request("GET", "admin/export/status")
-            let results = try await (catalog, backup, exported)
-            guard context.isCurrent else { return }
-            artifacts = results.0.items.sorted { ($0.createdDate ?? .distantPast) > ($1.createdDate ?? .distantPast) }
-            backupStatus = results.1
-            exportStatus = results.2
+            let statuses = try await (backup, exported)
+            guard latestRead == read else { return }
+            // The gateway publishes the file before reporting completion. A concurrent list could
+            // miss that file just as both statuses switch the next refresh to the idle interval.
+            let catalog: Catalog = try await context.request("GET", "admin/artifacts")
+            guard context.isCurrent, !Task.isCancelled, latestRead == read else { return }
+            artifacts = catalog.items.sorted { ($0.createdDate ?? .distantPast) > ($1.createdDate ?? .distantPast) }
+            backupStatus = statuses.0
+            exportStatus = statuses.1
             loaded = true
             readProblem = nil
         } catch is CancellationError {} catch {
-            guard context.isCurrent else { return }
+            guard context.isCurrent, !Task.isCancelled, latestRead == read else { return }
             readProblem = DesktopSettingsError.sentence(error, "Omnesis couldn’t read your backups. It will try again shortly.")
         }
     }
 
-    private func create(kind: String, format: String?) async throws {
-        guard let context, context.isCurrent else { return }
+    private func create(kind: String, format: String?) async throws -> String? {
+        guard let context, context.isCurrent, !creating else { throw CancellationError() }
         creating = true
         defer { creating = false }
+        let receipt: Started
         do {
-            let _: Started = try await context.request(
+            receipt = try await context.request(
                 "POST",
                 kind == "backup" ? "admin/backup" : "admin/export",
                 body: format.map { ["format": $0] } ?? [:]
             )
+            try context.check()
             problem = nil
         } catch {
             throw DesktopSettingsError.failure(error, kind == "backup" ? "The backup didn’t start. Try again." : "The export didn’t start. Try again.")
         }
-        creating = false
-        await refresh()
+        // Retire pre-start reads and wake the visible page immediately, even during its minute-long idle wait.
+        latestRead = UUID()
+        let started = GenerationStatus(running: true, lastResult: nil)
+        if kind == "backup" { backupStatus = started } else { exportStatus = started }
+        generation = UUID()
+        return receipt.exportId
     }
 
     private func chooseDestination(_ artifact: DesktopArtifact, readableExport: Bool = false) {
@@ -344,7 +380,9 @@ struct DesktopBackupsView: View {
     private struct GenerationStatus: Decodable {
         let running: Bool
         let lastResult: Result?
-        struct Result: Decodable { let ok: Bool
+        struct Result: Decodable {
+            let ok: Bool
+            let exportId: String?
             let error: String?
         }
     }
@@ -354,7 +392,10 @@ struct DesktopBackupsView: View {
 private struct DesktopExportPage: View {
     let running: Bool
     let failed: Bool
-    let start: (String) async throws -> Void
+    let completedID: String?
+    let start: (String) async throws -> String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var requestedID: String?
     @State private var format = "json"
 
     var body: some View {
@@ -367,17 +408,24 @@ private struct DesktopExportPage: View {
             } else if failed {
                 DesktopStatusCard(kind: .failed, title: "The last export didn’t finish", message: "Check the free space on your library’s computer, then try again.")
             }
+            if !running, let requestedID, requestedID == completedID {
+                DesktopStatusCard(kind: .ready, title: "Your export is ready", message: "Save a copy from Backups.") {
+                    Button("Show in Backups") { dismiss() }
+                }
+            }
             DesktopSection(title: "Format") {
                 Picker("Format", selection: $format) {
                     Text("Everything, as JSON").tag("json")
                     Text("A list and numbers, as CSV").tag("csv")
                 }
                 .pickerStyle(.radioGroup).labelsHidden()
+                .disabled(running)
+                .onChange(of: format) { requestedID = nil }
                 Text(format == "json" ? "Every document with its full content." : "A table of your documents and measurements, for spreadsheets.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
             DesktopActionButton(title: "Create export", workingTitle: "Starting…", doneTitle: "Started", primary: true, identifier: "export-create") {
-                try await start(format)
+                requestedID = try await start(format)
             }
             .disabled(running)
         }

@@ -49,6 +49,7 @@ import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js
 import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
+import { createMcpEventPollTable } from "./migration-mcp-event-polls.js";
 import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
 import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
 import { addSourceVersionDeclarations } from "./migration-source-version-declarations.js";
@@ -373,6 +374,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     up(db) {
       createDocumentItemTables(db);
     },
+  },
+  {
+    key: "2026-12-16-mcp-event-polls",
+    description: "record when each keeper of connection watches last polled for its firings",
+    invalidatesSourceCursors: false,
+    up: createMcpEventPollTable,
   },
 ];
 
