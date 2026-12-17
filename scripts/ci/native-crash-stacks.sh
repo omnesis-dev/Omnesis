@@ -54,8 +54,8 @@ report_cores() {
   fi
   echo "::warning::${#cores[@]} process(es) in this job crashed natively; their stacks follow."
   if ! command -v gdb >/dev/null; then
-    timeout 300 sudo apt-get update -q >/dev/null || true
-    timeout 300 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q gdb >/dev/null ||
+    timeout 300 sudo apt-get update -q >/dev/null 2>&1 || true
+    timeout 300 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q gdb >/dev/null 2>&1 ||
       echo "::warning::gdb could not be installed; listing the core files only."
   fi
   local index=0 core exe
