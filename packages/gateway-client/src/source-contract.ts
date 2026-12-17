@@ -4,6 +4,12 @@
 import { assertGatewaySourceContract, assertNotCloudflareAccessRefusal } from "@omnesis/core";
 import type { GatewayPeerCapabilities } from "./legacy-documents.js";
 
+export class GatewayHealthError extends Error {
+  constructor(readonly status: number) {
+    super(`Cannot verify gateway source contract: health returned HTTP ${status}`);
+  }
+}
+
 /**
  * Refuse a gateway whose source contract this collector cannot speak, and
  * report what the gateway can store. No cache: a gateway can be replaced
@@ -26,11 +32,7 @@ export async function requireGatewaySourceContract(
     throw new Error("Gateway source-contract check (GET /health) failed", { cause: err });
   }
   await assertNotCloudflareAccessRefusal(`${gatewayUrl}/health`, response);
-  if (!response.ok) {
-    throw new Error(
-      `Cannot verify gateway source contract: health returned HTTP ${response.status}`,
-    );
-  }
+  if (!response.ok) throw new GatewayHealthError(response.status);
   const health: unknown = await response.json();
   assertGatewaySourceContract(health);
   return { documentItems: advertisesDocumentItems(health) };
