@@ -83,6 +83,7 @@ import { watchKeeperLive } from "../../subscriptions/host-watch-agent.js";
 import {
   McpWatchToolError,
   registerWatchMcpTools,
+  WATCHES_HOST_MCP_INSTRUCTIONS,
   WATCHES_MCP_INSTRUCTIONS,
   WATCHES_PLUGIN_MCP_INSTRUCTIONS,
   WATCHES_POLL_MCP_INSTRUCTIONS,
@@ -546,6 +547,11 @@ function createUnifiedHandler(
       // declaring its own support can.
       const eventsDialect = optionalStringExtra(auth, "eventsDialect") as EventsDialect | null;
       const watchesPlugin = optionalStringExtra(auth, "watchesPlugin") === "true";
+      // A connection bound to an agent host, whether or not this call carried
+      // the host's identity: only its agents may name a thread for a watch.
+      const watchesHostBound =
+        hostAnswerCallerExtra(auth) !== undefined ||
+        optionalStringExtra(auth, "hostIdentity") === "missing";
       const watchesAvailable =
         hasWatches &&
         answerAvailable &&
@@ -563,6 +569,7 @@ function createUnifiedHandler(
         hasWatches: watchesAvailable,
         watchesForPlugin: watchesPlugin,
         watchesPush: eventsDialect !== null,
+        watchesHostBound,
         hasAnswer: answerAvailable,
         hasDirect: directAvailable,
         directInstructions: manifest?.instructions,
@@ -1108,7 +1115,7 @@ function createUnifiedHandler(
               return { ...ticket, resource };
             },
           },
-          { push: eventsDialect !== null },
+          { push: eventsDialect !== null, hostBound: watchesHostBound },
         );
         registerEventStreamHandler(server, readDeps);
         registerEventPollHandler(server, readDeps);
@@ -1517,6 +1524,8 @@ function renderUnifiedInstructions(input: {
   watchesForPlugin?: boolean;
   /** The client can receive pushed events; one that cannot checks for firings. */
   watchesPush?: boolean;
+  /** The connection is bound to an agent host, whose agents may name a thread. */
+  watchesHostBound?: boolean;
   hasAnswer: boolean;
   hasDirect: boolean;
   directInstructions?: string;
@@ -1545,6 +1554,7 @@ function renderUnifiedInstructions(input: {
           ? WATCHES_POLL_MCP_INSTRUCTIONS
           : WATCHES_MCP_INSTRUCTIONS
       : null,
+    input.hasWatches && input.watchesHostBound ? WATCHES_HOST_MCP_INSTRUCTIONS : null,
     unavailable,
   ]
     .filter((value): value is string => value !== null)

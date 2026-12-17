@@ -670,6 +670,30 @@ describe("a watch still compiling", () => {
   });
 });
 
+describe("create_watch's registered schema", () => {
+  function createSchema(options?: { push: boolean; hostBound?: boolean }) {
+    let schema: { safeParse: (value: unknown) => { success: boolean } } | undefined;
+    const server = {
+      registerTool: (name: string, config: { inputSchema: typeof schema }) => {
+        if (name === "create_watch") schema = config.inputSchema;
+      },
+    } as unknown as McpServer;
+    registerWatchMcpTools(server, {} as McpWatchClient, options);
+    return schema!;
+  }
+  const withThread = { ...base, target: { thread: "thread-42" } };
+
+  it("refuses target on a connection not bound to an agent host", () => {
+    expect(createSchema().safeParse(base).success).toBe(true);
+    expect(createSchema().safeParse(withThread).success).toBe(false);
+    expect(createSchema({ push: false }).safeParse(withThread).success).toBe(false);
+  });
+
+  it("accepts target from an agent host's agent", () => {
+    expect(createSchema({ push: true, hostBound: true }).safeParse(withThread).success).toBe(true);
+  });
+});
+
 describe("check_watch_firings", () => {
   function tools(client: Partial<McpWatchClient>, options?: { push: boolean }) {
     const handlers = new Map<string, (args: unknown) => Promise<Record<string, unknown>>>();
