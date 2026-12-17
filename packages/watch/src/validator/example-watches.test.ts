@@ -43,6 +43,7 @@ const SEED_EXAMPLES = [
 
 /** Watches added to exercise node types the seed examples do not reach. */
 const NODE_COVERAGE_EXAMPLES = [
+  "distinct-mail-threads",
   "invoice-and-receipt-both-arrived",
   "maya-conversation-lapsed",
   "large-card-spending-streak",
