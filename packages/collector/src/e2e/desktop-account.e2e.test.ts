@@ -666,7 +666,6 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     expect(
       await home.request("/admin/sources/add", {
         method: "POST",
-        timeoutMs: 1,
         body: {
           deviceId: collectorId,
           descriptorId: "obsidian-notes",
