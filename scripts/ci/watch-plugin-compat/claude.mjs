@@ -19,6 +19,9 @@ async function createTicket({ db, store, protocol, tools, hook, combined }) {
   tools.registerWatchMcpTools(
     { registerTool: (name, _config, handler) => handlers.set(name, handler) },
     {
+      // The gateway recognises the plugin's requests and answers them as the
+      // plugin's; this stands in for that request.
+      plugin: true,
       create: async ({ requestId, condition }) => {
         assert.deepEqual({ requestId, condition }, request);
         if (compiling) return { status: "compiling", requestId, watchId };

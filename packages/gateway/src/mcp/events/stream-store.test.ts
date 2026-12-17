@@ -5,9 +5,11 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runSchemaSetup } from "../../data/schema.js";
 import { createMcpEventStreamTables } from "../../data/migration-mcp-event-streams.js";
+import { createMcpEventPollTable } from "../../data/migration-mcp-event-polls.js";
 import {
   closeAllEventStreams,
   closeEventStream,
+  eventPollerLastPolledAt,
   eventTicketById,
   eventTicketUnrevoked,
   findEventTicket,
@@ -17,10 +19,11 @@ import {
   liveTicketHolders,
   MAX_TICKETS_PER_WATCH,
   openEventStream,
+  recordEventPoll,
   recordStreamDeliveries,
   revokeEventTickets,
 } from "./stream-store.js";
-import { pruneMcpEvents } from "./store.js";
+import { MCP_EVENT_RETENTION_MS, pruneMcpEvents } from "./store.js";
 import type { Db } from "../../data/types.js";
 
 const NOW = 1_800_000_000_000;
@@ -276,5 +279,56 @@ describe("push stream records", () => {
     pruneMcpEvents(db, { now: NOW + 8 * 24 * 60 * 60_000, limit: 100 });
     expect(db.prepare("SELECT id FROM mcp_event_streams").all()).toEqual([{ id: "st-open" }]);
     expect(db.prepare("SELECT id FROM mcp_event_tickets").all()).toEqual([{ id: live.ticketId }]);
+  });
+});
+
+describe("recording polls", () => {
+  const poller = { grantId: "grant-a", agent: AGENT, ticket: null };
+
+  it("keeps one row per keeper whose time only moves forward, and delivers the firings a poll returned", () => {
+    db.pragma("foreign_keys = OFF");
+    db.prepare(
+      `INSERT INTO subscription_firings (id, subscription_id, revision, workflow_id, index_event_key, status, fired_at, delivery_route, routed_at)
+       VALUES ('firing-1', 'sub-1', 1, 'wf', 'k1', 'delivered', ?, 'plugin', ?)`,
+    ).run(NOW, NOW);
+    expect(eventPollerLastPolledAt(db, poller)).toBeNull();
+    recordEventPoll(db, { poller, firingIds: ["firing-1"], now: NOW });
+    recordEventPoll(db, { poller, firingIds: [], now: NOW - 60_000 });
+    expect(eventPollerLastPolledAt(db, poller)).toBe(NOW);
+    expect(eventPollerLastPolledAt(db, { ...poller, agent: null })).toBeNull();
+    expect(
+      eventPollerLastPolledAt(db, { ...poller, ticket: { id: "ticket-1", watchId: "watch-1" } }),
+    ).toBeNull();
+    expect(db.prepare("SELECT COUNT(*) AS n FROM mcp_event_polls").get()).toEqual({ n: 1 });
+    expect(
+      db.prepare("SELECT delivered_at FROM subscription_firings WHERE id = 'firing-1'").get(),
+    ).toEqual({ delivered_at: NOW });
+  });
+
+  it("forgets a keeper that has not polled for the log's retention, and goes with its connection", () => {
+    recordEventPoll(db, { poller, firingIds: [], now: NOW });
+    recordEventPoll(db, {
+      poller: { grantId: "grant-b", agent: null, ticket: null },
+      firingIds: [],
+      now: NOW + MCP_EVENT_RETENTION_MS,
+    });
+    pruneMcpEvents(db, { now: NOW + MCP_EVENT_RETENTION_MS + 1, limit: 100 });
+    expect(db.prepare("SELECT access_grant_id FROM mcp_event_polls").all()).toEqual([
+      { access_grant_id: "grant-b" },
+    ]);
+    db.pragma("foreign_keys = ON");
+    db.prepare("DELETE FROM access_grants WHERE id = 'grant-b'").run();
+    expect(db.prepare("SELECT COUNT(*) AS n FROM mcp_event_polls").get()).toEqual({ n: 0 });
+  });
+
+  it("creates its table idempotently, once the access tables exist", () => {
+    createMcpEventPollTable(db);
+    createMcpEventPollTable(db);
+    const bare = new Database(":memory:");
+    createMcpEventPollTable(bare);
+    expect(
+      bare.prepare("SELECT name FROM sqlite_master WHERE name = 'mcp_event_polls'").all(),
+    ).toEqual([]);
+    bare.close();
   });
 });
