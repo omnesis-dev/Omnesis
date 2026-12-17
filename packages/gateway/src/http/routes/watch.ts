@@ -46,6 +46,7 @@ import {
   MAX_REPLAY_DAYS,
   type PreflightOutcome,
 } from "../../watch/preflight.js";
+import { compareShadowDecisions } from "../../watch/shadow-comparison.js";
 import { wakesAnAgent } from "../../watch/anchors.js";
 import { watchV2FiringKey } from "../../subscriptions/watch-v2-plan.js";
 import {
@@ -636,6 +637,7 @@ export interface WatchV2RoutesDeps {
   readonly people: (ids: readonly string[]) => ReadonlyMap<string, string>;
   readonly judgeSpend: () => JudgeTally;
   readonly judgeReadiness: () => { loadable: boolean; reason: string | null };
+  readonly decisionReadiness: () => { loadable: boolean; reason: string | null };
   /** Where one watch stands against today's judge allowance. */
   readonly judgeBudget: (watchId: string) => JudgeBudgetPosition;
   readonly latency: () => EvaluationLatency;
@@ -2074,10 +2076,13 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
   app.get("/admin/watch/watches/:id/trace", scope.admin(), (c) => {
     const watch = deps.definitions.get(c.req.param("id"));
     if (!watch) throw new NotFoundError("no such watch");
+    const records = deps.traces.recent(watch.id, readLimit.parse(c.req.query("limit") ?? 200));
+    const comparisons = compareShadowDecisions(watch.dsl, records);
     return c.json({
       watch: watch.name,
       hasFirings: deps.firings(watch.id, 1).length > 0,
-      records: deps.traces.recent(watch.id, readLimit.parse(c.req.query("limit") ?? 200)),
+      records,
+      ...(comparisons.length ? { comparisons } : {}),
       // Whether there is an exchange to read behind these records. A judge
       // decision leaves no transition of its own — it surfaces as the node
       // firing or holding — so the trace cannot be read to find out, and a
@@ -2258,7 +2263,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
         name: watch.name,
         status: watch.status,
         note: watch.note,
-        judgeRequired: deps.definitions.requiresJudge(watch),
+        ...deps.definitions.modelRequirements(watch),
         firings: deps.firingCount(watch.id),
         traceRecords: deps.traces.count(watch.id),
         judge: judge.byWatch[watch.id] ?? { calls: 0, deferrals: 0 },
@@ -2285,6 +2290,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     return c.json({
       journalHead: deps.journal.head(),
       journalEvents: deps.journal.count(),
+      decision: deps.decisionReadiness(),
       judge: {
         ...deps.judgeReadiness(),
         calls: judge.calls,

@@ -5,7 +5,7 @@ import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs
 import { watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { releasedTmpMountFacts } from "../../packages/collector/src/e2e/released-peer-fixture.js";
 import {
   releasedCollector,
@@ -13,6 +13,7 @@ import {
   releasedDirection,
   releasedDirectionArgs,
   releasedContainerArguments,
+  printableOutputTail,
   runReleasedPeerContainer,
   verifyReleasedCollectorImage,
 } from "./test-released-peer-container.mjs";
@@ -81,7 +82,9 @@ state.configObservations.push({directory:process.env.DOCKER_CONFIG,changed:exist
 const save=()=>{writeFileSync(path+'.next',JSON.stringify(state),{mode:0o600});renameSync(path+'.next',path)};
 let output='',code=0,hold=false;
 if(args[0]==='info'){output='linux/'+(state.image[0].Architecture==='arm64'?'aarch64':'x86_64');if(state.mode==='wrong-daemon')output='linux/'+(state.image[0].Architecture==='arm64'?'x86_64':'aarch64')}
-else if(args[0]==='pull'){state.flushed=false;if(state.mode==='private-stderr'){process.stderr.write('discarded prefix '+ 'x'.repeat(100000)+'fictional private stderr marker');code=1}}
+else if(args[0]==='pull'){state.flushed=false;if(state.mode==='private-stderr'){process.stderr.write('discarded prefix '+ 'x'.repeat(100000)+'fictional private stderr marker');code=1}
+ const pulls=state.calls.filter(x=>x[0]==='pull').length;
+ if(state.mode==='pull-unavailable'||(state.mode==='pull-transient'&&pulls===1)){process.stderr.write('Error response from daemon: Get "https://registry.example.invalid/v2/": dial tcp: lookup registry.example.invalid: i/o timeout (attempt '+pulls+')\\n');code=1}}
 else if(args[0]==='image'){output=JSON.stringify(state.image)}
 else if(args[0]==='create'){
  const nonce=args[args.indexOf('--label')+1].split('=')[1];
@@ -106,7 +109,7 @@ else if(args[0]==='create'){
 else if(args[0]==='start'){
  state.container.State={...state.container.State,StartedAt:'2020-01-01T00:00:00Z',Status:'exited',ExitCode:['cohort-failure','compound-failure'].includes(state.mode)?23:0};
  if(state.mode==='hold'||state.mode==='stop-failure'||state.mode==='compound-failure'){state.container.State.Status='running';state.container.State.Running=true;hold=state.mode==='hold';code=['stop-failure','compound-failure'].includes(state.mode)?1:0}
- if(['success','control-boundary','unflushed-pull'].includes(state.mode)){
+ if(['success','control-boundary','unflushed-pull','pull-transient'].includes(state.mode)){
   writeFileSync(join(state.results,'runtime.json'),JSON.stringify({format:1,direction:state.direction,node:'v24.22.3',releasedVersion:'0.8.1',currentProductResolutionOwned:true,releasedProductResolutionOwned:true,currentPackagedNodeQualified:false}),{mode:0o600});
   writeFileSync(join(state.results,'cohort.json'),JSON.stringify({format:1,initialSyncSettled:true,independentDeviceIds:true,realPublishedCollector:true,realPublishedGateway:true,desktopProtectionUnavailable:true,independentDesktopGrants:true,pauseConsumedBeforeNewFile:true,currentProgressWhilePaused:true,releasedSiblingProgressWhileCurrentPaused:true,resumedFileIngested:true,stableDocumentIds:true,operatingSystems:1}),{mode:0o600});
   if(state.receiptFault==='missing-protection'){
@@ -161,6 +164,7 @@ function options(fake, signal) {
     docker: fake.docker,
     sync: fake.sync,
     signal,
+    pullRetryDelaysMs: [0, 0],
     env: {
       ...process.env,
       DOCKER_HOST: "",
@@ -598,7 +602,7 @@ describe.skipIf(process.platform !== "linux")("owned real fake-Docker control fl
     ]);
   });
 
-  it("retains invented secret stderr only in a capped private tail, not errors or JSON receipts", async () => {
+  it("keeps the capped stderr tail in private evidence, out of errors and JSON receipts", async () => {
     const fixture = await fake("private-stderr"),
       result = await resultOf(runReleasedPeerContainer(options(fixture)));
     const directory = result.error.evidenceDirectory;
@@ -619,6 +623,76 @@ describe.skipIf(process.platform !== "linux")("owned real fake-Docker control fl
       await readFile(join(directory, "runner.json"), "utf8"),
     ])
       expect(publicText).not.toContain("fictional private stderr marker");
+  });
+
+  it("retries a pull the registry refused once, printing why, and then completes", async () => {
+    const fixture = await fake("pull-transient"),
+      written = [],
+      printed = vi.spyOn(process.stdout, "write").mockImplementation((text) => {
+        written.push(String(text));
+        return true;
+      });
+    let result;
+    try {
+      result = await resultOf(runReleasedPeerContainer(options(fixture)));
+    } finally {
+      printed.mockRestore();
+    }
+    expect(result.error).toBeUndefined();
+    const calls = (await fixture.read()).calls.map((args) => args[0]);
+    expect(calls.filter((name) => name === "pull")).toHaveLength(2);
+    expect(calls.indexOf("create")).toBeGreaterThan(calls.lastIndexOf("pull"));
+    const log = written.join("");
+    expect(log).toMatch(
+      /Released peer pull step failed: exited 1 after \d+ ms; last \d+ of \d+ output bytes:/u,
+    );
+    expect(log).toContain("  | Error response from daemon:");
+    expect(log).toContain("i/o timeout (attempt 1)");
+    expect(log).toContain("Retrying the released image pull in 0 ms (attempt 2 of 3).");
+    expect(log).not.toContain("(attempt 2)");
+  });
+
+  it("fails after the bounded pull attempts, printing each attempt's output", async () => {
+    const fixture = await fake("pull-unavailable"),
+      written = [],
+      printed = vi.spyOn(process.stdout, "write").mockImplementation((text) => {
+        written.push(String(text));
+        return true;
+      });
+    let result;
+    try {
+      result = await resultOf(runReleasedPeerContainer(options(fixture)));
+    } finally {
+      printed.mockRestore();
+    }
+    expect(result.error?.message).toBe("Released fixture command failed");
+    const calls = (await fixture.read()).calls.map((args) => args[0]);
+    expect(calls).toEqual(["info", "pull", "pull", "pull"]);
+    const log = written.join("");
+    for (const attempt of [1, 2, 3]) expect(log).toContain(`i/o timeout (attempt ${attempt})`);
+    expect(log.match(/Released peer pull step failed: exited 1/gu)).toHaveLength(3);
+    expect(log.match(/Retrying the released image pull/gu)).toHaveLength(2);
+    const evidence = JSON.parse(
+      await readFile(join(result.error.evidenceDirectory, "phase-evidence.json"), "utf8"),
+    );
+    expect(evidence.phases.map((phase) => phase.stage)).toEqual(["info", "pull", "pull", "pull"]);
+  });
+
+  it("does not retry a pull stopped by cancellation", async () => {
+    const fixture = await fake("pull-unavailable"),
+      controller = new AbortController(),
+      printed = vi.spyOn(process.stdout, "write").mockImplementation((text) => {
+        if (String(text).includes("Released peer pull step failed")) controller.abort();
+        return true;
+      });
+    let result;
+    try {
+      result = await resultOf(runReleasedPeerContainer(options(fixture, controller.signal)));
+    } finally {
+      printed.mockRestore();
+    }
+    expect(result.error).toBeInstanceOf(Error);
+    expect((await fixture.read()).calls.filter((args) => args[0] === "pull")).toHaveLength(1);
   });
 
   it("rejects remote Docker configuration before invoking the executable", async () => {
@@ -961,5 +1035,47 @@ describe("reverse immutable gateway cohort", () => {
         expect((await fixture.read()).removed).toBe(true);
       },
     );
+  });
+});
+
+describe("printable output tail of a failed step", () => {
+  it("prints only the bounded end, without control sequences or credential-shaped values", () => {
+    const env = { FICTIONAL_REGISTRY_TOKEN: "fictional-env-secret-value", HOME: "/home/example" };
+    const tail = Buffer.from(
+      "early line that falls outside the bound\n" +
+        "x".repeat(8000) +
+        "\n\u001b[2K\rLayer 1: Downloading\rLayer 1: Pull complete\n" +
+        // Assembled so the repository's own credential scan does not flag the fixture.
+        `Authorization: ${["Bearer", "fictional0bearer0value"].join(" ")}\n` +
+        "GET https://user:fictionalpass@registry.example.invalid/v2/?token=fictional0query0value&scope=x\n" +
+        "env leak fictional-env-secret-value and ghp_" +
+        "a".repeat(36) +
+        "\n" +
+        "home /home/example\u0007\n",
+    );
+    const text = printableOutputTail(tail, env);
+    expect(text).not.toContain("early line");
+    expect(text).not.toContain("\u001b");
+    expect(text).not.toContain("\u0007");
+    expect(text).toContain("  | Layer 1: Downloading\n  | Layer 1: Pull complete");
+    for (const secret of [
+      "fictional0bearer0value",
+      "fictionalpass",
+      "fictional0query0value",
+      "fictional-env-secret-value",
+      "ghp_aaaa",
+    ])
+      expect(text).not.toContain(secret);
+    expect(text).toContain("Bearer [redacted]");
+    expect(text).toContain("token=[redacted]&scope=x");
+    expect(text).toContain("home /home/example");
+    expect(text.split("\n").every((line) => line.startsWith("  | "))).toBe(true);
+    expect(Buffer.byteLength(text)).toBeLessThan(4096 + 64 * 10);
+  });
+
+  it("starts a truncated tail at its first whole line", () => {
+    const tail = Buffer.from("A".repeat(5000) + "fictional0partial0value\nlast whole line\n");
+    expect(printableOutputTail(tail)).toBe("  | last whole line");
+    expect(printableOutputTail(Buffer.from("short\nlines\n"))).toBe("  | short\n  | lines");
   });
 });

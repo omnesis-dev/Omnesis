@@ -19,6 +19,7 @@
 
 import { z } from "zod";
 import { DOCUMENT_ITEM_FLAGS, PERSON_ROLES } from "@omnesis/types";
+import { bindingSchema } from "../journal/binding.js";
 
 /** Node ids are snake_case identifiers so they can be spelled in `$n.<id>.…`. */
 const nodeIdSchema = z
@@ -130,7 +131,7 @@ const personPredicateSchema = z
  * arm did the nominating; the judge is the only thing that turns a nomination
  * into a signal, and it is mandatory wherever `recall` appears.
  *
- * Two arms today, and they are blind in opposite places. Embedding similarity
+ * The two text arms are blind in opposite places. Embedding similarity
  * captures meaning and is near-useless on rare tokens — an order number scored
  * 0.066 against a 0.35 floor on a document where a topical phrase fired, which
  * is why identifier requests were refused outright. Literal terms are exact
@@ -138,6 +139,8 @@ const personPredicateSchema = z
  */
 const recallSchema = z
   .object({
+    // Explicitly nominate every record passing a narrow structural filter.
+    filtered: z.literal(true).optional(),
     semantic: z
       .object({
         query: z.string().min(1),
@@ -194,9 +197,15 @@ const recallSchema = z
       .optional(),
   })
   .strict()
-  .refine((recall) => recall.semantic !== undefined || recall.lexical !== undefined, {
-    message: "recall needs at least one arm: semantic, lexical, or both",
-  });
+  .refine(
+    (recall) => {
+      const text = recall.semantic !== undefined || recall.lexical !== undefined;
+      return recall.filtered ? !text : text;
+    },
+    {
+      message: "choose filtered alone or at least one of semantic and lexical",
+    },
+  );
 
 const judgeSchema = z
   .object({
@@ -225,6 +234,12 @@ const nodeBase = {
  */
 const documentFilterShape = {
   source: stringOrArray,
+  /** An exact gateway document id, independent of directory or corpus presence. */
+  docId: z.uuid().optional(),
+  /** Exact event-time parent title. Never a unique identifier. */
+  title: z.string().min(1).max(1024).optional(),
+  /** A stable address on an event, optionally resolved when the event arrives. */
+  bind: bindingSchema.optional(),
   documentType: stringOrArray.optional(),
   metadata: z.array(metadataPredicateSchema).optional(),
   people: z.array(personPredicateSchema).optional(),
@@ -256,6 +271,27 @@ const JUDGE_NEEDS_A_NOMINATION = {
   path: ["recall"],
 };
 
+function scopedRecall(node: {
+  recall?: z.infer<typeof recallSchema> | undefined;
+  filter: {
+    title?: string | undefined;
+    docId?: string | undefined;
+    bind?: z.infer<typeof bindingSchema> | undefined;
+    people?: z.infer<typeof personPredicateSchema>[] | undefined;
+    author?: { person?: string | string[] | undefined } | undefined;
+  };
+}): boolean {
+  const f = node.filter;
+  return (
+    !node.recall?.filtered ||
+    !!(f.docId || f.title || f.bind?.value || f.author?.person || f.people?.some((p) => p.person))
+  );
+}
+const FILTERED_SCOPE = {
+  message: "filtered recall needs a specific document id, title, address or person",
+  path: ["filter"],
+};
+
 const documentEventSourceSchema = z
   .object({
     ...nodeBase,
@@ -269,6 +305,7 @@ const documentEventSourceSchema = z
     ...recallAndJudgeShape,
   })
   .strict()
+  .refine(scopedRecall, FILTERED_SCOPE)
   .refine(nominationNeedsAJudge, NOMINATION_NEEDS_A_JUDGE)
   .refine(
     (node) => node.judge === undefined || node.recall !== undefined,
@@ -339,6 +376,7 @@ const documentItemSourceSchema = z
     ...recallAndJudgeShape,
   })
   .strict()
+  .refine(scopedRecall, FILTERED_SCOPE)
   .refine(nominationNeedsAJudge, NOMINATION_NEEDS_A_JUDGE)
   .refine(
     (node) => node.judge === undefined || node.recall !== undefined,
@@ -449,8 +487,17 @@ const waitNodeSchema = z
     ...nodeBase,
     type: z.literal("stateful.wait"),
     inputs: inputsSchema,
-    /** The wait itself is the deadline — its expiry is the fire. */
-    duration: durationSchema,
+    /** Exactly one of a relative delay or an instant on the arriving arm. */
+    duration: durationSchema.optional(),
+    until: z
+      .object({
+        timestamp: z.string().regex(/^\.[a-z][a-z0-9_]*$/, "use .field on the arm payload"),
+        before: durationSchema.optional(),
+        after: durationSchema.optional(),
+        if_past: z.enum(["skip", "fire_now"]).optional(),
+      })
+      .strict()
+      .optional(),
     on_collision: collisionModeSchema,
     max_live_instances: z.number().int().positive().optional(),
   })
@@ -515,6 +562,28 @@ const persistenceNodeSchema = z
   })
   .strict();
 
+/** Every group is a single bounded row, including its withdrawal history. */
+export const MAX_COLLECTION_MEMBERS = 256;
+
+/** One current contribution per member in each group named by the input key. */
+const collectionNodeSchema = z
+  .object({
+    ...nodeBase,
+    type: z.literal("stateful.collection"),
+    inputs: inputsSchema,
+    member: expressionSchema,
+    /** False withdraws the member. Omitted means every update is active. */
+    active: expressionSchema.optional(),
+    /** Supplying a contribution enables the total as well as the count. */
+    value: expressionSchema.optional(),
+    /** Source revision instant, or the event time when omitted. */
+    updated_at: expressionSchema.optional(),
+    /** Rising edge of a predicate over count and, where defined, total. */
+    fire_when: expressionSchema,
+    on_collision: z.literal("accumulate").optional(),
+  })
+  .strict();
+
 const sqlNodeSchema = z
   .object({
     ...nodeBase,
@@ -534,6 +603,35 @@ const sqlNodeSchema = z
   })
   .strict();
 
+const decisionNodeSchema = z
+  .object({
+    ...nodeBase,
+    type: z.literal("decision"),
+    inputs: inputsSchema,
+    question: z.string().trim().min(1),
+    labels: z
+      .array(
+        z
+          .string()
+          .regex(/^[a-z][a-z0-9_]{0,63}$/)
+          .refine(
+            (name) => !["true", "false", "null", "and", "or", "not", "constructor"].includes(name),
+            "Choose a label that is not a reserved word",
+          ),
+      )
+      .min(2)
+      .max(10)
+      .refine((labels) => new Set(labels).size === labels.length, "Labels must be unique"),
+    /** Boolean predicate over the probability assigned to each named label. */
+    fire_when: expressionSchema,
+    /** Shadow and uncertainty routing require an independent downstream judgement. */
+    mode: z.enum(["shadow", "enforce"]).optional(),
+    escalate_below: z.number().positive().max(1).optional(),
+  })
+  .strict();
+
+export const DEFAULT_INVESTIGATION_BUDGET = { tool_calls: 4, tokens: 16000 } as const;
+
 const llmNodeSchema = z
   .object({
     ...nodeBase,
@@ -542,14 +640,31 @@ const llmNodeSchema = z
     /** `judge` sees typed upstream evidence only; `investigation` gets tools. */
     mode: z.enum(["judge", "investigation"]),
     proposition: z.string().min(1),
-    output_schema: typedOutputSchema,
-    /** A predicate over this node's own output. Defaults to `decision`. */
+    output_schema: typedOutputSchema.refine(
+      (fields) => !Object.hasOwn(fields, "because"),
+      "because is reserved for private diagnostics",
+    ),
+    /** A predicate over this node's own output. Omit to accept every match. */
     fire_when: z.string().min(1).optional(),
     /** Investigation mode: how far back the deliberation may look. */
-    scope: z.object({ horizon: durationSchema }).strict().optional(),
-    tools: z.array(z.string().min(1)).optional(),
+    scope: z
+      .object({
+        horizon: durationSchema,
+        sources: z.array(z.string().min(1)).min(1).max(64).optional(),
+        max_documents: z.number().int().min(1).max(100).optional(),
+      })
+      .strict()
+      .optional(),
+    tools: z
+      .array(z.enum(["search", "open_document", "find_people", "related", "analytics"]))
+      .min(1)
+      .max(5)
+      .optional(),
     budget: z
-      .object({ tool_calls: z.number().int().positive(), tokens: z.number().int().positive() })
+      .object({
+        tool_calls: z.number().int().positive().max(32),
+        tokens: z.number().int().positive().max(120000),
+      })
       .strict()
       .optional(),
     deadline: deadlineSchema.optional(),
@@ -572,7 +687,9 @@ export const nodeSchema = z.discriminatedUnion("type", [
   sequenceNodeSchema,
   cooldownNodeSchema,
   persistenceNodeSchema,
+  collectionNodeSchema,
   sqlNodeSchema,
+  decisionNodeSchema,
   llmNodeSchema,
 ]);
 
@@ -827,7 +944,15 @@ export type DocumentEventNode = NodeOfType<"source.document_event">;
 export type DocumentItemNode = NodeOfType<"source.document_item">;
 /** A source node whose filter names document sources. */
 export type DocumentSourceNode = DocumentEventNode | DocumentItemNode;
+export type CollectionNode = NodeOfType<"stateful.collection">;
 export type SqlNode = NodeOfType<"sql">;
+export type DecisionNode = NodeOfType<"decision">;
+
+/** An independent judge gets the original evidence, blind to the scorer's answer. */
+export function forwardsDecisionEvidence(node: DecisionNode): boolean {
+  return node.mode === "shadow" || node.escalate_below !== undefined;
+}
+
 export type LlmNode = NodeOfType<"llm">;
 
 export type NodeInput = OrNode["inputs"][string];

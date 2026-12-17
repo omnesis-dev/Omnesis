@@ -206,6 +206,7 @@ function boundedSubject(subject: McpToolInvocationSubject): McpToolInvocationSub
       ? {}
       : { instructionsChange: subject.instructionsChange === true }),
     ...(subject.compiling === undefined ? {} : { compiling: subject.compiling === true }),
+    ...(subject.fromModel === undefined ? {} : { fromModel: subject.fromModel === true }),
   };
 }
 

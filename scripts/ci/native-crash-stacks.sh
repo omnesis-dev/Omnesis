@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Adrien Conrath
+
+# Keep the native stack of any process that crashes in a Linux CI test job.
+#
+# A spawned gateway that dies by SIGSEGV or SIGABRT inside a native addon
+# (SQLite, DuckDB, usearch, ONNX) leaves no JavaScript stack and often no log
+# line, so the job alone cannot say which library or thread faulted. Node has no
+# handler for those signals; the kernel's core dump is the record that survives.
+#
+#   enable  write core files under $RUNNER_TEMP/native-cores instead of handing
+#           them to the runner image's crash reporter. Core dumps also need the
+#           size limit raised in the shell that runs the tests:
+#           `ulimit -c unlimited`, inherited by every process it starts.
+#   report  print each core's crashing thread and every thread's backtrace
+#           with gdb (installed on demand), newest first, then delete the cores.
+#           Prints nothing more than a line when no process crashed.
+#
+# A core file is named core.<command>.<pid>.<time>; the E2E harnesses name the
+# gateway's pid when it dies during boot, so the two can be matched.
+set -euo pipefail
+
+CORES="${RUNNER_TEMP:?RUNNER_TEMP is not set}/native-cores"
+# The newest cores get a full backtrace; any beyond these are only listed.
+MAX_REPORTED=3
+
+enable_cores() {
+  mkdir -p "$CORES"
+  chmod 1777 "$CORES"
+  sudo sysctl -q -w "kernel.core_pattern=${CORES}/core.%e.%p.%t"
+  echo "Native crashes in this job leave a core file in ${CORES} (hard limit: $(ulimit -H -c))."
+}
+
+executable_of() {
+  # `file` reads the path the crashed process was started from out of the core.
+  local exe
+  exe="$(file -b "$1" | sed -n "s/.*execfn: '\([^']*\)'.*/\1/p")"
+  if [[ -n "$exe" && -x "$exe" ]]; then
+    echo "$exe"
+  else
+    command -v node
+  fi
+}
+
+report_cores() {
+  local cores=()
+  if [[ -d "$CORES" ]]; then
+    mapfile -t cores < <(find "$CORES" -maxdepth 1 -type f -name 'core.*' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
+  fi
+  if [[ ${#cores[@]} -eq 0 ]]; then
+    echo "No process in this job left a native core dump."
+    return 0
+  fi
+  echo "::warning::${#cores[@]} process(es) in this job crashed natively; their stacks follow."
+  if ! command -v gdb >/dev/null; then
+    timeout 300 sudo apt-get update -q >/dev/null 2>&1 || true
+    timeout 300 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q gdb >/dev/null 2>&1 ||
+      echo "::warning::gdb could not be installed; listing the core files only."
+  fi
+  local index=0 core exe
+  for core in "${cores[@]}"; do
+    index=$((index + 1))
+    echo "::group::Native crash ${index} of ${#cores[@]}: $(basename "$core") ($(du -h "$core" | cut -f1))"
+    file -b "$core" || true
+    if [[ $index -le $MAX_REPORTED ]] && command -v gdb >/dev/null; then
+      exe="$(executable_of "$core")"
+      echo "Executable: ${exe}"
+      timeout 300 gdb -batch -nx -q \
+        -ex 'set pagination off' \
+        -ex 'echo \n--- crashing thread ---\n' -ex 'bt 60' \
+        -ex 'echo \n--- threads ---\n' -ex 'info threads' \
+        -ex 'echo \n--- every thread ---\n' -ex 'thread apply all bt 30' \
+        "$exe" "$core" 2>&1 || echo "gdb could not read ${core}"
+    fi
+    echo "::endgroup::"
+    rm -f "$core"
+  done
+}
+
+case "${1:-}" in
+  enable) enable_cores ;;
+  report) report_cores ;;
+  *)
+    echo "usage: $0 enable|report" >&2
+    exit 2
+    ;;
+esac

@@ -17,6 +17,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
         ))
         store.state = ready
         fixture.holdApply = true
+        fixture.includeLongReview = true
         let flow = DesktopRestoreBackupFlow(store: store) { [weak store] command, params in
             guard let store else { throw CancellationError() }
             if command == "restoreApply" {
@@ -34,14 +35,16 @@ final class DesktopRestoreFlowTests: XCTestCase {
         let page = DesktopRestoreBackupView(flow: flow).environment(store)
         let hosting = NSHostingView(rootView: AnyView(page))
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 720), styleMask: [.titled, .closable], backing: .buffered, defer: false
+            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720), styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
         defer {
             fixture.holdApply = false
             window.close()
         }
+        hosting.sizingOptions = []
         window.contentView = hosting
+        window.setContentSize(NSSize(width: 1080, height: 720))
         window.makeKeyAndOrderFront(nil)
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
         try await wait { try DesktopAccessibilityDriver.contains("Review this backup", in: hosting) }
@@ -62,16 +65,32 @@ final class DesktopRestoreFlowTests: XCTestCase {
         try await wait { try DesktopAccessibilityDriver.contains("Backup applied", in: hosting) }
         XCTAssertEqual(flow.status?.status, .pending)
         XCTAssertFalse(flow.startupVerified)
+        XCTAssertFalse(fixture.calls.contains("connect"), "Applying a backup cannot start the library")
+        // AppKit can resize the host to the restore sheet after the library disappears.
+        XCTAssertLessThanOrEqual(hosting.bounds.height, 720)
+        try assertVisibleStart(in: hosting)
         fixture.healthy = true
-        flow.startAndVerify()
+        try DesktopAccessibilityDriver.press("restore-start-and-verify", in: hosting)
         await idle(flow)
         try await wait { try DesktopAccessibilityDriver.contains("Your backup is restored", in: hosting) }
         XCTAssertTrue(store.state.canOpenLibrary)
+        XCTAssertEqual(fixture.calls.filter { $0 == "connect" }.count, 1)
         XCTAssertTrue(flow.startupVerified)
         XCTAssertEqual(flow.status?.status, .complete)
         XCTAssertFalse(fixture.calls.contains("restoreImportCancel"))
         XCTAssertNil(flow.error)
         XCTAssertNil(store.failure)
+    }
+
+    private func assertVisibleStart(in host: NSView) throws {
+        let window = try XCTUnwrap(host.window)
+        let viewport = window.convertToScreen(host.convert(host.bounds, to: nil))
+        let start = try DesktopAccessibilityDriver.element("restore-start-and-verify", in: host)
+        let frame = start.accessibilityFrame()
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertTrue(viewport.contains(frame), "The full primary action must fit without scrolling the saved choices")
+        XCTAssertTrue(start.isAccessibilityEnabled())
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish Later", in: host))
     }
 
     private func wait(_ condition: () throws -> Bool) async throws {
@@ -143,6 +162,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
 
     func testCommittedBackupRenderDoesNotClaimStartupVerification() async throws {
         let fixture = Fixture()
+        fixture.includeLongReview = true
         let flow = DesktopRestoreBackupFlow(request: fixture.request)
         flow.begin()
         await idle(flow)
@@ -152,18 +172,34 @@ final class DesktopRestoreFlowTests: XCTestCase {
         flow.apply()
         await idle(flow)
         XCTAssertFalse(flow.startupVerified)
+        XCTAssertEqual(flow.status?.review?.storageRetention.count, 16)
         let store = DesktopStore.preview(phase: .waiting)
         store.state = DesktopState(phase: .waiting, mode: "home", encrypted: true)
         try await DesktopSnapshotRenderer.render(
             DesktopRestoreBackupView(flow: flow).environment(store),
             name: "restore-committed-awaiting-startup",
-            size: CGSize(width: 720, height: 700)
+            size: CGSize(width: 680, height: 540)
         ) { view in
+            try self.assertVisibleStart(in: view)
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Choices saved before restoring", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Backup applied", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis still needs to check", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your backup is restored", in: view))
         }
         XCTAssertFalse(flow.startupVerified)
+
+        let account = #"{"phase":"accountRequired","mode":"home","signup":{"policy":"closed","acmeTermsUrl":"https://ca.example.com/terms"}}"#
+        store.state = try JSONDecoder().decode(DesktopState.self, from: Data(account.utf8))
+        flow.observeAccountContext(store.state)
+        try await DesktopSnapshotRenderer.render(
+            DesktopRestoreBackupView(flow: flow).environment(store),
+            name: "restore-committed-account-required",
+            size: CGSize(width: 680, height: 540)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connect your account before starting", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.element("restore-start-and-verify", in: view).isAccessibilityEnabled())
+        }
+        XCTAssertFalse(fixture.calls.contains("connect"))
     }
 
     func testPreviousLibraryRecoveryDoesNotClaimTheBackupWasApplied() async throws {
@@ -197,6 +233,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
         var healthy = false
         var completed = false
         var holdApply = false
+        var includeLongReview = false
         var cancelReplyAfterCommit = false
         var needsCode = false
         var sawCode = false
@@ -213,8 +250,15 @@ final class DesktopRestoreFlowTests: XCTestCase {
                 if rolledBack {
                     return try value(#"{"kind":"desktopRestoreStatus","status":"rolled-back","canRecover":false,"recoveryCopyRetained":true}"#)
                 }
+                var review = ""
+                if includeLongReview, applied {
+                    let rows = (1 ... 16).map { index in
+                        #"{"sourceId":"example-\#(index)","maxAgeDays":90}"#
+                    }.joined(separator: ",")
+                    review = #","review":{"version":1,"modelAssignments":{},"storageRetention":[\#(rows)],"activityRetention":{}}"#
+                }
                 return try value(
-                    #"{"kind":"desktopRestoreStatus","operationId":"\#(id)","status":"\#(completed ? "complete" : applied ? "pending" : "idle")","canRecover":\#(applied),"recoveryCopyRetained":\#(applied)}"#
+                    #"{"kind":"desktopRestoreStatus","operationId":"\#(id)","status":"\#(completed ? "complete" : applied ? "pending" : "idle")","canRecover":\#(applied),"recoveryCopyRetained":\#(applied)\#(review)}"#
                 )
             case "restorePrepareImport": return try value(#"{"kind":"desktopRestoreImport","importId":"\#(id)","maxBytes":1048576}"#)
             case "restoreImport": return try value(

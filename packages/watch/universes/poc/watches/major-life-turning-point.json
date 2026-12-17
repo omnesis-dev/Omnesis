@@ -26,7 +26,7 @@
         "scope": {
           "horizon": "14 days"
         },
-        "tools": ["context.search", "context.analytics_sql", "cognitive.read"],
+        "tools": ["search", "analytics", "open_document"],
         "budget": {
           "tool_calls": 25,
           "tokens": 60000

@@ -27,10 +27,12 @@ import Database from "better-sqlite3";
 import {
   Ontology,
   type AnalyticsPort,
+  type DocItemEvent,
   type DocumentItemNode,
   type ItemTextReader,
   type OntologyReads,
 } from "@omnesis/watch";
+import { bindingTokens } from "@omnesis/watch/journal";
 import { runSchemaSetup } from "../data/schema.js";
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
 import { buildOntologySnapshot } from "./ontology.js";
@@ -182,6 +184,46 @@ afterEach(() => {
 });
 
 describe("trying a candidate against the recent past", () => {
+  it("estimates investigation cost behind a shadow decision without reading tools", async () => {
+    journal.commit({ events: [mail(1, "d0000000-0000-4000-8000-000000000001", "one")] });
+    const base = fromAlice(await fingerprint()) as { nodes: unknown[] };
+    const result = await preflight(deps(), {
+      ...base,
+      nodes: [
+        ...base.nodes,
+        {
+          id: "score",
+          type: "decision",
+          question: "Is this a request?",
+          labels: ["request", "other"],
+          fire_when: "request >= 0.7",
+          mode: "shadow",
+          inputs: { mail: { role: "arm" } },
+        },
+        {
+          id: "review",
+          type: "llm",
+          mode: "investigation",
+          proposition: "The request is complete",
+          output_schema: {},
+          tools: ["search"],
+          scope: { horizon: "7 days" },
+          budget: { tool_calls: 2, tokens: 7000 },
+          inputs: { score: { role: "arm" } },
+          deadline: "1 day",
+          on_collision: "reset",
+        },
+      ],
+      sink: { input: "review" },
+    } as never);
+    expect(result.outcome).toBe("probed");
+    if (result.outcome !== "probed") return;
+    expect(result.report.firings).toBe(0);
+    expect(result.report.nodes.map((n) => n.wouldAsk)).toEqual([0, 1, 1]);
+    expect(result.report.nodes[2]?.diagnostics.join(" ")).toContain(
+      "2 tool calls, 3 model calls and 7000 tokens",
+    );
+  });
   it("says how many events reached each node and how many it took up", async () => {
     // The whole question: a filter that admits nothing and a quiet week look
     // the same from a stored watch, and this is what separates them.
@@ -222,6 +264,9 @@ describe("trying a candidate against the recent past", () => {
       1,
     );
     expect(result.report.nodes[0]?.matched).toBe(0);
+    expect(result.report.nodes[0]?.diagnostics).toContain(
+      "Structural filter admitted 0 arrival(s). First exclusions: participant (1)",
+    );
     expect(result.report.firings).toBe(0);
   });
 
@@ -628,7 +673,7 @@ describe("trying a candidate that reads items", () => {
     id: string,
     change: "added" | "edited" | "removed" = "added",
     fingerprint = `fp-${id}`,
-  ): NewJournalEvent {
+  ): NewJournalEvent & { payload: DocItemEvent } {
     const when = new Date(Date.UTC(2026, 2, 10, 9, minute)).toISOString();
     return {
       kind: "doc.item",
@@ -653,7 +698,7 @@ describe("trying a candidate that reads items", () => {
           hasText: true,
         },
       },
-    } as NewJournalEvent;
+    };
   }
 
   function chatWatch(fp: string, node: Record<string, unknown> = {}): unknown {
@@ -711,6 +756,51 @@ describe("trying a candidate that reads items", () => {
     const { watchDslSchema } = await import("@omnesis/watch");
     return watchDslSchema.parse({ watch: chatWatch(await fingerprint(), node) }).watch;
   }
+
+  it.each([
+    ["another sender", "Jamie Lopez", "+15550100012", true],
+    ["another number", "MAYA REEVES", "+15550100012", false],
+    ["a rename", "Jamie Lopez", "+15550100011", false],
+    ["missing identifiers", "Jamie Lopez", "", false],
+  ] as const)(
+    "checks one person against the original handles for %s",
+    async (_, name, phone, ambiguous) => {
+      function sent(minute: number, label: string, number: string): NewJournalEvent {
+        const event = message(minute, "note-" + minute);
+        return {
+          ...event,
+          payload: {
+            ...event.payload,
+            bindings: bindingTokens("synth-chat", [{ phones: [number] }], true),
+            item: {
+              ...event.payload.item,
+              author: { personId: ALICE, isSelf: false, name: label, kind: "person" },
+            },
+          },
+        };
+      }
+      journal.commit({ events: [sent(1, "Maya Reeves", "+15550100011"), sent(2, name, phone)] });
+      const filter = { source: "synth-chat", changes: ["added"], author: { person: ALICE } };
+      const result = await preflight(deps(), await parsed({ filter }), { events: 100 });
+      if (result.outcome !== "probed") throw new Error("probe expected");
+      expect(result.report.firings).toBe(2);
+      expect(!!result.report.ambiguousItemAuthor).toBe(ambiguous);
+      if (!ambiguous) return;
+      const exact = await preflight(
+        deps(),
+        await parsed({
+          filter: {
+            ...filter,
+            bind: { role: "item_author", kind: "phone", value: "+15550100011" },
+          },
+        }),
+        { events: 100 },
+      );
+      if (exact.outcome !== "probed") throw new Error("exact probe expected");
+      expect(exact.report.firings).toBe(1);
+      expect(exact.report.ambiguousItemAuthor).toBeUndefined();
+    },
+  );
 
   it("counts messages, one per item event, and says so in the source's own noun", async () => {
     journal.commit({

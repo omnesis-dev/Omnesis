@@ -28,6 +28,8 @@ function callLabel(method, ok) {
     case "events/list": return t(ok ? "access.audit.watches.call.eventsListOk" : "access.audit.watches.call.eventsListFail");
     case "events/subscribe": return t(ok ? "access.audit.watches.call.subscribeOk" : "access.audit.watches.call.subscribeFail");
     case "events/unsubscribe": return t(ok ? "access.audit.watches.call.unsubscribeOk" : "access.audit.watches.call.unsubscribeFail");
+    case "get_watch_ticket": return t(ok ? "access.audit.watches.call.ticketOk" : "access.audit.watches.call.ticketFail");
+    case "check_watch_firings": return t(ok ? "access.audit.watches.call.checkOk" : "access.audit.watches.call.checkFail");
     default: return null;
   }
 }

@@ -191,9 +191,11 @@ export const TIMER_EVENT_FIELDS: Record<string, ValueType> = {
 export function eventFieldsFor(node: WatchNode): Record<string, ValueType> | null {
   switch (node.type) {
     case "source.document_event":
-      return DOC_EVENT_FIELDS;
+      return node.filter.bind ? { ...DOC_EVENT_FIELDS, binding: STRING } : DOC_EVENT_FIELDS;
     case "source.document_item":
-      return DOC_ITEM_EVENT_FIELDS;
+      return node.filter.bind
+        ? { ...DOC_ITEM_EVENT_FIELDS, binding: STRING }
+        : DOC_ITEM_EVENT_FIELDS;
     case "source.analytics_row":
       return ANALYTICS_ROW_FIELDS;
     case "source.open_loop":

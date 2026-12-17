@@ -73,6 +73,7 @@
 import { createLogger, type Logger } from "@omnesis/core";
 import { sourceTypeOf } from "@omnesis/types";
 import { toJournalInstant } from "@omnesis/watch";
+import { bindingTokens, type BindingToken } from "@omnesis/watch/journal";
 import { ANALYTICS_STREAM_COLUMN } from "@omnesis/source-sdk";
 import { extractPeopleFromMetadata } from "../data/document-projection.js";
 import { newestDocumentDeletionSeq, readDocumentDeletions } from "../data/document-deletions.js";
@@ -227,6 +228,7 @@ export interface DrainResult {
 /** The document facts a `doc.event` and each of its `doc.item` events carry. */
 interface DocumentFacts {
   docId: string;
+  bindings?: BindingToken[];
   sourceId: string;
   providerId: string;
   documentType: string | null;
@@ -1105,6 +1107,10 @@ export class Materializer {
     const metadata = parseMetadata(row.metadata);
     const profile = this.deps.documentProfile(sourceTypeOf(row.source_id));
     const documentType = metadata["documentType"];
+    const roles: readonly string[] = profile?.personRoles ?? [];
+    const bindings = roles.length
+      ? bindingTokens(row.source_id, metadata.people).filter(({ role }) => roles.includes(role))
+      : [];
 
     // The document's own timestamp, in the journal's canonical spelling. A
     // source is free to have stored a perfectly valid instant in some other
@@ -1133,6 +1139,7 @@ export class Materializer {
         contentChanged,
         metadata: declaredMetadata(metadata, profile),
         people,
+        ...(bindings.length ? { bindings } : {}),
         ...(degraded ? { degraded: true } : {}),
       },
     };

@@ -1,0 +1,20 @@
+{
+  "watch": {
+    "name": "shadow-decision-notifies",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      { "id": "tick", "type": "source.time", "recurring": "0 9 * * *" },
+      {
+        "id": "score",
+        "type": "decision",
+        "mode": "shadow",
+        "inputs": { "tick": { "role": "arm" } },
+        "question": "Is the review due?",
+        "labels": ["ready", "later"],
+        "fire_when": "ready >= 0.8"
+      }
+    ],
+    "sink": { "input": "score" }
+  }
+}

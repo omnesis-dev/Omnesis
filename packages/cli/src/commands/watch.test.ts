@@ -114,6 +114,15 @@ function watchReport(overrides: Record<string, unknown> = {}): Record<string, un
 }
 
 describe("reporting Watch judge readiness", () => {
+  test("a parked decision-only Watch does not require the completion model", () => {
+    expect(
+      watchJudgeNeedsAttention({
+        judge: { loadable: false },
+        watches: [{ status: "active", judgeRequired: false, pendingNominations: 1 }],
+      }),
+    ).toBe(false);
+  });
+
   test("warns before an active semantic Watch has any nominations", () => {
     expect(
       watchJudgeNeedsAttention(

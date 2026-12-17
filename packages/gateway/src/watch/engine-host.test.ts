@@ -53,13 +53,18 @@ function at(day: number, hour = 9): string {
 }
 
 /** A gmail message landing on the journal. */
-function mail(day: number, docId: string, title: string): NewJournalEvent {
+function mail(
+  day: number,
+  docId: string,
+  title: string,
+  op: "created" | "updated" = "created",
+): NewJournalEvent {
   return {
     kind: "doc.event",
     occurredAt: at(day),
     observedAt: at(day),
     payload: {
-      op: "created",
+      op,
       docId,
       sourceId: "gmail",
       providerId: "google",
@@ -298,6 +303,73 @@ describe("a host that keeps running", () => {
     expect((await running.evaluate()).firings).toBe(2);
     expect((await running.evaluate()).firings).toBe(1);
     expect((await running.evaluate()).firings).toBe(0);
+  });
+});
+
+describe("deadlines across journal slices", () => {
+  const id = "d1111111-0000-4000-8000-000000000001";
+  const indexed = (day: number): NewJournalEvent => ({
+    kind: "doc.indexed",
+    occurredAt: at(day),
+    observedAt: at(day),
+    payload: { docId: id, eventIndexedAt: at(day) },
+  });
+
+  beforeEach(async () => {
+    const filter = { source: "gmail", documentType: "email" };
+    addWatch(
+      {
+        watch: {
+          name: "reminder",
+          firing_policy: "stays_active",
+          ontology_fingerprint: await fingerprint(),
+          expires_at: at(5),
+          nodes: [
+            {
+              id: "arm",
+              type: "source.document_event",
+              filter: { ...filter, event: ["created"] },
+              output_map: { due: "$e.title" },
+            },
+            {
+              id: "stop",
+              type: "source.document_event",
+              filter: { ...filter, event: ["updated"] },
+            },
+            {
+              id: "remind",
+              type: "stateful.wait",
+              inputs: { arm: { role: "arm" }, stop: { role: "cancel" } },
+              on_collision: "reset",
+              until: { timestamp: ".due" },
+            },
+          ],
+          sink: { input: "remind" },
+        },
+      },
+      0,
+    );
+  });
+
+  it.each([2, 3])(
+    "honours a cancellation on day %i in the next slice, including a deadline tie",
+    async (day) => {
+      journal.commit({
+        events: [mail(1, id, at(3)), indexed(day), mail(day, id, "cancelled", "updated")],
+      });
+      const running = host({ eventsPerWatch: 2, now: () => Date.parse(at(6)) });
+      expect(await running.evaluate()).toMatchObject({ events: 2, firings: 0, paused: 0 });
+      expect(await running.evaluate()).toMatchObject({ events: 1, firings: 0, paused: 0 });
+      expect(running.firingCount("w-1")).toBe(0);
+    },
+  );
+
+  it("drains an owed deadline at the head even if the final slice only skips index events", async () => {
+    journal.commit({ events: [mail(1, id, at(3)), indexed(2)] });
+    const running = host({ eventsPerWatch: 1, now: () => Date.parse(at(6)) });
+    expect(await running.evaluate()).toMatchObject({ events: 1, firings: 0, paused: 0 });
+    expect(await running.evaluate()).toMatchObject({ events: 1, firings: 1, paused: 0 });
+    expect(running.firingCount("w-1")).toBe(1);
   });
 });
 

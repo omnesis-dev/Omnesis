@@ -146,6 +146,7 @@ it("drives the real engine through silent days and preserves the arrival boundar
     try {
       const settled = await replay.step({ at: FIRST, indexExternalIds: [doc.externalId] });
       expect(settled.watches[0]?.firings).toHaveLength(1);
+      expect(settled.indexed).toEqual([{ id: doc.id, externalId: doc.externalId }]);
       expect(settled.head).toBe(2);
       expect(host.store.read(0, 2)).toMatchObject([
         { kind: "doc.event", observedAt: FIRST, occurredAt: START },
