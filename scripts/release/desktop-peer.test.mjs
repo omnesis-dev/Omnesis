@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -48,6 +48,8 @@ if read -r again; then exit 1; fi
       };
       await writeFile(join(source, "desktop-runtime.json"), JSON.stringify(manifest));
       await checkDesktopPeer(source, gateway, "https://127.0.0.1:18751", "1.0.0");
+      // DesktopRuntimeUsageLease rejects a shared parent even if the payload is private.
+      expect((await stat(join(home, "runtime-cache"))).mode & 0o777).toBe(0o700);
       await rm(join(gateway.home, "runtime-cache"), { recursive: true, force: true });
       await writeFile(launcher, "#!/bin/sh\nexit 1\n");
       await expect(

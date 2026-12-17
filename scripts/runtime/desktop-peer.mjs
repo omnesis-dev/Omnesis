@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, cp, readFile, realpath } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { inventoryBundle } from "../desktop/native-inventory.mjs";
@@ -25,7 +25,10 @@ export async function checkDesktopPeer(source, gateway, url, version) {
   assert.equal(manifest.architecture, process.arch);
   assert.equal(manifest.runtimeLauncher, "runtime-exec");
   const home = await realpath(gateway.home);
-  const runtime = join(home, "runtime-cache", createHash("sha256").update(bytes).digest("hex"));
+  // The native launcher leases the parent directory before opening the payload.
+  const cache = join(home, "runtime-cache");
+  await mkdir(cache, { mode: 0o700 });
+  const runtime = join(cache, createHash("sha256").update(bytes).digest("hex"));
   await cp(source, runtime, {
     recursive: true,
     verbatimSymlinks: true,
@@ -62,7 +65,19 @@ export async function checkDesktopPeer(source, gateway, url, version) {
     if (chunk.includes("\n") && !stdin.writableEnded) stdin.end();
   });
   stdin.write(JSON.stringify({ version: 1, id: "isolation", command: "status" }) + "\n");
-  const response = await command.then(({ stdout }) => JSON.parse(stdout)).catch(() => null);
+  // Never echo a bridge response, command line or inherited credentials into CI.
+  const result = await command.catch((error) => {
+    const status = Number.isInteger(error.code) ? error.code : "unknown";
+    throw new Error(
+      `Desktop bridge launch failed (exit ${status}, killed ${Boolean(error.killed)})`,
+    );
+  });
+  let response;
+  try {
+    response = JSON.parse(result.stdout);
+  } catch {
+    throw new Error("Desktop bridge did not return a single JSON status frame");
+  }
   assert(
     response?.ok &&
       response.version === 1 &&
