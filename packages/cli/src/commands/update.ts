@@ -4180,11 +4180,6 @@ export const updateCommand = defineCommand({
     // A standalone package cannot inherit that authority by sharing a config.
     const entry = process.argv[1] ?? "";
     const install = detectUpdateInstall(configDir, entry);
-    const plan = planUpdate(install, {
-      edge: Boolean(ctx.args.edge),
-      channel: String(ctx.args.channel ?? "stable"),
-      registry: typeof ctx.args.registry === "string" ? ctx.args.registry : undefined,
-    });
     if (ctx.args.fleet && isDistribution(install)) {
       // Never run the package manager here. Verify both the gateway and the
       // installed CLI before asking the gateway to update any collectors.
@@ -4205,6 +4200,44 @@ export const updateCommand = defineCommand({
         false,
       );
     }
+    if (
+      install.method === "brew" ||
+      install.method === "apt" ||
+      install.method === "npm-platform"
+    ) {
+      if (
+        ctx.rawArgs.some((arg) => !["--dry-run", "--yes", "--backup", "--no-backup"].includes(arg))
+      )
+        throw new CliError(
+          "Package updates support --dry-run, --yes and --backup. Use --fleet separately after the local upgrade.",
+          EXIT_USER_ERROR,
+        );
+      const { runManagedUpdate } = await import("../update/managed-update.js");
+      return runManagedUpdate(install, entry, configDir, {
+        dryRun,
+        backup,
+        confirm: (question) => confirmInteractive(question, yes),
+        prepareHealth: async () => {
+          if (!targetsLocalGateway())
+            throw new CliError(
+              "Use the local gateway address to verify service restarts before updating.",
+              EXIT_USER_ERROR,
+            );
+          await ensureGatewayTrust({ gatewayUrl: GATEWAY_REQUEST_URL, configDir });
+        },
+        healthy: async (version) => {
+          await awaitGatewayHealth(GATEWAY_REQUEST_URL, version, healthTimeoutSec * 1000, {
+            ...nodeHealthWaitDeps,
+            liveness: () => createSupervisor().liveness("gateway"),
+          });
+        },
+      });
+    }
+    const plan = planUpdate(install, {
+      edge: Boolean(ctx.args.edge),
+      channel: String(ctx.args.channel ?? "stable"),
+      registry: typeof ctx.args.registry === "string" ? ctx.args.registry : undefined,
+    });
     if (plan.kind === "manual") {
       for (const line of manualUpdateInstructions()) {
         console.log(line);

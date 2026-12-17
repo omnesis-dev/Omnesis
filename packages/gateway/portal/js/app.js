@@ -475,6 +475,7 @@ function App() {
       setTaskConversations(supportsTaskConversations(status?.capabilities));
       const nextReleaseUpdate = releaseUpdateFromStatus(status);
       setReleaseUpdate((current) =>
+        current?.packageManaged === nextReleaseUpdate?.packageManaged &&
         current?.currentVersion === nextReleaseUpdate?.currentVersion &&
         current?.latestVersion === nextReleaseUpdate?.latestVersion
           ? current

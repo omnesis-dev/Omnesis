@@ -96,7 +96,7 @@ describe("passive manager notices", () => {
       node: "/prefix/bin/node",
     },
   ] as const)("publishes an update on the $method channel", async (installMethod) => {
-    const lookup = vi.fn(async () => "1.4.0");
+    const lookup = vi.fn(() => Promise.resolve("1.4.0"));
     const checker = new ReleaseCheckService({ ...opts, lookup, installMethod });
     expect(await checker.check(SIGNAL)).toBe(true);
     expect(checker.snapshot()).toMatchObject({
@@ -111,7 +111,7 @@ describe("passive manager notices", () => {
     { method: "invalid-distribution" },
     { method: "unknown" },
   ] as const)("does not guess a release channel for $method", async (installMethod) => {
-    const lookup = vi.fn(async () => "1.4.0");
+    const lookup = vi.fn(() => Promise.resolve("1.4.0"));
     const checker = new ReleaseCheckService({ ...opts, lookup, installMethod });
     expect(await checker.check(SIGNAL)).toBe(false);
     expect(lookup).not.toHaveBeenCalled();
@@ -123,9 +123,9 @@ describe("passive manager notices", () => {
     const managerCandidate = vi
       .fn()
       .mockResolvedValueOnce("1.2.3-7")
-      .mockImplementationOnce(async () => {
+      .mockImplementationOnce(() => {
         abort.abort();
-        return "1.4.0-1";
+        return Promise.resolve("1.4.0-1");
       });
     const checker = new ReleaseCheckService({
       ...opts,

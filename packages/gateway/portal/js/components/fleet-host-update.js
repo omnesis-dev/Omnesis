@@ -315,7 +315,9 @@ export function FleetHostUpdate({ releaseUpdate }) {
           `
         : html`
             <span>${tRich("settings.fleet.available", { version: html`<strong>${releaseUpdate.latestVersion}</strong>` })}</span>
-            ${unsupported
+            ${releaseUpdate.packageManaged
+              ? html`<code>omnesis update</code>`
+              : unsupported
               ? html`
                   <button class="btn-tiny" disabled>${t("settings.fleet.updateFleet")}</button>
                   <span>${plan.unsupportedReason ?? t("settings.fleet.cannotSelfUpdate")}</span>

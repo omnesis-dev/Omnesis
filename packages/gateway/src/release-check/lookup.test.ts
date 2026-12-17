@@ -234,7 +234,7 @@ describe("prebuilt package release channels", () => {
   ])(
     "requests only the scoped launcher's latest metadata with index override %s",
     async (base, url) => {
-      const fetchFn = vi.fn<typeof fetch>(async () => Response.json(pkg));
+      const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(pkg)));
       const deps = { fetchFn, env: { OMNESIS_PACKAGE_INDEX_URL: base } };
       expect(await lookupLatestRelease(install, deps, SIGNAL)).toBe(pkg.version);
       expect(fetchFn).toHaveBeenCalledExactlyOnceWith(url, {
@@ -254,12 +254,16 @@ describe("prebuilt package release channels", () => {
     { version: "1.5.3" },
   ])("ignores metadata without a usable scoped release %#", async (body) => {
     expect(
-      await lookupLatestRelease(install, { fetchFn: async () => Response.json(body) }, SIGNAL),
+      await lookupLatestRelease(
+        install,
+        { fetchFn: () => Promise.resolve(Response.json(body)) },
+        SIGNAL,
+      ),
     ).toBeNull();
   });
 
   test("bounds scoped npm metadata before parsing it", async () => {
-    const fetchFn = async () => new Response(" ".repeat(256 * 1024 + 1));
+    const fetchFn = () => Promise.resolve(new Response(" ".repeat(256 * 1024 + 1)));
     await expect(lookupLatestRelease(install, { fetchFn }, SIGNAL)).rejects.toThrow("size limit");
   });
 
@@ -272,7 +276,7 @@ describe("prebuilt package release channels", () => {
   ] as const)(
     "reduces %s candidate %s to the stable product version",
     async (method, candidate, expected) => {
-      const managerCandidate = vi.fn(async () => candidate);
+      const managerCandidate = vi.fn(() => Promise.resolve(candidate));
       const fetchFn = vi.fn<typeof fetch>();
       const local = { method, rootDir: "/install" };
       expect(await lookupLatestRelease(local, { managerCandidate, fetchFn }, SIGNAL)).toBe(
