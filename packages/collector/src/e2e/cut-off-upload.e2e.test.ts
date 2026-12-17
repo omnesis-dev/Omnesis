@@ -16,6 +16,7 @@
 import { connect } from "node:tls";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MultiCollectorHarness, type PairedCollector } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const SOURCE_TYPE = "gmail-synth";
 const ACCOUNT = "uploads@example.com";
@@ -68,7 +69,7 @@ describe("an upload cut off in transit", () => {
       body: JSON.stringify({ sources: [{ type: SOURCE_TYPE, accountId: ACCOUNT, enabled: true }] }),
     });
     expect(res.ok).toBe(true);
-  }, 90_000);
+  }, gatewayBootBudgetMs() + 90_000);
 
   afterAll(async () => {
     await harness?.destroy();

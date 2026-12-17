@@ -23,7 +23,7 @@ final class DesktopOwnerQuestion {
 
     private(set) var state: State
     private(set) var saving = false
-    private(set) var failure: String?
+    fileprivate(set) var failure: String?
     /// The suggestions the owner put off, as the portal remembers a dismissed one.
     private var deferred: Set<String>
     private let defaults: UserDefaults
@@ -72,6 +72,7 @@ final class DesktopOwnerQuestion {
     /// Says who the owner is: a person, or an address or number. Returns the owner's own page.
     @discardableResult
     func answer(_ choice: Choice, context: DesktopAPIContext) async -> String? {
+        guard !saving else { return nil }
         saving = true
         failure = nil
         defer { saving = false }
@@ -84,7 +85,11 @@ final class DesktopOwnerQuestion {
             return saved.personId
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return nil }
-            failure = DesktopPlainFailure.message(error, fallback: "That could not be saved. Try again.")
+            if case .refusal(400, _, _)? = error as? DesktopAPIError, case .phone = choice {
+                failure = "Check the phone number and include the country code."
+            } else {
+                failure = DesktopPlainFailure.message(error, fallback: "That could not be saved. Try again.")
+            }
             return nil
         }
     }
@@ -109,8 +114,13 @@ final class DesktopOwnerQuestion {
         static func typed(_ text: String) -> Choice? {
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty else { return nil }
-            if value.contains("@") { return .email(value) }
-            return value.contains(where: \.isNumber) ? .phone(value) : nil
+            if value.contains("@") {
+                guard value.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) != nil else { return nil }
+                return .email(value)
+            }
+            // The gateway checks the numbering plan for the region.
+            guard value.filter(\.isNumber).count >= 4, !value.contains(where: \.isLetter) else { return nil }
+            return .phone(value)
         }
 
         var body: [String: Any] {
@@ -238,11 +248,16 @@ struct DesktopOwnerChooserView: View {
                     TextField("you@example.com or +1 555 010 0100", text: $typed)
                         .textFieldStyle(.roundedBorder).frame(maxWidth: 320)
                         .onSubmit(useTyped)
+                        .onChange(of: typed) { _, _ in question.failure = nil }
                         .accessibilityIdentifier("owner-typed")
                     Button(question.saving ? "Saving…" : "Use This", action: useTyped)
                         .buttonStyle(DesktopButtonStyle(primary: true))
                         .disabled(DesktopOwnerQuestion.Choice.typed(typed) == nil || question.saving)
                         .accessibilityIdentifier("owner-typed-use")
+                }
+                if !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, DesktopOwnerQuestion.Choice.typed(typed) == nil {
+                    Text("Enter a complete email address or a phone number with its country code.")
+                        .font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
                 }
             }
             DesktopSection(title: "Or choose yourself") {

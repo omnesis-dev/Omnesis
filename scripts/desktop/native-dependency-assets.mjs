@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 // These pinned loaders select one host tuple, not arbitrary files by extension.
 const reviewed = new Map([
@@ -58,22 +58,37 @@ const nodeGypHosts = new Set([
 const notices = /^(?:LICENSE|NOTICE)(?:\.txt)?$|^README\.md$/u;
 
 /** Copy only host variants chosen by the reviewed, lock-bound dependency loaders. */
-export function createNativeDependencyFilter(inputRoot, lock, architecture) {
+export function createNativeDependencyFilter(
+  inputRoot,
+  lock,
+  architecture,
+  targetPlatform = "darwin",
+) {
   if (!["arm64", "x64"].includes(architecture))
     throw new Error("The desktop native dependency architecture is invalid");
   const packages = new Map();
   const excluded = new Set();
+  const nativeBuilds = new Set();
   for (const [path, record] of Object.entries(lock.packages)) {
     if (record.link === true || !path.includes("node_modules/")) continue;
     const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
     const policy = reviewed.get(name);
     if (policy) packages.set(resolve(inputRoot, path), { name, version: record.version, policy });
+    // These packages build a single Node addon. Never ship generated
+    // Makefiles, dependency lists, object files or Python aliases. They
+    // contain absolute paths to the build machine and its toolchain.
+    if (policy?.layout === "sqlite" || policy?.layout === "node-gyp" || name === "smart-whisper")
+      nativeBuilds.add(resolve(inputRoot, path, "build"));
     const served = platformPackages.get(name);
     if (served && served !== architecture) excluded.add(resolve(inputRoot, path));
   }
   const validated = new Set();
   return (path) => {
     path = resolve(path);
+    const parent = dirname(path);
+    if (nativeBuilds.has(parent)) return basename(path) === "Release";
+    if (basename(parent) === "Release" && nativeBuilds.has(dirname(parent)))
+      return path.endsWith(".node") && lstatSync(path).isFile();
     const record = packages.get(path);
     if (record && !validated.has(path)) {
       const info = lstatSync(path);
@@ -118,7 +133,7 @@ export function createNativeDependencyFilter(inputRoot, lock, architecture) {
         )
           throw new Error("The desktop native dependency prebuild layout changed");
         const [platform, cpus] = host.split("-");
-        if (platform === "darwin" && cpus.split("+").includes(architecture)) {
+        if (platform === targetPlatform && cpus.split("+").includes(architecture)) {
           const nativePath = direct
             ? childPath
             : join(

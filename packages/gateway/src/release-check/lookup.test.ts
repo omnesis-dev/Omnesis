@@ -7,6 +7,18 @@ import { dockerReleaseRepositories, listOciStableTags, lookupLatestRelease } fro
 const SIGNAL = new AbortController().signal;
 
 describe("install-method release lookups", () => {
+  test.each(["archive", "brew", "apt"] as const)(
+    "never assumes npm latest is available on %s",
+    async (method) => {
+      const fetchFn = vi.fn<typeof fetch>();
+      const runGit = vi.fn<() => Promise<string>>();
+      await expect(
+        lookupLatestRelease({ method, rootDir: "/install" }, { fetchFn, runGit }, SIGNAL),
+      ).resolves.toBeNull();
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(runGit).not.toHaveBeenCalled();
+    },
+  );
   test("source asks its origin for stable refs and reduces them with strict tag ordering", async () => {
     const runGit = vi.fn(() =>
       Promise.resolve(

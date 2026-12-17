@@ -259,6 +259,9 @@ final class DesktopLibraryRenderTests: XCTestCase {
     func testWhatTheOwnerTypesIsReadAsAnAddressOrANumber() {
         XCTAssertEqual(DesktopOwnerQuestion.Choice.typed(" maya@example.com "), .email("maya@example.com"))
         XCTAssertEqual(DesktopOwnerQuestion.Choice.typed("+1 555 010 0100"), .phone("+1 555 010 0100"))
+        for invalid in ["name@", "@example.org", "a@@example.org", "name@example", "a b@example.org", "Room 42", "1"] {
+            XCTAssertNil(DesktopOwnerQuestion.Choice.typed(invalid))
+        }
         XCTAssertNil(DesktopOwnerQuestion.Choice.typed("Maya"))
         XCTAssertNil(DesktopOwnerQuestion.Choice.typed("  "))
     }

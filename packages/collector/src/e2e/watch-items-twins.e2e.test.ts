@@ -35,8 +35,9 @@ interface ItemView {
   flags: string[];
   author: {
     name?: string;
-    personId: string | null;
-    personName?: string | null;
+    /** Absent while the author's handle resolves to nobody. */
+    personId?: string;
+    personName?: string;
     isSelf?: boolean;
     kind?: string;
   } | null;
@@ -147,15 +148,7 @@ describe("the chat sources' items as the gateway serves them", () => {
 
       // The source's largest day: every message is a range of the served body.
       const largest = documents[0] as { id: string; item_count: number };
-      const view = await until(
-        `${sourceType}'s authors to resolve to people`,
-        () => read(largest.id),
-        (document) =>
-          (document.items ?? []).some(
-            (item) => item.author !== null && item.author.personId !== null,
-          ),
-        180_000,
-      );
+      const view = await read(largest.id);
       expect(view.itemNoun).toBe("message");
       expect(view.items).toHaveLength(largest.item_count);
       let previousEnd = 0;
@@ -175,12 +168,20 @@ describe("the chat sources' items as the gateway serves them", () => {
       }
 
       // Somebody else's message names the stored person who wrote it.
-      const all = (
-        await Promise.all(documents.slice(0, 12).map((document) => read(document.id)))
-      ).flatMap((document) => document.items ?? []);
-      const theirs = all.find(
-        (item) => item.author !== null && !item.author.isSelf && item.author.personId !== null,
+      // People are resolved in the background after a sync, and an author
+      // whose handle no stored person carries yet is served without a person.
+      const byResolvedOther = (item: ItemView): boolean =>
+        item.author !== null && !item.author.isSelf && item.author.personId !== undefined;
+      const all = await until(
+        `${sourceType}'s authors to resolve to people`,
+        async () =>
+          (await Promise.all(documents.slice(0, 12).map((document) => read(document.id)))).flatMap(
+            (document) => document.items ?? [],
+          ),
+        (items) => items.some(byResolvedOther),
+        180_000,
       );
+      const theirs = all.find(byResolvedOther);
       expect(theirs, `${sourceType}: no message by a resolved person`).toBeDefined();
       expect(theirs?.author?.personName ?? "").not.toBe("");
       const person = await harness.gatewayJson<{ id?: string; person?: { id: string } }>(

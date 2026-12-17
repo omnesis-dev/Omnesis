@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MANAGED_INSTALLATION_FILE, type ManagedInstallation } from "@omnesis/core";
 import { MultiCollectorHarness, type PairedCollector } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const BY = "the example app on this computer";
 const REFUSAL = `Managed by ${BY} — change it there.`;
@@ -51,7 +52,7 @@ describe("a managed installation on a running gateway", () => {
       join(harness.gatewayConfigDir, MANAGED_INSTALLATION_FILE),
       JSON.stringify(declaration),
     );
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

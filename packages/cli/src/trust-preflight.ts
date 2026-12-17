@@ -8,6 +8,7 @@ const DEFAULT_GATEWAY_TRUST_EXEMPT_COMMANDS = new Set([
   "-h",
   "help",
   "service",
+  "setup",
   "gateway",
   // Desktop lifecycle selects its isolated identity before dotenv and owns
   // local certificate trust and account enrollment itself.

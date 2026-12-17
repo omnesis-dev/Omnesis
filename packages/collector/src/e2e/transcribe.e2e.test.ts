@@ -24,6 +24,7 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { AudioUnreadableError } from "@omnesis/core";
 import { HttpGatewayClient } from "@omnesis/gateway-client";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { AddressInfo } from "node:net";
 
 describe("speech-to-text round-trip (E2E)", () => {
@@ -35,7 +36,7 @@ describe("speech-to-text round-trip (E2E)", () => {
     harness = new SyntheticE2EHarness({ gatewayMode: "stable", transcriberBackend: "replay" });
     await harness.start();
     client = new HttpGatewayClient(harness.gatewayUrl, harness.apiKey);
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();
@@ -116,7 +117,7 @@ describe("speech-to-text through an HTTP transcription backend (E2E)", () => {
     });
     await harness.start();
     client = new HttpGatewayClient(harness.gatewayUrl, harness.apiKey);
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

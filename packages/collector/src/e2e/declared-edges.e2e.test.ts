@@ -20,6 +20,7 @@ import { computeContentHash } from "@omnesis/core";
 import { SourceId, ProviderId } from "@omnesis/types";
 import { E2EHarness } from "./harness.js";
 import { type MockSource } from "./mock-source.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { DocumentInput } from "@omnesis/types";
 import type { EdgeDeclaration } from "@omnesis/core";
 
@@ -158,7 +159,7 @@ beforeAll(async () => {
 
   await harness.start();
   await harness.triggerSyncAndWait(SOURCE_ID, 30_000);
-}, 60_000);
+}, gatewayBootBudgetMs() + 60_000);
 
 afterAll(async () => {
   await harness.destroy();

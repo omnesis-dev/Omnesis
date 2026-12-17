@@ -8,6 +8,7 @@
  * logins — never a bare `omnesis` resolved through the caller's PATH.
  *
  * Precedence:
+ *   A packaged install verifies and uses its own stable launcher first.
  *   1. `--exec <path>` flag
  *   2. `$OMNESIS_SERVICE_EXEC`
  *   3. `which omnesis`
@@ -23,6 +24,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { CliError, EXIT_USER_ERROR } from "@omnesis/cli-shared";
+import { distributionService } from "./distribution.js";
 import { COMPONENT_ARGV, type ServiceComponent } from "./types.js";
 import { defaultExecRunner, type ExecRunner } from "./supervisor.js";
 
@@ -78,6 +80,8 @@ export async function resolveServiceExec(
   const suffix = [...COMPONENT_ARGV[component]];
 
   const override = execFlag ?? deps.env.OMNESIS_SERVICE_EXEC;
+  const binding = distributionService(deps.argv1 ?? "", override);
+  if (binding) return [binding.command, ...suffix];
   if (override) return [resolve(override), ...suffix];
 
   const binName = serviceBinaryName(component);

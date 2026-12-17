@@ -11,6 +11,7 @@ import {
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const TYPES = {
   exclusive: "retirement-exclusive-synth",
@@ -378,7 +379,7 @@ describe("forgetting a device and its source contributions", () => {
   beforeAll(async () => {
     harness = new MultiCollectorHarness();
     await harness.start();
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

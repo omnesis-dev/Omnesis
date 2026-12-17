@@ -11,6 +11,7 @@ import { NotionDatabasesSource } from "@omnesis/provider-notion/src/databases.js
 import { notionDatabasesStateSpec } from "@omnesis/provider-notion/src/state.js";
 import { SyncEngine } from "../sync-engine.js";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { NotionDatabasesCursor } from "@omnesis/provider-notion/src/types.js";
 import type { NotionClient } from "@omnesis/provider-notion/src/client.js";
 import type {
@@ -206,7 +207,7 @@ describe("real Notion database lifecycle through both storage planes", () => {
       credentialState: async () => ({ status: "connected" }),
       sources: [source],
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await engine?.stopSyncLoopAndDrain();

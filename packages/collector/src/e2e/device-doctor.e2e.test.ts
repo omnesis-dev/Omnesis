@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { DoctorReport } from "@omnesis/core/doctor";
 
 interface FleetDoctorResponse {
@@ -52,7 +53,7 @@ describe("device doctor fleet orchestration", () => {
   beforeAll(async () => {
     await harness.start();
     gatewayVersion = (await harness.json<{ version: string }>("/health")).version;
-  }, 30_000);
+  }, gatewayBootBudgetMs() + 30_000);
 
   afterAll(async () => {
     await harness.destroy();

@@ -28,6 +28,7 @@ import { waitForWindowsTreeExit } from "./windows-tree-drain.js";
 import { getOwnedE2EProcess, type OwnedE2EProcess } from "./e2e-owned-process.js";
 import {
   describeGroupMembers,
+  memberInUninterruptibleSleep,
   memberIsDead,
   processGroupMembers,
 } from "./process-group-members.js";
@@ -326,7 +327,51 @@ async function groupGoneWithin(proc: ChildProcess, ms: number): Promise<boolean>
   }
 }
 
+/**
+ * How long members killed while in uninterruptible sleep may take to act on the
+ * SIGKILL. The kernel holds the signal until the blocked call returns, which on
+ * a runner whose disk is being throttled can take longer than the ordinary
+ * SIGKILL grace. Finite, so a member stuck in the kernel for good still fails.
+ */
+const UNINTERRUPTIBLE_KILL_GRACE_MS = 30_000;
+
+/**
+ * After SIGKILL's grace has run out: wait up to `ms` for the group to go, as
+ * long as every member still running is in uninterruptible sleep, whose pending
+ * SIGKILL takes effect once its I/O returns. `not-blocked` when some running
+ * member is in any other state, or the members cannot be listed: nothing will
+ * deliver that member's SIGKILL later, so the wait would only delay the failure.
+ */
+async function uninterruptibleMembersGoneWithin(
+  proc: ChildProcess,
+  ms: number,
+): Promise<"gone" | "timeout" | "not-blocked"> {
+  if (process.platform === "win32" || typeof proc.pid !== "number") return "not-blocked";
+  const deadline = Date.now() + ms;
+  for (;;) {
+    if (!subprocessGroupRunning(proc)) return "gone";
+    const members = processGroupMembers(proc.pid);
+    if (members === null) return "not-blocked";
+    const running = members.filter((member) => !memberIsDead(member));
+    if (running.length === 0) return subprocessGroupRunning(proc) ? "not-blocked" : "gone";
+    if (!running.every(memberInUninterruptibleSleep)) return "not-blocked";
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return "timeout";
+    await new Promise<void>((resolve) =>
+      setTimeout(resolve, Math.min(MEMBER_LISTING_INTERVAL_MS, remaining)),
+    );
+  }
+}
+
 const terminations = new WeakMap<ChildProcess, Promise<void>>();
+
+interface TerminateOptions {
+  initialSignal?: NodeJS.Signals;
+  termGraceMs?: number;
+  killGraceMs?: number;
+  /** The further wait for members in uninterruptible sleep to act on SIGKILL. */
+  uninterruptibleGraceMs?: number;
+}
 
 /**
  * Terminate a detached child's process group, escalating if it does not go.
@@ -340,12 +385,14 @@ const terminations = new WeakMap<ChildProcess, Promise<void>>();
  * 2. The wait is bounded and escalates to SIGKILL. A child blocked in a long
  *    native call may never run the requested graceful-stop handler, so an
  *    unbounded wait would hang the hook until the runner's timeout killed it —
- *    stranding the child.
+ *    stranding the child. Members still in uninterruptible sleep when SIGKILL's
+ *    grace runs out get a further, separately bounded wait: the kernel delivers
+ *    their SIGKILL once their I/O returns.
  * Concurrent lifecycle owners join the same cleanup and retain its ownership fence.
  */
 export function killSubprocessGroup(
   proc: ChildProcess,
-  opts: { initialSignal?: NodeJS.Signals; termGraceMs?: number; killGraceMs?: number } = {},
+  opts: TerminateOptions = {},
 ): Promise<void> {
   const existing = terminations.get(proc);
   if (existing) return existing;
@@ -361,7 +408,7 @@ export function killSubprocessGroup(
 
 async function terminateSubprocessGroup(
   proc: ChildProcess,
-  opts: { initialSignal?: NodeJS.Signals; termGraceMs?: number; killGraceMs?: number } = {},
+  opts: TerminateOptions = {},
 ): Promise<void> {
   const owned = getOwnedE2EProcess(proc);
   if (owned) {
@@ -380,6 +427,7 @@ async function terminateSubprocessGroup(
   const initialSignal = opts.initialSignal ?? "SIGTERM";
   const termGraceMs = opts.termGraceMs ?? 5_000;
   const killGraceMs = opts.killGraceMs ?? 2_000;
+  const uninterruptibleGraceMs = opts.uninterruptibleGraceMs ?? UNINTERRUPTIBLE_KILL_GRACE_MS;
   if (process.platform === "win32" && typeof proc.pid === "number") {
     if (
       !windowsGroups.has(proc.pid) &&
@@ -419,8 +467,14 @@ async function terminateSubprocessGroup(
   if (await groupGoneWithin(proc, termGraceMs)) return gone();
   signalGroup(proc, "SIGKILL");
   if (await groupGoneWithin(proc, killGraceMs)) return gone();
+  const blocked = await uninterruptibleMembersGoneWithin(proc, uninterruptibleGraceMs);
+  if (blocked === "gone") return gone();
+  const stuck =
+    blocked === "timeout"
+      ? `, and its members in uninterruptible sleep (state D or U) had not acted on SIGKILL after a further ${uninterruptibleGraceMs} ms`
+      : "";
   throw new Error(
-    `subprocess group ${proc.pid ?? "with no pid"} survived ${initialSignal} and SIGKILL${survivorsDescription(proc)}`,
+    `subprocess group ${proc.pid ?? "with no pid"} survived ${initialSignal} and SIGKILL${stuck}${survivorsDescription(proc)}`,
   );
 }
 

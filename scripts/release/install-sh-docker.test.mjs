@@ -2777,7 +2777,7 @@ describe("install.sh --docker: a certificate the operator supplies", () => {
 describe("install.sh --docker: the flags it refuses", () => {
   const cases = [
     [["--combined"], "only meaningful with --docker"],
-    [["--gateway-only"], "only meaningful with --docker"],
+    [["--gateway-only", "--client-only"], "cannot be combined with another role"],
     [["--docker-network", "bridge"], "only meaningful with --docker"],
     [["--docker", "--combined", "--collector"], "--combined cannot"],
     [["--docker", "--combined", "--gateway-only"], "--combined cannot"],
@@ -2810,6 +2810,22 @@ describe("install.sh --docker: the flags it refuses", () => {
 });
 
 describe("install.sh: the recorded install method", () => {
+  test.each([
+    ["omnesis.db", "already holds a native gateway"],
+    ["headless-setup.json", "belongs to an installed CLI"],
+    ["managed-installation.json", "managed by another application"],
+  ])("Docker leaves a profile with %s untouched", (file, reason) => {
+    const name = "keep-native-" + file;
+    const profile = join(prepareHome(name), ".config", "omnesis");
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(join(profile, file), "preserve");
+    const run = runInstaller(name, QUIET);
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain(reason);
+    expect(readFileSync(join(profile, file), "utf8")).toBe("preserve");
+    expect(existsSync(join(profile, "docker-compose.yml"))).toBe(false);
+  });
+
   test("a native install clears a marker an earlier Docker install left here", () => {
     const home = prepareHome("native-clears");
     const configDir = join(home, ".config", "omnesis");

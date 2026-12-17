@@ -22,6 +22,15 @@ export type FiringAnswerEvidence =
   | {
       kind: "documents";
       documentIds: readonly string[];
+      conditionSummary?: string;
+      firedAt?: number;
+      /** Private, current excerpts of the recorded items within these documents. */
+      matchedItems?: readonly {
+        docId: string;
+        at: string;
+        author: string | null;
+        excerpt: string;
+      }[];
     }
   | {
       kind: "catalog-watch";

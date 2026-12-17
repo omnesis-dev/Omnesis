@@ -906,6 +906,7 @@ export class EnrollmentGateway {
     options: {
       sct?: boolean;
       extraEnv?: NodeJS.ProcessEnv;
+      installedCli?: string;
       prepareGateway?: (harness: E2EHarness) => Promise<void>;
       readGatewayToken?: HarnessOptions["readGatewayToken"];
     } = {},
@@ -943,7 +944,9 @@ export class EnrollmentGateway {
         OMNESIS_TLS_KEY: gateway.leaf.keyFile,
         ...world.googleEnv(),
       };
-      const cli = e2eTsxCommand("packages/cli/src/index.ts");
+      const cli = options.installedCli
+        ? { command: options.installedCli, args: [] }
+        : e2eTsxCommand("packages/cli/src/index.ts");
       try {
         await execE2EBufferedCommand(cli.command, [...cli.args, "cloud", "register-key"], {
           cwd: REPO_ROOT,
@@ -971,6 +974,7 @@ export class EnrollmentGateway {
           : Object.assign(failure, { cleanupFailure: receipt.failure });
       }
       gateway.harness = new EnrollmentHarness({
+        installedCli: options.installedCli,
         readGatewayToken: options.readGatewayToken,
         extraGatewayEnv: {
           ...world.clientEnv(),

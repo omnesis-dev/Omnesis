@@ -34,6 +34,7 @@ import {
 import {
   isWatchV2Plan,
   watchV2FiringKey,
+  watchV2FiringIdentity,
   watchV2FiringSeq,
   watchV2PlanSchema,
   WATCH_V2_PLAN_KIND,
@@ -176,6 +177,13 @@ describe("the plan discriminator is frozen", () => {
     });
 
     expect(watchV2FiringSeq(key, "w_shipped")).toBe(4210);
+    expect(watchV2FiringIdentity(key, "w_shipped")).toEqual({
+      watchId: "w_shipped",
+      seq: 4210,
+      nodeId: "supplier_mail",
+      keyHash: "abc123:0",
+    });
+    expect(watchV2FiringIdentity(key, "w_other")).toBeNull();
   });
 
   it("reads back a deadline, whose sequence the runtime numbers below zero", () => {

@@ -64,7 +64,7 @@ export function verifyCodexNoticeInputs(directory = licenseRoot) {
 }
 
 /** Collects the selected architecture's unmodified upstream source and resource notices. */
-export function stageCodexNotices({ target, architecture, dependencyRoots }) {
+export function stageCodexNotices({ target, architecture, dependencyRoots, platform = "darwin" }) {
   if (!["arm64", "x64"].includes(architecture))
     throw new Error("Unsupported SDK notice architecture");
   const output = realpathSync(target);
@@ -79,13 +79,14 @@ export function stageCodexNotices({ target, architecture, dependencyRoots }) {
   let wrappers = 0;
   let native = 0;
   const files = new Map(Object.entries(source));
-  const triple = architecture === "arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin";
+  const cpu = architecture === "arm64" ? "aarch64" : "x86_64";
+  const triple = `${cpu}-${platform === "linux" ? "unknown-linux-musl" : "apple-darwin"}`;
   for (const root of roots) {
     for (const [name, expected, isNative] of [
       ["codex", CODEX_NOTICE_SOURCE.version, false],
       [
-        `codex-darwin-${architecture}`,
-        `${CODEX_NOTICE_SOURCE.version}-darwin-${architecture}`,
+        `codex-${platform}-${architecture}`,
+        `${CODEX_NOTICE_SOURCE.version}-${platform}-${architecture}`,
         true,
       ],
     ]) {

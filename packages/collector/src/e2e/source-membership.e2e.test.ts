@@ -20,6 +20,7 @@ import {
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const REPLICATED = "notes-synth:shared@example.com";
 const EXCLUSIVE = "gmail-synth:shared@example.com";
@@ -99,7 +100,7 @@ describe("source membership across collectors", () => {
       { type: "gmail-synth", accountId: "shared@example.com" },
     ]);
     expect(seeded.errors).toEqual([]);
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

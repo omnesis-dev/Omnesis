@@ -16,6 +16,7 @@
  * It narrows `SHA256SUMS.txt` to what the page attaches and writes `NOTES.md`.
  */
 
+import { releaseAssets } from "../distribution/release-assets.mjs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
@@ -80,7 +81,13 @@ export function assertInstallerChecksum(releaseDir, sums) {
 export function writeReleaseFiles(releaseDir, section, packagesPublished, binding) {
   const desktop = desktopReleaseArtifacts(releaseDir, binding ?? {});
   const sumsPath = join(releaseDir, "SHA256SUMS.txt");
-  const sums = attachedChecksums(readFileSync(sumsPath, "utf8"), packagesPublished, desktop);
+  const distribution = binding?.distribution ? releaseAssets(releaseDir, binding) : [];
+  const sums =
+    attachedChecksums(
+      readFileSync(sumsPath, "utf8"),
+      packagesPublished && !distribution.length,
+      desktop,
+    ) + distribution.map((item) => `${item.sha256}  ${item.name}\n`).join("");
   assertInstallerChecksum(releaseDir, sums);
   writeFileSync(sumsPath, sums);
   const notes = composeReleaseNotes(section, sums);
@@ -137,7 +144,7 @@ function runReleaseGh(args) {
   const result = spawnSync("gh", args, {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120_000,
+    timeout: 600_000,
     maxBuffer: 16 * 1024 * 1024,
   });
   if (result.error) throw new Error("GitHub release command could not complete");
@@ -208,14 +215,22 @@ function assertRemoteReleaseTag(gh, tag, sha) {
   if (object?.type !== "commit" || object.sha !== sha)
     throw new Error("Remote release tag changed from the verified revision");
 }
-/** Enabled desktop releases stay drafts until every actual GitHub asset digest is verified. */
-export function publishDesktopGitHubRelease({ directory, version, sha, gh = runReleaseGh }) {
+/** Binary releases stay drafts until every actual GitHub asset digest is verified. */
+export function publishBinaryGitHubRelease({
+  directory,
+  version,
+  sha,
+  distribution = false,
+  gh = runReleaseGh,
+}) {
   const policy = readDesktopReleasePolicy(directory);
-  if (!policy?.enabled) throw new Error("Desktop publication requires its same-run enabled policy");
+  if (!policy?.enabled && !distribution)
+    throw new Error("Desktop publication requires its same-run enabled policy");
   const desktop = desktopReleaseArtifacts(directory, { version, sha });
   const tag = `v${version}`;
   const files = [
     ...desktop,
+    ...(distribution ? releaseAssets(directory, { version, sha }) : []),
     ...[
       ["install.sh", "artifacts/install.sh"],
       ["SHA256SUMS.txt", "SHA256SUMS.txt"],
@@ -313,16 +328,22 @@ if (import.meta.main) {
     if (
       !releaseDir ||
       !/^v\d/u.test(tag) ||
-      process.argv.slice(3).some((arg) => arg !== "--publish-desktop")
+      process.argv
+        .slice(3)
+        .some((arg) => arg !== "--publish-desktop" && arg !== "--publish-distribution")
     )
       throw new Error(
-        "Usage: RELEASE_TAG=vX.Y.Z github-release.mjs <release-dir> [--publish-desktop]",
+        "Usage: RELEASE_TAG=vX.Y.Z github-release.mjs <release-dir> [--publish-desktop | --publish-distribution]",
       );
-    const binding = { version: tag.slice(1), sha: process.env.RELEASE_SHA };
+    const binding = {
+      version: tag.slice(1),
+      sha: process.env.RELEASE_SHA,
+      distribution: process.argv.includes("--publish-distribution"),
+    };
     const section = readChangelogSection(process.cwd(), binding.version);
     writeReleaseFiles(releaseDir, section, process.env.PACKAGES_PUBLISHED === "true", binding);
-    if (process.argv.includes("--publish-desktop"))
-      publishDesktopGitHubRelease({ directory: releaseDir, ...binding });
+    if (process.argv.includes("--publish-desktop") || binding.distribution)
+      publishBinaryGitHubRelease({ directory: releaseDir, ...binding });
   } catch {
     console.error(
       "Release composition or publication refused; verify its artifacts and release binding.",

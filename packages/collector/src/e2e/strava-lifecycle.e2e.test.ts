@@ -189,7 +189,7 @@ describe("real Strava snapshot lifecycle across both storage planes", () => {
       hasMore: false,
       wipeEpoch: epoch,
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await engine?.stopSyncLoopAndDrain();
@@ -556,7 +556,7 @@ describe.each([
     // The first import, the athlete refresh and every tier, as a new account
     // runs them.
     await settle();
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await engine?.stopSyncLoopAndDrain();
