@@ -345,6 +345,7 @@ describe("which model a compile runs on", () => {
         model: refusingModel(seen),
         toolNames: ["lookup_people", "search_many"],
       }),
+      decisionAvailable: () => false,
     });
 
     await port({
@@ -354,6 +355,7 @@ describe("which model a compile runs on", () => {
     });
 
     expect(seen.prompt).toContain("lookup_people, search_many");
+    expect(seen.prompt).toContain("Do not emit a decision node");
   });
 
   it("falls back to the single prompt on an install with no chat runtime", async () => {

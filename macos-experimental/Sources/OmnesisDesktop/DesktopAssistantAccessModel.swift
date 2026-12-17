@@ -432,7 +432,7 @@ final class DesktopAssistantPermissions {
         }
         let sentence: String = switch code {
         case "stale-revision", "stale-level-revision", "stale-grant-revision":
-            "These permissions changed somewhere else. Review them again, then save."
+            "These permissions changed elsewhere. Close and reopen the editor to review the latest permissions."
         case "inactive-grant", "not-found": "This assistant or its access level no longer exists."
         case "level-name-taken": "Another access level already has this name."
         case "level-in-use": "This access level is still in use."

@@ -188,6 +188,17 @@ describe("operator agent search context", () => {
     expect(searchPipeline.search).toHaveBeenCalledWith({ text: "agreement" });
   });
 
+  test("a client cannot ask the public route for a literal search", async () => {
+    const searchPipeline = pipeline(true);
+    const app = createServer(db, dbPath, { searchPipeline });
+    const response = await app.request(
+      "/search",
+      request({ text: "type:email agreement", literal: true }, token([SCOPE_READ])),
+    );
+    expect(response.status).toBe(200);
+    expect(searchPipeline.search).toHaveBeenCalledWith({ text: "type:email agreement" });
+  });
+
   test("read-only mobile requests opt into graph facts while retaining the search response", async () => {
     const searchPipeline = pipeline(true);
     const app = createServer(db, dbPath, { searchPipeline });

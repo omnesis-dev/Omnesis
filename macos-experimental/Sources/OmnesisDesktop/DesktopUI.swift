@@ -521,6 +521,18 @@ extension View {
             }
     }
 
+    /// A root that already has the navigator can register its destination directly. Stacking
+    /// environment-reading presenters on the store's flags can loop during split-view layout.
+    func desktopPage(
+        isPresented: Binding<Bool>,
+        navigator: DesktopLibraryNavigator?,
+        @ViewBuilder content: @escaping () -> some View
+    ) -> some View {
+        navigationDestination(isPresented: isPresented) {
+            DesktopFlagPage(navigator: navigator, close: { isPresented.wrappedValue = false }, page: content())
+        }
+    }
+
     /// The look and Back keys every pushed page shares: Escape and Command-[ go back, beside the
     /// window's own back button. Only the page in front takes the keys; the stack keeps the pages
     /// under it alive, and their keys would otherwise answer first.
@@ -554,9 +566,7 @@ private struct DesktopPagePresenter<Page: View>: ViewModifier {
     let page: () -> Page
 
     func body(content: Content) -> some View {
-        content.navigationDestination(isPresented: isPresented) {
-            DesktopFlagPage(navigator: navigator, close: { isPresented.wrappedValue = false }, page: page())
-        }
+        content.desktopPage(isPresented: isPresented, navigator: navigator, content: page)
     }
 }
 

@@ -3090,8 +3090,22 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
               <tr>
                 <td><code>stateful.wait</code></td>
                 <td>
-                  Fires when its <code>duration</code> elapses after an arm, unless a cancel arrives
-                  first.
+                  Choose a fixed <code>duration</code> or a deadline from the incoming evidence. For
+                  example,
+                  <code>"until": {"timestamp": ".due_at", "before": "1 hour"}</code> schedules a
+                  reminder an hour before the supplied timestamp. Use an explicit time zone. A reset
+                  replaces the timer for that key. A cancellation at the deadline wins. Past
+                  reminders are skipped unless <code>until.if_past</code> is <code>fire_now</code>.
+                </td>
+              </tr>
+              <tr>
+                <td><code>stateful.collection</code></td>
+                <td>
+                  Keeps one contribution per <code>member</code> in each group. A new update
+                  replaces the previous one. Set <code>active</code> to a boolean field to support
+                  withdrawals. A condition such as <code>count &gt;= 2</code> fires when it becomes
+                  true. With a numeric <code>value</code> you can also test <code>total</code>. Use
+                  this for small groups with stable member identifiers.
                 </td>
               </tr>
               <tr>
@@ -3133,11 +3147,21 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
                 </td>
               </tr>
               <tr>
+                <td><code>decision</code></td>
+                <td>
+                  Classify the input with the <code>decision</code> model. Give a
+                  <code>question</code>, two to ten mutually exclusive <code>labels</code> and a
+                  <code>fire_when</code> predicate over their probabilities, such as
+                  <code>request &gt;= 0.8</code>. Each label becomes a numeric field.
+                </td>
+              </tr>
+              <tr>
                 <td><code>llm</code></td>
                 <td>
-                  A proposition judged over the evidence its inputs carry, on the
-                  <code>watch-judge</code> role, firing when its output satisfies
-                  <code>fire_when</code>.
+                  The <code>watch-judge</code> model evaluates a <code>proposition</code>. In
+                  <code>judge</code> mode it reads upstream evidence. In
+                  <code>investigation</code> mode it can also make scoped read-only tool calls. A
+                  match fires if it passes the optional <code>fire_when</code> predicate.
                 </td>
               </tr>
             </tbody>
@@ -3206,6 +3230,89 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           upper bound.
         </p>
 
+        <h3 id="watch-binding">Matching people and documents</h3>
+        <p>
+          A watch can match an exact address before it appears in your contacts. For example,
+          <code>"bind": {"role": "sender", "kind": "email", "value": "orders@example.org"}</code>
+          inside a document filter matches the address reported by a source with that role. For
+          individual messages use <code>item_author</code>. A name alone cannot establish the match.
+          When replay finds different sender identifiers with different displayed names for one
+          named author on the same account, the compiler asks for clarification. Specify the exact
+          sender address or phone number, or check the linked contacts. This check needs messages
+          with sender identifiers in the replay window. Use <code>filter.title</code> for an exact,
+          case-sensitive document title, including the parent title of a message. It can match
+          multiple documents with the same title. To follow one existing document, use
+          <code>filter.docId</code>. Older journal entries without the identifier cannot establish a
+          match during replay.
+        </p>
+        <p>
+          For short replies, <code>"recall": {"filtered": true}</code> sends each matching candidate
+          directly to the judge. This requires a specific document ID, title, address or person. Use
+          it only for low-volume filters. Busy conversations can cause many model calls.
+        </p>
+        <p>
+          A trial reports how many incoming records passed each document or message filter. If a
+          record failed several checks, only the first reason counts. These totals describe the
+          trial window. A matching record can still be rejected by a later step.
+        </p>
+        <h3 id="watch-model-nodes">Choosing a model node</h3>
+        <p>
+          Filter events first and select the evidence with <code>output_map</code>. A decision sends
+          those fields to the assigned decision model. With <code>mode: "shadow"</code>, the trace
+          shows whether the threshold would pass and an independent LLM reviews every input. Compare
+          outcomes before relying on a threshold. The default <code>enforce</code> mode applies the
+          gate. Add <code>escalate_below</code> to send uncertain results to an LLM when even the
+          largest probability falls below that value. Both options pass the original evidence to
+          direct LLM arms when scores are unavailable. They cannot notify directly. Without a
+          fallback, the node can park up to 50 unanswered inputs for up to 48 hours. Further
+          arrivals are refused and traced.
+        </p>
+        <p>
+          For a Watch that needs evidence from several documents, grant only the investigation tools
+          it needs. <code>search</code> looks for a literal phrase by default. With
+          <code>match</code> set to <code>all</code> it requires all the terms in the same document.
+          <code>open_document</code> reads an excerpt, <code>find_people</code> looks for named
+          participants, <code>related</code> follows document links and
+          <code>analytics</code> groups sampled document counts by source or day. These are bounded
+          samples. An empty result cannot establish absence. Tool results, including document text,
+          go to the assigned Watch judge. A remote model can therefore receive more than the
+          triggering event.
+        </p>
+        <div class="term">
+          <pre>
+{
+  "id": "check_receipt",
+  "type": "llm",
+  "mode": "investigation",
+  "inputs": { "request": { "role": "arm" } },
+  "proposition": "A receipt confirms delivery of the requested parcel.",
+  "scope": { "horizon": "14 days", "max_documents": 10 },
+  "tools": ["search", "open_document"],
+  "budget": { "tool_calls": 3, "tokens": 32000 },
+  "output_schema": { "supporting_doc_ids": "list&lt;id&gt;" },
+  "on_collision": "reset",
+  "deadline": "1 day"
+}</pre>
+        </div>
+        <p>
+          <code>scope.horizon</code> limits how far back tools can read from the event observation
+          or scheduled tick. Optional <code>scope.sources</code> restricts reads to source families
+          or accounts. <code>max_documents</code> defaults to 20 distinct returned documents and
+          allows up to 100. An investigation defaults to four tool calls and 16,000 tokens,
+          including repeated input. The gateway reserves one token per input byte and the full
+          output allowance each turn. The probe reports the potential cost without calling tools or
+          judges. Classification and investigation calls share the Watch daily caps.
+        </p>
+        <p>
+          An LLM node with <code>on_collision: "accumulate"</code> receives the current input, up to
+          eight earlier inputs and their assessments for the same key, and the previous assessment
+          separately. Historical fields can be clipped. Use a procedural node for exact counts.
+          <code>output_schema</code> declares the fields to extract. A declared
+          <code>decision</code> is a boolean reflecting the verdict. <code>fire_when</code> can
+          combine boolean fields and comparisons using <code>AND</code>, <code>OR</code>,
+          <code>NOT</code> and parentheses, for example <code>urgent AND severity == 'high'</code>.
+          A declined verdict never fires.
+        </p>
         <h3 id="watch-runtime">How watches run</h3>
         <p>
           The gateway turns its own events into an ordered, durable <strong>journal</strong>: every
@@ -3224,9 +3331,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           assigned explicitly: it does not inherit the Brain's model, and until it is assigned,
           events that need a judgement wait, with no model call and no spend. It can be Codex,
           Claude Code, a local GGUF model, an Anthropic model or an OpenAI-compatible backend that
-          speaks Chat Completions. It sees the document's id and title, its kind, time and
-          participant roles; a body excerpt is shown only in a second, veto-only check after the
-          title-based decision says yes, so a body-reviewed nomination can cost two calls.
+          speaks Chat Completions. An inline document judge sees the document's id and title, its
+          kind, time and participant roles; a body excerpt is shown only in a second, veto-only
+          check after the title-based decision says yes, so a body-reviewed nomination can cost two
+          calls.
         </p>
         <p>
           It fails closed: an error, an unparseable reply or a spent budget produces no decision and
@@ -3427,25 +3535,24 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
 
         <h3 id="watch-mcp">Watches for MCP agents</h3>
         <p>
-          An agent connected over MCP can keep its own watches and be woken when they fire. Omnesis
-          pushes each firing to the agent, so this works only with agents that support the MCP
-          Events extension. In ChatGPT, that means Work chats (on the web, and in the desktop app
-          with Cloud selected) and agents that run on their own; ordinary ChatGPT chats do not
-          support it. An agent that cannot be pushed to is not offered watches at all.
+          An agent connected over MCP can keep its own watches and learn when they fire. Omnesis
+          pushes each firing to an agent that supports the MCP Events extension or the Omnesis
+          plugin for Claude Code. In ChatGPT, that means Work chats (on the web, and in the desktop
+          app with Cloud selected) and agents that run on their own. Any other agent checks for its
+          firings instead (see <a href="#watch-polling">Checking for firings</a>).
         </p>
         <p>
           Turn on Watches in Omnesis Lab. In <strong>Settings → Access</strong>, create or edit the
           agent’s access level and choose how to approve watches in the
           <strong>Watches</strong> step. The default is <strong>No watches</strong>. Watches require
           Answer over every source without filters, including new sources, because the agent learns
-          what a watch saw only by asking Answer about the firing. An agent that declares Events
-          support in its requests, or that Omnesis recognises as delivering Events without declaring
-          them (ChatGPT does this), then gets six tools: <code>create_watch</code> (one sentence
-          describing what to watch for, and optionally the purpose it is for and what to do when it
-          fires), <code>list_watches</code>, <code>get_watch</code>,
-          <code>update_watch</code> (pause or resume, or change what to do when it fires),
-          <code>delete_watch</code> and <code>test_watch_route</code>. It sees and changes only the
-          watches its own connection created.
+          what a watch saw only by asking Answer about the firing. The agent then gets these tools:
+          <code>create_watch</code> (one sentence describing what to watch for, and optionally the
+          purpose it is for and what to do when it fires), <code>list_watches</code>,
+          <code>get_watch</code>, <code>update_watch</code> (pause or resume, or change what to do
+          when it fires), <code>delete_watch</code>, <code>test_watch_route</code>,
+          <code>check_watch_firings</code> and <code>get_watch_ticket</code>. It sees and changes
+          only the watches its own connection created.
         </p>
         <p>
           Turning a sentence into a watch uses the <strong>Watch compiler</strong> model, or the
@@ -3553,6 +3660,19 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           expiry. The gateway never posts to a private or local address and never follows a
           redirect.
         </p>
+        <p id="watch-polling">
+          An agent whose client can neither receive a webhook nor hold a stream open still keeps
+          watches, and checks for their firings instead. Its model can call
+          <code>check_watch_firings</code>, which lists the firings of the last seven days nobody
+          has asked Omnesis about yet; asking about one with <code>ask_omnesis</code> takes it off
+          the list. A scheduled script with no model in it can send <code>events/poll</code> with a
+          cursor and get the firings since, waiting up to a minute with <code>waitMs</code>, and
+          wake the agent only when one comes back. The script can use the connection's own sign-in,
+          or a delivery ticket from <code>get_watch_ticket</code>: an <code>omtk_</code> token that
+          receives one watch's firings and can do nothing else. A connection that checked within the
+          last day is its watches' route, so their firings wait for its next check instead of going
+          straight to you; you are told about one nobody asks about within 30 minutes.
+        </p>
         <p>
           When a watch fires, the gateway POSTs an <code>omnesis.watch.fired</code> event to each of
           the connection's webhooks, signed with the Standard Webhooks scheme and retried for up to
@@ -3600,20 +3720,23 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           otherwise to the keeping agent's own webhooks when it has any, otherwise to a push stream
           it holds open with its own sign-in, otherwise to the connection's hook, otherwise to the
           push stream of a delivery ticket (see
-          <a href="#watch-claude-code">Watches in Claude Code</a>), otherwise to you. A hook
-          suspended after a day of failed deliveries resumes when you save it again. While Watches
-          is off in Omnesis Lab, nothing is sent to the hook and it cannot be set or tested; a hook
-          set before still shows under the agent host, so you can remove it.
+          <a href="#watch-claude-code">Watches in Claude Code</a>) while one is open, otherwise to
+          the agent's next check when it checked for firings in the last day, otherwise to the push
+          stream of a delivery ticket that is closed, otherwise to you. A hook suspended after a day
+          of failed deliveries resumes when you save it again. While Watches is off in Omnesis Lab,
+          nothing is sent to the hook and it cannot be set or tested; a hook set before still shows
+          under the agent host, so you can remove it.
         </p>
         <p>
           Each watch names its route: its own hook, the webhook its firings go to, a push stream,
-          the connection's hook, or none. A watch's page shows the route and its latest firings,
-          each one sending, delivered (a webhook accepted it, or a push stream sent it), handled
-          (the agent asked Omnesis about it), not delivered (every try failed) or with nowhere to
-          go. For a watch a connected app keeps, the page names the app: a firing still on its way
-          reads <strong>Waiting for</strong> the app, with when a session of it was last connected,
-          and one the app's open push stream or webhook took reads <strong>Received by</strong> the
-          app, with the time. <strong>Send test</strong> on that page, like the agent's own
+          the connection's hook, the app's next check, or none. A watch's page shows the route and
+          its latest firings, each one sending, delivered (a webhook accepted it, a push stream sent
+          it, or a check returned it), handled (the agent asked Omnesis about it), not delivered
+          (every try failed) or with nowhere to go. For a watch a connected app keeps, the page
+          names the app: a firing still on its way reads <strong>Waiting for</strong> the app, with
+          when a session of it was last connected, or for its next check when the app polls, and one
+          the app's open push stream or webhook took reads <strong>Received by</strong> the app,
+          with the time. <strong>Send test</strong> on that page, like the agent's own
           <code>test_watch_route</code>, posts a signed test event marked
           <code>test: true</code>
           through the route and reports what each webhook answered; tests of one watch are at least
@@ -3657,14 +3780,16 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         <p>
           Right after Claude creates a watch, the plugin asks the same Omnesis connection for the
           watch's delivery ticket with the <code>get_watch_ticket</code> tool, even while
-          compilation is still running. Omnesis offers that tool only to Claude Code, and the plugin
-          hides it from the model, so the ticket never appears in the conversation. Omnesis issues a
-          ticket only to the connection, or the agent, that keeps the watch. Terminal lifecycle
-          receipts remain available briefly so the session can learn why a request ended. The plugin
-          asks only after the Omnesis plugin's server's <code>create_watch</code>, so a watch's
-          firings come back to the session that created it. A ticket is a receive-only credential:
-          it opens the <code>events/stream</code> push stream for its one watch and nothing else,
-          with no tools, no other watch and no question to Answer. Omnesis keeps only a hash of it.
+          compilation is still running. The plugin hides that tool from the model, so the ticket
+          never appears in the conversation, and the session is not offered
+          <code>check_watch_firings</code>, since the plugin brings its firings to it. Omnesis
+          issues a ticket only to the connection, or the agent, that keeps the watch. Terminal
+          lifecycle receipts remain available briefly so the session can learn why a request ended.
+          The plugin asks only after the Omnesis plugin's server's <code>create_watch</code>, so a
+          watch's firings come back to the session that created it. A ticket is a receive-only
+          credential: it opens the <code>events/stream</code> push stream, or sends
+          <code>events/poll</code>, for its one watch and nothing else, with no tools, no other
+          watch and no question to Answer. Omnesis keeps only a hash of it.
         </p>
         <p>
           A ticket ends when Claude deletes its watch, when Watches is turned off in Omnesis Lab, or
@@ -3678,9 +3803,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         <p>
           The ticket's stream is the watch's route only when nothing you chose comes first. A
           connection hook you set takes the firing instead (the plugin still tells the session about
-          it). Without a hook, a firing waits for the stream. A watch Claude Code creates without
-          the plugin gets no ticket; if it still has no route two minutes after it starts, you are
-          told so, as for any watch that runs with none.
+          it). Without a hook, a firing waits for the stream, or for the agent's next check when the
+          stream is closed and the agent checked for firings in the last day. A watch Claude Code
+          creates without the plugin gets no ticket; if it still has no route two minutes after it
+          starts, you are told so, as for any watch that runs with none.
         </p>
         <p>
           Tickets are bound to the complete MCP URL that issued them, including its path and query.

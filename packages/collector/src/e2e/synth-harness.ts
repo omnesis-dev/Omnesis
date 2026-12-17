@@ -68,7 +68,9 @@ import {
   spawnE2ESubprocess,
   e2eApplicationStatus,
   e2eApplicationPid,
+  e2eProcessOutput,
 } from "./e2e-owned-process.js";
+import { gatewayBootFailure, outputTail } from "./gateway-boot-failure.js";
 import { reportSetupFailures } from "./setup-failure-report.js";
 import {
   startFakeEmbedderServer,
@@ -1369,8 +1371,12 @@ export class SyntheticE2EHarness {
    * missing field on an error envelope. Callers exercising a non-2xx use
    * {@link gatewayFetch}, or match `status` on the rejection.
    */
-  async gatewayJson<T = unknown>(path: string, init?: RequestInit): Promise<T> {
-    return gatewayJson<T>(this.endpoint(), path, init);
+  async gatewayJson<T = unknown>(
+    path: string,
+    init?: RequestInit,
+    transport: typeof fetch = fetch,
+  ): Promise<T> {
+    return gatewayJson<T>({ ...this.endpoint(), transport }, path, init);
   }
 
   /** The raw response, for callers asserting on a non-2xx status or body. */
@@ -1945,7 +1951,9 @@ export class SyntheticE2EHarness {
       this.gatewayProcess = spawnE2ESubprocess(gatewayCommand.command, gatewayCommand.args, {
         env,
         cwd: join(import.meta.dirname, "../../../.."),
-        stdio: ["ignore", "ignore", "ignore", "ipc"],
+        // stderr carries what the log file cannot: a native crash's last words
+        // and Node's own fatal errors. Only its tail is kept, for a boot failure.
+        stdio: ["ignore", "ignore", "pipe", "ipc"],
         detached: true,
       });
     } catch (error) {
@@ -1955,6 +1963,8 @@ export class SyntheticE2EHarness {
       }
       throw error;
     }
+    const stderrTail = outputTail();
+    e2eProcessOutput(this.gatewayProcess).stderr?.on("data", stderrTail.record);
     // Reap this detached group even if the runner dies before stop() runs
     // (e.g. `timeout` SIGTERMs the e2e run) — otherwise the gateway orphans.
     await registerSubprocessGroup(this.gatewayProcess);
@@ -2005,21 +2015,15 @@ export class SyntheticE2EHarness {
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    // Say which of the two things happened. A gateway that exited is a real
-    // failure with a cause worth chasing; one still running when the budget
-    // expired is the harness giving up on a slow boot, and reads as a broken
-    // suite unless the message says otherwise.
     const proc = this.gatewayProcess;
-    const status = proc ? e2eApplicationStatus(proc) : null;
-    const fate =
-      status?.exitCode !== null && status?.exitCode !== undefined
-        ? `the gateway process exited with code ${status.exitCode}`
-        : status?.signalCode
-          ? `the gateway process was killed by ${status.signalCode}`
-          : "the gateway process was still running — this is the harness giving up on a slow boot, not a gateway that failed";
-    throw new Error(
-      `The harness stopped waiting for the gateway after ${timeout}ms (the shared boot budget in scripts/lib/gateway-boot-budget.json): ${fate}.`,
-    );
+    throw gatewayBootFailure({
+      budgetMs: timeout,
+      elapsedMs: Date.now() - startTime,
+      pid: proc ? e2eApplicationPid(proc) : undefined,
+      status: proc ? e2eApplicationStatus(proc) : null,
+      output: stderrTail.text(),
+      logTail: gatewayLogTail(join(this.tempDir, "gateway.log")),
+    });
   }
 
   private async killGatewaySubprocess(signal: "SIGTERM" | "SIGKILL" = "SIGTERM"): Promise<void> {

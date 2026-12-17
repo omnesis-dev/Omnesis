@@ -201,8 +201,16 @@ async function buildEncryptedBackup(): Promise<Fixture> {
       encryption: { scheme: "omnesis.encrypted-artifact.v1", key: "install-root-key-v1" },
       encryptedManifest: "backup-manifest.full.json.enc",
       files: [
-        { name: "omnesis.db.enc", bytes: 1, encrypted: true },
-        { name: "keyring/storage-keys/main-db.json.enc", bytes: 1, encrypted: true },
+        {
+          name: "omnesis.db.enc",
+          bytes: statSync(join(backupDir, "omnesis.db.enc")).size,
+          encrypted: true,
+        },
+        {
+          name: "keyring/storage-keys/main-db.json.enc",
+          bytes: statSync(join(backupDir, "keyring/storage-keys/main-db.json.enc")).size,
+          encrypted: true,
+        },
       ],
     }),
   );
@@ -418,7 +426,7 @@ describe("omnesis restore", () => {
         startedAt: new Date(0).toISOString(),
         finishedAt: new Date(0).toISOString(),
         includeIndex: false,
-        files: [{ name: "omnesis.db", bytes: 1 }],
+        files: [{ name: "omnesis.db", bytes: statSync(join(backupDir, "omnesis.db")).size }],
       }),
     );
     const target = tmp("omnesis-restore-target-");
@@ -517,7 +525,7 @@ function plainBackupInside(
       startedAt: new Date(0).toISOString(),
       finishedAt: new Date(0).toISOString(),
       includeIndex: Object.keys(files).includes("index.db"),
-      files: Object.keys(files).map((n) => ({ name: n, bytes: 1 })),
+      files: Object.keys(files).map((n) => ({ name: n, bytes: statSync(join(backupDir, n)).size })),
     }),
   );
   return backupDir;
@@ -868,5 +876,37 @@ test.each([false, true])(
       expect(readFileSync(join(target, "conversations/s_existing.json"), "utf8")).toBe(
         "existing target history",
       );
+  },
+);
+
+test.each(["missing", "short", "undeclared", "invalid", "duplicate", "directory"] as const)(
+  "refuses a %s backup before replacing a target even with force",
+  async (problem) => {
+    const target = tmp("restore-incomplete-");
+    const original = join(target, "omnesis.db");
+    writeFileSync(original, "keep this library");
+    const backup = plainBackupInside(target, "damaged", {
+      "omnesis.db": ["blue"],
+      "tls/cert.pem": "certificate",
+    });
+    const path = join(backup, "backup-manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    if (problem === "missing") rmSync(join(backup, "omnesis.db"));
+    if (problem === "short") writeFileSync(join(backup, "omnesis.db"), "short");
+    if (problem === "undeclared") manifest.files.shift();
+    if (problem === "duplicate") manifest.files.push(manifest.files[0]);
+    if (problem === "directory") manifest.files[1] = { name: "tls", bytes: 300 };
+    writeFileSync(path, JSON.stringify(problem === "invalid" ? { version: 999 } : manifest));
+    await expect(
+      restore(backup, {
+        target,
+        backend: "file",
+        codeArg: undefined,
+        envelopeFileArg: undefined,
+        force: true,
+      }),
+    ).rejects.toThrow(/manifest/iu);
+    expect(readFileSync(original, "utf8")).toBe("keep this library");
+    expect(existsSync(join(target, "tls"))).toBe(false);
   },
 );

@@ -17,6 +17,14 @@ struct DesktopDeviceRow: Decodable, Identifiable, Equatable {
     let pairedAt: Double?
     let lastSeenAt: Double?
 
+    /// The gateway validates the trimmed name in JavaScript UTF-16 units and rejects Unicode Cc.
+    static func renameValue(_ draft: String) -> String? {
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...64).contains(name.utf16.count),
+              !name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else { return nil }
+        return name
+    }
+
     var removed: Bool {
         revokedAt != nil && needsPairing != true
     }
@@ -266,12 +274,13 @@ struct DesktopDevicesView: View {
         .alert("Rename \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
             Button("Rename") {
-                if let device = renaming, let context {
-                    let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let device = renaming, let context, let name = DesktopDeviceRow.renameValue(newName) {
                     act(device, working: "Renaming…", done: "Renamed") { await model.rename(device, to: name, context: $0) }
                 }
-            }.disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }.disabled(DesktopDeviceRow.renameValue(newName) == nil)
             Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Use a unique name up to 64 characters. Some symbols count twice.")
         }
         .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { device in

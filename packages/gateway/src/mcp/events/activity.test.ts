@@ -28,6 +28,7 @@ function call(
   at: number,
   capability: McpToolInvocationAuditInput["capability"] = "watches",
   subject?: McpToolInvocationAuditInput["subject"],
+  outcome: McpToolInvocationAuditInput["outcome"] = "ok",
 ) {
   recordMcpToolInvocationAudit(
     db,
@@ -42,7 +43,7 @@ function call(
       tool,
       requestId: `request-${tool}-${at}`,
       sourceMode: "all",
-      outcome: "ok",
+      outcome,
       requireActiveAuthority: false,
       ...(subject ? { subject } : {}),
     },
@@ -251,6 +252,20 @@ describe("agent watch activity", () => {
         status: "delivered",
         settledAt: NOW + 2_000,
       }),
+    ]);
+  });
+
+  it("lists a ticket the agent asked for, and a check for firings only when it did not go through", () => {
+    call("get_watch_ticket", NOW + 1, "watches", { watchId: "watch-1", fromModel: true });
+    call("check_watch_firings", NOW + 2, "watches");
+    call("check_watch_firings", NOW + 3, "watches", undefined, "refused");
+    expect(
+      listWatchAgentActivity(db, { limit: 10 }).items.map((item) =>
+        item.kind === "call" ? [item.method, item.outcome] : item.kind,
+      ),
+    ).toEqual([
+      ["check_watch_firings", "refused"],
+      ["get_watch_ticket", "ok"],
     ]);
   });
 

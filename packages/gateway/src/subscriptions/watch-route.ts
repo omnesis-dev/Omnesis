@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { WATCH_FIRED_EVENT } from "../mcp/events/protocol.js";
+import { POLL_ROUTE_WINDOW_MS } from "./store-firing-delivery.js";
 import {
   hostWatchAgentColumns,
   hostWatchAgentSql,
@@ -30,13 +31,20 @@ import type { Db } from "../data/types.js";
  *   firing of the connection that no webhook or open sign-in stream of its
  *   keeper takes; `suspended` as for a webhook, until the owner saves the
  *   hook again.
- * - `stream`, with a delivery ticket: a live ticket for the watch is a route
- *   whether its stream is open or not, since the app that holds it reconnects
- *   and resumes, and the firing waits in the log until it does. It ranks
- *   below the owner's hook: a ticket goes to every client of a kind that
- *   could use one, whether or not this one does, and must never take firings
- *   from a hook the owner chose.
+ * - `stream`, with a delivery ticket whose stream is open now.
+ * - `poll`: the keeper polls for its firings (`events/poll` or the
+ *   `check_watch_firings` tool), with its sign-in or a live ticket for the
+ *   watch, and did so within {@link POLL_ROUTE_WINDOW_MS}. The firing waits in
+ *   the log for its next poll.
+ * - `stream`, with a delivery ticket whose stream is closed: a live ticket for
+ *   the watch is a route whether its stream is open or not, since the app
+ *   that holds it reconnects and resumes, and the firing waits in the log
+ *   until it does.
  * - `none`: nothing receives the firing. The owner is told instead.
+ *
+ * A ticket and a poll rank below the owner's hook: a ticket goes to any
+ * client that asks for one, and neither may take firings from a hook the
+ * owner chose.
  *
  * `open` on a stream route says whether a stream that receives the watch is
  * open now.
@@ -51,6 +59,7 @@ export type WatchRoute =
   | { readonly kind: "webhook"; readonly host: string; readonly suspended: boolean }
   | { readonly kind: "stream"; readonly open: boolean }
   | { readonly kind: "hook"; readonly host: string; readonly suspended: boolean }
+  | { readonly kind: "poll" }
   | { readonly kind: "none" };
 
 export type WatchRouteKind = WatchRoute["kind"];
@@ -67,7 +76,7 @@ export interface WatchRouteEndpoint {
 
 /**
  * The route a firing takes and the endpoints it is queued to, in delivery
- * order. A stream route has no endpoints: its readers pull from the log.
+ * order. A stream or poll route has no endpoints: its readers pull from the log.
  */
 export interface WatchRouteReceivers {
   readonly kind: WatchRouteKind;
@@ -108,8 +117,8 @@ const ENDPOINT_COLUMNS = "e.id, e.url, e.dialect, e.suspended_at, e.active, e.ho
  * webhook registered without an agent only the firings of watches no agent
  * keeps. Then a push stream the keeper opened with its sign-in and holds
  * open. When the keeper has none of these, the connection's hook takes the
- * firing; without a hook, a live delivery ticket for the watch does, its
- * stream open or not; with neither, nothing does.
+ * firing; without a hook, a ticket's open stream, then the keeper's recent
+ * polls, then a live ticket whose stream is closed; with none, nothing does.
  */
 export function connectionWatchReceivers(
   db: Db,
@@ -160,8 +169,45 @@ export function connectionWatchReceivers(
     )
     .get(input.grantId, WATCH_FIRED_EVENT, input.now);
   if (hook) return { kind: "hook", endpoints: [endpointOf(hook)] };
-  if (stream.ticket) return { kind: "stream", endpoints: [], streamOpen: stream.ticketOpen };
+  if (stream.ticket && stream.ticketOpen)
+    return { kind: "stream", endpoints: [], streamOpen: true };
+  if (keeperPolled(db, input)) return { kind: "poll", endpoints: [] };
+  if (stream.ticket) return { kind: "stream", endpoints: [], streamOpen: false };
   return { kind: "none", endpoints: [] };
+}
+
+/**
+ * Whether the keeper polled for the watch's firings within
+ * {@link POLL_ROUTE_WINDOW_MS}: with its sign-in, for every watch it keeps or
+ * for this one, or with a ticket for this watch that is still live.
+ */
+function keeperPolled(
+  db: Db,
+  input: {
+    grantId: string;
+    watchId: string;
+    agent: HostWatchAgent | null | undefined;
+    now: number;
+  },
+): boolean {
+  return (
+    db
+      .prepare<Array<string | number | null>, { present: number }>(
+        `SELECT 1 AS present FROM mcp_event_polls p
+          WHERE p.access_grant_id = ? AND p.last_polled_at > ?
+            AND (p.watch_id IS NULL OR p.watch_id = ?)
+            AND ${hostWatchAgentSql("p")}
+            AND (p.ticket_id IS NULL OR EXISTS (
+              SELECT 1 FROM mcp_event_tickets t WHERE t.id = p.ticket_id AND t.revoked_at IS NULL))
+          LIMIT 1`,
+      )
+      .get(
+        input.grantId,
+        input.now - POLL_ROUTE_WINDOW_MS,
+        input.watchId,
+        ...hostWatchAgentColumns(input.agent),
+      ) !== undefined
+  );
 }
 
 /**
@@ -222,6 +268,7 @@ export function connectionWatchRoute(
 ): WatchRoute {
   const receivers = connectionWatchReceivers(db, { ...input, limit: 1 });
   if (receivers.kind === "stream") return { kind: "stream", open: receivers.streamOpen ?? false };
+  if (receivers.kind === "poll") return { kind: "poll" };
   const [first] = receivers.endpoints;
   if (receivers.kind === "none" || !first) return { kind: "none" };
   if (receivers.kind === "watch_hook") {
@@ -267,7 +314,9 @@ export function describeWatchRoute(route: WatchRoute): string {
       return route.suspended
         ? `Firings go to the connection's hook at ${route.host}, which is suspended after a day of failed deliveries until the owner saves it again in Omnesis.`
         : `Firings go to the connection's hook at ${route.host}, which the owner set in Omnesis.`;
+    case "poll":
+      return "Firings wait in Omnesis for the app's next check (check_watch_firings or MCP Events events/poll); the owner is told about one nobody asks about within 30 minutes.";
     case "none":
-      return "Nothing receives this watch's firings yet: subscribe to the watch.fired event, or the owner is told instead.";
+      return "Nothing receives this watch's firings yet, so the owner is told about each one instead.";
   }
 }

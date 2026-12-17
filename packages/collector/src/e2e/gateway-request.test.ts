@@ -33,6 +33,26 @@ describe("gatewayJson", () => {
     });
   });
 
+  test("keeps authentication and the caller deadline on a slow transport across backpressure", async () => {
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(respond("{}", { status: 503, headers: { "Retry-After": "0" } }))
+      .mockResolvedValueOnce(respond('{"head":7}'));
+    const signal = AbortSignal.timeout(10000);
+    expect(
+      await gatewayJson({ ...endpoint, transport }, "/admin/watch/replay", {
+        method: "POST",
+        body: "{}",
+        signal,
+      }),
+    ).toEqual({ head: 7 });
+    expect(transport).toHaveBeenCalledTimes(2);
+    for (const [, init] of transport.mock.calls) {
+      expect(init?.signal).toBe(signal);
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-key");
+    }
+  });
+
   test("sends the harness API key", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(respond("{}"));
 

@@ -22,6 +22,7 @@ import {
 } from "@omnesis/core";
 import { DESKTOP_CLAUDE_CODE_UNAVAILABLE } from "./managed-desktop-policy.js";
 import { setupAgentAssignment, type AgentSetupResult } from "./agent-assignment-setup.js";
+import { laneToolTimeoutMs } from "./lane-tool-timeout.js";
 import type { ConfigStore } from "../config-store.js";
 
 const log = createLogger("gateway:models:claude-code");
@@ -157,6 +158,7 @@ export class ClaudeCodeService {
       effort: opts.reasoningEffort,
       runtime: this.laneRunner(lane),
       maxToolIterations: opts.maxToolIterations,
+      toolTimeoutMs: laneToolTimeoutMs(lane),
       finalAnswerOnly: lane === "inference",
     });
   }

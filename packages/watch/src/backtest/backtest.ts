@@ -31,8 +31,8 @@ import { WatchEngine } from "../runtime/engine.js";
 import { CountingJudge, ScriptedRecall, type RecallScorer } from "../runtime/providers.js";
 import { loadWatch } from "../runtime/run.js";
 import { validateWatch } from "../validator/validate.js";
+import { DEFAULT_INVESTIGATION_BUDGET, type WatchDefinition } from "../dsl/schema.js";
 import { formatBacktest, type LoopBacktest, type LoopBacktestFacts } from "./loop-backtest.js";
-import type { WatchDefinition } from "../dsl/schema.js";
 import type { WatchTrace } from "../runtime/trace.js";
 
 export interface BacktestOptions {
@@ -151,6 +151,13 @@ export async function backtestDefinition(
       firings: trace.firings.length,
       reachByNode: judge.reachCounts(),
       totalReaches: judge.total,
+      investigations: Object.fromEntries(
+        watch.nodes.flatMap((node) =>
+          node.type === "llm" && node.mode === "investigation"
+            ? [[node.id, node.budget ?? DEFAULT_INVESTIGATION_BUDGET]]
+            : [],
+        ),
+      ),
       peakInstancesByNode: peakInstances(trace),
       unboundedNodes: watch.nodes
         .filter((node) => "deadline" in node && node.deadline === "infinite")

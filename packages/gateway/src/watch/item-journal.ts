@@ -516,6 +516,7 @@ export class ItemJournalBatch {
     const observedAt = new Date(this.now()).toISOString();
     const at = instantOf(row.atMs) ?? observedAt;
     const author = this.authors(row.author);
+    const bindings = author?.bindings(document.sourceId);
 
     let parent: { itemId: string; docId?: string; authorIsSelf?: boolean } | undefined;
     if (row.parentItemId !== null) {
@@ -537,6 +538,7 @@ export class ItemJournalBatch {
       observedAt,
       payload: {
         ...documentFacts(document),
+        ...(bindings?.length ? { bindings } : {}),
         item: {
           id: itemId,
           at,

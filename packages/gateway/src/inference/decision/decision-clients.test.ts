@@ -19,11 +19,12 @@ const BACKEND: ResolvedDecisionBackend = {
   hasApiKey: false,
   available: true,
 };
+// URL policy runs before the fetch stub. TEST-NET addresses stay off-host without DNS.
 const TYPESAFE: ResolvedTypeSafe = {
   role: "decision",
   kind: "typesafe",
   model: "jev-1.13.0",
-  url: "https://api.typesafe.ai/v1/systemone",
+  url: "https://192.0.2.5/v1/systemone",
   selfHosted: false,
   onHost: false,
   allowRemoteInference: true,
@@ -91,7 +92,7 @@ describe("DecisionClients", () => {
         usage: { total_input_tokens: 12, total_output_tokens: 0, total_tokens: 12 },
       });
     }) as unknown as typeof fetch;
-    const url = "https://generativelanguage.googleapis.com/v1beta/decisions";
+    const url = "https://192.0.2.6/v1beta/decisions";
     const c = clients({
       backends: {
         google: {

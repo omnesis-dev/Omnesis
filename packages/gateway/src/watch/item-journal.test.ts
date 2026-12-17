@@ -1134,6 +1134,20 @@ describe("who wrote an item, and what it answers", () => {
     expect(degraded.events[0]!.item.author).toMatchObject({ personId: null, name: "Maya R." });
   });
 
+  it("captures the individual author's handle without a person id or document identities", () => {
+    send([
+      message("m-1", "08:10", null, "Hello.", fromMaya),
+      message("m-2", "08:11", null, "Hello.", { author: { name: "Maya R." } }),
+    ]);
+    const [direct, namesake] = read(CREATED).events;
+    expect(direct!.item.author?.personId).toBeNull();
+    expect(direct!.bindings).toEqual([
+      { role: "item_author", kind: "email", token: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    ]);
+    expect(namesake!.bindings).toBeUndefined();
+    expect(JSON.stringify(direct)).not.toContain(fromMaya.author.identifiers[0]!.value);
+  });
+
   it("marks an agent's item as an agent's", () => {
     send([
       message("m-1", "08:10", null, "Here is the summary.", {

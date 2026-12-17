@@ -54,11 +54,18 @@ const WATCH_LEDGER_PREDICATE =
 const FIRING_OUTCOME_INDEX_TERM = "a.event_type IN ('firing_handled', 'firing_followed_up')";
 
 /**
- * The calls this page leaves out: `get_watch_ticket` is the Claude Code
- * plugin fetching its own delivery ticket after `create_watch`, which the
- * plugin hides from the model and no person asked for.
+ * The calls this page leaves out. A `get_watch_ticket` without `fromModel` is
+ * the Claude Code plugin fetching its own delivery ticket after
+ * `create_watch`, which the plugin hides from the model and no person asked
+ * for; a ticket the agent asked for itself is listed. A `check_watch_firings`
+ * that went through is an agent checking in on its schedule, perhaps every
+ * few minutes; only a refused or failed one is listed.
  */
-const HIDDEN_CALLS = ["get_watch_ticket"];
+const HIDDEN_CALLS_SQL = `NOT (
+  (json_extract(e.detail, '$.tool') = 'get_watch_ticket'
+    AND json_extract(e.detail, '$.subject.fromModel') IS NOT 1)
+  OR (json_extract(e.detail, '$.tool') = 'check_watch_firings'
+    AND json_extract(e.detail, '$.outcome') = 'ok'))`;
 
 /**
  * The owner's decisions on instruction changes, matched by the partial index
@@ -246,7 +253,7 @@ export function listWatchAgentActivity(
                 NULL AS event_type, NULL AS reason, NULL AS channel
            FROM access_audit_events e
           WHERE ${WATCH_LEDGER_PREDICATE}
-            AND json_extract(e.detail, '$.tool') NOT IN (${HIDDEN_CALLS.map((name) => `'${name}'`).join(", ")})
+            AND ${HIDDEN_CALLS_SQL}
             ${watchId !== undefined ? "AND json_extract(e.detail, '$.subject.watchId') = @watchId" : ""}
             ${after ? "AND (e.occurred_at < @afterAt OR (e.occurred_at = @afterAt AND e.id < @afterId))" : ""}
           ORDER BY e.occurred_at DESC, e.id DESC

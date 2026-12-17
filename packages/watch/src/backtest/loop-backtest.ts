@@ -17,6 +17,7 @@
  */
 
 export interface LoopBacktestFacts {
+  readonly ambiguousItemAuthor?: true;
   /** The watch's name, for a report the model reads. */
   readonly watch: string;
   /** Journal events replayed. */
@@ -70,6 +71,8 @@ export interface LoopBacktestFacts {
   /** How often each node holding a judge would have asked one. */
   readonly reachByNode: Readonly<Record<string, number>>;
   readonly totalReaches: number;
+  /** Maximum per-reach tool and token budgets for reached investigations. */
+  readonly investigations?: Readonly<Record<string, { tool_calls: number; tokens: number }>>;
   /**
    * A node that threw while replaying, when one did.
    *
@@ -169,6 +172,11 @@ export function formatBacktest(report: LoopBacktest): string {
     for (const [node, count] of Object.entries(report.reachByNode)) {
       const perDay = report.days > 0 ? count / report.days : count;
       lines.push(`    ${node}: ${count} (${perDay.toFixed(2)}/day)`);
+      const budget = report.investigations?.[node];
+      if (budget)
+        lines.push(
+          `      Investigation allowance across these reaches: up to ${count * budget.tool_calls} tool calls, ${count * (budget.tool_calls + 1)} completions, ${count * budget.tokens} tokens. No tools ran in replay.`,
+        );
     }
   }
 

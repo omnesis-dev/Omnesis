@@ -22,7 +22,9 @@ import { normalizeEmail, normalizePhone } from "@omnesis/core";
 import {
   AGENT_INTEGRATION_PROTOCOL_MIN_VERSION,
   AGENT_INTEGRATION_PROTOCOL_VERSION,
+  GatewayRequestTimeoutError,
   IntegrationHttpError,
+  PAIRING_REDEMPTION_TIMEOUT_MS,
 } from "@omnesis/agent-integration";
 import {
   DEVICE_HOSTED_SOURCE_TYPES,
@@ -32,7 +34,7 @@ import {
   scopeSatisfies,
   writeScope,
 } from "@omnesis/types";
-import { expandHomePath } from "../utils.js";
+import { CliError, expandHomePath } from "../utils.js";
 import {
   CHROME_WEB_STORE_URL,
   answerLevelNames,
@@ -376,6 +378,41 @@ describe("pairing response validation", () => {
     );
     await expect(attempt).rejects.toBeInstanceOf(AgentPairingRefusedError);
     await expect(attempt).rejects.toThrow(/choose "Reconnect"/u);
+  });
+
+  it("gives the pinned redemption the writer-queue budget and resumes after a timeout", async () => {
+    pinnedClient.postJson.mockResolvedValueOnce(VALID_AGENT_INTEGRATION_PAIRING);
+    const tls = { caPem: "fictional", leafFingerprintSha256: "a".repeat(64) };
+    const options = {
+      suggestedName: "omnesis-openclaw-a1b2c3d4e5f6",
+      idempotencyKey: "fictional-idempotency-key",
+      tls,
+    };
+    await redeemAgentIntegrationPairingCode(
+      "https://gateway.example.org:7600",
+      "PAIR-CODE",
+      "openclaw",
+      options,
+    );
+    expect(pinnedClient.postJson).toHaveBeenLastCalledWith(
+      "/devices/pair",
+      expect.objectContaining({ idempotencyKey: "fictional-idempotency-key" }),
+      undefined,
+      { timeoutMs: PAIRING_REDEMPTION_TIMEOUT_MS },
+    );
+
+    pinnedClient.postJson.mockRejectedValueOnce(
+      new GatewayRequestTimeoutError(PAIRING_REDEMPTION_TIMEOUT_MS, "POST /devices/pair"),
+    );
+    const attempt = redeemAgentIntegrationPairingCode(
+      "https://gateway.example.org:7600",
+      "PAIR-CODE",
+      "openclaw",
+      options,
+    );
+    await expect(attempt).rejects.toBeInstanceOf(CliError);
+    await expect(attempt).rejects.not.toBeInstanceOf(AgentPairingRefusedError);
+    await expect(attempt).rejects.toThrow(/POST \/devices\/pair timed out.*resumes this pairing/su);
   });
 
   it.each([

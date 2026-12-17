@@ -19,14 +19,15 @@
  */
 
 import "./synth-env.js";
+import { createServer, type Server } from "node:http";
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { HttpGatewayClient } from "@omnesis/gateway-client";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import type { AddressInfo } from "node:net";
 
 describe("OCR round-trip (E2E)", () => {
   let harness: SyntheticE2EHarness;
   let client: HttpGatewayClient;
-  const enc = (s: string) => new TextEncoder().encode(s);
 
   beforeAll(async () => {
     harness = new SyntheticE2EHarness({ gatewayMode: "stable", ocrBackend: "replay" });
@@ -56,3 +57,94 @@ describe("OCR round-trip (E2E)", () => {
     expect(result?.language).toBe("fr");
   });
 });
+
+/**
+ * An HTTP vision backend whose API lives under a prefix other than `/v1`, as
+ * the google preset's `/v1beta/openai` does. The stand-in answers only under
+ * that prefix and 404s everywhere else, so an image read sent to `/v1` would
+ * come back as empty text.
+ */
+describe("OCR through an HTTP vision backend with its own API path prefix (E2E)", () => {
+  const PREFIX = "/v1beta/openai";
+  const MODEL = "vision-example-7b";
+  const READ_TEXT = "Invoice 7781\nPaid in full\nTotal: $96.50";
+  let harness: SyntheticE2EHarness;
+  let client: HttpGatewayClient;
+  let server: Server;
+  let serverUrl = "";
+  const requests: { method: string; path: string; model?: string; image?: string }[] = [];
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (part: Buffer) => (raw += part.toString("utf8")));
+      req.on("end", () => {
+        const path = (req.url ?? "").split("?")[0];
+        const body = raw ? (JSON.parse(raw) as VisionRequest) : undefined;
+        const image = body?.messages?.[0]?.content?.find((c) => c.type === "image_url");
+        requests.push({
+          method: req.method ?? "",
+          path,
+          model: body?.model,
+          image: image?.image_url?.url,
+        });
+        res.setHeader("Content-Type", "application/json");
+        if (req.method === "GET" && path === `${PREFIX}/models`) {
+          res.end(JSON.stringify({ object: "list", data: [{ id: MODEL, object: "model" }] }));
+        } else if (req.method === "POST" && path === `${PREFIX}/chat/completions`) {
+          res.end(
+            JSON.stringify({
+              id: "chatcmpl-example",
+              object: "chat.completion",
+              choices: [{ index: 0, message: { role: "assistant", content: READ_TEXT } }],
+            }),
+          );
+        } else {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ error: { message: "not found" } }));
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    harness = new SyntheticE2EHarness({
+      gatewayMode: "stable",
+      extraInference: {
+        backends: { vision: { type: "http", url: serverUrl, apiPathPrefix: PREFIX } },
+        assignments: { ocr: `vision/${MODEL}` },
+      },
+    });
+    await harness.start();
+    client = new HttpGatewayClient(harness.gatewayUrl, harness.apiKey);
+  }, 60_000);
+
+  afterAll(async () => {
+    await harness?.destroy();
+    await new Promise<void>((resolve) => server?.close(() => resolve()));
+  });
+
+  test("reads an image at the backend's prefix and returns its text", async () => {
+    // A real 1×1 PNG: the gateway only hands a vision backend a decodable raster.
+    const image = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const result = await client.ocr(image, "image/png");
+    expect(result?.text).toBe(READ_TEXT);
+    const reads = requests.filter((r) => r.method === "POST");
+    expect(reads.map((r) => r.path)).toEqual([`${PREFIX}/chat/completions`]);
+    expect(reads[0].model).toBe(MODEL);
+    expect(reads[0].image).toBe(`data:image/png;base64,${Buffer.from(image).toString("base64")}`);
+    expect(requests.some((r) => r.path.startsWith("/v1/"))).toBe(false);
+  });
+});
+
+interface VisionRequest {
+  model?: string;
+  messages?: { content?: { type: string; image_url?: { url: string } }[] }[];
+}
+
+function enc(s: string): Uint8Array {
+  return new TextEncoder().encode(s);
+}

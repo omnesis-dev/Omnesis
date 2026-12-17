@@ -229,6 +229,11 @@ export function parseQuery(input: string): ParsedQuery {
   return { text, filters, notices, tokens };
 }
 
+/** A query whose text is matched as it stands: no filter syntax is read from it. */
+export function literalQuery(input: string): ParsedQuery {
+  return { text: input.replace(/\s+/g, " ").trim(), filters: {}, notices: [], tokens: [] };
+}
+
 function unparseableDateNotice(key: string, value: string): SearchNotice {
   return {
     filter: "date",

@@ -362,7 +362,7 @@ describe("Beeper sync: shapes a real Beeper sends", () => {
     const second = await cycle(src, first.cursor);
     expect(second.docs).toEqual([]);
     expect(fake.requests.slice(before).map((r) => r.path)).toEqual(
-      Array.from({ length: 3 }, () => ["/v1/accounts", "/v1/chats"]).flat(),
+      Array.from({ length: 3 }, () => ["/v1/accounts", "/v1/messages/search", "/v1/chats"]).flat(),
     );
   });
 
@@ -384,16 +384,11 @@ describe("Beeper sync: incremental", () => {
     const second = await cycle(src, first.cursor);
     expect(second.docs).toEqual([]);
     expect(second.cursor.accounts).toEqual(first.cursor.accounts);
-    // Each network's source reads the accounts and one page of its chat list:
-    // no chat is read again.
-    expect(fake.requests.slice(before).map((r) => r.path)).toEqual([
-      "/v1/accounts",
-      "/v1/chats",
-      "/v1/accounts",
-      "/v1/chats",
-      "/v1/accounts",
-      "/v1/chats",
-    ]);
+    // Each network's source reads the accounts, searches its recent messages
+    // and reads one page of its chat list: no chat is read again.
+    expect(fake.requests.slice(before).map((r) => r.path)).toEqual(
+      Array.from({ length: 3 }, () => ["/v1/accounts", "/v1/messages/search", "/v1/chats"]).flat(),
+    );
   });
 
   test("a new message re-emits only its chat's day, whole", async () => {

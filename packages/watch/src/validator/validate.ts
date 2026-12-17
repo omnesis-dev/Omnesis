@@ -25,6 +25,7 @@
  * | `node-traits.ts`       | what each node type is, in one exhaustive table                       |
  * | `graph.ts`             | ids, edges, cycles, ordering, ancestry, sink reachability             |
  * | `sources.ts`           | trip-wires against the ontology they claim to watch                   |
+ * | `binding.ts`           | address claims and late-bound edges                                  |
  * | `lifecycle.ts`         | collision modes, deadlines, instance ceilings, gate reachability      |
  * | `evaluating-nodes.ts`  | the SQL and LLM nodes, and `fire_when`                                |
  * | `references.ts`        | resolving every `$`-reference to what it names, typed and nullable    |
@@ -49,6 +50,7 @@ import {
 } from "../dsl/value-type.js";
 import { durationMs, parseDuration } from "../time/duration.js";
 import { nextCronOccurrence, parseCron } from "../time/cron.js";
+import { checkBindingKeys } from "./binding.js";
 import { ReferenceResolver } from "./references.js";
 import { GraphChecker } from "./graph.js";
 import { OutputDeriver } from "./outputs.js";
@@ -237,11 +239,17 @@ class WatchValidator {
         this.evaluating.checkSqlBearingNode(node, path);
         this.lifecycle.checkEdgeDetection(node, path);
         break;
+      case "decision":
+        this.evaluating.checkDecisionNode(node, path);
+        break;
       case "llm":
         this.evaluating.checkLlmNode(node, path);
         break;
       case "stateful.sequence":
         this.lifecycle.checkSequenceOrder(node, path);
+        break;
+      case "stateful.collection":
+        this.evaluating.checkCollectionNode(node, path);
         break;
       case "stateful.threshold":
         this.lifecycle.checkThresholdReachable(node, path);
@@ -276,6 +284,7 @@ class WatchValidator {
     const keyed = inputs.filter(([, input]) => input.key !== undefined);
     const componentTypes = new Map<string, ValueType>();
     if (inputs.length === 0) return componentTypes;
+    checkBindingKeys(this.ctx, node, path);
 
     /** Every type each component was given, with the edge that gave it. */
     const resolvedPerComponent = new Map<string, { inputId: string; type: ValueType }[]>();
@@ -404,7 +413,7 @@ class WatchValidator {
     this.checkDatedReferentHasHorizon();
 
     for (const [id, node] of this.nodes) {
-      if (node.type !== "llm") continue;
+      if (node.type !== "llm" && node.type !== "decision") continue;
       const cadence = this.fastestUpstreamCadenceMs(id);
       if (cadence === null || cadence >= LLM_TIMER_LINT_MIN_INTERVAL_MS) continue;
       this.diag.warn(

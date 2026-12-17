@@ -202,8 +202,10 @@ const FORBIDDEN_TABLES = new Set([
   "mcp_event_deliveries",
   "mcp_event_subscriptions",
   "mcp_events",
-  // Push streams a client holds open and the receive-only tickets that open
-  // one: live delivery authority for this installation, never a seed.
+  // Push streams a client holds open, the receive-only tickets that open or
+  // poll one, and when each poller last polled: live delivery authority for
+  // this installation, never a seed.
+  "mcp_event_polls",
   "mcp_event_streams",
   "mcp_event_tickets",
   // What a connection's watch says to do when it fires: a connection's own

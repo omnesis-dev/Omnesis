@@ -18,12 +18,12 @@ const HOST = "relay.example.test";
 const MODEL = "fictional-native-model";
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 
-async function body(request: IncomingMessage): Promise<unknown> {
+async function body(request: IncomingMessage, limit = 65536): Promise<unknown> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of request) {
     size += part.length;
-    if (size > 65536) throw new Error("QA request exceeds bound");
+    if (size > limit) throw new Error("QA request exceeds bound");
     parts.push(Buffer.from(part));
   }
   return JSON.parse(Buffer.concat(parts).toString());
@@ -157,7 +157,8 @@ async function scriptedModel() {
         response.end();
         return;
       }
-      const input = (await body(request)) as {
+      // The desktop agent includes tool schemas and context even on a short first turn.
+      const input = (await body(request, 1024 * 1024)) as {
         model?: unknown;
         messages?: unknown;
         stream?: unknown;

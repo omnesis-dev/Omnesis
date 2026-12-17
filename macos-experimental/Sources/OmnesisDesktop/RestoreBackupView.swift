@@ -20,6 +20,7 @@ struct DesktopRestoreBackupView: View {
     var body: some View {
         @Bindable var flow = flow
         @Bindable var store = store
+        let needsStart = store.state.mode != "joined" && flow.outcome != nil && !flow.startupVerified
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
             Text("Restore a backup").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
             ScrollView {
@@ -41,10 +42,10 @@ struct DesktopRestoreBackupView: View {
                         )
                         .font(DesktopDesignTokens.Typography.body.weight(.medium))
                         Text("Omnesis still needs to check that the library opens and its data is encrypted.")
+                        if flow.requiresAccount { accountFields }
                         if outcome.modelRolesPaused == true {
                             Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
                         }
-                        if let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
                         if outcome
                             .automaticDeletionPaused ==
                             true { Text("Automatic deletion is paused. Review how long information is kept after your library starts.") }
@@ -53,12 +54,6 @@ struct DesktopRestoreBackupView: View {
                         Text(outcome
                             .recoveryCopyRetained ? "A protected recovery copy has been kept." : "No retained recovery copy was reported.")
                             .foregroundStyle(DesktopTheme.secondary)
-                        if flow.requiresAccount { accountFields }
-                        Button("Start Omnesis and finish restoring") {
-                            flow.startAndVerify(params: accountParameters)
-                            invitation = ""
-                        }.buttonStyle(DesktopButtonStyle(primary: true))
-                            .disabled(flow.busy || (flow.requiresAccount && (!termsAccepted || flow.signup?.readableTermsURL == nil)))
                         recoveryControls
                     } else if let status = flow.status, status.status == .pending || status.status == .recoveryRequired {
                         Label("A previous restoration needs attention", systemImage: "exclamationmark.triangle")
@@ -116,20 +111,32 @@ struct DesktopRestoreBackupView: View {
                         }.disabled(!confirmedHome || flow.busy)
                     }
                     if let error = flow.error { Text(error).foregroundStyle(DesktopTheme.danger).textSelection(.enabled) }
+                    if needsStart, let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if flow.busy || flow
                 .cancelling { ProgressView(flow.cancelling ? "Cancelling and checking the operation…" : "Working on the backup…") }
             HStack {
-                Button(flow.busy ? "Cancel operation" : "Close") {
+                Button(flow.busy ? "Cancel operation" : needsStart ? "Finish Later" : "Close") {
                     let wasRunning = flow.busy
                     Task { await flow.cancel()
                         if !flow.busy, !flow.cancelling, !wasRunning || !flow.needsRecoveryAttention { close() }
                     }
                 }.disabled(flow.cancelling)
                 Spacer()
+                // Starting the library requires a separate choice, even with a long settings review.
+                if needsStart {
+                    Button("Start Omnesis and finish restoring") {
+                        flow.startAndVerify(params: accountParameters)
+                        invitation = ""
+                    }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
+                    .disabled(flow.busy || flow.cancelling || (flow.requiresAccount && (!termsAccepted || flow.signup?.readableTermsURL == nil)))
+                    .accessibilityIdentifier("restore-start-and-verify")
+                }
             }
-        }.padding(DesktopDesignTokens.Space.section).frame(width: 680, height: 650)
+        }.padding(DesktopDesignTokens.Space.section)
+            .frame(idealWidth: 680, maxWidth: 680, idealHeight: 650, maxHeight: 650)
             .interactiveDismissDisabled(flow.busy || flow.cancelling)
             .task { flow.observeAccountContext(store.state)
                 if flow.status == nil {

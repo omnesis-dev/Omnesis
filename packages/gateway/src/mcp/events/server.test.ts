@@ -133,16 +133,8 @@ describe("events/list", () => {
   it("offers the watch event with the delivery modes this gateway can serve", async () => {
     const { result } = await call("events/list", {});
     expect(result?.["events"]).toEqual([
-      expect.objectContaining({ name: WATCH_FIRED_EVENT, delivery: ["webhook", "push"] }),
+      expect.objectContaining({ name: WATCH_FIRED_EVENT, delivery: ["webhook", "push", "poll"] }),
     ]);
-  });
-});
-
-describe("events/poll", () => {
-  it("is not offered: watches are delivered by webhook only", async () => {
-    expect((await call("events/poll", { name: WATCH_FIRED_EVENT, cursor: null })).error?.code).toBe(
-      -32601,
-    );
   });
 });
 

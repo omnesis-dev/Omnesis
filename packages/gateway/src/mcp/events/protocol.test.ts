@@ -2,11 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, it } from "vitest";
-import {
-  declaredEventsDialect,
-  requestEventsDialect,
-  requestReceivesDeliveryTickets,
-} from "./protocol.js";
+import { declaredEventsDialect, requestEventsDialect, requestIsWatchesPlugin } from "./protocol.js";
 
 describe("declaredEventsDialect", () => {
   it("reads the published extension key and the design-sketch spelling", () => {
@@ -42,12 +38,12 @@ describe("requestEventsDialect", () => {
 });
 
 describe("the claude-code client", () => {
-  it("is known to receive Events by push stream, and is the client given delivery tickets", () => {
+  it("is known to receive Events by push stream, and is the watches plugin's client", () => {
     const userAgent = "claude-code/2.1.334 (external, cli)";
     expect(requestEventsDialect({}, userAgent)).toBe("mcp");
-    expect(requestReceivesDeliveryTickets(userAgent)).toBe(true);
-    expect(requestReceivesDeliveryTickets("openai-mcp/1.0.0")).toBe(false);
-    expect(requestReceivesDeliveryTickets("example-agent/2.0 claude-code/2.1")).toBe(false);
-    expect(requestReceivesDeliveryTickets(undefined)).toBe(false);
+    expect(requestIsWatchesPlugin(userAgent)).toBe(true);
+    expect(requestIsWatchesPlugin("openai-mcp/1.0.0")).toBe(false);
+    expect(requestIsWatchesPlugin("example-agent/2.0 claude-code/2.1")).toBe(false);
+    expect(requestIsWatchesPlugin(undefined)).toBe(false);
   });
 });

@@ -1,0 +1,18 @@
+{
+  "watch": {
+    "name": "collection-broadcast-arm",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      { "id": "tick", "type": "source.time", "recurring": "0 9 * * *" },
+      {
+        "id": "members",
+        "type": "stateful.collection",
+        "inputs": { "tick": { "role": "arm", "broadcast": true } },
+        "member": ".timerId",
+        "fire_when": "count >= 2"
+      }
+    ],
+    "sink": { "input": "members" }
+  }
+}

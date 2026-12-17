@@ -2,7 +2,24 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { parseQuery } from "./query-parser.js";
+import { literalQuery, parseQuery } from "./query-parser.js";
+
+describe("literalQuery", () => {
+  test("reads no filter syntax from prose that parseQuery would", () => {
+    const prose = "Ticket #4821 moved   from:billing to: support after 2026-03-01, type:refund";
+    expect(Object.keys(parseQuery(prose).filters).sort()).toEqual([
+      "documentTypes",
+      "personFilters",
+      "tags",
+    ]);
+    expect(literalQuery(prose)).toEqual({
+      text: "Ticket #4821 moved from:billing to: support after 2026-03-01, type:refund",
+      filters: {},
+      notices: [],
+      tokens: [],
+    });
+  });
+});
 
 describe("parseQuery", () => {
   test("returns plain text when no filters", () => {

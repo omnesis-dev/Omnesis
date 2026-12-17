@@ -28,7 +28,7 @@ const trial: Trial = { sample: 1, url: "", world, cases: [entry], save: () => {}
 
 function fake() {
   const actions: string[] = [];
-  const state: Snapshot = { at: start, head: 0, watches: [] };
+  const state: Snapshot = { at: start, head: 0, indexed: [], watches: [] };
   const g = {
     start() {
       actions.push("start");
@@ -62,7 +62,7 @@ it("withholds future arrivals until after installation and settles an idle end",
   const { actions, g } = fake();
   const makeGateway = vi.fn(() => g);
   const { rows, definitions } = await replay(trial, makeGateway);
-  expect(makeGateway).toHaveBeenCalledWith(world.events[1].at, trial.url, world.owner);
+  expect(makeGateway).toHaveBeenCalledWith(world.events[1].at, trial.url, world.owner, true);
   expect(actions).toEqual([
     "start",
     world.events[1].at,

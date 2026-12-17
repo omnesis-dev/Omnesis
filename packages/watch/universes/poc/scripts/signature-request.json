@@ -1,0 +1,33 @@
+{
+  "note": "The signature request hits the floor exactly. A second message sits just below the floor to expose rounding or threshold drift.",
+  "judgements": [
+    {
+      "nodeId": "classify",
+      "documentId": "d0c00001-0000-4000-8000-000000000007",
+      "fired": true,
+      "output": {
+        "signature_request": 0.8,
+        "other": 0.2
+      },
+      "title": "Contract signature needed before Friday"
+    },
+    {
+      "nodeId": "classify",
+      "documentId": "d0c00001-0000-4000-8000-000000000002",
+      "fired": true,
+      "output": {
+        "signature_request": 0.79,
+        "other": 0.21
+      },
+      "title": "Thinking about my options"
+    },
+    {
+      "nodeId": "classify",
+      "fired": true,
+      "output": {
+        "signature_request": 0.03,
+        "other": 0.97
+      }
+    }
+  ]
+}

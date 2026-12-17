@@ -64,6 +64,7 @@ import {
   SECRET_STORE_BACKENDS,
   acquireGatewayLock,
   atomicWriteFileSync,
+  backupManifestSchema,
   backupScopeEntries,
   backupScopeEntryFor,
   createSecretStore,
@@ -75,6 +76,7 @@ import {
   readInstallRootKey,
   restoredDotEnv,
   writeInstallRootKey,
+  type BackupManifest,
   type RecoveryEnvelopeV1,
   type SecretStoreBackend,
 } from "@omnesis/core";
@@ -115,17 +117,6 @@ function stripEncSuffix(path: string): string {
     : path;
 }
 
-/** Relative paths of every regular file under `root`, depth-first. */
-function listFilesRelative(root: string, prefix = ""): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) out.push(...listFilesRelative(root, rel));
-    else if (entry.isFile()) out.push(rel);
-  }
-  return out;
-}
-
 interface RestoreSummary {
   target: string;
   restored: number;
@@ -149,11 +140,54 @@ export interface RestoreOptions {
   rename?: RenameFn;
 }
 
-/** Read optional format metadata once; older backups carry no history declaration. */
-function backupMetadata(backupDir: string): {
-  encrypted: boolean;
-  includesConversationHistory: boolean;
-} {
+/** Measure only entries found on disk. Never resolve a path supplied by the manifest. */
+function measureTree(root: string) {
+  const files = new Map<string, number>();
+  const directories = new Map<string, number>();
+  function visit(prefix: string): number {
+    let total = 0;
+    for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        const bytes = visit(rel);
+        directories.set(rel, bytes);
+        total += bytes;
+      } else if (entry.isFile()) {
+        const bytes = statSync(join(root, rel)).size;
+        files.set(rel, bytes);
+        total += bytes;
+      }
+    }
+    return total;
+  }
+  visit("");
+  return { files, directories };
+}
+
+function verifiedBackupFiles(root: string, manifest: BackupManifest): Map<string, number> {
+  const { files, directories } = measureTree(root);
+  const declared = new Set<string>();
+  for (const { name, bytes } of manifest.files) {
+    if (declared.has(name) || (files.get(name) ?? directories.get(name)) !== bytes) {
+      throw new CliError(
+        "Backup entries do not match the manifest. Check for missing or incomplete files.",
+        EXIT_USER_ERROR,
+      );
+    }
+    declared.add(name);
+  }
+  const stores = [GATEWAY_STORE_FILE, GATEWAY_STORE_FILE + ENCRYPTED_ARTIFACT_SUFFIX].filter(
+    (name) => files.has(name),
+  );
+  if (stores.length !== 1 || !declared.has(stores[0]) || !files.get(stores[0]))
+    throw new CliError(
+      "Backup needs one nonempty database listed in its manifest.",
+      EXIT_USER_ERROR,
+    );
+  return files;
+}
+
+function backupMetadata(backupDir: string): BackupManifest {
   const manifestPath = join(backupDir, MANIFEST_NAME);
   if (!existsSync(manifestPath)) {
     throw new CliError(
@@ -162,14 +196,7 @@ function backupMetadata(backupDir: string): {
     );
   }
   try {
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-      encryption?: unknown;
-      includesConversationHistory?: unknown;
-    };
-    return {
-      encrypted: manifest.encryption != null,
-      includesConversationHistory: manifest.includesConversationHistory === true,
-    };
+    return backupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, "utf8")));
   } catch {
     throw new CliError(`Could not parse ${MANIFEST_NAME} in ${backupDir}.`, EXIT_USER_ERROR);
   }
@@ -294,7 +321,9 @@ export async function restore(backupDir: string, opts: RestoreOptions): Promise<
   if (!existsSync(backupDir) || !statSync(backupDir).isDirectory()) {
     throw new CliError(`Backup directory not found: ${backupDir}`, EXIT_USER_ERROR);
   }
-  const { encrypted, includesConversationHistory } = backupMetadata(backupDir);
+  const manifest = backupMetadata(backupDir);
+  const encrypted = manifest.encryption != null;
+  const includesConversationHistory = manifest.includesConversationHistory === true;
   const source = resolve(backupDir);
   const target = resolve(opts.target);
   if (source === target) {
@@ -307,6 +336,7 @@ export async function restore(backupDir: string, opts: RestoreOptions): Promise<
     throw new CliError(`${target} is not a directory.`, EXIT_USER_ERROR);
   }
 
+  const entries = verifiedBackupFiles(source, manifest);
   const createdTarget = !existsSync(target);
   mkdirSync(target, { recursive: true, mode: 0o700 });
   // The gateway lock, held for the whole restore: a gateway that is running,
@@ -362,7 +392,7 @@ export async function restore(backupDir: string, opts: RestoreOptions): Promise<
       let copied = 0;
       const skipped: string[] = [];
       const units = new Set<string>();
-      for (const rel of listFilesRelative(source)) {
+      for (const [rel, bytes] of entries) {
         if (isManifestFile(rel)) continue;
         const name = stripEncSuffix(rel);
         if (name.startsWith("conversations/") && !includesConversationHistory) {
@@ -380,6 +410,8 @@ export async function restore(backupDir: string, opts: RestoreOptions): Promise<
           rel,
           rootKey?.value ?? null,
         );
+        if (how === "copied" && statSync(join(stage, name)).size !== bytes)
+          throw new CliError("Backup changed while it was being restored.", EXIT_USER_ERROR);
         if (how === "decrypted") decrypted += 1;
         else copied += 1;
         units.add(scope.name);
@@ -428,7 +460,7 @@ export async function restore(backupDir: string, opts: RestoreOptions): Promise<
           } catch (err) {
             throw new CliError(err instanceof Error ? err.message : String(err), EXIT_FAILURE);
           }
-          for (const rel of listFilesRelative(keyStage))
+          for (const rel of measureTree(keyStage).files.keys())
             place.push({ rel, from: join(keyStage, rel) });
         } else {
           commit = async () => {
