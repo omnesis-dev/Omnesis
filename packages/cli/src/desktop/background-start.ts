@@ -7,7 +7,7 @@ import {
   resolveSubprocessEntry,
   spawnOwnedChildProcess,
 } from "@omnesis/core";
-import { desktopEnvironment, type DesktopProfile } from "./environment.js";
+import { desktopComponentLog, desktopEnvironment, type DesktopProfile } from "./environment.js";
 import {
   desktopRestoreActivationArguments,
   type DesktopRestoreActivation,
@@ -65,7 +65,9 @@ export async function startDesktopBackgroundDaemon(
   const child = (dependencies.sourceSpawn ?? spawn)(
     entry.command,
     [...entry.args, "desktop", "daemon", ...desktopRestoreActivationArguments(activation)],
-    { env, detached: true, stdio: "ignore" },
+    // Its output is discarded, so it logs where the native background app
+    // would: beside this process's private log, when this process has one.
+    { env: { ...env, ...desktopComponentLog("background") }, detached: true, stdio: "ignore" },
   );
   await new Promise<void>((resolve, reject) => {
     child.once("spawn", resolve);
