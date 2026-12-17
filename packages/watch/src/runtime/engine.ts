@@ -223,7 +223,7 @@ export const DEFAULT_ITEM_EVIDENCE_CHARS = 8000;
 
 export interface EngineOptions {
   /** Preflight only. Count first structural exclusions without retaining document data. */
-  readonly observeFilter?: (nodeId: string, reason: string) => void;
+  readonly observeFilter?: (nodeId: string, reason: string, namedItem?: DocItemEvent) => void;
   readonly watch: WatchDefinition;
   /**
    * The identity every piece of durable state is kept under. Defaults to the
@@ -792,9 +792,13 @@ export class WatchEngine {
             }
           } else if (isKind(event, "doc.item") && event.payload.item.change !== "removed") {
             for (const node of this.itemNodes) {
+              const reason = this.itemExclusion(node, event.payload);
+              const person = node.filter.author?.person;
+              const single = typeof person === "string" || person?.length === 1;
               this.options.observeFilter(
                 node.id,
-                this.itemExclusion(node, event.payload) ?? "admitted",
+                reason ?? "admitted",
+                !reason && single && !node.filter.bind?.value ? event.payload : undefined,
               );
             }
           }
