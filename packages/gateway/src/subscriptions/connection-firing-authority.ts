@@ -37,7 +37,13 @@ export interface ConnectionFiringAnswerAuthority {
   /** The workflow every Answer about this firing runs in. */
   workflowId: string;
   evidence:
-    | { kind: "documents"; documentIds: string[] }
+    | {
+        kind: "documents";
+        documentIds: string[];
+        eventKey: string;
+        conditionSummary: string;
+        firedAt: number;
+      }
     | { kind: "observation"; firingEvidence: FiringAnswerEvidence };
   watchId: string;
 }
@@ -51,6 +57,7 @@ export type ConnectionFiringAnswerAuthorityResult =
 
 interface FiringAuthorityRow {
   firing_status: string;
+  index_event_key: string;
   revision: number;
   evidence_count: number;
   observation_json: string | null;
@@ -103,7 +110,7 @@ export function validateConnectionFiringAnswerAuthority(
   const { grantId } = caller;
   const row = db
     .prepare<[number, string], FiringAuthorityRow>(
-      `SELECT f.status AS firing_status, f.revision, f.evidence_count,
+      `SELECT f.status AS firing_status, f.index_event_key, f.revision, f.evidence_count,
               f.observation_json, f.fired_at,
               (SELECT COUNT(*) FROM subscription_firing_evidence e WHERE e.firing_id = f.id)
                 AS live_evidence_count,
@@ -191,6 +198,13 @@ export function validateConnectionFiringAnswerAuthority(
         }
       : {
           kind: "documents",
+          eventKey: row.index_event_key,
+          conditionSummary: parseStoredSubscriptionJson(
+            subscriptionInterpretationCodec,
+            row.interpretation_json,
+            "interpretation",
+          ).summary,
+          firedAt: row.fired_at,
           documentIds: [
             ...parseStoredSubscriptionJson(
               subscriptionEvidenceDocumentIdsCodec,

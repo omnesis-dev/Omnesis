@@ -63,7 +63,7 @@ import {
   watchWaitsForTheIndex,
 } from "@omnesis/watch";
 import { assertNever } from "@omnesis/core";
-import { watchV2FiringKey } from "../subscriptions/watch-v2-plan.js";
+import { watchV2FiringKey, watchV2FiringIdentity } from "../subscriptions/watch-v2-plan.js";
 import {
   driftNote,
   layerHealth,
@@ -987,6 +987,14 @@ export class WatchEngineHost {
       idleEvaluateIntervalMs: this.idleEvaluateIntervalMs,
       now: this.now(),
     });
+  }
+
+  /** A connection may ask about one firing, never its neighbours on the same tick. */
+  firingItems(watchId: string, eventKey: string) {
+    const identity = watchV2FiringIdentity(eventKey, watchId);
+    return identity
+      ? this.state.firingItems(watchId, identity.seq, identity.nodeId, identity.keyHash)
+      : [];
   }
 
   /** What one watch has said, read from the state the engine keeps. */

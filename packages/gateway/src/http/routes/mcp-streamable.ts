@@ -695,9 +695,9 @@ function createUnifiedHandler(
         if (!answerService || !answerAuthorization) {
           throw new ForbiddenError("Asking about a watch firing requires Answer access.");
         }
-        let authority: ReturnType<ConnectionWatchService["authorizeFiringAnswer"]>;
+        let authority: Awaited<ReturnType<ConnectionWatchService["prepareFiringAnswer"]>>;
         try {
-          authority = service.authorizeFiringAnswer(connectionCaller, firingId);
+          authority = await service.prepareFiringAnswer(connectionCaller, firingId);
         } catch (error) {
           return firingRefusal(error);
         }
@@ -723,9 +723,7 @@ function createUnifiedHandler(
           authority.ownerId,
           {
             subscriptionFiringId: firingId,
-            ...(authority.evidence.kind === "documents"
-              ? { evidenceDocumentIds: authority.evidence.documentIds }
-              : { firingEvidence: authority.evidence.firingEvidence }),
+            firingEvidence: authority.answerEvidence,
             question: input.question,
             clientRequestId: connectionFiringAnswerRequestId({
               firingId,

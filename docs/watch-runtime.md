@@ -1101,6 +1101,14 @@ the reviewer and the ledger on its way out, which is what makes the research
 safe: the evidence says _which_ occurrence is under discussion, and the reviewer
 decides what may be said about it.
 
+When an MCP connection asks about a specific firing, the gateway uses the
+approved watch ID and the complete event key to look up the recorded items.
+The private Answer turn receives the condition, firing time and current excerpts
+with their authors and times. Each reference must still resolve in the approved
+document at the recorded item time. Missing words, a moved item or revoked
+access make the answer unavailable. A whole-document firing has no item focus.
+Polls and webhooks carry no excerpts.
+
 ### What the run did
 
 The second authority is how a woken run says what it did, at

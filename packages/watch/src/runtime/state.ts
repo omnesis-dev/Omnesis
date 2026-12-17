@@ -972,6 +972,16 @@ export class WatchStateStore {
 
   // --- firings and activity ------------------------------------------------
 
+  /** Exact indexed lookup for a private question about one delivered firing. */
+  firingItems(watchId: string, seq: number, nodeId: string, keyHash: string): FiringItem[] {
+    const row = this.db
+      .prepare(
+        "SELECT items_json FROM watch_firings WHERE watch_id=? AND seq=? AND node_id=? AND key_hash=?",
+      )
+      .get(watchId, seq, nodeId, keyHash) as { items_json: string | null } | undefined;
+    return row?.items_json ? parseFiringItems(row.items_json) : [];
+  }
+
   /**
    * Record a firing. Returns whether it was new: a replayed event re-attempts
    * the same `(seq, node, key)` and the unique constraint discards it, which is

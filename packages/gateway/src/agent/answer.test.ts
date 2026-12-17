@@ -857,6 +857,22 @@ describe("AgentService.generateReadOnlyAnswerCandidate", () => {
     const message = backend.turns[0]?.userMessage ?? "";
     expect(message).toContain("See attached.");
     expect(message).toContain("Notice period: sixty days.");
+    const matchedItems = [
+      {
+        docId: "doc_fictional_email",
+        author: "Jamie",
+        at: "2027-01-04T10:00:00Z",
+        excerpt: "See attached.",
+      },
+    ];
+    await service.generateReadOnlyAnswerCandidate(
+      "Which item triggered this?",
+      [],
+      undefined,
+      undefined,
+      { firingEvidence: { kind: "documents", documentIds: ["doc_fictional_email"], matchedItems } },
+    );
+    expect(backend.turns[1]?.userMessage).toContain(JSON.stringify(matchedItems));
     await service.dispose();
   });
 

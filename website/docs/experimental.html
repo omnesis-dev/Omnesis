@@ -3674,6 +3674,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           straight to you; you are told about one nobody asks about within 30 minutes.
         </p>
         <p>
+          When a connected agent asks about a firing on an individual message, Omnesis uses the
+          recorded message reference to identify the author, time and current excerpt inside the
+          approved document. If that message is gone or has moved outside the document, the answer
+          can be unavailable. Polling itself carries no message text.
+        </p>
+        <p>
           When a watch fires, the gateway POSTs an <code>omnesis.watch.fired</code> event to each of
           the connection's webhooks, signed with the Standard Webhooks scheme and retried for up to
           15 minutes. A webhook that keeps failing for a day is suspended until the agent subscribes

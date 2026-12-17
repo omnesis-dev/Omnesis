@@ -20,7 +20,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { assertNever, createLogger } from "@omnesis/core";
-import { refusalSentence, type RefusalCode } from "@omnesis/watch";
+import { refusalSentence } from "@omnesis/watch";
 import {
   keptWatchLifecycle,
   ownsWatchLifecycle,
@@ -88,6 +88,8 @@ import {
 } from "./watch-instructions.js";
 import { SubscriptionServiceError } from "./service.js";
 import { CompileQueue, type CompileQueueLimits } from "./compile-queue.js";
+import type { FiringItemReader } from "../watch/firing-items.js";
+import type { FiringItem, RefusalCode } from "@omnesis/watch";
 import type { SubscriptionService, ConnectionSubscriptionCaller } from "./service.js";
 import type { AuthorWatchRequest, AuthorWatchResult } from "../watch/authoring.js";
 import type { PrivacyExternalAgentIdentity } from "@omnesis/types/privacy";
@@ -321,6 +323,11 @@ export interface ConnectionFiringTask {
 export interface ConnectionWatchServiceDeps {
   readonly notifyPendingApprovals?: () => Promise<void>;
   readonly maxAutoApprovedFiringsPerDay?: () => number;
+  /** Internal lookup only, after the connection has been authorized. */
+  readonly firingFocus?: {
+    refs: (watchId: string, eventKey: string) => readonly FiringItem[];
+    read: FiringItemReader;
+  };
   /** Owner-authorized projection only; never used in MCP responses or events. */
   readonly ownerWatchSample?: (seq: number) => WatchOwnerSample | null;
   readonly db: Db;
@@ -2110,6 +2117,41 @@ export class ConnectionWatchService {
       default:
         return assertNever(result);
     }
+  }
+
+  /** Resolve the exact items after authorization. Never put these on the public wake. */
+  async prepareFiringAnswer(caller: ConnectionCaller, firingId: string) {
+    const authority = this.authorizeFiringAnswer(caller, firingId);
+    const evidence = authority.evidence;
+    const focus = this.deps.firingFocus;
+    if (evidence.kind === "observation")
+      return { ...authority, answerEvidence: evidence.firingEvidence };
+    const { conditionSummary, firedAt, documentIds } = evidence;
+    const documents = { kind: "documents" as const, conditionSummary, firedAt, documentIds };
+    const admitted = new Set(evidence.documentIds);
+    const refs = focus?.refs(authority.watchId, evidence.eventKey);
+    if (!focus || !refs?.length) return { ...authority, answerEvidence: documents };
+    const unavailable = () =>
+      new ConnectionWatchError("unavailable", "The matching items are no longer available.");
+    if (refs.some((ref) => !admitted.has(ref.docId))) throw unavailable();
+    const items = await focus.read(refs, { originalDocumentOnly: true });
+    const current = this.authorizeFiringAnswer(caller, firingId);
+    if (
+      current.watchId !== authority.watchId ||
+      current.evidence.kind !== "documents" ||
+      current.evidence.eventKey !== evidence.eventKey ||
+      current.evidence.documentIds.length !== admitted.size ||
+      current.evidence.documentIds.some((id) => !admitted.has(id)) ||
+      items.length !== refs.length
+    )
+      throw unavailable();
+    const matchedItems = items.map(({ docId, id, at, author, excerpt }, i) => {
+      const ref = refs[i];
+      if (!ref || ref.id !== id || ref.docId !== docId || ref.at !== at || !excerpt.trim())
+        throw unavailable();
+      return { docId, at, author, excerpt };
+    });
+    return { ...current, answerEvidence: { ...documents, matchedItems } };
   }
 
   /**
