@@ -52,8 +52,13 @@ final class DesktopIntentsTests: XCTestCase {
             try harness.bind(fixture)
             harness.store.destination = .setup
             try await harness.mount()
+            // Exercise an already open app, after the initial navigation has rendered.
+            try await harness.waitForSetup()
             let question = "Which fictional outline needs review?"
             try await Self.ask(question)
+            try await harness.wait {
+                harness.store.destination == .ask && DesktopActionRouter.shared.pending == nil
+            }
             try await harness.wait {
                 let status = try await fixture.status()
                 return status.sends == 1 && status.messages.contains {
@@ -732,6 +737,13 @@ private final class IntentHarness {
         window.center()
         window.makeKeyAndOrderFront(nil)
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
+    }
+
+    func waitForSetup() async throws {
+        let host = try XCTUnwrap(hosting)
+        try await wait {
+            self.store.destination == .setup && (try? DesktopAccessibilityDriver.element("setup-hero", in: host)) != nil
+        }
     }
 
     func unmount() {
