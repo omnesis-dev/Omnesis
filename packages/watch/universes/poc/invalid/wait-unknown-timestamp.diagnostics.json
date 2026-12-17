@@ -1,0 +1,12 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "WAIT_DEADLINE_INVALID",
+      "severity": "error",
+      "path": "/watch/nodes/1/until/timestamp",
+      "message": "Arm 'tick' must project 'missing' as a non-null timestamp or ISO string with an explicit zone.",
+      "details": { "inputId": "tick", "field": "missing" }
+    }
+  ]
+}

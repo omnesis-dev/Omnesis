@@ -850,11 +850,25 @@ describe("typed and investigating judges", () => {
       output: { decision: true, supporting_doc_ids: ["doc1"] },
     });
     expect(factory).toHaveBeenCalledWith(investigation);
+    expect(complete.mock.calls[0]?.[0]).toMatch(/First turn: return only .*No verdict yet\.$/);
     expect(complete.mock.calls[1]?.[0]).toContain("private excerpt");
+    expect(complete.mock.calls[1]?.[0]).toMatch(/or the final verdict\.$/);
+    expect(complete.mock.calls[2]?.[0]).toMatch(/Final verdict only\.$/);
     expect(execute).toHaveBeenCalledWith("open_document", { id: "doc1" });
     expect(judge.spent().calls).toBe(3);
     expect(recordExchange).toHaveBeenCalledOnce();
     expect(JSON.stringify(recordExchange.mock.calls)).not.toContain("private excerpt");
+    expect(recordExchange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reply: JSON.stringify({
+          decision: "matched",
+          reads: [
+            { tool: "search", rows: 1, partial: true },
+            { tool: "open_document", rows: 1, partial: true },
+          ],
+        }),
+      }),
+    );
   });
   it("keeps upstream excerpt data inside the investigation budget", async () => {
     const model = replying(search, answer);
@@ -975,4 +989,24 @@ it("exposes the final decision after a veto and checks nested integer values", a
     completer: () => replying('{"decision":"matched","counts":[[2.5]]}'),
   });
   expect((await bad.judge(request)).unanswered?.failure).toBe("provider");
+});
+
+it("accepts a clear negative without fabricating extracted values and still validates positive replies", async () => {
+  const model = capturing(
+    '{"decision":"not_matched","total":null,"date":null}',
+    '{"decision":"not_matched"}',
+    '{"decision":"matched","total":70}',
+  );
+  const judge = new LiveJudge({ completer: () => model });
+  const outputSchema = { decision: "bool", total: "number", date: "date" };
+  for (const id of ["negative-null", "negative-omitted"]) {
+    expect(await judge.judge({ ...ask(id), outputSchema })).toEqual({
+      fired: false,
+      output: { decision: false },
+    });
+  }
+  expect(model.prompts[0]).toContain("omit extraction fields");
+  expect(
+    (await judge.judge({ ...ask("incomplete-match"), outputSchema })).unanswered?.failure,
+  ).toBe("provider");
 });

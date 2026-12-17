@@ -157,6 +157,12 @@ export type WatchCellDetail =
       readonly kind: "llm";
       readonly mode: string;
     }
+  | {
+      readonly kind: "collection";
+      readonly count: number;
+      readonly total: number | null;
+      readonly level: boolean;
+    }
   | { readonly kind: "decision" }
   | { readonly kind: "opaque" };
 
@@ -355,6 +361,14 @@ function readDetail(node: WatchNode, cell: NodeCell): WatchCellDetail {
         persistence: node.persistence ?? null,
       };
     }
+
+    case "stateful.collection":
+      return {
+        kind: "collection",
+        count: typeof cell.payload.count === "number" ? cell.payload.count : 0,
+        total: typeof cell.payload.total === "number" ? cell.payload.total : null,
+        level: cell.level === true,
+      };
 
     case "decision":
       return { kind: "decision" };

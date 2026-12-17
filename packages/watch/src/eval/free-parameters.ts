@@ -398,6 +398,23 @@ export const LATITUDES: Readonly<Record<string, readonly Latitude[]>> = {
         "'my mum and I talk roughly every week' is one person's rhythm; there is nothing to hold apart",
     },
   ],
+  "distinct-mail-threads": [
+    {
+      rule: "key-vocabulary",
+      because: "'Tell me once' asks for one notification across all threads.",
+    },
+    {
+      rule: "numeric-precision",
+      places: 1,
+      because:
+        "'the number of distinct threads' is a whole count, so one decimal place distinguishes every possible count.",
+    },
+    {
+      rule: "extra-facts",
+      because:
+        "'Include the number of distinct threads' requires the count and leaves room for other facts.",
+    },
+  ],
   "signature-request": [
     {
       rule: "extra-facts",

@@ -57,7 +57,28 @@ The journal is part of `omnesis backup`. That matters more than it sounds: the
 event stream can be replayed from the corpus, but a watch's definition — what
 you asked to be told about — is held nowhere else.
 
+## Replaying changing evidence
+
+- [Identity binding](watch-binding.md) matches a source-reported handle even
+  before it has a directory entry. A dynamic binding can join later events.
+- [Evidence deadlines](watch-deadlines.md) let a keyed wait follow an
+  upstream timestamp, including replacements and cancellations.
+- [Collections](watch-collection.md) retain one current contribution per
+  member of a bounded group. Prefer SQL for large or historical aggregates.
+
+During preflight each document or non-removal item arrival contributes at
+most one structural outcome per corresponding source node. The report counts
+admissions and first exclusions before recall or judging, including events
+the engine can skip. This is a diagnostic on the replay window. It cannot
+prove that a missing document was indexed or that a model would accept it.
+It adds no persistent record of rejected documents.
+
 ## Model nodes
+
+The live compiler is told when the separate decision role is unavailable.
+A negative judge reply may omit extraction fields. A positive one must
+provide the declared values. A partial extraction from a negative reply
+is discarded as a unit so a later assessment cannot reuse it.
 
 A decision classifies the explicitly projected payload. An enforcing node needs
 a complete distribution from the decision role. The labels are mutually
@@ -109,15 +130,17 @@ The optional source list selects source families or exact accounts.
 The horizon must be a whole number of milliseconds and at most 3,660 days
 including weekends. Event observations and timer boundaries anchor the
 window. Scope limits tool reads. The incoming graph payload remains explicit
-evidence, so filter and project it separately.
+evidence, so filter and project it separately. A completed investigation’s
+redacted exchange reports the tool name, result count and partial flag per
+read. It omits arguments, record identifiers and returned text.
 
-| Tool            | Arguments                             | Result                                               |
-| --------------- | ------------------------------------- | ---------------------------------------------------- |
-| `search`        | `query`                               | Literal hits in titles or the first 8,000 characters |
-| `open_document` | `id`                                  | A bounded document excerpt                           |
-| `find_people`   | `query`                               | Named participants evidenced in permitted text       |
-| `related`       | `id`                                  | Visible documents linked in either direction         |
-| `analytics`     | `group_by` equal to `day` or `source` | Document counts in the sample                        |
+| Tool            | Arguments                             | Result                                                                                                                                           |
+| --------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `search`        | `query`, optional `match`             | Literal phrase by default. `all` requires all whitespace-separated terms (up to 12) in one title and body sample of up to 8,000 body characters. |
+| `open_document` | `id`                                  | A bounded document excerpt                                                                                                                       |
+| `find_people`   | `query`                               | Named participants evidenced in permitted text                                                                                                   |
+| `related`       | `id`                                  | Visible documents linked in either direction                                                                                                     |
+| `analytics`     | `group_by` equal to `day` or `source` | Document counts in the sample                                                                                                                    |
 
 The recent sample covers at most 512 candidates across at most 256 source
 accounts. Search returns up to eight hits. A partial result cannot establish

@@ -16,7 +16,10 @@ const MAX_TEXT = 8_000;
 const query = z.object({ query: z.string().trim().min(1).max(256) }).strict();
 const byId = z.object({ id: z.string().min(1).max(256) }).strict();
 const callSchema = z.discriminatedUnion("tool", [
-  z.object({ tool: z.literal("search"), args: query }),
+  z.object({
+    tool: z.literal("search"),
+    args: query.extend({ match: z.enum(["phrase", "all"]).optional() }),
+  }),
   z.object({ tool: z.literal("open_document"), args: byId }),
   z.object({ tool: z.literal("find_people"), args: query }),
   z.object({ tool: z.literal("related"), args: byId }),
@@ -188,6 +191,14 @@ function readTool(
        FROM document_people AS dp CROSS JOIN people AS p ON p.id = dp.person_id
       WHERE dp.document_id = ? AND p.merged_into IS NULL LIMIT 32`,
   );
+  // Keep the default literal contract. For explicit multi-term searches
+  // require every term in this one permitted document. No regex or SQL from
+  // the model, and the same source, time and document limits in both modes.
+  const terms =
+    call.tool === "search" && call.args.match === "all"
+      ? [...new Set(call.args.query.toLowerCase().split(/\s+/u))]
+      : [];
+  if (terms.length > 12) throw new Error("Use at most 12 search terms");
   for (const { id } of candidates) {
     if (ids.has(id) || (!seen.has(id) && seen.size >= maxDocuments)) continue;
     const doc = eligible(id);
@@ -204,9 +215,10 @@ function readTool(
       const needle = call.args.query.toLowerCase();
       const text = doc.title + "\n" + body.get(MAX_TEXT, id)!.text;
       const folded = text.toLowerCase();
-      if (!folded.includes(needle)) continue;
+      if (terms.length ? !terms.every((term) => folded.includes(term)) : !folded.includes(needle))
+        continue;
       if (call.tool === "search") {
-        const start = Math.max(0, folded.indexOf(needle) - 80);
+        const start = Math.max(0, folded.indexOf(terms[0] ?? needle) - 80);
         rows.push({ ...summary(doc), excerpt: text.slice(start, start + 384) });
       } else {
         // A global people entry may have been learned elsewhere. Only

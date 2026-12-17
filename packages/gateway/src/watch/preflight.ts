@@ -539,7 +539,16 @@ export async function preflight(
   let unavailableReads = 0;
   const unavailableItems = new Set<string>();
   const judge = new CountingJudge();
+  const filters = new Map<string, Map<string, number>>();
   const engine = new WatchEngine({
+    observeFilter(node, reason) {
+      let counts = filters.get(node);
+      if (!counts) {
+        counts = new Map();
+        filters.set(node, counts);
+      }
+      counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    },
     watch,
     ontology,
     journal,
@@ -604,6 +613,7 @@ export async function preflight(
   const ran = journal.slice(0, engine.eventsConsumed);
   const nodes = watch.nodes.map((node) =>
     summariseNode(node, trace.records, reaches[node.id] ?? 0, {
+      filters: filters.get(node.id),
       hasBodyReader: deps.documentText !== undefined,
       hasItemReader: deps.itemText !== undefined,
       itemNoun: node.type === "source.document_item" ? itemNounOf(node, ontology) : "item",
@@ -707,6 +717,7 @@ const LET_IT_PAST: ReadonlySet<TraceRecord["transition"]> = new Set([
 
 /** What a node's summary needs to know about the host and the source. */
 interface SummaryContext {
+  readonly filters?: ReadonlyMap<string, number> | undefined;
   readonly hasBodyReader?: boolean;
   readonly hasItemReader?: boolean;
   /** What the node's source calls one of its items: a message, a note. */
@@ -747,6 +758,15 @@ function summariseNode(
   if (mine.length === 0) {
     diagnostics.push(
       "no event in this window reached this node — its filter admitted nothing, or nothing upstream fired",
+    );
+  }
+  if (context.filters?.size) {
+    const rejected = [...context.filters].filter(([reason]) => reason !== "admitted");
+    diagnostics.push(
+      `Structural filter admitted ${context.filters.get("admitted") ?? 0} arrival(s)` +
+        (rejected.length
+          ? `. First exclusions: ${rejected.map(([name, n]) => `${name} (${n})`).join(", ")}`
+          : ""),
     );
   }
   const investigationBudget =

@@ -124,6 +124,10 @@ export class OutputDeriver {
           fieldsIncomplete: analysis.unaliasedOutputCount > 0 || analysis.problem !== null,
         });
       }
+      case "stateful.collection":
+        return makeNodeOutput(
+          fieldMap(node.value === undefined ? { count: NUMBER } : { count: NUMBER, total: NUMBER }),
+        );
       case "decision":
         if (forwardsDecisionEvidence(node)) return this.passthroughOutput(node);
         return makeNodeOutput(

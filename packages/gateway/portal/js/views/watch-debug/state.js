@@ -23,6 +23,7 @@
  * doing the interpretation the runtime already did.
  */
 
+import { formatNumber } from "../../lib/locale-format.js";
 import { html } from "htm/preact";
 
 import {
@@ -285,6 +286,12 @@ function cellKeyText(cell) {
 /** The cell as its own node type means it. */
 function CellDetail({ cell, node }) {
   switch (cell.detail.kind) {
+    case "collection":
+      return html`<p class="watch-cell-line">
+        ${t("debug.watchState.memberCount",{count:formatNumber(cell.detail.count)})}
+        ${cell.detail.total == null ? null : t("debug.watchState.memberTotal",{total:formatNumber(cell.detail.total,{maximumSignificantDigits:17})})}
+        ${cell.detail.level ? t("debug.watchState.above") : t("debug.watchState.below")}
+      </p>`;
     case "wait":
       return html`<${Countdown}
         fromIso=${cell.armedAt}

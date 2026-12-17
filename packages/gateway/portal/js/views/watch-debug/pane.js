@@ -324,6 +324,11 @@ function nodeDetail(type, node, names) {
 /** The metadata and people predicates a document filter carries, one row each. */
 function documentPredicateRows(filter) {
   return html`
+    <${Rows} rows=${[
+      [t("debug.watchPane.rowDocId"),filter?.docId],
+      [t("debug.watchPane.rowDocTitle"), typeof filter?.title === "string" ? t("debug.watchPane.exactTitle") : null],
+      [t("debug.watchPane.rowBind"),filter?.bind ? code([filter.bind.role,filter.bind.kind,filter.bind.value ? t("debug.watchPane.exactBinding") : "$e.binding"].join(" · ")) : null],
+    ]} />
     ${Array.isArray(filter?.metadata) && filter.metadata.length > 0
       ? html`<${Rows}
           rows=${filter.metadata.map((predicate, index) => [
@@ -352,7 +357,9 @@ function recallAndJudge(node, recallNote) {
   return html`
     ${isPlainObject(node.recall)
       ? html`<${Section} title=${t("debug.watchPane.sectionRecall")}>
-          <p class="watch-pane-note">${recallNote}</p>
+          <p class="watch-pane-note">${node.recall.filtered === true
+            ? t("debug.watchPane.recallFiltered")
+            : recallNote}</p>
           <${Rows}
             rows=${[
               [t("debug.watchPane.rowSemanticQuery"), node.recall.semantic?.query],
@@ -457,8 +464,25 @@ const NODE_DETAILS = {
   `,
   "stateful.wait": (node) => html`
     <${Section} title=${t("debug.watchPane.sectionWait")}>
-      <${Rows} rows=${[[t("debug.watchPane.rowDuration"), node.duration]]} />
+      <${Rows} rows=${[
+        [t("debug.watchPane.rowDuration"), node.duration],
+        [t("debug.watchPane.rowTimestamp"), node.until?.timestamp],
+        [t("debug.watchPane.rowBefore"), node.until?.before],
+        [t("debug.watchPane.rowAfter"), node.until?.after],
+        [t("debug.watchPane.rowPast"), node.until ? (node.until.if_past ?? "skip") : null],
+      ]} />
       <p class="watch-pane-note">${t("debug.watchPane.waitNote")}</p>
+    <//>
+  `,
+  "stateful.collection": (node) => html`
+    <${Section} title=${t("debug.watchPane.sectionCollection")}>
+      <${Rows} rows=${[
+        [t("debug.watchPane.rowMember"),node.member],
+        [t("debug.watchPane.rowActive"),node.active],
+        [t("debug.watchPane.rowContribution"),node.value],
+        [t("debug.watchPane.rowUpdated"),node.updated_at],
+        [t("debug.watchPane.rowFiresWhen"),code(node.fire_when)],
+      ]}/>
     <//>
   `,
   "stateful.and": (node) => html`

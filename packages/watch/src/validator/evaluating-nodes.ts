@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * The two nodes that evaluate something rather than merely combine signals.
+ * Nodes that evaluate expressions and predicates over upstream signals.
  *
  * A **SQL node** queries the analytics store. Three properties make it
  * checkable without executing it: every table it reads must resolve in the
@@ -31,8 +31,10 @@ import {
 import { investigationHorizon } from "../time/duration.js";
 import { parseExpression } from "../dsl/expression.js";
 import {
+  MAX_COLLECTION_MEMBERS,
   forwardsDecisionEvidence,
   nodeInputs,
+  type CollectionNode,
   type DecisionNode,
   type LlmNode,
   type SqlNode,
@@ -190,6 +192,98 @@ export class EvaluatingNodeChecker {
     }
   }
 
+  checkCollectionNode(node: CollectionNode, path: string): void {
+    const predicate = this.checkPredicate(
+      node.fire_when,
+      this.outputs.nativeOutput(node).fields,
+      path,
+    );
+    // Reject an impossible quorum without trying to simplify arbitrary AND/ORs.
+    const requiresMoreThan = (limit: number) =>
+      predicate?.kind === "comparison" &&
+      predicate.left.kind === "native" &&
+      predicate.left.path[0] === "count" &&
+      predicate.right.kind === "literal" &&
+      typeof predicate.right.value === "number" &&
+      ((predicate.op === ">" && predicate.right.value >= limit) ||
+        ((predicate.op === ">=" || predicate.op === "==") && predicate.right.value > limit));
+    if (requiresMoreThan(MAX_COLLECTION_MEMBERS)) {
+      this.ctx.diag.error(
+        "COLLECTION_INPUT_INVALID",
+        `${path}/fire_when`,
+        `A collection holds at most ${MAX_COLLECTION_MEMBERS} distinct members per group.`,
+        { nodeId: node.id, limit: MAX_COLLECTION_MEMBERS },
+      );
+    }
+    const arms = Object.entries(node.inputs).filter(([, input]) => input.role === "arm");
+    if (arms.length !== 1 || arms[0]![1].broadcast) {
+      this.ctx.diag.error(
+        "COLLECTION_INPUT_INVALID",
+        `${path}/inputs`,
+        "A collection needs one non-broadcast arm. Combine different updates into one typed input first.",
+        { nodeId: node.id },
+      );
+      return;
+    }
+    // A merge keyed by sender followed by an unkeyed quorum otherwise
+    // creates a separate one-member collection per sender, forever.
+    const [upstreamId, input] = arms[0]!;
+    const upstream = this.ctx.nodes.get(upstreamId);
+    if (requiresMoreThan(1)) {
+      const inherited =
+        input.key === undefined &&
+        upstream &&
+        Object.values(nodeInputs(upstream)).some((edge) => Object.keys(edge.key ?? {}).length > 0);
+      if (
+        inherited ||
+        Object.values(input.key ?? {}).some((value) => value.trim() === node.member.trim())
+      ) {
+        this.ctx.diag.error(
+          "COLLECTION_INPUT_INVALID",
+          `${path}/inputs/${upstreamId}/key`,
+          'Set the group key explicitly for a multi-member count. Use "key":{} for one shared group or key by the shared activity. Keying by member creates one group per member.',
+          { nodeId: node.id },
+        );
+      }
+    }
+    const edge = this.ctx.outputs.get(upstreamId);
+    if (!edge) return;
+    const expected = {
+      member: ["string", "id", "number", "enum"],
+      active: ["boolean"],
+      value: ["number"],
+      updated_at: ["timestamp", "string"],
+    };
+    for (const field of ["member", "active", "value", "updated_at"] as const) {
+      const expression = node[field];
+      if (expression === undefined) continue;
+      const fieldPath = `${path}/${field}`;
+      const resolved = this.resolver.resolveText(expression, fieldPath, {
+        node,
+        path: fieldPath,
+        edge,
+        event: null,
+        native: null,
+        ownKey: this.ctx.keyComponents.get(node.id) ?? new Map(),
+        requiresNonNull: true,
+        nullableThroughBranch: this.outputs.nullableAncestors(node.id),
+      });
+      if (!resolved) continue;
+      const kind = resolved.type.kind;
+      if (
+        (kind !== "unknown" && !expected[field].includes(kind)) ||
+        (kind === "unknown" && resolved.nullable)
+      ) {
+        this.ctx.diag.error(
+          "TYPE_MISMATCH",
+          fieldPath,
+          `A collection's ${field} needs ${expected[field].join(" or ")}.`,
+          { field, actual: formatValueType(resolved.type) },
+        );
+      }
+    }
+  }
+
   checkDecisionNode(node: DecisionNode, path: string): void {
     const fields = new Map(node.labels.map((label) => [label, { type: NUMBER, nullable: false }]));
     this.checkPredicate(node.fire_when, fields, path);
@@ -272,7 +366,11 @@ export class EvaluatingNodeChecker {
       );
     }
   }
-  private checkPredicate(text: string, fields: ReadonlyMap<string, FieldInfo>, path: string): void {
+  private checkPredicate(
+    text: string,
+    fields: ReadonlyMap<string, FieldInfo>,
+    path: string,
+  ): Predicate | null {
     const parsed = parsePredicate(text);
     if (!parsed.ok) {
       this.ctx.diag.error(
@@ -281,9 +379,10 @@ export class EvaluatingNodeChecker {
         `${parsed.error.message} (at offset ${parsed.error.offset}).`,
         { offset: parsed.error.offset },
       );
-    } else {
-      this.checkFireWhen(parsed.value, fields, `${path}/fire_when`);
+      return null;
     }
+    this.checkFireWhen(parsed.value, fields, `${path}/fire_when`);
+    return parsed.value;
   }
 
   /** `fire_when` reads the node's own typed output and nothing else. */
