@@ -136,7 +136,6 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
       gatewayMode: "synthetic-experimental",
       labFeatures: { brain: true, tasks: true, watches: true },
       embedderBackend: "fake",
-      extraGatewayEnv: { OMNESIS_E2E_FORCE_BOOT_SEGFAULT: "1" },
     });
     await harness.start();
 

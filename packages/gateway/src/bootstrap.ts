@@ -23,10 +23,6 @@ import { DEFAULT_MODULE_PREWARM_WAIT_MS, startModulePrewarm } from "./startup/mo
 // for the gateway's dependency graph, stores, or model services to evaluate.
 // That import still holds this thread, so a worker first warms what it reads.
 const log = createLogger("gateway:startup");
-if (process.env.OMNESIS_E2E_FORCE_BOOT_SEGFAULT === "1") {
-  log.warn("Forced boot crash: temporary check of the E2E crash diagnostics");
-  process.kill(process.pid, "SIGSEGV");
-}
 const startup = new StartupManager();
 const controller = new AbortController();
 const operations = new StartupOperations();
