@@ -39,6 +39,7 @@ final class DesktopHostedChatFlowTests: XCTestCase {
             "connection": ["url": fixture.url.absoluteString, "token": "gui-fixture-token"],
         ]))
         store.api = try DesktopAPI(connection: connection)
+        let context = try XCTUnwrap(store.apiContext)
         let hosting = NSHostingView(rootView: DesktopRootView().environment(store))
         hosting.frame = NSRect(x: 0, y: 0, width: 1080, height: 740)
         let window = NSWindow(
@@ -68,11 +69,12 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         try await wait { try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled() }
         try await capture(window, name: "hosted-chat-ready-to-send")
         try DesktopAccessibilityDriver.press("chat-send", in: hosting)
-        stage = "rendering an answer received over HTTP and SSE"
-        try await wait {
-            let status = try await fixture.status()
-            return try status.sends == 1 && (DesktopAccessibilityDriver.contains("The fictional", in: hosting))
-        }
+        stage = "receiving the streaming answer over SSE"
+        try await wait { store.askChat(for: context).latestAnswerText == "The fictional" }
+        let firstStream = try await fixture.status()
+        XCTAssertEqual(firstStream.sends, 1)
+        stage = "rendering the streaming answer"
+        try await wait { try DesktopAccessibilityDriver.contains("The fictional", in: hosting) }
         XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-stop", in: hosting).isAccessibilityEnabled())
         try await capture(window, name: "hosted-chat-streaming")
 
@@ -215,11 +217,12 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         stage = "enabling Send after actual input"
         try await wait { try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled() }
         try DesktopAccessibilityDriver.press("chat-send", in: hosting)
-        stage = "rendering an answer received over HTTP and SSE"
-        try await wait {
-            let status = try await fixture.status()
-            return try status.sends == 2 && (DesktopAccessibilityDriver.contains("Another fictional", in: hosting))
-        }
+        stage = "receiving the streaming answer over SSE"
+        try await wait { store.askChat(for: context).latestAnswerText == "Another fictional" }
+        let secondStream = try await fixture.status()
+        XCTAssertEqual(secondStream.sends, 2)
+        stage = "rendering the streaming answer"
+        try await wait { try DesktopAccessibilityDriver.contains("Another fictional", in: hosting) }
         try DesktopAccessibilityDriver.press("chat-stop", in: hosting)
         stage = "cancelling the actual gateway request"
         try await wait { try await fixture.status().cancels == 1 }

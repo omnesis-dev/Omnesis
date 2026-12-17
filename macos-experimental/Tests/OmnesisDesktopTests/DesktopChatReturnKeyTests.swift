@@ -165,12 +165,12 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             }
             NSApp.sendEvent(event)
             facts[.eventReturned] = true
-            // The fixture acknowledges the POST before streaming the answer. Wait for its
-            // saved reply before forcing synchronous layout, then poll only the window.
+            // The fixture acknowledges the POST before streaming the answer. Let the
+            // chat consume the reply before forcing synchronous layout on the main actor.
             phase = .sendReceived
             try await wait {
-                let status = try await self.observedStatus(fixture.status())
-                return status.sends > 0 && status.messages.last?.role == "assistant"
+                let chat = store.askChat(for: context)
+                return !chat.busy && chat.latestAnswerText?.contains("Example reference: PROJECT-42") == true
             }
             phase = .completedAnswer
             try await wait {
