@@ -10,8 +10,9 @@ import * as z from "zod/v4";
  *
  * Delivery is pushed, two ways: to a webhook the client registered, or down
  * an `events/stream` response the client holds open, opened with the
- * connection's sign-in or with a delivery ticket for one watch. A client that
- * cannot be pushed to is offered no watches at all.
+ * connection's sign-in or with a delivery ticket for one watch. A client
+ * Omnesis cannot push to polls instead, with `events/poll` (sign-in or
+ * ticket) or the `check_watch_firings` tool.
  *
  * Two dialects are live, and a client says which it speaks in the per-request
  * capabilities of the 2026-07-28 envelope. The extension as published declares
@@ -73,16 +74,17 @@ export function declaredEventsDialect(capabilities: unknown): EventsDialect | nu
  * only other extensions, so without this it would be treated as a client that
  * cannot be pushed to. Claude Code declares no Events support of its own; its
  * Omnesis plugin asks `get_watch_ticket` for a delivery ticket after each
- * watch it creates and holds an `events/stream` open with it, so Claude Code
- * is offered that tool.
+ * watch it creates, holds an `events/stream` open with it, and follows each
+ * watch's compilation and approval itself, so the server speaks to it as the
+ * plugin.
  */
 const KNOWN_EVENTS_CLIENTS: readonly {
   userAgentPrefix: string;
   dialect: EventsDialect;
-  deliveryTickets: boolean;
+  watchesPlugin: boolean;
 }[] = [
-  { userAgentPrefix: "openai-mcp/", dialect: "chatgpt", deliveryTickets: false },
-  { userAgentPrefix: "claude-code/", dialect: "mcp", deliveryTickets: true },
+  { userAgentPrefix: "openai-mcp/", dialect: "chatgpt", watchesPlugin: false },
+  { userAgentPrefix: "claude-code/", dialect: "mcp", watchesPlugin: true },
 ];
 
 function knownEventsClient(userAgent: string | undefined) {
@@ -91,13 +93,12 @@ function knownEventsClient(userAgent: string | undefined) {
 }
 
 /**
- * Whether a request's client is offered delivery tickets through
- * `get_watch_ticket`: a known client whose plugin opens a push stream with
- * them. A ticket for a client that never opens one would only hold its
- * firings until the owner is told, so no other client gets one.
+ * Whether a request comes from the Omnesis watches plugin's client: one whose
+ * plugin asks for each new watch's delivery ticket, holds its push stream and
+ * follows its lifecycle, so its agent is told not to follow watches itself.
  */
-export function requestReceivesDeliveryTickets(userAgent: string | undefined): boolean {
-  return knownEventsClient(userAgent)?.deliveryTickets ?? false;
+export function requestIsWatchesPlugin(userAgent: string | undefined): boolean {
+  return knownEventsClient(userAgent)?.watchesPlugin ?? false;
 }
 
 /**
@@ -141,7 +142,7 @@ export function watchFiredEventType() {
     name: WATCH_FIRED_EVENT,
     description:
       "One of your watches fired. The payload names the watch and the firing; to learn what happened, and the watch's approved instructions, call ask_omnesis with the firingId.",
-    delivery: ["webhook", "push"],
+    delivery: ["webhook", "push", "poll"],
     inputSchema: {
       type: "object",
       properties: {

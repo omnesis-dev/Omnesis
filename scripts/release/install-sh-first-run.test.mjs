@@ -1111,6 +1111,17 @@ describe("install.sh wording", () => {
 });
 
 describe("install.sh service registration", () => {
+  test("a gateway-only source host registers no local collector", () => {
+    const run = runInstaller("gateway-only", ["--gateway-only", "--no-tls", "--no-model"], {
+      OMNESIS_TEST_KEYRING: "ready",
+    });
+    expect(run.status, run.output).toBe(0);
+    expect(callStartingWith(run.calls, "service install")).toBe(
+      `service install gateway --exec ${run.wrapper}`,
+    );
+    expect(run.output).toContain("Pair a collector before adding a source.");
+  }, 30_000);
+
   test("registers the units with the wrapper's absolute path and puts the command on PATH", () => {
     const run = runInstaller("exec", ["--no-tls", "--embedder", EMBED_IDS[1]], {
       OMNESIS_TEST_KEYRING: "ready",

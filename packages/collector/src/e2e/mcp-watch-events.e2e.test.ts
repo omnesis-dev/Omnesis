@@ -331,6 +331,73 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
     return initialized.result?.["capabilities"] as Record<string, unknown> | undefined;
   }
 
+  /** Approve the pending watch of a connection, as the owner does from the portal. */
+  async function approveConnectionWatch(grantId: string): Promise<void> {
+    const pending = await waitFor(
+      "the watch's approval",
+      async () => {
+        const { approvals } = await harness.gatewayJson<{
+          approvals: Array<{ id: string; subscriptionId: string }>;
+        }>("/admin/privacy/subscription-approvals?status=pending");
+        for (const approval of approvals) {
+          const { approval: detail } = await harness.gatewayJson<{
+            approval: { connection: { grantId: string } | null };
+          }>(`/admin/privacy/subscription-approvals/${encodeURIComponent(approval.id)}`);
+          if (detail.connection?.grantId === grantId) return approval;
+        }
+        return undefined;
+      },
+      60_000,
+    );
+    await harness.gatewayJson(
+      `/admin/privacy/subscription-approvals/${encodeURIComponent(pending.id)}/approve`,
+      { method: "POST", body: "{}" },
+    );
+  }
+
+  /** One MCP request with a delivery ticket as the bearer, at the ticket's resource. */
+  async function ticketRpc(
+    ticket: string,
+    resource: string,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<RpcResponse> {
+    const response = await fetch(`${harness.gatewayUrl}${new URL(resource).pathname}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${ticket}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": method,
+        ...(typeof params["name"] === "string" ? { "Mcp-Name": params["name"] } : {}),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": { name: "fictional-poll-script", version: "1" },
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    });
+    const text = await response.text();
+    if (text.trimStart().startsWith("{")) return JSON.parse(text) as RpcResponse;
+    for (const line of text.split("\n")) {
+      if (!line.startsWith("data:")) continue;
+      const message = JSON.parse(line.slice(5)) as RpcResponse & { id?: unknown };
+      if (message.id === 1) return message;
+    }
+    throw new Error(
+      `ticket call ${method} returned HTTP ${response.status}: ${text.slice(0, 300)}`,
+    );
+  }
+
   beforeAll(async () => {
     receiver = await startWebhookReceiver();
     compiler = await startOpenAiServer({
@@ -447,9 +514,9 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
     });
     const listed = await eventsRpc(harness.gatewayUrl, owner, "events/list", {}, "mcp");
     expect(listed.result?.["events"]).toEqual([
-      expect.objectContaining({ name: EVENT, delivery: ["webhook", "push"] }),
+      expect.objectContaining({ name: EVENT, delivery: ["webhook", "push", "poll"] }),
     ]);
-    // A webhook or a push stream (events/stream); there is no polling.
+    // A webhook, a push stream (events/stream) or a poll (events/poll).
     const polled = await eventsRpc(
       harness.gatewayUrl,
       owner,
@@ -457,13 +524,20 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       { name: EVENT, cursor: null },
       "mcp",
     );
-    expect(polled.error?.code).toBe(-32601);
+    expect(polled.error, JSON.stringify(polled)).toBeUndefined();
+    expect(polled.result).toMatchObject({ events: [], cursor: expect.stringMatching(/^c1_/) });
 
-    // A connection with watches on whose client declares no Events support is
-    // offered neither the tools nor the events methods.
+    // A connection with watches on whose client declares no Events support
+    // keeps watches too, and finds their firings by polling.
     const undeclaredTools = (await undeclared.client.listTools()).tools.map((tool) => tool.name);
-    expect(undeclaredTools).toContain("ask_omnesis");
-    expect(undeclaredTools).not.toEqual(expect.arrayContaining(["create_watch"]));
+    expect(undeclaredTools).toEqual(
+      expect.arrayContaining([
+        "ask_omnesis",
+        ...WATCH_TOOLS,
+        "check_watch_firings",
+        "get_watch_ticket",
+      ]),
+    );
     const undeclaredList = await eventsRpc(
       harness.gatewayUrl,
       undeclared,
@@ -471,7 +545,9 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       {},
       "none",
     );
-    expect(undeclaredList.error?.code).toBe(-32601);
+    expect(undeclaredList.result?.["events"], JSON.stringify(undeclaredList)).toEqual([
+      expect.objectContaining({ name: EVENT, delivery: ["webhook", "push", "poll"] }),
+    ]);
 
     // ChatGPT uses Events without declaring them, and is recognised by its
     // User-Agent instead: the same undeclared request lists the event in the
@@ -486,7 +562,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
       "openai-mcp/1.0.0 (Codex)",
     );
     expect(recognised.result?.["events"], JSON.stringify(recognised)).toEqual([
-      expect.objectContaining({ name: EVENT, delivery: ["webhook", "push"] }),
+      expect.objectContaining({ name: EVENT, delivery: ["webhook", "push", "poll"] }),
     ]);
 
     const plainTools = (await answerOnly.client.listTools()).tools.map((tool) => tool.name);
@@ -846,6 +922,118 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
     expect(await operatorWatches()).not.toContain(doomed);
     expect(await operatorWatches()).toContain(watchId);
     await expectRefused(callTool(owner, "get_watch", { watchId: doomed }));
+  }, 300_000);
+
+  test("a client Omnesis cannot push to finds its firings by polling, with its sign-in or a ticket", async () => {
+    const start = await eventsRpc(
+      harness.gatewayUrl,
+      undeclared,
+      "events/poll",
+      { name: EVENT, cursor: null },
+      "none",
+    );
+    expect(start.error, JSON.stringify(start)).toBeUndefined();
+    const cursor = start.result!["cursor"] as string;
+
+    const created = await untilCompiled(
+      await callTool(undeclared, "create_watch", {
+        condition: CONDITION,
+        label: LABEL,
+        requestId: `fictional-polling-${randomUUID()}`,
+      }),
+      (id) => callTool(undeclared, "get_watch", { watchId: id }),
+    );
+    expect(created.isError, JSON.stringify(created)).not.toBe(true);
+    const polledWatchId = (created.structuredContent as WatchView).watchId;
+    await approveConnectionWatch(undeclared.grantId);
+
+    const sourceId = harness.getSourceIds().find((id) => id.startsWith("gmail:"))!;
+    await harness.pushDocument({
+      externalId: `fictional-polled-mail-${randomUUID()}`,
+      sourceId,
+      providerId: "google",
+      documentType: "email",
+      title: OWN_MAIL_TITLE,
+      content: "The Studio Northstar parcel reached the depot this afternoon.",
+    });
+
+    // A model checks with check_watch_firings; a firing nobody asked about
+    // stays listed, and says it was seen once it has been handed over.
+    let lastCheck: unknown = null;
+    const first = await waitFor(
+      "a firing listed by check_watch_firings",
+      async () => {
+        const checked = await callTool(undeclared, "check_watch_firings", {});
+        expect(checked.isError, JSON.stringify(checked)).not.toBe(true);
+        lastCheck = checked.structuredContent;
+        const { firings } = checked.structuredContent as {
+          firings: Array<{ watchId: string; firingId: string; seenBefore: boolean }>;
+        };
+        return firings.length > 0 ? firings : undefined;
+      },
+      180_000,
+    ).catch(async (error: unknown) => {
+      const { watch } = await harness.gatewayJson<{ watch: unknown }>(
+        `/admin/watch/watches/${encodeURIComponent(polledWatchId)}`,
+      );
+      throw new Error(
+        `${String(error)}; last check ${JSON.stringify(lastCheck)}; watch ${JSON.stringify(watch).slice(0, 3000)}`,
+      );
+    });
+    expect(first[0]).toMatchObject({ watchId: polledWatchId, seenBefore: false });
+    const again = (await callTool(undeclared, "check_watch_firings", {})).structuredContent as {
+      firings: Array<{ firingId: string; seenBefore: boolean }>;
+    };
+    expect(again.firings.find((firing) => firing.firingId === first[0]!.firingId)).toMatchObject({
+      seenBefore: true,
+    });
+
+    // A keeper that polls is its watch's route, which the operator sees.
+    const { watch } = await harness.gatewayJson<{
+      watch: { delivery: { route: { kind: string } } | null };
+    }>(`/admin/watch/watches/${encodeURIComponent(polledWatchId)}`);
+    expect(watch.delivery?.route.kind).toBe("poll");
+
+    // A script polls from its cursor with the same sign-in and gets the
+    // firing events, oldest first.
+    const polled = await eventsRpc(
+      harness.gatewayUrl,
+      undeclared,
+      "events/poll",
+      { name: EVENT, cursor, waitMs: 5_000 },
+      "none",
+    );
+    expect(polled.error, JSON.stringify(polled)).toBeUndefined();
+    const events = polled.result!["events"] as Array<{
+      data: { watchId: string; firingId: string };
+    }>;
+    expect(events.map((event) => event.data.firingId)).toContain(first[0]!.firingId);
+    expect(events.every((event) => event.data.watchId === polledWatchId)).toBe(true);
+
+    // Or with a receive-only ticket for this one watch, and no sign-in.
+    const issued = await callTool(undeclared, "get_watch_ticket", { watchId: polledWatchId });
+    expect(issued.isError, JSON.stringify(issued)).not.toBe(true);
+    const ticket = issued.structuredContent as { ticket: string; resource: string };
+    expect(ticket.ticket).toMatch(/^omtk_/);
+    const ticketPoll = await ticketRpc(ticket.ticket, ticket.resource, "events/poll", {
+      name: EVENT,
+      cursor,
+    });
+    expect(ticketPoll.error, JSON.stringify(ticketPoll)).toBeUndefined();
+    expect(
+      (ticketPoll.result!["events"] as Array<{ data: { firingId: string } }>).map(
+        (event) => event.data.firingId,
+      ),
+    ).toContain(first[0]!.firingId);
+    // The ticket receives and nothing else.
+    const toolCall = await ticketRpc(ticket.ticket, ticket.resource, "tools/list", {});
+    expect(toolCall.result?.["tools"] ?? []).toEqual([]);
+
+    // The owner's connection never sees this connection's firings.
+    const theirs = (await callTool(neighbour, "check_watch_firings", {})).structuredContent as {
+      firings: unknown[];
+    };
+    expect(theirs.firings).toEqual([]);
   }, 300_000);
 
   test("revoking the connection terminates its MCP webhook and retires its watch", async () => {

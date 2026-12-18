@@ -1,0 +1,29 @@
+{
+  "watch": {
+    "name": "distinct-mail-threads",
+    "nl_query": "Tell me once when Alice has emailed me in two separate threads. Include the number of distinct threads.",
+    "firing_policy": "once_ever",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "mail",
+        "type": "source.document_event",
+        "filter": {
+          "source": "gmail",
+          "event": ["created"],
+          "documentType": "email",
+          "people": [{ "role": "sender", "person": "b3f2a9d4-0000-4000-8000-000000000002" }]
+        },
+        "output_map": { "thread": "$e.metadata.extra.threadId" }
+      },
+      {
+        "id": "threads",
+        "type": "stateful.collection",
+        "inputs": { "mail": { "role": "arm", "key": {} } },
+        "member": ".thread",
+        "fire_when": "count >= 2"
+      }
+    ],
+    "sink": { "input": "threads", "output_map": { "count": "$n.threads.count" } }
+  }
+}

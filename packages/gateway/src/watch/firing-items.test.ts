@@ -113,6 +113,24 @@ describe("a firing item's summary", () => {
     ]);
   });
 
+  it("keeps a private answer on its own message even after another author adds a reply", () => {
+    upsertDocuments(db, [
+      day("team/2026-03-02", [
+        { id: "m-1", time: "08:16", name: "Maya Reeves", words: "Stage is ready." },
+        { id: "m-2", time: "08:17", name: "Jamie Lopez", words: "Packing now." },
+      ]),
+    ]);
+    const docId = idOf("team/2026-03-02");
+    const item = { id: "m-1", docId, at: AT };
+    const options = { originalDocumentOnly: true };
+    expect(readFiringItemSummaries(db, [item], options)).toMatchObject([
+      { author: "Maya Reeves", excerpt: "Stage is ready." },
+    ]);
+    expect(
+      readFiringItemSummaries(db, [{ ...item, at: "2026-03-02T08:17:00.000Z" }], options),
+    ).toMatchObject([{ author: null, excerpt: "" }]);
+  });
+
   it("answers several items in order, reading each author's own words", () => {
     upsertDocuments(db, [
       day("team/2026-03-02", [
@@ -248,6 +266,11 @@ describe("a firing item's summary", () => {
         { id: "m-2", time: "08:16", name: "Maya Reeves", words: "On my way" },
       ]),
     ]);
+    expect(
+      readFiringItemSummaries(db, [{ id: "m-2", docId: first, at: AT }], {
+        originalDocumentOnly: true,
+      }),
+    ).toMatchObject([{ docId: first, author: null, excerpt: "" }]);
     const second = idOf("team/2026-03-02#2");
     expect(readFiringItemSummaries(db, [{ id: "m-2", docId: first, at: AT }])).toEqual([
       {

@@ -67,8 +67,8 @@ describe("BeeperClient", () => {
   });
 
   test("the read allow-list holds no write endpoint and the client has no other way out", () => {
+    // `/v1/chats/x/messages/y` is allowed: the client only ever reads it with `GET`.
     const writes = [
-      "/v1/chats/x/messages/y",
       "/v1/chats/x/messages/y/reactions",
       "/v1/chats/x/archive",
       "/v1/chats/x/read",
@@ -83,7 +83,17 @@ describe("BeeperClient", () => {
       (name) => name !== "constructor",
     );
     expect(methods.sort()).toEqual(
-      ["get", "getChat", "listAccounts", "listChats", "listMessages", "page", "readInfo"].sort(),
+      [
+        "get",
+        "getChat",
+        "getMessage",
+        "listAccounts",
+        "listChats",
+        "listMessages",
+        "page",
+        "readInfo",
+        "searchMessages",
+      ].sort(),
     );
   });
 

@@ -162,7 +162,10 @@
           downloads an embedding model. A second machine that only collects, or one running an agent
           harness, uses the same installer with a <a href="#roles">role flag</a>.
         </p>
-        <p>The installer can deliver Omnesis in two ways:</p>
+        <p>
+          For a prebuilt copy, see <a href="#packages">Install a package</a>. The shell installer
+          supports these two methods.
+        </p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -203,6 +206,71 @@
           Disable it with <code>OMNESIS_TELEMETRY=off</code> in the gateway environment,
           <code>omnesis config set /telemetry/enabled false</code>, or the portal setting. See
           <a href="operating#installation-telemetry">Installation telemetry</a>.
+        </p>
+
+        <h2 id="packages">Install a package</h2>
+        <p>
+          One package includes the gateway, collector and command line. Choose a package for each
+          computer, then choose what it runs. Check the
+          <a href="https://github.com/omnesis-dev/Omnesis/releases">release downloads</a>
+          for the channels available for your version. A missing channel does not prevent you from
+          using the <a href="#one-command-install">source installer</a>.
+        </p>
+        <ul>
+          <li>
+            <strong>Homebrew.</strong> After adding the tap linked by the release, use
+            <code>brew install --formula omnesis</code> for the command line. On a Mac,
+            <code>brew install --cask omnesis</code> installs the graphical app from the same disk
+            image as the direct download. Follow setup inside that app.
+          </li>
+          <li>
+            <strong>Debian or Ubuntu.</strong> With the signed repository configured, run
+            <code>sudo apt install omnesis</code>. You can also download the matching
+            <code>.deb</code> and run <code>sudo apt install ./filename.deb</code>. A local file
+            alone does not subscribe you to updates.
+          </li>
+          <li>
+            <strong>npm.</strong> With a supported Node version and a writable global prefix, run
+            <code>npm install -g @omnesis/omnesis</code>. The first command downloads the matching
+            runtime from GitHub and checks its size and SHA-256 digest. For offline setup, set
+            <code>OMNESIS_RUNTIME_ARCHIVE</code> to the absolute path of that same release archive
+            before the first command.
+          </li>
+          <li>
+            <strong>Archive.</strong> Extract the matching macOS or Linux archive into a permanent
+            directory. Use its <code>bin/omnesis</code> for the commands below. Keep the whole
+            directory in place so services can restart.
+          </li>
+        </ul>
+        <p>
+          Run <code>omnesis setup</code> as your own user, without sudo. On a single computer,
+          choose <code>both</code>. For a server with a separate laptop, run
+          <code>omnesis setup --role gateway</code> on the server and
+          <code>omnesis setup --role collector</code> on the laptop. Confirm the gateway identity
+          and enter a <a href="setup">pairing code</a>. Either computer can use a different
+          installation method. The gateway stores the library.
+        </p>
+        <p>
+          Preview a role with <code>omnesis setup --role both --dry-run</code>. Use
+          <code>--no-model</code> to skip the embedding model download and
+          <code>--no-service</code> to start the daemons yourself. Repeating setup with the same
+          package and role can repair missing service registrations.
+        </p>
+        <h3 id="switch-package">Switch packages on the same computer</h3>
+        <p>
+          For a library set up as user services by a formula, npm package, Debian package or
+          archive, first <a href="updating">make a backup</a>. Use the original command to run
+          <code>omnesis uninstall</code> without <code>--purge</code>. This removes the services and
+          keeps your data. Remove the old package through its manager and install the same Omnesis
+          version through the new one.
+        </p>
+        <p>
+          Run <code>omnesis setup --adopt --role both</code>, substituting your original role. Use
+          the same account, directory, port and keyring settings. Check
+          <code>omnesis service status</code> before removing your backup. A different version, a
+          changed role or an incomplete service removal blocks the transfer. This procedure only
+          covers these prebuilt packages. Source, Docker and application-managed libraries keep
+          their own lifecycle.
         </p>
 
         <h2 id="requirements">Requirements</h2>
@@ -425,6 +493,10 @@ Help me install Omnesis across the devices I choose. Read https://omnesis.dev/in
                   The gateway machine: gateway, collector, TLS, encryption at rest, embedding model,
                   services.
                 </td>
+              </tr>
+              <tr>
+                <td><code>--gateway-only</code></td>
+                <td>Run a gateway here and pair collectors on other machines.</td>
               </tr>
               <tr>
                 <td><code>--collector</code></td>

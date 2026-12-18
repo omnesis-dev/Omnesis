@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
@@ -1022,4 +1022,74 @@ describe("what a failed self-update reports", () => {
     expect(detail).toHaveLength(DEVICE_UPDATE_DETAIL_MAX_CHARS);
     expect(deviceUpdateResultEvent.safeParse(b.results[0]).success).toBe(true);
   });
+});
+
+test("an APT collector refuses fleet updates before trying a shadowing source CLI", async () => {
+  const root = mkdtempSync(join(tmpdir(), "omnesis-apt-"));
+  const argv1 = join(root, "packages", "cli", "dist", "index.js");
+  try {
+    mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
+    mkdirSync(join(root, "bin"));
+    writeFileSync(argv1, "");
+    for (const name of ["omnesis", "node"]) writeFileSync(join(root, "bin", name), "");
+    writeFileSync(join(root, "runtime.json"), '{"format":1,"productVersion":"1.2.3"}');
+    writeFileSync(join(root, "omnesis-distribution.json"), '{"format":1,"method":"apt"}');
+    const spawnFn = vi.fn((): never => {
+      throw new Error("Unexpected updater subprocess");
+    });
+    const updater = createCliUpdater({ ...systemdHost, argv1, cliPath: "/other/omnesis", spawnFn });
+    rmSync(argv1);
+    const dispatch = createCommandDispatch();
+    const acquireLock = vi.fn(testLock);
+    registerSelfUpdateCommand(dispatch, {
+      updater,
+      currentVersion: "1.2.3",
+      acquireLock,
+      emitResult: vi.fn(),
+    });
+    await expect(
+      dispatch.handle({ type: "device.update", payload: { version: "1.3.0" } }),
+    ).resolves.toMatchObject({ accepted: false, reason: expect.stringContaining("APT") });
+    expect(acquireLock).not.toHaveBeenCalled();
+    const result = await updater.run({ version: "1.3.0", lockId: "lock" });
+    expect(result).toMatchObject({ state: "failed", detail: expect.stringContaining("APT") });
+    expect(result.detail).not.toContain(root);
+    expect(spawnFn).not.toHaveBeenCalled();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an app-managed collector refuses a remote gateway's command before invoking a shell CLI", async () => {
+  const configDir = mkdtempSync(join(tmpdir(), "omnesis-managed-"));
+  try {
+    writeFileSync(
+      join(configDir, "managed-installation.json"),
+      JSON.stringify({
+        version: 1,
+        managerId: "omnesis-desktop",
+        by: "the local application",
+        owns: [{ kind: "runtime" }],
+      }),
+    );
+    const updater = createCliUpdater({
+      configDir,
+      env: { OMNESIS_DESKTOP_MANAGED: "1" },
+      cliPath: "/other/omnesis",
+    });
+    const dispatch = createCommandDispatch();
+    const acquireLock = vi.fn(testLock);
+    registerSelfUpdateCommand(dispatch, {
+      updater,
+      currentVersion: "1.2.3",
+      acquireLock,
+      emitResult: vi.fn(),
+    });
+    await expect(
+      dispatch.handle({ type: "device.update", payload: { commit: "b".repeat(40) } }),
+    ).resolves.toMatchObject({ accepted: false, reason: expect.stringContaining("application") });
+    expect(acquireLock).not.toHaveBeenCalled();
+  } finally {
+    rmSync(configDir, { recursive: true, force: true });
+  }
 });

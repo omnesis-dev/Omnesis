@@ -517,6 +517,7 @@ import {
   closeEventStream,
   issueEventTicket,
   openEventStream,
+  recordEventPoll,
   recordStreamDeliveries,
   revokeEventTickets,
   type IssuedEventTicket,
@@ -2328,6 +2329,8 @@ export interface WriteGate extends KnowledgeWriteGate {
   closeAllMcpEventStreams(now: number): Promise<number>;
   /** Firings a push stream wrote out, each delivered the first time. */
   recordMcpStreamDeliveries(input: { firingIds: readonly string[]; now: number }): Promise<void>;
+  /** A poll for firings: when its poller polled, and the firings it returned. */
+  recordMcpEventPoll(input: Parameters<typeof recordEventPoll>[1]): Promise<void>;
   claimFiringFollowUps(input: {
     now: number;
     limit: number;
@@ -3403,6 +3406,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     closeMcpEventStream: (input) => call("mcpEvents.closeStream", [input]),
     closeAllMcpEventStreams: (now) => call("mcpEvents.closeAllStreams", [now]),
     recordMcpStreamDeliveries: (input) => call("mcpEvents.recordStreamDeliveries", [input]),
+    recordMcpEventPoll: (input) => call("mcpEvents.recordPoll", [input]),
     claimFiringFollowUps: (input) => call("subscriptions.claimFiringFollowUps", [input]),
     recordFiringOwnerTold: (input) => call("subscriptions.recordFiringOwnerTold", [input]),
     reconcileSubscriptionsPolicy: (policyRevision, reconciledAt) =>
@@ -4268,6 +4272,7 @@ export function directWriteGate(db: Db): WriteGate {
     closeMcpEventStream: async (input) => closeEventStream(db, input),
     closeAllMcpEventStreams: async (now) => closeAllEventStreams(db, now),
     recordMcpStreamDeliveries: async (input) => recordStreamDeliveries(db, input),
+    recordMcpEventPoll: async (input) => recordEventPoll(db, input),
     claimFiringFollowUps: async (input) => claimFiringFollowUps(db, input),
     recordFiringOwnerTold: async (input) => recordFiringOwnerTold(db, input),
     reconcileSubscriptionsPolicy: async (policyRevision, reconciledAt) =>

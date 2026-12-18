@@ -448,13 +448,13 @@ function writeConnectionEvent(
       input.firedAt,
     );
   }
-  // A push stream is the app's own inbox, read from the log: the route a
-  // plugin's inbox is stamped with. Its `mcp_events` row tells it apart from
-  // an agent host's plugin inbox.
+  // A push stream or a poll is the app's own inbox, read from the log: the
+  // route a plugin's inbox is stamped with. Its `mcp_events` row tells it
+  // apart from an agent host's plugin inbox.
   stampFiringRoute(
     db,
     input.firingId,
-    kind === "stream" ? "plugin" : endpoints.length > 0 ? "webhook" : "none",
+    kind === "stream" || kind === "poll" ? "plugin" : endpoints.length > 0 ? "webhook" : "none",
     input.recordedAt,
   );
   return eventId;

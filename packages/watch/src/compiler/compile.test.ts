@@ -305,6 +305,29 @@ describe("compiling against an ontology that is not on disk", () => {
     expect(result.report?.firings).toBe(3);
   });
 
+  it.each([1, 2])(
+    "asks for an exact sender when replay %i finds conflicting identities",
+    async (conflict) => {
+      let calls = 0;
+      const model = new ScriptedModel([reply(GOOD), reply(GOOD)]);
+      const result = await compile("anything", context, model, {
+        ontologyIsCallers: true,
+        backtest: () =>
+          Promise.resolve({
+            watch: GOOD,
+            events: 42,
+            days: 90,
+            firings: 0,
+            reachByNode: {},
+            totalReaches: 0,
+            ...(++calls === conflict ? { ambiguousItemAuthor: true as const } : {}),
+          }),
+      });
+      expect(result).toMatchObject({ status: "refused", codes: ["ambiguous_request"] });
+      expect(calls).toBe(conflict);
+    },
+  );
+
   it("asks the model to reconsider a watch its own history says never fires", async () => {
     // The same concern for either substrate: a caller that brings its own replay
     // gets the reach report and the revision a universe compile gets.

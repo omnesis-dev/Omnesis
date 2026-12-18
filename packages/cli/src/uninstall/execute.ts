@@ -29,6 +29,7 @@ import {
   resolveSecretStoreService,
   type SecureMarkerKind,
 } from "@omnesis/core";
+import { SETUP_RECORD } from "../setup/journal.js";
 import { uninstallLegacyRunnerService } from "../commands/service.js";
 import {
   INTEGRATION_PLUGIN_ID,
@@ -57,6 +58,7 @@ const CONFIG_DIR_EVIDENCE = [
   "collector-pairing-state.json",
   "update-state.json",
   "install-method",
+  SETUP_RECORD,
   join("tls", "cert.pem"),
 ];
 

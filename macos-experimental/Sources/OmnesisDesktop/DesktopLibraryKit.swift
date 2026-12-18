@@ -194,14 +194,17 @@ enum DesktopPlainFailure {
     /// has one; everything else is logged and replaced by `fallback`.
     static func message(_ error: Error, fallback: String) -> String {
         desktopLibraryLog.error("Library request failed: \(String(describing: error), privacy: .private)")
+        let slowDown = "Too many requests. Wait a little before trying again."
         if let gateway = error as? GatewayClient.Error {
             switch gateway {
+            case .serverError(429, _): return slowDown
             case .unauthorized: return "This Mac is no longer signed in to your library."
             case .forbidden: return "This Mac does not have permission to do that."
             default: break
             }
         }
         if case .refusal(let status, _, _)? = error as? DesktopAPIError {
+            if status == 429 { return slowDown }
             if status == 401 { return "This Mac is no longer signed in to your library." }
             if status == 403 { return "This Mac does not have permission to do that." }
         }

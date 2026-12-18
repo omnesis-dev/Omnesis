@@ -1,0 +1,19 @@
+{
+  "watch": {
+    "name": "unkeyed-binding",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "mail",
+        "type": "source.document_event",
+        "filter": {
+          "source": "gmail",
+          "event": ["created"],
+          "bind": { "role": "sender", "kind": "email" }
+        }
+      }
+    ],
+    "sink": { "input": "mail" }
+  }
+}

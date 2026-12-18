@@ -38,6 +38,7 @@ export interface RunOptions {
 export type CommandRunner = (cmd: string, args: string[], opts?: RunOptions) => Promise<ExecResult>;
 
 export interface UninstallContext {
+  argv1?: string;
   platform: NodeJS.Platform;
   home: string;
   env: NodeJS.ProcessEnv;
@@ -92,6 +93,7 @@ export function defaultUninstallContext(): UninstallContext {
   return {
     platform,
     home,
+    ...(process.argv[1] ? { argv1: process.argv[1] } : {}),
     env: process.env,
     uid,
     isRoot: uid === 0,

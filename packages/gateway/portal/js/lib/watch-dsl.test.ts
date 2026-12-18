@@ -43,6 +43,16 @@ function itemNode(filter: Record<string, unknown> = {}, rest: Record<string, unk
   };
 }
 
+test.each(["source.document_event", "source.document_item"])(
+  "%s reports a document title filter without exposing the title",
+  (type) => {
+    const title = "Private observatory roster";
+    const summary = watchNodeSummary({ type, filter: { title } });
+    expect(summary).toContain("Document title");
+    expect(summary).not.toContain(title);
+  },
+);
+
 const LABELS: Record<string, string> = { "whatsapp-messages": "WhatsApp", "apple-notes": "Notes" };
 const NOUNS: Record<string, string> = {
   "whatsapp-messages": "message",
@@ -54,6 +64,31 @@ const nouns = (id: string) => NOUNS[id] ?? null;
 
 afterEach(async () => {
   await __setLocaleForTest("en");
+});
+
+test("a decision is an immediate classification over incoming evidence", () => {
+  const node = {
+    id: "classify",
+    type: "decision",
+    labels: ["delay", "other"],
+    question: "Does the schedule change?",
+    fire_when: "delay >= 0.8",
+  };
+  expect(watchNodeTraits(node.type)).toEqual({
+    source: false,
+    cancellable: false,
+    firedBy: false,
+    stateful: false,
+  });
+  expect(watchNodeSummary(node)).toBe(node.question);
+  expect(watchPropositions({ nodes: [node] })).toEqual([
+    {
+      kind: "decision",
+      nodeId: node.id,
+      proposition: node.question,
+      outputSchema: { delay: "number", other: "number" },
+    },
+  ]);
 });
 
 describe("the item node's traits", () => {

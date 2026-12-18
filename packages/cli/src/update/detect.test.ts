@@ -122,6 +122,30 @@ function hostPath(path: string): string {
 
 // ── detectInstallMethod ─────────────────────────────────────────────────
 
+describe("packaged updates", () => {
+  test.each(["brew", "apt", "archive"] as const)("defers %s to the package owner", (method) => {
+    expect(
+      planUpdate({ method, rootDir: "/private/path" }, { channel: "stable", edge: false }),
+    ).toMatchObject({ kind: "refuse", message: expect.stringMatching(/this host/) });
+  });
+  test("a platform wrapper cannot invoke npm against a different prefix", () => {
+    const plan = planUpdate(
+      {
+        method: "npm-platform",
+        rootDir: "/private/path",
+        node: "/private/node",
+        launcher: "/private/launcher",
+      },
+      { channel: "stable", edge: false },
+    );
+    expect(plan).toMatchObject({
+      kind: "refuse",
+      message: expect.stringMatching(/original installation prefix/),
+    });
+    expect(JSON.stringify(plan)).not.toContain("private");
+  });
+});
+
 describe("detectInstallMethod", () => {
   test("npm-global: bin shim resolving into node_modules/omnesis", () => {
     const fs = fakeFs({

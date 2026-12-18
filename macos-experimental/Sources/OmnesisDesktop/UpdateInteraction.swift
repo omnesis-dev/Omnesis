@@ -22,7 +22,7 @@ enum DesktopUpdateInteraction {
         var relaunch = false
     }
 
-    static func respond(to prompt: RuntimeInteraction, installer: DesktopUpdateInstaller) async throws -> Reply {
+    static func respond(to prompt: RuntimeInteraction, installer: DesktopUpdateInstaller, allowFinder: Bool = true) async throws -> Reply {
         func string(_ key: String) throws -> String {
             guard case .string(let value)? = prompt.payload[key], !value.isEmpty else { throw DesktopUpdateInstaller.Failure.untrusted }
             return value
@@ -47,7 +47,9 @@ enum DesktopUpdateInteraction {
                 try await installer.stage(receiptID: id, artifactHash: hash, oldEpoch: old, candidateEpoch: candidate)
                 return Reply(value: .object(["ready": .bool(true)]))
             }
-            let replaced = try await installer.install(receiptID: id, artifactHash: hash, oldEpoch: old, candidateEpoch: candidate)
+            let replaced = try await installer.install(
+                receiptID: id, artifactHash: hash, oldEpoch: old, candidateEpoch: candidate, allowFinder: allowFinder
+            )
             return Reply(value: .object(["opened": .bool(true)]), relaunch: replaced)
         case "stageCurrentDesktopApplication", "activateCurrentDesktopApplication":
             let id = try string("receiptId"), old = try string("oldEpoch"), candidate = try string("candidateEpoch")

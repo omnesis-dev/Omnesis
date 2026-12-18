@@ -60,17 +60,21 @@ export interface LiveBacktestTiming {
  */
 export function loopBacktestFrom(report: PreflightReport, name: string): LoopBacktest | null {
   const days = report.window.observedMs / MS_PER_DAY;
-  if (report.window.events === 0 || days <= 0) return null;
+  if (report.window.events === 0 || (days <= 0 && !report.ambiguousItemAuthor)) return null;
 
   const reachByNode: Record<string, number> = {};
   for (const node of report.nodes) {
     if (node.wouldAsk > 0) reachByNode[node.nodeId] = node.wouldAsk;
   }
+  const investigations = report.nodes.flatMap((node) =>
+    node.investigationBudget ? [[node.nodeId, node.investigationBudget] as const] : [],
+  );
   const failed = report.failed?.[0];
   const nominations = report.nodes.reduce((total, node) => total + node.wouldAsk, 0);
 
   return {
     watch: name,
+    ...(report.ambiguousItemAuthor ? { ambiguousItemAuthor: true } : {}),
     events: report.window.events,
     days,
     ...(report.window.daysRequested === undefined
@@ -78,7 +82,7 @@ export function loopBacktestFrom(report: PreflightReport, name: string): LoopBac
       : { daysRequested: report.window.daysRequested }),
     ...(report.window.truncated === true ? { windowWasCapped: true } : {}),
     firings: report.firings,
-    ...(!report.window.ended && !failed
+    ...(days > 0 && !report.window.ended && !failed
       ? {
           firingEstimate: {
             ...(report.unavailableBodyRevisions
@@ -112,6 +116,7 @@ export function loopBacktestFrom(report: PreflightReport, name: string): LoopBac
         }
       : {}),
     reachByNode,
+    ...(investigations.length ? { investigations: Object.fromEntries(investigations) } : {}),
     totalReaches: report.nodes.reduce((total, node) => total + node.wouldAsk, 0),
     ...(report.window.ended === undefined ? {} : { endedEarly: report.window.ended }),
     ...(failed

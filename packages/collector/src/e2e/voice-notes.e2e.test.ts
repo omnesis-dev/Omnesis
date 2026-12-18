@@ -21,6 +21,7 @@ import "./synth-env.js";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 interface DictationStatus {
   visible: boolean;
@@ -81,7 +82,7 @@ describe.each(["stable", "experimental"] as const)(
         transcriberBackend: "replay",
       });
       await harness.start();
-    }, 60_000);
+    }, gatewayBootBudgetMs() + 60_000);
 
     afterAll(async () => {
       await harness.destroy();

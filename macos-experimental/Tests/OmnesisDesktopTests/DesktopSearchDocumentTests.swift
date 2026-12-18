@@ -4,12 +4,23 @@
 import AppKit
 import DesktopCore
 import Foundation
+import Omnesis
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
 
 @MainActor
 final class DesktopSearchDocumentTests: XCTestCase {
+    func testBusyLibraryExplainsWhenToRetryWithoutExposingResponseBodies() {
+        let expected = "Too many requests. Wait a little before trying again."
+        let limited = GatewayClient.Error.serverError(status: 429, body: "diagnostic")
+        let refused = DesktopAPIError.refusal(status: 429, code: "limited", message: "diagnostic")
+        XCTAssertEqual(DesktopPlainFailure.message(limited, fallback: "Failed"), expected)
+        XCTAssertEqual(DesktopPlainFailure.message(refused, fallback: "Failed"), expected)
+        let other = GatewayClient.Error.serverError(status: 500, body: "diagnostic")
+        XCTAssertEqual(DesktopPlainFailure.message(other, fallback: "Failed"), "Failed")
+    }
+
     func testSearchResultWithoutOriginalLinkOpensTheCompleteIndexedDocument() async throws {
         let fixture = try await ScriptedAgentFixture.start()
         defer { fixture.stop() }

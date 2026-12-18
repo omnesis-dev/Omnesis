@@ -27,6 +27,7 @@
  */
 
 import { z } from "zod";
+import { bindingTokenSchema } from "./binding.js";
 
 /**
  * An ISO-8601 instant with an explicit zone.
@@ -104,6 +105,8 @@ const personMentionSchema = z
  */
 const docEventSchema = z
   .object({
+    /** Only role/kind equality tokens, never the identifiers that produced them. */
+    bindings: z.array(bindingTokenSchema).optional(),
     op: z.enum(["created", "updated", "deleted"]),
     docId: z.uuid(),
     sourceId: z.string().min(1),
@@ -172,6 +175,8 @@ const itemParentSchema = z
  */
 const docItemSchema = z
   .object({
+    /** The individual item author's tokens. Never copied from its document. */
+    bindings: z.array(bindingTokenSchema).optional(),
     docId: z.uuid(),
     sourceId: z.string().min(1),
     /**

@@ -1,0 +1,12 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "DECISION_REQUIRES_INDEPENDENT_JUDGE",
+      "severity": "error",
+      "path": "/watch/nodes/1",
+      "message": "Shadow and escalating decisions must pass unchanged evidence directly to an llm arm. Remove output_map and connect only to non-broadcast llm arms.",
+      "details": { "nodeId": "score" }
+    }
+  ]
+}

@@ -25,6 +25,7 @@ import {
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const SOURCE_ID = "gmail-synth:shared@example.com";
 
@@ -72,7 +73,7 @@ describe("cross-collector source ownership", () => {
       name: "linuxbox",
       hostableSourceTypes: ["gmail-synth"],
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

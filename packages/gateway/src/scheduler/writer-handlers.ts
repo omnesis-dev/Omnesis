@@ -256,6 +256,7 @@ import {
   closeEventStream,
   issueEventTicket,
   openEventStream,
+  recordEventPoll,
   recordStreamDeliveries,
   revokeEventTickets,
 } from "../mcp/events/stream-store.js";
@@ -2094,6 +2095,8 @@ export const writerHandlers = {
     db: Db,
     input: Parameters<typeof recordStreamDeliveries>[1],
   ) => recordStreamDeliveries(db, input),
+  "mcpEvents.recordPoll": (db: Db, input: Parameters<typeof recordEventPoll>[1]) =>
+    recordEventPoll(db, input),
   "subscriptions.claimFiringFollowUps": (
     db: Db,
     input: { now: number; limit: number; streamClosedMs?: number },

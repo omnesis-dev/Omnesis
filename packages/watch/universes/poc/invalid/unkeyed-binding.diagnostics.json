@@ -1,0 +1,11 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "IDENTITY_BINDING_INVALID",
+      "severity": "error",
+      "path": "/watch/nodes/0/filter/bind",
+      "message": "Without an exact value, project $e.binding and use that output on every outgoing edge as a key component or a collection member."
+    }
+  ]
+}

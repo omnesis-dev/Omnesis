@@ -102,15 +102,21 @@ export function copyProductionDependencies(source, target, plan, nativeFilter) {
   });
 }
 
-/** A private npm supports managed model runtimes without finding Node/npm on the host. */
-export function copyNodeTools(distribution, target) {
+/** Ship the same private Node and npm for model management without a system installation. */
+export function copyNodeDistribution(distribution, target, nodePath) {
   mkdirSync(join(target, "lib/node_modules"), { recursive: true });
-  cpSync(join(distribution, "bin/node"), join(target, "node"));
+  cpSync(join(distribution, "bin/node"), join(target, nodePath));
   cpSync(join(distribution, "lib/node_modules/npm"), join(target, "lib/node_modules/npm"), {
     recursive: true,
     verbatimSymlinks: true,
+    filter: (path) => basename(path) !== "__pycache__",
   });
   cpSync(join(distribution, "LICENSE"), join(target, "NODE_LICENSE"));
+}
+
+/** Desktop launches every bundled Node command through runtime-exec. */
+export function copyNodeTools(distribution, target) {
+  copyNodeDistribution(distribution, target, "node");
   for (const name of ["npm", "npx"]) {
     writeFileSync(
       join(target, name),

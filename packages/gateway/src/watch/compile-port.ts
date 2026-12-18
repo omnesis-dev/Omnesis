@@ -308,6 +308,8 @@ function errorText(error: unknown): string {
 export const DEFAULT_COMPILE_TIMEOUT_MS = 180_000;
 
 export interface CompilePortDeps {
+  /** Availability only. No backend details or failure reasons enter the prompt. */
+  readonly decisionAvailable?: () => boolean;
   /** Null when no model is assigned for this work. */
   readonly backend: () => CompletionBackend | null;
   /**
@@ -467,6 +469,7 @@ export function createCompilePort(
           people: deps.people(),
           loops: [],
           examples: workedExamples(),
+          ...(deps.decisionAvailable ? { decisionAvailable: deps.decisionAvailable() } : {}),
           ...(looking ? { retrieval: looking.toolNames } : {}),
         },
         model,

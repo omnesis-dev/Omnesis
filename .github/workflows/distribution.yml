@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Adrien Conrath
+name: Headless distribution
+
+# Native release builds run the same qualification as a packaging PR. Only
+# callers supplying a fixed commit receive artifacts, never a publishing token.
+on:
+  workflow_call:
+    inputs:
+      target_sha:
+        description: Exact 40-character source commit
+        type: string
+        required: true
+  workflow_dispatch:
+  pull_request:
+    branches: [main, "release/**"]
+    paths:
+      - ".github/workflows/distribution.yml"
+      - ".github/workflows/release.yml"
+      - "package*.json"
+      - "packages/**/package.json"
+      - "patches/**"
+      - "packages/cli/src/commands/setup.ts"
+      - "packages/cli/src/commands/service.ts"
+      - "packages/cli/src/commands/update.ts"
+      - "packages/cli/src/commands/uninstall.ts"
+      - "packages/cli/src/update/**"
+      - "packages/cli/src/uninstall/**"
+      - "packages/core/src/distribution.ts"
+      - "packages/collector/src/self-update.ts"
+      - "packages/gateway/src/release-check/**"
+      - "packages/cli/src/service/**"
+      - "packages/cli/src/setup/**"
+      - "packages/core/src/release-check.ts"
+      - "packages/tailnet-helper/**"
+      - "packages/collector/src/e2e/desktop-account*.ts"
+      - "packages/collector/src/e2e/desktop-restore-fixture.ts"
+      - "scripts/ci/npm-ci.sh"
+      - "scripts/desktop/**"
+      - "scripts/distribution/**"
+      - "scripts/runtime/**"
+      - "scripts/release/**"
+      - "scripts/tailnet-helper/**"
+      - "scripts/install.sh"
+      - "scripts/native*.mjs"
+      - "scripts/duckdb-extensions.mjs"
+
+permissions:
+  contents: read
+concurrency:
+  group: distribution-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux, arch: x64, runner: ubuntu-24.04 }
+          - { platform: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { platform: darwin, arch: x64, runner: macos-26-intel }
+          - { platform: darwin, arch: arm64, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      TARGET_SHA: ${{ inputs.target_sha || github.sha }}
+      TARGET: ${{ matrix.platform }}-${{ matrix.arch }}
+      OMNESIS_RUNTIME_MODE: test
+      OMNESIS_TELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.TARGET_SHA }}
+      - name: Keep this job off production Omnesis services
+        id: production-network
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - name: Verify the revision and read the pinned toolchain
+        id: runtime
+        run: |
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          echo "node=$(python3 -c 'import json; print(json.load(open("scripts/desktop/node-runtime.json"))["version"])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.runtime.outputs.node }}
+          cache: npm
+      - name: Install Linux runtime and signed repository tools
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apt-utils gnupg libatomic1
+      - name: Verify the host and install locked build dependencies
+        run: |
+          test "$(node -p 'process.platform+"-"+process.arch')" = "$TARGET"
+          scripts/ci/npm-ci.sh
+      - name: Compile and assemble one native release
+        run: |
+          version=$(node -p 'require("./packages/cli/package.json").version')
+          archive="$RUNNER_TEMP/archives/Omnesis-$version-$TARGET.tar.gz"
+          node scripts/runtime/prepare-headless.mjs --out "$RUNNER_TEMP/runtime" --archive "$archive"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Qualify the extracted archive after moving it
+        run: |
+          # Remove the previous build to prove relocation and free space for dpkg.
+          rm -rf -- "$RUNNER_TEMP/runtime"
+          mkdir "$RUNNER_TEMP/installed"
+          tar xzf "$RUNNER_TEMP/archives/Omnesis-$VERSION-$TARGET.tar.gz" -C "$RUNNER_TEMP/installed"
+          node scripts/runtime/installed-smoke.mjs --cli "$RUNNER_TEMP/installed/bin/omnesis" --version "$VERSION"
+      - name: Check package previews and sync with npm in both directions
+        run: |
+          node scripts/distribution/verify-packages.mjs --input "$RUNNER_TEMP/archives" --runtime-cli "$RUNNER_TEMP/installed/bin/omnesis"
+      - name: Install the local formula and pair it with the archive
+        if: matrix.platform == 'darwin'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          tap="$RUNNER_TEMP/homebrew-local"
+          node scripts/distribution/package.mjs brew --input "$RUNNER_TEMP/archives" --output "$tap" --test-local-tap
+          git -C "$tap" init -q
+          git -C "$tap" add Formula
+          git -C "$tap" -c user.name=CI -c user.email=ci@example.org commit -qm fixture
+          brew tap omnesis-test/local "$tap"
+          brew install --build-from-source omnesis-test/local/omnesis
+          brew test omnesis-test/local/omnesis
+          node scripts/runtime/installed-smoke.mjs --cli "$(brew --prefix)/bin/omnesis" --collector-cli "$RUNNER_TEMP/installed/bin/omnesis" --version "$VERSION"
+      - name: Install through a signed local apt repository and exercise user services
+        if: matrix.platform == 'linux'
+        run: |
+          bash scripts/runtime/linux-services.sh "$RUNNER_TEMP/archives"
+      # Account sign-in owns DNS, the local ACME authority and a fixture
+      # Keychain. These operations run only in the networkless account container.
+      - name: Pair Desktop with the installed gateway and collector in both directions
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        run: exec node scripts/desktop/test-account-container.mjs --headless-peer "$RUNNER_TEMP/installed"
+      - name: Save only the native release archive for the caller
+        if: inputs.target_sha != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: runtime-${{ matrix.platform }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/archives/Omnesis-*.tar.gz
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 3
+      - name: Check nothing tried to reach production Omnesis services
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify

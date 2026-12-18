@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { execFileSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { compileRuntimeClosure, localRuntimeClosure, stageRuntime } from "./stage-runtime.mjs";
+import { acquireNodeArchive, extractNodeArchive } from "../desktop/node-runtime.mjs";
+import {
+  assertRuntimeDependencyLinks,
+  createRuntimeDependencyPlan,
+  copyProductionDependencies,
+} from "../desktop/runtime-assets.mjs";
+import { createNativeDependencyFilter } from "../desktop/native-dependency-assets.mjs";
+import { stageCodexNotices } from "../desktop/codex-notices.mjs";
+import { GO_CACHE_DIR, helperProgram } from "../tailnet-helper/outputs.mjs";
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+export function checkHelperPolicy(tailscaleHelper) {
+  if (tailscaleHelper !== "required" && tailscaleHelper !== "best-effort")
+    throw new Error(
+      `Tailscale helper policy must be "required" or "best-effort", not ${tailscaleHelper}`,
+    );
+}
+
+/**
+ * Stage the same locked CLI, collector and gateway on a native build host.
+ * Keep the isolated npm tree alive through finalization so Desktop can use it
+ * for analytics restore probes, without bundling workspace sources or tooling.
+ */
+export async function assembleRuntime(
+  { output, cache, build = true, tailscaleHelper = "required" },
+  finalize,
+) {
+  checkHelperPolicy(tailscaleHelper);
+  const { arch: architecture, platform } = process;
+  const target = resolve(output);
+  if (existsSync(target)) throw new Error("Runtime output must not already exist");
+  mkdirSync(dirname(target), { recursive: true });
+  const scratch = mkdtempSync(`${target}.preparing-`);
+  let ownsTarget = false;
+  let retain = false;
+  try {
+    const archive = await acquireNodeArchive(architecture, cache ?? scratch, fetch, platform);
+    const distribution = await extractNodeArchive(
+      archive,
+      architecture,
+      join(scratch, "node-distribution"),
+      execFileSync,
+      platform,
+    );
+    const node = join(distribution, "bin/node");
+    const input = join(scratch, "input");
+    mkdirSync(input);
+    for (const item of ["package.json", "package-lock.json", "packages", "patches", "scripts"]) {
+      cpSync(join(repo, item), join(input, item), {
+        recursive: true,
+        filter: (path) =>
+          !path
+            .split(/[\\/]/)
+            .some((part) => ["node_modules", ".git", "dist", ".build"].includes(part)),
+      });
+    }
+    const manifest = JSON.parse(readFileSync(join(input, "package.json"), "utf8"));
+    delete manifest.scripts.prepare;
+    delete manifest.scripts.postinstall;
+    writeFileSync(join(input, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+    const env = {
+      ...process.env,
+      // node-gyp imports Python from the Node distribution we later bundle.
+      PYTHONDONTWRITEBYTECODE: "1",
+      OMNESIS_RUNTIME_MODE: "test",
+      OMNESIS_TELEMETRY: "off",
+      PATH: `${join(distribution, "bin")}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+    };
+    execFileSync(
+      "sh",
+      [
+        "scripts/ci/npm-ci.sh",
+        "--omit=dev",
+        "--omit=peer",
+        "--workspace",
+        "@omnesis/gateway",
+        "--workspace",
+        "@omnesis/collector",
+        "--workspace",
+        "omnesis",
+        "--include-workspace-root=false",
+      ],
+      { cwd: input, env, stdio: "inherit" },
+    );
+    // The source checkout's pinned development tool applies production patches,
+    // including removal of provider libraries' sensitive console dumps.
+    execFileSync(node, [join(repo, "node_modules/patch-package/index.js"), "--error-on-fail"], {
+      cwd: input,
+      env,
+      stdio: "inherit",
+    });
+    // Intel Mac hosts may have to rebuild usearch. Use the scratch npm
+    // installation so generated build files cannot leak into a release.
+    if (platform === "darwin" && architecture === "x64") {
+      execFileSync(
+        node,
+        ["scripts/native-vector-compat.mjs", "--package-dir", "packages/gateway"],
+        {
+          cwd: input,
+          env: {
+            ...env,
+            npm_execpath: join(distribution, "lib/node_modules/npm/bin/npm-cli.js"),
+            npm_config_nodedir: distribution,
+          },
+          stdio: "inherit",
+        },
+      );
+    }
+    const entries = localRuntimeClosure(["omnesis"]);
+    const lock = JSON.parse(readFileSync(join(input, "package-lock.json"), "utf8"));
+    const dependencyPlan = createRuntimeDependencyPlan(input, entries, lock);
+    const nativeFilter = createNativeDependencyFilter(input, lock, architecture, platform);
+    if (build) compileRuntimeClosure(entries);
+    const staged = stageRuntime(target, entries);
+    ownsTarget = true;
+    copyProductionDependencies(
+      join(input, "node_modules"),
+      join(target, "node_modules"),
+      dependencyPlan,
+      nativeFilter,
+    );
+    for (const entry of entries) {
+      const source = join(input, entry.dir, "node_modules");
+      if (existsSync(source))
+        copyProductionDependencies(
+          source,
+          join(target, entry.dir, "node_modules"),
+          dependencyPlan,
+          nativeFilter,
+        );
+    }
+    assertRuntimeDependencyLinks(target, dependencyPlan);
+    // The gateway's own Tailscale device. The helper sits where the gateway looks for it in a
+    // source tree, and stays idle until the owner turns the device on in the web portal. Its
+    // Go toolchain and module cache persist in the build cache between builds. A release build
+    // requires it; a development or QA build without it says so and continues, and its library
+    // then offers no Tailscale device, as a gateway without the helper never does.
+    if (cache) {
+      const goCache = join(resolve(cache), "tailnet-helper-go");
+      mkdirSync(goCache, { recursive: true });
+      mkdirSync(dirname(join(input, GO_CACHE_DIR)), { recursive: true });
+      symlinkSync(goCache, join(input, GO_CACHE_DIR));
+    }
+    execFileSync(
+      node,
+      [
+        join(input, "scripts/tailnet-helper/build.mjs"),
+        "--os",
+        platform,
+        "--arch",
+        architecture === "x64" ? "amd64" : "arm64",
+        "--out",
+        join(target, helperProgram(false)),
+        ...(tailscaleHelper === "best-effort" ? ["--best-effort"] : []),
+      ],
+      { cwd: input, env, stdio: "inherit" },
+    );
+    const tailscaleHelperPresent = existsSync(join(target, helperProgram(false)));
+    if (tailscaleHelper === "required" && !tailscaleHelperPresent)
+      throw new Error("The Tailscale helper build finished without writing the helper program");
+    stageCodexNotices({
+      target,
+      architecture,
+      platform,
+      dependencyRoots: [
+        join(target, "node_modules"),
+        ...entries.map((entry) => join(target, entry.dir, "node_modules")),
+      ],
+    });
+    for (const notice of ["LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md"])
+      cpSync(join(repo, notice), join(target, notice));
+    await finalize({
+      target,
+      distribution,
+      input,
+      node,
+      staged,
+      tailscaleHelperPresent,
+      env,
+      scratch,
+    });
+    return target;
+  } catch (error) {
+    // target is exclusively created by stageRuntime during this invocation.
+    retain = error?.cleanupFailure !== undefined;
+    if (ownsTarget && !retain) rmSync(target, { recursive: true, force: true });
+    throw error;
+  } finally {
+    if (!retain) rmSync(scratch, { recursive: true, force: true });
+  }
+}

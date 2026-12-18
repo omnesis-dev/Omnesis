@@ -21,6 +21,7 @@ import "./synth-env.js";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const START = "2026-03-02T09:00:00.000Z";
 
@@ -75,7 +76,7 @@ describe("recorded conversations in experimental mode (E2E)", () => {
       extraGatewayConfig: { inference: { recordings: { speakers: "replay" } } },
     });
     await harness.start();
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();
@@ -532,7 +533,7 @@ describe("an all-day recording split into conversations (E2E)", () => {
       method: "PUT",
       body: JSON.stringify({ enabled: true }),
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();
@@ -634,7 +635,7 @@ describe("recorded conversations in stable mode (E2E)", () => {
   beforeAll(async () => {
     harness = new SyntheticE2EHarness({ gatewayMode: "stable", transcriberBackend: "replay" });
     await harness.start();
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

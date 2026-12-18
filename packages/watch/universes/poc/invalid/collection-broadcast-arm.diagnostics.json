@@ -1,0 +1,12 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "COLLECTION_INPUT_INVALID",
+      "severity": "error",
+      "path": "/watch/nodes/1/inputs",
+      "message": "A collection needs one non-broadcast arm. Combine different updates into one typed input first.",
+      "details": { "nodeId": "members" }
+    }
+  ]
+}

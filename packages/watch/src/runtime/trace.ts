@@ -98,7 +98,7 @@ export const FAILURE_CLASSES = [
   "query",
   /** A judge or recall backend refused, timed out, or was unreachable. */
   "provider",
-  /** One event needed more rounds of off-host answers than are allowed. */
+  /** The event would exceed the off-host round limit or a collection state bound. */
   "budget",
   /** Anything the runtime could not attribute — a defect until proven otherwise. */
   "internal",

@@ -385,9 +385,16 @@ jobs:
           path: ~/.cache/omnesis-tailnet-tools
           key: tailnet-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/tailnet-helper/go.mod', 'scripts/tailnet-test/tools.mjs') }}
 
+      - name: Keep native crash dumps
+        # A gateway that dies by a signal inside a native addon leaves no
+        # JavaScript stack; its core file does. The lane raises the core size
+        # limit, and the report step below prints each core's backtraces.
+        run: scripts/ci/native-crash-stacks.sh enable
+
       - name: lane [linux-e2e]
         # Spawned-gateway suites under packages/*/src/**/*.e2e.test.ts.
         run: |
+          ulimit -c unlimited
           if [ -z "$FILES" ]; then
             exec node scripts/run-check.mjs e2e \
               --shard="$SHARD/$TOTAL" \
@@ -403,6 +410,10 @@ jobs:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ matrix.total }}
           FILES: ${{ matrix.files }}
+
+      - name: Native crash stacks
+        if: ${{ always() }}
+        run: scripts/ci/native-crash-stacks.sh report
 
       - name: Check nothing tried to reach production Omnesis services
         if: ${{ always() && steps.production-network.outcome == 'success' }}
@@ -457,13 +468,21 @@ jobs:
       - name: Start the reference embedding server
         run: scripts/test-embedder.sh start
 
+      - name: Keep native crash dumps
+        run: scripts/ci/native-crash-stacks.sh enable
+
       - name: lane [embedder-e2e]
-        run: >-
-          exec node scripts/run-check.mjs e2e
-          packages/collector/src/e2e/search-quality.e2e.test.ts
-          packages/collector/src/e2e/embedder-swap.e2e.test.ts
+        run: |
+          ulimit -c unlimited
+          exec node scripts/run-check.mjs e2e \
+            packages/collector/src/e2e/search-quality.e2e.test.ts \
+            packages/collector/src/e2e/embedder-swap.e2e.test.ts
         env:
           TZ: UTC
+
+      - name: Native crash stacks
+        if: ${{ always() }}
+        run: scripts/ci/native-crash-stacks.sh report
 
       - name: Embedding server log on failure
         if: failure()

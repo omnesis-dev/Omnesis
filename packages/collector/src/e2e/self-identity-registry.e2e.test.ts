@@ -26,6 +26,7 @@
 import SqliteDatabase from "better-sqlite3";
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { MultiCollectorHarness, type PairedCollector } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const GITHUB_HOOK = { sourceType: "github", aliasPrefix: "github", accountPattern: "^([^@]+)" };
 const STRAVA_HOOK = {
@@ -57,7 +58,7 @@ describe("self-identity registry (real gateway, two collectors)", () => {
       name: "older",
       hostableSourceTypes: ["github", "strava-activities"],
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 60_000);
 
   afterAll(async () => {
     await harness.destroy();

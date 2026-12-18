@@ -55,6 +55,7 @@ import { DecisionClients } from "./inference/decision/decision-clients.js";
 import { ModelsDevDecisionCatalog } from "./models/models-dev-decisions.js";
 import { getDocumentTitlesAndSources, openReadOnlyDatabase } from "./db.js";
 import { createServer } from "./server.js";
+import { GATEWAY_INTERNAL_SOURCE_IDS, listInternalSources } from "./internal-sources.js";
 import { labFeatureEnabled } from "./lab/store.js";
 import { sourceFilterIndexingActive } from "./access/filter-indexing.js";
 import { GATEWAY_VERSION } from "./version.js";
@@ -241,6 +242,7 @@ import {
 import { AnalyticsDb } from "./analytics-db.js";
 import { defaultMemoryLimitMiB as defaultAnalyticsMemoryLimitMiB } from "./analytics/connection-pool.js";
 import { startWatchV2 } from "./watch/host.js";
+import { createDecisionScorer, decisionReadiness } from "./watch/decision-scorer.js";
 import { watchReplay, watchReplayClock } from "./watch/replay.js";
 import { resolveWatchJournal, watchJournalPath } from "./watch/journal-path.js";
 import { StorageRuntime } from "./storage/runtime.js";
@@ -261,7 +263,12 @@ import { holdUnarmed } from "./watch/health.js";
 import { PushTransport } from "./watch/push-transport.js";
 import { omnesisNotifyDelivery } from "./watch/delivery.js";
 import { agentWakeDelivery } from "./watch/wake.js";
-import { createWakeAnchors, watchAnchorBreaches, wakesAnAgent } from "./watch/anchors.js";
+import {
+  canRunWatchModel,
+  createWakeAnchors,
+  watchAnchorBreaches,
+  wakesAnAgent,
+} from "./watch/anchors.js";
 import { readWatchOwnerSample } from "./watch/owner-sample.js";
 import { watchPauses } from "./watch/pause.js";
 import {
@@ -2713,6 +2720,21 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       documentText: (document, terms, match) => ioGate.watchDocumentText(document, terms, match),
       itemText: (request) => ioGate.watchItemText(request),
       itemWords: (request) => ioGate.watchItemWords(request),
+      canRunWatchModel: (id): boolean => {
+        if (!labFeatureEnabled(db, "watches")) return false;
+        const definition = watchV2Engine.definitions.get(id);
+        return definition?.status === "active" && canRunWatchModel(db, definition.dsl, id);
+      },
+      investigationReads: ioGate,
+      investigationExclusions: () => {
+        const visible = listInternalSources((feature) => labFeatureEnabled(db, feature));
+        return [
+          ...(configStore.get().brain?.excludedSources ?? []),
+          ...GATEWAY_INTERNAL_SOURCE_IDS.filter(
+            (id) => !visible.some((source) => source.id === id),
+          ),
+        ];
+      },
       // Shared with the materializer: both write the journal from the main
       // runner, and a synchronous driver makes the loser block the event loop
       // rather than wait.
@@ -2735,6 +2757,17 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           ? withSpendRecording(provider, recordCompleterSpend("watch-v2-judge"))
           : null;
       },
+      scoreDecision: createDecisionScorer(
+        () => (labFeatureEnabled(db, "watches") ? decisionService.get() : null),
+        (modelId, inputTokens) =>
+          recordDecisionSpend(
+            writeGate,
+            cognitionSpendDay(Date.now()),
+            "watch-v2-decision",
+            modelId,
+            inputTokens,
+          ),
+      ),
       completerReadiness: watchJudgeReadiness,
       getCompleterKey: watchJudgeCompleterKey,
       // The push transport already knows which devices are registered and how to
@@ -2832,6 +2865,11 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           await buildOntologySnapshot({ db, analyticsDb, semanticallyIndexed: () => true }),
         ),
       compile: createCompilePort({
+        decisionAvailable: () =>
+          decisionReadiness(
+            inferenceRegistry.resolve("decision"),
+            process.env.OMNESIS_DECISION_FIXTURE,
+          ).loadable,
         // Every compile is written into the cognition ledger — one settled run
         // plus the agent transcript, which is the only record of what the
         // compiler looked at before deciding what a watch means. Built once and
@@ -2934,6 +2972,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // other asker uses; only the delivery block and the owner differ.
     connectionWatches = new ConnectionWatchService({
       notifyPendingApprovals: () => watchApprovalNotifier.drain(),
+      firingFocus: {
+        refs: (id, key) => watchV2Engine.firingItems(id, key),
+        read: (items, options) => ioGate.watchFiringItems(items, options),
+      },
       ownerWatchSample: (seq) => readWatchOwnerSample(watchV2.store, seq),
       maxAutoApprovedFiringsPerDay: () => {
         const gateway = configStore.get().gateway;
@@ -3011,6 +3053,11 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       judgeExchanges: (id, limit) => watchV2Engine.traces.judgeExchanges(id, limit),
       judgeSpend: () => watchV2Engine.judgeSpend(),
       judgeReadiness: () => watchV2Engine.judgeReadiness(),
+      decisionReadiness: () =>
+        decisionReadiness(
+          inferenceRegistry.resolve("decision"),
+          process.env.OMNESIS_DECISION_FIXTURE,
+        ),
       judgeBudget: (id) => watchV2Engine.judgeBudget(id),
       state: (id, parkedLimit) => watchV2Engine.stateSnapshot(id, parkedLimit),
       liveState: () => watchV2Engine.liveState(),

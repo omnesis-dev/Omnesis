@@ -17,6 +17,7 @@
  */
 
 import { nodeInputs, type SqlNode, type WatchNode } from "../dsl/schema.js";
+import { waitOffsetMs } from "../time/wait.js";
 import { parseDuration } from "../time/duration.js";
 import { isStateful, traitsOf } from "./node-traits.js";
 import type { ValidationContext } from "./context.js";
@@ -24,7 +25,56 @@ import type { ValidationContext } from "./context.js";
 export class LifecycleChecker {
   constructor(private readonly ctx: ValidationContext) {}
 
+  private checkWait(node: Extract<WatchNode, { type: "stateful.wait" }>, path: string): void {
+    if ((node.duration === undefined) === (node.until === undefined)) {
+      this.ctx.diag.error(
+        "WAIT_DEADLINE_INVALID",
+        path,
+        "Provide exactly one of duration or until for a wait.",
+      );
+      return;
+    }
+    if (!node.until) return;
+    if (waitOffsetMs(node.until) === null) {
+      this.ctx.diag.error(
+        "WAIT_DEADLINE_INVALID",
+        path + "/until",
+        "Use at most one of before or after and a positive duration in whole milliseconds, excluding business_days.",
+      );
+    }
+    // Each arm supplies its own deadline. A union of the inputs' projected
+    // fields would let a valid first arm conceal a broken amendment.
+    const name = node.until.timestamp.slice(1);
+    for (const [inputId, input] of Object.entries(node.inputs)) {
+      if (input.role !== "arm") continue;
+      if (input.broadcast) {
+        this.ctx.diag.error(
+          "WAIT_DEADLINE_INVALID",
+          path + "/inputs/" + inputId,
+          "A broadcast cannot arm or amend a timestamp wait. Supply an ordinary arm.",
+        );
+        continue;
+      }
+      const source = this.ctx.outputs.get(inputId);
+      if (!source) continue;
+      const field = source.fields.get(name);
+      if (
+        !field ||
+        field.nullable ||
+        !["timestamp", "string", "unknown"].includes(field.type.kind)
+      ) {
+        this.ctx.diag.error(
+          "WAIT_DEADLINE_INVALID",
+          path + "/until/timestamp",
+          `Arm '${inputId}' must project '${name}' as a non-null timestamp or ISO string with an explicit zone.`,
+          { inputId, field: name },
+        );
+      }
+    }
+  }
+
   checkDurationFields(node: WatchNode, path: string): void {
+    if (node.type === "stateful.wait") this.checkWait(node, path);
     const durations: [string, string][] = [];
     if ("duration" in node && typeof node.duration === "string")
       durations.push(["duration", node.duration]);

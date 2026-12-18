@@ -20,7 +20,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { assertNever, createLogger } from "@omnesis/core";
-import { refusalSentence, type RefusalCode } from "@omnesis/watch";
+import { refusalSentence } from "@omnesis/watch";
 import {
   keptWatchLifecycle,
   ownsWatchLifecycle,
@@ -88,6 +88,8 @@ import {
 } from "./watch-instructions.js";
 import { SubscriptionServiceError } from "./service.js";
 import { CompileQueue, type CompileQueueLimits } from "./compile-queue.js";
+import type { FiringItemReader } from "../watch/firing-items.js";
+import type { FiringItem, RefusalCode } from "@omnesis/watch";
 import type { SubscriptionService, ConnectionSubscriptionCaller } from "./service.js";
 import type { AuthorWatchRequest, AuthorWatchResult } from "../watch/authoring.js";
 import type { PrivacyExternalAgentIdentity } from "@omnesis/types/privacy";
@@ -321,6 +323,11 @@ export interface ConnectionFiringTask {
 export interface ConnectionWatchServiceDeps {
   readonly notifyPendingApprovals?: () => Promise<void>;
   readonly maxAutoApprovedFiringsPerDay?: () => number;
+  /** Internal lookup only, after the connection has been authorized. */
+  readonly firingFocus?: {
+    refs: (watchId: string, eventKey: string) => readonly FiringItem[];
+    read: FiringItemReader;
+  };
   /** Owner-authorized projection only; never used in MCP responses or events. */
   readonly ownerWatchSample?: (seq: number) => WatchOwnerSample | null;
   readonly db: Db;
@@ -1455,10 +1462,11 @@ export class ConnectionWatchService {
   private async sendTest(keeper: WatchKeeper, watch: ConnectionWatchView): Promise<WatchRouteTest> {
     const { grantId } = keeper;
     // A revoked connection's webhook gets nothing, a test included; a push
-    // stream carries firings only.
+    // stream and a poll carry firings only.
     if (
       watch.route.kind === "none" ||
       watch.route.kind === "stream" ||
+      watch.route.kind === "poll" ||
       !this.deps.sendRouteTest ||
       !connectionGrantLive(this.deps.db, grantId, this.now())
     ) {
@@ -1802,17 +1810,25 @@ export class ConnectionWatchService {
   }
 
   /**
-   * Whether this keeper keeps a watch that has not ended: what a delivery
-   * ticket for it, and a push stream narrowed to it, rest on. A reader.
+   * Whether this keeper keeps a watch that has not ended, one still compiling
+   * included: what a delivery ticket for it, and a push stream or poll
+   * narrowed to it, rest on. A reader.
    */
   keepsStandingWatch(
     keeper: { grantId: string; agent: HostWatchAgent | null },
     watchId: string,
   ): boolean {
     const watch = this.deps.definitions.get(watchId);
-    return watch !== null && watch !== undefined && ownedBy(watch, keeper)
-      ? this.standing(keeper, watch)
-      : false;
+    if (watch !== null && watch !== undefined) {
+      return ownedBy(watch, keeper) ? this.standing(keeper, watch) : false;
+    }
+    // A compile that settled made a watch, or nothing; only a running one stands in for it.
+    return [...this.compiles.values()].some(
+      (entry) =>
+        entry.watchId === watchId &&
+        entry.settledAt === null &&
+        keeperKey(entry.keeper) === keeperKey(keeper),
+    );
   }
 
   /** A ticket may receive its terminal receipt after the watch stops evaluating. */
@@ -1975,9 +1991,10 @@ export class ConnectionWatchService {
   }
 
   /**
-   * A delivery ticket for one of this caller's standing watches, for the
-   * client's plugin to open the watch's push stream with. `not_found` for a
-   * watch the caller does not keep, as `get` answers.
+   * A delivery ticket for one of this caller's standing watches, for a helper
+   * that streams or polls the watch's firings without the connection's
+   * sign-in. `not_found` for a watch the caller does not keep, as `get`
+   * answers.
    */
   async issueTicket(caller: ConnectionCaller, watchId: string): Promise<DeliveryTicket> {
     this.requireAvailable(caller);
@@ -1988,7 +2005,7 @@ export class ConnectionWatchService {
       if (!this.standing(keeper, watch))
         throw new ConnectionWatchError(
           "invalid",
-          "This watch has ended, so it has no push stream to open.",
+          "This watch has ended, so it has no firings to receive.",
         );
     } else if (!this.isCompiling(keeper, watchId)) {
       throw new ConnectionWatchError("not_found", "No such watch.");
@@ -2100,6 +2117,41 @@ export class ConnectionWatchService {
       default:
         return assertNever(result);
     }
+  }
+
+  /** Resolve the exact items after authorization. Never put these on the public wake. */
+  async prepareFiringAnswer(caller: ConnectionCaller, firingId: string) {
+    const authority = this.authorizeFiringAnswer(caller, firingId);
+    const evidence = authority.evidence;
+    const focus = this.deps.firingFocus;
+    if (evidence.kind === "observation")
+      return { ...authority, answerEvidence: evidence.firingEvidence };
+    const { conditionSummary, firedAt, documentIds } = evidence;
+    const documents = { kind: "documents" as const, conditionSummary, firedAt, documentIds };
+    const admitted = new Set(evidence.documentIds);
+    const refs = focus?.refs(authority.watchId, evidence.eventKey);
+    if (!focus || !refs?.length) return { ...authority, answerEvidence: documents };
+    const unavailable = () =>
+      new ConnectionWatchError("unavailable", "The matching items are no longer available.");
+    if (refs.some((ref) => !admitted.has(ref.docId))) throw unavailable();
+    const items = await focus.read(refs, { originalDocumentOnly: true });
+    const current = this.authorizeFiringAnswer(caller, firingId);
+    if (
+      current.watchId !== authority.watchId ||
+      current.evidence.kind !== "documents" ||
+      current.evidence.eventKey !== evidence.eventKey ||
+      current.evidence.documentIds.length !== admitted.size ||
+      current.evidence.documentIds.some((id) => !admitted.has(id)) ||
+      items.length !== refs.length
+    )
+      throw unavailable();
+    const matchedItems = items.map(({ docId, id, at, author, excerpt }, i) => {
+      const ref = refs[i];
+      if (!ref || ref.id !== id || ref.docId !== docId || ref.at !== at || !excerpt.trim())
+        throw unavailable();
+      return { docId, at, author, excerpt };
+    });
+    return { ...current, answerEvidence: { ...documents, matchedItems } };
   }
 
   /**

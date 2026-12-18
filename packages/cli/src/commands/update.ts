@@ -7,6 +7,7 @@
  * phone-home. The command detects how the CLI was installed and runs the
  * matching upgrade:
  *
+ *   headless package  manager-owned, --fleet can use its running gateway
  *   npm-global       the channel's dist-tag, then npm install -g
  *   source checkout  newest stable vX.Y.Z tag, then npm ci + build
  *   docker           newest published release as an image tag, then compose pull
@@ -87,6 +88,8 @@ import {
   type ServiceComponent,
 } from "@omnesis/core";
 import { upsertDotEnv } from "@omnesis/config";
+import { isDistribution } from "@omnesis/core/release-check";
+import { distributionService, verifySetupOwner } from "../service/distribution.js";
 import { refuseManagedRuntime } from "../managed-refusal.js";
 import { dockerReleaseImages, newestCommonDockerTag } from "../update/docker-registry.js";
 import {
@@ -113,6 +116,7 @@ import {
   EXIT_USER_ERROR,
   gatewayJson,
   GATEWAY_REQUEST_URL,
+  targetsLocalGateway,
 } from "../utils.js";
 import { HARNESSES, type Harness } from "../harness-skills.js";
 // The supervisor and `runBackup` below are imported eagerly rather than
@@ -141,10 +145,10 @@ import {
   channelToDistTag,
   CLI_PACKAGE,
   completedDockerApplyState,
-  detectDockerInstall,
   detectDockerRoles,
   detectHostRoles,
   detectInstallMethod,
+  detectUpdateInstall,
   DOCKER_ENV_FILE,
   dockerApplyPlan,
   dockerPsSpec,
@@ -253,6 +257,7 @@ import {
   fleetUpdateSucceeded,
   runFleetUpdate,
   type FleetUpdateSummary,
+  type FleetUpdateDeps,
 } from "../update/fleet.js";
 import { UpdateProcessCleanupUncertainError } from "../update/process-cleanup.js";
 import { runBackup } from "./backup.js";
@@ -2047,6 +2052,8 @@ export async function runWithUpdateLock<T>(
 ): Promise<T> {
   // An installation another program manages is updated by that program.
   refuseManagedRuntime(configDir, "runtime.update", { preview: dryRun });
+  // Only legacy source, npm and Docker installs may enter the in-place apply path.
+  await verifySetupOwner(configDir, null);
   if (dryRun) return action(undefined, { waitedMs: 0 });
   const handedOffId = env[UPDATE_LOCK_ENV]?.trim();
   if (opts.continuation && !handedOffId) {
@@ -4009,7 +4016,7 @@ export const continueAfterApplyCommand = defineCommand({
       id: String(ctx.args.id),
       env: process.env,
       ownVersion: readPackageVersion(import.meta.url),
-      detection: detectDockerInstall(configDir) ?? detectInstallMethod(process.argv[1] ?? ""),
+      detection: detectUpdateInstall(configDir, process.argv[1] ?? ""),
       interruptions: updateInterruptionRouter,
       prepare: async (install, offer, lock) => {
         lock?.setStep("continuing after the apply");
@@ -4169,18 +4176,35 @@ export const updateCommand = defineCommand({
     }
 
     const configDir = resolveUpdateConfigDir();
-    // A container install is read off the operator's config dir, and wins over
-    // the path-based detection: this command runs inside a one-shot updater
-    // container, so where its own entry script lives says nothing about how
-    // the daemons on this host are installed.
-    const plan = planUpdate(
-      detectDockerInstall(configDir) ?? detectInstallMethod(process.argv[1] ?? ""),
-      {
-        edge: Boolean(ctx.args.edge),
-        channel: String(ctx.args.channel ?? "stable"),
-        registry: typeof ctx.args.registry === "string" ? ctx.args.registry : undefined,
-      },
-    );
+    // The Docker updater identifies its project through the config directory.
+    // A standalone package cannot inherit that authority by sharing a config.
+    const entry = process.argv[1] ?? "";
+    const install = detectUpdateInstall(configDir, entry);
+    const plan = planUpdate(install, {
+      edge: Boolean(ctx.args.edge),
+      channel: String(ctx.args.channel ?? "stable"),
+      registry: typeof ctx.args.registry === "string" ? ctx.args.registry : undefined,
+    });
+    if (ctx.args.fleet && isDistribution(install)) {
+      // Never run the package manager here. Verify both the gateway and the
+      // installed CLI before asking the gateway to update any collectors.
+      if (ctx.rawArgs.some((arg) => !["--fleet", "--yes"].includes(arg)))
+        throw new CliError(
+          "Use only --fleet and optionally --yes after upgrading this package and restarting its gateway.",
+          EXIT_USER_ERROR,
+        );
+      refuseManagedRuntime(configDir, "runtime.update");
+      const version = await packagedGatewayVersion(configDir, entry);
+      await ensureGatewayTrust({ gatewayUrl: GATEWAY_REQUEST_URL, configDir });
+      return commandFleet(
+        {
+          updateHost: () => Promise.resolve(),
+          hostVersion: () => version,
+        },
+        yes,
+        false,
+      );
+    }
     if (plan.kind === "manual") {
       for (const line of manualUpdateInstructions()) {
         console.log(line);
@@ -4383,58 +4407,88 @@ export const updateCommand = defineCommand({
       );
     }
     await ensureTrust();
-    const summary = await runFleetUpdate({
-      updateHost,
-      servedVersion: async () => {
-        const health = await gatewayJson<{ version?: string }>("/health");
-        if (!health.version)
-          throw new CliError(`${c.red}The gateway reported no version.${c.reset}`, EXIT_FAILURE);
-        return health.version;
-      },
-      // On `--edge` there is no release number to compare against, so the
-      // served-version check is skipped and the gateway's own target stands.
-      hostVersion: () => landedVersion,
-      hostCommit: () => landedCommit,
-      plan: () =>
-        targetCommit
-          ? gatewayJson<FleetUpdatePlan>("/admin/fleet/update/plan", {
-              method: "POST",
-              body: JSON.stringify({ commit: targetCommit }),
-            })
-          : gatewayJson<FleetUpdatePlan>("/admin/fleet/update"),
-      connectedPlan: () => gatewayJson<FleetUpdatePlan>("/admin/fleet/update"),
-      command: async (deviceIds) =>
-        (
-          await gatewayJson<{ devices: FleetUpdateOutcome[] }>("/admin/fleet/update", {
-            method: "POST",
-            body: JSON.stringify({
-              deviceIds,
-              ...(targetCommit ? { commit: targetCommit } : {}),
-              ...(allowRewind ? { allowRewind: true } : {}),
-            }),
-          })
-        ).devices,
-      approve: (message) => approveInteractive(message, yes),
-      log: (line) => console.log(line),
-      now: () => Date.now(),
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    }).catch((err) => {
-      if (err instanceof FleetUpdateRefused) {
-        throw new CliError(`${c.red}${err.message}${c.reset}`, EXIT_USER_ERROR);
-      }
-      throw err;
-    });
-    console.log(fleetSummaryLine(summary));
-    if (!fleetUpdateSucceeded(summary)) {
-      const names = [...summary.failed.map((f) => f.name), ...summary.unanswered].join(", ");
-      throw new CliError(
-        `${c.red}The fleet update did not finish on ${names}. Each row above says why; ` +
-          `fix it on that host or run \`omnesis update --fleet\` again.${c.reset}`,
-        EXIT_FAILURE,
-      );
-    }
+    await commandFleet(
+      { updateHost, hostVersion: () => landedVersion, hostCommit: () => landedCommit },
+      yes,
+      allowRewind,
+      targetCommit,
+    );
   },
 });
+
+async function packagedGatewayVersion(configDir: string, entry: string) {
+  const binding = distributionService(entry);
+  if (!binding)
+    throw new CliError("Run --fleet from the installed gateway package.", EXIT_USER_ERROR);
+  const record = await verifySetupOwner(configDir, binding, true);
+  const version = readPackageVersion(import.meta.url);
+  if (
+    record?.phase !== "configured" ||
+    record.role === "collector" ||
+    !targetsLocalGateway() ||
+    !gatewayRunning(configDir) ||
+    !isResolvedVersion(version)
+  )
+    throw new CliError(
+      "Run --fleet on the configured gateway host after upgrading its package and restarting its gateway.",
+      EXIT_USER_ERROR,
+    );
+  return version;
+}
+
+async function commandFleet(
+  host: Pick<FleetUpdateDeps, "updateHost" | "hostVersion" | "hostCommit">,
+  yes: boolean,
+  allowRewind: boolean,
+  targetCommit?: string,
+) {
+  const summary = await runFleetUpdate({
+    ...host,
+    servedVersion: async () => {
+      const health = await gatewayJson<{ version?: string }>("/health");
+      if (!health.version)
+        throw new CliError(`${c.red}The gateway reported no version.${c.reset}`, EXIT_FAILURE);
+      return health.version;
+    },
+    plan: () =>
+      targetCommit
+        ? gatewayJson<FleetUpdatePlan>("/admin/fleet/update/plan", {
+            method: "POST",
+            body: JSON.stringify({ commit: targetCommit }),
+          })
+        : gatewayJson<FleetUpdatePlan>("/admin/fleet/update"),
+    connectedPlan: () => gatewayJson<FleetUpdatePlan>("/admin/fleet/update"),
+    command: async (deviceIds) =>
+      (
+        await gatewayJson<{ devices: FleetUpdateOutcome[] }>("/admin/fleet/update", {
+          method: "POST",
+          body: JSON.stringify({
+            deviceIds,
+            ...(targetCommit ? { commit: targetCommit } : {}),
+            ...(allowRewind ? { allowRewind: true } : {}),
+          }),
+        })
+      ).devices,
+    approve: (message) => approveInteractive(message, yes),
+    log: (line) => console.log(line),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  }).catch((err) => {
+    if (err instanceof FleetUpdateRefused) {
+      throw new CliError(`${c.red}${err.message}${c.reset}`, EXIT_USER_ERROR);
+    }
+    throw err;
+  });
+  console.log(fleetSummaryLine(summary));
+  if (!fleetUpdateSucceeded(summary)) {
+    const names = [...summary.failed.map((f) => f.name), ...summary.unanswered].join(", ");
+    throw new CliError(
+      `${c.red}The fleet update did not finish on ${names}. Each row above says why; ` +
+        `fix it on that host or run \`omnesis update --fleet\` again.${c.reset}`,
+      EXIT_FAILURE,
+    );
+  }
+}
 
 /** One line accounting for every device the fleet update commanded. */
 function fleetSummaryLine(summary: FleetUpdateSummary): string {

@@ -478,3 +478,92 @@ describe("the migration", () => {
     }
   });
 });
+
+describe("following up firings that wait for a keeper's next poll", () => {
+  const CLOSED = 10 * 60_000;
+
+  function inboxFiring(id: string, at: number, watchId = "watch-1"): void {
+    firing(id, at, { route: "plugin", routedAt: at });
+    db.prepare(
+      `INSERT INTO mcp_events (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id, data_json, occurred_at, created_at)
+       VALUES ('grant-a', ?, ?, 'sub-1', ?, ?, '{}', ?, ?)`,
+    ).run(WATCH_FIRED_EVENT, `evt_${id}`, id, watchId, at, at);
+  }
+
+  function polled(input: {
+    at: number;
+    id?: string;
+    ticketId?: string | null;
+    watchId?: string | null;
+    agent?: string | null;
+  }): void {
+    db.prepare(
+      `INSERT INTO mcp_event_polls (id, access_grant_id, ticket_id, watch_id, host_issuer, host_person, host_agent, last_polled_at)
+       VALUES (?, 'grant-a', ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      input.id ?? `pl_${Math.random()}`,
+      input.ticketId ?? null,
+      input.watchId ?? null,
+      input.agent ? "https://host.example.com" : null,
+      input.agent ? "person:maya" : null,
+      input.agent ?? null,
+      input.at,
+    );
+  }
+
+  beforeEach(() => {
+    db.prepare(
+      `INSERT INTO subscriptions (id, integration_device_id, owner_id, workflow_id, client_request_id, request_fingerprint, status, created_at, updated_at)
+       VALUES ('sub-1', 'device-1', 'owner-1', 'workflow-1', 'req-1', 'fp-1', 'active', ?, ?)`,
+    ).run(NOW, NOW);
+  });
+
+  it("does not count a keeper that polled within a day as away, and leaves it to the half-hour rule", () => {
+    inboxFiring("f1", NOW);
+    polled({ at: NOW - 60 * 60_000 });
+    expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 })).toEqual([]);
+    expect(
+      claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS, limit: 10 }).map((f) => f.reason),
+    ).toEqual(["unhandled"]);
+  });
+
+  it("never follows up a firing the poll picked up and an agent asked about", () => {
+    inboxFiring("f1", NOW);
+    polled({ at: NOW });
+    recordFiringDelivered(db, "f1", NOW + 1);
+    recordFiringHandled(db, "f1", NOW + 2);
+    expect(claimFiringFollowUps(db, { now: NOW + 2 * UNHANDLED_AFTER_MS, limit: 10 })).toEqual([]);
+  });
+
+  it("counts a keeper that last polled more than a day ago as away", () => {
+    inboxFiring("f1", NOW);
+    polled({ at: NOW - 24 * 60 * 60_000 });
+    expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 }).map((f) => f.reason)).toEqual(
+      ["session_closed"],
+    );
+  });
+
+  it("does not count a poll of another watch, another keeper, or a revoked ticket", () => {
+    inboxFiring("f1", NOW);
+    polled({ at: NOW, watchId: "watch-2", ticketId: "ticket-other" });
+    polled({ at: NOW, agent: "instance:1" });
+    db.prepare(
+      `INSERT INTO mcp_event_tickets (id, token_hash, access_grant_id, watch_id, created_at, revoked_at)
+       VALUES ('ticket-revoked', 'hash-revoked', 'grant-a', 'watch-1', ?, ?)`,
+    ).run(NOW, NOW);
+    polled({ at: NOW, watchId: "watch-1", ticketId: "ticket-revoked" });
+    expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 }).map((f) => f.reason)).toEqual(
+      ["session_closed"],
+    );
+  });
+
+  it("counts a live ticket's poll of the watch", () => {
+    inboxFiring("f1", NOW);
+    db.prepare(
+      `INSERT INTO mcp_event_tickets (id, token_hash, access_grant_id, watch_id, created_at)
+       VALUES ('ticket-live', 'hash-live', 'grant-a', 'watch-1', ?)`,
+    ).run(NOW);
+    polled({ at: NOW, watchId: "watch-1", ticketId: "ticket-live" });
+    expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 })).toEqual([]);
+  });
+});

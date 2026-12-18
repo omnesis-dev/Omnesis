@@ -8,13 +8,14 @@ import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { authorizeMcpClient } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 describe("keyword search without an embedding model", () => {
   let harness: SyntheticE2EHarness;
   beforeAll(async () => {
     harness = new SyntheticE2EHarness({ gatewayMode: "stable", universe: "e2e-minimal" });
     await harness.start();
-  }, 90_000);
+  }, gatewayBootBudgetMs() + 90_000);
   afterAll(async () => {
     await harness?.destroy();
   });
@@ -92,7 +93,7 @@ describe("lexical and semantic assignment transitions", () => {
       embedderBackend: "fake",
     });
     await harness.start();
-  }, 90_000);
+  }, gatewayBootBudgetMs() + 90_000);
   afterAll(async () => {
     await harness?.destroy();
   });
@@ -204,7 +205,7 @@ describe("first semantic assignment after lexical-only startup", () => {
       extraInference: { assignments: { embedder: "local/nomic-embed-text-v1.5.Q8_0" } },
     });
     await harness.start();
-  }, 90_000);
+  }, gatewayBootBudgetMs() + 90_000);
   afterAll(async () => {
     await harness?.destroy();
   });

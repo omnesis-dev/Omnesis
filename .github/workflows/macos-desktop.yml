@@ -35,10 +35,10 @@ jobs:
             ui_tests: false
             system_icons: false
     runs-on: ${{ matrix.os }}
-    # A cold Intel build includes analytics, both Swift configurations, Go and runtime qualification.
+    # A cold Intel build can spend 100 minutes on analytics and reach app assembly at 270 minutes.
     # A cold ARM build can spend 20 minutes on analytics and reach archiving at 90 minutes.
     # Both app inventories and archives still run after runtime qualification; command timeouts apply.
-    timeout-minutes: ${{ matrix.arch == 'x64' && 270 || 135 }}
+    timeout-minutes: ${{ matrix.arch == 'x64' && 330 || 135 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -199,6 +199,10 @@ jobs:
           node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --analytics-cache "$RUNNER_TEMP/desktop-analytics" --runtime-exec macos-experimental/build/Build/Products/Release/OmnesisRuntimeExec
           package_phase runtime-smoke
           node scripts/desktop/smoke-runtime.mjs --runtime "$RUNNER_TEMP/desktop-runtime"
+          package_phase headless-coexistence
+          node scripts/runtime/prepare-headless.mjs --no-build --out "$RUNNER_TEMP/headless-peer" --cache "$RUNNER_TEMP/desktop-node-cache"
+          node scripts/runtime/installed-smoke.mjs --cli "$RUNNER_TEMP/headless-peer/bin/omnesis" --desktop-runtime "$RUNNER_TEMP/desktop-runtime"
+          node -e 'require("node:fs").rmSync(process.argv[1], { recursive: true, force: true })' "$RUNNER_TEMP/headless-peer"
           package_phase release-assembly
           node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos-experimental/build/Build/Products/Release/Omnesis.app --out "$RUNNER_TEMP/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
           package_phase release-archive
@@ -238,6 +242,9 @@ jobs:
   external-ax-control:
     name: External AX control diagnostic (${{ matrix.label }}; not the full native gate)
     # On Intel it keeps recording the runner's UI-query timeout without failing the run.
+    # The four diagnostic steps absorb their own failure there, so the job reports success
+    # and pull requests show no red check for an expected result; the receipts still record
+    # the outcome. Job-level continue-on-error covers any other step that fails on Intel.
     continue-on-error: ${{ matrix.arch == 'x64' }}
     strategy:
       fail-fast: false
@@ -253,7 +260,7 @@ jobs:
             artifact: intel
     runs-on: ${{ matrix.os }}
     # Every step carries its own timeout, so on Intel an overrun fails that step, which
-    # continue-on-error absorbs. The step caps sum to 132 minutes; the Intel job cap sits
+    # continue-on-error (the step's own, else the job's) absorbs. The step caps sum to 132 minutes; the Intel job cap sits
     # above that plus job setup and post-steps, so it never fires and never cancels the lane.
     # Apple silicon keeps its strict 20-minute budget.
     timeout-minutes: ${{ matrix.arch == 'x64' && 150 || 20 }}
@@ -382,6 +389,7 @@ jobs:
       - name: Run only the opted-in external AX comparison
         timeout-minutes: 15
         id: control-test
+        continue-on-error: ${{ matrix.arch == 'x64' }}
         working-directory: macos-experimental
         env:
           TEST_RUNNER_OMNESIS_EXTERNAL_AX_CONTROL_DIAGNOSTIC: "1"
@@ -402,6 +410,7 @@ jobs:
             -only-testing:OmnesisDesktopUITests/DesktopExternalAXControlUITests/testStandardAppKitThenOwnedOmnesisCanBeQueriedInOneRunnerMethod \
             -resultBundlePath build/ExternalAXControl.xcresult test-without-building
       - name: Require exactly one passed diagnostic and no skip
+        continue-on-error: ${{ matrix.arch == 'x64' }}
         timeout-minutes: 2
         if: ${{ always() && steps.control-build.outcome == 'success' }}
         run: |
@@ -495,6 +504,7 @@ jobs:
       - name: Audit only the opted-in native chrome control
         timeout-minutes: 15
         id: chrome-audit-test
+        continue-on-error: ${{ matrix.arch == 'x64' }}
         if: ${{ !cancelled() && steps.control-build.outcome == 'success' }}
         working-directory: macos-experimental
         env:
@@ -522,6 +532,7 @@ jobs:
             -only-testing:OmnesisDesktopUITests/DesktopExternalAXControlUITests/testNativeChromeParityHasAccessibleDescriptionsHierarchyAndActions \
             -resultBundlePath build/NativeChromeAuditControl.xcresult test-without-building
       - name: Require exactly one passed chrome audit and no skip
+        continue-on-error: ${{ matrix.arch == 'x64' }}
         timeout-minutes: 2
         if: ${{ !cancelled() && steps.control-build.outcome == 'success' }}
         run: |

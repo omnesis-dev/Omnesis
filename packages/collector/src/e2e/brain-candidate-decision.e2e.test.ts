@@ -17,10 +17,10 @@ import { knowledgePuppet } from "./brain-bench/knowledge-puppet.js";
 import { emitNextPlanned, structuredData } from "./brain-bench/puppet-plan.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
 
-// A test here boots a gateway twice in its body, and each
+// A test here boots a gateway up to three times in its body, and each
 // boot may take the whole shared boot budget; the fixed part covers the rest of
 // the test's work.
-vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 90_000 });
+vi.setConfig({ testTimeout: 3 * gatewayBootBudgetMs() + 90_000 });
 
 compressCognitionCadences();
 const candidateId = "candidate-observatory-kit";
