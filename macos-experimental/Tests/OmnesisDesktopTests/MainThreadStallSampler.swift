@@ -10,6 +10,9 @@ final class MainThreadStallSampler: @unchecked Sendable {
     private let lock = NSLock()
     private var lastBeat = ContinuousClock.now
     private var running = false
+    /// Each start gets its own watcher; a watcher from an earlier start ends once a newer one exists.
+    private var generation = 0
+    private var reported = false
     private let label: String
     private let stallAfter: Duration
 
@@ -18,17 +21,23 @@ final class MainThreadStallSampler: @unchecked Sendable {
         self.stallAfter = stallAfter
     }
 
+    /// Starts watching; the first stall of this sampler's lifetime is sampled and reported once.
     func start() {
-        lock.withLock {
+        let watcher: Int = lock.withLock {
             lastBeat = .now
             running = true
+            generation += 1
+            return generation
         }
         Thread.detachNewThread { [self] in
             while true {
                 Thread.sleep(forTimeInterval: 0.5)
-                let (active, stalled) = lock.withLock { (running, ContinuousClock.now - lastBeat > stallAfter) }
+                let (active, stalled) = lock.withLock {
+                    (running && generation == watcher && !reported, ContinuousClock.now - lastBeat > stallAfter)
+                }
                 guard active else { return }
                 if stalled {
+                    lock.withLock { reported = true }
                     report(sampleMainThread())
                     return
                 }
