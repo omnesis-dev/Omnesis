@@ -5,6 +5,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -307,6 +308,11 @@ test.skipIf(!supported.includes(platform))(
       await expect(run()).rejects.toThrow(/exceeds/);
       expect(readdirSync(cache)).toEqual([]);
       rmSync(cache, { recursive: true });
+      const local = join(root, ".local");
+      chmodSync(local, 0o775);
+      await expect(run()).rejects.toThrow(/\.local for the npm runtime cache/);
+      expect(existsSync(cache)).toBe(false);
+      chmodSync(local, 0o700);
       symlinkSync(root, cache);
       await expect(run()).rejects.toThrow(/runtime cache/);
     } finally {

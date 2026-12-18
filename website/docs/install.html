@@ -243,7 +243,11 @@
             <code>npm install -g @omnesis/omnesis</code>. The first command downloads the matching
             runtime from GitHub and checks its size and SHA-256 digest. For offline setup, set
             <code>OMNESIS_RUNTIME_ARCHIVE</code> to the absolute path of that same release archive
-            before the first command.
+            before the first command. The launcher stores the runtime in
+            <code>~/.local/share/omnesis/npm</code>. Each directory from <code>~/.local</code>
+            down must belong to you and prevent other users from writing. If the launcher names an
+            unsafe directory, review its permissions before retrying. Avoid changing permissions
+            recursively on a shared directory.
           </li>
           <li>
             <strong>Archive.</strong> Extract the matching macOS or Linux archive into a permanent

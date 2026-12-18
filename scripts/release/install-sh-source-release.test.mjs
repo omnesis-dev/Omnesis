@@ -164,6 +164,44 @@ beforeEach(() => {
 afterEach(() => rmSync(fixture, { recursive: true, force: true }));
 
 describe("install.sh source releases", () => {
+  test("a group-writable umask leaves new launcher directories safe for npm without changing existing directories", () => {
+    const home = join(fixture, "home-private-launcher");
+    const local = join(home, ".local");
+    mkdirSync(home);
+    const run = () =>
+      execFileSync(
+        "/bin/sh",
+        [
+          "-c",
+          'umask 0002; exec /bin/sh "$@"',
+          "installer-test",
+          installer,
+          "--client-only",
+          "--no-keyring",
+          "--reconfigure",
+        ],
+        {
+          env: {
+            ...process.env,
+            HOME: home,
+            OMNESIS_CONFIG_DIR: join(home, ".config/omnesis"),
+            OMNESIS_SOURCE_DIR: join(home, "checkout"),
+            OMNESIS_REPO_URL: fixture,
+            PATH: `${join(fixture, "fake-bin")}:${process.env.PATH}`,
+          },
+        },
+      );
+    run();
+    for (const dir of [local, join(local, "bin"), join(local, "lib"), join(local, "lib/omnesis")]) {
+      expect(statSync(dir).mode & 0o022, dir).toBe(0);
+    }
+    // An existing shared directory is the user's choice. The npm launcher
+    // checks it independently and refuses to activate under unsafe modes.
+    chmodSync(local, 0o775);
+    run();
+    expect(statSync(local).mode & 0o777).toBe(0o775);
+  });
+
   test("a refusal from the actual installed renderer leaves the bootstrap and applying state intact", () => {
     const renderer = join(fixture, "packages/cli/src/update/source-launcher.ts");
     writeFileSync(

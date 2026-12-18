@@ -131,7 +131,6 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
-          HOMEBREW_NO_INSTALL_FROM_API: "1"
           HOMEBREW_NO_ANALYTICS: "1"
         run: |
           tap="$RUNNER_TEMP/homebrew-local"
@@ -153,8 +152,6 @@ jobs:
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
         run: exec node scripts/desktop/test-account-container.mjs --headless-peer "$RUNNER_TEMP/installed"
       - name: Switch every installation pair with a live gateway and collector
-        env:
-          HOMEBREW_NO_INSTALL_FROM_API: "1"
         run: |
           # The matrix retains several separate installations on the same host.
           rm -rf -- "$RUNNER_TEMP/installed"

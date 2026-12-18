@@ -33,7 +33,7 @@ function privateCache() {
     const info = lstatSync(root);
     if (!info.isDirectory() || info.uid !== process.getuid() || info.mode & 0o022) {
       throw new Error(
-        "The npm runtime cache requires owned, non-writable-by-others directories under ~/.local/share.",
+        `Cannot use ${root} for the npm runtime cache. Check that it is a real directory owned by you and writable only by you.`,
       );
     }
   }

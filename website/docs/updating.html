@@ -587,6 +587,15 @@
           </li>
         </ol>
         <p>
+          Keep all services for this installation running until the command stops them. If a power
+          loss interrupts a switch, check for <code>method-switch-recovery.json</code> in the
+          configuration directory. It contains private copies of the original and intended files.
+          Keep it private. Stop the affected services before repairing inconsistent definitions. If
+          the new version might have started, repair forward using the new launcher and matching
+          service files. Never start an older version against that library. Keep the backup until
+          both the gateway and the paired devices are healthy.
+        </p>
+        <p>
           To prepare a source target, run
           <code>curl -fsSL https://omnesis.dev/install.sh | sh -s -- --prepare-source</code>. This
           builds a new checkout in <code>~/omnesis</code> and prints the

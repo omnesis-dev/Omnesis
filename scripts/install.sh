@@ -1714,8 +1714,10 @@ shell_single_quote() {
 }
 
 write_source_update_lock_helper() {
+  # A later npm install needs ~/.local to be writable only by its owner,
+  # even with umask 002. Leave existing directory permissions unchanged.
   LOCK_LIB_DIR="$HOME/.local/lib/omnesis"
-  mkdir -p "$LOCK_LIB_DIR"
+  ( umask 077; mkdir -p "$LOCK_LIB_DIR" )
   UPDATE_LOCK_HELPER="$LOCK_LIB_DIR/update-lock.cjs"
   UPDATE_LOCK_HELPER_TMP="$(mktemp "$LOCK_LIB_DIR/.update-lock.XXXXXX")" || fail "Could not create the update lock helper."
   chmod 600 "$UPDATE_LOCK_HELPER_TMP"
@@ -2425,7 +2427,7 @@ write_source_wrapper() {
   SOURCE_ROOT="$1"
   write_source_update_lock_helper
   BIN_DIR="$(dirname "${NATIVE_LAUNCHER:-$HOME/.local/bin/omnesis}")"
-  mkdir -p "$BIN_DIR"
+  ( umask 077; mkdir -p "$BIN_DIR" )
   OMNESIS_BIN="${NATIVE_LAUNCHER:-$HOME/.local/bin/omnesis}"
   SOURCE_WRAPPER_TMP="$(mktemp "$BIN_DIR/.omnesis.XXXXXX")" || fail "Could not create a private temporary source launcher."
   chmod 600 "$SOURCE_WRAPPER_TMP"
@@ -2549,7 +2551,7 @@ plan_beside_docker() {
 # `update`, which rewrites that launcher. `uninstall` is handled here, from
 # what this installer wrote, so it can only ever remove this collector.
 write_beside_docker_shim() {
-  mkdir -p "$(dirname "$BESIDE_SHIM")"
+  ( umask 077; mkdir -p "$(dirname "$BESIDE_SHIM")" )
   # The directory of the node this install built with: a shell that is not a
   # login shell (ssh running one command, cron) may have no node on PATH.
   BESIDE_NODE="$(command -v node 2>/dev/null || true)"
@@ -2804,7 +2806,7 @@ prepare_package_wrapper() {
     warn "$HOME/.local/bin contains a symlink or non-directory path; $SOURCE_WRAPPER was left unchanged."
     return 1
   }
-  mkdir -p "$HOME/.local/bin" || {
+  ( umask 077; mkdir -p "$HOME/.local/bin" ) || {
     warn "Could not create $HOME/.local/bin; $SOURCE_WRAPPER was left unchanged."
     return 1
   }
