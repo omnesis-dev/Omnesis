@@ -26,7 +26,7 @@ import {
   writeScope,
   SourceId,
 } from "@omnesis/types";
-import { createDatabase } from "../../db.js";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createServer } from "../../server.js";
 import { AnalyticsDb } from "../../analytics-db.js";
 import { resetOwnedWebDomains } from "../../owned-web-domains.js";
@@ -173,7 +173,7 @@ beforeEach(async () => {
   dbPath = join(tmpdir(), `omnesis-previews-test-${randomUUID()}.db`);
   previewPath = join(tmpdir(), `omnesis-previews-test-${randomUUID()}.previews.db`);
   analyticsPath = join(tmpdir(), `omnesis-previews-test-${randomUUID()}.duckdb`);
-  db = createDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath);
   store = DocumentPreviewStore.open(previewPath, null);
   analyticsDb = new AnalyticsDb(analyticsPath);
   await analyticsDb.open();
