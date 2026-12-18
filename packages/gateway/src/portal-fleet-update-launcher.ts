@@ -82,6 +82,9 @@ export function portalFleetUpdateCapability(
   if (!release || (!release.updateAvailable && !options.allowCurrentTarget)) {
     return unsupported("No newer stable release is available from a successful release check.");
   }
+  if (["brew", "apt", "npm-platform"].includes(release.installMethod)) {
+    return unsupported("Run omnesis update on the gateway host to update its package.");
+  }
   if (release.installMethod === "docker") {
     return unsupported(
       "Container gateways must be updated from the host with `omnesis update --fleet`.",

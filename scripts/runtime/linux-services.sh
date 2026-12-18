@@ -61,6 +61,7 @@ health() {
 "${setup[@]}" > setup.log
 health "$1"
 pid=$(systemctl --user show -p MainPID --value omnesis-gateway)
+omnesis update --dry-run | grep 'No newer version in apt'
 "${setup[@]}" | grep 'Already configured'
 if omnesis setup --role both --no-prompt --no-model; then exit 1; fi
 [[ $pid == "$(systemctl --user show -p MainPID --value omnesis-gateway)" ]]

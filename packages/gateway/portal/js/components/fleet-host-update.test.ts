@@ -98,6 +98,15 @@ describe("FleetHostUpdate", () => {
     await vi.waitFor(() => expect(getHostFleetUpdate).toHaveBeenCalled());
   }
 
+  test("a package update shows the local command even when the fleet plan is unavailable", async () => {
+    getHostFleetUpdate.mockResolvedValue({ plan: { supported: false }, operation: null });
+    await act(async () => {
+      render(h(FleetHostUpdate, { releaseUpdate: { ...release, packageManaged: true } }), host);
+    });
+    expect(host.querySelector("code")?.textContent).toBe("omnesis update");
+    expect(host.querySelector("button")).toBeNull();
+  });
+
   test("reviews the exact gateway and device transition before starting the opaque plan", async () => {
     getHostFleetUpdate
       .mockResolvedValueOnce({ plan: null, operation: null })

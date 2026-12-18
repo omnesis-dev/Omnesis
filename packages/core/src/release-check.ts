@@ -30,7 +30,7 @@ export type InstallMethod =
 
 export type ReleaseInstallMethod = Exclude<
   InstallMethod["method"],
-  "unknown" | Distribution["method"]
+  "unknown" | "archive" | "invalid-distribution"
 >;
 
 /** Last successful answer from the gateway-owned release check. */

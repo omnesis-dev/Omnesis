@@ -276,6 +276,7 @@ export function FleetHostUpdate({ releaseUpdate }) {
   const visible = operation != null ? detailsOpen || !completedSuccessExpired : releaseUpdate != null;
   if (!visible) return null;
 
+  const updateCommand = html`<code>${releaseUpdate?.packageManaged ? "omnesis update" : "omnesis update --fleet"}</code>`;
   const supported = plan?.supported === true;
   const unsupported = plan?.supported === false;
   const active = operationActive(operation);
@@ -315,26 +316,23 @@ export function FleetHostUpdate({ releaseUpdate }) {
           `
         : html`
             <span>${tRich("settings.fleet.available", { version: html`<strong>${releaseUpdate.latestVersion}</strong>` })}</span>
-            ${unsupported
-              ? html`
-                  <button class="btn-tiny" disabled>${t("settings.fleet.updateFleet")}</button>
-                  <span>${plan.unsupportedReason ?? t("settings.fleet.cannotSelfUpdate")}</span>
-                  <code>omnesis update --fleet</code>
-                `
-              : html`
-                  <button
-                    class="btn-tiny fleet-host-update-button"
-                    disabled=${checking || active}
-                    onClick=${reviewPlan}
-                  >${checking ? t("settings.fleet.checking") : t("settings.fleet.updateFleet")}</button>
-                  ${error
-                    ? html`<span class="fleet-host-update-error">${error}</span>
-                        <code>omnesis update --fleet</code>`
-                    : null}
-                  ${!supported && !checking && !error
-                    ? html`<code>omnesis update --fleet</code>`
-                    : null}
-                `}
+            ${releaseUpdate.packageManaged
+              ? updateCommand
+              : unsupported
+                ? html`
+                    <button class="btn-tiny" disabled>${t("settings.fleet.updateFleet")}</button>
+                    <span>${plan.unsupportedReason ?? t("settings.fleet.cannotSelfUpdate")}</span>
+                    ${updateCommand}
+                  `
+                : html`
+                    <button
+                      class="btn-tiny fleet-host-update-button"
+                      disabled=${checking || active}
+                      onClick=${reviewPlan}
+                    >${checking ? t("settings.fleet.checking") : t("settings.fleet.updateFleet")}</button>
+                    ${error ? html`<span class="fleet-host-update-error">${error}</span>` : null}
+                    ${error || (!supported && !checking) ? updateCommand : null}
+                  `}
           `}
     </div>
 

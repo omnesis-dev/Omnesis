@@ -232,6 +232,10 @@ async function exercise() {
   const record = JSON.parse(before);
   assert.equal(record.phase, "configured");
   assert.equal(record.role, "gateway");
+  if (record.method === "brew") {
+    // Read the installed tap through the compiled CLI before any services start.
+    assert.match(await gateway.run("update", "--dry-run"), /No newer version in brew/);
+  }
   await gateway.conflict(values.cli, "both");
   // In mixed-package CI the archive also tries to configure a library
   // already assigned to npm or Homebrew. Neither attempt can change its owner.
