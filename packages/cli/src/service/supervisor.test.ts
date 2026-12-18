@@ -626,19 +626,6 @@ describe("LaunchdSupervisor", () => {
     await expect(sup.stop("gateway")).rejects.toThrow(/still running .* after launchctl bootout/);
   });
 
-  it("reload unloads, waits, re-registers the existing plist and restarts", async () => {
-    const { home, sup, calls } = make();
-    await sup.install(spec(home));
-    calls.length = 0;
-    await sup.reload("gateway");
-    expect(calls).toEqual([
-      ["launchctl", "bootout", "gui/501/dev.omnesis.gateway"],
-      ["launchctl", "print", "gui/501/dev.omnesis.gateway"],
-      ["launchctl", "bootstrap", "gui/501", sup.unitPath("gateway")],
-      ["launchctl", "kickstart", "gui/501/dev.omnesis.gateway"],
-    ]);
-  });
-
   describe("starting a job bootstrap just registered", () => {
     /**
      * A launchctl that behaves as launchd did on a hosted macOS runner:
@@ -686,7 +673,7 @@ describe("LaunchdSupervisor", () => {
               refusePlain -= 1;
               return Promise.resolve(EPERM);
             }
-            state = "running";
+            // Accepting the request does not imply the process is running.
             return Promise.resolve(ok);
           default:
             return Promise.resolve(ok);
@@ -705,6 +692,37 @@ describe("LaunchdSupervisor", () => {
       });
       return { home, sup, calls };
     }
+
+    it("reload unloads, waits, re-registers the existing plist and restarts", async () => {
+      const { home, sup, calls } = refusingLaunchctl({
+        spawn: "running",
+        refusePlain: 0,
+        printsUntilRunning: 2,
+      });
+      await sup.install(spec(home));
+      calls.length = 0;
+      await sup.reload("gateway");
+      expect(calls).toEqual([
+        ["launchctl", "bootout", "gui/501/dev.omnesis.gateway"],
+        ["launchctl", "print", "gui/501/dev.omnesis.gateway"],
+        ["launchctl", "bootstrap", "gui/501", sup.unitPath("gateway")],
+        ["launchctl", "kickstart", "gui/501/dev.omnesis.gateway"],
+        ["launchctl", "print", "gui/501/dev.omnesis.gateway"],
+        ["launchctl", "print", "gui/501/dev.omnesis.gateway"],
+      ]);
+    });
+
+    it("fails closed when a successful kickstart leaves the collector scheduled", async () => {
+      const { home, sup } = refusingLaunchctl({
+        spawn: "spawn scheduled",
+        refusePlain: 0,
+        startConfirmTimeoutMs: 0,
+      });
+      await sup.install(spec(home, { component: "collector" }));
+      await expect(sup.reload("collector")).rejects.toThrow(
+        /collector service did not start.*spawn scheduled/,
+      );
+    });
 
     it("install never kills the instance bootstrap spawned", async () => {
       const { home, sup, calls } = refusingLaunchctl({ spawn: "running", refusePlain: 0 });

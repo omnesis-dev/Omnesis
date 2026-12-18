@@ -184,7 +184,7 @@ export interface LaunchdDeps {
   sleep?: (ms: number) => Promise<void>;
   /** How long a stop waits for launchd to report the job gone. */
   stopTimeoutMs?: number;
-  /** How long a refused start waits for launchd to report the job running. */
+  /** How long a reload or refused start waits for launchd to report the job running. */
   startConfirmTimeoutMs?: number;
   /** The live gateway holding a config dir's lock. Tests substitute a fixture. */
   gatewayHolder?: (configDir: string) => GatewayLockHolder | null;
@@ -318,7 +318,9 @@ export class LaunchdSupervisor implements Supervisor {
     this.requireInstalled(component, instance);
     await this.bootoutAndWait(component, instance);
     await this.bootstrap(component, instance);
-    await this.startRegistered(component, instance);
+    // A successful kickstart can return while the replacement is still in
+    // xpcproxy. Reload callers verify service health immediately afterwards.
+    await this.startRegistered(component, instance, { confirm: true });
   }
 
   loadDefinition(component: ServiceComponent, instance?: string): Promise<boolean> {
@@ -497,20 +499,35 @@ export class LaunchdSupervisor implements Supervisor {
    * request is to have it running, which the RunAtLoad spawn may already
    * have done.
    */
-  private async startRegistered(component: ServiceComponent, instance?: string): Promise<void> {
+  private async startRegistered(
+    component: ServiceComponent,
+    instance?: string,
+    { confirm = false } = {},
+  ): Promise<void> {
     this.requireInstalled(component, instance);
     const target = this.target(component, instance);
     const res = await this.deps.exec("launchctl", ["kickstart", target]);
-    if (res.code === 0) return;
+    if (res.code === 0 && !confirm) return;
     const timeoutMs = this.deps.startConfirmTimeoutMs ?? LAUNCHD_START_CONFIRM_MS;
     const sleep =
       this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const deadline = Date.now() + timeoutMs;
+    let detail = "not loaded";
     for (;;) {
       const job = await this.deps.exec("launchctl", ["print", target]);
-      if (job.code === 0 && parseLaunchctlPrint(job.stdout).state === "running") return;
+      if (job.code === 0) {
+        const status = parseLaunchctlLiveness(job.stdout);
+        if (status.running) return;
+        detail = status.detail;
+      }
       if (Date.now() >= deadline) break;
       await sleep(LAUNCHD_POLL_MS);
+    }
+    if (res.code === 0) {
+      throw new CliError(
+        `The ${component} service did not start after reload (${detail}).`,
+        EXIT_FAILURE,
+      );
     }
     throw new CliError(
       `launchctl kickstart failed (${res.code}): ${res.stderr.trim()}`,
