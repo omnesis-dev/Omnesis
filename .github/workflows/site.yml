@@ -34,6 +34,11 @@ on:
       - "scripts/release/highest-version.mjs"
       - "wrangler.jsonc"
       - ".github/workflows/site.yml"
+  # Tag builds precede installer uploads. Rebuild from main after publication,
+  # without downloading artifacts or executing the triggering workflow's code.
+  workflow_run:
+    workflows: [release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -81,7 +86,11 @@ jobs:
 
   deploy:
     name: Deploy to Cloudflare
-    if: github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # One deploy at a time; a newer push replaces a deploy still waiting to run,
@@ -116,6 +125,14 @@ jobs:
 
       - name: Build the site from main and the newest release tag
         run: node scripts/site/build.mjs
+
+      - name: Resolve unlisted Mac downloads from published assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          gh api --paginate 'repos/omnesis-dev/Omnesis/releases?per_page=100' | jq -s . |
+            node scripts/site/desktop-downloads.mjs
 
       - name: wrangler deploy
         env:
