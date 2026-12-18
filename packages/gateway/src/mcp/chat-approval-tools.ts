@@ -33,7 +33,7 @@ import {
   inputRequired,
   inputResponse,
 } from "@modelcontextprotocol/server";
-import { chatApprovalMessage } from "../privacy/chat-approvals.js";
+import { chatApprovalMessage, chatApprovalTerminalMessage } from "../privacy/chat-approvals.js";
 import { APPROVAL_APP_HTML } from "./approval-app.js";
 import type { McpServer, InputRequiredResult } from "@modelcontextprotocol/server";
 import type { McpElicitationMode } from "../access/types.js";
@@ -57,6 +57,14 @@ export const APPROVAL_APP_MIME_TYPE = "text/html;profile=mcp-app";
 export const APPROVAL_APP_META_KEY = "dev.omnesis/approval";
 const UI_EXTENSION = "io.modelcontextprotocol/ui";
 const CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
+const CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
+/**
+ * Clients that ask the user about a form with no fields every time, as plain
+ * Accept and Decline, and show only the first rows of its message. Any other
+ * client gets a form with a required choice: some accept a form with no
+ * fields on their own when the user lets them run unattended.
+ */
+const PLAIN_FORM_CLIENTS: ReadonlySet<string> = new Set(["claude-code"]);
 const REQUEST_KEY = "omnesis_approval";
 const STATE_PREFIX = "omnesis-approval.v1:";
 
@@ -112,11 +120,16 @@ export function clientSupport(context: ChatApprovalCallContext): ClientSupport {
   return { modern: true, form, url, apps };
 }
 
+function takesPlainForm(context: ChatApprovalCallContext): boolean {
+  const name = record(record(context.mcpReq.envelope)?.[CLIENT_INFO])?.["name"];
+  return typeof name === "string" && PLAIN_FORM_CLIENTS.has(name);
+}
+
 const decisionContent = z.object({ decision: z.enum(["approve", "deny"]) });
 
 /** A call that answers an elicitation this module asked for. */
 export interface ReceivedChatApproval {
-  /** What the owner's form answer did; null for a link, a decline or a cancel. */
+  /** What the owner's form answer did; null when it carried no decision. */
   outcome: ChatApprovalOutcome | null;
   /**
    * The tool's own reference the elicitation was about (an Answer task, a
@@ -129,6 +142,8 @@ const stateSchema = z.object({
   t: z.string().max(64),
   r: z.string().max(128),
   s: z.string().min(1).max(160),
+  /** The form had no fields: accepting it approves and declining it denies. */
+  p: z.literal(true).optional(),
 });
 
 function chatApprovalState(context: ChatApprovalCallContext | undefined) {
@@ -146,8 +161,8 @@ function chatApprovalState(context: ChatApprovalCallContext | undefined) {
 /**
  * On a call that answers an elicitation this module asked for: applies the
  * owner's form answer to the approval it was about. A link's answer carries
- * no decision (the page made it); a declined or cancelled form leaves the
- * approval to Omnesis. Null when the call answers nothing of ours.
+ * no decision (the page made it); a cancelled form, or a declined one that
+ * had its own choice to deny, leaves the approval to Omnesis. Null when the call answers nothing of ours.
  *
  * The state is echoed by the client, so nothing in it is trusted: it names a
  * ticket, which decides only as the answer to a form offered on it to this
@@ -164,14 +179,20 @@ export async function receiveChatApproval(
   if (!state) return null;
   if (!binding) return { subject: state.s, outcome: null };
   const response = inputResponse(context.mcpReq.inputResponses, REQUEST_KEY);
-  const content =
-    response.kind === "elicit" && response.action === "accept"
-      ? acceptedContent(context.mcpReq.inputResponses, REQUEST_KEY, decisionContent)
+  const action = response.kind === "elicit" ? response.action : undefined;
+  const decision = state.p
+    ? action === "accept"
+      ? "approve"
+      : action === "decline"
+        ? "deny"
+        : undefined
+    : action === "accept"
+      ? acceptedContent(context.mcpReq.inputResponses, REQUEST_KEY, decisionContent)?.decision
       : undefined;
   return {
     subject: state.s,
-    outcome: content
-      ? await binding.service.decideByTicket(binding.grantId, state.t, state.r, content.decision)
+    outcome: decision
+      ? await binding.service.decideByTicket(binding.grantId, state.t, state.r, decision)
       : null,
   };
 }
@@ -201,26 +222,36 @@ export function offerChatApproval(
     if (!useForm && !(link && support.url)) continue;
     if (!binding.service.claimElicitation(binding.grantId, approval, useForm ? "form" : "url"))
       continue;
-    const message = chatApprovalMessage(approval.view, useForm ? approval.heldAnswer : null);
+    const plain = useForm && takesPlainForm(context);
+    const message = plain
+      ? chatApprovalTerminalMessage(
+          approval.view,
+          approval.heldAnswer,
+          // A watch is shown in full on the approval page itself.
+          binding.omnesisUrl(approval.view) ?? binding.linkUrl(approval.linkId),
+        )
+      : chatApprovalMessage(approval.view, useForm ? approval.heldAnswer : null);
     return inputRequired({
       inputRequests: {
         [REQUEST_KEY]: useForm
           ? inputRequired.elicit({
               message,
-              requestedSchema: {
-                type: "object",
-                properties: {
-                  decision: {
-                    type: "string",
-                    title: "Your decision",
-                    oneOf: [
-                      { const: "approve", title: approval.view.approveLabel },
-                      { const: "deny", title: approval.view.denyLabel },
-                    ],
+              requestedSchema: plain
+                ? { type: "object", properties: {} }
+                : {
+                    type: "object",
+                    properties: {
+                      decision: {
+                        type: "string",
+                        title: "Your decision",
+                        oneOf: [
+                          { const: "approve", title: approval.view.approveLabel },
+                          { const: "deny", title: approval.view.denyLabel },
+                        ],
+                      },
+                    },
+                    required: ["decision"],
                   },
-                },
-                required: ["decision"],
-              },
             })
           : inputRequired.elicitUrl({
               message: `${approval.view.title} Decide on the Omnesis approval page.`,
@@ -231,6 +262,7 @@ export function offerChatApproval(
         t: approval.ticket,
         r: approval.view.revision,
         s: subject,
+        ...(plain ? { p: true } : {}),
       })}`,
     });
   }

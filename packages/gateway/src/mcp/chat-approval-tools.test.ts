@@ -26,7 +26,7 @@ const TASK_ID = "task-fictional";
 const base = { workflowId: "wf-fictional", conversationId: "conv-fictional", taskId: TASK_ID };
 
 /** An approval of an answer, the way the privacy store's adapter serves it. */
-function answerFixture() {
+function answerFixture(heldAnswer = HELD_ANSWER) {
   let record: ApprovalHookPending = {
     kind: "answer",
     id: APPROVAL_ID,
@@ -37,7 +37,7 @@ function answerFixture() {
       question: "When is my next appointment?",
       workflowPurpose: "Plan the week",
       workflowName: "Weekly planning",
-      candidateAnswer: HELD_ANSWER,
+      candidateAnswer: heldAnswer,
       review: { findings: [{ description: "Mentions a health appointment." }] },
     },
   };
@@ -90,6 +90,8 @@ afterEach(async () => {
 interface Setup {
   mode?: ChatApprovalsBinding["mode"];
   capabilities?: Record<string, unknown>;
+  clientName?: string;
+  heldAnswer?: string;
   protocol?: "2026-07-28" | "2025-11-25";
   passkey?: boolean;
   elicit?: (request: { params: Record<string, unknown> }) => Record<string, unknown>;
@@ -100,11 +102,13 @@ interface Setup {
 async function setup({
   mode = "form",
   capabilities = { elicitation: { form: {}, url: {} } },
+  clientName = "fixture-client",
+  heldAnswer = HELD_ANSWER,
   protocol = "2026-07-28",
   elicit,
   allowed = () => true,
 }: Setup = {}) {
-  const fixture = answerFixture();
+  const fixture = answerFixture(heldAnswer);
   const service = new ChatApprovalService({
     adapters: [fixture.adapter],
     watchApprovalNeedsPasskey: () => false,
@@ -139,7 +143,7 @@ async function setup({
   const client =
     protocol === "2026-07-28"
       ? new Client(
-          { name: "fixture-client", version: "1" },
+          { name: clientName, version: "1" },
           {
             versionNegotiation: { mode: { pin: protocol } },
             defaultCacheTtlMs: 0,
@@ -204,6 +208,47 @@ describe("approvals in the agent's client", () => {
     const second = await built.ask();
     expect(second.structuredContent).toMatchObject({ status: "approval_required" });
     expect(built.elicitations).toHaveLength(1);
+  });
+
+  it.each([
+    ["accept", "approve", "released"],
+    ["decline", "deny", "denied"],
+  ])("takes %s on a plain form as %s", async (action, decision, status) => {
+    const built = await setup({ clientName: "claude-code", elicit: () => ({ action }) });
+    const result = await built.ask();
+    const [form] = built.elicitations;
+    expect(form!["requestedSchema"]).toMatchObject({ properties: {} });
+    expect(form!["message"]).toBe(`Share this answer with Research agent? ${HELD_ANSWER}`);
+    expect(built.decisions).toEqual([{ decision, authority: "mcp-form" }]);
+    expect(result.structuredContent).toMatchObject({ status });
+  });
+
+  it("leaves a plain form the user closed, or none was there to see, to Omnesis", async () => {
+    const built = await setup({ clientName: "claude-code", elicit: () => ({ action: "cancel" }) });
+    const result = await built.ask();
+    expect(built.decisions).toEqual([]);
+    expect(result.structuredContent).toMatchObject({ status: "approval_required" });
+  });
+
+  it("puts the address to read a long answer ahead of it, on one line", async () => {
+    const built = await setup({
+      clientName: "claude-code",
+      heldAnswer: ["Fictional agenda:", "1. Forecasts", "", "2. Travel ".repeat(40)].join("\n"),
+    });
+    await built.ask();
+    const message = String(built.elicitations[0]!["message"]);
+    expect(message).toMatch(
+      /^Share this answer with Research agent\? Read it in full: https:\/\/gateway\.example\.com\/portal\/audit\/approvals\/approval-fictional — Fictional agenda: · 1\. Forecasts · 2\. Travel/,
+    );
+    expect(message).not.toContain("\n");
+  });
+
+  it("never lets an accept without a choice approve for any other client", async () => {
+    // Some clients accept a form on their own, with no content, when running unattended.
+    const built = await setup({ elicit: () => ({ action: "accept", content: {} }) });
+    await built.ask().catch(() => {});
+    expect(built.elicitations[0]!["requestedSchema"]).toMatchObject({ required: ["decision"] });
+    expect(built.decisions).toEqual([]);
   });
 
   it("asks again about a request that changed after the first form", async () => {

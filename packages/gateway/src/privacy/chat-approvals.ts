@@ -365,6 +365,36 @@ export function chatApprovalMessage(view: ChatApprovalView, heldAnswer: string |
   ].join("\n\n");
 }
 
+/** What a narrow terminal shows of a message in the few rows a client may give it. */
+const TERMINAL_MESSAGE_CHARS = 200;
+
+/**
+ * The form message for a client that shows only the first rows of it, and
+ * cuts lines rather than wrapping them when there are several: one line, with
+ * what is being decided first. When it may not fit, the address to read it in
+ * full comes before the text, so the cut never takes the address.
+ */
+export function chatApprovalTerminalMessage(
+  view: ChatApprovalView,
+  heldAnswer: string | null,
+  readAt: string | undefined,
+): string {
+  const oneLine = (text: string) =>
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join(" · ");
+  const details = view.details.map((detail) => `${detail.label}: ${detail.value}`).join("\n");
+  const question =
+    view.kind === "answer" ? `Share this answer with ${view.requester}?` : view.title;
+  const body = oneLine(heldAnswer ?? details);
+  const whole = `${question} ${body}`;
+  if (whole.length <= TERMINAL_MESSAGE_CHARS && (heldAnswer !== null || !view.answerHeldInOmnesis))
+    return whole;
+  return readAt ? `${question} Read it in full: ${readAt} — ${body}` : whole;
+}
+
 /** The answer a pending answer approval would share; null for anything else. */
 function heldAnswerOf(kind: ChatApprovalKind, pending: ApprovalHookPending): string | null {
   if (kind !== "answer" || pending.status !== "pending") return null;
