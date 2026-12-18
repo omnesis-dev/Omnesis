@@ -203,7 +203,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             try await wait {
                 let chat = store.askChat(for: context)
                 self.recordChatState(chat)
-                return !chat.busy && chat.latestAnswerText?.contains("TEMPORARY-FORCED-FAILURE") == true
+                return !chat.busy && chat.latestAnswerText?.contains("Example reference: PROJECT-42") == true
             }
             phase = .completedAnswer
             try await wait {
