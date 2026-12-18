@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { helperProgram } from "../tailnet-helper/outputs.mjs";
 import { afterEach, expect, test, vi } from "vitest";
@@ -188,8 +188,8 @@ test("native build preserves the exact Release shell → runtime qualifier → a
     events = [];
   await mkdir(join(source, "packages/core"), { recursive: true });
   await writeFile(join(source, "packages/core/package.json"), '{"version":"1.2.3"}');
-  const run = (command, args) => {
-    events.push([command, args]);
+  const run = (command, args, options) => {
+    events.push([command, args, options]);
     if (command === "git") return sha;
     if (args[0] === "-version") return "Xcode 26.3\nBuild version invented";
     return "";
@@ -217,6 +217,8 @@ test("native build preserves the exact Release shell → runtime qualifier → a
     prepare,
     assemble,
   });
+  const generation = events.find(([command]) => command === "xcodegen");
+  expect(generation[2].env).toEqual({ ...releaseToolEnvironment(), USER: userInfo().username });
   const release = events.findIndex(
       (e) => e[0] === "/usr/bin/xcodebuild" && e[1].includes("Release"),
     ),

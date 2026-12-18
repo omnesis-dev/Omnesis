@@ -16,6 +16,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
+import { userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prepareRuntime } from "./prepare-runtime.mjs";
@@ -117,7 +118,8 @@ export async function buildDesktopRelease({
   const invoke = (command, args, capture = false) =>
     run(command, args, {
       cwd: source,
-      env: releaseToolEnvironment(),
+      // XcodeGen requires USER. Derive it from the runner account without inheriting CI secrets.
+      env: { ...releaseToolEnvironment(), USER: userInfo().username },
       encoding: "utf8",
       stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
       maxBuffer: 16 * 1024 * 1024,
