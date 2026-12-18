@@ -66,7 +66,9 @@ jobs:
           - { platform: darwin, arch: x64, runner: macos-26-intel }
           - { platform: darwin, arch: arm64, runner: macos-26 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # Intel compiles two source checkouts as well as the native release.
+    # The second source build alone can start 80 minutes into the job.
+    timeout-minutes: ${{ matrix.runner == 'macos-26-intel' && 150 || 90 }}
     env:
       TARGET_SHA: ${{ inputs.target_sha || github.sha }}
       TARGET: ${{ matrix.platform }}-${{ matrix.arch }}
