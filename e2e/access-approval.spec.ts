@@ -209,6 +209,7 @@ test("approving a request onto a new access level uses the access-level page's d
     "Direct data",
     "New sources",
     "Answer release",
+    "MCP elicitation",
   ]);
   await page
     .locator(".access-review-decisions .guided-review-decision")
