@@ -8,6 +8,7 @@ import { assertNever } from "@omnesis/core";
 import { DEFAULT_PRIVACY_POLICY_FAMILY_ID } from "@omnesis/types/privacy";
 import {
   AnswerStoreError,
+  DEFAULT_WORKFLOW_NAME,
   DENIED_TRANSCRIPT_MARKER,
   type AnswerRequestIdentity,
   type ApprovalJoinedRow,
@@ -46,7 +47,7 @@ export function answerRequestFingerprint(input: AnswerRequestIdentity): string {
         input.conversationId ?? null,
         input.workflowName === undefined
           ? null
-          : cleanWorkflowText(input.workflowName, "Answer workflow", 120),
+          : cleanWorkflowText(input.workflowName, DEFAULT_WORKFLOW_NAME, 120),
         input.workflowPurpose === undefined
           ? null
           : cleanWorkflowText(input.workflowPurpose, "", 500),

@@ -418,7 +418,10 @@ export function registerChatApprovalTools(server: McpServer, binding: ChatApprov
         const approval = await binding.service.state(binding.grantId, approvalTicket);
         return {
           content: [{ type: "text" as const, text: chatApprovalOutcomeText(outcome) }],
-          structuredContent: { outcome: outcome.kind },
+          structuredContent: {
+            outcome: outcome.kind,
+            ...("status" in outcome ? { status: outcome.status } : {}),
+          },
           ...(approval
             ? { _meta: { [APPROVAL_APP_META_KEY]: cardState(binding, context, approval) } }
             : {}),

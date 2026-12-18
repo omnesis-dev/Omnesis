@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { ChatApprovalService, chatApprovalMessage } from "./chat-approvals.js";
+import { DEFAULT_WORKFLOW_NAME } from "./store-types.js";
 import type { ChatApproval } from "./chat-approvals.js";
 import type { ApprovalHookAdapter, ApprovalHookPending } from "./approval-hook.js";
 import type { ApprovalDecisionAuthority } from "./approval-authority.js";
@@ -120,6 +121,21 @@ describe("ChatApprovalService", () => {
     expect(chatApprovalMessage(approval.view, null)).not.toContain(HELD_ANSWER);
     expect(chatApprovalMessage(approval.view, approval.heldAnswer)).toContain(HELD_ANSWER);
     expect(chatApprovalMessage(approval.view, null)).toContain("When is the Q4 budget review?");
+  });
+
+  it("leaves out the purpose and workflow an agent did not give", async () => {
+    const { answers, service } = setup();
+    const pending = answerPending("a1");
+    answers.records.set("a1", {
+      ...pending,
+      disclosure: {
+        ...(pending.disclosure as object),
+        workflowPurpose: "",
+        workflowName: DEFAULT_WORKFLOW_NAME,
+      },
+    });
+    const { view } = (await service.forAnswer("grant-1", "a1"))!;
+    expect(view.details.map(({ label }) => label)).toEqual(["Question"]);
   });
 
   it("hands one connection the same ticket each time, and other connections none of its own", async () => {

@@ -43,6 +43,7 @@ import {
   responseForTask,
 } from "./store-internals.js";
 import {
+  DEFAULT_WORKFLOW_NAME,
   AnswerStoreError,
   DENIED_TRANSCRIPT_MARKER,
   type ApprovalJoinedRow,
@@ -206,7 +207,7 @@ export function beginAnswerTask(db: PrivacyDb, input: BeginAnswerTaskInput): Beg
       ).run(
         workflowId,
         input.ownerId,
-        cleanWorkflowText(input.workflowName, "Answer workflow", 120),
+        cleanWorkflowText(input.workflowName, DEFAULT_WORKFLOW_NAME, 120),
         cleanWorkflowText(input.workflowPurpose, "", 500),
         input.now,
         input.workflowExpiresAt,

@@ -346,7 +346,7 @@ describe("approvals in the agent's client", () => {
         decision: "approve",
       },
     })) as { structuredContent?: Record<string, unknown> };
-    expect(decided.structuredContent).toEqual({ outcome: "resolved" });
+    expect(decided.structuredContent).toEqual({ outcome: "resolved", status: "approved" });
     expect(built.decisions).toEqual([{ decision: "approve", authority: "mcp-app" }]);
 
     const state = (await built.mcp.callTool({

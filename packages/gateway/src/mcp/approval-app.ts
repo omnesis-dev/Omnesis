@@ -14,7 +14,8 @@
  * for, `tools/call` for `decide_approval` and `approval_state`, and
  * `ui/open-link` for the approval page and Omnesis. While a decision waits it
  * reads the approval's state every few seconds, so a decision made on the
- * owner's phone or in the portal shows on the card too.
+ * owner's phone or in the portal shows on the card too. Once decided, the
+ * card folds into one line saying what was decided.
  *
  * Every string it shows comes from the gateway's view and is inserted as
  * text, never as markup.
@@ -31,7 +32,6 @@ const STYLE = `
   --accent: #2f6fd6;
   --on-accent: #ffffff;
   --ok: #1f8a4c;
-  --no: #b3261e;
   --radius: var(--border-radius-lg, 12px);
   --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
@@ -44,7 +44,6 @@ const STYLE = `
   --accent: #75b5ff;
   --on-accent: #0d1117;
   --ok: #65d98b;
-  --no: #ff8b86;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
@@ -76,18 +75,22 @@ button, .linkish {
   border: 1px solid var(--line); background: var(--bg); color: var(--fg);
 }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-button:disabled { opacity: .6; cursor: default; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .linkish { border: none; background: none; color: var(--accent); padding: 0; min-height: 0; text-decoration: underline; }
 .outcome { margin: 0; font-weight: 600; }
 .outcome.approved { color: var(--ok); }
-.outcome.denied, .outcome.expired, .outcome.error { color: var(--no); }
+.outcome.denied, .outcome.expired { color: var(--fg-2); }
+.settled { gap: 4px; padding: 12px 18px; }
+.settled.approved { border-left-color: var(--ok); }
+.settled.denied, .settled.expired { border-left-color: var(--line); }
+.settled .note { overflow-wrap: anywhere; }
 .expires { font-size: 12px; color: var(--fg-2); }
 `;
 
 const SCRIPT = `
 (() => {
   const STATE_KEY = "dev.omnesis/approval";
+  const STATUSES = ["pending", "approved", "denied", "expired"];
   const POLL_MS = 4000;
   const POLL_MAX_MS = 60000;
   const POLL_FAILURES = 3;
@@ -139,6 +142,24 @@ const SCRIPT = `
     return minutes < 90 ? "Expires in " + minutes + " min" : "Expires in " + Math.round(minutes / 60) + " h";
   }
 
+  const settled = () => Boolean(state) && state.view.status !== "pending";
+
+  // What was decided, in one line: the review itself is no longer needed.
+  function outcomeWords(view) {
+    if (view.status === "expired") return "This approval expired";
+    if (view.kind !== "answer") return view.status === "approved" ? "Approved" : "Denied";
+    return view.status === "approved" ? "Answer shared with " + view.requester : "Answer not shared";
+  }
+
+  function renderSettled(view) {
+    const question = view.kind === "answer" ? view.details.find((detail) => detail.label === "Question") : null;
+    return el("section", { class: "card settled " + view.status }, [
+      el("p", { class: "outcome " + view.status, role: "status", text: outcomeWords(view) }),
+      el("p", { class: "note", text: question ? question.value : view.title }),
+      outcomeText ? el("p", { class: "note", text: outcomeText }) : null,
+    ]);
+  }
+
   function render() {
     root.textContent = "";
     if (!state) {
@@ -146,7 +167,11 @@ const SCRIPT = `
       return;
     }
     const view = state.view;
-    const pending = view.status === "pending";
+    if (settled()) {
+      root.appendChild(renderSettled(view));
+      resize();
+      return;
+    }
     const decides = Boolean(state.decisionNonce);
     const linkOnly = !decides || view.passkeyRequired;
     const card = el("section", { class: "card", "aria-labelledby": "title" });
@@ -170,7 +195,9 @@ const SCRIPT = `
       const read = state.omnesisUrl ? el("button", { class: "linkish", type: "button", text: "Read the held answer in Omnesis", onclick: () => openLink(state.omnesisUrl) }) : null;
       card.appendChild(el("p", { class: "note" }, [document.createTextNode("The answer itself stays in Omnesis until you share it. "), read]));
     }
-    if (pending) {
+    if (busy) {
+      card.appendChild(el("p", { class: "note", role: "status", text: "Sending your decision…" }));
+    } else {
       if (linkOnly) {
         card.appendChild(el("p", { class: "note", text: view.passkeyRequired ? "Approving this needs your passkey, on the Omnesis approval page." : state.linkUrl ? "Decide on the Omnesis approval page." : "Decide in the Omnesis app or the portal." }));
         const actions = el("div", { class: "actions" });
@@ -180,27 +207,39 @@ const SCRIPT = `
       } else {
         const approve = el("button", { class: "primary", type: "button", text: view.approveLabel, onclick: () => decide("approve") });
         const deny = el("button", { type: "button", text: view.denyLabel, onclick: () => decide("deny") });
-        if (busy) { approve.disabled = true; deny.disabled = true; }
         card.appendChild(el("div", { class: "actions" }, [approve, deny]));
       }
       const expires = expiresText(view.expiresAt);
       if (expires) card.appendChild(el("span", { class: "expires", text: expires }));
-    } else {
-      const words = { approved: "Approved", denied: "Denied", expired: "This approval expired" }[view.status] || view.status;
-      card.appendChild(el("p", { class: "outcome " + view.status, role: "status", text: words }));
     }
     if (outcomeText) card.appendChild(el("p", { class: "note", role: "status", text: outcomeText }));
     root.appendChild(card);
     resize();
   }
 
+  // A decision is final: a host that hands the card its first result again
+  // does not bring the buttons back.
   function adopt(result) {
     const next = result && result._meta && result._meta[STATE_KEY];
-    if (!next) return false;
-    state = next;
-    if (state.view.status !== "pending") stopPolling(); else startPolling();
-    render();
+    if (next) {
+      if (settled() && next.ticket === state.ticket && next.view.status === "pending") return true;
+      const first = !state;
+      state = next;
+      if (settled()) stopPolling(); else if (first) refresh(); else startPolling();
+      render();
+      return true;
+    }
+    // Some hosts drop \`_meta\` from a card's own calls; the status still says enough.
+    const status = result && result.structuredContent && result.structuredContent.status;
+    if (!state || !STATUSES.includes(status)) return false;
+    if (status !== "pending") settle(status); else startPolling();
     return true;
+  }
+
+  function settle(status) {
+    state = { ...state, heldAnswer: null, decisionNonce: null, view: { ...state.view, status } };
+    stopPolling();
+    render();
   }
 
   async function decide(decision) {
@@ -212,7 +251,7 @@ const SCRIPT = `
       outcomeText = outcome === "resolved" ? null : (result.content && result.content[0] && result.content[0].text) || null;
       adopt(result);
     } catch (error) {
-      outcomeText = "Your decision could not be sent. You can decide in Omnesis.";
+      if (!settled()) outcomeText = "Your decision could not be sent. You can decide in Omnesis.";
     } finally {
       busy = false; render();
     }
@@ -223,12 +262,12 @@ const SCRIPT = `
   async function refresh() {
     poll = null;
     if (!state) return;
-    if (busy) { schedule(); return; }
     let result = null;
     try {
       result = await request("tools/call", { name: "approval_state", arguments: { approvalTicket: state.ticket } });
     } catch {}
-    if (result && result._meta && result._meta[STATE_KEY]) { failures = 0; pollDelay = POLL_MS; adopt(result); return; }
+    if (settled()) return;
+    if (adopt(result)) { failures = 0; pollDelay = POLL_MS; return; }
     failures += 1;
     if (failures >= POLL_FAILURES) {
       outcomeText = "This card can no longer follow the approval. Decide in the Omnesis app or the portal.";

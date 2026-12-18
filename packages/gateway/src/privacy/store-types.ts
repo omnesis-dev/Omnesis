@@ -21,6 +21,9 @@ export class PrivacyCursorError extends Error {
   }
 }
 
+/** The workflow name of a request whose agent gave none. */
+export const DEFAULT_WORKFLOW_NAME = "Answer workflow";
+
 export const DENIED_TRANSCRIPT_MARKER =
   "No answer was released because the Omnesis privacy boundary denied this request.";
 

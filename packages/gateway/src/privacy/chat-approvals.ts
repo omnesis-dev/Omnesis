@@ -31,6 +31,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { assertNever, createLogger } from "@omnesis/core";
 import { approvalDisclosureDigest } from "./approval-hook.js";
 import { firingEstimateReview } from "./approval-hook-adapters.js";
+import { DEFAULT_WORKFLOW_NAME } from "./store-types.js";
 import type { ApprovalHookAdapter, ApprovalHookPending } from "./approval-hook.js";
 import type { InChatApprovalAuthority } from "./approval-authority.js";
 import type { PrivacyApprovalDetail, PrivacyFinding } from "@omnesis/types/privacy";
@@ -205,8 +206,11 @@ function answerView(pending: ApprovalHookPending): KindView {
     details: [
       { label: "Question", value: detail.question },
       { label: "Purpose", value: detail.workflowPurpose },
-      { label: "Workflow", value: detail.workflowName },
-    ],
+      {
+        label: "Workflow",
+        value: detail.workflowName === DEFAULT_WORKFLOW_NAME ? "" : detail.workflowName,
+      },
+    ].filter(({ value }) => value.trim()),
     reasons: reasonsOf(detail.review?.findings),
     approveLabel: "Share answer",
     denyLabel: "Don't share",
