@@ -58,6 +58,7 @@ beforeEach(() => {
   stub(
     "brew",
     `
+if [ "$1" = tap ]; then echo "\${TAP:-omnesis-dev/tap}"; exit; fi
 if [ "$1" = --prefix ]; then echo "$HOME"; exit; fi
 echo "$*" > "$HOME/manager"
 mkdir -p "$HOME/opt/omnesis/bin" "$HOME/bin"
@@ -97,13 +98,21 @@ describe("prebuilt installation", () => {
     expect(existsSync(join(home, "manager"))).toBe(false);
     expect(existsSync(join(home, ".config"))).toBe(false);
   });
+  test("does not add or install from an unrelated tap", () => {
+    const result = run(["--method", "brew"], { OS: "Darwin", ARCH: "arm64", TAP: "other/tap" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr + result.stdout).toContain("brew tap omnesis-dev/tap");
+    expect(existsSync(join(home, "manager"))).toBe(false);
+  });
   test("uses the Homebrew formula to set up a gateway", () => {
     const result = run(["--gateway-only", "--method", "brew", "--port", "17649"], {
       OS: "Darwin",
       ARCH: "arm64",
     });
     expect(result.status, result.stderr).toBe(0);
-    expect(readFileSync(join(home, "manager"), "utf8")).toBe("install --formula omnesis\n");
+    expect(readFileSync(join(home, "manager"), "utf8")).toBe(
+      "install --formula omnesis-dev/tap/omnesis\n",
+    );
     expect(readFileSync(join(home, "setup"), "utf8")).toBe(
       "setup\n--role\ngateway\n--port\n17649\n",
     );

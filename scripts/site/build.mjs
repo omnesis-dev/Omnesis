@@ -41,6 +41,7 @@ import {
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveNewestStableTag, STABLE_TAG } from "./stable-tag.mjs";
+import { compareStableVersions } from "../release/highest-version.mjs";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 
 /**
@@ -144,17 +145,20 @@ export function buildSite({ repo, out, tag = null, env = process.env, log = () =
     if (!["npm", "apt", "brew", "cask"].includes(name))
       throw new Error("Unknown OMNESIS_SITE_PACKAGES channel");
   }
-  if (
-    channels.length &&
-    readFileSync(join(outDir, "install.sh"), "utf8").includes("--method npm|brew|apt")
-  ) {
-    const landing = join(outDir, "index.html");
-    const html = readFileSync(landing, "utf8");
-    writeFileSync(
-      landing,
-      html.replace('data-packages=""', `data-packages="${[...new Set(channels)].join(",")}"`),
-    );
-  }
+  const landing = join(outDir, "index.html");
+  const html = readFileSync(landing, "utf8");
+  const enabled =
+    channels.length > 0 &&
+    compareStableVersions(version, "0.10.0") >= 0 &&
+    readFileSync(join(outDir, "install.sh"), "utf8").includes("--method npm|brew|apt");
+  // Strip unreleased commands even from view-source. An early switch on a
+  // maintenance release must never make the package picker appear.
+  const rendered = enabled
+    ? html.replace('data-packages=""', `data-packages="${[...new Set(channels)].join(",")}"`)
+    : html.replace(/ *\/\/ packages-start[\s\S]*?\/\/ packages-end/u, "");
+  if (!enabled && /@omnesis\/omnesis|omnesis-dev\/tap\/omnesis|apt install omnesis/u.test(rendered))
+    throw new Error("Unreleased package commands in the homepage");
+  writeFileSync(landing, rendered);
 
   const stamp = (tree, fields) =>
     writeFileSync(join(outDir, tree, "release.json"), `${JSON.stringify(fields)}\n`);

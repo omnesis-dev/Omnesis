@@ -939,7 +939,7 @@ To rehearse without publishing anything, dispatch `distribution.yml` directly.
 
 ### Activate installation instructions one channel at a time
 
-The website defaults to the source installer and Docker. Keep
+The homepage offers only source and Docker before 0.10.0, even with package switches set. Keep
 `OMNESIS_SITE_PACKAGES` empty through the first rehearsal. After the stable
 installer supports the method, test a fresh install with the public package
 source on a clean machine. Verify the running version and a real paired
@@ -1049,7 +1049,7 @@ uses a file URL for a single host's test. Never publish that output.
 
 ### Promote the Homebrew tap
 
-Tap and APT promotion are separate operator steps after the GitHub release.
+Submit the tap update separately after the GitHub release.
 Check that this version should become the default before changing either
 channel. A patch to an older line must leave newer defaults in place.
 
@@ -1066,7 +1066,36 @@ DMG and preserves its own update mechanism.
 
 ### Sign and promote an APT snapshot
 
-Use a trusted Linux signing host with locked project dependencies, `dpkg`,
+For automated promotion, enable `OMNESIS_APT_PUBLISH=1` alongside
+`OMNESIS_DISTRIBUTION_RELEASE=1` on the release repository. Leave both unset
+for development. Only a stable tag push can enter the protected `apt-release`
+environment after GitHub publication. Require a reviewer, restrict the environment
+to release tags and disable administrator bypass. Before approving, review the
+exact tag, workflow, signing scripts and artifact digests.
+
+Configure environment variables `APT_FINGERPRINT` (uppercase primary fingerprint
+matching the installation guide) and `R2_ACCOUNT_ID`. Environment secrets are
+`APT_SIGNING_PRIVATE_KEY` (armored OpenPGP), `APT_SIGNING_PASSPHRASE`,
+`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Scope object read/write access
+to the distribution bucket. Signing uses an isolated keyring and no npm install.
+Only the promotion step receives storage credentials. The job uses the same
+remote highest-version check as npm and compares both published Debian files
+with the build outputs.
+
+The public repository at `https://packages.omnesis.dev/apt` uses immutable
+packages and by-hash indexes. Preserve previous objects so clients with an
+older index can finish. Verify both signatures locally and serve only InRelease
+as the signed entry point. The last write replaces it conditionally after
+reading back every other object. A failed readback after the last write can
+mean the new version is already visible. Inspect the signed version before
+retrying. Rerun failed jobs on the original tag push for an interrupted upload.
+Manual release dispatch from main cannot promote APT. Investigate any immutable
+object conflict before retrying. Never delete an existing key or package to
+force publication. Key rotation requires an independent trust transition.
+
+For an isolated rehearsal run the Linux distribution checks with disposable
+keys and loopback storage. For a separate manually administered snapshot,
+use a trusted Linux signing host with locked project dependencies, `dpkg`,
 `apt-utils`, GnuPG and gpgv. Verify both `omnesis_X.Y.Z-1_<arch>.deb` files
 against the GitHub release checksums before placing them in `deb-input`. Include
 older verified packages that should remain available. Preserve immutable

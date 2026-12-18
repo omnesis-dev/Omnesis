@@ -584,7 +584,37 @@ test.skipIf(process.platform !== "linux" || spawnSync("dpkg-deb", ["--version"])
     expect(listing).toMatch(/^-rwxr-xr-x .* \.\/usr\/lib\/omnesis\/bin\/omnesis$/mu);
     expect(listing).toMatch(/^-rw-r--r-- .* \.\/usr\/lib\/omnesis\/omnesis-distribution.json$/mu);
     const launcher = files.find((file) => file.name.endsWith(".tgz"));
-    expect(readFileSync(output, "utf8").trim()).toBe("launcher_sha256=" + launcher.sha256);
+    const sums = readFileSync(output, "utf8").trim().split("\n");
+    const arm = files.find((file) => file.name.endsWith("_arm64.deb"));
+    expect(sums).toEqual([
+      "amd64_sha256=" + deb.sha256,
+      "arm64_sha256=" + arm.sha256,
+      "launcher_sha256=" + launcher.sha256,
+    ]);
+    const download = workflow.jobs.apt.steps.find((step) => step.env?.AMD64_SHA256);
+    const bin = join(root, "mock");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "gh"), '#!/bin/sh\ncp "$FIXTURES/$7" .\n', { mode: 0o755 });
+    const check = (digest) => {
+      const temp = mkdtempSync(join(root, "download-"));
+      return spawnSync("bash", ["-eu", "-c", download.run], {
+        env: {
+          ...env,
+          PATH: bin + ":" + env.PATH,
+          RUNNER_TEMP: temp,
+          FIXTURES: assets,
+          GITHUB_REPOSITORY: "example/repo",
+          RELEASE_TAG: "v" + version,
+          AMD64_SHA256: deb.sha256,
+          ARM64_SHA256: digest,
+        },
+        encoding: "utf8",
+      });
+    };
+    const valid = check(arm.sha256);
+    expect(valid.status, valid.stderr).toBe(0);
+    expect(check("0".repeat(64)).status).not.toBe(0);
+    expect(check("").status).not.toBe(0);
     expect(
       execFileSync(
         "tar",
@@ -596,3 +626,38 @@ test.skipIf(process.platform !== "linux" || spawnSync("dpkg-deb", ["--version"])
     expect(() => releaseAssets(dir, { version, sha })).toThrow(/differ/);
   },
 );
+
+test("APT promotion requires the verified release and limits credentials to the matching step", () => {
+  const job = workflow.jobs.apt;
+  expect(job.environment).toBe("apt-release");
+  expect(job.permissions).toEqual({ contents: "read" });
+  expect(job.concurrency).toMatchObject({ group: "apt-stable", "cancel-in-progress": false });
+  for (const condition of [
+    "vars.OMNESIS_APT_PUBLISH == '1'",
+    "github.ref_type == 'tag'",
+    "needs.verify.outputs.distribution == 'true'",
+    "needs.github-release.result == 'success'",
+    "needs.verify.outputs.preview == 'false'",
+    "needs.packages.result == 'success'",
+  ])
+    expect(job.if).toContain(condition);
+  expect(job.steps[0].with).toMatchObject({
+    ref: "${{ needs.verify.outputs.sha }}",
+    "persist-credentials": false,
+  });
+  const sensitive = job.steps.filter((step) => JSON.stringify(step).includes("secrets."));
+  expect(sensitive).toHaveLength(2);
+  const [sign, promote] = sensitive;
+  expect(sign.run).toContain("sign-apt.mjs");
+  expect(promote.run).toContain("promote-apt.mjs");
+  expect(JSON.stringify(sign)).not.toContain("R2_");
+  expect(JSON.stringify(promote)).not.toContain("APT_SIGNING");
+  for (const step of sensitive) {
+    expect(step.if).toContain("latest");
+    expect(job.steps[job.steps.indexOf(step) - 1].run).toContain("ls-remote");
+  }
+  for (const step of job.steps) {
+    if (step.uses) expect(step.uses).toMatch(/^actions\/[\w-]+@[a-f0-9]{40}$/u);
+    expect(step.run ?? "").not.toMatch(/npm ci|npm install/u);
+  }
+});

@@ -227,14 +227,18 @@
         </p>
         <ul>
           <li>
-            <strong>Homebrew.</strong> After adding the tap linked by the release, use
-            <code>brew install --formula omnesis</code> for the command line. On a Mac,
-            <code>brew install --cask omnesis</code> installs the graphical app from the same disk
-            image as the direct download. Follow setup inside that app.
+            <strong>Homebrew.</strong> Use
+            <code>brew install --formula omnesis-dev/tap/omnesis</code> for the command line on
+            macOS or Linux. On a Mac,
+            <code>brew install --cask omnesis-dev/tap/omnesis</code> installs the
+            <a href="apps#mac">Mac app</a> from the same disk image as the direct download. Follow
+            setup inside that app. Both commands identify the
+            <a href="https://github.com/omnesis-dev/homebrew-tap">official tap</a>, the repository
+            that tells Homebrew where to download Omnesis.
           </li>
           <li>
-            <strong>Debian or Ubuntu.</strong> With the signed repository configured, run
-            <code>sudo apt install omnesis</code>. You can also download the matching
+            <strong>Debian or Ubuntu.</strong> <a href="#apt">Add the signed repository</a>, then
+            run <code>sudo apt install omnesis</code>. You can also download the matching
             <code>.deb</code> and run <code>sudo apt install ./filename.deb</code>. A local file
             alone does not subscribe you to updates.
           </li>
@@ -263,7 +267,7 @@
         </p>
         <p>
           On a fresh computer the installer can run a configured package manager and then set up the
-          services. For example, after adding the Omnesis tap, run
+          services. For example, add the tap with <code>brew tap omnesis-dev/tap</code>, then run
           <code>curl -fsSL https://omnesis.dev/install.sh | sh -s -- --method brew</code>.
           Substitute <code>apt</code> or <code>npm</code> for the other packages. APT uses
           administrator privileges only to install the package. You must configure the signed
@@ -295,6 +299,55 @@
           <a href="updating#package-update"><code>omnesis update</code></a>
           on each computer that runs user services. The package manager that installed Omnesis
           handles its upgrade.
+        </p>
+        <h3 id="apt">Add the signed APT repository</h3>
+        <p>
+          On Debian or Ubuntu (amd64 or arm64), add this repository once per computer. You need
+          <code>curl</code>, <code>gpg</code> and <code>sudo</code>. If you already run Omnesis,
+          read <a href="updating#switch-method">how to switch methods</a> before installing.
+        </p>
+        <p>
+          The next block downloads the public signing key and compares its full fingerprint with the
+          one in this guide. It stops before using sudo if the key differs. If that happens, stop
+          and check the release instructions. APT will trust this key only for the Omnesis
+          repository.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <pre id="apt-setup">
+(
+  set -eu
+  repo=https://packages.omnesis.dev/apt
+  expected=30DB5803413C8067391EAA2C627DB0372D90AE81
+  keyring=/etc/apt/keyrings/omnesis-archive-keyring.gpg
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  export GNUPGHOME="$tmp"
+  curl -fsS "$repo/omnesis-archive-keyring.gpg" -o "$tmp/key"
+  gpg --batch --import "$tmp/key"
+  gpg --batch --with-colons --list-keys > "$tmp/list"
+  actual=$(awk -F: '$1=="pub" {primary=1} $1=="fpr" &amp;&amp; primary {print $10; primary=0}' "$tmp/list")
+  if [ "$actual" != "$expected" ]; then
+    echo "Unexpected Omnesis signing key" >&amp;2
+    exit 1
+  fi
+  gpg --batch --export "$expected" > "$tmp/verified.gpg"
+  test -s "$tmp/verified.gpg"
+  printf '%s\n' 'Types: deb' "URIs: $repo" 'Suites: stable' \
+    'Components: main' 'Architectures: amd64 arm64' \
+    "Signed-By: $keyring" > "$tmp/omnesis.sources"
+  sudo install -d -m 0755 /etc/apt/keyrings
+  sudo install -m 0644 "$tmp/verified.gpg" "$keyring"
+  sudo install -m 0644 "$tmp/omnesis.sources" /etc/apt/sources.list.d/omnesis.sources
+  sudo apt-get update --error-on=any
+)</pre>
+          </div>
+        </div>
+        <p>
+          After the refresh succeeds, check <code>apt-cache policy omnesis</code> for the expected
+          version from <code>https://packages.omnesis.dev/apt</code>. On a fresh machine run
+          <code>sudo apt install omnesis</code>, then <code>omnesis setup</code> as your own user.
         </p>
         <h3 id="switch-package">Switch packages on the same computer</h3>
         <p>

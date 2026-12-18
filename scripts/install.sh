@@ -10174,7 +10174,7 @@ install_prebuilt() {
       info "Install omnesis from your configured APT repositories using apt-get with administrator privileges." ;;
     brew)
       BREW="$(find_brew)" || fail "Homebrew is required. Configure the Omnesis tap first."
-      info "Run brew install --formula omnesis using your configured taps." ;;
+      info "Run brew install --formula omnesis-dev/tap/omnesis after adding the official tap." ;;
     npm)
       node_install_compatible && (unset -f npm; command -v npm >/dev/null) || fail "Use supported Node and npm with a writable global prefix."
       info "Run npm install -g --ignore-scripts @omnesis/omnesis." ;;
@@ -10192,7 +10192,8 @@ install_prebuilt() {
       PREFIX_DIR="$("$BREW" --prefix)" || fail "Unable to identify the Homebrew prefix."
       OMNESIS_BIN="$PREFIX_DIR/bin/omnesis"
       [ ! -e "$OMNESIS_BIN" ] && [ ! -L "$OMNESIS_BIN" ] || fail "An Omnesis command already exists under Homebrew."
-      "$BREW" install --formula omnesis || fail "Check the Omnesis tap."
+      "$BREW" tap | grep -Fxq 'omnesis-dev/tap' || fail "Review and add the official tap with: brew tap omnesis-dev/tap"
+      "$BREW" install --formula omnesis-dev/tap/omnesis || fail "Check the Omnesis tap."
       [ "$OMNESIS_BIN" -ef "$PREFIX_DIR/opt/omnesis/bin/omnesis" ] || fail "Homebrew did not link the Omnesis formula." ;;
     npm)
       ensure_node

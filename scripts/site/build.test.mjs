@@ -113,7 +113,7 @@ describe("site build", () => {
   it("only enables configured package commands with matching stable installer support", () => {
     const out = join(root, "out");
     write(repo, {
-      "website/index.html": '<!doctype html><select data-packages=""></select>',
+      "website/index.html": readFileSync(join(REPO_ROOT, "website/index.html"), "utf8"),
       "website/install.sh": "#!/bin/sh\n#   --method npm|brew|apt\n",
     });
     const env = { ...GIT_ENV, OMNESIS_SITE_PACKAGES: "brew, npm,brew" };
@@ -121,10 +121,16 @@ describe("site build", () => {
     build({ repo, out, env });
     expect(html()).toContain('data-packages=""');
     git(repo, "commit", "-qam", "Add installer support");
-    git(repo, "tag", "v0.2.0");
+    git(repo, "tag", "v0.9.99");
+    build({ repo, out, env });
+    expect(html()).toContain('data-packages=""');
+    expect(html()).not.toMatch(/Homebrew|@omnesis\/omnesis|apt install omnesis/u);
+    git(repo, "tag", "v0.10.0");
     build({ repo, out });
     expect(html()).toContain('data-packages=""');
+    expect(html()).not.toContain("@omnesis/omnesis");
     build({ repo, out, env });
+    expect(html()).toContain("@omnesis/omnesis");
     expect(html()).toContain('data-packages="brew,npm"');
     expect(() =>
       build({ repo, out, env: { ...GIT_ENV, OMNESIS_SITE_PACKAGES: 'npm" onclick="oops' } }),
