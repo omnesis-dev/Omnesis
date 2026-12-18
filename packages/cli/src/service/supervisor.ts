@@ -103,6 +103,8 @@ export interface ServiceDefinitionInspection {
 }
 
 const MIGRATION_ENVIRONMENT_KEYS = [
+  "OMNESIS_DB_PATH",
+  "OMNESIS_ANALYTICS_DB_PATH",
   "OMNESIS_CONFIG_DIR",
   "OMNESIS_GATEWAY_PORT",
   "OMNESIS_BIND",
@@ -182,7 +184,7 @@ export interface LaunchdDeps {
   sleep?: (ms: number) => Promise<void>;
   /** How long a stop waits for launchd to report the job gone. */
   stopTimeoutMs?: number;
-  /** How long a refused start waits for launchd to report the job running. */
+  /** How long a reload or refused start waits for launchd to report the job running. */
   startConfirmTimeoutMs?: number;
   /** The live gateway holding a config dir's lock. Tests substitute a fixture. */
   gatewayHolder?: (configDir: string) => GatewayLockHolder | null;
@@ -316,7 +318,9 @@ export class LaunchdSupervisor implements Supervisor {
     this.requireInstalled(component, instance);
     await this.bootoutAndWait(component, instance);
     await this.bootstrap(component, instance);
-    await this.startRegistered(component, instance);
+    // A successful kickstart can return while the replacement is still in
+    // xpcproxy. Reload callers verify service health immediately afterwards.
+    await this.startRegistered(component, instance, { confirm: true });
   }
 
   loadDefinition(component: ServiceComponent, instance?: string): Promise<boolean> {
@@ -457,15 +461,18 @@ export class LaunchdSupervisor implements Supervisor {
     component: ServiceComponent,
     instance?: string,
   ): Promise<ServiceDefinitionInspection> {
-    const environment = await this.deps.exec("launchctl", ["export"]);
-    if (environment.code !== 0) {
+    // Inspect the GUI domain, not the individual job: its own plist also sets
+    // these keys. Modern launchctl no longer supports the legacy export command.
+    const domain = `gui/${this.deps.uid}`;
+    const environment = await this.deps.exec("launchctl", ["print", domain]);
+    if (environment.code !== 0 || !environment.stdout.trimStart().startsWith(`${domain} = {`)) {
       throw new CliError(
-        `launchctl export failed (${environment.code}): ${environment.stderr.trim()}`,
+        `Cannot inspect launchctl domain ${domain} (exit ${environment.code}).`,
         EXIT_FAILURE,
       );
     }
     const inheritedEnvironment = MIGRATION_ENVIRONMENT_KEYS.filter((key) =>
-      environment.stdout.includes(`${key}=`),
+      environment.stdout.split(/\r?\n/u).some((line) => line.trimStart().startsWith(`${key} =>`)),
     );
     return {
       fragmentPath: this.unitPath(component, instance),
@@ -492,20 +499,35 @@ export class LaunchdSupervisor implements Supervisor {
    * request is to have it running, which the RunAtLoad spawn may already
    * have done.
    */
-  private async startRegistered(component: ServiceComponent, instance?: string): Promise<void> {
+  private async startRegistered(
+    component: ServiceComponent,
+    instance?: string,
+    { confirm = false } = {},
+  ): Promise<void> {
     this.requireInstalled(component, instance);
     const target = this.target(component, instance);
     const res = await this.deps.exec("launchctl", ["kickstart", target]);
-    if (res.code === 0) return;
+    if (res.code === 0 && !confirm) return;
     const timeoutMs = this.deps.startConfirmTimeoutMs ?? LAUNCHD_START_CONFIRM_MS;
     const sleep =
       this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const deadline = Date.now() + timeoutMs;
+    let detail = "not loaded";
     for (;;) {
       const job = await this.deps.exec("launchctl", ["print", target]);
-      if (job.code === 0 && parseLaunchctlPrint(job.stdout).state === "running") return;
+      if (job.code === 0) {
+        const status = parseLaunchctlLiveness(job.stdout);
+        if (status.running) return;
+        detail = status.detail;
+      }
       if (Date.now() >= deadline) break;
       await sleep(LAUNCHD_POLL_MS);
+    }
+    if (res.code === 0) {
+      throw new CliError(
+        `The ${component} service did not start after reload (${detail}).`,
+        EXIT_FAILURE,
+      );
     }
     throw new CliError(
       `launchctl kickstart failed (${res.code}): ${res.stderr.trim()}`,

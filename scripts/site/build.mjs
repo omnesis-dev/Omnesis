@@ -134,6 +134,28 @@ export function buildSite({ repo, out, tag = null, env = process.env, log = () =
   log(`Published ${RELEASE_BOUND.join(", ")} from ${release} (${releaseCommit})`);
   log(`Published docs-edge from the checkout (${edgeCommit})`);
 
+  // Main deploys ahead of stable docs. Never advertise unpublished channels
+  // or send users to setup instructions missing from the tagged release.
+  const channels = (env.OMNESIS_SITE_PACKAGES ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  for (const name of channels) {
+    if (!["npm", "apt", "brew", "cask"].includes(name))
+      throw new Error("Unknown OMNESIS_SITE_PACKAGES channel");
+  }
+  if (
+    channels.length &&
+    readFileSync(join(outDir, "install.sh"), "utf8").includes("--method npm|brew|apt")
+  ) {
+    const landing = join(outDir, "index.html");
+    const html = readFileSync(landing, "utf8");
+    writeFileSync(
+      landing,
+      html.replace('data-packages=""', `data-packages="${[...new Set(channels)].join(",")}"`),
+    );
+  }
+
   const stamp = (tree, fields) =>
     writeFileSync(join(outDir, tree, "release.json"), `${JSON.stringify(fields)}\n`);
   stamp("docs", { channel: "release", release: version, commit: releaseCommit });

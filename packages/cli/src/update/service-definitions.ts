@@ -327,6 +327,25 @@ function launchdLoss(before: string, after: string, dropped: ReadonlySet<string>
 
 // ── Regeneration ───────────────────────────────────────────────────────
 
+/** Use the service's actual store paths for an offline backup, never the updating shell's. */
+export function serviceStoreEnvironment(
+  platform: "darwin" | "linux",
+  content: string,
+  dotenv: string,
+): NodeJS.ProcessEnv {
+  const unit = platform === "darwin" ? readLaunchdInputs(content) : readSystemdInputs(content);
+  const env = { ...parseDotEnv(dotenv), ...unit.env };
+  const paths: NodeJS.ProcessEnv = {};
+  for (const key of ["OMNESIS_DB_PATH", "OMNESIS_ANALYTICS_DB_PATH"]) {
+    const path = env[key];
+    if (path === undefined) continue;
+    if (!posix.isAbsolute(path))
+      throw new Error("Service database paths must be absolute for an offline backup.");
+    paths[key] = path;
+  }
+  return paths;
+}
+
 /** Read the actual launch command and profile, not a path embedded in unrelated settings. */
 export function serviceInvocation(
   platform: "darwin" | "linux",

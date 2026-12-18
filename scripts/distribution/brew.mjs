@@ -55,7 +55,21 @@ ${sources("linux")}
     receipt = libexec/"${receipt}"
     receipt.unlink
     receipt.write '{"format":1,"method":"brew"}'
+    # Keep Homebrew's Mach-O relocation from invalidating DuckDB's signed trailer.
+    if OS.mac?
+      Dir[libexec/"packages/gateway/duckdb-extensions/**/*.duckdb_extension"].each do |extension|
+        system "/usr/bin/gzip", "-n", extension
+      end
+    end
     bin.install_symlink libexec/"bin/omnesis"
+  end
+
+  def post_install
+    return unless OS.mac?
+
+    Dir[libexec/"packages/gateway/duckdb-extensions/**/*.duckdb_extension.gz"].each do |archive|
+      system "/usr/bin/gunzip", archive
+    end
   end
 
   def caveats

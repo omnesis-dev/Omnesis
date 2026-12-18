@@ -6368,7 +6368,7 @@ def fake_spawn(process, calls):
 
 
 class CliUpdaterTests(unittest.IsolatedAsyncioTestCase):
-    async def test_the_rewind_permission_becomes_allow_rewind(self):
+    async def test_a_legacy_rewind_field_never_becomes_a_cli_flag(self):
         calls = []
         await adapter_module._run_cli_update(
             {"version": "0.5.0", "allowRewind": True},
@@ -6376,7 +6376,7 @@ class CliUpdaterTests(unittest.IsolatedAsyncioTestCase):
             spawn=fake_spawn(FakeUpdateProcess([b"Installed.\n"], 0), calls),
         )
         [(argv, _kwargs)] = calls
-        self.assertIn("--allow-rewind", argv)
+        self.assertNotIn("--allow-rewind", argv)
         self.assertIn("--target-version=0.5.0", argv)
 
     async def test_an_exact_commit_is_one_cli_argument(self):
@@ -6694,7 +6694,7 @@ def commit_update_frame(commit, command_id="cmd-commit"):
 
 
 class DeviceUpdateHandlerTests(unittest.IsolatedAsyncioTestCase):
-    async def test_a_rewind_permission_reaches_the_updater_but_not_the_result(self):
+    async def test_a_legacy_rewind_flag_reaches_neither_the_updater_nor_the_result(self):
         commit = "b" * 40
         await self.instance._handle_frame(
             self.websocket,
@@ -6712,7 +6712,7 @@ class DeviceUpdateHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.release.set()
         await task
 
-        self.assertEqual(self.runs, [{"commit": commit, "allowRewind": True}])
+        self.assertEqual(self.runs, [{"commit": commit}])
         result = next(
             frame
             for frame in self.websocket.sent
@@ -6764,6 +6764,9 @@ class DeviceUpdateHandlerTests(unittest.IsolatedAsyncioTestCase):
             return self.attempt
 
         self.instance._self_updater = updater
+        version = patch.object(adapter_module, "ADAPTER_VERSION", "0.4.0")
+        version.start()
+        self.addCleanup(version.stop)
 
     async def asyncTearDown(self):
         self.release.set()
@@ -7038,6 +7041,14 @@ class DeviceUpdateHandlerTests(unittest.IsolatedAsyncioTestCase):
         await task
         await self.instance._handle_frame(self.websocket, update_frame("0.5.1", "cmd-3"))
         self.assertEqual(self.websocket.sent[-1]["result"], {"accepted": True})
+
+    async def test_a_legacy_rewind_flag_cannot_authorize_an_older_release(self):
+        frame = json.loads(update_frame("0.3.9"))
+        frame["payload"]["allowRewind"] = True
+        await self.instance._handle_frame(self.websocket, json.dumps(frame))
+        self.assertFalse(self.websocket.sent[0]["result"]["accepted"])
+        self.assertIsNone(self.instance._self_update_task)
+        self.assertEqual(self.runs, [])
 
     async def test_the_version_already_running_is_refused(self):
         with patch.object(adapter_module, "ADAPTER_VERSION", "0.5.0"):

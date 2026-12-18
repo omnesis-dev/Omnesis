@@ -5,9 +5,9 @@ import AppKit
 import DesktopCore
 import SwiftUI
 
-/// The first screen: what Omnesis does in three lines, one way forward, and a quiet second path for
-/// people who already have a library elsewhere.
+/// Prefer joining when this Mac already shows signs of a command-line installation.
 struct DesktopWelcomeStep: View {
+    @Environment(DesktopStore.self) private var store
     @Binding var choosingHome: Bool
     @Binding var joining: Bool
 
@@ -20,17 +20,31 @@ struct DesktopWelcomeStep: View {
             }
             .padding(.vertical, DesktopDesignTokens.Space.small)
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-                Button { choosingHome = true } label: { Text("Create my first library").frame(minWidth: 160) }
-                    .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("create-library")
-                HStack(spacing: DesktopDesignTokens.Space.small) {
-                    Text("Already have a library?")
-                    Button("Sign in to Omnesis") { joining = true }
-                        .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).fontWeight(.medium)
+                if store.state.commandLineSetup == true {
+                    Text("This Mac has files from a command-line setup. Sign in to use your existing encrypted library. That setup stays in place.")
+                        .font(DesktopDesignTokens.Typography.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("command-line-setup")
+                    Button("Sign in to find my library") { joining = true }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("find-library")
+                    Button("Create a separate library") { choosingHome = true }
+                        .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                        .accessibilityIdentifier("create-library")
+                } else {
+                    Button { choosingHome = true } label: { Text("Create my first library").frame(minWidth: 160) }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("create-library")
+                    HStack(spacing: DesktopDesignTokens.Space.small) {
+                        Text("Already have a library?")
+                        Button("Sign in to Omnesis") { joining = true }
+                            .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).fontWeight(.medium)
+                            .accessibilityIdentifier("find-library")
+                    }
+                    .font(DesktopDesignTokens.Typography.body)
                 }
-                .font(DesktopDesignTokens.Typography.body)
                 Text("macOS may ask for Local Network access so this Mac can find your library nearby.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -65,17 +79,22 @@ struct DesktopHomeChoiceStep: View {
     @State private var unavailable = false
     @State private var invalidFolder = false
 
+    private var separate: Bool {
+        store.state.separateLibrary == true || store.state.commandLineSetup == true
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
-            if store.state.separateLibrary == true {
-                DesktopStatusCard(
-                    kind: .attention, title: "Create a separate library?",
-                    message: "Your existing library stays where it is. The two libraries won’t share sources, searches or conversations."
-                )
-                .accessibilityIdentifier("home-separate-warning")
-            } else if store.state.phase == .chooseHome, let message = store.state.message {
+            if store.state.phase == .chooseHome, let message = store.state.message {
                 DesktopStatusCard(kind: .attention, title: "Omnesis didn’t find a library on your account", message: message)
                     .accessibilityIdentifier("home-not-found")
+            }
+            if separate {
+                DesktopStatusCard(
+                    kind: .attention, title: "Create a separate library?",
+                    message: "This starts an empty library. It won’t move your existing data, sources or conversations."
+                )
+                .accessibilityIdentifier("home-separate-warning")
             }
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.regular) {
                 DesktopChoiceCard(
@@ -87,7 +106,7 @@ struct DesktopHomeChoiceStep: View {
                     .accessibilityIdentifier("home-this-mac")
                 DesktopChoiceCard(
                     symbol: "network",
-                    title: "Another Mac",
+                    title: "Another computer",
                     detail: "Set up Omnesis there first, then come back and sign in here.",
                     selected: choice == .elsewhere
                 ) { choice = .elsewhere }
@@ -96,7 +115,7 @@ struct DesktopHomeChoiceStep: View {
             .fixedSize(horizontal: false, vertical: true)
             if choice == .thisMac { libraryLocation }
             if choice == .elsewhere {
-                Text("On the Mac you leave on, install Omnesis and create your library. You can close this window until then.")
+                Text("On the computer you leave on, set up your library and link it to your Omnesis account. Then sign in here.")
                     .font(DesktopDesignTokens.Typography.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("home-elsewhere-guide")
@@ -121,7 +140,7 @@ struct DesktopHomeChoiceStep: View {
                     } label: {
                         HStack(spacing: DesktopDesignTokens.Space.small) {
                             if store.busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
-                            Text(store.state.separateLibrary == true ? "Create a separate library on this Mac" : "Create library on this Mac")
+                            Text(separate ? "Create a separate library on this Mac" : "Create library on this Mac")
                         }
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
@@ -227,7 +246,7 @@ struct DesktopJoinStep: View {
                 DesktopChoiceCard(
                     symbol: "magnifyingglass",
                     title: "Just use Omnesis here",
-                    detail: "Ask and search your library on this Mac. Nothing on this Mac is added.",
+                    detail: "Ask and search here. The app won’t collect from this Mac or change what other installations collect.",
                     selected: !collect
                 ) { collect = false }
                     .accessibilityIdentifier("join-use-only")

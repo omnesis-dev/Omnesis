@@ -23,6 +23,14 @@ test("commit planning commands only verified source daemons not already on the t
   expect(planDeviceCommitUpdate({ ...base, sourceCommit: "d".repeat(40) }, commit)).toEqual({
     kind: "update",
   });
+  const other = { ...base, sourceCommit: "d".repeat(40) };
+  for (const version of ["0.5.3", "invalid"]) {
+    expect(planDeviceCommitUpdate(other, commit, version)).toMatchObject({
+      kind: "refused",
+      code: "version-unsupported",
+    });
+  }
+  expect(planDeviceCommitUpdate(other, commit, "0.5.4")).toEqual({ kind: "update" });
   expect(planDeviceCommitUpdate({ ...base, sourceCommit: null }, commit)).toMatchObject({
     kind: "refused",
   });

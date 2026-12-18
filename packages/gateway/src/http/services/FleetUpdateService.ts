@@ -191,7 +191,7 @@ export class FleetUpdateService {
     };
     return target.kind === "release"
       ? planDeviceUpdate(candidate, target.version)
-      : planDeviceCommitUpdate(candidate, target.commit);
+      : planDeviceCommitUpdate(candidate, target.commit, this.targetVersion);
   }
 
   /**
@@ -240,17 +240,10 @@ export class FleetUpdateService {
    * Each target is re-checked against the plan rather than trusted from the
    * caller: the id may have arrived from a stale page, and the refusals are
    * safety rules, not UI hints.
-   *
-   * `allowRewind` is the operator's explicit permission, given on the host
-   * they updated first, for a target that is neither a newer release nor a
-   * descendant of a device's build. It travels only with a command sent now:
-   * a device parked while offline is later asked without it, and refuses
-   * such a target again rather than rewinding on a permission it never saw.
    */
   async request(
     deviceIds?: readonly DeviceId[],
     target: FleetTarget = { kind: "release", version: this.targetVersion },
-    options: { allowRewind?: boolean } = {},
   ): Promise<FleetUpdateOutcome[]> {
     if (target.kind === "commit") this.assertRunningCommit(target.commit);
     const entries = this.entries(target);
@@ -293,7 +286,7 @@ export class FleetUpdateService {
         });
         continue;
       }
-      outcomes.push(await this.commandOne(entry.id, entry.name, target, options));
+      outcomes.push(await this.commandOne(entry.id, entry.name, target));
     }
     return outcomes;
   }
@@ -321,10 +314,13 @@ export class FleetUpdateService {
     id: DeviceId,
     name: string,
     target: FleetTarget,
-    options: { allowRewind?: boolean } = {},
   ): Promise<FleetUpdateOutcome> {
     const row = getDevice(this.db, id);
-    if (row && this.dispositionFor(row, target).kind === "current") {
+    if (!row) return { id, name, state: "refused", detail: "No such device." };
+    const disposition = this.dispositionFor(row, target);
+    if (disposition.kind === "refused")
+      return { id, name, state: "refused", detail: disposition.reason };
+    if (disposition.kind === "current") {
       return {
         id,
         name,
@@ -345,7 +341,7 @@ export class FleetUpdateService {
     // news that the command arrived.
     const claimed = await this.claim(id, "dispatched", null, target);
     if (!claimed) return this.alreadyUnderWay(id, name);
-    return this.dispatch(id, name, wsServer, target, options);
+    return this.dispatch(id, name, wsServer, target);
   }
 
   /**
@@ -433,16 +429,12 @@ export class FleetUpdateService {
     name: string,
     wsServer: DeviceWsServer,
     target: FleetTarget,
-    options: { allowRewind?: boolean } = {},
   ): Promise<FleetUpdateOutcome> {
-    const rewind = options.allowRewind ? { allowRewind: true as const } : {};
     try {
       const ack = await wsServer.sendCommand(
         id,
         "device.update",
-        target.kind === "release"
-          ? { version: target.version, ...rewind }
-          : { commit: target.commit, ...rewind },
+        target.kind === "release" ? { version: target.version } : { commit: target.commit },
         ACK_TIMEOUT_MS,
       );
       if (ack.accepted) {
@@ -568,6 +560,28 @@ export class FleetUpdateService {
       } else {
         log.debug(`${device.name}'s reconnect settlement lost a newer row change`);
       }
+      return;
+    }
+    // A queued commit can outlive the gateway that attested it. Never send
+    // that stale target or ask a newly upgraded peer to move backwards.
+    if (
+      target.kind === "commit" &&
+      device.updateState === "pending" &&
+      !running &&
+      (target.commit !== this.sourceCommit || state.kind === "refused")
+    ) {
+      await this.w.setDeviceUpdateRequest(id, {
+        desiredVersion: desired,
+        state: "failed",
+        detail:
+          state.kind === "refused"
+            ? state.reason
+            : "The gateway no longer runs this commit. Review the fleet update again.",
+        onlyIfState: "pending",
+        onlyIfDesiredVersion: desired,
+        onlyIfReportedVersion: device.version,
+        onlyIfSourceCommit: device.capabilities.sourceCommit ?? null,
+      });
       return;
     }
     if (state.kind === "refused" || legacyResult) return;

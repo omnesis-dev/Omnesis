@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import {
   createDevice,
+  deleteDevice,
   getDevice,
   revokeDevice,
   setDeviceUpdateRequest,
@@ -165,19 +166,38 @@ describe("requesting an update", () => {
     });
   });
 
-  test("the operator's rewind permission is sent with the command, and only when given", async () => {
-    const id = pair("rewind-collector");
+  test("a newer source peer is not sent an older release or exact commit", async () => {
+    const id = pair("newer-collector");
+    updateDeviceCapabilities(db, id, { version: "9.9.3", sourceCommit: "b".repeat(40) }, 1);
     const { server, commands } = fakeWs(async () => ({ accepted: true }));
-
-    await service(server).request(
-      [id],
-      { kind: "release", version: TARGET },
-      { allowRewind: true },
-    );
-    expect(commands).toEqual([{ version: TARGET, allowRewind: true }]);
-    // Persisted like any release target: the permission is not stored.
-    expect(rowOf(id)).toMatchObject({ desiredVersion: TARGET, updateState: "dispatched" });
+    const fleet = service(server);
+    expect(await fleet.request([id])).toMatchObject([{ state: "current" }]);
+    expect(await fleet.request([id], { kind: "commit", commit: COMMIT })).toMatchObject([
+      { state: "refused" },
+    ]);
+    expect(commands).toEqual([]);
+    expect(rowOf(id)?.desiredVersion).toBeNull();
   });
+
+  test.each(["gateway", "peer"])(
+    "a queued commit is retired when the %s moved ahead",
+    async (changed) => {
+      const id = pair("offline-source");
+      updateDeviceCapabilities(db, id, { version: BEHIND, sourceCommit: "b".repeat(40) }, 1);
+      await service().request([id], { kind: "commit", commit: COMMIT });
+      expect(rowOf(id)?.updateState).toBe("pending");
+      const { server, commands } = fakeWs(async () => ({ accepted: true }));
+      if (changed === "peer")
+        updateDeviceCapabilities(db, id, { version: "9.9.3", sourceCommit: "c".repeat(40) }, 1);
+      await service(
+        server,
+        directWriteGate(db),
+        changed === "gateway" ? "d".repeat(40) : COMMIT,
+      ).onDeviceConnected(id);
+      expect(commands).toEqual([]);
+      expect(rowOf(id)?.updateState).toBe("failed");
+    },
+  );
 
   test("an ordinary command carries no rewind field for an older device's strict schema", async () => {
     const id = pair("ordinary-collector");
@@ -233,6 +253,30 @@ describe("requesting an update", () => {
     expect(sent).toEqual([id]);
     expect(rowOf(id)).toMatchObject({ desiredVersion: TARGET, updateState: "dispatched" });
   });
+
+  test.each(["upgraded", "deleted"])(
+    "a device %s while another device acknowledged is refused before dispatch",
+    async (change) => {
+      const first = pair("first-collector");
+      const late = pair("late-agent", "agent");
+      for (const id of [first, late])
+        updateDeviceCapabilities(db, id, { version: BEHIND, sourceCommit: "b".repeat(40) }, 1);
+      const { server, sent } = fakeWs(async (deviceId) => {
+        if (deviceId === first) {
+          if (change === "deleted") deleteDevice(db, late);
+          else updateDeviceCapabilities(db, late, { version: "9.9.3" }, 1);
+        }
+        return { accepted: true };
+      });
+      const outcomes = await service(server).request([first, late], {
+        kind: "commit",
+        commit: COMMIT,
+      });
+
+      expect(outcomes.map((o) => o.state)).toEqual(["dispatched", "refused"]);
+      expect(sent).toEqual([first]);
+    },
+  );
 
   test("a device that came back on the target while the request ran is not commanded", async () => {
     const first = pair("first-collector");

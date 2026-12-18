@@ -122,6 +122,19 @@ final class DesktopOnboardingUXTests: XCTestCase {
         }
     }
 
+    func testCommandLineSetupOffersSignInFirstAndNamesSeparateCreation() async throws {
+        let store = try store(#"{"phase":"welcome","commandLineSetup":true}"#)
+        XCTAssertFalse(store.state.collectOnJoinByDefault)
+        XCTAssertTrue(DesktopState(phase: .welcome).collectOnJoinByDefault)
+        try await render(DesktopOnboardingView().environment(store), "welcome-command-line") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("command-line setup", in: view))
+            XCTAssertEqual(try DesktopAccessibilityDriver.element("find-library", in: view).accessibilityRole(), .button)
+            XCTAssertEqual(try DesktopAccessibilityDriver.element("create-library", in: view).accessibilityRole(), .link)
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create a separate library", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Create my first library", in: view))
+        }
+    }
+
     func testSingleHomeIsNamedBeforeJoiningAndSeparateSetupIsExplicit() async throws {
         let store = try store(#"{"phase":"welcome"}"#)
         let prompt = #"{"kind":"chooseGateway","id":"selection","choices":[{"id":"first","name":"Studio Mac","online":true}],"canCreateSeparate":true}"#

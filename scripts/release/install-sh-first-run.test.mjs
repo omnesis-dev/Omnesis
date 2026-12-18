@@ -1269,11 +1269,11 @@ describe("install.sh service registration", () => {
         "0.5.5",
       ]);
       const pinned = runInstaller("update-old-pin", ["--version", "0.5.0"], env);
-      expect(pinned.status, pinned.output).toBe(0);
-      expect(updates(pinned)).toEqual(["update --yes --target-version 0.5.0"]);
+      expect(pinned.status, pinned.output).toBe(1);
+      expect(updates(pinned)).toEqual([]);
       const forced = runInstaller("update-old-pin", ["--version", "0.5.0", "--force"], env);
-      expect(forced.status, forced.output).toBe(0);
-      expect(updates(forced)).toEqual(["update --yes --target-version 0.5.0 --force"]);
+      expect(forced.status, forced.output).toBe(1);
+      expect(updates(forced)).toEqual([]);
     }, 90_000);
 
     test("judges an interrupted update by the build it returns to", () => {

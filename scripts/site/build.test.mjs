@@ -110,6 +110,27 @@ describe("site build", () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+  it("only enables configured package commands with matching stable installer support", () => {
+    const out = join(root, "out");
+    write(repo, {
+      "website/index.html": '<!doctype html><select data-packages=""></select>',
+      "website/install.sh": "#!/bin/sh\n#   --method npm|brew|apt\n",
+    });
+    const env = { ...GIT_ENV, OMNESIS_SITE_PACKAGES: "brew, npm,brew" };
+    const html = () => readFileSync(join(out, "index.html"), "utf8");
+    build({ repo, out, env });
+    expect(html()).toContain('data-packages=""');
+    git(repo, "commit", "-qam", "Add installer support");
+    git(repo, "tag", "v0.2.0");
+    build({ repo, out });
+    expect(html()).toContain('data-packages=""');
+    build({ repo, out, env });
+    expect(html()).toContain('data-packages="brew,npm"');
+    expect(() =>
+      build({ repo, out, env: { ...GIT_ENV, OMNESIS_SITE_PACKAGES: 'npm" onclick="oops' } }),
+    ).toThrow(/Unknown OMNESIS_SITE_PACKAGES/);
+  });
+
   it("resolves the newest stable tag from origin, and fails without one", () => {
     expect(resolveNewestStableTag(repo, GIT_ENV)).toBe("v0.1.0");
     git(repo, "tag", "-d", "v0.1.0");

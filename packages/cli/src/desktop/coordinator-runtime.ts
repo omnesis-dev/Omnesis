@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { totalmem } from "node:os";
+import { lstat } from "node:fs/promises";
+import { homedir, totalmem } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
+  GATEWAY_STORE_FILE,
   computerDisplayName,
   deviceNameHost,
   inspectInstallRootKey,
@@ -46,6 +48,22 @@ import { declareDesktopManagedDevices } from "./managed-installation.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
 import { runDesktopUpdateDataOperation } from "./update-data-operation.js";
 
+/**
+ * A first-run hint only. Look at fixed file metadata under the default user
+ * profile. Never load a foreign config, open a store, or trust a saved grant.
+ */
+export async function hasCommandLineSetup(home = homedir()): Promise<boolean> {
+  const config = join(home, ".config");
+  const root = join(config, "omnesis");
+  const metadata = (path: string) => lstat(path).catch(() => undefined);
+  if (!(await metadata(config))?.isDirectory() || !(await metadata(root))?.isDirectory())
+    return false;
+  for (const name of [GATEWAY_STORE_FILE, "collector-token"]) {
+    if ((await metadata(join(root, name)))?.isFile()) return true;
+  }
+  return false;
+}
+
 export interface DesktopSessionTransport {
   url: string;
   gatewayUrl?: string;
@@ -61,6 +79,7 @@ export interface CoordinatorDependencies {
   updateBlocked: typeof desktopUpdateBlocked;
   restoreBlocked: typeof desktopRestoreBlocked;
   publish: typeof withDesktopPublication;
+  hasCommandLineSetup(): Promise<boolean>;
   readInstall: typeof readDesktopInstall;
   prepareInstall: typeof prepareDesktopInstall;
   setCollecting: typeof setDesktopCollecting;
@@ -114,6 +133,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   updateBlocked: desktopUpdateBlocked,
   restoreBlocked: desktopRestoreBlocked,
   publish: withDesktopPublication,
+  hasCommandLineSetup,
   readInstall: readDesktopInstall,
   prepareInstall: prepareDesktopInstall,
   setCollecting: setDesktopCollecting,

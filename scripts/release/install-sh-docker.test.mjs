@@ -439,6 +439,7 @@ describe("install.sh --docker: what it puts on this host", () => {
         join(configDir, "docker-compose.yml"),
         "name: old-project\nservices:\n  gateway: {}\n  collector: {}\n",
       );
+      writeFileSync(join(configDir, ".env"), "OMNESIS_IMAGE_TAG=9.9.0\n");
       const run = runInstaller(name, [...QUIET, flag], {
         OMNESIS_TEST_OLD_SERVICES: "gateway\ncollector",
       });
@@ -451,12 +452,24 @@ describe("install.sh --docker: what it puts on this host", () => {
     },
   );
 
+  test("an existing compose file without a recorded or running version fails closed", () => {
+    const name = "unknown-previous";
+    const config = join(prepareHome(name), ".config/omnesis");
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, "docker-compose.yml"), "services:\n  gateway: {}\n");
+    const result = runInstaller(name, QUIET);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("Cannot verify the previous Docker version");
+    expect(result.docker.some((call) => call.includes("up -d"))).toBe(false);
+  });
+
   test("refuses to change a collector-only config into a gateway", () => {
     const home = prepareHome("refuse-role-move");
     const configDir = join(home, ".config", "omnesis");
     mkdirSync(configDir, { recursive: true });
     const previous = "services:\n  collector: {}\n";
     writeFileSync(join(configDir, "docker-compose.yml"), previous);
+    writeFileSync(join(configDir, ".env"), "OMNESIS_IMAGE_TAG=9.9.0\n");
     const run = runInstaller("refuse-role-move", QUIET, { OMNESIS_TEST_OLD_SERVICES: "collector" });
     expect(run.status).toBe(1);
     expect(run.output).toContain("separate OMNESIS_CONFIG_DIR");
@@ -504,6 +517,7 @@ describe("install.sh --docker: what it puts on this host", () => {
       join(configDir, "docker-compose.yml"),
       'services:\n  gateway:\n    user: "0:0"\n  collector:\n    user: "0:0"\n  updater:\n    user: "0:0"\n',
     );
+    writeFileSync(join(configDir, ".env"), "OMNESIS_IMAGE_TAG=9.9.0\n");
     const run = runInstaller("root-reinstall", QUIET, {
       OMNESIS_TEST_CHOWN: ownershipLog,
       OMNESIS_TEST_OLD_SERVICES: "gateway\ncollector\nupdater",
@@ -632,6 +646,34 @@ describe("install.sh --docker: what it puts on this host", () => {
     expect(run.output).toContain("The gateway is not running, so Omnesis is not ready.");
     expect(run.output).not.toContain("Omnesis is running in Docker.");
   });
+
+  test.each([false, true])(
+    "a Docker re-run refuses an older image before changing compose (live mismatch: %s)",
+    (live) => {
+      const name = "docker-backward-" + live;
+      const first = runInstaller(name, QUIET);
+      expect(first.status, first.output).toBe(0);
+      const env = first.envFile();
+      const compose = composeAt(first);
+      writeFileSync(dockerLog(first.home), "");
+      const attempt = runInstaller(
+        name,
+        live ? QUIET : [...QUIET.slice(0, -1), "9.8.0"],
+        live
+          ? {
+              OMNESIS_TEST_DOCKER_PS_IMAGES: "ghcr.io/omnesis-dev/omnesis-gateway:10.0.0",
+            }
+          : {},
+      );
+      expect(attempt.status, attempt.output).toBe(1);
+      expect(attempt.output).toContain("Downgrades are not supported");
+      expect(attempt.envFile()).toBe(env);
+      expect(composeAt(attempt)).toBe(compose);
+      expect(
+        attempt.docker.some((call) => call.includes("up -d") || call.includes("image rm")),
+      ).toBe(false);
+    },
+  );
 
   // An installer re-run onto another release is the upgrade for a release
   // older than `omnesis update`; the release it came from is not left behind.
@@ -2746,6 +2788,7 @@ describe("install.sh --docker: a certificate the operator supplies", () => {
     copyFileSync(fixturePath("transition-other-key.key"), tls.keyPath);
     const previous = "services:\n  gateway: {}\n  collector: {}\n";
     writeFileSync(join(tls.configDir, "docker-compose.yml"), previous);
+    writeFileSync(join(tls.configDir, ".env"), "OMNESIS_IMAGE_TAG=9.9.0\n");
     const run = runInstaller("transition-invalid-tls", [...QUIET, "--combined", ...pair(tls)], {
       OMNESIS_TEST_OLD_SERVICES: "gateway\ncollector",
     });
@@ -2791,7 +2834,7 @@ describe("install.sh --docker: the flags it refuses", () => {
       ["--docker", "--registry", "https://registry.example.com"],
       "--registry selects the npm registry",
     ],
-    [["--docker", "--force"], "--version is all a downgrade needs"],
+    [["--docker", "--force"], "Downgrades are not supported"],
     [["--docker", "--mkcert"], "re-run with --tls-cert, --tls-key and --tls-ca"],
     [["--docker", "--no-service"], "the containers restart themselves"],
     [["--build"], "only meaningful with --docker"],

@@ -4,6 +4,7 @@
 import { seedSourceLauncher, sourceLoaderFixture } from "./source-loader-fixture.mjs";
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   mkdirSync,
   realpathSync,
@@ -163,6 +164,44 @@ beforeEach(() => {
 afterEach(() => rmSync(fixture, { recursive: true, force: true }));
 
 describe("install.sh source releases", () => {
+  test("a group-writable umask leaves new launcher directories safe for npm without changing existing directories", () => {
+    const home = join(fixture, "home-private-launcher");
+    const local = join(home, ".local");
+    mkdirSync(home);
+    const run = () =>
+      execFileSync(
+        "/bin/sh",
+        [
+          "-c",
+          'umask 0002; exec /bin/sh "$@"',
+          "installer-test",
+          installer,
+          "--client-only",
+          "--no-keyring",
+          "--reconfigure",
+        ],
+        {
+          env: {
+            ...process.env,
+            HOME: home,
+            OMNESIS_CONFIG_DIR: join(home, ".config/omnesis"),
+            OMNESIS_SOURCE_DIR: join(home, "checkout"),
+            OMNESIS_REPO_URL: fixture,
+            PATH: `${join(fixture, "fake-bin")}:${process.env.PATH}`,
+          },
+        },
+      );
+    run();
+    for (const dir of [local, join(local, "bin"), join(local, "lib"), join(local, "lib/omnesis")]) {
+      expect(statSync(dir).mode & 0o022, dir).toBe(0);
+    }
+    // An existing shared directory is the user's choice. The npm launcher
+    // checks it independently and refuses to activate under unsafe modes.
+    chmodSync(local, 0o775);
+    run();
+    expect(statSync(local).mode & 0o777).toBe(0o775);
+  });
+
   test("a refusal from the actual installed renderer leaves the bootstrap and applying state intact", () => {
     const renderer = join(fixture, "packages/cli/src/update/source-launcher.ts");
     writeFileSync(
@@ -326,19 +365,87 @@ describe("install.sh source releases", () => {
     expect(result.stderr).toContain("source-only");
   });
 
-  test("refuses dirty and backwards existing checkouts unless explicitly forced", () => {
+  test.each([false, true])(
+    "preparing source isolates the current package (build failure: %s)",
+    (fail) => {
+      const home = join(fixture, "home");
+      const config = join(home, ".config/omnesis");
+      const bin = join(home, ".local/bin");
+      const source = join(home, "user's new checkout");
+      mkdirSync(config, { recursive: true });
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, "omnesis"), "current command");
+      writeFileSync(join(config, "headless-setup.json"), "current package");
+      writeFileSync(join(config, "update-state.json"), "current transaction");
+      const prepare = (args = []) =>
+        spawnSync(
+          "sh",
+          [installer, "--prepare-source", "--source-dir", source, "--version", "0.10.0", ...args],
+          {
+            env: {
+              ...process.env,
+              HOME: home,
+              PATH: `${join(fixture, "fake-bin")}:${process.env.PATH}`,
+              OMNESIS_REPO_URL: fixture,
+              OMNESIS_CONFIG_DIR: config,
+              FAIL_NPM_CI: fail ? "1" : "0",
+            },
+            encoding: "utf8",
+          },
+        );
+      const preview = prepare(["--dry-run"]);
+      expect(preview.status, preview.stderr).toBe(0);
+      expect(existsSync(source)).toBe(false);
+      const result = prepare();
+      expect(result.status, result.stderr).toBe(fail ? 1 : 0);
+      const target = join(source, ".git/omnesis-bin/omnesis");
+      expect(existsSync(target)).toBe(!fail);
+      if (!fail) {
+        expect(readFileSync(target, "utf8")).toContain(config);
+        expect(result.stdout).toContain("update --method source --target-bin");
+        expect(
+          execFileSync("git", ["status", "--porcelain"], { cwd: source, encoding: "utf8" }),
+        ).toBe("");
+      }
+      expect(prepare().stderr).toContain("new --source-dir");
+      expect(readFileSync(join(bin, "omnesis"), "utf8")).toBe("current command");
+      expect(readdirSync(config).sort()).toEqual(["headless-setup.json", "update-state.json"]);
+      expect(readFileSync(join(config, "headless-setup.json"), "utf8")).toBe("current package");
+      expect(readFileSync(join(config, "update-state.json"), "utf8")).toBe("current transaction");
+    },
+  );
+
+  test("a fresh directory cannot bypass the current profile version", () => {
+    const source = install([], "different-dir");
+    const wrapper = join(fixture, "home-different-dir/.local/bin/omnesis");
+    const original = readFileSync(wrapper, "utf8");
+    expect(() =>
+      install(["--version", "0.9.0"], "different-dir", {}, join(fixture, "new-dir")),
+    ).toThrow(/Downgrades are not supported/u);
+    expect(readFileSync(wrapper, "utf8")).toBe(original);
+    expect(installedState("different-dir").value.rootDir).toBe(source);
+  });
+
+  test("refuses a lower version even on a descendant commit", () => {
+    const source = install(["--edge"], "lower");
+    const before = git("rev-parse", "HEAD");
+    releaseOnMain("0.9.1");
+    expect(() => install(["--edge"], "lower")).toThrow(/not a forward update/u);
+    expect(
+      execFileSync("git", ["rev-parse", "HEAD"], { cwd: source, encoding: "utf8" }).trim(),
+    ).toBe(before);
+  });
+
+  test("refuses dirty and backwards existing checkouts even with force", () => {
     const source = install(["--edge"], "existing");
     writeFileSync(join(source, "local-change"), "dirty\n");
     expect(() => install([], "existing")).toThrow(/local changes/u);
     rmSync(join(source, "local-change"));
     expect(() => install([], "existing")).toThrow(/not a forward update/u);
-    install(["--force"], "existing");
+    expect(() => install(["--force"], "existing")).toThrow(/Downgrades are not supported/u);
     expect(
-      execFileSync("git", ["describe", "--tags", "--exact-match"], {
-        cwd: source,
-        encoding: "utf8",
-      }).trim(),
-    ).toBe("v0.10.0");
+      execFileSync("git", ["rev-parse", "HEAD"], { cwd: source, encoding: "utf8" }).trim(),
+    ).toBe(git("rev-parse", "HEAD"));
   });
 
   test("moves forward across a replaced repository history to a newer release", () => {
@@ -397,17 +504,17 @@ describe("install.sh source releases", () => {
     expect(installedState("unmerged").value.commit).toBe(mainTip);
   });
 
-  test("refuses a replaced repository history whose release is not newer unless forced", () => {
+  test("refuses a replaced repository history whose release is not newer", () => {
     const source = install([], "replaced-older");
     replaceHistory("0.9.5");
     expect(() => install([], "replaced-older")).toThrow(/not a forward update/u);
-    install(["--force"], "replaced-older");
+    expect(() => install(["--force"], "replaced-older")).toThrow(/Downgrades are not supported/u);
     expect(
       execFileSync("git", ["describe", "--tags", "--exact-match"], {
         cwd: source,
         encoding: "utf8",
       }).trim(),
-    ).toBe("v0.9.5");
+    ).toBe("v0.10.0");
   });
 
   test("an interrupted same-target rebuild stays recoverable through the stable wrapper", () => {

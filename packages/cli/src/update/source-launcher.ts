@@ -40,7 +40,12 @@ export function sourceRecoveryLauncher(
   rootDir: string,
   configDir: string,
   lockHelper = join(homedir(), ".local", "lib", "omnesis", "update-lock.cjs"),
+  format: "current" | "previous" = "current",
 ): string {
+  const flags =
+    format === "current"
+      ? '  if [ "$1" = npm ] && [ "$(uname -s)" = Linux ]; then export CFLAGS="${CFLAGS:+$CFLAGS }-D_GNU_SOURCE"; fi\n'
+      : "";
   return `#!/bin/sh
 SOURCE_ROOT=${shellQuote(rootDir)}
 DEFAULT_CONFIG_DIR=${shellQuote(configDir)}
@@ -168,7 +173,7 @@ update_unfinished() {
 }
 # The installer's npm trust preload; see with_npm_trust in the installer.
 with_npm_trust() {
-  NPM_TRUST_DIR="$(mktemp -d)" || return 1
+${flags}  NPM_TRUST_DIR="$(mktemp -d)" || return 1
   cat >"$NPM_TRUST_DIR/distrust-roots.mjs" <<'NPM_TRUST_EOF'
 ${PRELOAD_SOURCE}NPM_TRUST_EOF
   NPM_TRUST_URL="file://$(printf '%s' "$NPM_TRUST_DIR/distrust-roots.mjs" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g')"

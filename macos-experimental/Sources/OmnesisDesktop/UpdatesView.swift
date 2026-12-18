@@ -95,8 +95,8 @@ struct DesktopUpdatesView: View {
         case .verified, .applicationReplaced:
             DesktopStatusCard(
                 kind: .attention,
-                title: update.phase == .verified ? "\(target) is ready" : "Omnesis was updated to \(update.targetVersion ?? update.currentVersion)",
-                message: "Omnesis backs up your library first, then switches to the new version, so you can go back."
+                title: update.phase == .verified ? "\(target) is ready" : (update.heldTitle ?? target),
+                message: update.heldDetail ?? update.message
             ) { primary(update) }
                 .accessibilityIdentifier("update-status")
         case .applicationOlder:

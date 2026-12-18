@@ -67,6 +67,18 @@ test("each host builds the actual native runtime with the shared Node pin", () =
   expect(stepFor("process.arch")).toBeGreaterThan(-1);
   expect(stepFor("process.arch")).toBeLessThan(stepFor("prepare-headless.mjs"));
   expect(stepFor("apt-utils gnupg libatomic1")).toBeGreaterThan(-1);
+  const compiler = steps[stepFor("apt-utils gnupg libatomic1")];
+  expect(compiler.if).toBe("matrix.platform == 'linux'");
+  expect(compiler.run).toContain("g++-12");
+  expect(compiler.run).toContain("CC=gcc-12");
+  expect(compiler.run).toContain("CXX=g++-12");
+  const abi = stepFor("check-linux-abi.py");
+  expect(steps[abi].if).toBe("matrix.platform == 'linux'");
+  const distros = stepFor("linux-distros.sh");
+  expect(distros).toBeGreaterThan(abi);
+  expect(steps[distros].if).toBe("matrix.platform == 'linux'");
+  expect(abi).toBeGreaterThan(stepFor("tar xzf"));
+  expect(abi).toBeLessThan(stepFor("verify-packages.mjs"));
   expect(stepFor("apt-utils gnupg libatomic1")).toBeLessThan(stepFor("prepare-headless.mjs"));
   expect(steps[stepFor("prepare-headless.mjs")].run).toContain("Omnesis-$version-$TARGET.tar.gz");
 });
@@ -83,13 +95,22 @@ test("exercise installed packages and services before transferring only release 
     "brew install",
     "linux-services.sh",
     "test-account-container.mjs",
+    "method-matrix.sh",
   ]) {
     const index = stepFor(command);
     expect(index).toBeGreaterThan(topology);
     expect(index).toBeLessThan(upload);
   }
   expect(steps[stepFor("verify-packages.mjs")].run).toContain("--runtime-cli");
-  expect(steps[stepFor("brew install")].if).toBe("matrix.platform == 'darwin'");
+  const brew = stepFor("brew install");
+  const switches = stepFor("method-matrix.sh");
+  const linuxbrew = stepFor("https://github.com/Homebrew/brew.git");
+  expect(steps[linuxbrew].if).toBe("matrix.platform == 'linux'");
+  expect(linuxbrew).toBeLessThan(brew);
+  expect(steps[brew].if).toBeUndefined();
+  expect(switches).toBeGreaterThan(brew);
+  expect(switches).toBeGreaterThan(stepFor("linux-services.sh"));
+  expect(steps[switches].if).toBeUndefined();
   expect(steps[stepFor("linux-services.sh")].if).toBe("matrix.platform == 'linux'");
   expect(steps[stepFor("test-account-container.mjs")].run).toContain(
     '--headless-peer "$RUNNER_TEMP/installed"',

@@ -79,6 +79,7 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
     remoteProtection: vi.fn<NonNullable<Dependencies["remoteProtection"]>>(async () => "encrypted"),
     updateBlocked: vi.fn(async () => false),
     restoreBlocked: vi.fn(async () => false),
+    hasCommandLineSetup: vi.fn(async () => false),
     readInstall: vi.fn(async () => install),
     prepareInstall: vi.fn<NonNullable<Dependencies["prepareInstall"]>>(
       async (_profile, options) => {
@@ -241,6 +242,26 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
       coordinator.handle({ version: 1, id: "remove", command: "remove", params }, context),
   };
 }
+
+test("a command-line installation only changes first-run guidance and is never adopted", async () => {
+  const first = fixture();
+  first.deps.hasCommandLineSetup.mockResolvedValueOnce(true);
+  expect(await first.run("status")).toEqual({ phase: "welcome", commandLineSetup: true });
+  expect(await first.run("status")).toEqual({ phase: "welcome" });
+  expect(first.deps.prepareInstall).not.toHaveBeenCalled();
+  expect(first.deps.discover).not.toHaveBeenCalled();
+  expect(first.deps.startDaemon).not.toHaveBeenCalled();
+  first.deps.hasCommandLineSetup.mockResolvedValue(true);
+  expect(await first.run("connect")).toMatchObject({ phase: "chooseHome", commandLineSetup: true });
+  expect(await first.run("dismissHomeChoice")).toEqual({
+    phase: "welcome",
+    commandLineSetup: true,
+  });
+  expect(first.deps.prepareInstall).not.toHaveBeenCalled();
+  const existing = fixture("home");
+  await existing.run("status");
+  expect(existing.deps.hasCommandLineSetup).not.toHaveBeenCalled();
+});
 
 test("welcome has no runtime, connection or relay side effects", async () => {
   const f = fixture();

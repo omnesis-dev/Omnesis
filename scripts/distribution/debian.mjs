@@ -45,7 +45,7 @@ Priority: optional
 Architecture: ${architecture}
 Maintainer: Omnesis <contact@omnesis.dev>
 Homepage: https://omnesis.dev
-Depends: ca-certificates, curl, libc6 (>= 2.28), libgcc-s1, libstdc++6, libatomic1
+Depends: ca-certificates, curl, libc6 (>= 2.35), libgcc-s1, libstdc++6 (>= 12), libatomic1
 Description: Private library gateway, collector and command-line interface
  Run omnesis setup as your own user to host a library or join one.
 `,

@@ -544,9 +544,7 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       const target = body.commit
         ? { kind: "commit" as const, commit: body.commit }
         : { kind: "release" as const, version: fleetUpdate.targetVersion };
-      const outcomes = await fleetUpdate.request(body.deviceIds?.map(parseDeviceId), target, {
-        allowRewind: body.allowRewind === true,
-      });
+      const outcomes = await fleetUpdate.request(body.deviceIds?.map(parseDeviceId), target);
       return c.json({
         targetVersion: fleetUpdate.targetVersion,
         ...(body.commit ? { targetCommit: body.commit } : {}),

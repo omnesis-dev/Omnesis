@@ -626,19 +626,6 @@ describe("LaunchdSupervisor", () => {
     await expect(sup.stop("gateway")).rejects.toThrow(/still running .* after launchctl bootout/);
   });
 
-  it("reload unloads, waits, re-registers the existing plist and restarts", async () => {
-    const { home, sup, calls } = make();
-    await sup.install(spec(home));
-    calls.length = 0;
-    await sup.reload("gateway");
-    expect(calls).toEqual([
-      ["launchctl", "bootout", "gui/501/dev.omnesis.gateway"],
-      ["launchctl", "print", "gui/501/dev.omnesis.gateway"],
-      ["launchctl", "bootstrap", "gui/501", sup.unitPath("gateway")],
-      ["launchctl", "kickstart", "gui/501/dev.omnesis.gateway"],
-    ]);
-  });
-
   describe("starting a job bootstrap just registered", () => {
     /**
      * A launchctl that behaves as launchd did on a hosted macOS runner:
@@ -686,7 +673,7 @@ describe("LaunchdSupervisor", () => {
               refusePlain -= 1;
               return Promise.resolve(EPERM);
             }
-            state = "running";
+            // Accepting the request does not imply the process is running.
             return Promise.resolve(ok);
           default:
             return Promise.resolve(ok);
@@ -705,6 +692,37 @@ describe("LaunchdSupervisor", () => {
       });
       return { home, sup, calls };
     }
+
+    it("reload unloads, waits, re-registers the existing plist and restarts", async () => {
+      const { home, sup, calls } = refusingLaunchctl({
+        spawn: "running",
+        refusePlain: 0,
+        printsUntilRunning: 2,
+      });
+      await sup.install(spec(home));
+      calls.length = 0;
+      await sup.reload("gateway");
+      expect(calls).toEqual([
+        ["launchctl", "bootout", "gui/501/dev.omnesis.gateway"],
+        ["launchctl", "print", "gui/501/dev.omnesis.gateway"],
+        ["launchctl", "bootstrap", "gui/501", sup.unitPath("gateway")],
+        ["launchctl", "kickstart", "gui/501/dev.omnesis.gateway"],
+        ["launchctl", "print", "gui/501/dev.omnesis.gateway"],
+        ["launchctl", "print", "gui/501/dev.omnesis.gateway"],
+      ]);
+    });
+
+    it("fails closed when a successful kickstart leaves the collector scheduled", async () => {
+      const { home, sup } = refusingLaunchctl({
+        spawn: "spawn scheduled",
+        refusePlain: 0,
+        startConfirmTimeoutMs: 0,
+      });
+      await sup.install(spec(home, { component: "collector" }));
+      await expect(sup.reload("collector")).rejects.toThrow(
+        /collector service did not start.*spawn scheduled/,
+      );
+    });
 
     it("install never kills the instance bootstrap spawned", async () => {
       const { home, sup, calls } = refusingLaunchctl({ spawn: "running", refusePlain: 0 });
@@ -935,17 +953,29 @@ describe("LaunchdSupervisor", () => {
   it("inspects launchd's inherited migration environment", async () => {
     const { sup, calls } = make([
       {
-        prefix: ["launchctl", "export"],
-        result: { stdout: "PATH=/usr/bin; export PATH;\nOMNESIS_GATEWAY_PORT=17600;\n" },
+        prefix: ["launchctl", "print", "gui/501"],
+        result: {
+          stdout: "gui/501 = {\n\tenvironment = {\n\t\tOMNESIS_GATEWAY_PORT => 17600\n\t}\n}\n",
+        },
       },
     ]);
     await expect(sup.inspectDefinition("gateway")).resolves.toEqual({
       fragmentPath: sup.unitPath("gateway"),
       overridePaths: [],
       inheritedEnvironment: ["OMNESIS_GATEWAY_PORT"],
-      inheritedEnvironmentText: "PATH=/usr/bin; export PATH;\nOMNESIS_GATEWAY_PORT=17600;\n",
+      inheritedEnvironmentText:
+        "gui/501 = {\n\tenvironment = {\n\t\tOMNESIS_GATEWAY_PORT => 17600\n\t}\n}\n",
     });
-    expect(calls).toEqual([["launchctl", "export"]]);
+    expect(calls).toEqual([["launchctl", "print", "gui/501"]]);
+  });
+
+  it("refuses to migrate when launchd returns an unreadable domain", async () => {
+    const { sup } = make([
+      { prefix: ["launchctl", "print"], result: { stdout: "unexpected output" } },
+    ]);
+    await expect(sup.inspectDefinition("gateway")).rejects.toThrow(
+      "Cannot inspect launchctl domain",
+    );
   });
 
   it("start on a missing unit is a user error", async () => {

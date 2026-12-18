@@ -37,6 +37,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let connection: DesktopConnection?
     public let homeName: String?
     public let separateLibrary: Bool?
+    /// First-run guidance only. All permissions still come from account sign-in.
+    public let commandLineSetup: Bool?
     public let pendingSignIn: String?
     public let encrypted: Bool?
     public let signup: Signup?
@@ -81,6 +83,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         connection: DesktopConnection? = nil,
         homeName: String? = nil,
         separateLibrary: Bool? = nil,
+        commandLineSetup: Bool? = nil,
         pendingSignIn: String? = nil,
         encrypted: Bool? = nil,
         signup: Signup? = nil,
@@ -102,6 +105,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.connection = connection
         self.homeName = homeName
         self.separateLibrary = separateLibrary
+        self.commandLineSetup = commandLineSetup
         self.pendingSignIn = pendingSignIn
         self.encrypted = encrypted
         self.signup = signup
@@ -116,6 +120,11 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.pending = pending
         self.collecting = collecting
         self.pairingRepairRequired = pairingRepairRequired
+    }
+
+    /// A separate setup may already be collecting from this Mac. The person can still opt in.
+    public var collectOnJoinByDefault: Bool {
+        commandLineSetup != true
     }
 
     public var needsPairingRepair: Bool {

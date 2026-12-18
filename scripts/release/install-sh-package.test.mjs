@@ -122,6 +122,7 @@ notarget No matching version found for fake-dep@^7.66.0." ;;
         *"@latest"|*"@beta") installed_version=0.10.0 ;;
         *@*) installed_version="\${3##*@}" ;;
       esac
+      printf '{"name":"omnesis","version":"%s"}' "$installed_version" > "$FAKE_EFFECTIVE_PREFIX/lib/node_modules/omnesis/package.json"
       cat > "$FAKE_EFFECTIVE_PREFIX/lib/node_modules/omnesis/dist/index.js" <<EOF
 #!/bin/sh
 printf '%s\\n' "\\\${NPM_CONFIG_PREFIX:-}" > "$FAKE_EFFECTIVE_PREFIX/package-prefix-seen"
@@ -266,6 +267,10 @@ function install(
     }
     const target = join(packageRoot, "dist", "index.js");
     mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(
+      join(packageRoot, "package.json"),
+      JSON.stringify({ name: "omnesis", version: preexistingLocalPackageVersion }),
+    );
     writeFileSync(
       target,
       `#!/bin/sh\nif [ "\${1:-}" = --version ]; then printf '%s\\n' '${preexistingLocalPackageVersion}'; fi\n`,
@@ -459,6 +464,18 @@ describe("install.sh package channel", () => {
     expect(second.output).toContain("Gateway is healthy");
   });
 
+  test.each(["source", "package"])("refuses to install a lower npm version over %s", (method) => {
+    const name = "refuse-downgrade-" + method;
+    const first = install(["--method", method], name);
+    expect(first.status, first.output).toBe(0);
+    const lower = install(["--method", "package", "--version", "0.9.0"], name);
+    expect(lower.status, lower.output).toBe(1);
+    expect(lower.output).toContain("Downgrades are not supported");
+    expect(existsSync(join(lower.prefix, "installed-spec"))).toBe(method === "package");
+    if (method === "package")
+      expect(read(join(lower.prefix, "installed-spec"))).toBe("omnesis@latest");
+  });
+
   test("a package rerun keeps the verified launcher prefix when npm defaults change", () => {
     const name = "package-prefix-change";
     const firstPrefix = join(fixture, "package-prefix-a");
@@ -467,14 +484,14 @@ describe("install.sh package channel", () => {
       prefixOverride: firstPrefix,
     });
     expect(first.status, first.output).toBe(0);
-    const second = install(["--method", "package", "--version", "0.9.0"], name, {
+    const second = install(["--method", "package", "--version", "0.11.0"], name, {
       prefixOverride: secondPrefix,
     });
     expect(second.status, second.output).toBe(0);
-    expect(read(join(firstPrefix, "installed-spec")), second.output).toBe("omnesis@0.9.0");
+    expect(read(join(firstPrefix, "installed-spec")), second.output).toBe("omnesis@0.11.0");
     expect(existsSync(join(secondPrefix, "installed-spec"))).toBe(false);
     const wrapper = join(fixture, `home-${name}`, ".local", "bin", "omnesis");
-    expect(spawnSync(wrapper, ["--version"], { encoding: "utf8" }).stdout.trim()).toBe("0.9.0");
+    expect(spawnSync(wrapper, ["--version"], { encoding: "utf8" }).stdout.trim()).toBe("0.11.0");
   });
 
   test("a package rerun probes the saved gateway port and bind address", () => {
@@ -523,7 +540,7 @@ describe("install.sh package channel", () => {
     const name = "package-rerun-stale";
     const first = install(["--method", "package"], name, { clientOnly: false });
     expect(first.status, first.output).toBe(0);
-    const stale = install(["--method", "package", "--version", "0.9.0"], name, {
+    const stale = install(["--method", "package", "--version", "0.11.0"], name, {
       clientOnly: false,
       healthVersion: "0.10.0",
     });
@@ -943,7 +960,7 @@ describe("install.sh package launcher transition", () => {
     const wrapper = join(prefix, "bin", "omnesis");
     expect(result.status, result.output).toBe(0);
     expect(result.prefix).toBe(prefix);
-    expect(read(join(prefix, "installed-spec"))).toBe("omnesis@latest");
+    expect(read(join(prefix, "installed-spec"))).toBe("omnesis@0.10.0");
     expect(execFileSync(wrapper, ["--version"], { encoding: "utf8" }).trim()).toBe("0.10.0");
     expect(result.output).not.toContain("reserved source-launcher path");
   });

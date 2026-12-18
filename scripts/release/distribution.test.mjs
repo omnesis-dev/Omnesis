@@ -5,6 +5,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -124,6 +125,9 @@ test.skipIf(process.platform === "win32")(
       expect(formula).toContain(`/${name}"\n      sha256 "${digest}"`);
     }
     expect(formula).toContain('"method":"brew"');
+    expect(formula).toContain('system "/usr/bin/gzip", "-n", extension');
+    expect(formula).toContain("def post_install");
+    expect(formula).toContain('system "/usr/bin/gunzip", archive');
     expect(formula).not.toContain("service do");
     const cask = readFileSync(join(root, "brew/Casks/omnesis.rb"), "utf8");
     expect(cask).toContain("auto_updates true");
@@ -307,6 +311,11 @@ test.skipIf(!supported.includes(platform))(
       await expect(run()).rejects.toThrow(/exceeds/);
       expect(readdirSync(cache)).toEqual([]);
       rmSync(cache, { recursive: true });
+      const local = join(root, ".local");
+      chmodSync(local, 0o775);
+      await expect(run()).rejects.toThrow(/\.local for the npm runtime cache/);
+      expect(existsSync(cache)).toBe(false);
+      chmodSync(local, 0o700);
       symlinkSync(root, cache);
       await expect(run()).rejects.toThrow(/runtime cache/);
     } finally {

@@ -29,7 +29,7 @@ public struct DesktopUpdatePresentation: Decodable, Equatable, Sendable {
         case installerOpened = "installer-opened"
         case candidateStarted = "candidate-started"
         case complete, recoveryRequired = "recovery-required", resumed
-        /// The app in Applications is newer than the version the library last ran.
+        /// The installed app has a different runtime at the same version or newer.
         case applicationReplaced = "application-replaced"
         /// The app in Applications is older than the version the library last ran.
         case applicationOlder = "application-older"
@@ -145,6 +145,8 @@ public extension DesktopUpdatePresentation {
     /// How a screen that finds the library held by this update names it, or nil to keep its own words.
     var heldTitle: String? {
         switch phase {
+        case .applicationReplaced where targetVersion == currentVersion:
+            "Switch to this copy of Omnesis \(currentVersion)"
         case .applicationReplaced, .verified, .candidateStarted: "Omnesis was updated to \(targetVersion ?? currentVersion)"
         case .applicationOlder: "This Omnesis is older than your library"
         default: nil
@@ -153,6 +155,8 @@ public extension DesktopUpdatePresentation {
 
     var heldDetail: String? {
         switch phase {
+        case .applicationReplaced where targetVersion == currentVersion:
+            "The version is the same. Omnesis checks the replacement and backs up your library before switching."
         case .applicationReplaced, .verified, .candidateStarted:
             "Finish the update to keep collecting. Omnesis backs up your library first, so you can go back."
         case .applicationOlder: message

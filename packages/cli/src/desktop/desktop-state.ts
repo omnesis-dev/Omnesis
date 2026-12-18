@@ -90,6 +90,7 @@ export interface DesktopState {
   installationId?: string;
   homeName?: string;
   separateLibrary?: true;
+  commandLineSetup?: true;
   pendingSignIn?: "interactive" | "collector";
   phase: "welcome" | "accountRequired" | "chooseHome" | "preparing" | "ready" | "waiting" | "error";
   mode?: "home" | "joined";

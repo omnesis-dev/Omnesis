@@ -48,6 +48,7 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # Pinned so a deploy never picks up an unreviewed wrangler release.
   WRANGLER_VERSION: "4.137.0"
+  OMNESIS_SITE_PACKAGES: ${{ vars.OMNESIS_SITE_PACKAGES }}
 
 jobs:
   # A pull request from a fork can reach this job, so it holds no secret and

@@ -341,6 +341,14 @@ export const spawnRunner: CommandRunner = async (spec, mode, control) => {
           ...process.env,
           ...spec.env,
           NODE_OPTIONS: distrustingNodeOptions(spec.env?.NODE_OPTIONS),
+          // Match the installer's glibc affinity macros for smart-whisper.
+          ...(process.platform === "linux" && spec.args[0] === "ci"
+            ? {
+                CFLAGS: [spec.env?.CFLAGS ?? process.env.CFLAGS, "-D_GNU_SOURCE"]
+                  .filter(Boolean)
+                  .join(" "),
+              }
+            : {}),
         }
       : spec.env && { ...process.env, ...spec.env };
   if (process.platform === "win32") {
@@ -2289,18 +2297,15 @@ export async function updateNpmGlobal(
     migrationBackupNote(assessment.direction, steps, deps.backupsDir),
   );
   if (opts.dryRun) {
-    if (assessment.requiresForce && !opts.force) {
-      console.log(
-        `${c.dim}Downgrade — re-run without --dry-run and pass --force to proceed.${c.reset}`,
-      );
+    if (assessment.requiresForce) {
+      console.log(`${c.dim}Downgrades are not supported.${c.reset}`);
     }
     console.log(`${c.dim}Dry run — nothing executed.${c.reset}`);
     return null;
   }
-  if (assessment.requiresForce && !opts.force) {
+  if (assessment.requiresForce) {
     throw new CliError(
-      `${c.red}Refusing to downgrade ${assessment.current} → ${target} without --force. ` +
-        `Re-run with --force if this is intentional.${c.reset}`,
+      `${c.red}Refusing to downgrade ${assessment.current} → ${target}.${c.reset}`,
       EXIT_USER_ERROR,
     );
   }
@@ -2343,8 +2348,7 @@ async function productVersionAt(
  * That happens after an exact-commit rollout of an unmerged commit: the next
  * release is newer but was cut without it. Moving to a higher product version
  * is a forward update, and the commits it leaves behind are named. A target at
- * the same or a lower version is a rewind, refused unless the operator allowed
- * one, with the commits it would drop in the refusal.
+ * the same or a lower version is a rewind, refused with the commits it would drop in the refusal.
  *
  * It also happens when the repository's history was replaced by a new root:
  * the two commits then share no history, the version decides the direction in
@@ -2353,7 +2357,7 @@ async function productVersionAt(
  */
 async function judgeNonAncestorTarget(
   deps: UpdateFlowDeps,
-  opts: { rootDir: string; target: string; previousRef: string; allowRewind: boolean },
+  opts: { rootDir: string; target: string; previousRef: string },
 ): Promise<void> {
   const [installed, targeted, leftBehind, mergeBase, shallow] = await Promise.all([
     productVersionAt(deps, opts.rootDir, opts.previousRef),
@@ -2388,16 +2392,16 @@ async function judgeNonAncestorTarget(
     installed && targeted ? ` (${targeted}, the last completed build is ${installed})` : "";
   if (unrelated) {
     const from = installed ? ` (${installed})` : "";
-    if (forward || opts.allowRewind) {
+    if (forward) {
       console.log(
         `${c.yellow}! ${opts.target} shares no history with the last completed build${from}: ` +
-          `the repository's history was replaced. Moving ${forward ? "forward" : "back"} to it.${c.reset}`,
+          `the repository's history was replaced. Moving forward to it.${c.reset}`,
       );
       return;
     }
     throw new CliError(
       `${c.red}${opts.target} shares no history with the last completed source build and is not ` +
-        `newer${versions}.\nRe-run with --allow-rewind only if moving to it is intentional.${c.reset}`,
+        `newer${versions}.\nDowngrades are not supported.${c.reset}`,
       EXIT_USER_ERROR,
     );
   }
@@ -2408,15 +2412,9 @@ async function judgeNonAncestorTarget(
     );
     return;
   }
-  if (opts.allowRewind) {
-    console.log(
-      `${c.yellow}! Moving back to ${opts.target}${versions}. Dropped:${listed}${more}${c.reset}`,
-    );
-    return;
-  }
   throw new CliError(
     `${c.red}${opts.target} is not a forward update from the last completed source build${versions}. ` +
-      `It would drop:${listed}${more}\nRe-run with --allow-rewind only if moving back is intentional.${c.reset}`,
+      `It would drop:${listed}${more}\nDowngrades are not supported.${c.reset}`,
     EXIT_USER_ERROR,
   );
 }
@@ -2427,7 +2425,7 @@ export async function updateSourceCheckout(
     edge: boolean;
     dryRun: boolean;
     force?: boolean;
-    /** Allow a target that neither contains the last completed build nor is a newer release. */
+    /** Accepted by older callers. Cannot authorize a backwards update. */
     allowRewind?: boolean;
     backup?: boolean;
     /**
@@ -2573,14 +2571,12 @@ export async function updateSourceCheckout(
     printUpdateNotes(assessment?.notes ?? [], null);
   }
   if (opts.dryRun) {
-    if (assessment?.requiresForce && !opts.force) {
-      console.log(
-        `${c.dim}Downgrade — re-run without --dry-run and pass --force to proceed.${c.reset}`,
-      );
+    if (assessment?.requiresForce) {
+      console.log(`${c.dim}Downgrades are not supported.${c.reset}`);
     }
     console.log(
       `${c.dim}Commit ancestry is checked after fetching during a real update; ` +
-        `a backwards or divergent target may require --force.${c.reset}`,
+        `a backwards target will be refused.${c.reset}`,
     );
     const npmPreview = await deps.npmRefusal?.();
     if (npmPreview) console.log(`${c.yellow}! ${npmPreview}${c.reset}`);
@@ -2593,9 +2589,9 @@ export async function updateSourceCheckout(
     console.log(`${c.dim}Dry run — nothing executed.${c.reset}`);
     return null;
   }
-  if (assessment?.requiresForce && !opts.force) {
+  if (assessment?.requiresForce) {
     throw new CliError(
-      `${c.red}Refusing to downgrade ${assessment.current} → ${assessment.target} without --force.${c.reset}`,
+      `${c.red}Refusing to downgrade ${assessment.current} → ${assessment.target}.${c.reset}`,
       EXIT_USER_ERROR,
     );
   }
@@ -2629,7 +2625,7 @@ export async function updateSourceCheckout(
   // takes the rest of this update. A release tag's is checked just below; an
   // edge build carries no tag, so its manifest is read on its own.
   let unreleasedVersion: string | null = null;
-  if ((opts.edge || opts.targetCommit) && deps.continueAfterApply) {
+  if (opts.edge || opts.targetCommit) {
     const manifest = await deps
       .run(sourceTargetVersionSpec(opts.rootDir, target), "capture")
       .catch(() => ({ code: 1, stdout: "" }));
@@ -2639,9 +2635,17 @@ export async function updateSourceCheckout(
         unreleasedVersion = normalizeVersion(declared);
       }
     } catch {
-      // No readable version: the update finishes in this process.
+      // Fail closed below if the target version cannot be verified.
     }
+    if (!unreleasedVersion)
+      throw new CliError("Cannot verify the version of this source target.", EXIT_USER_ERROR);
   }
+
+  if (
+    unreleasedVersion &&
+    (compareProductVersions(unreleasedVersion, deps.currentVersion) ?? -1) < 0
+  )
+    throw new CliError("Refusing to downgrade the source checkout.", EXIT_USER_ERROR);
 
   if (!opts.edge && !opts.targetCommit) {
     const versionSpec = sourceTargetVersionSpec(opts.rootDir, target);
@@ -2720,7 +2724,6 @@ export async function updateSourceCheckout(
       rootDir: opts.rootDir,
       target,
       previousRef,
-      allowRewind: opts.force === true || opts.allowRewind === true,
     });
   }
 
@@ -3123,18 +3126,15 @@ export async function updateDocker(
     migrationBackupNote(assessment.direction, steps, flowDeps.backupsDir),
   );
   if (opts.dryRun) {
-    if (assessment.requiresForce && !opts.force) {
-      console.log(
-        `${c.dim}Downgrade — re-run without --dry-run and pass --force to proceed.${c.reset}`,
-      );
+    if (assessment.requiresForce) {
+      console.log(`${c.dim}Downgrades are not supported.${c.reset}`);
     }
     console.log(`${c.dim}Dry run — nothing executed.${c.reset}`);
     return null;
   }
-  if (assessment.requiresForce && !opts.force) {
+  if (assessment.requiresForce) {
     throw new CliError(
-      `${c.red}Refusing to downgrade ${assessment.current} → ${target} without --force. ` +
-        `Re-run with --force if this is intentional.${c.reset}`,
+      `${c.red}Refusing to downgrade ${assessment.current} → ${target}.${c.reset}`,
       EXIT_USER_ERROR,
     );
   }
@@ -4094,16 +4094,23 @@ export const updateCommand = defineCommand({
       default: false,
       description: "Skip every confirmation prompt",
     },
+    method: {
+      type: "string",
+      description: "Switch to a prepared source, npm, brew or apt installation",
+    },
+    "target-bin": {
+      type: "string",
+      description: "Absolute path to the new omnesis launcher for --method",
+    },
     force: {
       type: "boolean",
       default: false,
-      description: "Proceed with an unsafe transition (e.g. a downgrade)",
+      description: "Reapply current images without allowing downgrades",
     },
     "allow-rewind": {
       type: "boolean",
       default: false,
-      description:
-        "Allow a source target that is not a newer release and does not contain this build (implied by --force)",
+      description: "Deprecated. Cannot authorize a backwards update.",
     },
     backup: {
       type: "boolean",
@@ -4156,7 +4163,8 @@ export const updateCommand = defineCommand({
     const dryRun = Boolean(ctx.args["dry-run"]);
     const yes = Boolean(ctx.args.yes);
     const force = Boolean(ctx.args.force);
-    const allowRewind = force || Boolean(ctx.args["allow-rewind"]);
+    if (ctx.args["allow-rewind"])
+      throw new CliError("Backwards source updates are not supported.", EXIT_USER_ERROR);
     const backup = parseUpdateBackup(ctx.rawArgs);
     const healthTimeoutSec = parseHealthTimeoutSeconds(ctx.args["health-timeout"]);
     if (healthTimeoutSec === null) {
@@ -4180,6 +4188,52 @@ export const updateCommand = defineCommand({
     // A standalone package cannot inherit that authority by sharing a config.
     const entry = process.argv[1] ?? "";
     const install = detectUpdateInstall(configDir, entry);
+    const localOptions: import("../update/managed-update.js").UpdateOptions = {
+      dryRun,
+      backup,
+      confirm: (question) => confirmInteractive(question, yes),
+      prepareHealth: async () => {
+        if (!targetsLocalGateway())
+          throw new CliError(
+            "Use the local gateway address to verify service restarts before updating.",
+            EXIT_USER_ERROR,
+          );
+        await ensureGatewayTrust({ gatewayUrl: GATEWAY_REQUEST_URL, configDir });
+      },
+      healthy: async (version) => {
+        await awaitGatewayHealth(GATEWAY_REQUEST_URL, version, healthTimeoutSec * 1000, {
+          ...nodeHealthWaitDeps,
+          liveness: () => createSupervisor().liveness("gateway"),
+        });
+      },
+    };
+    if (ctx.args.method !== undefined || ctx.args["target-bin"] !== undefined) {
+      const { methodName } = await import("../update/method-target.js");
+      const method = methodName(String(ctx.args.method));
+      const target = ctx.args["target-bin"];
+      if (method !== methodName(install.method)) {
+        if (
+          ctx.rawArgs.some(
+            (arg) =>
+              arg.startsWith("-") &&
+              !["--dry-run", "--yes", "--method", "--target-bin", "--backup"].includes(
+                arg.split("=")[0]!,
+              ),
+          )
+        )
+          throw new CliError(
+            "Method changes support --yes, --dry-run and --target-bin. Backups are mandatory.",
+            EXIT_USER_ERROR,
+          );
+        const { switchMethod } = await import("../update/method-switch.js");
+        return switchMethod(install, entry, configDir, method, target, localOptions);
+      }
+      if (target !== undefined)
+        throw new CliError(
+          "--target-bin requires a different installation method.",
+          EXIT_USER_ERROR,
+        );
+    }
     if (ctx.args.fleet && isDistribution(install)) {
       // Never run the package manager here. Verify both the gateway and the
       // installed CLI before asking the gateway to update any collectors.
@@ -4197,7 +4251,6 @@ export const updateCommand = defineCommand({
           hostVersion: () => version,
         },
         yes,
-        false,
       );
     }
     if (
@@ -4206,32 +4259,25 @@ export const updateCommand = defineCommand({
       install.method === "npm-platform"
     ) {
       if (
-        ctx.rawArgs.some((arg) => !["--dry-run", "--yes", "--backup", "--no-backup"].includes(arg))
+        ctx.rawArgs.some(
+          (arg) =>
+            ![
+              "--dry-run",
+              "--yes",
+              "--backup",
+              "--no-backup",
+              "--method",
+              ctx.args.method,
+              "--method=" + ctx.args.method,
+            ].includes(arg),
+        )
       )
         throw new CliError(
           "Package updates support --dry-run, --yes and --backup. Use --fleet separately after the local upgrade.",
           EXIT_USER_ERROR,
         );
       const { runManagedUpdate } = await import("../update/managed-update.js");
-      return runManagedUpdate(install, entry, configDir, {
-        dryRun,
-        backup,
-        confirm: (question) => confirmInteractive(question, yes),
-        prepareHealth: async () => {
-          if (!targetsLocalGateway())
-            throw new CliError(
-              "Use the local gateway address to verify service restarts before updating.",
-              EXIT_USER_ERROR,
-            );
-          await ensureGatewayTrust({ gatewayUrl: GATEWAY_REQUEST_URL, configDir });
-        },
-        healthy: async (version) => {
-          await awaitGatewayHealth(GATEWAY_REQUEST_URL, version, healthTimeoutSec * 1000, {
-            ...nodeHealthWaitDeps,
-            liveness: () => createSupervisor().liveness("gateway"),
-          });
-        },
-      });
+      return runManagedUpdate(install, entry, configDir, localOptions);
     }
     const plan = planUpdate(install, {
       edge: Boolean(ctx.args.edge),
@@ -4399,7 +4445,6 @@ export const updateCommand = defineCommand({
                 edge: plan.edge,
                 dryRun,
                 force,
-                allowRewind,
                 backup,
                 targetVersion,
                 targetCommit,
@@ -4443,7 +4488,6 @@ export const updateCommand = defineCommand({
     await commandFleet(
       { updateHost, hostVersion: () => landedVersion, hostCommit: () => landedCommit },
       yes,
-      allowRewind,
       targetCommit,
     );
   },
@@ -4472,7 +4516,6 @@ async function packagedGatewayVersion(configDir: string, entry: string) {
 async function commandFleet(
   host: Pick<FleetUpdateDeps, "updateHost" | "hostVersion" | "hostCommit">,
   yes: boolean,
-  allowRewind: boolean,
   targetCommit?: string,
 ) {
   const summary = await runFleetUpdate({
@@ -4498,7 +4541,6 @@ async function commandFleet(
           body: JSON.stringify({
             deviceIds,
             ...(targetCommit ? { commit: targetCommit } : {}),
-            ...(allowRewind ? { allowRewind: true } : {}),
           }),
         })
       ).devices,

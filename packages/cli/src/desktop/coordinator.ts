@@ -333,7 +333,7 @@ export class DesktopCoordinator {
         }
         case "stop": {
           const install = await this.deps.readInstall(this.profile);
-          if (!install) return { phase: "welcome" };
+          if (!install) return await this.setupChoice();
           if (!(await this.deps.stopDaemon(this.profile, context.signal)))
             return {
               phase: "error",
@@ -424,11 +424,16 @@ export class DesktopCoordinator {
     if (this.transport === transport) this.transport = undefined;
   }
 
+  private async setupChoice(): Promise<DesktopState> {
+    const choice: DesktopState = this.homeChoice ?? { phase: "welcome" };
+    return (await this.deps.hasCommandLineSetup()) ? { ...choice, commandLineSetup: true } : choice;
+  }
+
   private async status(signal: AbortSignal): Promise<DesktopState> {
     const retirement = await this.currentLifecycleBlock();
     if (retirement) return retirement;
     const install = await this.deps.readInstall(this.profile);
-    if (!install) return this.homeChoice ?? { phase: "welcome" };
+    if (!install) return this.setupChoice();
     if (install.phase !== "configured" || !(await this.deps.protected(this.profile)))
       return {
         phase: "error",
@@ -695,13 +700,13 @@ export class DesktopCoordinator {
       ui.finish();
       if (homes.kind === "no-home") {
         this.homeChoice = { phase: "chooseHome", message: desktopLibraryNotFoundMessage };
-        return this.homeChoice;
+        return this.setupChoice();
       }
       const selected = await chooseDesktopHome(context, homes.homes, context.signal, true);
       context.signal.throwIfAborted();
       if (selected === "createSeparate") {
         this.homeChoice = { phase: "chooseHome", separateLibrary: true };
-        return this.homeChoice;
+        return this.setupChoice();
       }
       if (!selected.online)
         return {

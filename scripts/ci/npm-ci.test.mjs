@@ -50,6 +50,7 @@ function runShell({ installs, args = [], env = {}, path = process.env.PATH }) {
   writeFileSync(
     join(dir, "npm"),
     `#!/bin/sh
+printf '%s' "$CFLAGS" > cflags
 printf '%s|%s' "$npm_package_config_node_gyp_nodedir" "$npm_config_nodedir" > header-env
 n=$(($(cat count 2>/dev/null || echo 0) + 1)); echo "$n" > count
 logs=; prev=
@@ -95,7 +96,13 @@ esac
     .map((_, i) => join(dir, `hung-${i + 1}`))
     .filter((file) => existsSync(file))
     .map((file) => Number(readFileSync(file, "utf8")));
-  return { status: result.status, stderr: result.stderr, calls, hung };
+  return {
+    status: result.status,
+    stderr: result.stderr,
+    calls,
+    hung,
+    cflags: readFileSync(join(dir, "cflags"), "utf8"),
+  };
 }
 
 const runtimes = [
@@ -109,13 +116,13 @@ const runtimes = [
       const running = f.start(args, env);
       // Output completion can precede physical process/IPC closure on Windows.
       const [outcome] = await Promise.all([running.result, once(running.child, "close")]);
-      const calls = readFileSync(f.events, "utf8")
+      const events = readFileSync(f.events, "utf8")
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line))
-        .filter((row) => row.stage === "ci")
-        .map((row) => [row.args[0], ...row.args.slice(3)].join(" "));
-      return { status: outcome.code, stderr: outcome.stderr, calls };
+        .filter((row) => row.stage === "ci");
+      const calls = events.map((row) => [row.args[0], ...row.args.slice(3)].join(" "));
+      return { status: outcome.code, stderr: outcome.stderr, calls, cflags: events[0]?.cflags };
     },
   ],
   // This implementation targets Docker's POSIX environment and bundled headers;
@@ -124,6 +131,11 @@ const runtimes = [
 ];
 
 describe.each(runtimes)("%s dependency bootstrap", (_name, run) => {
+  test("native builds preserve flags and enable GNU affinity macros on Linux", async () => {
+    const result = await run({ installs: ["ok"], env: { CFLAGS: "-O2" } });
+    expect(result.cflags).toBe(process.platform === "linux" ? "-O2 -D_GNU_SOURCE" : "-O2");
+  });
+
   test("a clean install runs once", async () => {
     const { status, calls, stderr } = await run({ installs: ["ok"], args: ["--no-audit"] });
     expect(status).toBe(0);
@@ -289,6 +301,7 @@ describe.runIf(process.platform !== "win32")("POSIX shell without a deadline", (
     const bin = scratch();
     for (const name of [
       "sh",
+      "uname",
       "node",
       "cat",
       "date",

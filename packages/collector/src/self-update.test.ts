@@ -77,7 +77,7 @@ function bench(opts: { currentVersion?: string; answer?: SelfUpdateAttempt } = {
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("device.update handler", () => {
-  test("a rewind permission reaches the updater but not the reported result", async () => {
+  test("a legacy rewind flag reaches neither the updater nor the reported result", async () => {
     const dispatch = createCommandDispatch();
     const seen: unknown[] = [];
     const results: Array<WsEventPayload<"device.update.result">> = [];
@@ -99,10 +99,30 @@ describe("device.update handler", () => {
       }),
     ).toEqual({ accepted: true });
     await settle();
-    expect(seen).toEqual([{ version: "0.5.5", allowRewind: true }]);
+    expect(seen).toEqual([{ version: "0.5.5" }]);
     // The result event's schema is strict: an extra field would be dropped by
     // the gateway, leaving the row reading "dispatched" with no result.
     expect(results).toEqual([{ version: "0.5.5", state: "failed", detail: "invented failure" }]);
+  });
+
+  test("an older release is refused before acquiring the lock, even with a legacy flag", async () => {
+    const dispatch = createCommandDispatch();
+    const updater = createRecordingUpdater();
+    const acquireLock = vi.fn(testLock);
+    registerSelfUpdateCommand(dispatch, {
+      updater,
+      currentVersion: "0.10.0",
+      acquireLock,
+      emitResult: vi.fn(),
+    });
+    expect(
+      await dispatch.handle({
+        type: "device.update",
+        payload: { version: "0.9.9", allowRewind: true },
+      }),
+    ).toMatchObject({ accepted: false });
+    expect(acquireLock).not.toHaveBeenCalled();
+    expect(updater.calls).toEqual([]);
   });
 
   test("an exact commit is passed through and reported unchanged", async () => {
@@ -338,15 +358,13 @@ describe("resolveCliPath", () => {
 });
 
 describe("updateInvocation", () => {
-  test("the operator's rewind permission becomes --allow-rewind, and only when given", () => {
-    expect(
-      updateInvocation("/bin/omnesis", { version: "0.5.0", allowRewind: true }, {}, "darwin").args,
-    ).toEqual([
+  test("a legacy rewind field never becomes a CLI flag", () => {
+    const legacy = { version: "0.5.0", allowRewind: true };
+    expect(updateInvocation("/bin/omnesis", legacy, {}, "darwin").args).toEqual([
       "update",
       "--yes",
       "--no-restart",
       "--target-version=0.5.0",
-      "--allow-rewind",
       "--wait-for-lock=30",
     ]);
     expect(updateInvocation("/bin/omnesis", { version: "0.5.0" }, {}, "darwin").args).not.toContain(

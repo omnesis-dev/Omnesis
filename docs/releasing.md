@@ -750,7 +750,7 @@ the GitHub Release as Latest under the same rule; and moves the images'
 `X.Y.Z` and `sha-*` tags are always written. The site, the installer's source
 and Docker resolution, and `omnesis update` for source, package and Docker
 installs all choose the numerically highest `vX.Y.Z`; an update that would
-lower the installed version is refused without `--force`. A host on the patch
+lower the installed version is refused even with `--force`. A host on the patch
 that later updates to a release from `main` moves forward by version, and the
 update names only the patch's commits whose change the target lacks: a
 cherry-picked fix is not reported as left behind.
@@ -936,6 +936,45 @@ The following switches are independent.
 Desktop and distribution enabled, the tap includes the cask. Image publication
 keeps its existing switch. Enabling distribution alone publishes GitHub assets.
 To rehearse without publishing anything, dispatch `distribution.yml` directly.
+
+### Activate installation instructions one channel at a time
+
+The website defaults to the source installer and Docker. Keep
+`OMNESIS_SITE_PACKAGES` empty through the first rehearsal. After the stable
+installer supports the method, test a fresh install with the public package
+source on a clean machine. Verify the running version and a real paired
+collector. Add only verified methods to this repository variable as a
+comma-separated list, for example `npm,brew,apt,cask`, then deploy the site
+through its normal workflow. Removing a name hides its shortcut on the next
+site build. This switch grants no publication authority.
+
+| Name   | Before advertising                                                                               |
+| ------ | ------------------------------------------------------------------------------------------------ |
+| `npm`  | The scoped launcher is public and can fetch the matching verified archives.                      |
+| `brew` | The tap contains the headless formula and installs the same release.                             |
+| `apt`  | The signed index and key verification instructions are available and both architectures install. |
+| `cask` | Both signed Mac downloads are available through the tap.                                         |
+
+The native jobs exercise installation changes on disposable Linux and Mac
+runners. A same-version switch should restart both services and preserve the
+library, collector and sync state. A lower version should leave the running
+processes untouched. Never run the matrix against an existing installation.
+The VMs use local package inputs. These checks do not prove a public repository
+is reachable or that a previous release supports the new command.
+
+### Linux compatibility
+
+Use `CC=gcc-12 CXX=g++-12` when staging on Ubuntu 24.04. A newer compiler
+can silently introduce symbols missing from Ubuntu 22.04 and Debian 12,
+including in optional native modules. Check the **extracted** archive with
+`python3 scripts/runtime/check-linux-abi.py <directory>` before packaging.
+The check scans all ELF binaries, including modules loaded only when a feature
+is used. It complements the live service matrix and cannot detect every
+runtime dependency.
+On both Linux architectures, `scripts/runtime/linux-distros.sh` installs the
+Debian package offline in Debian 12 and 13 and Ubuntu 22.04, 24.04 and 26.04
+containers. Each loads the native transcription module and runs the installed
+gateway and collector as an unprivileged user.
 
 ### What the release jobs do
 

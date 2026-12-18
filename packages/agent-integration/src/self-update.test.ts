@@ -30,6 +30,12 @@ import * as harnessUpdateProcess from "./harness-update-process.js";
 import type { RawData } from "ws";
 import type { HarnessRestart, HarnessSelfUpdater, HarnessUpdateAttempt } from "./self-update.js";
 
+// Pin the running plugin independently of the repository's release cadence.
+vi.mock(import("./version.js"), async (original) => ({
+  ...(await original()),
+  INTEGRATION_VERSION: "0.4.0",
+}));
+
 const HARNESS_BINARY =
   process.platform === "win32"
     ? String.raw`C:\Example\bin\openclaw.exe`
@@ -475,10 +481,25 @@ describe("the harness plugin's device.update handler", () => {
     });
   });
 
+  test("a legacy rewind flag cannot authorize an older release or reach a commit updater", async () => {
+    const updater = {
+      run: vi.fn(async (): Promise<HarnessUpdateAttempt> => ({ state: "failed" })),
+    };
+    const { socket } = setup(updater);
+    const command = { kind: "command", type: "device.update" };
+    socket.message({ ...command, id: "old", payload: { version: "0.3.9", allowRewind: true } });
+    await flush();
+    expect(frames(socket)[0]).toMatchObject({ ok: true, result: { accepted: false } });
+    expect(updater.run).not.toHaveBeenCalled();
+    const commit = "b".repeat(40);
+    socket.message({ ...command, id: "source", payload: { commit, allowRewind: true } });
+    await flush();
+    expect(updater.run).toHaveBeenCalledWith({ commit });
+  });
+
   test("the version already running is refused", async () => {
     const updater = { run: vi.fn() };
     const { socket } = setup(updater as unknown as HarnessSelfUpdater);
-    // INTEGRATION_VERSION is this package's own manifest version.
     const { INTEGRATION_VERSION } = await import("./version.js");
     sendUpdate(socket, INTEGRATION_VERSION);
     await flush();
@@ -574,7 +595,7 @@ describe("createHarnessCliUpdater", () => {
     expect(options.env).toMatchObject({ [UPDATE_HARNESS_ENV]: "openclaw", NO_COLOR: "1" });
   });
 
-  test("the operator's rewind permission becomes --allow-rewind", async () => {
+  test("a legacy rewind field never becomes a CLI flag", async () => {
     const spawnFn = vi.fn(() => fakeChild(1, "invented failure\n"));
     const updater = createHarnessCliUpdater({
       harness: "openclaw",
@@ -582,18 +603,12 @@ describe("createHarnessCliUpdater", () => {
       spawnFn: spawnFn as never,
     });
 
-    await updater.run({ version: "0.5.0", allowRewind: true });
+    const legacy = { version: "0.5.0", allowRewind: true };
+    await updater.run(legacy);
 
     expect(spawnFn).toHaveBeenCalledWith(
       "omnesis",
-      [
-        "update",
-        "--yes",
-        "--no-restart",
-        "--target-version=0.5.0",
-        "--allow-rewind",
-        "--wait-for-lock=30",
-      ],
+      ["update", "--yes", "--no-restart", "--target-version=0.5.0", "--wait-for-lock=30"],
       expect.anything(),
     );
   });

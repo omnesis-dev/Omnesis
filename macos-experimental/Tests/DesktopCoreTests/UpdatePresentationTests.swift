@@ -87,6 +87,15 @@ final class UpdatePresentationTests: XCTestCase {
         XCTAssertNil(DesktopUpdateAutomation.finishConfirmation(complete, libraryReady: true, attempted: nil))
     }
 
+    func testSameVersionReplacementExplainsTheSwitchAndStillRequiresAnAction() throws {
+        let json = #"{"kind":"desktopUpdate","phase":"application-replaced","currentVersion":"1.0.0","targetVersion":"1.0.0","message":"m"}"#
+        let update = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
+        XCTAssertEqual(update.heldTitle, "Switch to this copy of Omnesis 1.0.0")
+        XCTAssertTrue(update.heldDetail?.contains("backs up") == true)
+        XCTAssertEqual(DesktopUpdateAction(update)?.command, "updateApplyCurrent")
+        XCTAssertNil(DesktopUpdateAutomation.finishConfirmation(update, libraryReady: true, attempted: nil))
+    }
+
     func testAHeldLibraryIsNamedByTheVersionItIsMovingTo() throws {
         let json = #"{"kind":"desktopUpdate","phase":"application-replaced","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"m"}"#
         let held = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))

@@ -70,6 +70,41 @@ function fixture() {
   return { host, events, running };
 }
 
+describe("changing the installation method", () => {
+  test.each(["gateway", "collector", "both"] as const)(
+    "same-version %s switch restarts only owned roles",
+    async (role) => {
+      const { host, events, running } = fixture();
+      host.switching = true;
+      host.verify = () => Promise.resolve(role);
+      if (role !== "both") running.delete(role === "gateway" ? "collector" : "gateway");
+      host.manager.plan = () =>
+        Promise.resolve({
+          target: host.current,
+          apply: () => {
+            events.push("switch");
+            return "";
+          },
+        });
+      await updateServices(host);
+      expect(events).toEqual([
+        "confirm",
+        ...(role === "gateway" ? [] : ["stop collector"]),
+        ...(role === "collector" ? [] : ["stop gateway", "backup"]),
+        "switch",
+        ...(role === "collector" ? [] : ["start gateway", "healthy 1.2.3"]),
+        ...(role === "gateway" ? [] : ["start collector"]),
+      ]);
+    },
+  );
+  test("a stopped service blocks a switch before stopping its sibling", async () => {
+    const { host, events, running } = fixture();
+    host.switching = true;
+    running.delete("collector");
+    await expect(updateServices(host)).rejects.toThrow(/stopped/);
+    expect(events).not.toContain("stop gateway");
+  });
+});
 describe("local package upgrades", () => {
   test("stops the collector first and verifies the restarted gateway before rejoining", async () => {
     const { host, events } = fixture();

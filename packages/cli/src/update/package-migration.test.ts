@@ -511,6 +511,16 @@ describe("source-to-package migration", () => {
     expect(events.some((event) => event.startsWith("inherit:"))).toBe(false);
   });
 
+  test("the exact launcher from before the Linux compiler fix can still migrate", async () => {
+    const { fx, deps } = harness(true);
+    const before = readFileSync(fx.launcher, "utf8");
+    const previous = before.replace(/^ {2}if .*CFLAGS=.*-D_GNU_SOURCE.*\n/mu, "");
+    expect(previous).not.toBe(before);
+    writeFileSync(fx.launcher, previous);
+    await migrateSourceToPackage({ dryRun: true, keepCheckout: false, healthTimeoutMs: 10 }, deps);
+    expect(readFileSync(fx.launcher, "utf8")).toBe(previous);
+  });
+
   test("dirty checkout is refused before package installation", async () => {
     const { deps, events, setDirty } = harness();
     setDirty(true);

@@ -79,7 +79,13 @@ function parseVersion(value: string | undefined): [number, number, number] | nul
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
-function compare(a: [number, number, number], b: [number, number, number]): number {
+export function compareVersions(
+  left: string | undefined,
+  right: string | undefined,
+): number | null {
+  const a = parseVersion(left);
+  const b = parseVersion(right);
+  if (!a || !b) return null;
   for (let index = 0; index < 3; index += 1) {
     if (a[index]! !== b[index]!) return a[index]! < b[index]! ? -1 : 1;
   }
@@ -108,10 +114,8 @@ export function describeVersionDrift(
   gatewayVersion: string | undefined,
   harness: string,
 ): VersionDriftReport {
-  const plugin = parseVersion(pluginVersion);
-  const gateway = parseVersion(gatewayVersion);
-  if (!plugin || !gateway) return { drift: "unknown" };
-  const order = compare(plugin, gateway);
+  const order = compareVersions(pluginVersion, gatewayVersion);
+  if (order === null) return { drift: "unknown" };
   if (order === 0) return { drift: "aligned" };
   if (order < 0) {
     return {
