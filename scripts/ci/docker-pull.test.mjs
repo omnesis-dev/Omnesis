@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 const root = join(import.meta.dirname, "../..");
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -48,45 +48,51 @@ esac
   }
 }
 
-test("successful Hub pulls use the original images", () => {
-  const { status, calls } = run(["--ci", "node:24-bookworm", "ubuntu:24.04"]);
-  expect(status).toBe(0);
-  expect(calls).toEqual(["pull --quiet node:24-bookworm", "pull --quiet ubuntu:24.04"]);
+// docker-pull.sh is a bash script that drives a fake POSIX `docker` on a
+// colon-separated PATH. It runs only on the Linux and macOS runners that build
+// and scan images, and Windows has neither the shebang stubs nor that PATH, so
+// its behaviour has no Windows meaning. The workflow checks below stay portable.
+describe.skipIf(process.platform === "win32")("scripts/ci/docker-pull.sh", () => {
+  test("successful Hub pulls use the original images", () => {
+    const { status, calls } = run(["--ci", "node:24-bookworm", "ubuntu:24.04"]);
+    expect(status).toBe(0);
+    expect(calls).toEqual(["pull --quiet node:24-bookworm", "pull --quiet ubuntu:24.04"]);
+  });
+  test("the Docker daemon can use the cached image under the original Dockerfile tag", () => {
+    const { status, calls } = run(["--ci", "node:24-bookworm"], "limited");
+    expect(status).toBe(0);
+    expect(calls).toEqual([
+      "pull --quiet node:24-bookworm",
+      "pull --quiet mirror.gcr.io/library/node:24-bookworm",
+      "tag mirror.gcr.io/library/node:24-bookworm node:24-bookworm",
+    ]);
+    expect(run(["--ci", "node:24-slim"], "tag-failed").status).not.toBe(0);
+  });
+  test.each(["ok", "limited"])("scanner runs the selected immutable digest (%s)", (mode) => {
+    const { status, calls, stdout } = run(["--ci", digest], mode);
+    expect(status).toBe(0);
+    const selected = mode === "ok" ? digest : "mirror.gcr.io/" + digest;
+    expect(stdout).toBe(selected + "\n");
+    expect(calls.at(-1)).toBe("pull --quiet " + selected);
+  });
+  test("both registries unavailable fails closed and release pulls still use Hub only", () => {
+    const failed = run(["--ci", digest], "offline");
+    expect(failed.status).not.toBe(0);
+    expect(failed.calls).toHaveLength(6);
+    expect(failed.stdout).toBe("");
+    const release = run([digest], "limited");
+    expect(release.status).not.toBe(0);
+    expect(release.calls).toEqual(Array(3).fill("pull --quiet " + digest));
+  });
+  test.each(["ghcr.io/example/secret:latest", "private/image:1", "semgrep/semgrep:latest", "-q"])(
+    "does not offer %s to a public cache",
+    (image) => {
+      const result = run(["--ci", image]);
+      expect(result.status).not.toBe(0);
+      expect(result.calls).toEqual([]);
+    },
+  );
 });
-test("the Docker daemon can use the cached image under the original Dockerfile tag", () => {
-  const { status, calls } = run(["--ci", "node:24-bookworm"], "limited");
-  expect(status).toBe(0);
-  expect(calls).toEqual([
-    "pull --quiet node:24-bookworm",
-    "pull --quiet mirror.gcr.io/library/node:24-bookworm",
-    "tag mirror.gcr.io/library/node:24-bookworm node:24-bookworm",
-  ]);
-  expect(run(["--ci", "node:24-slim"], "tag-failed").status).not.toBe(0);
-});
-test.each(["ok", "limited"])("scanner runs the selected immutable digest (%s)", (mode) => {
-  const { status, calls, stdout } = run(["--ci", digest], mode);
-  expect(status).toBe(0);
-  const selected = mode === "ok" ? digest : "mirror.gcr.io/" + digest;
-  expect(stdout).toBe(selected + "\n");
-  expect(calls.at(-1)).toBe("pull --quiet " + selected);
-});
-test("both registries unavailable fails closed and release pulls still use Hub only", () => {
-  const failed = run(["--ci", digest], "offline");
-  expect(failed.status).not.toBe(0);
-  expect(failed.calls).toHaveLength(6);
-  expect(failed.stdout).toBe("");
-  const release = run([digest], "limited");
-  expect(release.status).not.toBe(0);
-  expect(release.calls).toEqual(Array(3).fill("pull --quiet " + digest));
-});
-test.each(["ghcr.io/example/secret:latest", "private/image:1", "semgrep/semgrep:latest", "-q"])(
-  "does not offer %s to a public cache",
-  (image) => {
-    const result = run(["--ci", image]);
-    expect(result.status).not.toBe(0);
-    expect(result.calls).toEqual([]);
-  },
-);
 const workflow = (name) => parse(read(".github/workflows/" + name + ".yml"));
 test("each validation job preloads all external Dockerfile tags for the native builder", () => {
   const images = (file) =>
