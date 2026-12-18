@@ -4,6 +4,13 @@ The native macOS app presents your existing Omnesis library through the gateway'
 HTTP API. The desktop runtime owns a separate configuration and data directory;
 it does not adopt, restart, or alter a headless installation.
 
+On first launch, if the app finds signs of a command-line gateway or collector
+in its default location, it offers **Sign in to find my library** first.
+The existing library must be encrypted and linked to the same Omnesis account.
+**Just use Omnesis here** is selected initially in this case to avoid a second
+collector on this Mac. You can still choose to collect. Creating a separate
+library starts empty and keeps the command-line installation independent.
+
 In **Assistants → Access levels**, create a level or open an existing one.
 Choose a source account and use the filter button beside it to share only
 selected items or hide them. The available choices depend on the source.

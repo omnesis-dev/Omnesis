@@ -296,8 +296,7 @@ export const deviceUpdateCommandSchema = z
     kind: z.literal("command"),
     id: z.string().min(1),
     type: z.literal("device.update"),
-    // `allowRewind` is the operator's permission for a target that is neither a
-    // newer release nor a descendant of this build, sent only when granted.
+    // Older gateways can include this flag. Only the target reaches the updater.
     payload: z.union([
       z
         .object({

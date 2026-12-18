@@ -88,6 +88,9 @@
 # for either required choice instead of accepting a silent default.
 #
 # Flags (env-var equivalents in parens):
+#   --recommend                    print local options without making changes
+#   --method npm|brew|apt          install from a configured package manager
+#                                  on a fresh host, then run setup as this user
 #   --method auto|package|source   (OMNESIS_INSTALL_METHOD, default source;
 #                                  auto prefers the package when the registry
 #                                  serves it and falls back to source)
@@ -99,7 +102,8 @@
 #                                  (source only; intentionally advanced)
 #   --edge                         install the current main branch instead
 #                                  (source only)
-#   --force                        allow an existing checkout to move backwards
+#   --prepare-source               stage a fresh checkout for update --method source
+#                                  without changing the current launcher or services
 #   --replace-source-wrapper       after a healthy package install, replace a
 #                                  verified installer-owned source launcher at
 #                                  ~/.local/bin/omnesis without prompting
@@ -242,7 +246,7 @@ REGISTRY="${OMNESIS_INSTALL_REGISTRY:-}"
 PIN_VERSION=""
 PIN_COMMIT=""
 EDGE="${OMNESIS_INSTALL_EDGE:-0}"
-FORCE=0
+PREPARE_SOURCE=0
 REPLACE_SOURCE_WRAPPER=0
 # Whether this run moved an existing source checkout to a build its running
 # services are not on yet.
@@ -1469,6 +1473,20 @@ npm_install_global() {
   done
 }
 
+# A new checkout or a different npm prefix is still updating the original
+# library. Compare against its owner before replacing any launcher.
+require_forward_install() {
+  if [ -z "$1" ] || [ -z "$2" ] || { [ "$1" != "$2" ] && ! version_is_newer "$2" "$1"; }; then
+    fail "Cannot verify a forward update to $2. Downgrades are not supported."
+  fi
+}
+
+check_recorded_source_version() {
+  PRIOR_SOURCE="$(recorded_source_root)" || return 0
+  PRIOR_COMMIT="$(source_last_completed_commit "$PRIOR_SOURCE" HEAD)"
+  require_forward_install "$(source_version_at "$PRIOR_COMMIT" "$PRIOR_SOURCE")" "$1"
+}
+
 install_package() {
   ensure_writable_prefix
   PACKAGE_PREFIX="$(npm prefix -g)"
@@ -1520,6 +1538,19 @@ install_package() {
   SPEC="$CLI_PKG@$(dist_tag)"
   if [ -z "${PACKAGE_EXPECTED_VERSION:-}" ]; then
     registry_has_package || fail "Could not resolve the version of $SPEC from the package registry. Check the registry, credentials, and network connection."
+  fi
+  check_recorded_source_version "$PACKAGE_EXPECTED_VERSION"
+  if package_entry_owned_by_prefix "$PACKAGE_BIN_DIR/omnesis" "$PACKAGE_PREFIX"; then
+    PRIOR_PACKAGE_VERSION="$(node -e '
+      const fs = require("node:fs");
+      const pkg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      if (pkg.name !== "omnesis" || typeof pkg.version !== "string") process.exit(1);
+      process.stdout.write(pkg.version);
+    ' "$PACKAGE_PREFIX/lib/node_modules/$CLI_PKG/package.json")" || fail "Cannot verify the installed npm package version."
+    require_forward_install "$PRIOR_PACKAGE_VERSION" "$PACKAGE_EXPECTED_VERSION"
+    SPEC="$CLI_PKG@$PACKAGE_EXPECTED_VERSION"
+  elif [ "$SOURCE_WRAPPER_OWNED" = 1 ]; then
+    SPEC="$CLI_PKG@$PACKAGE_EXPECTED_VERSION"
   fi
   info "Installing $SPEC globally (native modules fetch their own prebuilds here)..."
   # shellcheck disable=SC2046
@@ -1644,7 +1675,7 @@ process.stdout.write(commit);
 # The product version the source checkout records at one commit, or nothing
 # when that commit's CLI manifest cannot be read.
 source_version_at() {
-  git -C "$SOURCE_DIR" show "$1:packages/cli/package.json" 2>/dev/null | node -e '
+  git -C "${2:-$SOURCE_DIR}" show "$1:packages/cli/package.json" 2>/dev/null | node -e '
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
@@ -2428,6 +2459,7 @@ try {
   WRAPPER_FINAL=0
   [ "${2:-legacy}" != installed ] || WRAPPER_FINAL=1
   [ "$WRAPPER_FINAL" = 0 ] || info "Wrote $OMNESIS_BIN"
+  [ "$PREPARE_SOURCE" = 0 ] || return 0
   if [ "${BESIDE_DOCKER:-0}" = 1 ]; then
     write_beside_docker_shim
     BIN_DIR="$(dirname "$BESIDE_SHIM")"
@@ -2935,6 +2967,9 @@ install_source() {
     fail "Could not acquire the source update lock."
   node "$UPDATE_LOCK_HELPER" heartbeat-loop "$CONFIG_DIR" "$INSTALL_UPDATE_LOCK_ID" &
   INSTALL_UPDATE_HEARTBEAT_PID=$!
+  if [ "$PREPARE_SOURCE" = 1 ]; then
+    [ ! -e "$SOURCE_DIR" ] && [ ! -L "$SOURCE_DIR" ] || fail "Preparing source needs a new --source-dir."
+  fi
   if [ "$EXISTING_CHECKOUT" = 1 ]; then
     [ -z "$(git -C "$SOURCE_DIR" status --porcelain)" ] || \
       fail "The source checkout at $SOURCE_DIR has local changes. Commit or stash them before updating."
@@ -3032,12 +3067,16 @@ install_source() {
     if [ "$ANCESTRY_STATUS" -gt 1 ]; then
       fail "Could not compare the installed commit with $SOURCE_LABEL. The checkout may be incomplete or corrupt."
     fi
+    INSTALLED_VERSION="$(source_version_at "$SOURCE_LAST_COMPLETED")"
+    TARGET_VERSION="$(source_version_at "$SOURCE_TARGET")"
+    if [ -z "$INSTALLED_VERSION" ] || [ -z "$TARGET_VERSION" ] ||
+       { [ "$INSTALLED_VERSION" != "$TARGET_VERSION" ] && ! version_is_newer "$TARGET_VERSION" "$INSTALLED_VERSION"; }; then
+      fail "$SOURCE_LABEL is not a forward update from the installed commit. Cannot verify a same or newer version."
+    fi
     if [ "$ANCESTRY_STATUS" = 1 ]; then
       # Not a descendant: a newer release cut without the installed commit, or
       # a repository whose history was replaced by a new root. A higher product
       # version is still a forward update, as `omnesis update` judges it.
-      INSTALLED_VERSION="$(source_version_at "$SOURCE_LAST_COMPLETED")"
-      TARGET_VERSION="$(source_version_at "$SOURCE_TARGET")"
       if version_is_newer "$TARGET_VERSION" "$INSTALLED_VERSION"; then
         # No merge base in a full clone means the history was replaced; a
         # shallow exact-commit checkout lacks one for an ordinary reason.
@@ -3053,8 +3092,7 @@ install_source() {
           warn "$SOURCE_LABEL ($TARGET_VERSION) is newer than the installed build ($INSTALLED_VERSION) but does not contain all of it."
         fi
       else
-        [ "$FORCE" = 1 ] || \
-          fail "$SOURCE_LABEL is not a forward update from the installed commit. Re-run with --force only if moving backwards is intentional."
+        fail "$SOURCE_LABEL is not a forward update from the installed commit."
       fi
     fi
     SOURCE_CHECKOUT_REF="$TARGET_REF"
@@ -3087,9 +3125,18 @@ install_source() {
     [ "v$CHECKED_VERSION" = "$SOURCE_REF" ] || \
       fail "Release tag $SOURCE_REF contains CLI version $CHECKED_VERSION. Refusing an inconsistent release."
   fi
+  if [ "$PREPARE_SOURCE" = 0 ]; then
+    check_recorded_source_version "$(source_version_at "$SOURCE_TARGET")"
+  fi
   git -C "$SOURCE_DIR" config --local omnesis.install managed
-  write_source_wrapper "$SOURCE_ROOT"
-  write_source_update_state "applying" "$SOURCE_ROOT" "$SOURCE_TARGET" "$SOURCE_LAST_COMPLETED"
+  if [ "$PREPARE_SOURCE" = 1 ]; then
+    # Do not publish a recovery wrapper or claim the active profile during
+    # preparation. The updater validates this candidate before activation.
+    NATIVE_LAUNCHER="$SOURCE_ROOT/.git/omnesis-bin/omnesis"
+  else
+    write_source_wrapper "$SOURCE_ROOT"
+    write_source_update_state "applying" "$SOURCE_ROOT" "$SOURCE_TARGET" "$SOURCE_LAST_COMPLETED"
+  fi
   if [ -n "$SOURCE_CHECKOUT_REF" ]; then
     git -C "$SOURCE_DIR" checkout --detach "$SOURCE_CHECKOUT_REF"
   fi
@@ -3146,7 +3193,7 @@ install_source() {
   SOURCE_ROOT="$(cd "$SOURCE_DIR" && pwd -P)"
   SOURCE_COMMIT="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
   write_source_wrapper "$SOURCE_ROOT" installed
-  write_source_update_state "complete" "$SOURCE_ROOT" "$SOURCE_COMMIT"
+  [ "$PREPARE_SOURCE" = 1 ] || write_source_update_state "complete" "$SOURCE_ROOT" "$SOURCE_COMMIT"
   kill "$INSTALL_UPDATE_HEARTBEAT_PID" >/dev/null 2>&1 || true
   wait "$INSTALL_UPDATE_HEARTBEAT_PID" 2>/dev/null || true
   INSTALL_UPDATE_HEARTBEAT_PID=""
@@ -9033,8 +9080,9 @@ docker_previous_tags() {
   [ -f "$CONFIG_DIR/docker-compose.yml" ] || return 0
   PREVIOUS_RECORDED="$(dotenv_value OMNESIS_IMAGE_TAG 2>/dev/null || true)"
   [ -z "$PREVIOUS_RECORDED" ] || printf '%s\n' "$PREVIOUS_RECORDED"
-  docker ps -a --filter "label=com.docker.compose.project=${COMPOSE_PROJECT:-$(docker_project_name)}" \
-    --format '{{.Image}}' 2>/dev/null | while IFS= read -r PREVIOUS_RUNNING; do
+  PREVIOUS_IMAGES="$(docker ps -a --filter "label=com.docker.compose.project=${COMPOSE_PROJECT:-$(docker_project_name)}" \
+    --format '{{.Image}}')" || fail "Cannot check the running Docker image versions."
+  printf '%s\n' "$PREVIOUS_IMAGES" | while IFS= read -r PREVIOUS_RUNNING; do
     case "$PREVIOUS_RUNNING" in "$IMAGE_REPO"/omnesis-*:*) printf '%s\n' "${PREVIOUS_RUNNING##*:}" ;; esac
   done
   # An update keeps an image a container still used (the updater it ran from)
@@ -9082,6 +9130,29 @@ docker_remove_previous_images() {
   return 0
 }
 
+# Docker hosts need no Node. Compare stable release components as decimal
+# strings before writing compose, replacing launchers or pulling images.
+docker_require_forward_release() {
+  [ -f "$CONFIG_DIR/docker-compose.yml" ] || return 0
+  [ -n "$DOCKER_PREVIOUS_TAG" ] || fail "Cannot verify the previous Docker version."
+  printf '%s\n' "$DOCKER_PREVIOUS_TAG" | LC_ALL=C awk -v target="${IMAGE_TAG%-local}" '
+    {
+      sub(/-local$/, "")
+      if ($0 !~ /^[0-9]+[.][0-9]+[.][0-9]+$/ || target !~ /^[0-9]+[.][0-9]+[.][0-9]+$/) exit 1
+      split($0, before, "[.]")
+      split(target, after, "[.]")
+      for (i = 1; i <= 3; i++) {
+        if (length(before[i]) != length(after[i])) {
+          if (length(before[i]) > length(after[i])) exit 1
+          break
+        }
+        if ("v" before[i] > "v" after[i]) exit 1
+        if ("v" before[i] < "v" after[i]) break
+      }
+    }
+  ' || fail "Cannot verify a same or newer Docker release. Downgrades are not supported."
+}
+
 docker_install() {
   # Everything a Docker install writes into the config directory is owner-only,
   # whatever the account's umask: Ubuntu's 002 would leave the compose file and
@@ -9100,6 +9171,8 @@ docker_install() {
   docker_refuse_native_install
   docker_resolve_build_context
   docker_resolve_tag
+  DOCKER_PREVIOUS_TAG="$(docker_previous_tags)"
+  docker_require_forward_release
   docker_require_build_disk
   docker_require_pull_disk
   docker_preflight_images
@@ -9114,7 +9187,6 @@ docker_install() {
   docker_tls_prepare
   docker_self_signed_names
   docker_prepare_topology_transition
-  DOCKER_PREVIOUS_TAG="$(docker_previous_tags)"
   docker_write_compose
   docker_write_wrapper
   docker_record_method
@@ -9901,10 +9973,8 @@ run_machine_update() {
     # The installed build is the last completed one: after an interrupted
     # update the wrapper returns to it before running its updater.
     INSTALLED_VERSION="$(source_version_at "$(source_last_completed_commit "$MACHINE_UPDATE_ROOT" HEAD)")"
-    if [ "$FORCE" = 1 ]; then
-      set -- "$@" --force
-    elif version_is_newer 0.5.6 "$INSTALLED_VERSION" &&
-         { [ -z "$PIN_VERSION" ] || ! version_is_newer "$INSTALLED_VERSION" "$PIN_VERSION"; }; then
+    [ -z "$PIN_VERSION" ] || require_forward_install "$INSTALLED_VERSION" "$PIN_VERSION"
+    if version_is_newer 0.5.6 "$INSTALLED_VERSION"; then
       set -- "$@" --force
     fi
   fi
@@ -9951,7 +10021,7 @@ parse_args() {
       --version)    PIN_VERSION="$2"; shift 2 ;;
       --commit)     PIN_COMMIT="$2"; shift 2 ;;
       --edge)       EDGE=1; shift ;;
-      --force)      FORCE=1; shift ;;
+      --force)      fail "Downgrades are not supported. Remove --force." ;;
       --replace-source-wrapper) REPLACE_SOURCE_WRAPPER=1; shift ;;
       --source-dir) SOURCE_DIR="$2"; SOURCE_DIR_FLAG=1; SOURCE_DIR_EXPLICIT=1; shift 2 ;;
       --port)       GATEWAY_PORT="$2"; GATEWAY_PORT_EXPLICIT=1; shift 2 ;;
@@ -10024,7 +10094,157 @@ record_telemetry_notice() {
   fi
 }
 
+# Even a launcher outside the active PATH or an unfinished setup deserves
+# attention before another manager writes its files.
+has_installation() {
+  [ -e "$CONFIG_DIR" ] || [ -L "$CONFIG_DIR" ] ||
+    [ -e "$NATIVE_LAUNCHER" ] || [ -L "$NATIVE_LAUNCHER" ] ||
+    service_registered gateway || service_registered collector ||
+    command -v omnesis >/dev/null 2>&1
+}
+
+recommend_install() {
+  detect_platform
+  if has_installation; then
+    info "Found an existing command, service or configuration. Keep its installer. For managed headless services preview an update with the original command: omnesis update --dry-run"
+    return
+  fi
+  if [ "$PLATFORM" = linux ] && ! getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
+    info "Prebuilt packages require glibc on Linux. Consider --docker."
+    return
+  fi
+  if [ "$PLATFORM" = linux ] && command -v apt-get >/dev/null 2>&1; then
+    info "With the signed Omnesis repository configured, use --method apt."
+  elif find_brew >/dev/null; then
+    info "With the Omnesis tap configured, use --method brew."
+  elif node_install_compatible && (unset -f npm; command -v npm >/dev/null); then
+    info "With a writable npm prefix, use --method npm."
+  fi
+  info "Check package availability in the release notes. The default is --method source."
+}
+
+# Acquisition only. Never add a tap, trust a repository key or redirect a
+# service here. The package's own command performs all role-specific setup.
+install_prebuilt() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --method) [ "$2" = "$METHOD" ] || fail "Choose one installation method."; shift 2 ;;
+      --gateway-only|--collector|--dry-run|--no-prompt|--no-model|--no-service) shift ;;
+      --gateway-url|--trust-fingerprint|--code-file|--port) shift 2 ;;
+      *) fail "Unsupported package option $1. Install the package directly and run omnesis setup --help." ;;
+    esac
+  done
+  [ "$CHANNEL" = stable ] && [ "$EDGE" = 0 ] && [ -z "$REGISTRY" ] || fail "Package installs require the manager's stable channel."
+  case "$DRY_RUN:$NO_PROMPT" in 0:0|0:1|1:0|1:1) ;; *) fail "Dry-run and prompt settings must be 0 or 1." ;; esac
+  [ "$COLLECTOR$DOCKER_GATEWAY_ONLY" != 11 ] || fail "Choose either --collector or --gateway-only."
+  valid_gateway_port "$GATEWAY_PORT" || fail "Invalid --port."
+  HEADLESS_ROLE=both
+  if [ "$COLLECTOR" = 1 ]; then
+    HEADLESS_ROLE=collector
+    [ "$GATEWAY_PORT_EXPLICIT" = 0 ] || fail "--collector cannot set a local --port."
+  else
+    [ "$PAIR_GATEWAY_URL_FLAG$PAIR_FINGERPRINT_FLAG$PAIR_CODE_FILE_FLAG" = 000 ] || fail "Pairing options require --collector."
+    [ "$DOCKER_GATEWAY_ONLY" = 0 ] || HEADLESS_ROLE=gateway
+  fi
+  detect_platform
+  if has_installation; then
+    fail "Existing command, service or configuration found. Use the original command by its full path. If update --help lists --method, install the target separately and preview with: update --method $METHOD --dry-run"
+  fi
+  if [ "$PLATFORM" = linux ]; then
+    getconf GNU_LIBC_VERSION >/dev/null 2>&1 || fail "Prebuilt packages require glibc on Linux."
+  fi
+  ensure_supported_linux_libc
+  case "$METHOD" in
+    apt)
+      [ "$PLATFORM" = linux ] && command -v apt-get >/dev/null || fail "APT requires Linux with apt-get."
+      info "Install omnesis from your configured APT repositories using apt-get with administrator privileges." ;;
+    brew)
+      BREW="$(find_brew)" || fail "Homebrew is required. Configure the Omnesis tap first."
+      info "Run brew install --formula omnesis using your configured taps." ;;
+    npm)
+      node_install_compatible && (unset -f npm; command -v npm >/dev/null) || fail "Use supported Node and npm with a writable global prefix."
+      info "Run npm install -g --ignore-scripts @omnesis/omnesis." ;;
+  esac
+  info "Then run omnesis setup --role $HEADLESS_ROLE as this user."
+  [ "$DRY_RUN" = 0 ] || return 0
+  [ "$(id -u)" != 0 ] || fail "Run this as your own user. Only the APT install step needs administrator privileges."
+  case "$METHOD" in
+    apt)
+      OMNESIS_BIN=/usr/bin/omnesis
+      [ ! -e "$OMNESIS_BIN" ] && [ ! -L "$OMNESIS_BIN" ] || fail "An APT command already exists."
+      resolve_sudo || fail "Install the package through APT as an administrator, then run omnesis setup as your user."
+      apt_get install --no-upgrade --no-remove -y omnesis || fail "Check the signed Omnesis repository and apt update." ;;
+    brew)
+      PREFIX_DIR="$("$BREW" --prefix)" || fail "Unable to identify the Homebrew prefix."
+      OMNESIS_BIN="$PREFIX_DIR/bin/omnesis"
+      [ ! -e "$OMNESIS_BIN" ] && [ ! -L "$OMNESIS_BIN" ] || fail "An Omnesis command already exists under Homebrew."
+      "$BREW" install --formula omnesis || fail "Check the Omnesis tap."
+      [ "$OMNESIS_BIN" -ef "$PREFIX_DIR/opt/omnesis/bin/omnesis" ] || fail "Homebrew did not link the Omnesis formula." ;;
+    npm)
+      ensure_node
+      PREFIX_DIR="$(npm prefix -g)" || fail "Unable to identify the npm global prefix."
+      case "$PREFIX_DIR" in /*) ;; *) fail "npm requires an absolute global prefix." ;; esac
+      package_prefix_layout_is_safe "$PREFIX_DIR" && package_prefix_directories_are_writable "$PREFIX_DIR" ||
+        fail "Use a safe, writable npm prefix."
+      OMNESIS_BIN="$PREFIX_DIR/bin/omnesis"
+      SCOPED_DIR="$PREFIX_DIR/lib/node_modules/@omnesis"
+      [ ! -L "$SCOPED_DIR" ] && [ ! -L "$SCOPED_DIR/omnesis" ] && [ ! -e "$SCOPED_DIR/omnesis" ] &&
+        [ ! -e "$OMNESIS_BIN" ] && [ ! -L "$OMNESIS_BIN" ] || fail "Check existing entries under your npm prefix."
+      npm install -g --prefix "$PREFIX_DIR" --ignore-scripts @omnesis/omnesis || fail "Check the npm registry and your global prefix."
+      [ "$OMNESIS_BIN" -ef "$SCOPED_DIR/omnesis/bin/omnesis.cjs" ] || fail "npm did not link @omnesis/omnesis." ;;
+  esac
+  [ -x "$OMNESIS_BIN" ] || fail "The package did not supply $OMNESIS_BIN."
+  if ! "$OMNESIS_BIN" setup --help </dev/null | grep -q -- 'setup'; then
+    fail "The installed package does not offer setup. No services were configured."
+  fi
+  set -- setup --role "$HEADLESS_ROLE"
+  [ "$GATEWAY_PORT_EXPLICIT" = 0 ] || set -- "$@" --port "$GATEWAY_PORT"
+  [ "$PAIR_GATEWAY_URL_FLAG" = 0 ] || set -- "$@" --gateway-url "$PAIR_GATEWAY_URL"
+  [ "$PAIR_FINGERPRINT_FLAG" = 0 ] || set -- "$@" --trust-fingerprint "$PAIR_FINGERPRINT"
+  [ "$PAIR_CODE_FILE_FLAG" = 0 ] || set -- "$@" --code-file "$PAIR_CODE_FILE"
+  [ "$NO_PROMPT" = 0 ] || set -- "$@" --no-prompt
+  [ "$NO_SERVICE_FLAG" = 0 ] || set -- "$@" --no-service
+  [ "$WANT_MODEL" = 1 ] || set -- "$@" --no-model
+  "$OMNESIS_BIN" "$@"
+}
+
+# A staging build is deliberately narrower than installation. Requiring
+# a fresh directory keeps a failed build away from an existing checkout.
+prepare_source() {
+  PREPARE_SOURCE=1
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --source-dir) SOURCE_DIR="${2:?Missing checkout path}"; shift 2 ;;
+      --version) PIN_VERSION="${2:?Missing release version}"; shift 2 ;;
+      --dry-run) DRY_RUN=1; shift ;;
+      --no-prompt) NO_PROMPT=1; shift ;;
+      *) fail "--prepare-source accepts only --source-dir, --version, --dry-run and --no-prompt." ;;
+    esac
+  done
+  case "$DRY_RUN:$NO_PROMPT" in 0:0|0:1|1:0|1:1) ;; *) fail "Dry-run and prompt settings must be 0 or 1." ;; esac
+  [ "$METHOD" = source ] && [ "$EDGE" = 0 ] || fail "--prepare-source requires a stable source release."
+  validate_method
+  detect_platform
+  ensure_supported_linux_libc
+  case "$SOURCE_DIR" in /*) ;; *) fail "--prepare-source requires an absolute --source-dir." ;; esac
+  [ ! -e "$SOURCE_DIR" ] && [ ! -L "$SOURCE_DIR" ] || fail "Preparing source needs a new --source-dir."
+  info "Prepare a source checkout at $SOURCE_DIR. The active installation keeps its services and data."
+  [ "$DRY_RUN" = 0 ] || return 0
+  configure_network_budget
+  prepare_node_for_install
+  require_source_build_memory
+  ensure_git
+  ensure_source_build_tools
+  install_source
+  info "Use the original command by its full path. If update --help lists --method, preview with these arguments: update --method source --target-bin $(shell_single_quote "$OMNESIS_BIN") --dry-run"
+}
+
 main() {
+  if [ "${1:-}" = --prepare-source ]; then
+    shift
+    prepare_source "$@"
+    return 0
+  fi
   # Internal: the Docker launcher for a compose file and service, on stdout,
   # with nothing else done. The updater image runs this to refresh an older
   # install's launcher.
@@ -10049,7 +10269,18 @@ main() {
     EDGE=0
     NO_HARDENED_FLAG=1
   fi
+  if [ "${1:-}" = --recommend ]; then
+    [ "$#" = 1 ] || fail "--recommend takes no other arguments."
+    recommend_install
+    return 0
+  fi
   parse_args "$@"
+  case "$METHOD" in
+    npm|brew|apt)
+      [ "$SETUP_INSTALLED" = 0 ] || fail "Setup cannot change the installation method."
+      install_prebuilt "$@"
+      return 0 ;;
+  esac
   valid_gateway_port "$GATEWAY_PORT" || fail "--port must be a whole number from 1 through 65535."
   validate_hardened_flags
   if [ "$DOCKER_COMBINED" = 1 ] || [ "$DOCKER_NETWORK_FLAG" = 1 ]; then
@@ -10090,8 +10321,6 @@ main() {
     docker_validate_tls_flags
     [ "$NO_SERVICE_FLAG" = 0 ] || \
       fail "--no-service skips user service registration; --docker registers no services — the containers restart themselves."
-    [ "$FORCE" = 0 ] || \
-      fail "--force lets a source checkout move backwards; --docker runs whichever image tag you name, so --version is all a downgrade needs."
     # The passphrase is read by a container, and a bind mount cannot reach
     # outside itself: a path elsewhere on this host would leave encryption at
     # rest silently unarmed.

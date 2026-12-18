@@ -193,6 +193,7 @@ export function planDeviceUpdate(
 export function planDeviceCommitUpdate(
   candidate: FleetUpdateCandidate,
   targetCommit: string,
+  targetVersion?: string,
 ): FleetUpdateDisposition {
   if (candidate.revoked) {
     return {
@@ -236,6 +237,15 @@ export function planDeviceCommitUpdate(
     };
   }
   if (candidate.sourceCommit === targetCommit) return { kind: "current" };
+  if (targetVersion !== undefined) {
+    const order = compareProductVersions(candidate.reportedVersion ?? "", targetVersion);
+    if (order === null || order > 0)
+      return {
+        kind: "refused",
+        code: "version-unsupported",
+        reason: "The commit must run the same product version as this device or a newer one.",
+      };
+  }
   if (candidate.updateState === "unsupported") {
     return {
       kind: "refused",

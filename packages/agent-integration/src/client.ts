@@ -21,7 +21,7 @@ import {
 } from "./protocol.js";
 import { type TlsTrust, websocketUrl } from "./tls.js";
 import { GatewayTrust } from "./trust.js";
-import { INTEGRATION_VERSION } from "./version.js";
+import { compareVersions, INTEGRATION_VERSION } from "./version.js";
 import { capDeviceUpdateDetail } from "./command-output.js";
 import {
   updateTargetLabel,
@@ -468,6 +468,12 @@ export class AgentIntegrationClient {
         reason: `Already running ${label}.`,
       });
     }
+    if ("version" in target && (compareVersions(target.version, INTEGRATION_VERSION) ?? 0) <= 0) {
+      return responseOk(correlationId, {
+        accepted: false,
+        reason: "A fleet update requires a newer release.",
+      });
+    }
     if (this.runningUpdate) {
       return responseOk(correlationId, {
         accepted: false,
@@ -682,7 +688,7 @@ export class AgentIntegrationClient {
         socket.send(responseError(obj.id, "invalid_payload", "invalid update command"));
         return;
       }
-      socket.send(this.startSelfUpdate(obj.id, parsed.data.payload));
+      socket.send(this.startSelfUpdate(obj.id, wireTarget(parsed.data.payload)));
       return;
     }
     if (obj.type === "subscription.prepare") {

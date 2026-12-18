@@ -676,32 +676,25 @@ describe("updateNpmGlobal", () => {
     expect(output()).toMatch(/Downgrade/);
   });
 
-  test("downgrade proceeds with --force", async () => {
-    const runner = fakeRunner([
-      { code: 0, stdout: "0.1.0\n" },
-      { code: 0, stdout: "" },
-    ]);
-    const confirm = vi.fn(() => Promise.resolve());
-    const saveNewerSettings = vi.fn(() => expect(runner.calls).toHaveLength(1));
-    await updateNpmGlobal(
-      { channel: "stable", dryRun: false, force: true },
-      makeDeps(runner, { currentVersion: "0.2.0", confirm, saveNewerSettings }),
-    );
-    expect(confirm).toHaveBeenCalledOnce();
-    expect(runner.calls).toHaveLength(2);
-    expect(runner.calls[1].spec.args).toEqual(["install", "-g", "omnesis@0.1.0"]);
-    // Saved for the next upgrade before the older release is installed.
-    expect(saveNewerSettings).toHaveBeenCalledExactlyOnceWith(["0.2.0"]);
+  test("downgrade is refused even with --force", async () => {
+    const runner = fakeRunner([{ code: 0, stdout: "0.1.0" }]);
+    await expect(
+      updateNpmGlobal(
+        { channel: "stable", dryRun: false, force: true },
+        makeDeps(runner, { currentVersion: "0.2.0" }),
+      ),
+    ).rejects.toThrow(/downgrade/);
+    expect(runner.calls).toHaveLength(1);
   });
 
-  test("dry-run downgrade warns about --force but does not throw", async () => {
+  test("dry-run reports a blocked downgrade", async () => {
     const runner = fakeRunner([{ code: 0, stdout: "0.1.0\n" }]);
     await updateNpmGlobal(
       { channel: "stable", dryRun: true },
       makeDeps(runner, { currentVersion: "0.2.0" }),
     );
     expect(runner.calls).toHaveLength(1);
-    expect(output()).toMatch(/--force/);
+    expect(output()).toContain("Downgrades are not supported");
     expect(output()).toContain("Dry run");
   });
 
@@ -750,7 +743,7 @@ describe("updateSourceCheckout", () => {
   test.each(["24.15.0", "25.0.0", "26.0.0"])(
     "refuses an unsupported source Node %s before checkout, services or installs",
     async (version) => {
-      const runner = fakeRunner([managed, clean, clean, head, targetSha]);
+      const runner = fakeRunner([managed, clean, clean, manifest, head, targetSha]);
       const deps = makeDeps(runner, {
         checkSourceNode: vi.fn(async (_root, commit) => {
           expect(commit).toBe(targetSha.stdout.trim());
@@ -774,7 +767,18 @@ describe("updateSourceCheckout", () => {
   );
 
   test("fetches and builds an exact commit without consulting release tags", async () => {
-    const runner = fakeRunner([managed, clean, clean, head, targetSha, clean, clean, clean, clean]);
+    const runner = fakeRunner([
+      managed,
+      clean,
+      clean,
+      manifest,
+      head,
+      targetSha,
+      clean,
+      clean,
+      clean,
+      clean,
+    ]);
     await expect(
       updateSourceCheckout(
         { rootDir, edge: false, dryRun: false, targetCommit: TARGET },
@@ -1219,7 +1223,7 @@ describe("updateSourceCheckout", () => {
       message: expect.stringContaining("abcd123 Exercise an unmerged rollout"),
     });
     await expect(refusal).rejects.toMatchObject({
-      message: expect.stringContaining("--allow-rewind"),
+      message: expect.stringContaining("Downgrades are not supported"),
     });
     expect(executed(runner)).toEqual([
       "git fetch --no-tags origin refs/tags/v0.3.0:refs/tags/v0.3.0",
@@ -1257,7 +1261,7 @@ describe("updateSourceCheckout", () => {
   });
 
   for (const flag of ["allowRewind", "force"] as const) {
-    test(`--${flag === "force" ? "force" : "allow-rewind"} moves back, naming what it drops`, async () => {
+    test(`--${flag === "force" ? "force" : "allow-rewind"} cannot move back`, async () => {
       const runner = fakeRunner([
         managed,
         clean,
@@ -1276,17 +1280,13 @@ describe("updateSourceCheckout", () => {
         clean,
         clean,
       ]);
-      const saveNewerSettings = vi.fn(() =>
-        expect(executed(runner)).not.toContain("git checkout --detach v0.3.0"),
-      );
-      await updateSourceCheckout(
-        { rootDir, edge: false, dryRun: false, [flag]: true },
-        makeDeps(runner, { saveNewerSettings }),
-      );
-      expect(saveNewerSettings).toHaveBeenCalledExactlyOnceWith(["0.2.0"]);
-      expect(executed(runner)).toContain("git checkout --detach v0.3.0");
-      expect(output()).toContain("Moving back to v0.3.0");
-      expect(output()).toContain("abcd123 Exercise an unmerged rollout");
+      await expect(
+        updateSourceCheckout(
+          { rootDir, edge: false, dryRun: false, [flag]: true },
+          makeDeps(runner),
+        ),
+      ).rejects.toThrow(/abcd123/);
+      expect(executed(runner)).not.toContain("git checkout --detach v0.3.0");
     });
   }
 
@@ -1342,14 +1342,14 @@ describe("updateSourceCheckout", () => {
       message: expect.stringContaining("shares no history with the last completed source build"),
     });
     await expect(refusal).rejects.toMatchObject({
-      message: expect.stringContaining("--allow-rewind"),
+      message: expect.stringContaining("Downgrades are not supported"),
     });
     expect(executed(runner)).toEqual([
       "git fetch --no-tags origin refs/tags/v0.3.0:refs/tags/v0.3.0",
     ]);
   });
 
-  test("--allow-rewind moves to a replaced-history release that is not newer", async () => {
+  test("--allow-rewind cannot move to a replaced-history release that is not newer", async () => {
     const runner = fakeRunner([
       managed,
       clean,
@@ -1368,12 +1368,13 @@ describe("updateSourceCheckout", () => {
       clean,
       clean,
     ]);
-    await updateSourceCheckout(
-      { rootDir, edge: false, dryRun: false, allowRewind: true },
-      makeDeps(runner),
-    );
-    expect(executed(runner)).toContain("git checkout --detach v0.3.0");
-    expect(output()).toContain("Moving back to it.");
+    await expect(
+      updateSourceCheckout(
+        { rootDir, edge: false, dryRun: false, allowRewind: true },
+        makeDeps(runner),
+      ),
+    ).rejects.toThrow(/not newer/);
+    expect(executed(runner)).not.toContain("git checkout --detach v0.3.0");
   });
 
   test("a shallow exact-commit checkout with no merge base is not reported as a replaced history", async () => {
@@ -2903,21 +2904,6 @@ describe("updateDocker", () => {
         events.push(`save settings ${releases.join(" ")}`);
       });
 
-    test("a downgrade saves them before the tag moves", async () => {
-      const events: string[] = [];
-      const runner = dockerRunner(events);
-      await updateDocker(
-        opts({ targetVersion: "0.4.0", force: true }),
-        dockerDeps(events, runner, { saveNewerSettings: saving(events) }),
-      );
-      expect(events.slice(0, 4)).toEqual([
-        "backup",
-        "save settings 0.4.1",
-        "select 0.4.0",
-        `docker compose -f ${composeFile} --profile update pull --quiet`,
-      ]);
-    });
-
     test("an upgrade does not", async () => {
       const events: string[] = [];
       const runner = dockerRunner(events);
@@ -2940,7 +2926,7 @@ describe("updateDocker", () => {
       expect(readFileSync(envFile, "utf8")).toContain("OMNESIS_IMAGE_TAG=0.4.2");
     });
 
-    test("a downgrade that cannot save them changes nothing", async () => {
+    test("a forced downgrade changes nothing", async () => {
       const events: string[] = [];
       const runner = dockerRunner(events);
       await expect(
@@ -2952,8 +2938,8 @@ describe("updateDocker", () => {
             },
           }),
         ),
-      ).rejects.toThrow(/Could not save the gateway's settings .*EACCES.*Nothing was changed/);
-      expect(events).toEqual(["backup"]);
+      ).rejects.toThrow(/downgrade/);
+      expect(events).toEqual([]);
       expect(readFileSync(envFile, "utf8")).toContain("OMNESIS_IMAGE_TAG=0.4.1");
     });
   });
@@ -6447,51 +6433,15 @@ describe("hand-over paths a single run never had", () => {
   test.each<[string, RunOutcome | Error]>([
     ["a failed read", { code: 1, stdout: '{"version":"0.5.0"}' }],
     ["an unreadable manifest", { code: 0, stdout: "not json" }],
-    ["a version too old", { code: 0, stdout: '{"version":"0.4.10"}' }],
+    ["a downgrade", { code: 0, stdout: '{"version":"0.1.0"}' }],
     ["a runner that throws", new Error("git missing")],
-  ])("an edge build whose version cannot be told is finished here: %s", async (_name, manifest) => {
-    const managed = { code: 0, stdout: "managed\n" };
+  ])("an unsafe edge build stops before checkout even with force: %s", async (_name, manifest) => {
     const clean = { code: 0, stdout: "" };
-    const events: string[] = [];
-    const runner = fakeRunner([
-      managed,
-      clean,
-      clean,
-      manifest,
-      { code: 0, stdout: `${PREVIOUS}\n` },
-      { code: 0, stdout: `${TARGET}\n` },
-      clean,
-      clean,
-      clean,
-      clean,
-    ]);
-    const run: CommandRunner = (spec, mode, control) => {
-      if (mode === "inherit") events.push([spec.command, ...spec.args].join(" "));
-      return runner.run(spec, mode, control);
-    };
-    const continueAfterApply = vi.fn(() =>
-      Promise.resolve({ accepted: true, code: 0, signal: null }),
-    );
-    await updateSourceCheckout(
-      { backup: true, rootDir, edge: true, dryRun: false },
-      makeDeps(
-        { run, calls: runner.calls },
-        {
-          roles: hostRoles({
-            gateway: { present: true, supervised: false, manualRestart: null, stopped: true },
-          }),
-          offlineBackup: vi.fn(() => {
-            events.push("copy");
-            return Promise.resolve({ kind: "copied" as const, path: "/tmp/backup" });
-          }),
-          continueAfterApply,
-        },
-      ),
-    );
-    expect(continueAfterApply).not.toHaveBeenCalled();
-    expect(events.indexOf("copy")).toBeLessThan(
-      events.indexOf("git checkout --detach origin/main"),
-    );
+    const runner = fakeRunner([{ code: 0, stdout: "managed" }, clean, clean, manifest]);
+    await expect(
+      updateSourceCheckout({ rootDir, edge: true, dryRun: false, force: true }, makeDeps(runner)),
+    ).rejects.toThrow(/version|downgrade/);
+    expect(runner.calls).toHaveLength(4);
   });
 
   test("a handed-off lock lost during the action keeps the action's own failure", async () => {

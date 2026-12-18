@@ -24,6 +24,16 @@ final class DesktopUpdateStepTests: XCTestCase {
         }
     }
 
+    func testAReplacementAtTheSameVersionNeedsAnExplicitSwitch() async throws {
+        let store = try store(#"{"phase":"waiting","mode":"home","pending":"update"}"#)
+        store.update = try update(#"{"phase":"application-replaced","currentVersion":"1.2.2","targetVersion":"1.2.2","message":"Replacement."}"#)
+        try await render(DesktopOnboardingView().environment(store), "update-same-version") { view in
+            XCTAssertEqual(try self.title(in: view), "Switch to this copy of Omnesis 1.2.2")
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("backs up your library", in: view))
+            XCTAssertEqual(try self.buttons(in: view), ["Finish Update"])
+        }
+    }
+
     func testAnOlderAppSaysWhyAndOffersNothingItCannotDo() async throws {
         try await withRuntime { fixture in
             XCTAssertTrue(fixture.store.commandAutomatically("status"))

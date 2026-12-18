@@ -38,6 +38,10 @@ on:
       - "scripts/ci/npm-ci.sh"
       - "scripts/desktop/**"
       - "scripts/distribution/**"
+      - "scripts/install-e2e/lib.sh"
+      - "scripts/install-e2e/probe.mjs"
+      - "scripts/install-e2e/fixture.mjs"
+      - "scripts/install-e2e/redact.mjs"
       - "scripts/runtime/**"
       - "scripts/release/**"
       - "scripts/tailnet-helper/**"
@@ -111,11 +115,23 @@ jobs:
       - name: Check package previews and sync with npm in both directions
         run: |
           node scripts/distribution/verify-packages.mjs --input "$RUNNER_TEMP/archives" --runtime-cli "$RUNNER_TEMP/installed/bin/omnesis"
+      - name: Prepare Linuxbrew for the local tap
+        if: matrix.platform == 'linux'
+        run: |
+          # Keep this installation outside the runner image's own prefix.
+          prefix="$RUNNER_TEMP/linuxbrew"
+          git init -q "$prefix/Homebrew"
+          git -C "$prefix/Homebrew" remote add origin https://github.com/Homebrew/brew.git
+          git -C "$prefix/Homebrew" fetch --depth=1 origin 013bf00d550d9645bbbb3bc62071157d5069ec9f # 7.0.21
+          git -C "$prefix/Homebrew" checkout -q --detach FETCH_HEAD
+          mkdir "$prefix/bin"
+          ln -s ../Homebrew/bin/brew "$prefix/bin/brew"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
       - name: Install the local formula and pair it with the archive
-        if: matrix.platform == 'darwin'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
           HOMEBREW_NO_ANALYTICS: "1"
         run: |
           tap="$RUNNER_TEMP/homebrew-local"
@@ -136,6 +152,18 @@ jobs:
       - name: Pair Desktop with the installed gateway and collector in both directions
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
         run: exec node scripts/desktop/test-account-container.mjs --headless-peer "$RUNNER_TEMP/installed"
+      - name: Switch every installation pair with a live gateway and collector
+        env:
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+        run: |
+          # The matrix retains several separate installations on the same host.
+          rm -rf -- "$RUNNER_TEMP/installed"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+            sudo loginctl enable-linger "$(id -un)"
+            sudo systemctl start "user@$(id -u).service"
+          fi
+          bash scripts/distribution/method-matrix.sh "$RUNNER_TEMP/archives"
       - name: Save only the native release archive for the caller
         if: inputs.target_sha != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

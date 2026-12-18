@@ -169,9 +169,16 @@
         <h2 id="mac">Mac application</h2>
         <p>
           The Mac app is experimental. Only install a signed Mac disk image for your processor. If
-          the <a href="https://github.com/omnesis-dev/Omnesis/releases">Omnesis release</a>
-          includes one, open it and drag Omnesis into Applications. The command-line installer
-          installs a separate service without the Mac app.
+          the <a href="https://github.com/omnesis-dev/Omnesis/releases">Omnesis release</a> includes
+          one, open it and drag Omnesis into Applications. If the release offers a Homebrew cask,
+          <code>brew install --cask omnesis</code> after adding the tap installs the same signed
+          app. Use the <a href="updating#desktop-update">app's updater</a>
+          for either installation. The Homebrew formula installs the command-line version.
+        </p>
+        <p>
+          Signing in to a library running through the command line leaves its gateway, services and
+          data under the original installer. You can use the app with that library without creating
+          a second gateway.
         </p>
         <p>
           If you already use Omnesis, choose <strong>Sign in to Omnesis</strong> and select your

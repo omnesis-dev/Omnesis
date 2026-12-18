@@ -142,11 +142,7 @@ export interface UpdateAssessment {
   readonly target: string;
   /** Human-readable notes to print before the user confirms. */
   readonly notes: string[];
-  /**
-   * True when the transition is unsafe-by-default and the command must refuse
-   * without `--force` — currently a downgrade, which an older binary handles
-   * by resetting any source whose cursor needs a newer schema to read.
-   */
+  /** Historical name. A downgrade is refused even with --force. */
   readonly requiresForce: boolean;
 }
 

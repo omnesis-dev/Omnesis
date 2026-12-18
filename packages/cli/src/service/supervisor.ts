@@ -103,6 +103,8 @@ export interface ServiceDefinitionInspection {
 }
 
 const MIGRATION_ENVIRONMENT_KEYS = [
+  "OMNESIS_DB_PATH",
+  "OMNESIS_ANALYTICS_DB_PATH",
   "OMNESIS_CONFIG_DIR",
   "OMNESIS_GATEWAY_PORT",
   "OMNESIS_BIND",

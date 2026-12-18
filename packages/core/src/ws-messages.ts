@@ -418,10 +418,8 @@ const productVersionSchema = z
 
 const sourceCommitSchema = z.string().regex(/^[0-9a-f]{40}$/u, "not a full commit id");
 /**
- * `allowRewind` carries the operator's explicit permission for a target that
- * is neither a newer release nor a descendant of the device's build. It is
- * sent only when granted, so a device on an older build — whose schema is
- * strict — never sees the field in an ordinary update.
+ * Older gateways may include `allowRewind`. Accept the legacy wire shape but
+ * never use it to authorize a backwards update or pass it to the local CLI.
  */
 const deviceUpdateTarget = z.union([
   z.object({ version: productVersionSchema, allowRewind: z.literal(true).optional() }).strict(),

@@ -95,10 +95,11 @@ export const fleetCommitPlanBody = z.object({ commit: fullSourceCommit }).strict
 export const fleetUpdateRequestBody = fleetDeviceSelectionBody
   .extend({
     commit: fullSourceCommit.optional(),
-    /** Forward the operator's `--allow-rewind` (or `--force`) to each device commanded now. */
+    /** Accepted for older clients only. The gateway never forwards this flag. */
     allowRewind: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ allowRewind: _legacy, ...request }) => request);
 
 /** Start only the opaque gateway-generated host/fleet transition reviewed by the portal. */
 export const hostFleetUpdateStartBody = z

@@ -15,8 +15,9 @@ describe("fleet exact-commit schemas", () => {
     });
   });
 
-  test("accept the operator's rewind permission as a boolean only", () => {
-    expect(fleetUpdateRequestBody.parse({ allowRewind: true })).toEqual({ allowRewind: true });
+  test("accept a legacy rewind field as a boolean only", () => {
+    expect(fleetUpdateRequestBody.parse({ commit, allowRewind: true })).toEqual({ commit });
+    expect(fleetUpdateRequestBody.parse({ allowRewind: false })).toEqual({});
     expect(fleetUpdateRequestBody.safeParse({ allowRewind: "yes" }).success).toBe(false);
   });
 

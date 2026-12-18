@@ -43,6 +43,7 @@ import {
 } from "@omnesis/core/release-check";
 import {
   capDeviceUpdateDetail,
+  compareProductVersions,
   beginUpdateLockChildJoin,
   createLogger,
   DEFAULT_CONFIG_DIR,
@@ -83,8 +84,6 @@ export interface SelfUpdater {
   readonly refusal?: string;
   run(
     target: ({ version: string } | { commit: string }) & {
-      /** The operator allowed a target that neither contains this build nor is a newer release. */
-      allowRewind?: boolean;
       lockId: string;
       /**
        * What is left of the command's overall deadline once this host's update
@@ -142,7 +141,7 @@ export function resolveCliPath(env: NodeJS.ProcessEnv = process.env): string {
  */
 export function updateInvocation(
   cliPath: string,
-  requested: string | (({ version: string } | { commit: string }) & { allowRewind?: boolean }),
+  requested: string | { version: string } | { commit: string },
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
   waitForLockMinutes = lockWaitMinutes(SELF_UPDATE_DEADLINE_MS),
@@ -157,7 +156,6 @@ export function updateInvocation(
     "--yes",
     "--no-restart",
     "version" in target ? `--target-version=${target.version}` : `--commit=${target.commit}`,
-    ...(typeof requested !== "string" && requested.allowRewind ? ["--allow-rewind"] : []),
     `--wait-for-lock=${waitForLockMinutes}`,
   ];
   if (platform === "linux" && env.INVOCATION_ID) {
@@ -638,6 +636,11 @@ export function registerSelfUpdateCommand(dispatch: CommandDispatch, deps: SelfU
     if ("version" in target && target.version === deps.currentVersion) {
       return { accepted: false, reason: `Already running ${target.version}.` };
     }
+    if (
+      "version" in target &&
+      (compareProductVersions(target.version, deps.currentVersion) ?? 0) <= 0
+    )
+      return { accepted: false, reason: "A fleet update requires a newer release." };
     if (deps.updater.refusal) return { accepted: false, reason: deps.updater.refusal };
     if (handoverPending) {
       return { accepted: false, reason: "This host is restarting after its completed update." };
@@ -686,7 +689,7 @@ export function registerSelfUpdateCommand(dispatch: CommandDispatch, deps: SelfU
       if (held) {
         try {
           attempt = await deps.updater.run({
-            ...target,
+            ...("version" in target ? { version: target.version } : { commit: target.commit }),
             lockId: held.id,
             ...(waitedMs > 0 ? { budgetMs: SELF_UPDATE_DEADLINE_MS - waitedMs } : {}),
           });

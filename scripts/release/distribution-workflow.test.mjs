@@ -83,13 +83,22 @@ test("exercise installed packages and services before transferring only release 
     "brew install",
     "linux-services.sh",
     "test-account-container.mjs",
+    "method-matrix.sh",
   ]) {
     const index = stepFor(command);
     expect(index).toBeGreaterThan(topology);
     expect(index).toBeLessThan(upload);
   }
   expect(steps[stepFor("verify-packages.mjs")].run).toContain("--runtime-cli");
-  expect(steps[stepFor("brew install")].if).toBe("matrix.platform == 'darwin'");
+  const brew = stepFor("brew install");
+  const switches = stepFor("method-matrix.sh");
+  const linuxbrew = stepFor("https://github.com/Homebrew/brew.git");
+  expect(steps[linuxbrew].if).toBe("matrix.platform == 'linux'");
+  expect(linuxbrew).toBeLessThan(brew);
+  expect(steps[brew].if).toBeUndefined();
+  expect(switches).toBeGreaterThan(brew);
+  expect(switches).toBeGreaterThan(stepFor("linux-services.sh"));
+  expect(steps[switches].if).toBeUndefined();
   expect(steps[stepFor("linux-services.sh")].if).toBe("matrix.platform == 'linux'");
   expect(steps[stepFor("test-account-container.mjs")].run).toContain(
     '--headless-peer "$RUNNER_TEMP/installed"',

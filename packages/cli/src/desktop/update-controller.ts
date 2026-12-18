@@ -62,7 +62,7 @@ export type DesktopUpdateCommand =
   | "updateCleanupPreview"
   | "updateCleanup";
 /**
- * `application-replaced`: the app in Applications is newer than the runtime this library last ran,
+ * `application-replaced`: the app in Applications has a different, same-version or newer runtime,
  * and `updateApplyCurrent` moves the library to it. `application-older`: it is older, which an
  * update never does, so nothing is offered.
  */
@@ -245,7 +245,9 @@ export class DesktopUpdateController {
       targetVersion: applicationVersion,
       message: older
         ? new DesktopUpdateFailure("UPDATE_OLDER_APPLICATION").message
-        : `Omnesis was updated to ${applicationVersion}. Finish the update to keep using your library.`,
+        : activeVersion === applicationVersion
+          ? `A different copy of Omnesis ${applicationVersion} is installed. Verify it and back up your library before switching.`
+          : `Omnesis was updated to ${applicationVersion}. Finish the update to keep using your library.`,
     };
   }
   private async check(signal: AbortSignal): Promise<DesktopUpdateResult> {
@@ -340,6 +342,12 @@ export class DesktopUpdateController {
     const current = await this.current();
     if (current.active.epoch === current.epoch)
       throw new DesktopUpdateFailure("UPDATE_ALREADY_ACTIVE");
+    // Reject an older replacement before requesting native staging or observing a remote home.
+    if (
+      assessUpdate(current.active.productVersion, current.metadata.productVersion).direction ===
+      "downgrade"
+    )
+      throw new DesktopUpdateFailure("UPDATE_OLDER_APPLICATION");
     await this.progress(context, "verify");
     const receipt = await requestDesktopInstallerReceipt(
       context,

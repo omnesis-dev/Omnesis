@@ -12,9 +12,9 @@ import {
   serviceGatewayBind,
   serviceGatewayPort,
 } from "../service/rebind.js";
+import { CliError, EXIT_FAILURE, EXIT_USER_ERROR } from "../utils.js";
 import { assertManagedServiceNodes } from "./service-node.js";
 import { assertPublishedTargetNode } from "./package-node.js";
-import { CliError, EXIT_FAILURE, EXIT_USER_ERROR } from "../utils.js";
 import {
   CLI_PACKAGE,
   detectInstallMethod,
@@ -73,11 +73,11 @@ export interface MigrationPlan {
   gatewayEnv: { path: string; snapshot: FileSnapshot | null } | null;
 }
 
-async function assertServiceDefinition(
+export async function assertServiceDefinition(
   component: ServiceComponent,
   path: string,
-  sourceRoot: string,
-  deps: SourceToPackageDeps,
+  sourceRoot: string | null,
+  deps: Pick<SourceToPackageDeps, "supervisor" | "configDir">,
 ): Promise<void> {
   const definition = await deps.supervisor.inspectDefinition(component);
   if (
@@ -101,6 +101,7 @@ async function assertServiceDefinition(
       EXIT_USER_ERROR,
     );
   }
+  if (!sourceRoot) return;
   const normalizedEnvironment = definition.inheritedEnvironmentText
     .replaceAll(`'"'"'`, "'")
     .replace(/\\x([0-9a-f]{2})/giu, (_match, hex: string) =>

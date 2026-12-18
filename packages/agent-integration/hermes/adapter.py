@@ -1474,9 +1474,8 @@ _MAX_UPDATE_DETAIL = 2_000
 def _validate_update_command(value: Any) -> Dict[str, Any]:
     """The release or exact commit a `device.update` payload names.
 
-    `allowRewind` is the operator's permission for a target that is neither a
-    newer release nor a descendant of this build; the gateway sends it only
-    when granted, and only as `true`.
+    Accept the legacy `allowRewind` flag from older gateways but never pass
+    it to the updater.
     """
     if not isinstance(value, dict):
         raise ValueError("invalid update command")
@@ -1484,15 +1483,14 @@ def _validate_update_command(value: Any) -> Dict[str, Any]:
     if "allowRewind" in value and rewind is not True:
         raise ValueError("invalid update command")
     keys = set(value) - {"allowRewind"}
-    extra: Dict[str, Any] = {"allowRewind": True} if rewind is True else {}
     if keys == {"version"}:
         version = value["version"]
         if isinstance(version, str) and _RELEASE_VERSION.fullmatch(version) is not None:
-            return {"version": version, **extra}
+            return {"version": version}
     if keys == {"commit"}:
         commit = value["commit"]
         if isinstance(commit, str) and _SOURCE_COMMIT.fullmatch(commit) is not None:
-            return {"commit": commit, **extra}
+            return {"commit": commit}
     raise ValueError("invalid update command")
 
 
@@ -1676,7 +1674,6 @@ async def _run_cli_update(
             "--no-restart",
             *_UPDATE_EXTRA_ARGS,
             target_arg,
-            *(["--allow-rewind"] if target.get("allowRewind") else []),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
@@ -4140,6 +4137,16 @@ class OmnesisAdapter(BasePlatformAdapter):
                 {"accepted": False, "reason": f"Already running {label}."},
             )
             return
+        if "version" in target:
+            running = _version_triplet(ADAPTER_VERSION)
+            requested = _version_triplet(target["version"])
+            if running is None or requested is None or requested <= running:
+                await self._send_result(
+                    websocket,
+                    correlation_id,
+                    {"accepted": False, "reason": "A fleet update requires a newer release."},
+                )
+                return
         if self._self_update_task is not None or self._self_update_target is not None:
             await self._send_result(
                 websocket,

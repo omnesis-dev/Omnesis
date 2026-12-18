@@ -939,6 +939,25 @@
         color: var(--text-secondary);
         margin-bottom: 12px;
       }
+      .install-choice {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .install-choice select {
+        font: inherit;
+        color: var(--text-primary);
+        background: var(--surface-code);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 6px 8px;
+        max-width: 65%;
+      }
+      .install-choice select:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
       .install-alt {
         margin-top: 10px;
         font-size: 13px;
@@ -3498,7 +3517,13 @@
                   data-pane="manual"
                   hidden
                 >
-                  <p class="install-lead">Run this in a terminal on macOS or Linux.</p>
+                  <label class="install-lead install-choice">
+                    Install with
+                    <select id="install-method" data-packages="">
+                      <option value="source">Source</option>
+                      <option value="docker">Docker</option>
+                    </select>
+                  </label>
                   <div class="install-code">
                     <span class="install-glyph" aria-hidden="true">&#10095;</span>
                     <code class="install-text">curl -fsSL https://omnesis.dev/install.sh | sh</code>
@@ -3534,8 +3559,8 @@
                     </button>
                   </div>
                   <p class="install-alt">
-                    Or run it in containers:
-                    <a href="/docs/install#docker">install with Docker</a>.
+                    <span id="install-note" aria-live="polite">Build on macOS or Linux.</span>
+                    <a id="install-guide" href="/docs/install">Installation guide</a>.
                   </p>
                 </div>
               </div>
@@ -6664,6 +6689,70 @@
             next.focus();
           });
         });
+        // Only release channels enabled by the site build are selectable.
+        const method = card.querySelector("#install-method");
+        const command = card.querySelector("#install-pane-manual .install-text");
+        const source = command.textContent.trim();
+        const choices = new Map([
+          ["source", ["Source", source, "Build on macOS or Linux.", "/docs/install"]],
+          [
+            "docker",
+            [
+              "Docker",
+              source + " -s -- --docker",
+              "Requires Docker Compose.",
+              "/docs/install#docker",
+            ],
+          ],
+          [
+            "npm",
+            [
+              "npm",
+              "npm install -g @omnesis/omnesis && omnesis setup",
+              "Requires a supported Node version.",
+              "/docs/install#packages",
+            ],
+          ],
+          [
+            "apt",
+            [
+              "APT",
+              "sudo apt install omnesis && omnesis setup",
+              "Configure the signed Omnesis repository first.",
+              "/docs/install#packages",
+            ],
+          ],
+          [
+            "brew",
+            [
+              "Homebrew CLI",
+              "brew install --formula omnesis && omnesis setup",
+              "Add the Omnesis tap first.",
+              "/docs/install#packages",
+            ],
+          ],
+          [
+            "cask",
+            [
+              "Homebrew Mac app",
+              "brew install --cask omnesis",
+              "Add the Omnesis tap first. Open the app to set up.",
+              "/docs/apps#mac",
+            ],
+          ],
+        ]);
+        for (const key of method.dataset.packages.split(",")) {
+          if (key && choices.has(key)) method.add(new Option(choices.get(key)[0], key));
+        }
+        const updateCommand = () => {
+          const [, text, note, guide] = choices.get(method.value);
+          command.textContent = text;
+          card.querySelector("#install-note").textContent = note;
+          card.querySelector("#install-guide").href = guide;
+          card.querySelector("#install-pane-manual .install-copy").classList.remove("is-copied");
+        };
+        method.addEventListener("change", updateCommand);
+        updateCommand();
         // The Clipboard API exists only in secure contexts, so a plain-HTTP
         // preview falls back to copying from an off-screen textarea.
         const copyText = (value) => {

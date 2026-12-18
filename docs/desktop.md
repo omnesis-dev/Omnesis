@@ -77,6 +77,14 @@ The first library computer remains its home; moving that library between
 computers requires a separate migration design. A second app joins the same
 library while retaining its own local collection and interactive authorities.
 
+Before creating a managed installation, the bridge looks only at file metadata
+for the default command-line profile’s gateway database and collector token.
+Either regular file supplies a display hint. Missing, inaccessible, symlinked
+or custom locations can go undetected. The hint selects sign-in as the primary
+action and defaults to using the library without collecting. It supplies no
+identity or authorization. Account discovery, approval and the authenticated
+encryption check still apply. The user can choose a separate, empty library.
+
 ## Encryption and ownership
 
 `packages/core/src/secret-store.ts` resolves the OS secret store and supports
@@ -280,6 +288,13 @@ recovery copy and switching applications. `updateApplyCurrent` handles an app
 already replaced on disk: its held-library screen verifies the installed app,
 prepares the copy, switches the active epoch and restarts. Progress crosses the
 private bridge; cancellation remains available before backup and switching.
+
+An external distributor such as a Homebrew cask must deliver the same signed
+application and leave its managed data and login item alone. A formula that
+installs the command-line tools is a separate headless installation. A changed
+runtime at the same product version still needs **Finish Update**, signature
+verification and a backup. An older replacement is rejected before staging or
+contacting a joined Mac’s home. An unchanged runtime needs no data transition.
 
 Debug shells and background helpers set `NODE_ENV=development` for their native
 children, preserving an explicit `test` mode. The value survives the native and

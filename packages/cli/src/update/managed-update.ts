@@ -18,7 +18,7 @@ import { packageManager, type ManagedPackage } from "./package-manager.js";
 
 type Component = "gateway" | "collector";
 
-interface UpdateOptions {
+export interface UpdateOptions {
   dryRun: boolean;
   backup: boolean;
   confirm(question: string): Promise<void>;
@@ -27,13 +27,17 @@ interface UpdateOptions {
 }
 
 interface UpdateHost extends UpdateOptions {
-  manager: ReturnType<typeof packageManager>;
+  switching?: boolean;
+  manager: {
+    version(): string;
+    plan(refresh: boolean): Promise<{ target: string; apply(): string | Promise<void> }>;
+  };
   supervisor: Pick<Supervisor, "start" | "stop" | "status">;
   verify(): Promise<HeadlessRole>;
   gatewayRunning(): boolean;
   backupGateway(): Promise<void>;
   current: string;
-  method: ManagedPackage["method"];
+  method: ManagedPackage["method"] | "source";
   print(line: string): void;
 }
 
@@ -106,7 +110,7 @@ export async function updateServices(host: UpdateHost) {
   const { services, gateway } = planServices({ kind: "native", role });
   if (manager.version() !== current)
     refuse("The installed version changed. Run the installed command again.");
-  if (!host.dryRun && (method === "apt" || method === "brew"))
+  if (!host.switching && !host.dryRun && (method === "apt" || method === "brew"))
     await host.confirm(
       method === "apt" ? "Refresh APT package lists with sudo?" : "Refresh the Homebrew taps?",
     );
@@ -114,7 +118,7 @@ export async function updateServices(host: UpdateHost) {
   const order = compareStableReleaseVersions(current, target);
   if (order === null || order > 0)
     refuse("No compatible stable upgrade. Keeping the installed version.");
-  if (order === 0) {
+  if (!host.switching && order === 0) {
     host.print(
       `No newer version in ${method}${host.dryRun ? " (without refreshing package lists)" : ""}. Installed ${current}.`,
     );
@@ -131,7 +135,7 @@ export async function updateServices(host: UpdateHost) {
   for (const name of services) {
     const { state } = await supervisor.status(name);
     if (state === "running") running.push(name);
-    else if (state !== "stopped")
+    else if (host.switching || state !== "stopped")
       refuse(
         `Cannot safely update the ${name} service (${state}). For a manual installation, stop the processes and upgrade through the package manager.`,
       );
@@ -165,7 +169,7 @@ export async function updateServices(host: UpdateHost) {
       if (host.gatewayRunning()) refuse("A gateway is still using this library.");
       if (host.backup && gateway) await host.backupGateway();
       checkInterrupted();
-      apply();
+      await apply();
       // For npm this also downloads and verifies the exact new runtime as the service owner.
       if (manager.version() !== target)
         refuse("The package manager did not install the expected version.");

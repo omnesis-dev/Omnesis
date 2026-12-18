@@ -301,6 +301,26 @@ test("a held library whose new runtime is still starting is finished later, not 
   expect(completed.phase).toBe("complete");
 });
 
+test("a same-version app replacement needs an explicit switch and keeps a recovery copy", async () => {
+  const f = await fixture();
+  f.setCurrent("1.2.2");
+  claimOnStart(f);
+  expect(await f.controller.handle("updateStatus", {}, f.context)).toMatchObject({
+    phase: "application-replaced",
+    currentVersion: "1.2.2",
+    targetVersion: "1.2.2",
+    message: expect.stringContaining("different copy"),
+  });
+  expect(f.interactions).toEqual([]);
+  expect(await f.controller.handle("updateApplyCurrent", {}, f.context)).toMatchObject({
+    phase: "complete",
+    currentVersion: "1.2.2",
+  });
+  expect(f.stages).toEqual(["verify", "prepare", "backup", "switch", "start", "finish"]);
+  expect(await listRetainedDesktopSnapshots(f.profile)).toHaveLength(1);
+  expect(f.operations.download).not.toHaveBeenCalled();
+});
+
 test("an older app in Applications is shown as such and never switched to", async () => {
   const f = await fixture();
   f.setCurrent("1.2.1");
@@ -313,6 +333,8 @@ test("an older app in Applications is shown as such and never switched to", asyn
   await expect(f.controller.handle("updateApplyCurrent", {}, f.context)).rejects.toMatchObject({
     code: "UPDATE_OLDER_APPLICATION",
   });
+  expect(f.interactions).toEqual([]);
+  expect(f.operations.observe).not.toHaveBeenCalled();
   expect(await readDesktopUpdateState(f.profile)).toBeNull();
   expect(f.operations.closeTransport).not.toHaveBeenCalled();
 });

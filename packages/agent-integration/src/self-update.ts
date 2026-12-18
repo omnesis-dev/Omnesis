@@ -59,9 +59,7 @@ export interface HarnessRestart {
 
 /** Runs one local update. Replaced wholesale in tests. */
 export interface HarnessSelfUpdater {
-  run(
-    target: ({ version: string } | { commit: string }) & { allowRewind?: boolean },
-  ): Promise<HarnessUpdateAttempt>;
+  run(target: { version: string } | { commit: string }): Promise<HarnessUpdateAttempt>;
 }
 
 export type HarnessUpdateTarget = Parameters<HarnessSelfUpdater["run"]>[0];
@@ -247,7 +245,6 @@ export function createHarnessCliUpdater(opts: {
           "--yes",
           "--no-restart",
           targetArg,
-          ...(target.allowRewind ? ["--allow-rewind"] : []),
           `--wait-for-lock=${lockWaitMinutes(deadlineMs)}`,
         ],
         {

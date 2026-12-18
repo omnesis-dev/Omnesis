@@ -12,7 +12,7 @@ struct DesktopOnboardingView: View {
     @State private var choosingHome = false
     // Keep both choices when a sign-in window or library picker interrupts the form.
     @State private var home = DesktopHomeChoiceStep.Home.thisMac
-    @State private var collect = true
+    @State private var collect: Bool?
     /// Joining a library elsewhere: how this Mac will use it, before signing in finds it.
     @State private var joining = false
     /// A fresh install leads with creating an account; signing in is one click away.
@@ -139,7 +139,7 @@ struct DesktopOnboardingView: View {
     private var subtitle: String? {
         switch current {
         case .welcome: "Keep your information on one computer and use it across your devices."
-        case .home: "Your library stays on the Mac you choose. Your other devices connect to it."
+        case .home: "Your library stays on the computer you choose. Your other devices connect to it."
         case .join: "Your library stays on the computer that keeps it. This Mac connects to it through your Omnesis account."
         case .signIn: store.state.signup?.policy == "closed" ? nil
             : "Your account connects your devices. Your private library stays on the computer where you keep it."
@@ -188,7 +188,14 @@ struct DesktopOnboardingView: View {
             })
         case .join:
             if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
-            DesktopJoinStep(collect: $collect) { joining = false }
+            DesktopJoinStep(collect: Binding(
+                get: { collect ?? store.state.collectOnJoinByDefault },
+                set: { collect = $0 }
+            )) { joining = false }
+            .onAppear {
+                // A status refresh must not change the choice while the person signs in.
+                if collect == nil { collect = store.state.collectOnJoinByDefault }
+            }
         case .signIn: DesktopSignInStep(intent: $accountIntent)
         case .preparing: DesktopPreparingStep()
         case .waiting: DesktopWaitingStep()
