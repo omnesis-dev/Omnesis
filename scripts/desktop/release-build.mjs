@@ -193,7 +193,36 @@ export async function assertReleaseHasTailscaleHelper(runtime) {
   if (manifest.tailscaleHelper !== "present" || !present)
     throw new Error("Desktop release app is missing the Tailscale helper");
 }
-/** Fixed signing tools use an attempt-owned Keychain; no user search-list/default changes. */
+// security prints one quoted path per line. Reject unfamiliar formats before
+// changing the search list. Never pass these paths through a shell.
+function runnerKeychains(output) {
+  const paths = String(output)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (!paths.length || paths.some((line) => !/^"\/[^"\\\r\n]+"$/u.test(line)))
+    throw new Error("Desktop signing could not read the runner Keychain search list");
+  return paths.map((line) => line.slice(1, -1));
+}
+
+function verifyIdentity(output, input, message) {
+  const matches = String(output)
+    .split("\n")
+    .filter((line) => {
+      const match =
+        /^\s*\d+\)\s+([a-f0-9]{40})\s+"Developer ID Application: .+ \(([A-Z0-9]{10})\)"\s*$/iu.exec(
+          line,
+        );
+      return (
+        match &&
+        match[1].toUpperCase() === input.SIGNING_IDENTITY.toUpperCase() &&
+        match[2] === input.TEAM_ID
+      );
+    });
+  if (matches.length !== 1) throw new Error(message);
+}
+
+/** Only the disposable hosted runner temporarily adds the attempt Keychain to its search list. */
 export async function signDesktopRelease({
   build,
   artifacts,
@@ -223,6 +252,7 @@ export async function signDesktopRelease({
     password = randomBytes(32).toString("hex"),
     profile = `desktop-${randomUUID()}`;
   let created = false;
+  let originalKeychains;
   // Keychain and credential steps run with their output captured, because a signing tool may echo
   // its arguments. Packaging steps ask to inherit output, so codesign, notarytool and stapler show
   // the submission id and Apple's verdict in the job log.
@@ -242,7 +272,11 @@ export async function signDesktopRelease({
       throw new Error(`Desktop signing step "${step.join(" ")}" failed`);
     }
   };
+  const search = ["list-keychains", "-d", "user"];
+  const find = ["find-identity", "-v", "-p", "codesigning"];
   try {
+    if (environment.RUNNER_ENVIRONMENT === "github-hosted")
+      originalKeychains = runnerKeychains(invoke("/usr/bin/security", search));
     await writeFile(p12, Buffer.from(input.SIGNING_P12_BASE64, "base64"), {
       flag: "wx",
       mode: 0o600,
@@ -271,18 +305,11 @@ export async function signDesktopRelease({
       password,
       keychain,
     ]);
-    const identities = String(
-      invoke("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning", keychain]),
+    verifyIdentity(
+      invoke("/usr/bin/security", [...find, keychain]),
+      input,
+      "Desktop signing identity or team does not match",
     );
-    const matching = identities
-      .split("\n")
-      .filter(
-        (line) =>
-          line.toUpperCase().includes(input.SIGNING_IDENTITY.toUpperCase()) &&
-          line.includes("Developer ID Application:") &&
-          line.includes(`(${input.TEAM_ID})`),
-      );
-    if (matching.length !== 1) throw new Error("Desktop signing identity or team does not match");
     invoke("/usr/bin/xcrun", [
       "notarytool",
       "store-credentials",
@@ -296,6 +323,17 @@ export async function signDesktopRelease({
       "--keychain",
       keychain,
     ]);
+    // codesign still consults the search list for chain construction with
+    // --keychain. Keep the exact selector and the runner's existing trust chain.
+    if (originalKeychains) {
+      invoke("/usr/bin/security", [...search, "-s", keychain, ...originalKeychains]);
+      invoke("/usr/bin/security", ["unlock-keychain", "-p", password, keychain]);
+      verifyIdentity(
+        invoke("/usr/bin/security", find),
+        input,
+        "Desktop signing identity is unavailable through the runner Keychain search list",
+      );
+    }
     const output = join(privateRoot, name);
     const result = await packageApp({
       app: join(build, "Omnesis.app"),
@@ -316,7 +354,14 @@ export async function signDesktopRelease({
     return writeDesktopArtifact(artifacts, { architecture, version, sha, notarized: true });
   } finally {
     try {
-      if (created) invoke("/usr/bin/security", ["delete-keychain", keychain]);
+      if (created) {
+        try {
+          if (originalKeychains)
+            invoke("/usr/bin/security", [...search, "-s", ...originalKeychains]);
+        } finally {
+          invoke("/usr/bin/security", ["delete-keychain", keychain]);
+        }
+      }
     } finally {
       await rm(privateRoot, { recursive: true, force: true });
     }

@@ -148,6 +148,65 @@ test("signing uses only its private Keychain and publishes only finalized notari
     expect(command.options.env.OMNESIS_DESKTOP_NOTARY_PRIVATE_KEY).toBeUndefined();
   }
 });
+test.each(["success", "missing", "packaging", "malformed", "register", "wrong-team", "ambiguous"])(
+  "hosted signing confines Keychain lookup and restores the runner after %s",
+  async (scenario) => {
+    const build = await scratch();
+    const artifacts = join(build, "artifacts");
+    const original = ["/example/first keychain.keychain-db", "/example/login.keychain-db"];
+    let search = [...original];
+    let temporary;
+    const commands = [];
+    const record = security(commands);
+    const run = (command, args, options) => {
+      const result = record(command, args, options);
+      if (args[0] === "create-keychain") temporary = args.at(-1);
+      if (args[0] === "list-keychains") {
+        expect(args.slice(1, 3)).toEqual(["-d", "user"]);
+        if (args[3] === "-s") {
+          search = args.slice(4);
+          if (scenario === "register" && search.includes(temporary))
+            throw new Error("private fixture");
+        } else if (scenario === "malformed") return '  "unterminated';
+        return search.map((path) => '    "' + path + '"').join("\n");
+      }
+      if (args[0] === "find-identity" && !args.includes(temporary)) {
+        if (scenario === "missing" || search[0] !== temporary) return "0 valid identities found";
+        if (scenario === "wrong-team") return result.replace("A1B2C3D4E5", "Z9Y8X7W6V5");
+        if (scenario === "ambiguous") return [result, result].join("\n");
+      }
+      return result;
+    };
+    const packageApp = vi.fn(async (options) => {
+      expect(search).toEqual([options.keychain, ...original]);
+      expect(options.identity).toBe(identity);
+      if (scenario === "packaging") throw new Error("Desktop packaging failed");
+      await writeFile(options.output, "fixture");
+      return { output: options.output, notarized: true };
+    });
+    const signing = signDesktopRelease({
+      build,
+      artifacts,
+      architecture: "arm64",
+      version: "1.2.3",
+      sha,
+      platform: "darwin",
+      environment: { ...environment(), RUNNER_ENVIRONMENT: "github-hosted" },
+      run,
+      packageApp,
+    });
+    if (scenario === "success") await signing;
+    else await expect(signing).rejects.toThrow(/Desktop/);
+    expect(search).toEqual(original);
+    expect(commands.some((c) => c.args.includes("default-keychain"))).toBe(false);
+    if (scenario === "malformed") expect(temporary).toBeUndefined();
+    else expect(commands.at(-1).args[0]).toBe("delete-keychain");
+    if (scenario === "success" || scenario === "packaging")
+      expect(packageApp).toHaveBeenCalledOnce();
+    else expect(packageApp).not.toHaveBeenCalled();
+    if (scenario !== "success") expect(await readdir(build)).toEqual([]);
+  },
+);
 test.each(["tool-failure", "not-notarized", "wrong-identity"])(
   "failed signing cannot emit a release manifest and cleans up its private credentials: %s",
   async (failure) => {
@@ -292,6 +351,7 @@ test("release workflow executes strict enablement and gates headless publication
     { arch: "x64", os: "macos-26-intel" },
   ]);
   expect(workflow.jobs.desktop.environment).toBe("desktop-release");
+  expect(workflow.jobs.desktop["timeout-minutes"]).toBe(180);
   const buildStep = workflow.jobs.desktop.steps.find((step) => step.id === "build");
   expect(
     Object.keys(buildStep.env).some((key) => key.includes("SIGNING") || key.includes("NOTARY")),
