@@ -39,6 +39,25 @@ export class DesktopGatewayRefusal extends Error {
   }
 }
 
+/** How long one request to the local gateway may take before it is abandoned. */
+export const DESKTOP_GATEWAY_REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * The local gateway did not answer within the request budget. It names the
+ * request, so a failure says which of several calls was slow; the gateway may
+ * still be working on it.
+ */
+export class DesktopGatewayTimeout extends Error {
+  constructor(
+    method: string,
+    path: string,
+    readonly timeoutMs: number,
+  ) {
+    super(`The local gateway did not answer ${method} ${path.split("?")[0]} within ${timeoutMs}ms`);
+    this.name = "DesktopGatewayTimeout";
+  }
+}
+
 /** Only the app-owned loopback endpoint receives this installation's credential. */
 export async function requestDesktopGateway(
   profile: DesktopProfile,
@@ -47,6 +66,8 @@ export async function requestDesktopGateway(
     method?: "GET" | "POST" | "PATCH" | "DELETE";
     body?: unknown;
     signal?: AbortSignal;
+    /** Defaults to {@link DESKTOP_GATEWAY_REQUEST_TIMEOUT_MS}. */
+    timeoutMs?: number;
   } = {},
 ): Promise<unknown> {
   if (
@@ -63,18 +84,26 @@ export async function requestDesktopGateway(
   const token = readTokenFile(profile.configDir);
   if (!token && path !== "/health") throw new Error("The private library is still starting");
   const body = options.body === undefined ? undefined : JSON.stringify(options.body);
-  const signal = AbortSignal.any([
-    options.signal ?? new AbortController().signal,
-    AbortSignal.timeout(15_000),
-  ]);
+  const method = options.method ?? "GET";
+  const timeoutMs = options.timeoutMs ?? DESKTOP_GATEWAY_REQUEST_TIMEOUT_MS;
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = AbortSignal.any([options.signal ?? new AbortController().signal, timeout]);
   return new Promise((resolve, reject) => {
+    // A caller's own cancellation stays an AbortError; only the budget running
+    // out becomes a timeout that names the request.
+    const fail = (error: unknown) =>
+      reject(
+        timeout.aborted && !options.signal?.aborted
+          ? new DesktopGatewayTimeout(method, path, timeoutMs)
+          : error,
+      );
     const req = request(
       {
         hostname: "127.0.0.1",
         servername: "localhost",
         port: runtime.port,
         path,
-        method: options.method ?? "GET",
+        method,
         ca,
         rejectUnauthorized: true,
         signal,
@@ -88,7 +117,7 @@ export async function requestDesktopGateway(
       (response) => {
         const chunks: Buffer[] = [];
         let bytes = 0;
-        response.on("error", reject);
+        response.on("error", fail);
         response.on("data", (chunk: Buffer) => {
           bytes += chunk.length;
           if (bytes > 8 * 1024 * 1024) {
@@ -105,7 +134,7 @@ export async function requestDesktopGateway(
           ) {
             reject(
               new DesktopGatewayRefusal(
-                options.method ?? "GET",
+                method,
                 path,
                 response.statusCode,
                 gatewayErrorCode(chunks),
@@ -121,7 +150,7 @@ export async function requestDesktopGateway(
         });
       },
     );
-    req.on("error", reject);
+    req.on("error", fail);
     req.end(body);
   });
 }

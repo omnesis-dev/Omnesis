@@ -9,7 +9,11 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it as vitestIt } from "vitest";
 import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile } from "./environment.js";
-import { readDesktopConnection, requestDesktopGateway } from "./gateway-access.js";
+import {
+  DesktopGatewayTimeout,
+  readDesktopConnection,
+  requestDesktopGateway,
+} from "./gateway-access.js";
 import { prepareDesktopRuntime, readDesktopRuntime } from "./runtime-state.js";
 
 // Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
@@ -49,9 +53,13 @@ beforeAll(async () => {
 afterAll(async () => rm(certificateRoot, { recursive: true, force: true }));
 afterEach(async () => {
   await Promise.all(
-    servers
-      .splice(0)
-      .map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve());
+          server.closeAllConnections();
+        }),
+    ),
   );
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -139,6 +147,39 @@ describe("private gateway access", () => {
     await expect(requestDesktopGateway(profile, "/status")).rejects.toThrow(
       "The local gateway refused the request",
     );
+  });
+});
+
+describe("private gateway request budget", () => {
+  it("names the request that ran out of time, without its query", async () => {
+    const profile = await fixture();
+    // Read the body, then never answer: the request can only end by its budget.
+    await serve(profile, (req) => req.resume());
+    const failure = await requestDesktopGateway(profile, "/admin/sources/add?probe=1", {
+      method: "POST",
+      body: { descriptorId: "invented" },
+      timeoutMs: 50,
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(DesktopGatewayTimeout);
+    expect(failure).toMatchObject({
+      timeoutMs: 50,
+      message: "The local gateway did not answer POST /admin/sources/add within 50ms",
+    });
+  });
+
+  it("keeps a caller's own cancellation an abort", async () => {
+    const profile = await fixture();
+    let received!: () => void;
+    const arrived = new Promise<void>((resolve) => (received = resolve));
+    await serve(profile, (req) => {
+      req.resume();
+      received();
+    });
+    const controller = new AbortController();
+    const pending = requestDesktopGateway(profile, "/status", { signal: controller.signal });
+    await arrived;
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
 });
 
