@@ -185,7 +185,8 @@ describe("approvals in the agent's client", () => {
     const form = built.elicitations[0]!;
     expect(form["mode"] ?? "form").toBe("form");
     expect(String(form["message"])).toContain("When is my next appointment?");
-    expect(String(form["message"])).not.toContain(HELD_ANSWER);
+    // The owner reads the answer in the form itself; the model never gets it.
+    expect(String(form["message"])).toContain(HELD_ANSWER);
     expect(JSON.stringify(form["requestedSchema"])).toContain("Share answer");
     expect(built.decisions).toEqual([{ decision: "approve", authority: "mcp-form" }]);
     // The retried call read the task the form was about; it did not ask again.
@@ -262,6 +263,8 @@ describe("approvals in the agent's client", () => {
     });
     expect(built.decisions).toEqual([]);
     expect(result.structuredContent).toMatchObject({ status: "approval_required" });
+    expect(JSON.stringify(built.elicitations)).not.toContain(HELD_ANSWER);
+    expect(JSON.stringify(result)).not.toContain(HELD_ANSWER);
   });
 
   it("falls back to the page for a client that offers only URL elicitation", async () => {
@@ -295,7 +298,11 @@ describe("approvals in the agent's client", () => {
     const shown = (await built.mcp.callTool({
       name: "show_approval",
       arguments: { approvalTicket: ticket },
-    })) as { _meta?: Record<string, unknown>; content: Array<{ text: string }> };
+    })) as {
+      _meta?: Record<string, unknown>;
+      content: Array<{ text: string }>;
+      structuredContent?: unknown;
+    };
     const card = shown._meta?.[APPROVAL_APP_META_KEY] as {
       ticket: string;
       decisionNonce: string;
@@ -307,9 +314,15 @@ describe("approvals in the agent's client", () => {
       answerHeldInOmnesis: true,
     });
     expect(card.omnesisUrl).toContain(`/portal/audit/approvals/${APPROVAL_ID}`);
-    expect(JSON.stringify(shown)).not.toContain(HELD_ANSWER);
-    // The model's text never carries the card's nonce.
-    expect(JSON.stringify(shown.content)).not.toContain(card.decisionNonce);
+    // The card shows the answer it approves; the model's text and structured result carry neither it nor the nonce.
+    expect(card).toMatchObject({ heldAnswer: HELD_ANSWER });
+    const forModel = JSON.stringify({
+      content: shown.content,
+      structured: shown.structuredContent,
+    });
+    expect(forModel).not.toContain(HELD_ANSWER);
+    expect(forModel).not.toContain(card.decisionNonce);
+    expect(text(result)).not.toContain(HELD_ANSWER);
 
     // The ticket alone, as a model could send it, decides nothing.
     const forged = (await built.mcp.callTool({
@@ -402,7 +415,10 @@ describe("approvals in the agent's client", () => {
       name: "show_approval",
       arguments: { approvalTicket: approval.ticket },
     })) as { _meta?: Record<string, unknown> };
-    expect(shown._meta?.[APPROVAL_APP_META_KEY]).toMatchObject({ decisionNonce: null });
+    expect(shown._meta?.[APPROVAL_APP_META_KEY]).toMatchObject({
+      decisionNonce: null,
+      heldAnswer: null,
+    });
     const decided = (await built.mcp.callTool({
       name: "decide_approval",
       arguments: {
@@ -428,6 +444,7 @@ describe("approvals in the agent's client", () => {
     })) as { _meta?: Record<string, unknown> };
     expect(shown._meta?.[APPROVAL_APP_META_KEY]).toMatchObject({
       decisionNonce: null,
+      heldAnswer: null,
       mode: "link",
       linkUrl: expect.stringContaining("/portal/approval-link#"),
     });

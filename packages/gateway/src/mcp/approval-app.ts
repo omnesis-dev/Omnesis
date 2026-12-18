@@ -68,6 +68,8 @@ dd { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .reasons { margin: 0; padding-left: 18px; color: var(--fg-2); }
 .reasons li + li { margin-top: 4px; }
 .note { margin: 0; font-size: 13px; color: var(--fg-2); }
+.answer { margin: 6px 0 0; max-height: 280px; overflow-y: auto; padding: 12px 14px; background: var(--bg-2); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; scrollbar-width: thin; scrollbar-color: var(--fg-2) transparent; }
+.answer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 button, .linkish {
   font: inherit; font-weight: 600; min-height: 36px; padding: 0 14px; border-radius: 8px; cursor: pointer;
@@ -158,7 +160,13 @@ const SCRIPT = `
     if (view.reasons.length) {
       card.appendChild(el("div", {}, [el("span", { class: "label", text: "Why Omnesis asks" }), el("ul", { class: "reasons" }, view.reasons.map((reason) => el("li", { text: reason })))]));
     }
-    if (view.answerHeldInOmnesis) {
+    if (state.heldAnswer) {
+      card.appendChild(el("div", {}, [
+        el("span", { class: "label", id: "answer-label", text: "The answer Omnesis would share" }),
+        // Focusable so a keyboard can scroll a long answer.
+        el("div", { class: "answer", tabindex: "0", role: "region", "aria-labelledby": "answer-label", text: state.heldAnswer }),
+      ]));
+    } else if (view.answerHeldInOmnesis) {
       const read = state.omnesisUrl ? el("button", { class: "linkish", type: "button", text: "Read the held answer in Omnesis", onclick: () => openLink(state.omnesisUrl) }) : null;
       card.appendChild(el("p", { class: "note" }, [document.createTextNode("The answer itself stays in Omnesis until you share it. "), read]));
     }

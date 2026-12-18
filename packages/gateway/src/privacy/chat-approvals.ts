@@ -113,6 +113,12 @@ export interface ChatApproval {
   /** Names the approval on the approval page. */
   linkId: string;
   view: ChatApprovalView;
+  /**
+   * The answer an answer approval would share, while it waits on the owner;
+   * null otherwise. Shown to the owner in the form or the card, never in
+   * anything the connection's model reads.
+   */
+  heldAnswer: string | null;
 }
 
 interface Ticket {
@@ -341,16 +347,25 @@ function kindView(kind: ChatApprovalKind, pending: ApprovalHookPending): KindVie
  * The form message an MCP elicitation shows: the view in plain text, since a
  * form has no layout of its own.
  */
-export function chatApprovalMessage(view: ChatApprovalView): string {
+export function chatApprovalMessage(view: ChatApprovalView, heldAnswer: string | null): string {
   return [
     `${view.title} (${view.requester})`,
     view.summary,
     ...view.details.map((detail) => `${detail.label}: ${detail.value}`),
     ...(view.reasons.length ? [`Why Omnesis asks: ${view.reasons.join(" ")}`] : []),
-    ...(view.answerHeldInOmnesis
-      ? ["To read the held answer before deciding, open Omnesis; it is not shown here."]
-      : []),
+    ...(heldAnswer !== null
+      ? [`The answer Omnesis would share:\n\n${heldAnswer}`]
+      : view.answerHeldInOmnesis
+        ? ["To read the held answer before deciding, open Omnesis."]
+        : []),
   ].join("\n\n");
+}
+
+/** The answer a pending answer approval would share; null for anything else. */
+function heldAnswerOf(kind: ChatApprovalKind, pending: ApprovalHookPending): string | null {
+  if (kind !== "answer" || pending.status !== "pending") return null;
+  const answer = (pending.disclosure as { answer?: unknown } | null)?.answer;
+  return typeof answer === "string" && answer.trim() ? answer : null;
 }
 
 export class ChatApprovalService {
@@ -449,15 +464,20 @@ export class ChatApprovalService {
   private present(ticket: Ticket, pending: ApprovalHookPending): ChatApproval {
     const view = chatApprovalView(ticket.kind, pending, this.passkeyRequired(ticket.kind));
     ticket.lastView = view;
-    return this.presentView(ticket, view);
+    return this.presentView(ticket, view, heldAnswerOf(ticket.kind, pending));
   }
 
-  private presentView(ticket: Ticket, view: ChatApprovalView): ChatApproval {
+  private presentView(
+    ticket: Ticket,
+    view: ChatApprovalView,
+    heldAnswer: string | null = null,
+  ): ChatApproval {
     return {
       ticket: ticket.ticket,
       decisionNonce: ticket.decisionNonce,
       linkId: ticket.linkId,
       view,
+      heldAnswer,
     };
   }
 

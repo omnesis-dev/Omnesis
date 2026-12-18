@@ -101,7 +101,7 @@ function offerForm(service: ChatApprovalService, grantId: string, approval: Chat
 }
 
 describe("ChatApprovalService", () => {
-  it("shows an answer approval without the held answer", async () => {
+  it("describes an answer approval apart from the answer it would share", async () => {
     const { answers, service } = setup();
     answers.records.set("a1", answerPending("a1"));
     const approval = (await service.forAnswer("grant-1", "a1"))!;
@@ -114,9 +114,12 @@ describe("ChatApprovalService", () => {
     });
     // The reviewer's own description can quote the held answer; the card never shows it.
     expect(JSON.stringify(approval.view)).not.toContain("fictional budget lead");
-    expect(JSON.stringify(approval)).not.toContain(HELD_ANSWER);
-    expect(chatApprovalMessage(approval.view)).not.toContain(HELD_ANSWER);
-    expect(chatApprovalMessage(approval.view)).toContain("When is the Q4 budget review?");
+    // The view is what the model and the approval page may read; the answer travels apart.
+    expect(JSON.stringify(approval.view)).not.toContain(HELD_ANSWER);
+    expect(approval.heldAnswer).toBe(HELD_ANSWER);
+    expect(chatApprovalMessage(approval.view, null)).not.toContain(HELD_ANSWER);
+    expect(chatApprovalMessage(approval.view, approval.heldAnswer)).toContain(HELD_ANSWER);
+    expect(chatApprovalMessage(approval.view, null)).toContain("When is the Q4 budget review?");
   });
 
   it("hands one connection the same ticket each time, and other connections none of its own", async () => {

@@ -391,8 +391,8 @@ let accessMcpElicitationOptions = [
         title: String(localized: "Form mode"),
         detail: String(
             localized: """
-            The agent's app shows the approval with Approve and Deny. Quickest, but the agent's app draws it. \
-            A held answer stays in Omnesis until you share it.
+            The agent's app shows the approval, including the answer it would share, with Approve and Deny. \
+            Quickest, but the agent's app draws it and receives the answer before you decide.
             """
         )
     ),

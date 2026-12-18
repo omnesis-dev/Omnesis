@@ -91,7 +91,7 @@ export const accessFlow = {
   "access.flow.question.elicitation": "MCP elicitation: can agents ask you to approve inside their app?",
   "access.flow.elicitation.help": "Requests this level's agents make that need your approval, such as a held answer, can be approved where you're talking to the agent. Agents that can show an approval card show one; others show a form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision comes first counts.",
   "access.flow.elicitation.form": "Form mode",
-  "access.flow.elicitation.formHelp": "The agent's app shows the approval with Approve and Deny. Quickest, but the agent's app draws it. A held answer stays in Omnesis until you share it.",
+  "access.flow.elicitation.formHelp": "The agent's app shows the approval, including the answer it would share, with Approve and Deny. Quickest, but the agent's app draws it and receives the answer before you decide.",
   "access.flow.elicitation.link": "Link mode",
   "access.flow.elicitation.linkHelp": "The agent's app links to an Omnesis page where you decide with your passkey or your portal sign-in.",
   "access.flow.elicitation.disabled": "Disabled",

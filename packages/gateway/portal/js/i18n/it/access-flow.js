@@ -91,7 +91,7 @@ export const accessFlow = {
   "access.flow.question.elicitation": "MCP elicitation: gli agenti possono chiederti di approvare nella loro app?",
   "access.flow.elicitation.help": "Le richieste degli agenti di questo livello che richiedono la tua approvazione, come una risposta trattenuta, si possono approvare dove parli con l'agente. Gli agenti che possono mostrare una scheda di approvazione la mostrano; gli altri un modulo o un link. Puoi sempre decidere nell'app o nel portale Omnesis, e vale la prima decisione.",
   "access.flow.elicitation.form": "Modalità modulo",
-  "access.flow.elicitation.formHelp": "L'app dell'agente mostra l'approvazione con Approva e Rifiuta. È la più rapida, ma la disegna l'app dell'agente. Una risposta trattenuta resta in Omnesis finché non la condividi.",
+  "access.flow.elicitation.formHelp": "L'app dell'agente mostra l'approvazione, compresa la risposta che verrebbe condivisa, con Approva e Rifiuta. È la più rapida, ma la disegna l'app dell'agente, che riceve la risposta prima che tu decida.",
   "access.flow.elicitation.link": "Modalità link",
   "access.flow.elicitation.linkHelp": "L'app dell'agente rimanda a una pagina Omnesis dove decidi con la passkey o con l'accesso al portale.",
   "access.flow.elicitation.disabled": "Disattivata",

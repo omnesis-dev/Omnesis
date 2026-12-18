@@ -3641,12 +3641,12 @@
         }
       }
     },
-    "The agent's app shows the approval with Approve and Deny. Quickest, but the agent's app draws it. A held answer stays in Omnesis until you share it.": {
+    "The agent's app shows the approval, including the answer it would share, with Approve and Deny. Quickest, but the agent's app draws it and receives the answer before you decide.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "L'app dell'agente mostra l'approvazione con Approva e Rifiuta. È la più rapida, ma la disegna l'app dell'agente. Una risposta trattenuta resta in Omnesis finché non la condividi."
+            "value": "L'app dell'agente mostra l'approvazione, compresa la risposta che verrebbe condivisa, con Approva e Rifiuta. È la più rapida, ma la disegna l'app dell'agente, che riceve la risposta prima che tu decida."
           }
         }
       }

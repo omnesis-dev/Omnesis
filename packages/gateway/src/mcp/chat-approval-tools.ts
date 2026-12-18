@@ -118,8 +118,9 @@ const stateSchema = z.object({
   s: z.string().min(1).max(160),
 });
 
-function chatApprovalState(context: ChatApprovalCallContext) {
-  const raw = context.mcpReq.requestState();
+function chatApprovalState(context: ChatApprovalCallContext | undefined) {
+  // A call that carries no request state (any call outside MRTR) answers nothing of ours.
+  const raw = context?.mcpReq?.requestState?.();
   if (typeof raw !== "string" || !raw.startsWith(STATE_PREFIX)) return null;
   try {
     const parsed = stateSchema.safeParse(JSON.parse(raw.slice(STATE_PREFIX.length)));
@@ -187,7 +188,7 @@ export function offerChatApproval(
     if (!useForm && !(link && support.url)) continue;
     if (!binding.service.claimElicitation(binding.grantId, approval, useForm ? "form" : "url"))
       continue;
-    const message = chatApprovalMessage(approval.view);
+    const message = chatApprovalMessage(approval.view, useForm ? approval.heldAnswer : null);
     return inputRequired({
       inputRequests: {
         [REQUEST_KEY]: useForm
@@ -277,9 +278,12 @@ function cardState(
   context: ChatApprovalCallContext,
   approval: ChatApproval,
 ) {
+  const decides = cardDecides(binding, context);
   return {
     ticket: approval.ticket,
-    decisionNonce: cardDecides(binding, context) ? approval.decisionNonce : null,
+    decisionNonce: decides ? approval.decisionNonce : null,
+    // Only a card that decides shows the answer it approves; a link-mode card leaves it on the page.
+    heldAnswer: decides ? approval.heldAnswer : null,
     view: approval.view,
     mode: binding.mode,
     linkUrl: binding.linkUrl(approval.linkId) ?? null,
@@ -355,7 +359,7 @@ export function registerChatApprovalTools(server: McpServer, binding: ChatApprov
       title: "Show an Omnesis approval",
       description:
         "Show the user an Omnesis approval card in this conversation, so they can approve or deny a request Omnesis holds for them: an answer, a watch, a watch's task or a change of a watch's instructions. " +
-        "Call it with the approvalTicket an Omnesis tool result named. The card shows who asks and why; a held answer stays in Omnesis until the user approves it. " +
+        "Call it with the approvalTicket an Omnesis tool result named. The card shows the user who asks, why, and the answer they would share; that answer reaches you only once the user approves it. " +
         "Never approve on the user's behalf: only the user decides, on the card or in Omnesis.",
       inputSchema: z.strictObject({ approvalTicket: ticketInput }),
       annotations: readOnly,

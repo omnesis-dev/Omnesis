@@ -323,14 +323,16 @@
           An agent app that shows MCP Apps gets an Omnesis approval card in the conversation instead
           of a form. The card shows who asks, for what purpose and why Omnesis held the request,
           with Approve and Deny buttons, and it follows a decision you make elsewhere. An agent app
-          that supports neither leaves the decision to Omnesis. No in-chat surface shows a held
-          answer: the form, the card and the approval page link to Omnesis, where you can read it
-          before deciding.
+          that supports neither leaves the decision to Omnesis. In form mode the form and the card
+          show the held answer itself, so you can read what you share without leaving the
+          conversation; the answer is never part of what the agent's model reads until you approve
+          it. The approval page and a link-mode card leave the answer in Omnesis.
         </p>
         <p>
-          The form and the card are drawn by the agent's app, so Omnesis cannot tell whether you or
-          the app answered them. Choose form mode for a level whose agent app you trust; link mode
-          keeps every decision on your gateway's own page.
+          The form and the card are drawn by the agent's app, which therefore receives the held
+          answer before you decide, and Omnesis cannot tell whether you or the app answered them.
+          Choose form mode for a level whose agent app you trust; link mode keeps the answer and
+          every decision on your gateway's own page.
         </p>
         <p>
           The approval page lives at <code>/portal/approval-link</code> on your gateway's address.
