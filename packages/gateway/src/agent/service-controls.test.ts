@@ -24,12 +24,19 @@ async function setup(maxSessionsPerCaller?: number) {
   dirs.push(dir);
   const store = new FsConversationStore(dir);
   const turns: { text: string; finish: () => void }[] = [];
+  const starts: ReturnType<typeof gate>[] = [];
+  const start = (turn: number) => (starts[turn - 1] ??= gate());
+  // Resolves when the backend receives its nth turn. A queued turn starts only
+  // after the previous turn's transcript and receipt and its own claim are saved,
+  // so how long that takes depends on the disk.
+  const turnStarted = (turn: number) => start(turn).promise;
   const backend: ChatBackend = {
     name: "scripted",
     model: "scripted",
     async *runTurn(input, signal) {
       const wait = gate();
       turns.push({ text: input.userMessage, finish: wait.resolve });
+      start(turns.length).resolve();
       const abort = () => wait.resolve();
       signal?.addEventListener("abort", abort, { once: true });
       try {
@@ -83,7 +90,7 @@ async function setup(maxSessionsPerCaller?: number) {
   // Finishing the scripted response only releases the backend. Wait for the active
   // batch's outcome write before reading receipts, even on a slow filesystem.
   const settleBatch = () => service["controls"].settle();
-  return { service, create, store, turns, settleBatch };
+  return { service, create, store, turns, turnStarted, settleBatch };
 }
 afterEach(async () => {
   await Promise.all(services.splice(0).map((s) => s.dispose()));
@@ -105,7 +112,8 @@ it("drains durable followups after a legacy turn; retries do not duplicate turns
   await h.service.submitMessage("device:B", sessionId, request("additional", "Third"));
   expect(h.turns.map((t) => t.text)).toEqual(["First"]);
   h.turns[0]!.finish();
-  await vi.waitFor(() => expect(h.turns.map((t) => t.text)).toEqual(["First", "Second\n\nThird"]));
+  await h.turnStarted(2);
+  expect(h.turns.map((t) => t.text)).toEqual(["First", "Second\n\nThird"]);
   const users = emitted.filter((event) => event.type === "agent.user.message");
   expect(users.map((event) => event.payload)).toEqual([
     { sessionId, userMessageId: expect.any(String), text: "First" },
@@ -138,9 +146,8 @@ it("interrupts the current run and combines the correction with an older queued 
     ...request("correction", "Correction"),
     mode: "interrupt",
   });
-  await vi.waitFor(() =>
-    expect(h.turns.map((t) => t.text)).toEqual(["First", "Correction\n\nLater"]),
-  );
+  await h.turnStarted(2);
+  expect(h.turns.map((t) => t.text)).toEqual(["First", "Correction\n\nLater"]);
   h.turns[1]!.finish();
 });
 
@@ -177,9 +184,8 @@ it("pauses queued work for a question and prioritizes its answer", async () => {
     ...request("answer", "Table"),
     clarificationId: question.id,
   });
-  await vi.waitFor(() =>
-    expect(h.turns.map((t) => t.text)).toEqual(["Ask a question", "Table\n\nLater"]),
-  );
+  await h.turnStarted(2);
+  expect(h.turns.map((t) => t.text)).toEqual(["Ask a question", "Table\n\nLater"]);
   h.turns[1]!.finish();
 });
 
@@ -201,7 +207,8 @@ it("reserves the start barrier against concurrent legacy sends", async () => {
   await waiting.promise;
   expect(() => h.service.sendMessage("device:B", sessionId, "Race")).toThrow("queued message");
   release.resolve();
-  await vi.waitFor(() => expect(h.turns.map((t) => t.text)).toEqual(["Reserved"]));
+  await h.turnStarted(1);
+  expect(h.turns.map((t) => t.text)).toEqual(["Reserved"]);
   h.turns[0]!.finish();
 });
 
@@ -271,7 +278,8 @@ it("keeps successful acceptance when an older terminal snapshot saves after it",
   await vi.waitFor(() => expect(persistence).toHaveBeenCalledTimes(2));
   release.resolve();
   await submission;
-  await vi.waitFor(() => expect(h.turns.map((turn) => turn.text)).toEqual(["First", "Second"]));
+  await h.turnStarted(2);
+  expect(h.turns.map((turn) => turn.text)).toEqual(["First", "Second"]);
   expect((await h.store.load(sessionId))?.controls?.submissions.map((item) => item.id)).toEqual([
     "next",
   ]);
@@ -285,9 +293,8 @@ it("interrupts once to send accumulated followups together and keeps receipts ac
   await h.service.submitMessage("device:A", sessionId, request("one", "Use a table."));
   await h.service.submitMessage("device:A", sessionId, request("two", "Include sources."));
   await h.service.sendQueuedNow("device:A", sessionId, ["one", "two"]);
-  await vi.waitFor(() =>
-    expect(h.turns.map((t) => t.text)).toEqual(["First", "Use a table.\n\nInclude sources."]),
-  );
+  await h.turnStarted(2);
+  expect(h.turns.map((t) => t.text)).toEqual(["First", "Use a table.\n\nInclude sources."]);
   h.turns[1]!.finish();
   await h.settleBatch();
   expect((await h.store.load(sessionId))?.controls?.submissions.map((s) => s.status)).toEqual([
@@ -308,12 +315,12 @@ it("keeps a queued turn interrupted by send now in the transcript without a retr
   const h = await setup();
   const { sessionId } = await h.service.createSession("device:A");
   await h.service.submitMessage("device:A", sessionId, request("a", "Summarize the report."));
-  await vi.waitFor(() => expect(h.turns.map((t) => t.text)).toEqual(["Summarize the report."]));
+  await h.turnStarted(1);
+  expect(h.turns.map((t) => t.text)).toEqual(["Summarize the report."]);
   await h.service.submitMessage("device:A", sessionId, request("b", "Only the totals."));
   await h.service.sendQueuedNow("device:A", sessionId, ["b"]);
-  await vi.waitFor(() =>
-    expect(h.turns.map((t) => t.text)).toEqual(["Summarize the report.", "Only the totals."]),
-  );
+  await h.turnStarted(2);
+  expect(h.turns.map((t) => t.text)).toEqual(["Summarize the report.", "Only the totals."]);
   expect(h.service.conversationControls(sessionId).queuedMessages).toEqual([]);
   h.turns[1]!.finish();
   await h.settleBatch();
@@ -346,6 +353,7 @@ it("counts a session accepting durable work against the caller cap", async () =>
     release.resolve();
     await accepting;
   }
-  await vi.waitFor(() => expect(h.turns.map((turn) => turn.text)).toEqual(["Reserved"]));
+  await h.turnStarted(1);
+  expect(h.turns.map((turn) => turn.text)).toEqual(["Reserved"]);
   h.turns[0]!.finish();
 });
