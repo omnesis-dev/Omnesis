@@ -38,13 +38,16 @@ final class MainThreadStallSampler: @unchecked Sendable {
                 guard active else { return }
                 if stalled {
                     lock.withLock { reported = true }
-                    // CPU is measured over a fixed window at the stall itself, before `sample` runs: symbolication
-                    // can take far longer than the sample, and the stall may have ended by the time it finishes.
-                    let before = Self.processCPUSeconds(), wall = ContinuousClock.now
-                    Thread.sleep(forTimeInterval: 2)
-                    let cpu = Self.cpuLine(cpu: Self.processCPUSeconds() - before, over: ContinuousClock.now - wall)
-                    let threads = runTool("/bin/ps", ["-M", "-o", "%cpu,time,state", "-p", String(ProcessInfo.processInfo.processIdentifier)])
-                    report(cpu + "\nthreads at the stall:\n" + threads + "\n" + sampleMainThread())
+                    // `sample` starts first so its three seconds fall inside the stall, and the CPU window and the
+                    // thread states are read while it samples. Symbolication can take far longer than the sample,
+                    // so anything read after `sample` exits would describe whatever ran once the stall ended.
+                    report(sampleMainThread {
+                        let before = Self.processCPUSeconds(), wall = ContinuousClock.now
+                        Thread.sleep(forTimeInterval: 2)
+                        let cpu = Self.cpuLine(cpu: Self.processCPUSeconds() - before, over: ContinuousClock.now - wall)
+                        let pid = String(ProcessInfo.processInfo.processIdentifier)
+                        return cpu + "\nthreads at the stall:\n" + runTool("/bin/ps", ["-M", "-o", "%cpu,time,state", "-p", pid])
+                    })
                     return
                 }
             }
@@ -96,7 +99,8 @@ final class MainThreadStallSampler: @unchecked Sendable {
     /// thread's tree starts with dozens of run-loop and XCTest frames and branches widely, so it is reduced to the
     /// frames present in at least a twentieth of its samples, each with its depth instead of the indentation
     /// that would otherwise run past any log line; those paths end at the frames that block or spin.
-    private func sampleMainThread() -> String {
+    /// `whileSampling` runs during the sample and its text leads the report.
+    private func sampleMainThread(whileSampling: () -> String) -> String {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("main-stall-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: output) }
         let process = Process()
@@ -107,15 +111,16 @@ final class MainThreadStallSampler: @unchecked Sendable {
         do {
             try process.run()
         } catch {
-            return "stalled for more than \(stallAfter); sample could not start: \(error)"
+            return whileSampling() + "\nstalled for more than \(stallAfter); sample could not start: \(error)"
         }
+        let observed = whileSampling() + "\n"
         process.waitUntilExit()
         guard let text = try? String(contentsOf: output, encoding: .utf8) else {
-            return "stalled for more than \(stallAfter); sample exited \(process.terminationStatus) without output"
+            return observed + "stalled for more than \(stallAfter); sample exited \(process.terminationStatus) without output"
         }
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard let start = lines.firstIndex(where: { $0.contains("Main Thread") || $0.contains("com.apple.main-thread") }) else {
-            return "stalled for more than \(stallAfter); no main thread in the sample:\n" + lines.prefix(400).joined(separator: "\n")
+            return observed + "stalled for more than \(stallAfter); no main thread in the sample:\n" + lines.prefix(400).joined(separator: "\n")
         }
         let total = Self.leadingCount(lines[start]) ?? 1
         var section = [lines[start].trimmingCharacters(in: .whitespaces)]
@@ -130,7 +135,7 @@ final class MainThreadStallSampler: @unchecked Sendable {
         if let top = lines.firstIndex(where: { $0.hasPrefix("Sort by top of stack") }) {
             topOfStack = lines[top...].prefix(26).filter { !$0.isEmpty }
         }
-        return "stalled for more than \(stallAfter); main-thread frames in at least 5% of \(total) samples:\n" +
+        return observed + "stalled for more than \(stallAfter); main-thread frames in at least 5% of \(total) samples:\n" +
             section.prefix(600).joined(separator: "\n") + "\n" + topOfStack.joined(separator: "\n")
     }
 
