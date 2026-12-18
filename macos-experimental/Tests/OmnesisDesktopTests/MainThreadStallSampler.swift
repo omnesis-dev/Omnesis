@@ -49,7 +49,8 @@ final class MainThreadStallSampler: @unchecked Sendable {
         try? FileHandle.standardError.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
     }
 
-    /// The main thread's section of a three-second sample, trimmed to its first frames.
+    /// The main thread's section of a three-second sample. Its stack starts with dozens of run-loop and XCTest
+    /// frames, so the section is kept long enough to reach the frames that block.
     private func sampleMainThread() -> String {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("main-stall-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: output) }
@@ -68,14 +69,14 @@ final class MainThreadStallSampler: @unchecked Sendable {
             return "stalled for more than \(stallAfter); sample exited \(process.terminationStatus) without output"
         }
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard let start = lines.firstIndex(where: { $0.contains("com.apple.main-thread") }) else {
-            return "stalled for more than \(stallAfter); no main thread in the sample:\n" + lines.prefix(80).joined(separator: "\n")
+        guard let start = lines.firstIndex(where: { $0.contains("Main Thread") || $0.contains("com.apple.main-thread") }) else {
+            return "stalled for more than \(stallAfter); no main thread in the sample:\n" + lines.prefix(400).joined(separator: "\n")
         }
         var section = [lines[start]]
         for line in lines[(start + 1)...] {
             if line.range(of: #"^\s{4}\d+ Thread_"#, options: .regularExpression) != nil || line.isEmpty { break }
             section.append(line)
         }
-        return "stalled for more than \(stallAfter):\n" + section.prefix(160).joined(separator: "\n")
+        return "stalled for more than \(stallAfter):\n" + section.prefix(400).joined(separator: "\n")
     }
 }
