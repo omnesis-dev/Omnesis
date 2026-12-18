@@ -38,11 +38,13 @@ final class MainThreadStallSampler: @unchecked Sendable {
                 guard active else { return }
                 if stalled {
                     lock.withLock { reported = true }
-                    let threads = runTool("/bin/ps", ["-M", "-o", "%cpu,time,state", "-p", String(ProcessInfo.processInfo.processIdentifier)])
+                    // CPU is measured over a fixed window at the stall itself, before `sample` runs: symbolication
+                    // can take far longer than the sample, and the stall may have ended by the time it finishes.
                     let before = Self.processCPUSeconds(), wall = ContinuousClock.now
-                    let sample = sampleMainThread()
-                    report(Self.cpuLine(cpu: Self.processCPUSeconds() - before, over: ContinuousClock.now - wall) +
-                        "\nthreads at the stall:\n" + threads + "\n" + sample)
+                    Thread.sleep(forTimeInterval: 2)
+                    let cpu = Self.cpuLine(cpu: Self.processCPUSeconds() - before, over: ContinuousClock.now - wall)
+                    let threads = runTool("/bin/ps", ["-M", "-o", "%cpu,time,state", "-p", String(ProcessInfo.processInfo.processIdentifier)])
+                    report(cpu + "\nthreads at the stall:\n" + threads + "\n" + sampleMainThread())
                     return
                 }
             }
@@ -58,7 +60,7 @@ final class MainThreadStallSampler: @unchecked Sendable {
     }
 
     /// User plus system CPU time this process has used, in seconds. `sample` runs in its own process, so the
-    /// difference across a sample is this process's own work: near one core per second means a busy loop on
+    /// difference across a window is this process's own work: near one core per second means a busy loop on
     /// some thread, near zero means every thread is waiting.
     private static func processCPUSeconds() -> Double {
         var usage = rusage()
@@ -69,7 +71,7 @@ final class MainThreadStallSampler: @unchecked Sendable {
 
     private static func cpuLine(cpu: Double, over wall: Duration) -> String {
         let elapsed = Double(wall.components.seconds) + Double(wall.components.attoseconds) / 1e18
-        return String(format: "process CPU during the sample: %.2fs over %.2fs (%.0f%% of one core)", cpu, elapsed,
+        return String(format: "process CPU at the stall: %.2fs over %.2fs (%.0f%% of one core)", cpu, elapsed,
                       elapsed > 0 ? cpu / elapsed * 100 : 0)
     }
 
@@ -90,8 +92,10 @@ final class MainThreadStallSampler: @unchecked Sendable {
         try? FileHandle.standardError.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
     }
 
-    /// The main thread's section of a three-second sample. Its stack starts with dozens of run-loop and XCTest
-    /// frames, so the section is kept long enough to reach the frames that block.
+    /// The main thread's heavy paths and the process's busiest leaf frames from a three-second sample. The main
+    /// thread's tree starts with dozens of run-loop and XCTest frames and branches widely, so it is reduced to the
+    /// frames present in at least a twentieth of its samples, each with its depth instead of the indentation
+    /// that would otherwise run past any log line; those paths end at the frames that block or spin.
     private func sampleMainThread() -> String {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("main-stall-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: output) }
@@ -109,15 +113,30 @@ final class MainThreadStallSampler: @unchecked Sendable {
         guard let text = try? String(contentsOf: output, encoding: .utf8) else {
             return "stalled for more than \(stallAfter); sample exited \(process.terminationStatus) without output"
         }
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard let start = lines.firstIndex(where: { $0.contains("Main Thread") || $0.contains("com.apple.main-thread") }) else {
             return "stalled for more than \(stallAfter); no main thread in the sample:\n" + lines.prefix(400).joined(separator: "\n")
         }
-        var section = [lines[start]]
+        let total = Self.leadingCount(lines[start]) ?? 1
+        var section = [lines[start].trimmingCharacters(in: .whitespaces)]
         for line in lines[(start + 1)...] {
             if line.range(of: #"^\s{4}\d+ Thread_"#, options: .regularExpression) != nil || line.isEmpty { break }
-            section.append(line)
+            guard let frame = line.range(of: #"\d+ "#, options: .regularExpression),
+                  let count = Self.leadingCount(String(line[frame.lowerBound...])), count * 20 >= total else { continue }
+            let depth = line[..<frame.lowerBound].count / 2
+            section.append("[\(depth)] " + line[frame.lowerBound...])
         }
-        return "stalled for more than \(stallAfter):\n" + section.prefix(400).joined(separator: "\n")
+        var topOfStack: [String] = []
+        if let top = lines.firstIndex(where: { $0.hasPrefix("Sort by top of stack") }) {
+            topOfStack = lines[top...].prefix(26).filter { !$0.isEmpty }
+        }
+        return "stalled for more than \(stallAfter); main-thread frames in at least 5% of \(total) samples:\n" +
+            section.prefix(600).joined(separator: "\n") + "\n" + topOfStack.joined(separator: "\n")
+    }
+
+    /// The sample count a call-graph line starts with, after its indentation.
+    private static func leadingCount(_ line: String) -> Int? {
+        guard let digits = line.range(of: #"\d+"#, options: .regularExpression) else { return nil }
+        return Int(line[digits])
     }
 }
