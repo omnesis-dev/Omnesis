@@ -3,7 +3,7 @@
 
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, posix } from "node:path";
 import {
   isStableReleaseVersion,
   managerCandidate,
@@ -44,7 +44,9 @@ export function packageManager(
   candidate = managerCandidate,
 ) {
   const sudo = (args: string[]) => execute("/usr/bin/sudo", ["/usr/bin/apt-get", ...args], false);
-  const brew = resolve(install.rootDir, "../../../../bin/brew");
+  // Homebrew exists only on macOS and Linux, so its prefix is a POSIX path,
+  // like the fixed APT commands above.
+  const brew = posix.resolve(install.rootDir, "../../../../bin/brew");
   const prefix = dirname(dirname(binding.command));
   const npm = join(install.rootDir, "lib/node_modules/npm/bin/npm-cli.js");
   const name = "@omnesis/omnesis";
