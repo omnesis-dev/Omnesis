@@ -123,7 +123,7 @@ final class AccessMcpElicitationTests: XCTestCase {
     }
 
     /// A new level walks every decision but this one, which starts at its default and is changed from the review.
-    func testTheCreationWalkNeverAsksIt() throws {
+    func testTheCreationWalkNeverAsksIt() {
         let overview = fixtures.overview()
         let draft = AccessLevelDraft.approving(request: fixtures.request(), overview: overview, prefill: answerRules(nil))
         let level = AccessDraftDecisions(draft: draft, overview: overview, original: draft)
