@@ -299,6 +299,8 @@ jobs:
   packages:
     outputs:
       launcher_sha256: ${{ steps.distribution.outputs.launcher_sha256 }}
+      amd64_sha256: ${{ steps.distribution.outputs.amd64_sha256 }}
+      arm64_sha256: ${{ steps.distribution.outputs.arm64_sha256 }}
     needs: [verify, desktop, runtimes]
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.preview == 'false' && (needs.runtimes.result == 'success' || (needs.verify.outputs.distribution == 'false' && needs.runtimes.result == 'skipped')) && (needs.desktop.result == 'success' || (needs.verify.outputs.desktop_armed == 'false' && needs.desktop.result == 'skipped')) }}
     runs-on: ubuntu-latest
@@ -536,6 +538,9 @@ jobs:
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$assets/Omnesis-$version-homebrew.tar.gz" -C "$RUNNER_TEMP/tap" .
           mv "$RUNNER_TEMP"/deb/*.deb "$RUNNER_TEMP"/npm-launcher/*.tgz "$assets"
           node scripts/distribution/release-assets.mjs release
+          for arch in amd64 arm64; do
+            echo "${arch}_sha256=$(sha256sum "$assets/omnesis_${version}-1_${arch}.deb" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          done
           echo "launcher_sha256=$(sha256sum "$assets/omnesis-omnesis-$version.tgz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -953,3 +958,82 @@ jobs:
           OMNESIS_ALLOW_PUBLIC_NPM_PUBLISH: "1"
           NPM_CONFIG_PROVENANCE: "true"
         run: node scripts/distribution/publish.mjs
+
+  # No package installation or third-party action after unsealing the key.
+  # A fresh runner downloads only the digest-bound Debian pair. No npm install.
+  apt:
+    needs: [verify, packages, github-release]
+    if: ${{ !cancelled() && vars.OMNESIS_APT_PUBLISH == '1' && github.ref_type == 'tag' && github.event_name == 'push' && needs.verify.outputs.distribution == 'true' && needs.verify.outputs.preview == 'false' && needs.packages.result == 'success' && needs.github-release.result == 'success' }}
+    environment: apt-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: apt-stable
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Verify fixed release revision
+        env:
+          APT_FINGERPRINT: ${{ vars.APT_FINGERPRINT }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          TARGET_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
+          [[ "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
+          [[ "$APT_FINGERPRINT" =~ ^[A-F0-9]{40}$ ]]
+          grep -Fxq "  expected=$APT_FINGERPRINT" website/docs/install.html
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install distribution tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apt-utils gnupg curl
+      - name: Check both published packages against this build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AMD64_SHA256: ${{ needs.packages.outputs.amd64_sha256 }}
+          ARM64_SHA256: ${{ needs.packages.outputs.arm64_sha256 }}
+        run: |
+          mkdir "$RUNNER_TEMP/deb-input"
+          cd "$RUNNER_TEMP/deb-input"
+          for arch in amd64 arm64; do
+            digest="${arch^^}_SHA256"
+            [[ "${!digest}" =~ ^[0-9a-f]{64}$ ]]
+            file="omnesis_${RELEASE_TAG#v}-1_${arch}.deb"
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$file"
+            printf '%s  %s\n' "${!digest}" "$file" | sha256sum --strict --check
+          done
+      - name: Check the release tag before signing
+        env:
+          REPOSITORY_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ needs.verify.outputs.sha }}
+        run: *attest_npm_tag
+      - name: Sign and verify APT indexes
+        if: env.NPM_DIST_TAG == 'latest'
+        env:
+          APT_BASE_URL: https://packages.omnesis.dev/apt
+          APT_FINGERPRINT: ${{ vars.APT_FINGERPRINT }}
+          APT_SIGNING_PRIVATE_KEY: ${{ secrets.APT_SIGNING_PRIVATE_KEY }}
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+        run: node scripts/distribution/sign-apt.mjs "$RUNNER_TEMP/deb-input" "$RUNNER_TEMP/apt-snapshot"
+      - name: Recheck the release tag before promoting
+        env:
+          REPOSITORY_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ needs.verify.outputs.sha }}
+        run: *attest_npm_tag
+      - name: Promote stable APT snapshot
+        if: env.NPM_DIST_TAG == 'latest'
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: node scripts/distribution/promote-apt.mjs "$RUNNER_TEMP/apt-snapshot"

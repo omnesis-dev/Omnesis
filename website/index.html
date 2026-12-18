@@ -6704,6 +6704,7 @@
               "/docs/install#docker",
             ],
           ],
+          // packages-start
           [
             "npm",
             [
@@ -6718,16 +6719,16 @@
             [
               "APT",
               "sudo apt install omnesis && omnesis setup",
-              "Configure the signed Omnesis repository first.",
-              "/docs/install#packages",
+              "Verify the signing key and add the repository first.",
+              "/docs/install#apt",
             ],
           ],
           [
             "brew",
             [
               "Homebrew CLI",
-              "brew install --formula omnesis && omnesis setup",
-              "Add the Omnesis tap first.",
+              "brew install --formula omnesis-dev/tap/omnesis && omnesis setup",
+              "Installs the command line on macOS or Linux.",
               "/docs/install#packages",
             ],
           ],
@@ -6735,11 +6736,12 @@
             "cask",
             [
               "Homebrew Mac app",
-              "brew install --cask omnesis",
-              "Add the Omnesis tap first. Open the app to set up.",
+              "brew install --cask omnesis-dev/tap/omnesis",
+              "Open the Mac app to set up.",
               "/docs/apps#mac",
             ],
           ],
+          // packages-end
         ]);
         for (const key of method.dataset.packages.split(",")) {
           if (key && choices.has(key)) method.add(new Option(choices.get(key)[0], key));

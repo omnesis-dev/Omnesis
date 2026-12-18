@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -69,7 +71,7 @@ Description: Private library gateway, collector and command-line interface
  * Build a complete replacement snapshot. Include previous .debs in the input
  * to retain them. Only this step has any reason to access a signing key.
  */
-export function buildRepository({ input, output, baseUrl, fingerprint, version }) {
+export function buildRepository({ input, output, baseUrl, fingerprint, version, signing }) {
   if (!/^[0-9A-Fa-f]{40}$/u.test(fingerprint))
     throw new Error("Use a full --signing-key fingerprint");
   const pool = "pool/main/o/omnesis";
@@ -119,6 +121,20 @@ export function buildRepository({ input, output, baseUrl, fingerprint, version }
     cwd: output,
     encoding: "utf8",
   });
+  // A client may still hold the preceding InRelease while the canonical
+  // Packages paths change. Retain each digest URL across promotions. Create
+  // these after scanning so apt-ftparchive never lists the aliases themselves.
+  for (const arch of architectures) {
+    const dir = join(output, suite, "main", "binary-" + arch);
+    for (const name of ["Packages", "Packages.gz"]) {
+      const bytes = readFileSync(join(dir, name));
+      for (const algorithm of ["SHA256", "SHA512"]) {
+        const hashDir = join(dir, "by-hash", algorithm);
+        mkdirSync(hashDir, { recursive: true });
+        writeFileSync(join(hashDir, createHash(algorithm).update(bytes).digest("hex")), bytes);
+      }
+    }
+  }
   const releaseFile = join(output, suite, "Release");
   writeFileSync(
     releaseFile,
@@ -128,9 +144,20 @@ Suite: stable
 Codename: stable
 Architectures: ${[...architectures].join(" ")}
 Components: main
+Acquire-By-Hash: yes
+X-Omnesis-Version: ${version}
 ${release}`,
   );
-  const gpg = (args) => execFileSync("gpg", ["--batch", "--no-tty", ...args], { cwd: output });
+  const gpg = (args) => {
+    const opts = signing
+      ? ["--homedir", signing.home, "--pinentry-mode", "loopback", "--passphrase-fd", "0"]
+      : [];
+    return execFileSync("gpg", ["--batch", "--no-tty", ...opts, ...args], {
+      cwd: output,
+      input: signing?.passphrase,
+      stdio: signing ? "pipe" : undefined,
+    });
+  };
   const key = gpg(["--export", fingerprint]);
   if (!key.length) throw new Error("No public key matched the requested fingerprint");
   const keyFile = "omnesis-archive-keyring.gpg";
@@ -152,7 +179,10 @@ ${release}`,
     "--detach-sign",
     releaseFile,
   ]);
-  execFileSync("gpgv", ["--keyring", join(output, keyFile), join(output, suite, "InRelease")]);
+  const verify = (...files) =>
+    execFileSync("gpgv", ["--keyring", join(output, keyFile), ...files], { stdio: "pipe" });
+  verify(join(output, suite, "InRelease"));
+  verify(join(output, suite, "Release.gpg"), releaseFile);
   writeFileSync(
     join(output, "omnesis.sources"),
     `Types: deb

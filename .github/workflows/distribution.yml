@@ -96,7 +96,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends apt-utils gnupg libatomic1 binutils g++-12
+          sudo apt-get install -y --no-install-recommends apt-utils gnupg libatomic1 binutils g++-12 curl
           # npm ci builds native add-ons a second time in the release staging tree.
           echo "CC=gcc-12" >> "$GITHUB_ENV"
           echo "CXX=g++-12" >> "$GITHUB_ENV"
@@ -104,6 +104,11 @@ jobs:
         run: |
           test "$(node -p 'process.platform+"-"+process.arch')" = "$TARGET"
           scripts/ci/npm-ci.sh
+      - name: Rehearse protected signing and interrupted APT promotion with disposable credentials
+        if: matrix.platform == 'linux'
+        run: |
+          for tool in gpg gpgv apt-ftparchive apt-get apt-cache dpkg-deb gpgconf curl; do "$tool" --version >/dev/null; done
+          npm run test:unit:vitest -- scripts/release/apt-signing.test.mjs
       - name: Compile and assemble one native release
         run: |
           version=$(node -p 'require("./packages/cli/package.json").version')

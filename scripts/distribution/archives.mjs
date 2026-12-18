@@ -8,9 +8,6 @@ import { createGunzip } from "node:zlib";
 import { createRequire } from "node:module";
 import { inspectReleaseFile } from "../release/desktop-artifacts.mjs";
 
-const tar = createRequire(new URL("../../packages/cli/package.json", import.meta.url))(
-  "tar-stream",
-);
 export const receipt = "omnesis-distribution.json";
 
 // Validate the archive itself, independent of its filename. Release inputs
@@ -18,6 +15,11 @@ export const receipt = "omnesis-distribution.json";
 async function validateArchive({ path, platform, architecture }, version) {
   const entries = new Map();
   const meta = new Map();
+  // Signing an APT snapshot only needs the receipt name. Keep the signing
+  // job independent of npm and any third-party package loading.
+  const tar = createRequire(new URL("../../packages/cli/package.json", import.meta.url))(
+    "tar-stream",
+  );
   const parser = tar.extract();
   const read = pipeline(createReadStream(path), createGunzip(), parser);
   const scan = async () => {
