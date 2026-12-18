@@ -328,11 +328,13 @@
             engine and builds it locally when its bundled binary is incompatible.
           </li>
           <li>
-            <strong>Linux</strong>, amd64 or arm64. Source installs need glibc 2.35 or newer; Docker
-            hosts do not. Cloud and cross-platform sources work; the Apple, Things and Screen Time
-            sources need a Mac, which can run a <a href="setup#collector">collector</a> for a Linux
-            gateway. Local embeddings use a CUDA or Vulkan GPU when one is present and the CPU
-            otherwise; <code>OMNESIS_LLAMA_GPU=false</code> forces the CPU.
+            <strong>Linux</strong>, amd64 or arm64. Source and prebuilt installs need glibc 2.35 or
+            newer. The prebuilt packages also need the GCC 12 version of libstdc++ or newer. Docker
+            supplies its own libraries. Cloud and cross-platform sources work; the Apple, Things and
+            Screen Time sources need a Mac, which can run a
+            <a href="setup#collector">collector</a> for a Linux gateway. Local embeddings use a CUDA
+            or Vulkan GPU when one is present and the CPU otherwise;
+            <code>OMNESIS_LLAMA_GPU=false</code> forces the CPU.
           </li>
           <li>
             <strong>Windows x64</strong> runs <a href="#windows-source">manually from source</a>.

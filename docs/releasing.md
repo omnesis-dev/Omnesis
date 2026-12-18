@@ -962,6 +962,16 @@ processes untouched. Never run the matrix against an existing installation.
 The VMs use local package inputs. These checks do not prove a public repository
 is reachable or that a previous release supports the new command.
 
+### Linux compatibility
+
+Use `CC=gcc-12 CXX=g++-12` when staging on Ubuntu 24.04. A newer compiler
+can silently introduce symbols missing from Ubuntu 22.04 and Debian 12,
+including in optional native modules. Check the **extracted** archive with
+`python3 scripts/runtime/check-linux-abi.py <directory>` before packaging.
+The check scans all ELF binaries, including modules loaded only when a feature
+is used. It complements the live service matrix and cannot detect every
+runtime dependency.
+
 ### What the release jobs do
 
 1. After the normal exact-commit checks, `runtimes` calls `distribution.yml` with

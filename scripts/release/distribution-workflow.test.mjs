@@ -67,6 +67,15 @@ test("each host builds the actual native runtime with the shared Node pin", () =
   expect(stepFor("process.arch")).toBeGreaterThan(-1);
   expect(stepFor("process.arch")).toBeLessThan(stepFor("prepare-headless.mjs"));
   expect(stepFor("apt-utils gnupg libatomic1")).toBeGreaterThan(-1);
+  const compiler = steps[stepFor("apt-utils gnupg libatomic1")];
+  expect(compiler.if).toBe("matrix.platform == 'linux'");
+  expect(compiler.run).toContain("g++-12");
+  expect(compiler.run).toContain("CC=gcc-12");
+  expect(compiler.run).toContain("CXX=g++-12");
+  const abi = stepFor("check-linux-abi.py");
+  expect(steps[abi].if).toBe("matrix.platform == 'linux'");
+  expect(abi).toBeGreaterThan(stepFor("tar xzf"));
+  expect(abi).toBeLessThan(stepFor("verify-packages.mjs"));
   expect(stepFor("apt-utils gnupg libatomic1")).toBeLessThan(stepFor("prepare-headless.mjs"));
   expect(steps[stepFor("prepare-headless.mjs")].run).toContain("Omnesis-$version-$TARGET.tar.gz");
 });

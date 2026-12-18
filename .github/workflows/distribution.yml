@@ -94,7 +94,10 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends apt-utils gnupg libatomic1
+          sudo apt-get install -y --no-install-recommends apt-utils gnupg libatomic1 binutils g++-12
+          # npm ci builds native add-ons a second time in the release staging tree.
+          echo "CC=gcc-12" >> "$GITHUB_ENV"
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
       - name: Verify the host and install locked build dependencies
         run: |
           test "$(node -p 'process.platform+"-"+process.arch')" = "$TARGET"
@@ -112,6 +115,9 @@ jobs:
           mkdir "$RUNNER_TEMP/installed"
           tar xzf "$RUNNER_TEMP/archives/Omnesis-$VERSION-$TARGET.tar.gz" -C "$RUNNER_TEMP/installed"
           node scripts/runtime/installed-smoke.mjs --cli "$RUNNER_TEMP/installed/bin/omnesis" --version "$VERSION"
+      - name: Check Linux ABI compatibility on the extracted release
+        if: matrix.platform == 'linux'
+        run: python3 scripts/runtime/check-linux-abi.py "$RUNNER_TEMP/installed"
       - name: Check package previews and sync with npm in both directions
         run: |
           node scripts/distribution/verify-packages.mjs --input "$RUNNER_TEMP/archives" --runtime-cli "$RUNNER_TEMP/installed/bin/omnesis"
