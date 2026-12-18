@@ -42,6 +42,8 @@ jobs:
       # Both lanes build the images; the runner's stock toolchains leave too
       # little room for them.
       - uses: ./.github/actions/free-runner-disk
+      - name: Preload public Docker images
+        run: scripts/ci/docker-pull.sh --ci node:24-slim golang:1.27.4-trixie docker:28.5.2-cli registry:2
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -83,6 +85,8 @@ jobs:
       # Both lanes build the images; the runner's stock toolchains leave too
       # little room for them.
       - uses: ./.github/actions/free-runner-disk
+      - name: Preload public Docker images
+        run: scripts/ci/docker-pull.sh --ci node:24-slim golang:1.27.4-trixie docker:28.5.2-cli
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

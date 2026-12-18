@@ -85,12 +85,12 @@ jobs:
 
       - name: Start Verdaccio
         run: |
-          scripts/ci/docker-pull.sh verdaccio/verdaccio@sha256:9d622d256378c6e7ae09f384774ee2f0f8ac67a66c066db55921a0b7218abc4c
-          docker run -d \
+          image="$(scripts/ci/docker-pull.sh --ci verdaccio/verdaccio@sha256:9d622d256378c6e7ae09f384774ee2f0f8ac67a66c066db55921a0b7218abc4c)"
+          docker run --pull=never -d \
             --name verdaccio-${{ github.run_id }} \
             -p 0:4873 \
             -v /tmp/verdaccio-ci-${{ github.run_id }}.yml:/verdaccio/conf/config.yaml:ro \
-            verdaccio/verdaccio@sha256:9d622d256378c6e7ae09f384774ee2f0f8ac67a66c066db55921a0b7218abc4c # v5
+            "$image" # v5
 
           # Resolve the host port Docker assigned (avoids port collisions between
           # concurrent CI jobs).
