@@ -14,6 +14,8 @@ import XCTest
 @MainActor
 final class DesktopHostedChatFlowTests: XCTestCase {
     private var stage = "starting the owned fixture"
+    /// Samples the main thread from outside it if the main actor stops making progress inside a wait.
+    private let stallSampler = MainThreadStallSampler(label: "hosted-chat")
     private weak var ownedWindow: NSWindow?
     private weak var ownedFixture: ScriptedAgentFixture?
     private weak var ownedStore: DesktopStore?
@@ -395,7 +397,10 @@ final class DesktopHostedChatFlowTests: XCTestCase {
 
     private func wait(_ condition: () async throws -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(8)
+        stallSampler.start()
+        defer { stallSampler.stop() }
         while ContinuousClock.now < deadline {
+            stallSampler.beat()
             if try await condition() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
