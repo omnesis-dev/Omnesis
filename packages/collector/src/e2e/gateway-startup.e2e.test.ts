@@ -296,10 +296,26 @@ describe("gateway startup through its production entrypoint", () => {
         browser = await chromium.launch();
         context = await browser.newContext({ ignoreHTTPSErrors: true, colorScheme: "dark" });
       }
-      const gateway = await launch(world.dir);
-      const initial = await waitForStorage(gateway);
-      expect(initial.state).toBe("starting");
-      expect(initial.steps.find((step) => step.id === "workers")?.state).toBe("pending");
+      // SQLite's busy timeout bounds the schema contention: once it expires the
+      // initializer fails and the gateway exits. The browser's slow work runs
+      // while the runtime's module prewarm holds startup before storage, which
+      // waits for its release file; only quick requests run during the contention.
+      const prewarmRelease = join(world.dir, "release-module-prewarm");
+      const gateway = await launch(world.dir, undefined, {
+        preload: HOLD_MODULE_PREWARM,
+        env: {
+          OMNESIS_E2E_PREWARM_RELEASE: prewarmRelease,
+          OMNESIS_MODULE_PREWARM_WAIT_MS: String(BOOT_BUDGET * 2),
+        },
+      });
+      await waitFor(
+        gateway,
+        async () =>
+          (await progress(gateway)).steps.find((step) => step.id === "runtime")?.state === "running"
+            ? true
+            : undefined,
+        "the startup listener",
+      );
       const page = await context?.newPage();
       const destination = `/portal/settings/models?startup-fixture=fictional&token=${world.token}#saved-position`;
       const documentRequests: string[] = [];
@@ -313,8 +329,6 @@ describe("gateway startup through its production entrypoint", () => {
         await expect
           .poll(() => page.locator("#startup-title").textContent(), { timeout: BOOT_BUDGET })
           .toMatch(/gateway is starting up/i);
-      }
-      if (page) {
         await page
           .locator("#startup-steps li[data-state=running]")
           .first()
@@ -324,6 +338,10 @@ describe("gateway startup through its production entrypoint", () => {
           fullPage: true,
         });
       }
+      await writeFile(prewarmRelease, "");
+      const initial = await waitForStorage(gateway);
+      expect(initial.state).toBe("starting");
+      expect(initial.steps.find((step) => step.id === "workers")?.state).toBe("pending");
       const bootDocument = await exchange(gateway, "/any/original/location?fictional=one", {
         headers: { accept: "text/html" },
       });
