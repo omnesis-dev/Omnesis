@@ -935,17 +935,29 @@ describe("LaunchdSupervisor", () => {
   it("inspects launchd's inherited migration environment", async () => {
     const { sup, calls } = make([
       {
-        prefix: ["launchctl", "export"],
-        result: { stdout: "PATH=/usr/bin; export PATH;\nOMNESIS_GATEWAY_PORT=17600;\n" },
+        prefix: ["launchctl", "print", "gui/501"],
+        result: {
+          stdout: "gui/501 = {\n\tenvironment = {\n\t\tOMNESIS_GATEWAY_PORT => 17600\n\t}\n}\n",
+        },
       },
     ]);
     await expect(sup.inspectDefinition("gateway")).resolves.toEqual({
       fragmentPath: sup.unitPath("gateway"),
       overridePaths: [],
       inheritedEnvironment: ["OMNESIS_GATEWAY_PORT"],
-      inheritedEnvironmentText: "PATH=/usr/bin; export PATH;\nOMNESIS_GATEWAY_PORT=17600;\n",
+      inheritedEnvironmentText:
+        "gui/501 = {\n\tenvironment = {\n\t\tOMNESIS_GATEWAY_PORT => 17600\n\t}\n}\n",
     });
-    expect(calls).toEqual([["launchctl", "export"]]);
+    expect(calls).toEqual([["launchctl", "print", "gui/501"]]);
+  });
+
+  it("refuses to migrate when launchd returns an unreadable domain", async () => {
+    const { sup } = make([
+      { prefix: ["launchctl", "print"], result: { stdout: "unexpected output" } },
+    ]);
+    await expect(sup.inspectDefinition("gateway")).rejects.toThrow(
+      "Cannot inspect launchctl domain",
+    );
   });
 
   it("start on a missing unit is a user error", async () => {

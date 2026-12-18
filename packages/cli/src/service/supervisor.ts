@@ -459,15 +459,18 @@ export class LaunchdSupervisor implements Supervisor {
     component: ServiceComponent,
     instance?: string,
   ): Promise<ServiceDefinitionInspection> {
-    const environment = await this.deps.exec("launchctl", ["export"]);
-    if (environment.code !== 0) {
+    // Inspect the GUI domain, not the individual job: its own plist also sets
+    // these keys. Modern launchctl no longer supports the legacy export command.
+    const domain = `gui/${this.deps.uid}`;
+    const environment = await this.deps.exec("launchctl", ["print", domain]);
+    if (environment.code !== 0 || !environment.stdout.trimStart().startsWith(`${domain} = {`)) {
       throw new CliError(
-        `launchctl export failed (${environment.code}): ${environment.stderr.trim()}`,
+        `Cannot inspect launchctl domain ${domain} (exit ${environment.code}).`,
         EXIT_FAILURE,
       );
     }
     const inheritedEnvironment = MIGRATION_ENVIRONMENT_KEYS.filter((key) =>
-      environment.stdout.includes(`${key}=`),
+      environment.stdout.split(/\r?\n/u).some((line) => line.trimStart().startsWith(`${key} =>`)),
     );
     return {
       fragmentPath: this.unitPath(component, instance),

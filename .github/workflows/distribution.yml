@@ -150,6 +150,8 @@ jobs:
           brew tap omnesis-test/local "$tap"
           brew install --build-from-source omnesis-test/local/omnesis
           brew test omnesis-test/local/omnesis
+          diff -r "$RUNNER_TEMP/installed/packages/gateway/duckdb-extensions" \
+            "$(brew --prefix omnesis-test/local/omnesis)/libexec/packages/gateway/duckdb-extensions"
           node scripts/runtime/installed-smoke.mjs --cli "$(brew --prefix)/bin/omnesis" --collector-cli "$RUNNER_TEMP/installed/bin/omnesis" --version "$VERSION"
       - name: Install through a signed local apt repository and exercise user services
         if: matrix.platform == 'linux'

@@ -125,6 +125,9 @@ test.skipIf(process.platform === "win32")(
       expect(formula).toContain(`/${name}"\n      sha256 "${digest}"`);
     }
     expect(formula).toContain('"method":"brew"');
+    expect(formula).toContain('system "/usr/bin/gzip", "-n", extension');
+    expect(formula).toContain("def post_install");
+    expect(formula).toContain('system "/usr/bin/gunzip", archive');
     expect(formula).not.toContain("service do");
     const cask = readFileSync(join(root, "brew/Casks/omnesis.rb"), "utf8");
     expect(cask).toContain("auto_updates true");
