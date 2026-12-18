@@ -210,7 +210,8 @@ jobs:
     if: ${{ needs.verify.outputs.desktop_armed == 'true' }}
     environment: desktop-release
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # Intel can spend 90 minutes assembling the unsigned app before signing begins.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:

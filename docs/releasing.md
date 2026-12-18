@@ -1122,8 +1122,11 @@ Each architecture validates configuration before building, then validates the
 actual imported signing identity/team and notarization credentials before any
 package or image publication. Presence alone is not proof a credential works.
 The build step has no signing secrets; the signing step uses a temporary private
-Keychain, explicit tool access and explicit Keychain selectors without changing
-the user's default or search list. Signing failures expose fixed diagnostics,
+Keychain, explicit tool access and explicit Keychain selectors. On disposable
+GitHub-hosted runners only, the signing step prepends the temporary Keychain
+to the user search list and checks the exact identity and team through both
+lookup paths. It restores the prior list during cleanup. The default Keychain
+is unchanged. Signing failures expose fixed diagnostics,
 not raw tool arguments. Cleanup removes only that attempt's signing material,
 including after a failed credentialed step. No credential file, Keychain,
 unsigned app or notarization transcript is uploaded as a release artifact.
