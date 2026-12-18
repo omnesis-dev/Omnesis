@@ -74,6 +74,9 @@ test("each host builds the actual native runtime with the shared Node pin", () =
   expect(compiler.run).toContain("CXX=g++-12");
   const abi = stepFor("check-linux-abi.py");
   expect(steps[abi].if).toBe("matrix.platform == 'linux'");
+  const distros = stepFor("linux-distros.sh");
+  expect(distros).toBeGreaterThan(abi);
+  expect(steps[distros].if).toBe("matrix.platform == 'linux'");
   expect(abi).toBeGreaterThan(stepFor("tar xzf"));
   expect(abi).toBeLessThan(stepFor("verify-packages.mjs"));
   expect(stepFor("apt-utils gnupg libatomic1")).toBeLessThan(stepFor("prepare-headless.mjs"));

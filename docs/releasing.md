@@ -971,6 +971,10 @@ including in optional native modules. Check the **extracted** archive with
 The check scans all ELF binaries, including modules loaded only when a feature
 is used. It complements the live service matrix and cannot detect every
 runtime dependency.
+On both Linux architectures, `scripts/runtime/linux-distros.sh` installs the
+Debian package offline in Debian 12 and 13 and Ubuntu 22.04, 24.04 and 26.04
+containers. Each loads the native transcription module and runs the installed
+gateway and collector as an unprivileged user.
 
 ### What the release jobs do
 

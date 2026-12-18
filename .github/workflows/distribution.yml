@@ -121,6 +121,9 @@ jobs:
       - name: Check package previews and sync with npm in both directions
         run: |
           node scripts/distribution/verify-packages.mjs --input "$RUNNER_TEMP/archives" --runtime-cli "$RUNNER_TEMP/installed/bin/omnesis"
+      - name: Exercise installed binaries across Debian and Ubuntu releases
+        if: matrix.platform == 'linux'
+        run: bash scripts/runtime/linux-distros.sh "$RUNNER_TEMP/archives" "$VERSION"
       - name: Prepare Linuxbrew for the local tap
         if: matrix.platform == 'linux'
         run: |
