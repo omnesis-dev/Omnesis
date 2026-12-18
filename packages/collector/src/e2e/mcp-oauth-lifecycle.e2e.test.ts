@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { ANSWER_TOOL_NAMES } from "./mcp-tool-names.js";
 import {
   accessOverview,
   authorizeMcpClient,
@@ -135,10 +136,9 @@ describe("MCP OAuth host lifecycle — spawned gateway", () => {
       expect(authorized.provider.savedClientInformation).toMatchObject({
         client_id: expect.stringMatching(/^omn_oc_/u),
       });
-      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual([
-        "ask_omnesis",
-        "get_answer_status",
-      ]);
+      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual(
+        ANSWER_TOOL_NAMES,
+      );
     } finally {
       await Promise.allSettled([authorized.client.close(), authorized.transport.close()]);
     }
@@ -177,10 +177,9 @@ describe("MCP OAuth host lifecycle — spawned gateway", () => {
         resourceMetadata: { resource: `${aliasGatewayUrl}/mcp` },
         authorizationServerMetadata: { issuer: harness.gatewayUrl },
       });
-      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual([
-        "ask_omnesis",
-        "get_answer_status",
-      ]);
+      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual(
+        ANSWER_TOOL_NAMES,
+      );
     } finally {
       await Promise.allSettled([authorized.client.close(), authorized.transport.close()]);
     }
@@ -198,10 +197,9 @@ describe("MCP OAuth host lifecycle — spawned gateway", () => {
       },
     });
     try {
-      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual([
-        "ask_omnesis",
-        "get_answer_status",
-      ]);
+      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual(
+        ANSWER_TOOL_NAMES,
+      );
     } finally {
       await Promise.allSettled([authorized.client.close(), authorized.transport.close()]);
     }
@@ -220,10 +218,9 @@ describe("MCP OAuth host lifecycle — spawned gateway", () => {
       },
     });
     try {
-      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual([
-        "ask_omnesis",
-        "get_answer_status",
-      ]);
+      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual(
+        ANSWER_TOOL_NAMES,
+      );
     } finally {
       await Promise.allSettled([authorized.client.close(), authorized.transport.close()]);
     }
@@ -272,10 +269,9 @@ describe("MCP OAuth host lifecycle — spawned gateway", () => {
       const client = clientFor("duplicate-window-e2e");
       try {
         await client.connect(transport);
-        expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
-          "ask_omnesis",
-          "get_answer_status",
-        ]);
+        expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(
+          ANSWER_TOOL_NAMES,
+        );
       } finally {
         await Promise.allSettled([client.close(), transport.close()]);
       }
@@ -391,10 +387,9 @@ describe("MCP OAuth host lifecycle — spawned gateway", () => {
       const client = clientFor("restart-persisted-oauth-e2e");
       try {
         await client.connect(transport);
-        expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
-          "ask_omnesis",
-          "get_answer_status",
-        ]);
+        expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(
+          ANSWER_TOOL_NAMES,
+        );
       } finally {
         await Promise.allSettled([client.close(), transport.close()]);
       }
@@ -478,10 +473,9 @@ describe("MCP OAuth host lifecycle — spawned gateway", () => {
       const client = clientFor("execution-bound-popup-e2e");
       try {
         await client.connect(transport);
-        expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
-          "ask_omnesis",
-          "get_answer_status",
-        ]);
+        expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(
+          ANSWER_TOOL_NAMES,
+        );
       } finally {
         await Promise.allSettled([client.close(), transport.close()]);
       }

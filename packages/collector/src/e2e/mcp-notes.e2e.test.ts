@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { ANSWER_TOOL_NAMES } from "./mcp-tool-names.js";
 import {
   authorizeMcpClient,
   stageConnectionApproval,
@@ -151,7 +152,7 @@ describe("Notes MCP OAuth — synthetic-corpus gateway", () => {
         (await authorized.client.listTools(undefined, { cacheMode: "refresh" })).tools.map(
           (tool) => tool.name,
         ),
-      ).toEqual(["ask_omnesis", "get_answer_status", "add_note"]);
+      ).toEqual([...ANSWER_TOOL_NAMES, "add_note"]);
       expect(authorized.provider.savedTokens?.access_token).not.toBe(firstToken);
       expect(authorized.provider.authorizationRedirects).toBe(1);
       const text = "The fictional workshop starts after lunch.";
