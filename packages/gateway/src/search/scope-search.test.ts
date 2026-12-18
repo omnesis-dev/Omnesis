@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import usearch from "usearch";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createDatabase } from "../db.js";
+import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { filterReadableDocumentIds } from "../access/filter-decision.js";
 import { filterFieldsFor } from "../access/filter-fields.js";
 import { compileSourceFilter } from "../access/filter-sql.js";
@@ -75,7 +75,7 @@ let pools: SearchWorkerPool[] = [];
 beforeEach(() => {
   pools = [];
   dir = mkdtempSync(join(tmpdir(), "omnesis-scope-search-"));
-  corpus = createDatabase(join(dir, "corpus.db")) as unknown as Db;
+  corpus = createFreshTestDatabase(join(dir, "corpus.db"));
   corpus
     .prepare(
       "INSERT INTO devices (id, name, kind, paired_at) VALUES ('00000000-0000-4000-8000-0000000000c1', 'Invented collector', 'collector', 1)",
@@ -842,14 +842,15 @@ test("high-dimensional exact batches retain the vector byte budget for a small l
   }
 });
 
-/** A raw small source, without a corpus preflight, surrounded by unrelated chunks. */
-function rawSmallSource() {
+/** Keep two scoring pages in scope and more than the 500-row budget overall.
+ * Only the scan test needs thousands of unrelated rows in the WAL. */
+function rawSmallSource(unrelatedChunks = 256) {
   document("raw-hidden", ["L-secret"]);
   document("raw-allowed-a");
   document("raw-allowed-b");
   upsertChunks(
     index,
-    Array.from({ length: 258 + 4096 }, (_, i) => ({
+    Array.from({ length: 258 + unrelatedChunks }, (_, i) => ({
       id: `raw-scope-${i}`,
       documentId: i < 258 ? "raw-allowed-a" : `unrelated-${i}`,
       sourceId: i < 258 ? SOURCE : WHOLE,
@@ -865,7 +866,7 @@ function rawSmallSource() {
 }
 
 test("raw small sources score only their bounded header IDs without a query-wide snapshot or corpus scan", () => {
-  rawSmallSource();
+  rawSmallSource(4096);
   const prepare = index.prepare.bind(index);
   let globalHeadersRead = 0;
   const scoringPages: number[] = [];
