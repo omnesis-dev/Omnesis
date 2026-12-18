@@ -145,6 +145,31 @@ final class DesktopPushedSourceTests: XCTestCase {
         }
     }
 
+    func testLegacyAndroidInterruptionHasTheSameGracePeriodWithoutExposingAddresses() throws {
+        let original = "Error Domain=NSURLErrorDomain Code=-1004 UserInfo={Task=PrivateTask}"
+        for message in [
+            "java.net.ConnectException: Failed to connect to host.example.org/192.0.2.1:443",
+            "Failed to connect to host.example.org/192.0.2.1:443",
+            "java.net.UnknownHostException: host.example.org",
+        ] {
+            let report = interruption().replacingOccurrences(of: original, with: message)
+            let recent = try decode(DesktopSourceHealth.self, report)
+            XCTAssertTrue(recent.waitingForConnection)
+            XCTAssertFalse(recent.needsAttention)
+            XCTAssertEqual(recent.displayNotices.first?.severity, "info")
+            let expired = interruption(stamp: Date(timeIntervalSinceNow: -1900).ISO8601Format())
+            for failed in [
+                expired.replacingOccurrences(of: original, with: message),
+                report.replacingOccurrences(of: message, with: "Upload refused. " + message),
+            ] {
+                let health = try decode(DesktopSourceHealth.self, failed)
+                XCTAssertTrue(health.needsAttention)
+                XCTAssertFalse(health.displayError?.contains("host.example.org") == true)
+                XCTAssertFalse(health.displayNotices.first?.detail?.contains("host.example.org") == true)
+            }
+        }
+    }
+
     func testExpiredUndatedOrNonTransientReportsRemainFailuresWithoutDiagnostics() throws {
         let source = try decode(DesktopSource.self, Self.phoneSource)
         for report in [

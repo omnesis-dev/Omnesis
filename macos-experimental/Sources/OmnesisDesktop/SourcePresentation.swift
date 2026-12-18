@@ -143,7 +143,7 @@ struct DesktopSourceStatus: Equatable {
         }
         switch health.state {
         case "synced", "completed": return Self(kind: .ready, label: "Up to date")
-        case "idle": return Self(kind: .working, label: "Starting")
+        case "idle": return Self(kind: .working, label: "Awaiting sync")
         case "rate-limited": return Self(kind: .working, label: "Retrying soon")
         case "paused": return Self(kind: .paused, label: "Paused")
         case "unavailable": return Self(kind: .off, label: "Computer offline")

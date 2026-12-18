@@ -87,13 +87,24 @@ struct DesktopSourceHealth: Decodable, Identifiable {
         NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorTimedOut,
     ]
 
+    /// Older Android collectors forwarded the socket message, sometimes with its Java class.
+    /// Accept only the whole transport diagnostic, never a provider refusal with a nested cause.
+    private static func isInterruption(_ text: String) -> Bool {
+        if let code = urlErrorCode(text) { return offlineCodes.contains(code) }
+        if text.hasPrefix("java.net.ConnectException: ") || text.hasPrefix("java.net.UnknownHostException: ") {
+            return true
+        }
+        guard text.hasPrefix("Failed to connect to ") else { return false }
+        return text.range(of: #"^Failed to connect to [^\s/]*/[^\s/]+:\d+$"#, options: .regularExpression) != nil
+    }
+
     private static let connectionGrace: TimeInterval = 30 * 60
 
     /// A legacy report has no retry count. Give a recent interruption one short window to clear.
     /// An undated report, structured remedy or independent failure always requires attention.
     var waitingForConnection: Bool {
         guard state == "error", remediation == nil, !needsAccessRecovery,
-              let code = Self.urlErrorCode(errorMessage), Self.offlineCodes.contains(code),
+              let errorMessage, Self.isInterruption(errorMessage),
               let date = erroredAt.flatMap(DesktopSourceText.date),
               (0 ..< Self.connectionGrace).contains(Date().timeIntervalSince(date)) else { return false }
         return !(notices ?? []).contains {
@@ -104,10 +115,11 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     var failed: Bool { state == "stale" || (state == "error" && !waitingForConnection) }
 
     private static func safeText(_ text: String) -> String {
-        guard text.contains("NSURLErrorDomain Code=") else { return text }
-        if let code = urlErrorCode(text), offlineCodes.contains(code) {
+        if isInterruption(text) {
             return "The device couldn’t connect. Check its network and the gateway. Sync will retry automatically."
         }
+        guard text.contains("NSURLErrorDomain Code=") || text.contains("java.net.") ||
+            text.contains("Failed to connect to ") else { return text }
         return "The device couldn’t complete the request. Check the connection on that device."
     }
 
