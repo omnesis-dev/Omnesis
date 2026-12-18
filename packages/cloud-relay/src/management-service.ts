@@ -3,6 +3,7 @@
 import { randomUUID, X509Certificate } from "node:crypto";
 import { readFile, access, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, ownedProcessCleanupReceipt } from "@omnesis/core";
 import { z } from "zod";
 import {
@@ -99,6 +100,8 @@ const SIGNUP_ACCESS_TTL_MS = 30_000;
 const SIGNUP_ACCESS_RETRY_MS = 30_000;
 /** A status read waits this long at most for the relay's signup answer; a later read has it. */
 const SIGNUP_ACCESS_WAIT_MS = 1500;
+/** The default pause between asking the relay whether the owner has signed in. */
+const SIGNUP_POLL_MS = 2000;
 /** At most one account read the portal asked for per this long. */
 const ACCOUNT_REFRESH_MS = 15_000;
 /** How long one account read the portal asked for may take before it is given up. */
@@ -159,6 +162,8 @@ export interface CloudRelayManagerOptions {
   releaseRetryMs?: number;
   /** At most one account read the portal asks for per this many milliseconds. */
   accountRefreshMs?: number;
+  /** The pause between asking the relay whether the owner has signed in. */
+  signupPollMs?: number;
   /**
    * The certificate monitor put the gateway on an incident hold for a certificate it hadn't held
    * for before. The gateway tells its administrators; never with the hostname or the certificate.
@@ -1792,7 +1797,10 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
             approved = result;
             break;
           }
-          await this.admitted(() => new Promise((resolve) => setTimeout(resolve, 2000).unref()));
+          // Closing, cancelling or starting over ends the wait between polls at once.
+          await this.admitted(() =>
+            delay(this.options.signupPollMs ?? SIGNUP_POLL_MS, undefined, { signal, ref: false }),
+          );
         }
         this.connection = { state: "registering" };
         this.revision++;
