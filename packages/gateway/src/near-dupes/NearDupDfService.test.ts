@@ -4,10 +4,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { runSchemaSetup } from "../data/schema.js";
-import { runMigrations } from "../data/migrations.js";
+import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import {
   buildInMemoryDfFromTable,
   computeNearDupDfSnapshot,
@@ -27,13 +25,16 @@ import type { Db } from "../data/types.js";
 let dir: string;
 let db: Db;
 
+/** A new gateway database in WAL mode, as the gateway runs, with fully synchronized commits. */
+function openDatabase(path: string): Db {
+  const opened = createFreshTestDatabase(path);
+  opened.exec("PRAGMA synchronous = FULL");
+  return opened;
+}
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "omnesis-near-dup-df-svc-"));
-  db = new Database(join(dir, "omnesis.db")) as unknown as Db;
-  // Match the gateway journal while retaining fully synchronized commits.
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
-  runSchemaSetup(db);
-  runMigrations(db);
+  db = openDatabase(join(dir, "omnesis.db"));
 });
 
 afterEach(() => {
@@ -137,11 +138,8 @@ describe("buildInMemoryDfFromTable — caching", () => {
     // cache. (WeakMap<Db, CachedDf> guarantees this; a module-level
     // `let dfCache` would leak.)
     const dir2 = mkdtempSync(join(tmpdir(), "omnesis-near-dup-df-svc-iso-"));
-    const dbB = new Database(join(dir2, "omnesis.db")) as unknown as Db;
+    const dbB = openDatabase(join(dir2, "omnesis.db"));
     try {
-      dbB.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
-      runSchemaSetup(dbB);
-      runMigrations(dbB);
       setActiveAlgoVersion(dbB, "v1");
       setDfBuiltAt(dbB, "v1", 99, 1, 1700000000);
       const stmt = dbB.prepare(
@@ -237,11 +235,8 @@ describe("DF build equivalence — staging pipeline vs the in-memory one", () =>
     // page by keyset, shingle per document, accumulate into a file, and let
     // the writer attach that file.
     const otherDir = mkdtempSync(join(tmpdir(), "omnesis-near-dup-df-equiv-"));
-    const other = new Database(join(otherDir, "omnesis.db")) as unknown as Db;
+    const other = openDatabase(join(otherDir, "omnesis.db"));
     try {
-      other.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
-      runSchemaSetup(other);
-      runMigrations(other);
       seedCorpus(other, docCount);
       setActiveAlgoVersion(other, ALGO);
 

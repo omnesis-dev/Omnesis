@@ -8,7 +8,7 @@
  * the applied set.
  */
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -81,13 +81,23 @@ const tableExists = (db: Db, table: string): boolean =>
  * The database a build from before keyed migrations leaves behind: the whole
  * numbered chain, `user_version` at its head, no `applied_migrations` table and
  * no `cursor_compat_keys` column.
+ *
+ * The chain runs in memory and the result is copied to `path`: on disk every
+ * numbered migration commits on its own, several synchronous writes each.
  */
 function preKeyedDatabase(path: string): Db {
+  const seed = new Database(":memory:");
+  try {
+    const db = seed as unknown as Db;
+    runSchemaSetup(db);
+    runMigrations(db, { migrations: MIGRATIONS, legacyHead: LEGACY_SCHEMA_HEAD + 1 });
+    db.exec("DROP TABLE applied_migrations");
+    db.exec("ALTER TABLE sync_state DROP COLUMN cursor_compat_keys");
+    writeFileSync(path, seed.serialize(), { flag: "wx" });
+  } finally {
+    seed.close();
+  }
   const db = new Database(path) as unknown as Db;
-  runSchemaSetup(db);
-  runMigrations(db, { migrations: MIGRATIONS, legacyHead: LEGACY_SCHEMA_HEAD + 1 });
-  db.exec("DROP TABLE applied_migrations");
-  db.exec("ALTER TABLE sync_state DROP COLUMN cursor_compat_keys");
   expect(userVersion(db)).toBe(LEGACY_SCHEMA_HEAD);
   return db;
 }
