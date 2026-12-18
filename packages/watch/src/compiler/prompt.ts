@@ -43,6 +43,7 @@ import {
 } from "../runtime/pattern.js";
 import { ontologyDigest } from "./ontology-digest.js";
 import { MODEL_REFUSAL_CODES } from "./refusal.js";
+import { PLAN } from "./planning.js";
 import { dslSchemaReference } from "./schema-reference.js";
 import type { DocumentFrequency } from "../runtime/lexical.js";
 import type { ChatMessage } from "./model.js";
@@ -435,7 +436,8 @@ predicates, which describe the document the item sits in, and four of its own:
   \`{"isSelf": true}\`. Allowed only where the source's items line says \`author known\`.
   An item whose author could not be matched to a person never matches a named person.
   For a new message from one named person, use changes ["added"] and
-  filter.author.person with that person's verified ID. Require this on every
+  filter.author.person with that person's verified ID, or a supplied exact
+  item_author binding. Require this on every
   matching branch, including group conversations. A conversation participant,
   a shared surname or isSelf:false alone cannot establish the author.
   Check a counterexample: another member writes while the target stays silent.
@@ -546,7 +548,11 @@ evidence. Prefer a narrow event arm, or use a slow recurring review when no such
 arm exists. Grant the minimum tools from search, open_document, find_people,
 related, analytics (sampled document counts only). Require scope.horizon, e.g.
 "14 days", limit scope.sources to relevant source IDs when known and set
-scope.max_documents (1–100). Give a budget such as {"tool_calls":4,"tokens":32000}.
+scope.max_documents (1–100). Size it for the actual records needed.
+Use the smallest effective scope. For a direct check consider {"tool_calls":4,"tokens":32000}. When several
+records must be opened and compared consider {"tool_calls":8,"tokens":96000}.
+Leave room for a final verdict. Budget for the entire growing transcript.
+Include earlier effective records in the horizon, even for a recent update.
 The runtime calls these tools, not the compiler. Each round consumes budget,
 including earlier context. Searches are bounded samples. Never infer absence
 from them. Request supporting_doc_ids of type list<id> for traceable findings.
@@ -712,7 +718,7 @@ the bound or say why the request really is about something that happens that oft
 export function promptPrefix(context: CompilerContext): ChatMessage[] {
   const examples = context.examples.map(
     (example, index) =>
-      `## Example ${index + 1}\n\nRequest: ${example.nlQuery}\n\nCompiled:\n\n\`\`\`json\n${example.dsl}\n\`\`\``,
+      `## Example ${index + 1}\n\nRequest: ${example.nlQuery}\n\nCompiled:\n\n\`\`\`json\n${example.dsl.replace(/\n +/g, "\n")}\n\`\`\``,
   );
 
   return [
@@ -738,6 +744,8 @@ export function promptPrefix(context: CompilerContext): ChatMessage[] {
           : ["", retrievalSection(context.retrieval)]),
         "",
         "# Worked examples",
+        "Examples teach graph structure only. They come from another install.",
+        "Use only the actual ontology above for identifiers, sources and tables.",
         "",
         ...examples,
         "",
@@ -756,9 +764,8 @@ export function promptPrefix(context: CompilerContext): ChatMessage[] {
         "supplies the date, have a judge extract an absolute timestamp and pass",
         "it to stateful.wait via until.timestamp. Reset on confirmed amendments.",
         "If the terms already exist, check what can actually arm the initial timer.",
-        "Use a scoped investigation for positive facts across records. A limited",
-        "search cannot prove absence. Refuse if any condition remains unobservable",
-        "or cannot be represented faithfully. Keep the response format above.",
+        "",
+        PLAN,
       ].join("\n"),
     },
   ];
@@ -799,6 +806,13 @@ function retrievalSection(tools: readonly string[]): string {
     "for ambiguity only once looking has shown you several equally good",
     "candidates rather than one you had not yet found.",
     "",
+    "Resolve each required fact separately. If a topic-specific query cannot",
+    "locate a record such as a schedule, look for the record in its own source",
+    "under its own terms. A related record can use a different title.",
+    "Distinguish a clock time on the record from tool execution/indexing times.",
+    "Batch independent lookups with one short distinctive term per query.",
+    "Long conjunctions can hide the relevant record. Retry a simpler anchor",
+    "when needed. Stop as soon as the facts required for the graph are known.",
     "Start with distinctive names or phrases. Search relevant sources, then",
     "open the strongest records to verify identity, role, date and identifiers.",
     "If a directory lookup is empty, check participants on those records.",
@@ -813,10 +827,9 @@ function retrievalSection(tools: readonly string[]): string {
     "term is distinctive, what a table holds.",
     "",
     "Do not fit the watch to what you find. The corpus shows what has already",
-    "happened; the watch is for what will. Every bound you write — a threshold,",
-    "a term, a source, a horizon — has to be justifiable from the REQUEST. If",
-    "your only reason for a number is the documents you just read, it is the",
-    "wrong number.",
+    "happened. Use a verified term, amount, date or rule from the actual",
+    "record the user refers to. Distinguish that from tuning a threshold",
+    "to examples, or assuming future messages use the same words.",
   ].join("\n");
 }
 

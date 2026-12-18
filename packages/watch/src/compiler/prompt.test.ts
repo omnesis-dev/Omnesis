@@ -214,6 +214,15 @@ describe("worked examples", () => {
     }
   });
 
+  it("preserves every example when dropping JSON indentation", () => {
+    const { examples } = context();
+    const content = promptPrefix(context())[0]!.content;
+    const blocks = [...content.matchAll(/Compiled:\n\n```json\n([\s\S]*?)\n```/g)];
+    expect(blocks.map((block) => JSON.parse(block[1]!))).toEqual(
+      examples.map(({ dsl }) => JSON.parse(dsl)),
+    );
+  });
+
   it("withholds the one being compiled, so a paired score is not a lookup", () => {
     const held = "important-email-unanswered";
     const content = promptPrefix(context([held]))[0]!.content;
