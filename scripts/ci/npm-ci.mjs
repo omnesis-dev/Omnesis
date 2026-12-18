@@ -180,6 +180,9 @@ export async function npmCi(
   const nodeGyp = createRequire(pathToFileURL(npmCli)).resolve("node-gyp/bin/node-gyp.js");
   const scratch = await mkdtemp(join(tmpdir(), "omnesis-npm-ci-"));
   const childEnv = { ...env };
+  // Keep the hardened source build aligned with npm-ci.sh for smart-whisper.
+  if (platform === "linux")
+    childEnv.CFLAGS = [env.CFLAGS, "-D_GNU_SOURCE"].filter(Boolean).join(" ");
   // Old npm spellings warn, and inherited cross-build/header settings must
   // not redirect native builds away from this running Node installation.
   for (const key of Object.keys(childEnv)) {

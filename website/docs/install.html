@@ -1784,6 +1784,10 @@ Share /Users/maya/Documents/Vault with the collector, read-only? [Y/n]</pre>
           </div>
         </div>
         <p>
+          On Linux, use <code>CFLAGS="${CFLAGS:+$CFLAGS }-D_GNU_SOURCE" npm install</code> for a
+          manual checkout with local transcription. The source installer sets this flag for you.
+        </p>
+        <p>
           <code>npm run gateway</code> and <code>npm run collector</code> are the checkout's
           equivalents of <code>omnesis gateway serve</code> and <code>omnesis collector run</code>.
           <code>npm run collector</code> and <code>npm run cli</code> trust the gateway's

@@ -35,6 +35,9 @@ if [[ $os == Linux ]]; then
   set -- "$@" --keyring-passphrase-file "$PASSPHRASE_FILE"
 fi
 installer "$@"
+if [[ $os == Linux ]]; then
+  LD_BIND_NOW=1 node -e 'require(process.argv[1])' "$HOME/omnesis/node_modules/smart-whisper/build/Release/smart-whisper.node"
+fi
 export NODE_EXTRA_CA_CERTS="$CONFIG_DIR/tls/cert.pem"
 probe health --url "$OMNESIS_GATEWAY_URL" --expect-version "$version" --timeout 120
 mint_probe_token

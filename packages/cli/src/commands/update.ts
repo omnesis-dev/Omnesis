@@ -341,6 +341,14 @@ export const spawnRunner: CommandRunner = async (spec, mode, control) => {
           ...process.env,
           ...spec.env,
           NODE_OPTIONS: distrustingNodeOptions(spec.env?.NODE_OPTIONS),
+          // Match the installer's glibc affinity macros for smart-whisper.
+          ...(process.platform === "linux" && spec.args[0] === "ci"
+            ? {
+                CFLAGS: [spec.env?.CFLAGS ?? process.env.CFLAGS, "-D_GNU_SOURCE"]
+                  .filter(Boolean)
+                  .join(" "),
+              }
+            : {}),
         }
       : spec.env && { ...process.env, ...spec.env };
   if (process.platform === "win32") {

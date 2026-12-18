@@ -1176,6 +1176,11 @@ with_npm_trust() {
 # was given.
 npm() {
   [ "${1:-}" != run ] || { command npm "$@"; return; }
+  # Expose glibc CPU affinity macros to smart-whisper during native builds.
+  if [ "${PLATFORM:-}" = linux ] && [ "${1:-}" = ci ]; then
+    CFLAGS="${CFLAGS:+$CFLAGS }-D_GNU_SOURCE" with_npm_trust command npm "$@"
+    return
+  fi
   with_npm_trust command npm "$@"
 }
 
@@ -2048,7 +2053,7 @@ render_source_npm_trust() {
   cat <<EOF
 # The installer's npm trust preload; see with_npm_trust in the installer.
 with_npm_trust() {
-  NPM_TRUST_DIR="\$(mktemp -d)" || return 1
+${SOURCE_NATIVE_FLAGS}  NPM_TRUST_DIR="\$(mktemp -d)" || return 1
   cat >"\$NPM_TRUST_DIR/distrust-roots.mjs" <<'NPM_TRUST_EOF'
 $(npm_trust_preload)
 NPM_TRUST_EOF
@@ -2140,8 +2145,6 @@ render_source_wrapper() {
   # The legacy launcher stays byte-identical to the one v0.6.0 wrote, so only
   # the current one runs its npm ci with the trust preload; see with_npm_trust.
   NPM_TRUST_RUN='with_npm_trust '
-  NPM_TRUST_FUNCTION="$(render_source_npm_trust)
-"
   # Only the current launcher lets a daemon finish a rollback; see daemon_recovery.
   UPDATE_REFUSAL_GUARD='[ "${1:-}" != "update" ] && ! daemon_recovery "$@"'
   DAEMON_RECOVERY_FUNCTION="$(render_source_daemon_recovery)
@@ -2167,8 +2170,13 @@ export OMNESIS_RUNTIME_MODE
 SOURCE_FORWARD_GUARD_EOF
 )
 "
+  SOURCE_NATIVE_FLAGS=""
   case "${2:-current}" in
-    current) ;;
+    current)
+      SOURCE_NATIVE_FLAGS='  if [ "$1" = npm ] && [ "$(uname -s)" = Linux ]; then export CFLAGS="${CFLAGS:+$CFLAGS }-D_GNU_SOURCE"; fi
+'
+      ;;
+    previous) ;;
     legacy)
       SOURCE_NODE_SELECTION="$(render_source_legacy_node_selection)"
       SOURCE_DEPENDENCY_KIND=x
@@ -2184,6 +2192,10 @@ SOURCE_FORWARD_GUARD_EOF
       ;;
     *) return 1 ;;
   esac
+  if [ -n "$NPM_TRUST_RUN" ]; then
+    NPM_TRUST_FUNCTION="$(render_source_npm_trust)
+"
+  fi
   SOURCE_ROOT_LITERAL="$(shell_single_quote "$SOURCE_ROOT")"
   CONFIG_DIR_LITERAL="$(shell_single_quote "$CONFIG_DIR")"
   UPDATE_LOCK_HELPER_LITERAL="$(shell_single_quote "$UPDATE_LOCK_HELPER")"
@@ -2769,7 +2781,7 @@ try {
   UPDATE_LOCK_HELPER="$HOME/.local/lib/omnesis/update-lock.cjs"
   SOURCE_WRAPPER_EXPECTED_TMP="$(mktemp "$HOME/.local/bin/.omnesis-source-expected.XXXXXX")" || return 1
   chmod 600 "$SOURCE_WRAPPER_EXPECTED_TMP"
-  for SOURCE_WRAPPER_FORMAT in current legacy; do
+  for SOURCE_WRAPPER_FORMAT in current previous legacy; do
     render_source_wrapper "$SOURCE_WRAPPER_ROOT" "$SOURCE_WRAPPER_FORMAT" > "$SOURCE_WRAPPER_EXPECTED_TMP" || return 1
     if node -e '
 const fs = require("node:fs");

@@ -35,7 +35,8 @@ for image in debian:12-slim debian:13-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.0
   '
   docker network disconnect bridge "$container"
   docker exec "$container" apt-get install -y --no-install-recommends /tmp/omnesis.deb
-  docker exec -u fixture -w /home/fixture -e HOME=/home/fixture "$container" \
+  # Eager binding catches undefined symbols hidden by Node's lazy dlopen.
+  docker exec -e LD_BIND_NOW=1 -u fixture -w /home/fixture -e HOME=/home/fixture "$container" \
     /usr/lib/omnesis/bin/node -e 'require("/usr/lib/omnesis/node_modules/smart-whisper/build/Release/smart-whisper.node")'
   docker exec -u fixture -w /home/fixture -e HOME=/home/fixture "$container" \
     /usr/lib/omnesis/bin/node /smoke.mjs --cli /usr/bin/omnesis --version "$2"

@@ -88,12 +88,12 @@ export function captureOwnedSourceLauncher(
     throw new CliError(`Refusing to replace non-regular launcher ${path}.`, EXIT_USER_ERROR);
   }
   const content = readFileSync(path, "utf8");
-  const expected = sourceRecoveryLauncher(
-    rootDir,
-    configDir,
-    join(homeDir, ".local", "lib", "omnesis", "update-lock.cjs"),
-  );
-  if (content !== expected) {
+  const helper = join(homeDir, ".local", "lib", "omnesis", "update-lock.cjs");
+  // A previous installer wrote exactly the same wrapper without the Linux compiler flag.
+  if (
+    content !== sourceRecoveryLauncher(rootDir, configDir, helper) &&
+    content !== sourceRecoveryLauncher(rootDir, configDir, helper, "previous")
+  ) {
     throw new CliError(
       `Refusing to replace ${path}: it is not the installer-owned launcher for ${rootDir}.`,
       EXIT_USER_ERROR,

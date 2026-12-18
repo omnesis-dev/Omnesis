@@ -14,6 +14,11 @@
 # `npm_config_nodedir` also reaches node-gyp, but npm 11 warns that it is not an
 # npm option and will stop accepting it.
 set -eu
+# smart-whisper's C sources use glibc CPU affinity macros. Without GNU
+# extensions older compilers emit unresolved calls and newer ones fail.
+if [ "$(uname -s)" = Linux ]; then
+  export CFLAGS="${CFLAGS:+$CFLAGS }-D_GNU_SOURCE"
+fi
 npm_package_config_node_gyp_nodedir="$(node -p 'require("node:path").resolve(process.execPath, "../..")')"
 export npm_package_config_node_gyp_nodedir
 

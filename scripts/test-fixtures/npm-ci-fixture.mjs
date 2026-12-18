@@ -62,7 +62,7 @@ export function npmCiFixture(root, actions = ["ok"], { clean = false } = {}) {
     const headers=process.env.npm_package_config_node_gyp_nodedir;
     if(!headers||!fs.existsSync(path.join(headers,'include','node','node.h')))throw Error('headers unavailable before native install');
     if(process.platform==='win32'&&!fs.existsSync(path.join(headers,'Release','node.lib')))throw Error('explicit nodedir lacks Release/node.lib');
-    fs.appendFileSync(events,JSON.stringify({stage:'ci',args,headers,legacy:process.env.npm_config_nodedir??null,target:process.env.npm_package_config_node_gyp_target,arch:process.env.npm_package_config_node_gyp_arch})+'\\n');
+    fs.appendFileSync(events,JSON.stringify({stage:'ci',args,headers,cflags:process.env.CFLAGS,legacy:process.env.npm_config_nodedir??null,target:process.env.npm_package_config_node_gyp_target,arch:process.env.npm_package_config_node_gyp_arch})+'\\n');
     const count=fs.readFileSync(events,'utf8').trim().split('\\n').filter(l=>JSON.parse(l).stage==='ci').length;
     const action=${JSON.stringify(actions)}[count-1]??'ok';
     const logs=args[args.indexOf('--logs-dir')+1]; fs.mkdirSync(logs,{recursive:true});

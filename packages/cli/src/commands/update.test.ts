@@ -156,17 +156,17 @@ describe("spawnRunner environment", () => {
 describe("spawnRunner trust for npm", () => {
   // A stand-in npm that reports the NODE_OPTIONS every Node it starts would
   // inherit; what the preload does in that Node is tls-distrust.test.ts's.
-  const runNpm = async (args: string[]) => {
+  const runNpm = async (args: string[], key = "NODE_OPTIONS") => {
     const dir = mkdtempSync(join(tmpdir(), "omnesis-npm-trust-"));
     try {
       const npm = join(dir, "npm");
-      const script = "process.stdout.write(process.env.NODE_OPTIONS ?? '');\n";
+      const script = `process.stdout.write(process.env.${key} ?? "");\n`;
       writeFileSync(npm, "#!/usr/bin/env node\n" + script, { mode: 0o755 });
       const npmBin = join(dir, "node_modules", "npm", "bin");
       mkdirSync(npmBin, { recursive: true });
       writeFileSync(join(npmBin, "npm-cli.js"), script);
       const result = await spawnRunner(
-        { command: npm, args, env: { NODE_OPTIONS: "--max-old-space-size=512" } },
+        { command: npm, args, env: { NODE_OPTIONS: "--max-old-space-size=512", CFLAGS: "-O2" } },
         "capture",
       );
       expect(result.code).toBe(0);
@@ -175,6 +175,13 @@ describe("spawnRunner trust for npm", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   };
+
+  test("exposes GNU CPU macros only during Linux source installation", async () => {
+    expect(await runNpm(["ci"], "CFLAGS")).toBe(
+      process.platform === "linux" ? "-O2 -D_GNU_SOURCE" : "-O2",
+    );
+    expect(await runNpm(["run", "build"], "CFLAGS")).toBe("-O2");
+  });
 
   test("npm gets the preload that keeps the distrusted roots out of its CA store", async () => {
     expect(await runNpm(["ci"])).toMatch(
