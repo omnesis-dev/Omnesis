@@ -34,7 +34,6 @@ function build(dirty: string[], scanMs: Record<string, number> = {}) {
         dataSize: 0,
         totalUnits: 7,
         capturedVersion: 1,
-        capturedDocCount: 1,
       };
     },
   } as unknown as IoGate;

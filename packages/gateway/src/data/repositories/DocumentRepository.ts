@@ -67,7 +67,7 @@ import {
   bumpWipeEpoch,
   resetSiblingMemberCursors,
 } from "./SyncStateRepository.js";
-import { markSourceStatsDirty, recordSourceDocumentsDeleted } from "./SourceStatsRepository.js";
+import { recordSourceDocumentsDeleted } from "./SourceStatsRepository.js";
 import {
   applySnapshotAbsencePlan,
   clearDocumentAbsencesForArrivals,
@@ -1486,8 +1486,9 @@ export interface DeleteAllByStreamResult {
  * claim on the cursor row — the row's epoch advances so a sync of that
  * stream that began before the wipe cannot write its cursor back. The
  * source itself stays: sibling streams, the shared stream, the source's
- * stats row, watermark and projection registration are untouched, because
- * every one of them is still backed by the surviving streams. The
+ * stats row, watermark and projection registration are kept, because every
+ * one of them is still backed by the surviving streams; the stats row's
+ * count drops by the documents removed, as every deletion's does. The
  * `person_aliases` rows stay as well: an alias belongs to the source, not
  * to a stream (the table has no stream column), and the siblings' documents
  * still resolve through it.
@@ -1526,7 +1527,7 @@ export function deleteAllByStream(
       streamId,
     );
     bumpWipeEpoch(db, sourceId, streamId);
-    markSourceStatsDirty(db, sourceId);
+    recordSourceDocumentsDeleted(db, sourceId, documentIds.length);
     // The survivors decide the source's latest activity now (see deleteDocuments).
     refreshLatestActivity(db, sourceId);
     if (documentIds.length > 0) {

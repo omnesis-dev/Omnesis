@@ -141,12 +141,11 @@ export function computeSourceStatsRow(
   // value is 0 and the matching INSERT path in upsertSourceStatsRow
   // also writes 0 — consistent.
   const versionRow = db
-    .prepare<[string], { dirty_version: number; doc_count: number }>(
-      "SELECT dirty_version, doc_count FROM source_stats WHERE source_id = ?",
+    .prepare<[string], { dirty_version: number }>(
+      "SELECT dirty_version FROM source_stats WHERE source_id = ?",
     )
     .get(sourceId);
   const capturedVersion = versionRow?.dirty_version ?? 0;
-  const capturedDocCount = versionRow?.doc_count ?? 0;
 
   const chunk = db.prepare<[string, number, number], SourceStatsChunk>(
     `SELECT
@@ -201,7 +200,6 @@ export function computeSourceStatsRow(
     ...(versionRow === undefined && statements > 1 && !db.inTransaction
       ? { provisional: true }
       : {}),
-    capturedDocCount,
   };
 }
 
@@ -210,13 +208,15 @@ export function computeSourceStatsRow(
  * into `source_stats`. When `dirty_version` has not moved since `compute`
  * captured it, the row is current and `needs_refresh` clears. When it has —
  * a concurrent `markSourceStatsDirty`, or `upsertDocuments` for this source
- * — the aggregation is still written: its size, units and date range are at
- * most a few documents behind, and the writes that landed during the scan
- * are folded into the count from the inline `doc_count` bumps they made
- * (`count + (doc_count now − doc_count at capture)`). `needs_refresh` stays
- * set so the source is scanned again. Discarding the scan instead left a
- * source that is always ingesting with numbers from before its first scan,
- * however many scans it got.
+ * — the size, units and date range are still written: they are at most a few
+ * documents behind, and discarding the scan instead left a source that is
+ * always ingesting with numbers from before its first scan, however many
+ * scans it got. The count is not: the scan's statements read separate
+ * snapshots, so it may already include some of the writes that moved the
+ * version, and no arithmetic on the scan can tell which. The row keeps the
+ * count those writes maintained inline in their own transactions
+ * (`upsertDocuments` adds what it inserts, the deletions subtract what they
+ * remove), and `needs_refresh` stays set so the source is scanned again.
  *
  * The `INSERT` path (no existing row) is unconditional — there's no
  * existing row to race against; the brand-new-source case is handled
@@ -235,7 +235,7 @@ export function upsertSourceStatsRow(db: Db, sourceId: string, agg: SourceStatsA
      ON CONFLICT(source_id) DO UPDATE SET
        doc_count = CASE
          WHEN source_stats.dirty_version = excluded.dirty_version THEN excluded.doc_count
-         ELSE MAX(excluded.doc_count + source_stats.doc_count - ?, 0)
+         ELSE source_stats.doc_count
        END,
        data_size_bytes = excluded.data_size_bytes,
        total_units = excluded.total_units,
@@ -256,7 +256,6 @@ export function upsertSourceStatsRow(db: Db, sourceId: string, agg: SourceStatsA
     agg.provisional ? 1 : 0,
     now,
     agg.capturedVersion,
-    agg.capturedDocCount,
   );
 }
 
