@@ -2108,6 +2108,34 @@ test("cancelling while waiting tells the relay and leaves nothing behind; cancel
   expect(f.register).not.toHaveBeenCalled();
 }, 20_000);
 
+test("closing while the owner has not signed in yet ends the wait between polls at once", async () => {
+  // A pause between polls far longer than the test: closing must not wait for it to end.
+  const f = await connecting(undefined, { signupPollMs: 60 * 60_000 });
+  let polled!: () => void;
+  const firstPoll = new Promise<void>((resolve) => {
+    polled = resolve;
+  });
+  f.relay.handle("/_relay/v3/signup/poll", () => {
+    polled();
+    return Response.json({ status: "pending", expiresAt: f.relay.started()!.expiresAt });
+  });
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  expect((await manager.connect({ termsAccepted: true })).connect?.state).toBe("waiting");
+  await firstPoll;
+  const closing = manager.close().then(() => "closed" as const);
+  manager = undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const held = new Promise<"held">((resolve) => {
+    timer = setTimeout(() => resolve("held"), 5_000);
+  });
+  try {
+    expect(await Promise.race([closing, held])).toBe("closed");
+  } finally {
+    clearTimeout(timer);
+  }
+  expect(f.relay.calls.filter((path) => path === "/_relay/v3/signup/poll")).toHaveLength(1);
+});
+
 test("a gateway enrolled from its environment links through the installed key registration", async () => {
   const relay = fakeSignupRelay();
   relay.poll({ status: "approved" });
