@@ -13,16 +13,21 @@ const commands = {
   source: [source, "/docs/install"],
   docker: [source + " -s -- --docker", "/docs/install#docker"],
   npm: ["npm install -g @omnesis/omnesis && omnesis setup", "/docs/install#packages"],
-  apt: ["sudo apt install omnesis && omnesis setup", "/docs/install#packages"],
-  brew: ["brew install --formula omnesis && omnesis setup", "/docs/install#packages"],
-  cask: ["brew install --cask omnesis", "/docs/apps#mac"],
+  apt: ["sudo apt install omnesis && omnesis setup", "/docs/install#apt"],
+  brew: [
+    "brew install --formula omnesis-dev/tap/omnesis && omnesis setup",
+    "/docs/install#packages",
+  ],
+  cask: ["brew install --cask omnesis-dev/tap/omnesis", "/docs/apps#mac"],
 } as const;
 
 for (const { width, packages } of [
   { width: 390, packages: "npm,apt,brew,cask" },
+  { width: 390, packages: "" },
+  { width: 1280, packages: "npm,apt,brew,cask" },
   { width: 1280, packages: "" },
 ]) {
-  test(`installation choices and clipboard follow published packages at ${width}px`, async ({
+  test(`installation choices and clipboard follow published packages (${packages || "none"}) at ${width}px`, async ({
     page,
   }) => {
     await page.route("**/*", (route) => route.abort());

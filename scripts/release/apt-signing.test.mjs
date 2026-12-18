@@ -3,7 +3,15 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -64,6 +72,7 @@ function tinyDebs(root, run, release) {
   const pkg = join(root, "package-" + release);
   mkdirSync(input);
   mkdirSync(join(pkg, "DEBIAN"), { recursive: true });
+  chmodSync(join(pkg, "DEBIAN"), 0o755);
   for (const arch of arches) {
     writeFileSync(
       join(pkg, "DEBIAN/control"),

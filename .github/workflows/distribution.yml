@@ -108,7 +108,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           for tool in gpg gpgv apt-ftparchive apt-get apt-cache dpkg-deb gpgconf curl; do "$tool" --version >/dev/null; done
-          npm run test:unit:vitest -- scripts/release/apt-signing.test.mjs
+          exec node scripts/run-check.mjs unit scripts/release/apt-signing.test.mjs
       - name: Compile and assemble one native release
         run: |
           version=$(node -p 'require("./packages/cli/package.json").version')
