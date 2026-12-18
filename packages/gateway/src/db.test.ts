@@ -1103,6 +1103,15 @@ describe("deleteAllByStream", () => {
     expect(result.deleted).toBe(2);
     expect([...result.documentIds].sort()).toEqual(doomed);
     expect(getDocumentCount(db, "gmail")).toBe(3);
+    // The stats row's count follows at once; the scan that reconciles the
+    // size and dates is still asked for.
+    expect(
+      db
+        .prepare<[], { doc_count: number; needs_refresh: number }>(
+          "SELECT doc_count, needs_refresh FROM source_stats WHERE source_id = 'gmail'",
+        )
+        .get(),
+    ).toEqual({ doc_count: 3, needs_refresh: 1 });
     expect(checkExistingExternalIds(db, "google", "gmail", ["day-1", "day-2"], "device-a")).toEqual(
       [],
     );
@@ -1119,7 +1128,7 @@ describe("deleteAllByStream", () => {
     expect(checkExistingExternalIds(db, "google", "gmail", ["gone-a"], "device-a")).toEqual([
       "gone-a",
     ]);
-    // The source's stats row stays and is marked for a refresh.
+    // The source's stats row stays.
     expect(
       db
         .prepare<[], { n: number }>(
@@ -2178,16 +2187,14 @@ describe("source_stats — compute / upsert split", () => {
       dataSize: 0,
       totalUnits: null,
       capturedVersion: 0,
-      capturedDocCount: 0,
     });
   });
 
-  test("computeSourceStatsRow captures dirty_version; a raced upsertSourceStatsRow commits the scan, reconciles the count and keeps the dirty bit", () => {
+  test("computeSourceStatsRow captures dirty_version; a raced upsertSourceStatsRow commits the scan, keeps the inline count and keeps the dirty bit", () => {
     upsertDocuments(db, [makeDoc({ externalId: "a", content: "hello" })]);
     // Capture compute snapshot now (dirty_version at this moment).
     const agg1 = computeSourceStatsRow(db, "gmail");
     const versionAtCompute = agg1.capturedVersion;
-    expect(agg1.capturedDocCount).toBe(1);
 
     // Simulate a concurrent ingest landing during the compute → bumps
     // dirty_version and doc_count inline, sets needs_refresh=1.
@@ -2201,8 +2208,8 @@ describe("source_stats — compute / upsert split", () => {
     //      again),
     //   2. writes the scan's size (a source that is always ingesting would
     //      otherwise never get one), and
-    //   3. folds the inline bump into the count instead of writing the
-    //      scan's stale 1 over it.
+    //   3. keeps the count the ingest maintained inline instead of
+    //      writing the scan's stale 1 over it.
     const row = db
       .prepare<
         [string],

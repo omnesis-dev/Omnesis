@@ -254,8 +254,6 @@ export interface SourceStatsAggregation {
    * a write between them; stored with `needs_refresh` still set.
    */
   provisional?: true;
-  /** `doc_count` as the row held it when the aggregation started; see `upsertSourceStatsRow`. */
-  capturedDocCount: number;
 }
 
 export interface LatestActivity {
