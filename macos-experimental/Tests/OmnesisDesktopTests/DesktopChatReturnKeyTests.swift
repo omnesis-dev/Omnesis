@@ -201,7 +201,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             }
             stallSampler.start()
             NSApp.sendEvent(event)
-            Thread.sleep(forTimeInterval: 15) // TEMPORARY: block the main thread to exercise the stall sampler
+            Thread.sleep(forTimeInterval: 40) // TEMPORARY: block the main thread to exercise the stall sampler
             facts[.eventReturned] = true
             // The fixture acknowledges the POST before streaming the answer. Let the
             // chat consume the reply before forcing synchronous layout on the main actor.
