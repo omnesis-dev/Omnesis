@@ -38,7 +38,11 @@ final class MainThreadStallSampler: @unchecked Sendable {
                 guard active else { return }
                 if stalled {
                     lock.withLock { reported = true }
-                    report(sampleMainThread())
+                    let threads = runTool("/bin/ps", ["-M", "-o", "%cpu,time,state", "-p", String(ProcessInfo.processInfo.processIdentifier)])
+                    let before = Self.processCPUSeconds(), wall = ContinuousClock.now
+                    let sample = sampleMainThread()
+                    report(Self.cpuLine(cpu: Self.processCPUSeconds() - before, over: ContinuousClock.now - wall) +
+                        "\nthreads at the stall:\n" + threads + "\n" + sample)
                     return
                 }
             }
@@ -51,6 +55,34 @@ final class MainThreadStallSampler: @unchecked Sendable {
 
     func stop() {
         lock.withLock { running = false }
+    }
+
+    /// User plus system CPU time this process has used, in seconds. `sample` runs in its own process, so the
+    /// difference across a sample is this process's own work: near one core per second means a busy loop on
+    /// some thread, near zero means every thread is waiting.
+    private static func processCPUSeconds() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000 }
+        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
+    }
+
+    private static func cpuLine(cpu: Double, over wall: Duration) -> String {
+        let elapsed = Double(wall.components.seconds) + Double(wall.components.attoseconds) / 1e18
+        return String(format: "process CPU during the sample: %.2fs over %.2fs (%.0f%% of one core)", cpu, elapsed,
+                      elapsed > 0 ? cpu / elapsed * 100 : 0)
+    }
+
+    private func runTool(_ path: String, _ arguments: [String]) -> String {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do { try process.run() } catch { return "\(path) could not start: \(error)" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
     }
 
     private func report(_ text: String) {
