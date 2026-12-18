@@ -9,8 +9,8 @@
 #
 #   scripts/docker-install-smoke.sh
 #
-# Nothing published is involved. A throwaway registry container serves six
-# tags built from this checkout: the product's own version, a version above it,
+# Nothing published is involved. A throwaway registry container serves seven
+# tags built from this checkout: the product's own version, two upgrades,
 # and deliberately unhealthy releases followed by healthy forward repairs.
 #
 # Every host-wide name this script claims derives from one prefix, and the
@@ -52,11 +52,12 @@ IMAGE_REPO="localhost:$REGISTRY_PORT"
 BASE_VERSION="$(node -p "require('$REPO/packages/gateway/package.json').version")"
 # Tags distinguish normal updates, deliberately unhealthy targets and repairs.
 TAG_A="$BASE_VERSION"
-TAG_B="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+1].join('.'))")"
-TAG_C="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+2].join('.'))")"
-TAG_D="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+3].join('.'))")"
-TAG_E="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+4].join('.'))")"
-TAG_F="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+5].join('.'))")"
+TAG_RESUME="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+1].join('.'))")"
+TAG_B="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+2].join('.'))")"
+TAG_C="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+3].join('.'))")"
+TAG_D="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+4].join('.'))")"
+TAG_E="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+5].join('.'))")"
+TAG_F="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+6].join('.'))")"
 
 SERVICES=(gateway collector updater)
 declare -A TARGET=([gateway]=gateway-runtime [collector]=collector-runtime [updater]=updater)
@@ -111,7 +112,7 @@ cleanup() {
   docker rm -f "$REGISTRY_CONTAINER" >/dev/null 2>&1 || true
   local svc tag
   for svc in "${SERVICES[@]}"; do
-    for tag in "$TAG_A" "$TAG_B" "$TAG_C" "$TAG_D" "$TAG_E" "$TAG_F"; do
+    for tag in "$TAG_A" "$TAG_RESUME" "$TAG_B" "$TAG_C" "$TAG_D" "$TAG_E" "$TAG_F"; do
       docker image rm -f "$IMAGE_REPO/omnesis-$svc:$tag" >/dev/null 2>&1 || true
     done
   done
@@ -164,12 +165,14 @@ DOCKERFILE
   [[ "$reported" == "$version" ]] || die "restamped $to reports $reported, not $version"
 }
 
-step "building $TAG_B (a release above it)"
-for svc in "${SERVICES[@]}"; do
-  restamp "$IMAGE_REPO/omnesis-$svc:$TAG_A" "$IMAGE_REPO/omnesis-$svc:$TAG_B" "$TAG_B"
-  docker push -q "$IMAGE_REPO/omnesis-$svc:$TAG_B"
+for version in "$TAG_RESUME" "$TAG_B"; do
+  step "building $version (a release above it)"
+  for svc in "${SERVICES[@]}"; do
+    restamp "$IMAGE_REPO/omnesis-$svc:$TAG_A" "$IMAGE_REPO/omnesis-$svc:$version" "$version"
+    docker push -q "$IMAGE_REPO/omnesis-$svc:$version"
+  done
+  ok "pushed $version"
 done
-ok "pushed $TAG_B"
 
 step "building $TAG_C (a gateway that never serves)"
 for svc in collector updater; do
@@ -392,25 +395,30 @@ ok "removing the native collector leaves the Docker install answering"
 # the target, the completion record still says the apply began from the tag
 # the containers serve, and the gateway serves that older tag. The next run
 # has to see through the tag rather than report "already up to date".
-step "an update to $TAG_B killed during its pull, then re-run"
-sed -i.bak "s/^OMNESIS_IMAGE_TAG=.*/OMNESIS_IMAGE_TAG=$TAG_B/" "$CONFIG_DIR/.env" && rm -f "$CONFIG_DIR/.env.bak"
+step "an update to $TAG_RESUME killed during its pull, then re-run"
+sed -i.bak "s/^OMNESIS_IMAGE_TAG=.*/OMNESIS_IMAGE_TAG=$TAG_RESUME/" "$CONFIG_DIR/.env" && rm -f "$CONFIG_DIR/.env.bak"
 printf '{"version":1,"method":"docker","projectDir":"%s","phase":"applying","targetTag":"%s","lastCompletedTag":"%s"}\n' \
-  "$CONFIG_DIR" "$TAG_B" "$TAG_A" > "$CONFIG_DIR/update-state.json"
+  "$CONFIG_DIR" "$TAG_RESUME" "$TAG_A" > "$CONFIG_DIR/update-state.json"
 [[ "$(served_version)" == "$TAG_A" ]] || die "the gateway should still serve $TAG_A before the re-run"
-"${omnesis_env[@]}" "$OMNESIS" update --yes --target-version "$TAG_B" --health-timeout 300 \
+"${omnesis_env[@]}" "$OMNESIS" update --yes --target-version "$TAG_RESUME" --health-timeout 300 \
   > "$WORK/rerun.out" 2>&1 || { cat "$WORK/rerun.out" >&2; die "the re-run after the killed update failed"; }
 grep -q "did not finish" "$WORK/rerun.out" || die "the re-run did not recognise the unfinished update: $(cat "$WORK/rerun.out")"
 grep -q "Already up to date" "$WORK/rerun.out" && die "the re-run trusted the tag on file"
-wait_served "$TAG_B" 60 || die "the re-run did not bring $TAG_B up"
+wait_served "$TAG_RESUME" 60 || die "the re-run did not bring $TAG_RESUME up"
 grep -q '"phase":"complete"' "$CONFIG_DIR/update-state.json" || die "the re-run did not record its completion"
-grep -q "\"tag\":\"$TAG_B\"" "$CONFIG_DIR/update-state.json" || die "the completion record names the wrong tag"
+grep -q "\"tag\":\"$TAG_RESUME\"" "$CONFIG_DIR/update-state.json" || die "the completion record names the wrong tag"
 ok "the unfinished update was detected and reapplied without --force"
 
-# Back to $TAG_A for the update lane below, through the same command.
-"${omnesis_env[@]}" "$OMNESIS" update --yes --target-version "$TAG_A" --force --no-backup --health-timeout 300 \
-  || die "returning to $TAG_A failed"
-wait_served "$TAG_A" 60 || die "the gateway did not return to $TAG_A"
-ok "returned to $TAG_A"
+# A forced downgrade must leave the running containers and recorded target alone.
+step "refuse a downgrade from $TAG_RESUME to $TAG_A"
+if "${omnesis_env[@]}" "$OMNESIS" update --yes --target-version "$TAG_A" --force --no-backup --health-timeout 300 \
+    >"$WORK/downgrade.out" 2>&1; then
+  die "a forced downgrade was allowed"
+fi
+grep -qi "Refusing to downgrade" "$WORK/downgrade.out" || die "the older target failed for the wrong reason"
+wait_served "$TAG_RESUME" 60 || die "the downgrade changed the running gateway"
+grep -q "OMNESIS_IMAGE_TAG=$TAG_RESUME" "$CONFIG_DIR/.env" || die "the downgrade changed the recorded tag"
+ok "kept $TAG_RESUME"
 
 # ── an update container that cannot open the socket ─────────────────────────
 
@@ -438,11 +446,11 @@ if "${omnesis_env[@]}" "$OMNESIS" update --yes --target-version "$TAG_B" --no-ba
   cat "$WORK/denied.out" >&2; die "an update that cannot reach the daemon reported success"
 fi
 cat "$WORK/denied.out"
-grep -q "Nothing was changed: this install still runs $TAG_A" "$WORK/denied.out" || die "the refusal did not say nothing changed"
+grep -q "Nothing was changed: this install still runs $TAG_RESUME" "$WORK/denied.out" || die "the refusal did not say nothing changed"
 grep -q "now joins group $SOCKET_GID" "$WORK/denied.out" || die "the refusal did not correct the updater's group"
 grep -q "Rolling back" "$WORK/denied.out" && die "a refusal before any change rolled back"
-grep -q "OMNESIS_IMAGE_TAG=$TAG_A" "$CONFIG_DIR/.env" || die "the refused update moved the recorded tag"
-[[ "$(served_version)" == "$TAG_A" ]] || die "the refused update changed what the gateway serves"
+grep -q "OMNESIS_IMAGE_TAG=$TAG_RESUME" "$CONFIG_DIR/.env" || die "the refused update moved the recorded tag"
+[[ "$(served_version)" == "$TAG_RESUME" ]] || die "the refused update changed what the gateway serves"
 [[ "$(updater_group)" == "$SOCKET_GID" ]] || die "the updater's group is '$(updater_group)', not $SOCKET_GID"
 ok "refused before any change, and the updater given group $SOCKET_GID"
 

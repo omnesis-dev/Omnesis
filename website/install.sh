@@ -2461,7 +2461,7 @@ try {
   WRAPPER_FINAL=0
   [ "${2:-legacy}" != installed ] || WRAPPER_FINAL=1
   [ "$WRAPPER_FINAL" = 0 ] || info "Wrote $OMNESIS_BIN"
-  [ "$PREPARE_SOURCE" = 0 ] || return 0
+  [ "${PREPARE_SOURCE:-0}" = 0 ] || return 0
   if [ "${BESIDE_DOCKER:-0}" = 1 ]; then
     write_beside_docker_shim
     BIN_DIR="$(dirname "$BESIDE_SHIM")"
