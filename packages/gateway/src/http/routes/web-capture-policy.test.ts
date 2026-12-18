@@ -11,11 +11,11 @@
  * a purge deletes the excluded domain's pages for good.
  */
 
-import { existsSync, rmSync, unlinkSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { join as fixtureJoin } from "node:path";
-import { tmpdir as fixtureTmpdir } from "node:os";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   DEFAULT_WEB_CAPTURE_RULES,
   REMOVED_PAGES_RESPONSE_CAP,
@@ -46,20 +46,11 @@ vi.mock("../../sources/web/ingest.js", async (importOriginal) => {
 type Db = Database.Database;
 
 let db: Db;
-let app: ReturnType<typeof createServer>;
-let dbPath: string;
-let analyticsPath: string;
-let analyticsDb: AnalyticsDb;
-let previewPath: string;
-let previewStore: DocumentPreviewStore;
+let app: ReturnType<typeof createServer> | undefined;
+let directory: string;
+let stores: { analyticsDb?: AnalyticsDb; previewStore: DocumentPreviewStore };
 let browserToken: string;
 let adminToken: string;
-
-function cleanupDb(path: string) {
-  for (const suffix of ["", "-wal", "-shm", "-journal"]) {
-    if (existsSync(path + suffix)) unlinkSync(path + suffix);
-  }
-}
 
 function mintToken(kind: "browser" | "cli", scopes: readonly Scope[]): string {
   const dev = createDevice(db, { name: `test-${randomUUID()}`, kind });
@@ -67,6 +58,7 @@ function mintToken(kind: "browser" | "cli", scopes: readonly Scope[]): string {
 }
 
 function call(path: string, token: string | null, init: RequestInit = {}) {
+  app ??= createServer(db, undefined, stores);
   return app.request(path, {
     ...init,
     headers: {
@@ -116,36 +108,41 @@ function webDocUrls(): string[] {
     .map((row) => row.source_url);
 }
 
-beforeEach(async () => {
-  dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-capture-policy-test-${randomUUID()}.db`);
-  analyticsPath = fixtureJoin(
-    fixtureTmpdir(),
-    `omnesis-capture-policy-test-${randomUUID()}.duckdb`,
-  );
-  db = createFreshTestDatabase(dbPath);
-  analyticsDb = new AnalyticsDb(analyticsPath);
-  await analyticsDb.open();
-  previewPath = fixtureJoin(
-    fixtureTmpdir(),
-    `omnesis-capture-policy-test-${randomUUID()}.previews.db`,
-  );
-  previewStore = DocumentPreviewStore.open(previewPath, null);
-  app = createServer(db, undefined, { analyticsDb, previewStore });
+beforeEach(() => {
+  app = undefined;
+  const dir = mkdtempSync(join(tmpdir(), "omnesis-capture-policy-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const corpus = createFreshTestDatabase(join(dir, "gateway.db"));
+  onTestFinished(() => {
+    corpus.close();
+  });
+  const previews = DocumentPreviewStore.open(join(dir, "previews.db"), null);
+  onTestFinished(() => previews.close());
+  directory = dir;
+  db = corpus;
+  stores = { previewStore: previews };
   resetOwnedWebDomains();
   browserToken = mintToken("browser", [writeScope(SourceType("web"))]);
   adminToken = mintToken("cli", [SCOPE_ADMIN, SCOPE_READ, SCOPE_WRITE_ALL]);
 });
 
-afterEach(async () => {
-  await analyticsDb.close();
-  previewStore.close();
-  cleanupDb(previewPath);
-  db.close();
-  cleanupDb(dbPath);
-  rmSync(analyticsPath, { force: true });
-  rmSync(`${analyticsPath}.wal`, { force: true });
-  resetOwnedWebDomains();
-});
+afterEach(resetOwnedWebDomains);
+
+// Only visit and deletion routes touch DuckDB. Open it before the first request
+// in those cases, keeping policy reads independent of analytics startup.
+async function openVisits() {
+  if (app || stores.analyticsDb) throw new Error("Open visits once before the first request");
+  const visits = new AnalyticsDb(join(directory, "analytics.duckdb"));
+  stores.analyticsDb = visits;
+  const opening = visits.open();
+  onTestFinished(async () => {
+    // Even after a test timeout, close only after the native open settles.
+    await Promise.allSettled([opening]);
+    await visits.close();
+  });
+  await opening;
+  return visits;
+}
 
 describe("GET /web-capture-policy", () => {
   test("a fresh install reads the defaults, with the collector's owned domains folded in", async () => {
@@ -330,6 +327,7 @@ describe("excluded domains", () => {
   });
 
   test("purge deletes the domain's captured pages for good, subdomains included, nothing else", async () => {
+    await openVisits();
     await pushPages(
       "https://bank.example/statement",
       "https://online.bank.example/accounts",
@@ -451,6 +449,7 @@ describe("removed pages", () => {
   });
 
   test("a page deleted for good is listed; one deleted as a copy only is not, and comes back", async () => {
+    await openVisits();
     await pushPages("https://a.example/one", "https://a.example/two");
     const ids = db
       .prepare<[], { id: string; external_id: string }>(
@@ -480,6 +479,7 @@ describe("removed pages", () => {
   });
 
   test("a page deleted for good takes its visit rows with it; a copy-only delete keeps them", async () => {
+    const analyticsDb = await openVisits();
     await pushPages("https://a.example/one", "https://a.example/two");
     const visitsSchema: AnalyticsTableSchema = {
       tableName: "page_visits",
@@ -539,6 +539,7 @@ describe("removed pages", () => {
 
 describe("a browser token's reach", () => {
   test("cannot wipe the whole source", async () => {
+    await openVisits();
     await pushPages("https://a.example/one");
     const res = await call("/documents/delete-all/source/web", browserToken, { method: "POST" });
     expect(res.status).toBe(403);
@@ -575,6 +576,7 @@ describe("secret redaction on ingest", () => {
   });
 
   test("a page visit's title is redacted before it is stored", async () => {
+    const analyticsDb = await openVisits();
     const schema: AnalyticsTableSchema = {
       tableName: "page_visits",
       displayName: "Page visits",
@@ -628,6 +630,7 @@ describe("the backstop on ingest", () => {
   };
 
   test("pages and visits the capture policy refuses are turned away, named as suppressed", async () => {
+    const analyticsDb = await openVisits();
     expect(
       (
         await call("/web-capture-policy/excluded-domains", browserToken, {
@@ -754,6 +757,7 @@ describe("the backstop on ingest", () => {
   });
 
   test("a token without the source's scope is refused before its visit rows are read", async () => {
+    await openVisits();
     const notesToken = mintToken("cli", [writeScope(SourceType("notes"))]);
     const body = JSON.stringify({
       tableName: "page_visits",
