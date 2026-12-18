@@ -31,6 +31,8 @@ final class DesktopChatReturnKeyTests: XCTestCase {
     private let started = ContinuousClock.now
     /// Each distinct state the chat passed through while the answer was awaited, with the time since the test began.
     private var chatStates: [String] = []
+    /// Samples the main thread from outside it if the main actor stops making progress after Return.
+    private let stallSampler = MainThreadStallSampler(label: "return-key")
 
     private func observed(_ fact: Fact, _ value: Bool) -> Bool {
         facts[fact] = value
@@ -65,6 +67,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
     private func observeFailure(_ error: Error, fixture: ScriptedAgentFixture, chat: DesktopChat?) async {
         guard !failureObserved else { return }
         failureObserved = true
+        stallSampler.stop()
         let failedPhase = phase
         for fact in [Fact.streamsZero, .streamsOne, .sendsZero, .sendsOne, .unauthorizedZero] {
             facts[fact] = nil
@@ -87,6 +90,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
     private func wait(_ condition: @MainActor () async throws -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(8)
         while ContinuousClock.now < deadline {
+            stallSampler.beat()
             let ready = try await condition()
             guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
             if ready { return }
@@ -195,6 +199,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
                 XCTFail("The local Return event must stay bound to the exact owned composer window")
                 throw FixtureFailure.invalidOwnedEvent
             }
+            stallSampler.start()
             NSApp.sendEvent(event)
             facts[.eventReturned] = true
             // The fixture acknowledges the POST before streaming the answer. Let the
@@ -205,6 +210,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
                 self.recordChatState(chat)
                 return !chat.busy && chat.latestAnswerText?.contains("Example reference: PROJECT-42") == true
             }
+            stallSampler.stop()
             phase = .completedAnswer
             try await wait {
                 let elements = try DesktopAccessibilityDriver.elements(in: hosting)
