@@ -53,7 +53,7 @@ function answerPending(
       question,
       workflowPurpose: "Prepare the weekly planning note",
       workflowName: "Weekly planning",
-      answer: HELD_ANSWER,
+      candidateAnswer: HELD_ANSWER,
       review: {
         findings: [
           {

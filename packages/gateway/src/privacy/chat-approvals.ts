@@ -364,8 +364,8 @@ export function chatApprovalMessage(view: ChatApprovalView, heldAnswer: string |
 /** The answer a pending answer approval would share; null for anything else. */
 function heldAnswerOf(kind: ChatApprovalKind, pending: ApprovalHookPending): string | null {
   if (kind !== "answer" || pending.status !== "pending") return null;
-  const answer = (pending.disclosure as { answer?: unknown } | null)?.answer;
-  return typeof answer === "string" && answer.trim() ? answer : null;
+  const { candidateAnswer } = pending.disclosure as Pick<PrivacyApprovalDetail, "candidateAnswer">;
+  return candidateAnswer?.trim() ? candidateAnswer : null;
 }
 
 export class ChatApprovalService {

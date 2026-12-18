@@ -663,6 +663,73 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
     }
   }, 120_000);
 
+  test("shows a held answer in the approval card only, and releases it once approved there", async () => {
+    const heldAnswer = "The Northstar Club member reference is NS-4827-ALPHA.";
+    const authorized = await oauthClient({
+      principalName: "Fictional chat agent",
+      grantName: "Reviewed answers in chat",
+      credentialLabel: "Fictional chat client",
+      capabilities: ["answer"],
+      clientCapabilities: {
+        elicitation: { form: {} },
+        extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
+      },
+    });
+    try {
+      const held = await authorized.client.callTool({
+        name: "ask_omnesis",
+        arguments: {
+          question: "What is the Northstar Club member reference?",
+          requestId: `chat_card_${randomUUID()}`,
+        },
+      });
+      expect(held.structuredContent).toMatchObject({ status: "approval_required" });
+      expect(JSON.stringify(held)).not.toContain("NS-4827-ALPHA");
+      const { taskId } = held.structuredContent as { taskId: string };
+      const approvalTicket = /approvalTicket "([^"]+)"/.exec(
+        (held.content as Array<{ text?: string }>).map((part) => part.text ?? "").join("\n"),
+      )?.[1];
+      expect(approvalTicket).toBeTruthy();
+
+      const shown = await authorized.client.callTool({
+        name: "show_approval",
+        arguments: { approvalTicket },
+      });
+      const card = shown._meta?.["dev.omnesis/approval"] as {
+        heldAnswer: string | null;
+        decisionNonce: string | null;
+        view: { revision: string };
+      };
+      expect(card.heldAnswer).toBe(heldAnswer);
+      // What the model reads of the same result never quotes the answer.
+      expect(JSON.stringify([shown.content, shown.structuredContent])).not.toContain(
+        "NS-4827-ALPHA",
+      );
+
+      const decided = await authorized.client.callTool({
+        name: "decide_approval",
+        arguments: {
+          approvalTicket,
+          decisionNonce: card.decisionNonce,
+          revision: card.view.revision,
+          decision: "approve",
+        },
+      });
+      expect(decided.structuredContent).toMatchObject({ outcome: "resolved" });
+      const released = await authorized.client.callTool({
+        name: "get_answer_status",
+        arguments: { taskId },
+      });
+      expect(released.structuredContent).toMatchObject({
+        status: "released",
+        taskId,
+        answer: heldAnswer,
+      });
+    } finally {
+      await closeAuthorized(authorized);
+    }
+  }, 120_000);
+
   test("delivers an approved chat answer to the original OpenClaw session after a plugin restart", async () => {
     const enrolled = await pairedIntegrationAuthorization("openclaw", "approval restart");
     const stateDir = integrationHome("openclaw", enrolled);

@@ -37,7 +37,7 @@ function answerFixture() {
       question: "When is my next appointment?",
       workflowPurpose: "Plan the week",
       workflowName: "Weekly planning",
-      answer: HELD_ANSWER,
+      candidateAnswer: HELD_ANSWER,
       review: { findings: [{ description: "Mentions a health appointment." }] },
     },
   };
