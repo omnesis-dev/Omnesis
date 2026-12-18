@@ -24,9 +24,15 @@
  * against the approval as it stands and dropped once it is decided.
  */
 
+import { createHash } from "node:crypto";
 import * as z from "zod/v4";
 import { assertNever } from "@omnesis/core";
-import { acceptedContent, inputRequired, inputResponse } from "@modelcontextprotocol/server";
+import {
+  ResourceTemplate,
+  acceptedContent,
+  inputRequired,
+  inputResponse,
+} from "@modelcontextprotocol/server";
 import { chatApprovalMessage } from "../privacy/chat-approvals.js";
 import { APPROVAL_APP_HTML } from "./approval-app.js";
 import type { McpServer, InputRequiredResult } from "@modelcontextprotocol/server";
@@ -38,7 +44,14 @@ import type {
   ChatApprovalView,
 } from "../privacy/chat-approvals.js";
 
-export const APPROVAL_APP_URI = "ui://omnesis/approval-v1.html";
+/**
+ * The card's address names its content: clients keep the document they read at
+ * an address, so a card that changed needs a new one to be shown at all.
+ */
+export const APPROVAL_APP_URI = `ui://omnesis/approval-${createHash("sha256")
+  .update(APPROVAL_APP_HTML)
+  .digest("hex")
+  .slice(0, 12)}.html`;
 export const APPROVAL_APP_MIME_TYPE = "text/html;profile=mcp-app";
 /** The `_meta` key a `show_approval` result carries the card's state in. */
 export const APPROVAL_APP_META_KEY = "dev.omnesis/approval";
@@ -333,25 +346,29 @@ const readOnly = {
  * and the two tools only the card calls (`visibility: ["app"]`).
  */
 export function registerChatApprovalTools(server: McpServer, binding: ChatApprovalsBinding): void {
+  const config = {
+    title: "Omnesis approval",
+    description: "The card on which the user decides an Omnesis approval in this conversation.",
+    mimeType: APPROVAL_APP_MIME_TYPE,
+    _meta: { ui: { prefersBorder: true } },
+  };
+  const read = async (uri: URL) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: APPROVAL_APP_MIME_TYPE,
+        text: APPROVAL_APP_HTML,
+        _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } },
+      },
+    ],
+  });
+  server.registerResource("omnesis-approval", APPROVAL_APP_URI, config, read);
+  // A client that still holds an older tool list asks for that card's address; it gets this one.
   server.registerResource(
-    "omnesis-approval",
-    APPROVAL_APP_URI,
-    {
-      title: "Omnesis approval",
-      description: "The card on which the user decides an Omnesis approval in this conversation.",
-      mimeType: APPROVAL_APP_MIME_TYPE,
-      _meta: { ui: { prefersBorder: true } },
-    },
-    async (uri) => ({
-      contents: [
-        {
-          uri: uri.href,
-          mimeType: APPROVAL_APP_MIME_TYPE,
-          text: APPROVAL_APP_HTML,
-          _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } },
-        },
-      ],
-    }),
+    "omnesis-approval-versions",
+    new ResourceTemplate("ui://omnesis/approval-{version}.html", { list: undefined }),
+    config,
+    read,
   );
   server.registerTool(
     "show_approval",

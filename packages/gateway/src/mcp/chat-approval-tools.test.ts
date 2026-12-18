@@ -372,6 +372,12 @@ describe("approvals in the agent's client", () => {
   it("serves the card as an MCP App and marks the card-only tools", async () => {
     const built = await setup();
     const resource = await built.mcp.readResource({ uri: APPROVAL_APP_URI });
+    // The address follows the card's content, and an address an older tool list named still opens.
+    expect(APPROVAL_APP_URI).toMatch(/^ui:\/\/omnesis\/approval-[0-9a-f]{12}\.html$/);
+    const older = await built.mcp.readResource({ uri: "ui://omnesis/approval-v1.html" });
+    expect(older.contents[0]).toMatchObject({
+      text: (resource.contents[0] as { text: string }).text,
+    });
     expect(resource.contents[0]).toMatchObject({ mimeType: APPROVAL_APP_MIME_TYPE });
     expect(String((resource.contents[0] as { text: string }).text)).toContain("ui/initialize");
     const tools = (await built.mcp.listTools()).tools;
