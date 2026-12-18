@@ -55,11 +55,39 @@ interface Exchange {
   body: string;
 }
 
-/** Isolated self-signed gateway; never changes the runner's global TLS policy. */
+interface ExchangeOptions {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+/**
+ * One request to a launched gateway. A failed request names its path and
+ * carries the gateway's exit state and output, so a refused connection says
+ * whether the gateway had stopped and why.
+ */
 async function exchange(
+  gateway: GatewayProcess,
+  path: string,
+  options: ExchangeOptions = {},
+): Promise<Exchange> {
+  try {
+    return await httpsExchange(gateway.port, path, options);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const { exitCode, signalCode } = e2eApplicationStatus(gateway.child);
+    const state = exitCode ?? signalCode ?? "still running";
+    throw new Error(`${message} (${path}; gateway ${state}):\n${gateway.output()}`, {
+      cause: error,
+    });
+  }
+}
+
+/** Isolated self-signed gateway; never changes the runner's global TLS policy. */
+async function httpsExchange(
   port: number,
   path: string,
-  options: { method?: string; headers?: Record<string, string>; body?: string } = {},
+  options: ExchangeOptions,
 ): Promise<Exchange> {
   return new Promise((resolve, reject) => {
     const request = httpsRequest(
@@ -216,7 +244,7 @@ async function waitFor<T>(
 }
 
 async function progress(gateway: GatewayProcess): Promise<StartupSnapshot> {
-  const response = await exchange(gateway.port, PROGRESS_PATH);
+  const response = await exchange(gateway, PROGRESS_PATH);
   expect(response.status).toBe(200);
   expect(response.headers["cache-control"]).toBe("no-store");
   return JSON.parse(response.body) as StartupSnapshot;
@@ -238,7 +266,7 @@ async function waitForStorage(gateway: GatewayProcess): Promise<StartupSnapshot>
 async function waitForReady(gateway: GatewayProcess): Promise<void> {
   await waitFor(
     gateway,
-    async () => ((await exchange(gateway.port, "/health")).status === 200 ? true : undefined),
+    async () => ((await exchange(gateway, "/health")).status === 200 ? true : undefined),
     "gateway readiness",
   );
 }
@@ -296,7 +324,7 @@ describe("gateway startup through its production entrypoint", () => {
           fullPage: true,
         });
       }
-      const bootDocument = await exchange(gateway.port, "/any/original/location?fictional=one", {
+      const bootDocument = await exchange(gateway, "/any/original/location?fictional=one", {
         headers: { accept: "text/html" },
       });
       expect(bootDocument.status).toBe(200);
@@ -308,7 +336,7 @@ describe("gateway startup through its production entrypoint", () => {
         ["/portal/api/session", "GET"],
         ["/search", "POST"],
       ]) {
-        const response = await exchange(gateway.port, path, { method });
+        const response = await exchange(gateway, path, { method });
         expect(response.status).toBe(503);
         expect(JSON.parse(response.body)).toMatchObject({ code: "GATEWAY_STARTING" });
         expect(response.headers["retry-after"]).toBe("1");
@@ -331,15 +359,15 @@ describe("gateway startup through its production entrypoint", () => {
       expect(
         world.db.prepare("SELECT key FROM applied_migrations WHERE key = ?").get(HEAD_MIGRATION),
       ).toMatchObject({ key: HEAD_MIGRATION });
-      expect((await exchange(gateway.port, "/admin/devices")).status).toBe(401);
+      expect((await exchange(gateway, "/admin/devices")).status).toBe(401);
       expect(
         (
-          await exchange(gateway.port, "/admin/devices", {
+          await exchange(gateway, "/admin/devices", {
             headers: { authorization: `Bearer ${world.token}` },
           })
         ).status,
       ).toBe(200);
-      expect(JSON.parse((await exchange(gateway.port, "/portal/api/session")).body)).toMatchObject({
+      expect(JSON.parse((await exchange(gateway, "/portal/api/session")).body)).toMatchObject({
         authenticated: false,
       });
       if (page) {
@@ -380,8 +408,8 @@ describe("gateway startup through its production entrypoint", () => {
         () =>
           Promise.all([
             progress(gateway),
-            exchange(gateway.port, "/portal/", { headers: { accept: "text/html" } }),
-            exchange(gateway.port, "/health"),
+            exchange(gateway, "/portal/", { headers: { accept: "text/html" } }),
+            exchange(gateway, "/health"),
           ]),
         "the startup listener's first answers",
       );
@@ -431,7 +459,7 @@ describe("gateway startup through its production entrypoint", () => {
       // Signal the actual gateway, not its tsx wrapper or unrelated services.
       await requestStop(gateway, owner.pid);
       expect(await gateway.exited).toBe(0);
-      await expect(exchange(gateway.port, PROGRESS_PATH)).rejects.toThrow();
+      await expect(exchange(gateway, PROGRESS_PATH)).rejects.toThrow();
       world.release();
       const replacement = await launch(world.dir, gateway.port);
       await waitForReady(replacement);
@@ -449,7 +477,7 @@ describe("gateway startup through its production entrypoint", () => {
       expect(await gateway.exited).toBe(1);
       expect(gateway.output()).toContain("Cannot start:");
       expect(gateway.output()).toContain("Startup page listening");
-      await expect(exchange(gateway.port, PROGRESS_PATH)).rejects.toThrow();
+      await expect(exchange(gateway, PROGRESS_PATH)).rejects.toThrow();
     },
     BOOT_BUDGET,
   );
