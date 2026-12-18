@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test as vitestTest, vi } from "vitest";
@@ -304,6 +304,8 @@ test("a held library whose new runtime is still starting is finished later, not 
 test("a same-version app replacement needs an explicit switch and keeps a recovery copy", async () => {
   const f = await fixture();
   f.setCurrent("1.2.2");
+  const identity = join(f.profile.configDir, "desktop-install.json");
+  const before = await readFile(identity);
   claimOnStart(f);
   expect(await f.controller.handle("updateStatus", {}, f.context)).toMatchObject({
     phase: "application-replaced",
@@ -318,7 +320,32 @@ test("a same-version app replacement needs an explicit switch and keeps a recove
   });
   expect(f.stages).toEqual(["verify", "prepare", "backup", "switch", "start", "finish"]);
   expect(await listRetainedDesktopSnapshots(f.profile)).toHaveLength(1);
+  expect(await readFile(identity)).toEqual(before);
+  expect(f.interactions).toContain("verifyCurrentDesktopApplication");
   expect(f.operations.download).not.toHaveBeenCalled();
+});
+
+test("a same-version app cannot take a released CLI profile", async () => {
+  const f = await fixture();
+  f.setCurrent("1.2.2");
+  const other = join(f.profile.configDir, "headless-setup.json");
+  const released = JSON.stringify({
+    format: 1,
+    role: "both",
+    phase: "released",
+    releasedVersion: "1.2.2",
+    launcher: "/example/bin/omnesis",
+    method: "brew",
+  });
+  await writeFile(other, released);
+  await expect(f.controller.handle("updateApplyCurrent", {}, f.context)).rejects.toMatchObject({
+    code: "UPDATE_FAILED",
+  });
+  expect(f.interactions).toEqual([]);
+  expect(f.operations.observe).not.toHaveBeenCalled();
+  expect(f.operations.closeTransport).not.toHaveBeenCalled();
+  expect(await readDesktopUpdateState(f.profile)).toBeNull();
+  expect(await readFile(other, "utf8")).toBe(released);
 });
 
 test("an older app in Applications is shown as such and never switched to", async () => {

@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe("desktop setup hints", () => {
-  it.each(["omnesis.db", "collector-token"])(
+  it.each(["omnesis.db", "collector-token", "headless-setup.json"])(
     "recognizes a regular %s in the default profile",
     async (file) => {
       const user = home();

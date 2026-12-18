@@ -10454,7 +10454,8 @@ main() {
   echo ""
   detect_platform
   print_telemetry_notice
-  if [ -e "$CONFIG_DIR/managed-installation.json" ]; then
+  if [ -e "$CONFIG_DIR/managed-installation.json" ] || [ -L "$CONFIG_DIR/managed-installation.json" ] ||
+     [ -e "$CONFIG_DIR/desktop-install.json" ] || [ -L "$CONFIG_DIR/desktop-install.json" ]; then
     fail "This profile is managed by another application. Use that application or a separate OMNESIS_CONFIG_DIR."
   fi
   if [ "$SETUP_INSTALLED" = 0 ] && [ -e "$CONFIG_DIR/headless-setup.json" ]; then

@@ -9,6 +9,8 @@
  * installation disagreeing.
  */
 
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
 import { managedRefusal, readManagedInstallation } from "@omnesis/core";
 import { CliError, EXIT_USER_ERROR } from "./utils.js";
 
@@ -25,9 +27,16 @@ export function managedRuntimeRefusal(
   opts: { preview?: boolean } = {},
 ): CliError | null {
   const read = readManagedInstallation(configDir);
-  if (read.state === "absent") return null;
-  const refusal = managedRefusal(read.declaration, { action });
-  if (!refusal) return null;
+  const refusal = read.state === "absent" ? null : managedRefusal(read.declaration, { action });
+  if (!refusal) {
+    // Desktop claims its journal before publishing a runtime declaration. Even a
+    // damaged or dangling journal is evidence against headless ownership.
+    if (!lstatSync(join(configDir, "desktop-install.json"), { throwIfNoEntry: false })) return null;
+    return new CliError(
+      "This profile belongs to Omnesis Desktop. Open the app to manage it.",
+      EXIT_USER_ERROR,
+    );
+  }
   const message = opts.preview
     ? `${refusal.message} A preview is unavailable on a managed installation.`
     : refusal.message;

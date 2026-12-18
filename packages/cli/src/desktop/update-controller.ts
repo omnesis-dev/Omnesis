@@ -348,6 +348,10 @@ export class DesktopUpdateController {
       "downgrade"
     )
       throw new DesktopUpdateFailure("UPDATE_OLDER_APPLICATION");
+    // A replacement app is not a profile migration. Check ownership before
+    // asking native code to verify it and again under the install lease in prepare.
+    if (!(await readDesktopInstall(this.profile)))
+      throw new DesktopUpdateFailure("UPDATE_LIBRARY_CHANGED");
     await this.progress(context, "verify");
     const receipt = await requestDesktopInstallerReceipt(
       context,

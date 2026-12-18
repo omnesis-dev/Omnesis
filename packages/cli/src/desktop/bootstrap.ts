@@ -14,8 +14,10 @@ import {
   secretFileEncryptionRequired,
   storageEncryptionRequired,
 } from "@omnesis/core";
+import { SETUP_RECORD } from "../setup/journal.js";
 import { planServices, withSetupLease } from "../setup/plan.js";
 import { selectedDesktopDirectory } from "./generation.js";
+import { readDesktopDeclaration } from "./managed-installation.js";
 import { desktopJournalPath, recommendDesktopResources, type DesktopProfile } from "./profile.js";
 import {
   assertDesktopProcessAuthority,
@@ -216,6 +218,17 @@ export async function readDesktopInstall(profile: DesktopProfile): Promise<Deskt
   const path = desktopJournalPath(profile);
   try {
     await assertOwnedDirectory(profile.configDir);
+    // A released package journal still describes headless keys and services.
+    // Validate on every read, including retries of an already configured app.
+    if (
+      await lstat(join(profile.configDir, SETUP_RECORD)).catch((error: unknown) => {
+        if (hasCode(error, "ENOENT")) return null;
+        throw error;
+      })
+    )
+      throw new Error(
+        "This folder belongs to a command-line setup. Sign in to its library from a separate Desktop profile.",
+      );
     await assertPrivateFile(path);
     const contents = await readFile(path, "utf8");
     if (contents.length > 16_384) throw new Error("Invalid desktop installation record");
@@ -223,6 +236,7 @@ export async function readDesktopInstall(profile: DesktopProfile): Promise<Deskt
     if (journal.instance !== profile.instance || journal.secretService !== profile.secretService) {
       throw new Error("The desktop installation identity does not match this folder");
     }
+    await readDesktopDeclaration(profile);
     return journal;
   } catch (error) {
     if (hasCode(error, "ENOENT")) return null;

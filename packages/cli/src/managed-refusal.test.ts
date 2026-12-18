@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -31,6 +31,21 @@ test.each(ACTIONS)(
   (action) => {
     const refusal = managedRuntimeRefusal(configDir([{ kind: "runtime" }]), action);
     expect(refusal?.message).toBe("Managed by the example app — change it there.");
+  },
+);
+
+test.each(ACTIONS)("%s cannot take a Desktop profile during interrupted setup", (action) => {
+  const dir = configDir();
+  writeFileSync(join(dir, "desktop-install.json"), "{");
+  expect(managedRuntimeRefusal(dir, action)?.message).toContain("Desktop");
+});
+
+test.skipIf(process.platform === "win32")(
+  "a dangling Desktop journal cannot authorize setup",
+  () => {
+    const dir = configDir([{ kind: "account-link" }]);
+    symlinkSync("missing", join(dir, "desktop-install.json"));
+    expect(managedRuntimeRefusal(dir, "runtime.service")?.message).toContain("Desktop");
   },
 );
 

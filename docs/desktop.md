@@ -78,12 +78,39 @@ computers requires a separate migration design. A second app joins the same
 library while retaining its own local collection and interactive authorities.
 
 Before creating a managed installation, the bridge looks only at file metadata
-for the default command-line profile’s gateway database and collector token.
-Either regular file supplies a display hint. Missing, inaccessible, symlinked
+for the default command-line profile’s gateway database, collector token and headless setup journal.
+Any of these regular files supplies a display hint. Missing, inaccessible, symlinked
 or custom locations can go undetected. The hint selects sign-in as the primary
 action and defaults to using the library without collecting. It supplies no
 identity or authorization. Account discovery, approval and the authenticated
 encryption check still apply. The user can choose a separate, empty library.
+
+### Changing how a Mac accesses a library
+
+Keep the current gateway running. Sign in from the other client and select
+the existing home. The gateway keeps the library, device records and source
+history. Each client receives its own grant. Leave collection off unless the
+user chooses to add this Mac. Moving an individual source requires the
+existing source move flow and confirmation of the same account.
+
+A package release journal, even for the same version and role, cannot transfer
+ownership to Desktop. It records no proof of the app’s Keychain namespace,
+process authority or active signed runtime. Conversely the Desktop journal
+reserves the profile for the app as soon as setup begins. The headless setup,
+update and uninstall commands must respect it even before the runtime
+declaration appears. A mixed profile requires repair by its original owner.
+A damaged or foreign declaration must never be overwritten to claim the profile.
+
+A future transfer of the home requires cooperation from both owners. Under
+the same setup lease, the old owner would need to stop and retire its services,
+prove exclusive access and produce a verified backup bound to the library
+identity, role, storage revision and current version. The receiving owner
+must verify compatibility and key access, rewrap protected material in its
+own namespace and verify the same gateway, collector and device identities
+offline. Desktop must verify its signed runtime before opening the stores.
+Commit the owner change once, with a durable recovery record. Before commit
+only the old owner may resume. After the new runtime writes, recover forward
+or restore the verified backup. Neither current journal carries that proof.
 
 ## Encryption and ownership
 
