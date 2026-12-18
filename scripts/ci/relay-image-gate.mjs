@@ -27,10 +27,14 @@ export const REPOSITORY = "omnesis-dev/Omnesis";
 const OPTIONAL_INTEL_AX =
   "desktop / External AX control diagnostic (Intel; not the full native gate)";
 const SOURCE_STEP = "Verify fixed source revision";
+// ci.yml spreads the unit suite over these parts; together they run all of it.
+const UNIT_JOBS = [...Array.from({ length: 6 }, (_, index) => `${index + 1}/6`), "rest"].map(
+  (part) => `node / unit (${part})`,
+);
 
 export const REQUIRED_JOBS = Object.freeze([
   "scope",
-  "node / unit",
+  ...UNIT_JOBS,
   "node / node",
   "node / privacy",
   "node / portal-e2e",
@@ -57,7 +61,7 @@ export const REQUIRED_STEPS = Object.freeze({
     "lane [linux-lint]",
     "lane [format]",
   ],
-  "node / unit": [SOURCE_STEP, "lane [linux-unit]"],
+  ...Object.fromEntries(UNIT_JOBS.map((name) => [name, [SOURCE_STEP, "lane [linux-unit]"]])),
   "node / portal-e2e": [SOURCE_STEP, "lane [portal]"],
   "node / e2e-embedder": [SOURCE_STEP, "lane [embedder-e2e]"],
   "android / render": [SOURCE_STEP, "lane [android-render]"],

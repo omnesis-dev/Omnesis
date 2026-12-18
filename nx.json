@@ -47,6 +47,9 @@
         },
         {
           "env": "OMNESIS_DEV_MODE"
+        },
+        {
+          "env": "OMNESIS_UNIT_SHARD"
         }
       ]
     },

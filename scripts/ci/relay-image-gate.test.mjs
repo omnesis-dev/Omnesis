@@ -136,7 +136,7 @@ describe("F9: relay images are built only for a fully validated commit of main",
   });
 
   test("a lane step that is missing, skipped, unfinished or doubled is refused", () => {
-    const index = makeJobs().findIndex((job) => job.name === "node / unit");
+    const index = makeJobs().findIndex((job) => job.name === "node / unit (rest)");
     for (const steps of [
       undefined,
       [],

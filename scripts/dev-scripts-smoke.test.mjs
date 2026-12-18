@@ -2649,8 +2649,19 @@ describe("full-validation workflow topology", () => {
       expect(step("node", "lane [changed-format-lint]").run).toBe(
         "exec node scripts/nx/ci-scope.mjs static",
       );
+      // Each unit part runs its slice of every affected project; the cloud relay's
+      // whole-suite coverage gate runs once, in the `rest` part.
       expect(step("unit", "lane [affected-unit]").run).toContain(
-        'npx nx run-many --targets=nx-unit --projects="$PROJECTS" --parallel=1 --output-style=static',
+        'npx nx run-many --targets=nx-unit --projects="$PROJECTS" --exclude=@omnesis/cloud-relay --parallel=1 --output-style=static',
+      );
+      expect(step("unit", "lane [affected-unit]").env.OMNESIS_UNIT_SHARD).toBe(
+        "${{ matrix.part }}",
+      );
+      expect(step("unit", "lane [affected-unit-rest]").if).toBe(
+        "${{ inputs.scope == 'affected' && inputs.projects != 'all' && matrix.part == 'rest' }}",
+      );
+      expect(step("unit", "lane [affected-unit-rest]").run).toContain(
+        "npx nx run @omnesis/cloud-relay:nx-unit --output-style=static",
       );
       // A green affected lane shows the suites it ran; Nx folds that away by default.
       expect(step("node", "lane [affected-typecheck]").run).toContain("--output-style=static");

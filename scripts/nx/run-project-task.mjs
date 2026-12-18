@@ -31,7 +31,7 @@ export async function main([kind, projectRoot]) {
         `${projectRoot} has no unit tests and no reviewed exception; refusing a zero-test green task.`,
       );
     }
-    return run(process.execPath, ["scripts/run-check.mjs", "unit", projectRoot]);
+    return run(process.execPath, ["scripts/run-check.mjs", "unit", projectRoot, ...shardArgs()]);
   }
   if (kind === "typecheck") {
     const configs = [
@@ -49,6 +49,21 @@ export async function main([kind, projectRoot]) {
     return 0;
   }
   throw new Error(`Unknown Nx project task: ${kind}`);
+}
+
+/**
+ * CI spreads an affected unit run across parallel jobs by giving each the same
+ * OMNESIS_UNIT_SHARD (K/N): every project then runs only its K-th slice of
+ * files. A small project may have none in a slice, which is not a failure
+ * there because the other slices run its files.
+ */
+export function shardArgs(env = process.env) {
+  const shard = env.OMNESIS_UNIT_SHARD;
+  if (!shard) return [];
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
+  if (!match || Number(match[1]) > Number(match[2]))
+    throw new Error(`OMNESIS_UNIT_SHARD must be K/N with 1 <= K <= N, got ${shard}`);
+  return [`--shard=${shard}`, "--passWithNoTests"];
 }
 
 function* walk(root) {

@@ -18,8 +18,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   focusedUnit,
   lintEnv,
+  restUnitLanes,
   schedulerCommand,
   testProcessEnv,
+  unitAllPart,
   unitWorkers,
 } from "./run-check.mjs";
 
@@ -230,6 +232,88 @@ describe("portable check entrypoint", () => {
     });
     expect(result.status).toBe(0);
     expect(readFileSync(sequence, "utf8")).toBe("build\npreflight\nnpm run test:unit:raw\n");
+  });
+  test("a unit-all part runs one slice of the bulk suite, or everything else", () => {
+    const cwd = root();
+    const sequence = join(cwd, "sequence");
+    stub(
+      cwd,
+      "typescript/bin/tsc",
+      'import fs from "node:fs"; fs.appendFileSync(process.env.SEQUENCE, "build\\n");',
+    );
+    stub(
+      cwd,
+      "vitest/vitest.mjs",
+      'import fs from "node:fs"; fs.appendFileSync(process.env.SEQUENCE, "preflight\\n");',
+    );
+    writeFileSync(
+      join(cwd, "package.json"),
+      JSON.stringify({
+        scripts: {
+          "test:unit:raw":
+            "npm run test:unit:vitest && npm run test:unit:smoke && npm run test:hermes",
+        },
+      }),
+    );
+    const bin = join(cwd, "bin");
+    mkdirSync(bin);
+    const npm = join(bin, "npm");
+    const npmCli = join(bin, "npm-cli.mjs");
+    const npmSource =
+      '#!/usr/bin/env node\nimport fs from "node:fs"; fs.appendFileSync(process.env.SEQUENCE, `npm ${process.argv.slice(2).join(" ")}\\n`);\n';
+    writeFileSync(npm, npmSource);
+    writeFileSync(npmCli, npmSource);
+    chmodSync(npm, 0o755);
+    const env = {
+      PATH: `${bin}${delimiter}${process.env.PATH}`,
+      npm_execpath: npmCli,
+      SEQUENCE: sequence,
+    };
+
+    expect(invoke(cwd, ["unit-all", "--part=2/6"], env).status).toBe(0);
+    expect(readFileSync(sequence, "utf8")).toBe("npm run test:unit:vitest -- --shard=2/6\n");
+    rmSync(sequence);
+    expect(invoke(cwd, ["unit-all", "--part=rest"], env).status).toBe(0);
+    expect(readFileSync(sequence, "utf8")).toBe(
+      "build\npreflight\nnpm run test:unit:smoke\nnpm run test:hermes\n",
+    );
+  });
+  test("unit-all accepts only a well-formed part", () => {
+    expect(unitAllPart([])).toEqual({ whole: true });
+    expect(unitAllPart(["--part=3/6"])).toEqual({ shard: "3/6" });
+    expect(unitAllPart(["--part=rest"])).toEqual({ rest: true });
+    for (const args of [
+      ["--part=7/6"],
+      ["--part=0/6"],
+      ["--part=1/6", "x"],
+      ["packages/core"],
+      ["--part="],
+    ])
+      expect(() => unitAllPart(args), args.join(" ")).toThrow(/--part=K\/N or --part=rest/u);
+  });
+  test("the parts together run every unit lane exactly once", () => {
+    const pkg = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8"));
+    const raw = pkg.scripts["test:unit:raw"];
+    const lanes = raw.split("&&").map((lane) => lane.trim().slice("npm run ".length));
+    expect([...restUnitLanes(raw), "test:unit:vitest"].sort()).toEqual([...lanes].sort());
+    expect(() => restUnitLanes("npm run test:unit:smoke")).toThrow(/test:unit:vitest/u);
+    expect(() => restUnitLanes("npm run test:unit:vitest && echo hi")).toThrow();
+  });
+  test("CI runs every unit part the relay image gate requires", async () => {
+    const workflow = readFileSync(
+      join(import.meta.dirname, "..", ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    const parts = JSON.parse(/^ {8}part: (\[.*\])$/mu.exec(workflow)[1]);
+    const count = parts.length - 1;
+    expect(parts).toEqual([
+      ...Array.from({ length: count }, (_, i) => `${i + 1}/${count}`),
+      "rest",
+    ]);
+    const { REQUIRED_JOBS } = await import("./ci/relay-image-gate.mjs");
+    expect(REQUIRED_JOBS.filter((name) => name.startsWith("node / unit"))).toEqual(
+      parts.map((part) => `node / unit (${part})`),
+    );
   });
   test("progress reporting preserves a requested JSON reporter and literal filter boundary", () => {
     const args = progressArgs(["--reporter=json", "--", "extension"]);
