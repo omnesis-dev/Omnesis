@@ -104,3 +104,33 @@ test("only an explicit source adapter detaches, preserving the exact restore tup
   expect(call[2]).toMatchObject({ detached: true, stdio: "ignore" });
   expect(unref).toHaveBeenCalledOnce();
 });
+test("the source adapter's daemon logs beside a private bridge log, and nowhere otherwise", async () => {
+  const started = async () => {
+    const child = new ChildProcess();
+    vi.spyOn(child, "unref");
+    const sourceSpawn = vi.fn(() => {
+      queueMicrotask(() => child.emit("spawn"));
+      return child;
+    });
+    await startDesktopBackgroundDaemon(profile, undefined, undefined, {
+      invocation: () => null,
+      sourceSpawn,
+    });
+    const call = sourceSpawn.mock.calls[0] as unknown as [
+      string,
+      string[],
+      { env: NodeJS.ProcessEnv },
+    ];
+    return call[2].env.OMNESIS_LOG_FILE;
+  };
+  const logs = "/example/home/Library/Logs/Omnesis Desktop";
+  vi.stubEnv("HOME", "/example/home");
+  try {
+    vi.stubEnv("OMNESIS_LOG_FILE", `${logs}/bridge.log`);
+    expect(await started()).toBe(`${logs}/background.log`);
+    vi.stubEnv("OMNESIS_LOG_FILE", "/example/home/elsewhere.log");
+    expect(await started()).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

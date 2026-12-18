@@ -16,7 +16,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { basename, delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { createDesktopNodeAdapter } from "./desktop-node-adapter.js";
@@ -146,6 +146,29 @@ export type FixtureInteraction = { id: string; kind: string; [key: string]: unkn
 /** Kinds the app displays and never answers, matching the native store. */
 const DISPLAYED_INTERACTION_KINDS = new Set(["accountConnect", "ended"]);
 
+/** Every fixture not yet closed: a failing request's other side often lives in another one. */
+const liveFixtures = new Set<DesktopRuntimeFixture>();
+/** How far before a failing command its log window starts, for the work that led up to it. */
+const LOG_WINDOW_LEAD_MS = 5_000;
+const LOG_WINDOW_MAX_LINES = 200;
+const LOG_LINE_MAX_CHARS = 400;
+const LOG_TIMESTAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z) /;
+
+/**
+ * The lines one log file holds from `since` on. A line without its own
+ * timestamp (a stack frame, a wrapped message) belongs to the entry above it.
+ */
+export function logLinesSince(text: string, since: number): string[] {
+  const lines: string[] = [];
+  let included = false;
+  for (const line of text.split("\n")) {
+    const stamp = LOG_TIMESTAMP.exec(line);
+    if (stamp) included = Date.parse(stamp[1]) >= since;
+    if (included && line) lines.push(line.slice(0, LOG_LINE_MAX_CHARS));
+  }
+  return lines.slice(-LOG_WINDOW_MAX_LINES);
+}
+
 /**
  * Follows the browser steps of account progress the way the app does, opening each page once:
  * `open` runs for the first display of every distinct sign-in or check page.
@@ -219,7 +242,48 @@ export class DesktopRuntimeFixture {
       OMNESIS_CONFIG_DIR: this.profile.configDir,
       OMNESIS_SECRET_SERVICE: this.profile.secretService,
       OMNESIS_SECRET_STORE: "macos-keychain",
+      // The bridge's private log. The daemon, gateway and collector each log
+      // beside it in their own file, as they do under the native app, so a
+      // failure can show what they were doing; their output is discarded.
+      OMNESIS_LOG_FILE: join(this.logDirectory, "bridge.log"),
     };
+  }
+  get logDirectory() {
+    return join(this.home, "Library", "Logs", "Omnesis Desktop");
+  }
+  /** What this fixture's processes logged from `since` on, one section per file. */
+  async logWindow(since: number): Promise<string> {
+    const names = await readdir(this.logDirectory).catch(() => [] as string[]);
+    const sections: string[] = [];
+    for (const name of names.filter((entry) => entry.endsWith(".log")).sort()) {
+      const text = await readFile(join(this.logDirectory, name), "utf8").catch(() => "");
+      const lines = logLinesSince(text, since);
+      if (lines.length > 0)
+        sections.push(`--- ${basename(this.root)} ${name} ---\n${lines.join("\n")}`);
+    }
+    return sections.join("\n");
+  }
+  /**
+   * Run one fixture command. When it fails, its error carries what every open
+   * fixture logged from shortly before it started, so a slow or failed step on
+   * either side of the request is named in the test's output.
+   */
+  private async explained<T>(run: () => Promise<T>): Promise<T> {
+    const since = Date.now() - LOG_WINDOW_LEAD_MS;
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof Error) {
+        const windows: string[] = [];
+        for (const fixture of liveFixtures) {
+          const window = await fixture.logWindow(since).catch(() => "");
+          if (window) windows.push(window);
+        }
+        if (windows.length > 0)
+          error.message += `\nDesktop fixture logs since ${new Date(since).toISOString()}:\n${windows.join("\n")}`;
+      }
+      throw error;
+    }
   }
   static async create(
     options: {
@@ -317,6 +381,7 @@ export class DesktopRuntimeFixture {
           ].join("\n"),
           { mode: 0o600 },
         );
+      liveFixtures.add(fixture);
       return fixture;
     } catch (error) {
       if (relay.listening) await new Promise<void>((done) => relay.close(() => done()));
@@ -325,6 +390,9 @@ export class DesktopRuntimeFixture {
     }
   }
   async script(body: string): Promise<string> {
+    return this.explained(() => this.runScript(body));
+  }
+  private async runScript(body: string): Promise<string> {
     const program = `const profile = ${JSON.stringify(this.profile)}; ${body}`;
     const result = await execute(
       this.nodeExecutable,
@@ -391,6 +459,13 @@ export class DesktopRuntimeFixture {
     command: string,
     params?: unknown,
     inherited: NodeJS.ProcessEnv = {},
+  ): Promise<Record<string, unknown>> {
+    return this.explained(() => this.runCommand(command, params, inherited));
+  }
+  private runCommand(
+    command: string,
+    params: unknown,
+    inherited: NodeJS.ProcessEnv,
   ): Promise<Record<string, unknown>> {
     const child = spawn(this.nodeExecutable, this.bridgeArguments(), {
       cwd: resolve("."),
@@ -462,6 +537,14 @@ export class DesktopRuntimeFixture {
     params: unknown,
     interact: (interaction: FixtureInteraction) => Promise<unknown>,
     shown: (interaction: FixtureInteraction) => Promise<void> = async () => {},
+  ): Promise<Record<string, unknown>> {
+    return this.explained(() => this.runInteractive(command, params, interact, shown));
+  }
+  private runInteractive(
+    command: string,
+    params: unknown,
+    interact: (interaction: FixtureInteraction) => Promise<unknown>,
+    shown: (interaction: FixtureInteraction) => Promise<void>,
   ): Promise<Record<string, unknown>> {
     const child = spawn(this.nodeExecutable, this.bridgeArguments(), {
       cwd: resolve("."),
@@ -603,6 +686,7 @@ export class DesktopRuntimeFixture {
       }
       await rm(this.root, { recursive: true, force: true });
     } finally {
+      liveFixtures.delete(this);
       await new Promise<void>((done, reject) =>
         this.relay.close((error) => (error ? reject(error) : done())),
       );

@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 const STABLE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const INSTALL_METHODS = new Set(["source", "npm-global", "docker"]);
+const MANAGERS = new Set(["apt", "brew", "npm-platform"]);
+const INSTALL_METHODS = new Set([...MANAGERS, "source", "npm-global", "docker"]);
 
 function compareStableVersions(left, right) {
   const leftParts = left.split(".");
@@ -38,6 +39,7 @@ export function releaseUpdateFromStatus(status) {
     return null;
   }
   return {
+    ...(MANAGERS.has(release.installMethod) ? { packageManaged: true } : {}),
     currentVersion: release.currentVersion,
     latestVersion: release.latestVersion,
   };

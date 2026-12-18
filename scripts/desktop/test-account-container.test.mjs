@@ -120,6 +120,7 @@ const id='c'.repeat(64), image='sha256:'+'d'.repeat(64);
 let content;try{content=fs.readFileSync(asset)}catch{}
 const record=(command)=>fs.appendFileSync(calls,JSON.stringify({command, args,sha256:content?crypto.createHash('sha256').update(content).digest('hex'):null})+'\\n');
 record(command);
+if(command==='pull' && mode==='ci-limited') process.exit(1);
 if(mode==='observation-failure')fs.writeFileSync(base+'/observation-failed','fail');
 if(command==='image') process.stdout.write(JSON.stringify([{Id:image}]));
 else if(command==='create') {
@@ -191,6 +192,7 @@ else if(command==='create') {
         env: {
           ...process.env,
           CI: "true",
+          GITHUB_ACTIONS: String(mode?.startsWith("ci-") === true),
           TMPDIR: temporary,
           DOCKER_HOST: "",
           DOCKER_CONTEXT: "",
@@ -260,6 +262,33 @@ test.skipIf(process.platform === "win32")(
         );
       },
     );
+  },
+);
+
+test.skipIf(process.platform === "win32").each(["ci-ok", "ci-limited"])(
+  "account build keeps the pinned Node digest when selecting the registry (%s)",
+  async (mode) => {
+    await fixture(async ({ bytes, asset, configure, launch, recorded }) => {
+      const repository = "http://127.0.0.1:1";
+      await configure(repository);
+      await mkdir(dirname(asset), { recursive: true });
+      await writeFile(asset, bytes);
+      await launch(repository, mode);
+      const [pull, build] = await recorded();
+      expect(pull.args).toEqual([
+        "pull",
+        "--quiet",
+        expect.stringMatching(/^node:[\w.-]+@sha256:[a-f0-9]{64}$/u),
+      ]);
+      expect(build.command).toBe("build");
+      expect(build.args).toContain(
+        mode === "ci-limited"
+          ? "NODE_REPOSITORY=mirror.gcr.io/library/node"
+          : "NODE_REPOSITORY=node",
+      );
+      const file = await readFile(new URL("./account-test.Dockerfile", import.meta.url), "utf8");
+      expect(file).toContain("FROM ${NODE_REPOSITORY}" + pull.args[2].slice(4));
+    });
   },
 );
 

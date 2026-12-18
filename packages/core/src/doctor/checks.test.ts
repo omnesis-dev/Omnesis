@@ -794,23 +794,26 @@ describe("evaluateDoctor — the gateway's two version numbers", () => {
     expect(findCheck(evaluateDoctor(data).checks, "gateway.product-version")).toBeUndefined();
   });
 
-  test("warns when the last successful release check found a newer version", () => {
-    const data = healthyData();
-    data.overall!.release = {
-      currentVersion: "1.4.0",
-      latestVersion: "1.5.0",
-      installMethod: "source",
-      checkedAt: "2026-09-07T12:00:00.000Z",
-      updateAvailable: true,
-    };
+  test.each(["source", "apt", "brew", "npm-platform"] as const)(
+    "warns when %s has a newer release",
+    (installMethod) => {
+      const data = healthyData();
+      data.overall!.release = {
+        currentVersion: "1.4.0",
+        latestVersion: "1.5.0",
+        installMethod,
+        checkedAt: "2026-09-07T12:00:00.000Z",
+        updateAvailable: true,
+      };
 
-    const check = findCheck(evaluateDoctor(data).checks, "gateway.release");
-    expect(check).toMatchObject({
-      status: "warn",
-      message: "Omnesis 1.5.0 is available (gateway runs 1.4.0)",
-      hint: "Run `omnesis update` on the gateway host when you are ready.",
-    });
-  });
+      const check = findCheck(evaluateDoctor(data).checks, "gateway.release");
+      expect(check).toMatchObject({
+        status: "warn",
+        message: "Omnesis 1.5.0 is available (gateway runs 1.4.0)",
+        hint: "Run `omnesis update` on the gateway host when you are ready.",
+      });
+    },
+  );
 
   test("passes when the last successful release check found no newer version", () => {
     const data = healthyData();

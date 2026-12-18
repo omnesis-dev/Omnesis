@@ -23,6 +23,12 @@ describe("releaseUpdateFromStatus", () => {
     });
   });
 
+  test.each(["apt", "brew", "npm-platform"])("shows a local update for %s", (installMethod) => {
+    expect(releaseUpdateFromStatus({ release: { ...AVAILABLE.release, installMethod } })).toEqual({
+      currentVersion: "1.9.0", latestVersion: "1.10.0", packageManaged: true,
+    });
+  });
+
   test("returns null when the check is absent or no update is available", () => {
     expect(releaseUpdateFromStatus({ release: null })).toBeNull();
     expect(

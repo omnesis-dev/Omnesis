@@ -25,6 +25,15 @@ type SpawnAndWait = (
 ) => Promise<{ code: number; stdout: string; stderr: string }>;
 
 describe("portalFleetUpdateCapability", () => {
+  test.each(["apt", "brew", "npm-platform"] as const)(
+    "cannot invoke %s from a portal request",
+    (installMethod) => {
+      expect(portalFleetUpdateCapability({ ...RELEASE, installMethod }, "linux", {})).toMatchObject(
+        { supported: false, unsupportedReason: expect.stringContaining("omnesis update") },
+      );
+    },
+  );
+
   test.each(["source", "npm-global"] as const)(
     "enables %s installs under generated unnamed systemd user services",
     (installMethod) => {

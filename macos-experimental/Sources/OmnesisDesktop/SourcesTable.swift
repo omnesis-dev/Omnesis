@@ -33,6 +33,8 @@ struct DesktopSourcesTable<Actions: View>: View {
                 }
             }
         }
+        // Let the width probe receive a narrower proposal before the old columns drop out.
+        .frame(minWidth: 0, maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sources-table")
     }
@@ -199,6 +201,6 @@ enum DesktopSourcesTableColumn: CaseIterable {
 
     private static func needed(_ columns: [DesktopSourcesTableColumn]) -> CGFloat {
         let fixed = columns.reduce(0) { $0 + $1.width + spacing }
-        return sourceMinimum + fixed + menuWidth + spacing + 2 * DesktopDesignTokens.Space.medium
+        return sourceMinimum + fixed + menuWidth + spacing + 2 * (DesktopDesignTokens.Space.medium + DesktopDesignTokens.Space.xSmall)
     }
 }

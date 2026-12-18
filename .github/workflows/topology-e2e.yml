@@ -38,6 +38,8 @@ jobs:
       - name: Keep this job off production Omnesis services
         id: production-network
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - name: Preload public Docker images
+        run: scripts/ci/docker-pull.sh --ci node:24-bookworm
       # Fixture versioning resolves development dependencies, including OpenClaw.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

@@ -294,6 +294,9 @@ function validReleaseCheckSnapshot(value: unknown): ReleaseCheckSnapshot | null 
     !isStableReleaseVersion(candidate.latestVersion) ||
     (candidate.installMethod !== "source" &&
       candidate.installMethod !== "npm-global" &&
+      candidate.installMethod !== "apt" &&
+      candidate.installMethod !== "brew" &&
+      candidate.installMethod !== "npm-platform" &&
       candidate.installMethod !== "docker") ||
     typeof candidate.checkedAt !== "string" ||
     !Number.isFinite(Date.parse(candidate.checkedAt)) ||

@@ -456,10 +456,27 @@
         </p>
         <h3 id="package-update">Packages and archives</h3>
         <p>
-          For the headless command installed through Homebrew, APT, npm or a standalone archive, use
-          the same method to replace the software. <code>omnesis update</code> tells you which one
-          owns it. These packages include the Node runtime that runs the services. The npm launcher
-          also needs a supported Node on your computer.
+          For user services configured with <code>omnesis setup</code> through Homebrew, APT or
+          global npm, run <code>omnesis update</code> on that computer as the service owner. The
+          command asks before refreshing Homebrew taps or APT lists and before installing the new
+          version. Only APT needs sudo. The npm launcher uses its original global prefix.
+        </p>
+        <p>
+          The updater stops the running services, upgrades the package and checks the installed
+          version. It starts the services that were running, checking the gateway before starting a
+          local collector. Add <code>--backup</code> for an offline gateway backup or
+          <code>--dry-run</code> to preview the candidate without refreshing system lists.
+          <code>--yes</code> accepts Omnesis prompts. APT may still ask for your password.
+        </p>
+        <p>
+          If an upgrade fails, check <code>omnesis --version</code> and
+          <code>omnesis service status</code>. An unchanged package can resume. If a replacement
+          cannot be verified, repair it before restarting. There is no automatic package downgrade.
+        </p>
+        <p>
+          For archives, manual processes, local Debian files without a repository, or an upgrade you
+          want to perform yourself, use the following steps. The npm launcher needs a supported Node
+          on your computer. The services include their own Node runtime.
         </p>
         <ol>
           <li>
@@ -897,20 +914,21 @@
         <h3 id="release-check">Release notices</h3>
         <p>
           The gateway checks for a newer stable release shortly after it starts and every 24 hours,
-          asking the source checkout's origin or the container registry, according to how it was
-          installed. A gateway installed through Homebrew, APT, the npm runtime launcher or an
-          archive skips this check. Check your package manager or the release notes instead. Clients
-          do not check. A newer release shows as a quiet line in the portal sidebar and in
-          <code>omnesis doctor</code>; failures say nothing. The check never downloads or installs
-          anything. What each release changes is in the
-          <a href="https://github.com/omnesis-dev/Omnesis/releases">release notes</a> and the
+          using the source checkout's origin, the container registry or the npm registry. For
+          Homebrew it reads the local tap. For APT it reads the local candidate version. These
+          notices reflect the last refresh of that computer's package lists. Run
+          <code>omnesis update</code> to check again with a refresh. An archive skips the check. A
+          newer release shows in the portal sidebar and in <code>omnesis doctor</code>; failures say
+          nothing. The check never downloads or installs anything. What each release changes is in
+          the <a href="https://github.com/omnesis-dev/Omnesis/releases">release notes</a> and the
           <a href="https://github.com/omnesis-dev/Omnesis/blob/main/packages/cli/CHANGELOG.md"
             >changelog</a
           >.
         </p>
         <p>
-          It does tell that Git host or registry the gateway's network address. Omnesis adds no
-          install identifier, corpus data or version information to the request. Turn it off with
+          Network checks reveal the gateway's network address to the Git host or registry. Omnesis
+          adds no install identifier, corpus data or version information to the request. Turn it off
+          with
           <code>omnesis config set /releaseCheck false</code>.
         </p>
 
@@ -1019,11 +1037,12 @@
           </div>
         </div>
         <p>
-          On a <a href="#package-update">packaged gateway</a>, upgrade the package and restart the
-          gateway yourself first. Then run <code>omnesis update --fleet</code> on that computer. The
-          command checks that you used this installation to set up the local gateway and that the
-          gateway is serving the installed version. You can add <code>--yes</code> to approve all
-          eligible devices. The command leaves the gateway package alone.
+          On a <a href="#package-update">packaged gateway</a>, first run
+          <code>omnesis update</code> or upgrade manually and restart the gateway. Then run
+          <code>omnesis update --fleet</code> on that computer. The command checks that you used
+          this installation to set up the local gateway and that the gateway is serving the
+          installed version. You can add <code>--yes</code> to approve all eligible devices. The
+          command leaves the gateway package alone.
         </p>
         <p>
           A packaged collector cannot upgrade itself on request. If it receives an update request,
@@ -1109,10 +1128,10 @@
         </p>
         <p>
           <strong>Update fleet</strong> works for source installs running as the standard user
-          service. The portal cannot replace the gateway's <a href="#package-update">package</a>.
-          For named instances, hand-started or hardened gateways and Docker installs, the button
-          explains why it is disabled; run <code>omnesis update --fleet</code> on the gateway
-          machine instead.
+          service. For a <a href="#package-update">package</a>, the sidebar shows the local command
+          <code>omnesis update</code>. For named instances, hand-started or hardened gateways and
+          Docker installs, the button explains why it is disabled; run
+          <code>omnesis update --fleet</code> on the gateway machine instead.
         </p>
         <p>
           External MCP clients keep their own sign-in, which an ordinary update does not affect. If

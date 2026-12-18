@@ -11,10 +11,12 @@
 
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { z } from "zod";
 import { assertNever } from "@omnesis/core";
 import {
   compareStableReleaseVersions,
   isStableReleaseVersion,
+  managerCandidate,
   newestStableTag,
   packageIndexUrl,
   versionFromStableTag,
@@ -35,6 +37,7 @@ const OMNESIS_IMAGES = new Set(["omnesis-gateway", "omnesis-collector", "omnesis
 export interface ReleaseLookupDeps {
   runGit?: (rootDir: string, signal: AbortSignal) => Promise<string>;
   fetchFn?: typeof fetch;
+  managerCandidate?: typeof managerCandidate;
   readCompose?: (path: string) => Promise<string>;
   env?: NodeJS.ProcessEnv;
 }
@@ -88,11 +91,28 @@ async function boundedJson(response: Response, limit: number): Promise<unknown> 
   return JSON.parse(await boundedResponseText(response, limit)) as unknown;
 }
 
+const platformPackage = z.object({
+  name: z.literal("@omnesis/omnesis"),
+  archives: z.object({
+    [`${process.platform}-${process.arch}`]: z.object({
+      bytes: z.number().int().positive(),
+      sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    }),
+  }),
+});
+
+function platformIndexUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const base = env.OMNESIS_PACKAGE_INDEX_URL || "https://registry.npmjs.org/@omnesis%2fomnesis";
+  return `${base.replace(/\/+$/u, "")}/latest`;
+}
+
 async function lookupPackageLatest(
+  method: "npm-global" | "npm-platform",
   deps: ReleaseLookupDeps,
   signal: AbortSignal,
 ): Promise<string | null> {
-  const url = packageIndexUrl("latest", deps.env);
+  const url =
+    method === "npm-platform" ? platformIndexUrl(deps.env) : packageIndexUrl("latest", deps.env);
   const response = await (deps.fetchFn ?? fetch)(url, {
     headers: { Accept: "application/json" },
     redirect: "error",
@@ -104,7 +124,8 @@ async function lookupPackageLatest(
   }
   const body = await boundedJson(response, PACKAGE_BODY_LIMIT);
   if (typeof body !== "object" || body === null || !("version" in body)) return null;
-  const version = (body as { version?: unknown }).version;
+  if (method === "npm-platform" && !platformPackage.safeParse(body).success) return null;
+  const version = body.version;
   return isStableReleaseVersion(version) ? version : null;
 }
 
@@ -397,14 +418,22 @@ export async function lookupLatestRelease(
       return tag ? versionFromStableTag(tag) : null;
     }
     case "npm-global":
-      return lookupPackageLatest(deps, signal);
+    case "npm-platform":
+      return lookupPackageLatest(install.method, deps, signal);
+    case "apt":
+    case "brew": {
+      const candidate = await (deps.managerCandidate ?? managerCandidate)(
+        { method: install.method, rootDir: install.rootDir },
+        signal,
+      );
+      // The portal compares product versions. Debian packaging revisions stay local.
+      const version =
+        install.method === "apt" ? candidate?.match(/^([\d.]+)-[1-9]\d*$/u)?.[1] : candidate;
+      return isStableReleaseVersion(version) ? version : null;
+    }
     case "docker":
       return lookupDockerLatest(install.composeFile, deps, signal);
-    // Manager availability cannot be inferred from a git tag or a public npm dist-tag.
     case "archive":
-    case "brew":
-    case "apt":
-    case "npm-platform":
     case "invalid-distribution":
     case "unknown":
       return null;

@@ -20,11 +20,11 @@
  * Everything it writes stays under the package's dist/ (outputs.mjs).
  */
 
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { compileHelper } from "./compile.mjs";
 import { GO_CACHE_DIR, HELPER_DIR, helperProgram } from "./outputs.mjs";
 import { goEnv, installedGo, pinnedGo, requiredGoVersion } from "./toolchain.mjs";
 
@@ -87,22 +87,27 @@ try {
   mkdirSync(dirname(out), { recursive: true });
   // Built beside its final name and moved into place, so a gateway starting the helper
   // meanwhile finds the old program or the new one, never half of one.
-  const partial = `${out}.partial`;
+  // Failed attempts clean up only this process's work, even during another build.
+  const partial = `${out}.${process.pid}.partial`;
   const env = { ...process.env, ...goEnv(cacheDir) };
   if (goos) env.GOOS = goos;
   if (values.arch) env.GOARCH = values.arch;
 
   process.stdout.write("Building the Tailscale helper...\n");
-  const result = spawnSync(
+  await compileHelper(
     go,
-    ["build", "-trimpath", "-ldflags", `-s -w -X main.version=${version}`, "-o", partial, "."],
-    { cwd: helperDir, env, stdio: "inherit" },
+    [
+      "build",
+      "-mod=readonly",
+      "-trimpath",
+      "-ldflags",
+      `-s -w -X main.version=${version}`,
+      "-o",
+      partial,
+      ".",
+    ],
+    { cwd: helperDir, env, partial },
   );
-  if (result.error) throw new Error(`could not run Go (${result.error.message})`);
-  if (result.status !== 0) {
-    rmSync(partial, { force: true });
-    throw new Error(`go build exited ${result.status ?? result.signal}`);
-  }
   renameSync(partial, out);
   process.stdout.write(`Built ${out}\n`);
 } catch (error) {

@@ -28,6 +28,7 @@ import {
   DesktopRuntimeFixture,
   desktopKeychainFixtureProgram,
   desktopFixturePurgeProgram,
+  logLinesSince,
   desktopFixtureRetirementFailure,
 } from "./desktop-runtime-fixture.js";
 const execute = promisify(execFile);
@@ -399,4 +400,32 @@ test
       collector: "unknown",
     });
   });
+});
+
+test("a failure's log window keeps the entries from its start on, with their continuation lines", () => {
+  const since = Date.parse("2026-01-02T03:04:05.000Z");
+  const log = [
+    "2026-01-02T03:04:04.999Z INFO  [collector:ws] before the window",
+    "    at continuation of the earlier entry",
+    "2026-01-02T03:04:05.000Z INFO  [collector:sync] the add began",
+    "2026-01-02T03:04:20.000Z WARN  [gateway-client] Network error for /devices/sources/bulk-upsert",
+    "Error: socket hang up",
+    "    at an invented frame",
+    "",
+  ].join("\n");
+  expect(logLinesSince(log, since)).toEqual([
+    "2026-01-02T03:04:05.000Z INFO  [collector:sync] the add began",
+    "2026-01-02T03:04:20.000Z WARN  [gateway-client] Network error for /devices/sources/bulk-upsert",
+    "Error: socket hang up",
+    "    at an invented frame",
+  ]);
+  const long = `2026-01-02T03:04:06.000Z INFO  ${"x".repeat(1000)}`;
+  expect(logLinesSince(long, since)[0]).toHaveLength(400);
+  const many = Array.from(
+    { length: 250 },
+    (_, index) => `2026-01-02T03:04:06.000Z INFO  line ${index}`,
+  ).join("\n");
+  const kept = logLinesSince(many, since);
+  expect(kept).toHaveLength(200);
+  expect(kept.at(-1)).toBe("2026-01-02T03:04:06.000Z INFO  line 249");
 });

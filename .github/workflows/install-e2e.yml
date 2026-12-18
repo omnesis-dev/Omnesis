@@ -331,6 +331,8 @@ jobs:
       # Two image builds (this checkout's, then the sudo install's) fill most
       # of a hosted runner's free disk.
       - uses: ./.github/actions/free-runner-disk
+      - name: Preload public Docker images
+        run: scripts/ci/docker-pull.sh --ci node:24-slim golang:1.27.4-trixie docker:28.5.2-cli
       - name: Install, re-run with this checkout's images, doctor, backups, sudo, uninstall
         run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/docker-host.sh linux
       - name: Containers (redacted)

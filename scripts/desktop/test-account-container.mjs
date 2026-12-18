@@ -52,13 +52,10 @@ if (values["headless-peer"] !== undefined) {
   );
 }
 const dockerfile = join(root, "scripts/desktop/account-test.Dockerfile");
+const dockerfileText = await readFile(dockerfile, "utf8");
 const image =
   "omnesis-desktop-account-e2e:" +
-  createHash("sha256")
-    .update(await readFile(dockerfile))
-    .update(playwright)
-    .digest("hex")
-    .slice(0, 16);
+  createHash("sha256").update(dockerfileText).update(playwright).digest("hex").slice(0, 16);
 const nonce = randomUUID();
 const name = "omnesis-desktop-e2e-" + nonce;
 // This directory is never mounted: child input cannot alter Docker control or receipts.
@@ -195,12 +192,30 @@ try {
   process.stdout.write("Preparing pinned DuckDB extensions for the isolated account fixture.\n");
   await ensureBundledExtensions({ packageDir: join(root, "packages/gateway") });
   process.stdout.write("Preparing the isolated browser and Node fixture image.\n");
+  // A digest cannot be retagged into another registry. Select the repository
+  // before the build and keep the Dockerfile's original digest in both cases.
+  let nodeRepository = "node";
+  if (process.env.GITHUB_ACTIONS === "true") {
+    const pin = /^FROM \$\{NODE_REPOSITORY\}(:[\w.-]+@sha256:[a-f0-9]{64})$/mu.exec(
+      dockerfileText,
+    )?.[1];
+    if (!pin) throw Error("Account fixture needs a pinned Node base");
+    try {
+      await command(["pull", "--quiet", "node" + pin]);
+    } catch (error) {
+      if (clientCleanupFailure || controller.signal.aborted) throw error;
+      nodeRepository = "mirror.gcr.io/library/node";
+      process.stderr.write("Using Docker Hub cache for the pinned Node base.\n");
+    }
+  }
   await command([
     "build",
     "--file",
     dockerfile,
     "--build-arg",
     `PLAYWRIGHT_VERSION=${playwright}`,
+    "--build-arg",
+    `NODE_REPOSITORY=${nodeRepository}`,
     "--tag",
     image,
     join(root, "scripts/desktop"),

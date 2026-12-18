@@ -140,7 +140,7 @@ export function isDesktopPrivateLog(path: string | undefined, home: string = hom
 
 /** A supervised component logs beside its supervisor, in its own file, when the supervisor has a private log. */
 export function desktopComponentLog(
-  component: "gateway" | "collector",
+  component: "background" | "gateway" | "collector",
   parent: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
 ): { OMNESIS_LOG_FILE?: string } {
