@@ -367,6 +367,56 @@ func accessWatchesReviewSummary(_ watches: AccessWatchApproval) -> String {
     }
 }
 
+/// The question of the MCP elicitation decision, and what it decides.
+let accessMcpElicitationQuestion = String(localized: "MCP elicitation: can agents ask you to approve inside their app?")
+let accessMcpElicitationDetail = String(
+    localized: """
+    Requests this level's agents make that need your approval, such as a held answer, can be approved where you're \
+    talking to the agent. Clients that show MCP apps, like Claude and ChatGPT, show an approval card; others show a \
+    form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision comes first counts.
+    """
+)
+
+/// One way Answer's connections may ask for an approval inside the agent's app.
+struct AccessMcpElicitationOption: Equatable {
+    let value: AccessMcpElicitation
+    let title: String
+    let detail: String
+}
+
+/// The choices in the portal's order, the default first.
+let accessMcpElicitationOptions = [
+    AccessMcpElicitationOption(
+        value: .form,
+        title: String(localized: "Form mode"),
+        detail: String(
+            localized: """
+            The agent's app shows the approval with Approve and Deny. Quickest, but the agent's app draws it. \
+            A held answer stays in Omnesis until you share it.
+            """
+        )
+    ),
+    AccessMcpElicitationOption(
+        value: .link,
+        title: String(localized: "Link mode"),
+        detail: String(localized: "The agent's app links to an Omnesis page where you decide with your passkey or your portal sign-in.")
+    ),
+    AccessMcpElicitationOption(
+        value: .disabled,
+        title: String(localized: "Disabled"),
+        detail: String(localized: "Approvals are decided only in the Omnesis app, the portal or your approval hook.")
+    ),
+]
+
+/// What the MCP elicitation row says on a level's page and in a review.
+func accessMcpElicitationSummary(_ mode: AccessMcpElicitation) -> String {
+    switch mode {
+    case .form: String(localized: "Approve in the agent's app")
+    case .link: String(localized: "Approve on an Omnesis page the agent links to")
+    case .disabled: String(localized: "Approve in Omnesis only")
+    }
+}
+
 /// The numbered steps the approval's indicator shows. Data & privacy stands for every screen between Permissions
 /// and the review.
 enum AccessAuthorizationStep: CaseIterable, Hashable {
@@ -380,7 +430,7 @@ enum AccessAuthorizationStep: CaseIterable, Hashable {
         switch step {
         case .name, .overview: self = .connection
         case .permissions: self = .permissions
-        case .answerData, .directChoice, .directData, .future, .release, .watches: self = .data
+        case .answerData, .directChoice, .directData, .future, .release, .watches, .elicitation: self = .data
         case .review: self = .review
         }
     }
@@ -454,12 +504,12 @@ extension AccessLevelDraft {
                 return .notes
             case .direct(let sources, _, _):
                 return .direct(sources: sources, scopePolicies: policies)
-            case .answer(let sources, let release, let watches, _, _):
+            case .answer(let sources, let release, let watches, let elicitation, _, _):
                 var kept = release
                 if case .reviewed(let family) = release, !overview.policyFamilies.contains(where: { $0.id == family }) {
                     kept = .reviewed(policyFamilyId: overview.startingPolicyFamilyId)
                 }
-                return .answer(sources: sources, release: kept, watches: watches, scopePolicies: policies)
+                return .answer(sources: sources, release: kept, watches: watches, mcpElicitation: elicitation, scopePolicies: policies)
             }
         }
         directSameAsAnswer = accessDirectMirrorsAnswer(rules)

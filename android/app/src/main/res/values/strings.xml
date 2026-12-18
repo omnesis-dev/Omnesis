@@ -197,6 +197,14 @@
     <string name="access_flow_watch_approval_policy_detail">Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</string>
     <string name="access_flow_watch_approval_ask">Ask me for every watch</string>
     <string name="access_flow_watch_approval_ask_detail">Nothing an agent creates starts watching until you approve it.</string>
+    <string name="access_flow_question_elicitation">MCP elicitation: can agents ask you to approve inside their app?</string>
+    <string name="access_flow_elicitation_detail">Requests this level\'s agents make that need your approval, such as a held answer, can be approved where you\'re talking to the agent. Clients that show MCP apps, like Claude and ChatGPT, show an approval card; others show a form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision comes first counts.</string>
+    <string name="access_flow_elicitation_form">Form mode</string>
+    <string name="access_flow_elicitation_form_detail">The agent\'s app shows the approval with Approve and Deny. Quickest, but the agent\'s app draws it. A held answer stays in Omnesis until you share it.</string>
+    <string name="access_flow_elicitation_link">Link mode</string>
+    <string name="access_flow_elicitation_link_detail">The agent\'s app links to an Omnesis page where you decide with your passkey or your portal sign-in.</string>
+    <string name="access_flow_elicitation_disabled">Disabled</string>
+    <string name="access_flow_elicitation_disabled_detail">Approvals are decided only in the Omnesis app, the portal or your approval hook.</string>
     <!-- Access level flow: the name field -->
     <string name="access_flow_level_name_label">Access level name</string>
     <!-- Access level editor -->

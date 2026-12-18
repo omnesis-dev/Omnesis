@@ -2986,7 +2986,7 @@ describe("AccessView", () => {
         [...host.querySelectorAll(".access-review-decisions .guided-review-decision h4")].map(
           (heading) => heading.textContent,
         ),
-      ).toEqual(["Permissions", "Answer data", "New sources", "Answer release"]);
+      ).toEqual(["Permissions", "Answer data", "New sources", "Answer release", "MCP elicitation"]);
       expect(host.querySelector(".access-review-decisions .compact-release-summary")?.textContent).toBe(
         "Privacy review · Household",
       );
@@ -3050,7 +3050,13 @@ describe("AccessView", () => {
       expect(
         host.querySelector(".access-review-decisions .capability-pills")?.getAttribute("aria-label"),
       ).toBe("Answer allowed, Direct and Notes not allowed");
-      expect(reviewedDecisions()).toEqual(["Permissions", "Answer data", "New sources", "Answer release"]);
+      expect(reviewedDecisions()).toEqual([
+        "Permissions",
+        "Answer data",
+        "New sources",
+        "Answer release",
+        "MCP elicitation",
+      ]);
       expect(host.querySelector(".access-review-decisions .compact-release-summary")?.textContent).toBe(
         "Privacy review · Household",
       );
@@ -3349,6 +3355,7 @@ describe("AccessView", () => {
         "Direct data",
         "New sources",
         "Answer release",
+        "MCP elicitation",
       ]);
 
       // A decision opened from the review goes straight back to it.

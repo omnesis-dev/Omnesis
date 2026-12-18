@@ -13,6 +13,14 @@ import {
   type WatchPrefer,
 } from "../subscriptions/watch-instructions.js";
 import { WATCH_FIRED_EVENT } from "./events/protocol.js";
+import {
+  chatApprovalCardText,
+  chatApprovalOutcomeText,
+  offerChatApproval,
+  receiveChatApproval,
+  type ChatApprovalCallContext,
+  type ChatApprovalsBinding,
+} from "./chat-approval-tools.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PendingFiring } from "./events/poll.js";
 import type { WatchRoute } from "../subscriptions/watch-route.js";
@@ -632,12 +640,53 @@ export function registerWatchMcpTools(
     push: boolean;
     /** Whether the connection is bound to an agent host, whose agents may name a thread. */
     hostBound?: boolean;
+    /**
+     * Offers what waits on a watch (its approval, its agent's task, a change
+     * of its instructions) for the owner to decide in the agent's client.
+     */
+    approvals?: ChatApprovalsBinding | undefined;
   } = { push: true },
 ): void {
   // The Omnesis plugin follows each watch itself; every other client follows
   // it with get_watch.
   const { plugin } = client;
-  const { push, hostBound = false } = options;
+  const { push, hostBound = false, approvals } = options;
+
+  type WatchView = z.infer<typeof watchViewSchema>;
+  /**
+   * A watch result: what waits on the watch is asked about in the client
+   * once, or offered on the approval card. `note` follows the description.
+   */
+  async function watchResult(view: WatchView, context: ChatApprovalCallContext, note = "") {
+    const result = (extra: string) => ({
+      content: [{ type: "text" as const, text: `${describe(view)}${extra}` }],
+      structuredContent: view,
+    });
+    if (!approvals) return result(note);
+    const pending = await approvals.service.forWatch(approvals.grantId, {
+      watchId: view.watchId,
+      approvalId: view.approvalId,
+    });
+    if (pending.length === 0) return result(note);
+    return (
+      offerChatApproval(approvals, context, pending, view.watchId) ??
+      result(`${note}${chatApprovalCardText(context, pending)}`)
+    );
+  }
+  /**
+   * The answer to a form a watch tool asked for: the watch as it stands now,
+   * read instead of repeating the call's action. Null for any other call.
+   */
+  async function receivedWatch(context: ChatApprovalCallContext) {
+    const received = await receiveChatApproval(approvals, context);
+    if (!received) return null;
+    const view = forClient(watchViewSchema.parse(await client.get(received.subject)), plugin);
+    return watchResult(
+      view,
+      context,
+      received.outcome ? ` ${chatApprovalOutcomeText(received.outcome)}` : "",
+    );
+  }
   server.registerTool(
     "create_watch",
     {
@@ -662,7 +711,13 @@ export function registerWatchMcpTools(
       outputSchema: createWatchOutputSchema,
       annotations: writeAnnotations,
     },
-    async (args) => {
+    async (args, context) => {
+      try {
+        const answered = await receivedWatch(context);
+        if (answered) return answered;
+      } catch (error) {
+        return failure("create_watch", error);
+      }
       const requestId = args.requestId ?? `req-${randomUUID()}`;
       let started: ConnectionWatchStart;
       try {
@@ -707,19 +762,18 @@ export function registerWatchMcpTools(
         const watch = forPlugin
           ? { ...parsed, route: { kind: "stream" as const } }
           : forClient(parsed, plugin);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: forPlugin
-                ? describeForPlugin(watch)
-                : watch.route.kind !== "none" || watch.deliverTo !== null
-                  ? describe(watch)
-                  : `${describe(watch)} ${receiveReminder(watch.watchId, push)}`,
-            },
-          ],
-          structuredContent: watch,
-        };
+        if (forPlugin)
+          return {
+            content: [{ type: "text" as const, text: describeForPlugin(watch) }],
+            structuredContent: watch,
+          };
+        return await watchResult(
+          watch,
+          context,
+          watch.route.kind !== "none" || watch.deliverTo !== null
+            ? ""
+            : ` ${receiveReminder(watch.watchId, push)}`,
+        );
       } catch (error) {
         // The watch exists: answer with its id and status rather than an
         // error, which would have the agent make it again.
@@ -837,13 +891,12 @@ export function registerWatchMcpTools(
       outputSchema: watchViewSchema,
       annotations: readAnnotations,
     },
-    async ({ watchId: id }) => {
+    async ({ watchId: id }, context) => {
       try {
+        const answered = await receivedWatch(context);
+        if (answered) return answered;
         const view = forClient(watchViewSchema.parse(await client.get(id)), plugin);
-        return {
-          content: [{ type: "text" as const, text: describe(view) }],
-          structuredContent: view,
-        };
+        return await watchResult(view, context);
       } catch (error) {
         return failure("get_watch", error);
       }
@@ -883,8 +936,10 @@ export function registerWatchMcpTools(
       outputSchema: watchViewSchema,
       annotations: writeAnnotations,
     },
-    async ({ watchId: id, paused, instructions, prefer }) => {
+    async ({ watchId: id, paused, instructions, prefer }, context) => {
       try {
+        const answered = await receivedWatch(context);
+        if (answered) return answered;
         let view: ConnectionWatchView | null = null;
         if (instructions !== undefined || prefer !== undefined) {
           view = await client.changeInstructions(id, {
@@ -896,11 +951,7 @@ export function registerWatchMcpTools(
         }
         if (paused !== undefined) view = await client.setPaused(id, paused);
         if (view === null) throw new McpWatchToolError("Pass paused, instructions or prefer.");
-        const parsed = forClient(watchViewSchema.parse(view), plugin);
-        return {
-          content: [{ type: "text" as const, text: describe(parsed) }],
-          structuredContent: parsed,
-        };
+        return await watchResult(forClient(watchViewSchema.parse(view), plugin), context);
       } catch (error) {
         return failure("update_watch", error);
       }

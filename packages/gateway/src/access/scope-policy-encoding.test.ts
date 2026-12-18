@@ -44,6 +44,7 @@ const authorization = createCorpusAuthorization(
       policyRevision: null,
       privacyPolicy: null,
       watches: "off" as const,
+      mcpElicitation: "form" as const,
       filterRevision: 1,
       scopePolicies: [policy],
     },

@@ -12,6 +12,7 @@ import {
   verifyApprovalHookDecision,
   signApprovalHookEvent,
 } from "./approval-hook-signatures.js";
+import type { ApprovalDecisionAuthority } from "./approval-authority.js";
 
 const log = createLogger("gateway:privacy:approval-hook");
 const FRESHNESS_MS = 5 * 60_000;
@@ -42,7 +43,23 @@ export interface ApprovalHookAdapter {
   kind: ApprovalHookKind;
   list(): readonly ApprovalHookPending[] | Promise<readonly ApprovalHookPending[]>;
   get(id: string): ApprovalHookPending | null | Promise<ApprovalHookPending | null>;
-  resolve(id: string, decision: "approve" | "deny", pending: ApprovalHookPending): Promise<unknown>;
+  /**
+   * The approval of this kind that waits on one watch, for adapters whose
+   * approvals belong to a watch. A connection's watch tools find the
+   * approvals of its own watches through it.
+   */
+  forWatch?(watchId: string): ApprovalHookPending | null | Promise<ApprovalHookPending | null>;
+  /**
+   * Apply the owner's decision on exactly the proposal `pending` describes.
+   * `authority` names where it was made: the approval hook or a surface in
+   * the agent's own client.
+   */
+  resolve(
+    id: string,
+    decision: "approve" | "deny",
+    pending: ApprovalHookPending,
+    authority: ApprovalDecisionAuthority,
+  ): Promise<unknown>;
 }
 export interface ApprovalHookSettings {
   enabled: boolean;
@@ -127,6 +144,14 @@ function presentation(pending: ApprovalHookPending): {
       JSON.stringify({ review, disclosure: pending.disclosure, guard: pending.guard }),
     ),
   };
+}
+/**
+ * The digest of exactly what an approval asks: its review, its structured
+ * disclosure and its writer guard. A decision is applied only while the
+ * pending approval still has the digest the deciding surface showed.
+ */
+export function approvalDisclosureDigest(pending: ApprovalHookPending): string {
+  return presentation(pending).disclosureDigest;
 }
 function equal(a: string, b: string): boolean {
   const left = Buffer.from(a);
@@ -523,7 +548,7 @@ export class ApprovalHookService {
       throw new ApprovalHookError(409, "The proposed disclosure changed; review its new event.");
     }
     try {
-      await adapter!.resolve(pending.id, decision.decision, pending);
+      await adapter!.resolve(pending.id, decision.decision, pending, "hook");
     } catch (error) {
       // An app tap or a changed proposal may have won while the domain
       // service awaited its writer. Translate canonical state without exposing

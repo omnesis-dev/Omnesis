@@ -155,7 +155,7 @@ describe("Watch instructions approval hook adapter", () => {
     expect(
       (updated.disclosure as { record: { compiledPlanDigest: string } }).record.compiledPlanDigest,
     ).not.toBe(originalDigest);
-    await expect(adapter.resolve(value.id, "approve", value)).rejects.toMatchObject({
+    await expect(adapter.resolve(value.id, "approve", value, "hook")).rejects.toMatchObject({
       status: 410,
     });
     expect(getWatchInstructions(db, watchId)?.change?.id).toBe(value.id);
@@ -177,7 +177,7 @@ describe("Watch instructions approval hook adapter", () => {
 
   it("resolves through the app's canonical writer and retries cannot apply twice", async () => {
     const value = await pending();
-    await adapter.resolve(value.id, "approve", value);
+    await adapter.resolve(value.id, "approve", value, "hook");
     expect(getWatchInstructions(db, watchId)).toEqual({
       current: { instructions: "List action items in the invented report.", prefer: "fresh_run" },
       change: null,
@@ -191,7 +191,7 @@ describe("Watch instructions approval hook adapter", () => {
         now,
       }),
     ).toEqual({ outcome: "none" });
-    await expect(adapter.resolve(value.id, "approve", value)).rejects.toMatchObject({
+    await expect(adapter.resolve(value.id, "approve", value, "hook")).rejects.toMatchObject({
       status: 410,
     });
     expect(await adapter.get(value.id)).toBeNull();
@@ -214,7 +214,7 @@ describe("Watch instructions approval hook adapter", () => {
         now,
       }),
     );
-    const hook = adapter.resolve(value.id, "approve", value);
+    const hook = adapter.resolve(value.id, "approve", value, "hook");
     expect((await app).outcome).toBe("kept");
     await expect(hook).rejects.toMatchObject({ status: 410 });
     expect(getWatchInstructions(db, watchId)?.current.instructions).toBe(
@@ -227,7 +227,7 @@ describe("Watch instructions approval hook adapter", () => {
       now,
     });
     const nextPending = await adapter.get(next.state.change!.id);
-    await adapter.resolve(nextPending!.id, "deny", nextPending!);
+    await adapter.resolve(nextPending!.id, "deny", nextPending!, "hook");
     expect(getWatchInstructions(db, watchId)?.current.instructions).toBe(
       "Summarize the invented report.",
     );
@@ -241,14 +241,16 @@ describe("Watch instructions approval hook adapter", () => {
       version: { instructions: "A different fictional proposal.", prefer: null },
       now,
     });
-    await expect(adapter.resolve(value.id, "approve", value)).rejects.toMatchObject({
+    await expect(adapter.resolve(value.id, "approve", value, "hook")).rejects.toMatchObject({
       status: 410,
     });
     const replacement = await pending();
     db.prepare(
       "UPDATE watch_instructions SET instructions = 'Changed current version' WHERE watch_id = ?",
     ).run(watchId);
-    await expect(adapter.resolve(replacement.id, "approve", replacement)).rejects.toMatchObject({
+    await expect(
+      adapter.resolve(replacement.id, "approve", replacement, "hook"),
+    ).rejects.toMatchObject({
       status: 410,
     });
     expect(getWatchInstructions(db, watchId)?.change?.id).toBe(replacement.id);
@@ -259,18 +261,18 @@ describe("Watch instructions approval hook adapter", () => {
     db.prepare(
       "UPDATE subscription_revisions SET condition_json = ? WHERE subscription_id = ?",
     ).run('{"kind":"natural-language","description":"A changed condition"}', "record-fictional");
-    await expect(adapter.resolve(value.id, "approve", value)).rejects.toMatchObject({
+    await expect(adapter.resolve(value.id, "approve", value, "hook")).rejects.toMatchObject({
       status: 410,
     });
     const changed = await pending();
     db.prepare("UPDATE access_grants SET revision = revision + 1 WHERE id = ?").run(grantId);
-    await expect(adapter.resolve(changed.id, "approve", changed)).rejects.toMatchObject({
+    await expect(adapter.resolve(changed.id, "approve", changed, "hook")).rejects.toMatchObject({
       status: 410,
     });
     const updated = await pending();
     now++;
     seedRecord("record-newer", now + 60_000);
-    await expect(adapter.resolve(updated.id, "approve", updated)).rejects.toMatchObject({
+    await expect(adapter.resolve(updated.id, "approve", updated, "hook")).rejects.toMatchObject({
       status: 410,
     });
     expect(getWatchInstructions(db, watchId)?.change?.id).toBe(value.id);
@@ -280,7 +282,7 @@ describe("Watch instructions approval hook adapter", () => {
     const value = await pending();
     now += 60_000;
     expect(await adapter.list()).toEqual([]);
-    await expect(adapter.resolve(value.id, "approve", value)).rejects.toMatchObject({
+    await expect(adapter.resolve(value.id, "approve", value, "hook")).rejects.toMatchObject({
       status: 410,
     });
     db.prepare("UPDATE subscriptions SET expires_at = NULL").run();
@@ -289,7 +291,7 @@ describe("Watch instructions approval hook adapter", () => {
     const short = await pending();
     expect(short.expiresAt).toBe(now + 1_000);
     now += 1_000;
-    await expect(adapter.resolve(short.id, "approve", short)).rejects.toMatchObject({
+    await expect(adapter.resolve(short.id, "approve", short, "hook")).rejects.toMatchObject({
       status: 410,
     });
   });
@@ -315,7 +317,7 @@ describe("Watch instructions approval hook adapter", () => {
       "UPDATE access_grant_capabilities SET watches = 'off' WHERE grant_id = ? AND capability = 'answer'",
     ).run(grantId);
     expect(await adapter.list()).toEqual([]);
-    await expect(adapter.resolve(value.id, "approve", value)).rejects.toMatchObject({
+    await expect(adapter.resolve(value.id, "approve", value, "hook")).rejects.toMatchObject({
       status: 410,
     });
     expect(getWatchInstructions(db, watchId)?.change?.id).toBe(value.id);
@@ -386,7 +388,7 @@ describe("Watch instructions approval hook adapter", () => {
     );
     expect(denied.ok).toBe(true);
     expect(await adapter.get(value.id)).toBeNull();
-    await expect(adapter.resolve(value.id, "approve", value)).rejects.toMatchObject({
+    await expect(adapter.resolve(value.id, "approve", value, "hook")).rejects.toMatchObject({
       status: 410,
     });
     expect(getWatchInstructions(db, watchId)?.change?.id).toBe(value.id);
@@ -397,13 +399,13 @@ describe("Watch instructions approval hook adapter", () => {
     enabled = false;
     expect(await adapter.list()).toEqual([]);
     expect(await adapter.get(value.id)).toBeNull();
-    await expect(adapter.resolve(value.id, "approve", value)).rejects.toMatchObject({
+    await expect(adapter.resolve(value.id, "approve", value, "hook")).rejects.toMatchObject({
       status: 410,
     });
     enabled = true;
     db.prepare("UPDATE access_grants SET revoked_at = ? WHERE id = ?").run(now, grantId);
     expect(await adapter.list()).toEqual([]);
-    await expect(adapter.resolve(value.id, "approve", value)).rejects.toMatchObject({
+    await expect(adapter.resolve(value.id, "approve", value, "hook")).rejects.toMatchObject({
       status: 410,
     });
   });

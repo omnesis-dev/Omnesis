@@ -3,6 +3,7 @@
 
 import type Database from "better-sqlite3";
 import type { AnswerScopeReadSet } from "./answer-scope.js";
+import type { ApprovalDecisionAuthority } from "./approval-authority.js";
 import type {
   AnswerCitation,
   AnswerResponse,
@@ -161,7 +162,7 @@ export type ResolveApprovalAction = "approve" | "deny";
 
 export interface ApprovalResolutionRequestContext {
   requestId: string;
-  authority?: "hook";
+  authority?: ApprovalDecisionAuthority;
   tokenId: string | null;
   deviceId: string | null;
 }

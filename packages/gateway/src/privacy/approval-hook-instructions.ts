@@ -74,6 +74,9 @@ export function createWatchInstructionsApprovalHookAdapter(deps: {
     })();
   return {
     kind: "watch-instructions",
+    forWatch(watchId) {
+      return deps.isWatchesEnabled() ? read(watchId) : null;
+    },
     async list() {
       const result: ApprovalHookPending[] = [];
       for await (const row of rows()) {
@@ -93,7 +96,7 @@ export function createWatchInstructionsApprovalHookAdapter(deps: {
       }
       return null;
     },
-    async resolve(id, decision, pending) {
+    async resolve(id, decision, pending, authority) {
       if (!deps.isWatchesEnabled()) throw new ApprovalHookError(410, "Watches are disabled.");
       const snapshot = pending.guard as WatchInstructionsHookSnapshot | undefined;
       if (!snapshot || snapshot.proposed.id !== id)
@@ -104,6 +107,7 @@ export function createWatchInstructionsApprovalHookAdapter(deps: {
         decision: decision === "approve" ? "approve" : "keep",
         actorTokenId: null,
         hookSnapshot: snapshot,
+        authority,
         now: now(),
       });
       if (result.outcome === "none") {

@@ -240,7 +240,7 @@ final class GatewayLiveE2ETests: XCTestCase {
             let draft = AccessLevelDraft(level: level, overview: overview, offerWatches: true)
             var decisions = AccessDraftDecisions(draft: draft, overview: overview, original: draft)
             XCTAssertEqual(decisions.watches, expected)
-            XCTAssertEqual(decisions.decisionLines.last?.step, .watches)
+            XCTAssertEqual(decisions.decisionLines.map(\.step).suffix(2), [.watches, .elicitation])
             decisions.setWatches(permission)
             if permission == .off { decisions.setHeld("notes", true) }
             _ = try await access.updateLevel(

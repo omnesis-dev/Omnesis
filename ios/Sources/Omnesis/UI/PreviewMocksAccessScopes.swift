@@ -435,6 +435,11 @@ extension PreviewMocks {
         draft.name = "Updated helper"
     }
 
+    /// Approvals offered as a link to the Omnesis approval page rather than a form in the agent's app.
+    static func accessElicitationChange(_ draft: inout AccessLevelDraft) {
+        if let answer = draft.rule("answer") { draft.setRule(answer.replacing(mcpElicitation: .link)) }
+    }
+
     /// Direct reading Answer's sources and filters rather than a list of its own.
     static func accessDirectLinked(_ draft: inout AccessLevelDraft) {
         draft.setDirectSameAsAnswer(true)

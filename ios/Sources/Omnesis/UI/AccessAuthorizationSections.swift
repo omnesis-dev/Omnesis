@@ -31,7 +31,15 @@ struct AccessAuthorizationReviewSection: View {
             lines.append(.init(title: String(localized: "Access level"), value: accessLevel, step: .name, holdings: pills))
         }
         if let replaces = connection.replaces { lines.append(.init(title: String(localized: "Replaces"), value: replaces, step: .name)) }
-        return lines + (connection.decidesPermissions ? decisions.decisionLines : levelLines)
+        return lines + (connection.decidesPermissions ? decisions.decisionLines.map(Self.approvalLine) : levelLines)
+    }
+
+    /// A decision line as the approval lists it. The approval's walk never asks how approvals are offered in the
+    /// agent's app, so that line reports what the new level starts with; the level's page changes it later.
+    private static func approvalLine(_ line: AccessDecisionLine) -> AccessDecisionLine {
+        var line = line
+        if line.step == .elicitation { line.fixed = true }
+        return line
     }
 
     var body: some View {

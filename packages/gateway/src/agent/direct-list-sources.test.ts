@@ -39,6 +39,7 @@ function direct(extra: Partial<AccessGrantCapability> = {}): AccessGrantCapabili
     policyRevision: null,
     privacyPolicy: null,
     watches: "off" as const,
+    mcpElicitation: "form" as const,
     ...extra,
   };
 }

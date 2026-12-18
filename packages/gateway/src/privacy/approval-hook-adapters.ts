@@ -176,7 +176,7 @@ export function createApprovalHookAdapters(deps: {
         const detail = privacy.getApproval(id);
         return detail ? answerPending(detail) : null;
       },
-      resolve(id, decision, pending) {
+      resolve(id, decision, pending, authority) {
         const disclosure = pending.disclosure as Omit<
           PrivacyApprovalDetail,
           "status" | "resolvedAt" | "sharedAt"
@@ -185,8 +185,8 @@ export function createApprovalHookAdapters(deps: {
           id,
           decision,
           {
-            requestId: `approval_hook_${randomUUID()}`,
-            authority: "hook",
+            requestId: `${authority === "hook" ? "approval_hook" : "approval_chat"}_${randomUUID()}`,
+            authority,
             deviceId: null,
             tokenId: null,
           },
@@ -226,13 +226,14 @@ export function createApprovalHookAdapters(deps: {
           throw error;
         }
       },
-      async resolve(id, decision, pending) {
+      async resolve(id, decision, pending, authority) {
         if (deps.isWatchesEnabled?.() === false)
           throw new SubscriptionServiceError("terminal", "Watches are disabled.");
         return subscriptions.resolveApprovalFromHook(
           id,
           decision,
           (pending.disclosure as { snapshot: SubscriptionApprovalHookSnapshot }).snapshot,
+          authority,
         );
       },
     });

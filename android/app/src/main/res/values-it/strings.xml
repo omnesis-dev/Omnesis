@@ -197,6 +197,14 @@
     <string name="access_flow_watch_approval_policy_detail">Ogni Watch viene esaminato come una risposta: la policy lo consente, lo rifiuta o chiede a te.</string>
     <string name="access_flow_watch_approval_ask">Chiedimi per ogni Watch</string>
     <string name="access_flow_watch_approval_ask_detail">Nulla di ciò che crea un agente inizia a osservare finché non lo approvi.</string>
+    <string name="access_flow_question_elicitation">MCP elicitation: gli agenti possono chiederti di approvare nella loro app?</string>
+    <string name="access_flow_elicitation_detail">Le richieste degli agenti di questo livello che richiedono la tua approvazione, come una risposta trattenuta, si possono approvare dove parli con l\'agente. I client che mostrano app MCP, come Claude e ChatGPT, mostrano una scheda di approvazione; gli altri un modulo o un link. Puoi sempre decidere nell\'app o nel portale Omnesis, e vale la prima decisione.</string>
+    <string name="access_flow_elicitation_form">Modalità modulo</string>
+    <string name="access_flow_elicitation_form_detail">L\'app dell\'agente mostra l\'approvazione con Approva e Rifiuta. È la più rapida, ma la disegna l\'app dell\'agente. Una risposta trattenuta resta in Omnesis finché non la condividi.</string>
+    <string name="access_flow_elicitation_link">Modalità link</string>
+    <string name="access_flow_elicitation_link_detail">L\'app dell\'agente rimanda a una pagina Omnesis dove decidi con la passkey o con l\'accesso al portale.</string>
+    <string name="access_flow_elicitation_disabled">Disattivata</string>
+    <string name="access_flow_elicitation_disabled_detail">Le approvazioni si decidono solo nell\'app Omnesis, nel portale o con il tuo hook di approvazione.</string>
     <!-- Access level flow: the name field -->
     <string name="access_flow_level_name_label">Nome del livello di accesso</string>
     <!-- Access level editor -->

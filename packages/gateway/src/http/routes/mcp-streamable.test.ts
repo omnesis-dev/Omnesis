@@ -38,6 +38,8 @@ import {
   revokeEventTickets,
 } from "../../mcp/events/stream-store.js";
 import { AgentError } from "../../agent/service.js";
+import { ChatApprovalService } from "../../privacy/chat-approvals.js";
+import { APPROVAL_APP_URI } from "../../mcp/chat-approval-tools.js";
 import {
   AnswerCapacityError,
   AnswerTaskFailedError,
@@ -75,6 +77,9 @@ const mixedCompletionToken = "mixed-completion-token";
 const readToken = "read-token";
 const watchesToken = "watches-token";
 const watchesPolicyToken = "watches-policy-token";
+const elicitationFormToken = "elicitation-form-token";
+const elicitationLinkToken = "elicitation-link-token";
+const elicitationDisabledToken = "elicitation-disabled-token";
 const DEVICE_IDS: Record<string, DeviceId> = {
   [agentAnswerToken]: "22222222-2222-4222-8222-222222222222" as DeviceId,
   [completionToken]: "33333333-3333-4333-8333-333333333333" as DeviceId,
@@ -124,6 +129,15 @@ function principalAuth(
 const PRINCIPAL_AUTH: Record<string, PrincipalOAuthAuthContext> = {
   [notesToken]: principalAuth(notesToken, [capability("notes")]),
   [answerToken]: principalAuth(answerToken, [capability("answer")]),
+  [elicitationFormToken]: principalAuth(elicitationFormToken, [
+    { ...capability("answer"), mcpElicitation: "form" },
+  ]),
+  [elicitationLinkToken]: principalAuth(elicitationLinkToken, [
+    { ...capability("answer"), mcpElicitation: "link" },
+  ]),
+  [elicitationDisabledToken]: principalAuth(elicitationDisabledToken, [
+    { ...capability("answer"), mcpElicitation: "disabled" },
+  ]),
   [directToken]: principalAuth(directToken, [capability("direct")]),
   [scopedDirectToken]: principalAuth(scopedDirectToken, [
     {
@@ -226,6 +240,8 @@ function appFixture(
     hostCalls?: McpStreamableRoutesDeps["hostCalls"];
     /** A real event log in place of the inert one, for push-stream tests. */
     mcpEvents?: McpStreamableRoutesDeps["mcpEvents"];
+    /** Approvals decided in the agent's client, as the gateway wires them. */
+    chatApprovals?: McpStreamableRoutesDeps["chatApprovals"];
   } = {},
 ) {
   const app = strictRoute(new Hono<AppEnv>());
@@ -354,6 +370,7 @@ function appFixture(
     recordMcpToolInvocation,
     recordDirectAuditEvent,
     ...(options.hostCalls ? { hostCalls: options.hostCalls } : {}),
+    ...(options.chatApprovals ? { chatApprovals: options.chatApprovals } : {}),
     ...(options.connectionWatches
       ? {
           connectionWatches: () => options.connectionWatches,
@@ -2994,5 +3011,60 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain("This watch is still compiling");
     });
+  });
+});
+
+describe("approvals in the agent's client over /mcp", () => {
+  const closeables: Array<{ close(): Promise<void> | void }> = [];
+  afterEach(async () => {
+    await Promise.allSettled(closeables.splice(0).map((each) => each.close()));
+  });
+
+  const chatApprovals = () => ({
+    service: new ChatApprovalService({ adapters: [], watchApprovalNeedsPasskey: () => false }),
+    linkUrl: (link: string) => `https://omnesis.test/portal/approval-link#${link}`,
+    omnesisUrl: () => undefined,
+  });
+
+  async function offered(token: string, withService = true) {
+    const built = appFixture(service(), withService ? { chatApprovals } : {});
+    closeables.push(built.runtime);
+    const { client, transport } = await connect(built.app, token);
+    closeables.push(client, transport);
+    const tools = (await client.listTools()).tools.map((tool) => tool.name);
+    const card = await client
+      .readResource({ uri: APPROVAL_APP_URI })
+      .then(() => true)
+      .catch(() => false);
+    return { tools, card };
+  }
+
+  it("offers the approval card and its tools to a form-mode level", async () => {
+    const { tools, card } = await offered(elicitationFormToken);
+    expect(tools).toEqual(
+      expect.arrayContaining(["ask_omnesis", "show_approval", "decide_approval", "approval_state"]),
+    );
+    expect(card).toBe(true);
+  });
+
+  it("offers a link-mode level a card that cannot decide", async () => {
+    const { tools, card } = await offered(elicitationLinkToken);
+    expect(tools).toEqual(expect.arrayContaining(["show_approval", "approval_state"]));
+    expect(tools).not.toContain("decide_approval");
+    expect(card).toBe(true);
+  });
+
+  it("offers neither card nor tools to a level with MCP elicitation disabled", async () => {
+    const { tools, card } = await offered(elicitationDisabledToken);
+    expect(tools).toContain("ask_omnesis");
+    expect(tools).not.toContain("show_approval");
+    expect(tools).not.toContain("decide_approval");
+    expect(card).toBe(false);
+  });
+
+  it("offers nothing on a gateway that does not run the service", async () => {
+    const { tools, card } = await offered(elicitationFormToken, false);
+    expect(tools).not.toContain("show_approval");
+    expect(card).toBe(false);
   });
 });

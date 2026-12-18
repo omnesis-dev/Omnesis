@@ -47,6 +47,43 @@ class AccessTest {
         }
     }
 
+    @Test fun answer_mcp_elicitation_round_trips_exactly_and_absent_or_unknown_is_never_sent() {
+        val head = """{"capability":"answer","sources":{"mode":"all","sourceIds":[]},"release":{"mode":"unreviewed"}"""
+        for (mode in AccessMcpElicitation.entries) {
+            val json = """$head,"mcpElicitation":"${mode.wire}"}"""
+            val rule = OmnesisJson.decodeFromString<AccessGrantRule>(json)
+            assertEquals(mode, rule.mcpElicitation)
+            assertEquals(
+                OmnesisJson.parseToJsonElement(json),
+                OmnesisJson.parseToJsonElement(OmnesisJson.encodeToString(AccessGrantRule.serializer(), rule)),
+            )
+        }
+        // An older gateway sends nothing: the rule names no choice, asks in a form, and sends nothing back.
+        val absent = OmnesisJson.decodeFromString<AccessGrantRule>("$head}")
+        assertNull(absent.mcpElicitation)
+        assertEquals(AccessMcpElicitation.FORM, absent.mcpElicitationMode)
+        assertEquals(
+            OmnesisJson.parseToJsonElement("$head}"),
+            OmnesisJson.parseToJsonElement(OmnesisJson.encodeToString(AccessGrantRule.serializer(), absent)),
+        )
+        // The gateway refuses a value it does not know, and keeps the stored one when the field is omitted.
+        val unknown = OmnesisJson.decodeFromString<AccessGrantRule>("""$head,"mcpElicitation":"later"}""")
+        assertEquals(absent, unknown)
+        assertThrows(IllegalArgumentException::class.java) {
+            AccessGrantRule(
+                AccessCapability.DIRECT,
+                AccessSourceBoundary(AccessSourceMode.ALL, emptyList()),
+                mcpElicitation = AccessMcpElicitation.LINK,
+            )
+        }
+        assertEquals(
+            OmnesisJson.parseToJsonElement("""{"capability":"direct","sources":{"mode":"all","sourceIds":[]}}"""),
+            OmnesisJson.parseToJsonElement(
+                OmnesisJson.encodeToString(AccessGrantRule.serializer(), AccessGrantRule.direct(AccessSourceBoundary(AccessSourceMode.ALL, emptyList()))),
+            ),
+        )
+    }
+
     @Test fun a_filtered_rule_reads_its_whole_boundary_from_scope_sources_and_writes_it_as_sources() {
         val policy = """{"sourceId":"files:fictional","audience":{"accessLevel":"level_example","capability":"direct"},"rules":[{"match":[{"capability":"tree","field":"extra.folderId","id":"folder-example"}],"action":"share"}],"otherwise":"hide"}"""
         val whole = AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf("notes:fictional", "files:fictional"))

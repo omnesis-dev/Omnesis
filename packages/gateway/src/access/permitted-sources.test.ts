@@ -57,6 +57,7 @@ function authorization(
         policyFamilyId: null,
         policyRevision: null,
         watches: "off",
+        mcpElicitation: "form",
         privacyPolicy: null,
       },
     ],

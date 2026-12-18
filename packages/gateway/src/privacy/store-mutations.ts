@@ -52,6 +52,7 @@ import {
   type PrivacyDb,
   type ResolveApprovalInput,
 } from "./store-types.js";
+import { approvalDecisionTitle } from "./approval-authority.js";
 import type { AnswerResponse } from "@omnesis/types/privacy";
 
 export function beginAnswerTask(db: PrivacyDb, input: BeginAnswerTaskInput): BegunAnswerTask {
@@ -861,7 +862,7 @@ function appendApprovalResolutionAudit(
   resolution?: Pick<ResolveApprovalInput, "action" | "requestContext">,
 ): void {
   const status = outcome === "approved" ? "approved" : outcome === "expired" ? "expired" : "denied";
-  const actor = resolution?.requestContext.authority === "hook" ? "Approval hook" : "User";
+  const authority = resolution?.requestContext.authority;
   appendAnswerAuditEvent(db, {
     id: auditId(),
     taskId: task.id,
@@ -870,11 +871,11 @@ function appendApprovalResolutionAudit(
     display: auditDisplay({
       title:
         outcome === "approved"
-          ? `${actor} approved`
+          ? approvalDecisionTitle(authority, "approved")
           : outcome === "user_denied"
-            ? `${actor} denied`
+            ? approvalDecisionTitle(authority, "denied")
             : outcome === "hard_stop"
-              ? `${actor} approved; system blocked`
+              ? `${approvalDecisionTitle(authority, "approved")}; system blocked`
               : "Approval expired",
       status,
       approvalId: task.approval_id,

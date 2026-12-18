@@ -1014,6 +1014,12 @@ async function init() {
     render(html`<${ErrorBoundary}><${ApproveView} /></${ErrorBoundary}>`, document.getElementById("app"));
     return;
   }
+  // Nor does an approval an agent's client linked to: the passkey, or a session, decides it.
+  if (window.location.pathname === "/portal/approval-link") {
+    const { ApprovalLinkView } = await import("./views/approval-link.js");
+    render(html`<${ErrorBoundary}><${ApprovalLinkView} /></${ErrorBoundary}>`, document.getElementById("app"));
+    return;
+  }
   // Nor does confirming an app's change: the app opened this page and collects the result itself.
   if (window.location.pathname === "/portal/step-up") {
     const { StepUpView } = await import("./views/step-up.js");

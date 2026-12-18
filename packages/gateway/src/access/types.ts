@@ -12,6 +12,14 @@ export type AccessCapability = "direct" | "answer" | "notes";
  * approved by the privacy policy. Non-Answer rules are always `off`.
  */
 export type WatchApprovalMode = "off" | "policy" | "ask";
+/**
+ * How an Answer rule's connections may ask the owner for an approval inside
+ * the agent's own client, through MCP elicitation or an MCP Apps card:
+ * `form` asks in the client itself, `link` sends the owner to an Omnesis page
+ * to decide there, `disabled` asks nowhere but the app, the portal and the
+ * approval hook. Non-Answer rules carry the default, `form`, and never use it.
+ */
+export type McpElicitationMode = "disabled" | "link" | "form";
 /** The capability an MCP tool invocation is audited under: an access capability, or a watch tool. */
 export type McpAuditCapability = AccessCapability | "watches";
 export type AccessSourceMode = "all" | "allowlist" | "denylist";
@@ -33,6 +41,8 @@ export interface AccessGrantCapability {
   policyRevision: string | null;
   /** Watches on an Answer rule; always `off` for Direct and Notes. */
   watches: WatchApprovalMode;
+  /** In-chat approvals on an Answer rule; always `form` for Direct and Notes. */
+  mcpElicitation: McpElicitationMode;
   /** Legacy display alias; new writes use the tagged release fields above. */
   privacyPolicy: string | null;
 }
@@ -51,6 +61,8 @@ export type AccessGrantRuleInput = {
       release: { mode: "reviewed"; policyFamilyId: string } | { mode: "unreviewed" };
       /** Absent means `off`. */
       watches?: WatchApprovalMode;
+      /** Absent keeps what the rule holds, or `form` for a new rule. */
+      mcpElicitation?: McpElicitationMode;
     }
 );
 

@@ -62,15 +62,26 @@ public enum AccessWatchApproval: String, Codable, Equatable, Sendable {
     case ask
 }
 
+/// How an Answer rule's connections may ask the owner to decide an approval inside the agent's own client: a form
+/// there, a link to the Omnesis approval page, or not at all. `form` is the default.
+public enum AccessMcpElicitation: String, Codable, CaseIterable, Equatable, Sendable {
+    case form
+    case link
+    case disabled
+}
+
 public enum AccessGrantRule: Equatable, Sendable {
     case notes
     case direct(sources: AccessSourceBoundary, filterRevision: Int? = nil, scopePolicies: [ScopePolicy] = [])
     /// `watches` is an option on Answer rather than a capability of its own:
     /// a connection learns what a watch saw only by asking Answer.
+    /// `mcpElicitation` is nil while the level holds the default and nobody chose a value: it is then not sent, and
+    /// the gateway keeps what the level holds.
     case answer(
         sources: AccessSourceBoundary,
         release: AccessAnswerRelease,
         watches: AccessWatchApproval = .off,
+        mcpElicitation: AccessMcpElicitation? = nil,
         filterRevision: Int? = nil,
         scopePolicies: [ScopePolicy] = []
     )
@@ -78,7 +89,7 @@ public enum AccessGrantRule: Equatable, Sendable {
 
 extension AccessGrantRule: Codable {
     private enum CodingKeys: String, CodingKey {
-        case capability, sources, scopeSources, release, watches, filterRevision, scopePolicies
+        case capability, sources, scopeSources, release, watches, mcpElicitation, filterRevision, scopePolicies
     }
 
     private enum Capability: String, Codable { case direct, answer, notes }
@@ -110,10 +121,15 @@ extension AccessGrantRule: Codable {
             // A value this app does not know reads as off, as the portal reads it.
             let watches = try values.decodeIfPresent(String.self, forKey: .watches)
                 .flatMap(AccessWatchApproval.init(rawValue:)) ?? .off
+            // Absent is the default. A value this app does not know is left out too, so it is never sent back and
+            // the gateway keeps it.
+            let elicitation = try values.decodeIfPresent(String.self, forKey: .mcpElicitation)
+                .flatMap(AccessMcpElicitation.init(rawValue:))
             self = try .answer(
                 sources: sources,
                 release: values.decode(AccessAnswerRelease.self, forKey: .release),
                 watches: watches,
+                mcpElicitation: elicitation,
                 filterRevision: values.decodeIfPresent(Int.self, forKey: .filterRevision),
                 scopePolicies: values.decodeIfPresent([ScopePolicy].self, forKey: .scopePolicies) ?? []
             )
@@ -142,7 +158,7 @@ extension AccessGrantRule: Codable {
             try values.encode(Capability.direct, forKey: .capability)
             try values.encode(sources, forKey: .sources)
             try encodeFilters(revision, policies)
-        case .answer(let sources, let release, let watches, let revision, let policies):
+        case .answer(let sources, let release, let watches, let elicitation, let revision, let policies):
             try values.encode(Capability.answer, forKey: .capability)
             try values.encode(sources, forKey: .sources)
             try encodeFilters(revision, policies)
@@ -150,6 +166,7 @@ extension AccessGrantRule: Codable {
             if watches != .off || revokingWatches {
                 try values.encode(watches, forKey: .watches)
             }
+            if let elicitation { try values.encode(elicitation, forKey: .mcpElicitation) }
         }
     }
 }

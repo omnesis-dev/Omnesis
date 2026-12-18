@@ -6,6 +6,7 @@ import {
   blocksNewSources,
   isSourceAllowed,
   keepsWatches,
+  ruleMcpElicitation,
   ruleWatches,
   rulesShareSources,
   sharedScopePolicies,
@@ -39,6 +40,7 @@ export function levelDecisions(drafts, { offerWatches = false } = {}) {
     ...(held("answer") || held("direct") ? ["future"] : []),
     ...(held("answer") ? ["release"] : []),
     ...(watches ? ["watches"] : []),
+    ...(held("answer") ? ["elicitation"] : []),
   ];
 }
 
@@ -52,15 +54,28 @@ export function directFollowsAnswer(rules, linkDirect) {
   return Boolean(rules.answer && rules.direct && linkDirect);
 }
 
+/** Decisions a new level takes at their default without a screen of their own; its review lists them. */
+const DECIDED_AT_REVIEW = new Set(["elicitation"]);
+
+/**
+ * Whether a new level with these rules settles `decision` at its review, so
+ * the walk reaches it only through the review's Change.
+ */
+export function decidedAtReview(decision, rules) {
+  return DECIDED_AT_REVIEW.has(decision) && levelDecisions([rules]).includes(decision);
+}
+
 /**
  * The screens a new level walks: its decisions, then the review. A level
  * with both reading capabilities is asked whether Direct follows Answer
  * before — or, when it does, instead of — choosing Direct's own sources.
+ * How approvals are offered in the agent's app starts at its default and is
+ * changed from the review.
  */
 export function levelDecisionPath(rules, separateDirect = false, { offerWatches = false } = {}) {
   const both = rules.answer && rules.direct;
   return [
-    ...levelDecisions([rules], { offerWatches }).flatMap((decision) =>
+    ...levelDecisions([rules], { offerWatches }).filter((decision) => !DECIDED_AT_REVIEW.has(decision)).flatMap((decision) =>
       decision === "direct-data" && both
         ? ["direct-choice", ...(separateDirect ? [decision] : [])]
         : [decision],
@@ -158,5 +173,7 @@ export function changedLevelDecisions(before, after, sources) {
     changes.push("future");
   if (!sameDecision(before.answer?.release, after.answer?.release)) changes.push("release");
   if (ruleWatches(before.answer) !== ruleWatches(after.answer)) changes.push("watches");
+  if (before.answer && after.answer && ruleMcpElicitation(before.answer) !== ruleMcpElicitation(after.answer))
+    changes.push("elicitation");
   return changes;
 }

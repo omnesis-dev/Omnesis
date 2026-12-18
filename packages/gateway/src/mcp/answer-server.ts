@@ -5,6 +5,14 @@ import { assertNever } from "@omnesis/core";
 import * as z from "zod/v4";
 import { ANSWER_PROFILE_META_KEY, type AnswerProfileReport } from "../privacy/answer-profile.js";
 import { renderCitationsText } from "../privacy/answer-citations.js";
+import {
+  chatApprovalCardText,
+  chatApprovalOutcomeText,
+  offerChatApproval,
+  receiveChatApproval,
+  type ChatApprovalCallContext,
+  type ChatApprovalsBinding,
+} from "./chat-approval-tools.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { AnswerResponse } from "@omnesis/types/privacy";
 
@@ -269,13 +277,39 @@ export const ANSWER_MCP_COMBINED_INSTRUCTIONS =
 /**
  * Registers the Answer tools. `firings` is whether the connection may ask
  * about its watch firings: only then does `ask_omnesis` take a `firingId` and
- * describe the firing's watch in its result.
+ * describe the firing's watch in its result. `approvals` offers an approval
+ * the answer waits on for the owner to decide in the agent's client
+ * (`chat-approval-tools.ts`); absent, the result asks the agent to send the
+ * owner to Omnesis.
  */
 export function registerAnswerMcpTools(
   server: McpServer,
   client: AnswerMcpClient,
-  { firings = false }: { firings?: boolean } = {},
+  {
+    firings = false,
+    approvals,
+  }: { firings?: boolean; approvals?: ChatApprovalsBinding | undefined } = {},
 ): void {
+  /**
+   * A result that names an approval: asked about in the client once, or
+   * returned with the card offered. `note` says what an answer received from
+   * the client did.
+   */
+  async function withApproval(
+    response: AnswerMcpResponse,
+    context: ChatApprovalCallContext,
+    note: string,
+    build: (extra: string) => ReturnType<typeof answerToolResult>,
+  ) {
+    if (!approvals || response.status !== "approval_required") return build(note);
+    const approval = await approvals.service.forAnswer(approvals.grantId, response.approvalId);
+    if (!approval) return build(note);
+    return (
+      offerChatApproval(approvals, context, [approval], response.taskId) ??
+      build(`${note}${chatApprovalCardText(context, [approval])}`)
+    );
+  }
+
   server.registerTool(
     "ask_omnesis",
     {
@@ -294,6 +328,23 @@ export function registerAnswerMcpTools(
     // The base input is the firing input without its optional `firingId`.
     async (args: z.output<typeof askOmnesisFiringInputSchema>, context) => {
       try {
+        // The answer to a form this tool asked for: read the task it was
+        // about rather than asking again.
+        const received = await receiveChatApproval(approvals, context);
+        if (received) {
+          const response = await client.getTask(received.subject, {
+            waitSeconds: received.outcome?.kind === "resolved" ? 5 : 0,
+            signal: context.mcpReq.signal,
+            citationsDeclared: parseCitationsMeta(context.mcpReq._meta),
+            pendingDeclared: context.mcpReq._meta?.[ANSWER_PENDING_META_KEY] === true,
+          });
+          return await withApproval(
+            response,
+            context,
+            received.outcome ? ` ${chatApprovalOutcomeText(received.outcome)}` : "",
+            (extra) => answerToolResult(response, undefined, undefined, extra),
+          );
+        }
         const nativeConversationId = parseNativeConversationMeta(context.mcpReq._meta);
         const citationsDeclared = parseCitationsMeta(context.mcpReq._meta);
         const submission = await client.submit(
@@ -315,10 +366,13 @@ export function registerAnswerMcpTools(
             pendingDeclared: context.mcpReq._meta?.[ANSWER_PENDING_META_KEY] === true,
           },
         );
-        return answerToolResult(
-          submission.response,
-          submission.profile ?? undefined,
-          submission.watch,
+        return await withApproval(submission.response, context, "", (extra) =>
+          answerToolResult(
+            submission.response,
+            submission.profile ?? undefined,
+            submission.watch,
+            extra,
+          ),
         );
       } catch (error) {
         return answerToolError(error);
@@ -343,13 +397,18 @@ export function registerAnswerMcpTools(
     async ({ taskId, waitSeconds }, context) => {
       try {
         const citationsDeclared = parseCitationsMeta(context.mcpReq._meta);
-        return answerToolResult(
-          await client.getTask(taskId, {
-            waitSeconds,
-            signal: context.mcpReq.signal,
-            citationsDeclared,
-            pendingDeclared: context.mcpReq._meta?.[ANSWER_PENDING_META_KEY] === true,
-          }),
+        const received = await receiveChatApproval(approvals, context);
+        const response = await client.getTask(received?.subject ?? taskId, {
+          waitSeconds: received ? (received.outcome?.kind === "resolved" ? 5 : 0) : waitSeconds,
+          signal: context.mcpReq.signal,
+          citationsDeclared,
+          pendingDeclared: context.mcpReq._meta?.[ANSWER_PENDING_META_KEY] === true,
+        });
+        return await withApproval(
+          response,
+          context,
+          received?.outcome ? ` ${chatApprovalOutcomeText(received.outcome)}` : "",
+          (extra) => answerToolResult(response, undefined, undefined, extra),
         );
       } catch (error) {
         return answerToolError(error);
@@ -373,16 +432,22 @@ function parseCitationsMeta(meta: Readonly<Record<string, unknown>> | undefined)
   return meta?.[ANSWER_CITATIONS_META_KEY] === true;
 }
 
+/**
+ * An Answer tool's result. `approvalNote` follows the result's text: what an
+ * in-client approval did, or how to show the approval card.
+ */
 export function answerToolResult(
   result: AnswerMcpResponse,
   profile?: AnswerProfileReport,
   watch?: AnswerFiringWatch,
+  approvalNote = "",
 ) {
+  const text = `${answerText(result)}${approvalNote}`;
   return {
     content: [
       {
         type: "text" as const,
-        text: watch ? `${answerText(result)}\n\n${firingWatchText(watch)}` : answerText(result),
+        text: watch ? `${text}\n\n${firingWatchText(watch)}` : text,
       },
     ],
     structuredContent: watch ? { ...result, watch } : result,

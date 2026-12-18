@@ -299,6 +299,51 @@
           it when you have approved. This continuation depends on the external agent following the
           tool instructions.
         </p>
+
+        <h3 id="approve-in-agent">Approving in the agent's app</h3>
+        <p>
+          You can also decide an approval inside the agent's own app, without switching to Omnesis.
+          This covers every approval the connection's own tool calls lead to. The
+          <strong>MCP elicitation</strong> setting of an access level that includes Answer decides
+          how. You choose it when you review or edit the level in the portal or the Omnesis app:
+        </p>
+        <ul>
+          <li>
+            <strong>Form mode</strong>, the default. An agent app that supports MCP elicitation
+            shows a short form in the conversation, once per request. An approval that needs your
+            passkey opens the approval page instead.
+          </li>
+          <li>
+            <strong>Link mode</strong>. The agent app opens the Omnesis approval page for the
+            request, and an approval card only links to it.
+          </li>
+          <li><strong>Disabled</strong>. Approvals are offered only in Omnesis.</li>
+        </ul>
+        <p>
+          An agent app that shows MCP Apps gets an Omnesis approval card in the conversation instead
+          of a form. The card shows who asks, for what purpose and why Omnesis held the request,
+          with Approve and Deny buttons, and it follows a decision you make elsewhere. An agent app
+          that supports neither leaves the decision to Omnesis. No in-chat surface shows a held
+          answer: the form, the card and the approval page link to Omnesis, where you can read it
+          before deciding.
+        </p>
+        <p>
+          The form and the card are drawn by the agent's app, so Omnesis cannot tell whether you or
+          the app answered them. Choose form mode for a level whose agent app you trust; link mode
+          keeps every decision on your gateway's own page.
+        </p>
+        <p>
+          The approval page lives at <code>/portal/approval-link</code> on your gateway's address.
+          The link names one request and decides nothing by itself. You decide there either while
+          signed in to the portal in that browser, or with the passkey you confirmed for the
+          gateway; a request that needs your passkey is approved only with it.
+        </p>
+        <p>
+          The first decision wins, wherever you make it: the agent's app, the Omnesis app, the
+          portal or an <a href="#approval-hook">approval service</a>. A form cannot be withdrawn
+          once the agent app shows it, so a form may stay open after you decided elsewhere; an
+          answer given in it afterwards, or after the request changed, is not applied.
+        </p>
         <p>
           Neither Answer nor Direct browses or searches the live internet: both answer only from
           data Omnesis has already captured. An agent that needs current outside facts, such as

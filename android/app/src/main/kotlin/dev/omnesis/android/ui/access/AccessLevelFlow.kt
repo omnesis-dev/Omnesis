@@ -8,7 +8,11 @@ import androidx.compose.ui.res.stringResource
 import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.*
 
-enum class AccessLevelPage { OVERVIEW, NAME, PERMISSIONS, ANSWER_DATA, DIRECT_CHOICE, DIRECT_DATA, FUTURE, RELEASE, WATCHES, REVIEW }
+/**
+ * The screens of the level flow. [ELICITATION] is never a step of a new level's walk: the level starts at the default
+ * and changes it from the review, as a saved level does from its page.
+ */
+enum class AccessLevelPage { OVERVIEW, NAME, PERMISSIONS, ANSWER_DATA, DIRECT_CHOICE, DIRECT_DATA, FUTURE, RELEASE, WATCHES, ELICITATION, REVIEW }
 /** The three capabilities in the order every list states them, so a capability keeps its place wherever they are listed. */
 internal val ACCESS_CAPABILITIES = listOf(AccessCapability.ANSWER, AccessCapability.DIRECT, AccessCapability.NOTES)
 /** A capability as an audience and a filter revision name it: "answer". */
@@ -56,12 +60,14 @@ internal fun AccessLevelPage.questionRes(creating: Boolean): Int = when (this) {
     AccessLevelPage.FUTURE -> R.string.access_flow_question_future
     AccessLevelPage.RELEASE -> R.string.access_flow_question_release
     AccessLevelPage.WATCHES -> R.string.access_flow_question_watches
+    AccessLevelPage.ELICITATION -> R.string.access_flow_question_elicitation
     AccessLevelPage.REVIEW -> if (creating) R.string.access_flow_question_review_create else R.string.access_flow_question_review_edit
 }
 @Composable
 internal fun AccessLevelPage.question(creating: Boolean): String = stringResource(questionRes(creating))
 internal val AccessLevelPage.subtitle: String? @Composable get() = when (this) {
     AccessLevelPage.DIRECT_CHOICE, AccessLevelPage.DIRECT_DATA -> stringResource(R.string.access_flow_direct_subtitle)
+    AccessLevelPage.ELICITATION -> stringResource(R.string.access_flow_elicitation_detail)
     else -> null
 }
 internal const val NO_PERMISSION_MESSAGE = "Choose at least one permission."
@@ -212,6 +218,26 @@ internal fun watchesReviewSummary(watches: AccessWatchApproval): String = when (
     AccessWatchApproval.POLICY -> "Keeps watches your privacy policy allows."
     AccessWatchApproval.ASK -> "Keeps watches you approve."
 }
+/** One way Answer's connections may ask for an approval inside the agent's app, as its decision offers it. */
+data class AccessMcpElicitationOption(val value: AccessMcpElicitation, @StringRes val titleRes: Int, @StringRes val detailRes: Int) {
+    val title: String @Composable get() = stringResource(titleRes)
+    val detail: String @Composable get() = stringResource(detailRes)
+}
+
+/** The choices in the portal's order, the default first. */
+internal val MCP_ELICITATION_OPTIONS = listOf(
+    AccessMcpElicitationOption(AccessMcpElicitation.FORM, R.string.access_flow_elicitation_form, R.string.access_flow_elicitation_form_detail),
+    AccessMcpElicitationOption(AccessMcpElicitation.LINK, R.string.access_flow_elicitation_link, R.string.access_flow_elicitation_link_detail),
+    AccessMcpElicitationOption(AccessMcpElicitation.DISABLED, R.string.access_flow_elicitation_disabled, R.string.access_flow_elicitation_disabled_detail),
+)
+
+/** Where this level's approvals are decided, in one line. */
+internal fun mcpElicitationSummary(mode: AccessMcpElicitation): String = when (mode) {
+    AccessMcpElicitation.FORM -> "Approve in the agent's app"
+    AccessMcpElicitation.LINK -> "Approve on an Omnesis page the agent links to"
+    AccessMcpElicitation.DISABLED -> "Approve in Omnesis only"
+}
+internal const val MCP_ELICITATION_TITLE = "MCP elicitation"
 internal val DIRECT_SAME_AS_ANSWER_LABEL: String @Composable get() = stringResource(R.string.access_flow_direct_same_as_answer)
 internal val DIRECT_OWN_LIST_LABEL: String @Composable get() = stringResource(R.string.access_flow_direct_own_list)
 
@@ -264,6 +290,7 @@ internal fun levelDecisions(name: String, rules: List<AccessGrantRule>, overview
     if (answer != null && (showWatches || answer.watches != AccessWatchApproval.OFF)) {
         add(AccessDecision(AccessLevelPage.WATCHES, "Watches", watchesReviewSummary(answer.watches)))
     }
+    answer?.let { add(AccessDecision(AccessLevelPage.ELICITATION, MCP_ELICITATION_TITLE, mcpElicitationSummary(it.mcpElicitationMode))) }
 }
 
 /** Whether the draft's Direct uses Answer's sources and filters, now and after later edits of Answer. */
@@ -312,10 +339,14 @@ internal fun AccessLevelDraft.changes(overview: AccessOverview): List<AccessLeve
     // A deliberate switch to or from Off should read "No watches" on the appropriate side.
     val stated = levelDecisions(previous.name, previous.rules, overview, directLinkedIn(previous.rules), showWatches = true) to
         levelDecisions(name.trim(), serializedRules, overview, directLinked, showWatches = true)
+    val oldAnswer = previous.rules.firstOrNull { it.capability == AccessCapability.ANSWER }
+    val newAnswer = rule(AccessCapability.ANSWER)
     return (before + after).map { it.page }.distinct().sortedBy { it.ordinal }.mapNotNull { page ->
-        // Two policies can share a name, so the release is compared as saved and not as stated.
+        // Two policies can share a name, so the release is compared as saved and not as stated. How approvals are
+        // offered changes only on an Answer held before and after; granting or withdrawing Answer is a permission change.
         val changed = page.capability()?.let { changedAccounts(it, overview).isNotEmpty() }
-            ?: if (page == AccessLevelPage.RELEASE) previous.rules.firstOrNull { it.capability == AccessCapability.ANSWER }
+            ?: if (page == AccessLevelPage.ELICITATION) oldAnswer != null && newAnswer != null && oldAnswer.mcpElicitationMode != newAnswer.mcpElicitationMode
+            else if (page == AccessLevelPage.RELEASE) previous.rules.firstOrNull { it.capability == AccessCapability.ANSWER }
                 .let { it?.release != rule(AccessCapability.ANSWER)?.release }
             else before.firstOrNull { it.page == page }?.value != after.firstOrNull { it.page == page }?.value
         if (!changed) return@mapNotNull null
