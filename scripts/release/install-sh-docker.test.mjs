@@ -2857,6 +2857,7 @@ describe("install.sh: the recorded install method", () => {
     ["omnesis.db", "already holds a native gateway"],
     ["headless-setup.json", "belongs to an installed CLI"],
     ["managed-installation.json", "managed by another application"],
+    ["desktop-install.json", "managed by another application"],
   ])("Docker leaves a profile with %s untouched", (file, reason) => {
     const name = "keep-native-" + file;
     const profile = join(prepareHome(name), ".config", "omnesis");

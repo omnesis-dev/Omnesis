@@ -24,6 +24,7 @@ import {
   readPairedDeviceFile,
   savePairedDeviceFile,
 } from "@omnesis/cloud-relay";
+import { SETUP_RECORD } from "../setup/journal.js";
 import { prepareDesktopInstall, readDesktopInstall } from "./bootstrap.js";
 import { setDesktopCollecting } from "./collecting.js";
 import { desktopSearchModel } from "./search-model.js";
@@ -58,7 +59,7 @@ export async function hasCommandLineSetup(home = homedir()): Promise<boolean> {
   const metadata = (path: string) => lstat(path).catch(() => undefined);
   if (!(await metadata(config))?.isDirectory() || !(await metadata(root))?.isDirectory())
     return false;
-  for (const name of [GATEWAY_STORE_FILE, "collector-token"]) {
+  for (const name of [GATEWAY_STORE_FILE, "collector-token", SETUP_RECORD]) {
     if ((await metadata(join(root, name)))?.isFile()) return true;
   }
   return false;

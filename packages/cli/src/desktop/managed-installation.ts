@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, rm, stat } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import {
@@ -64,14 +65,46 @@ export function desktopManagedInstallation(devices?: DesktopManagedDevices): Man
   };
 }
 
-async function readDeclared(profile: DesktopProfile): Promise<ManagedInstallation | undefined> {
+export async function readDesktopDeclaration(
+  profile: DesktopProfile,
+): Promise<ManagedInstallation | undefined> {
+  const path = join(profile.configDir, MANAGED_INSTALLATION_FILE);
+  const file = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw new Error("Cannot verify Desktop ownership of this installation");
+  });
+  if (!file) return undefined;
   try {
-    const text = await readFile(join(profile.configDir, MANAGED_INSTALLATION_FILE), "utf8");
-    const parsed = managedInstallationSchema.safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data : undefined;
+    const info = await file.stat();
+    if (
+      info.isFile() &&
+      info.nlink === 1 &&
+      info.uid === process.getuid?.() &&
+      (info.mode & 0o022) === 0 &&
+      info.size <= 64 * 1024
+    ) {
+      const bytes = Buffer.alloc(info.size + 1);
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+      if (bytesRead === info.size) {
+        const declaration = managedInstallationSchema.parse(
+          JSON.parse(bytes.toString("utf8", 0, bytesRead)),
+        );
+        if (
+          declaration.managerId === DESKTOP_MANAGER_ID &&
+          declaration.owns.some((item) => item.kind === "runtime")
+        )
+          return declaration;
+      }
+    }
   } catch {
-    return undefined;
+    // Never include the contents of a foreign declaration in a diagnostic.
+  } finally {
+    await file.close();
   }
+  throw new Error("Cannot verify Desktop ownership of this installation");
 }
 
 async function write(profile: DesktopProfile, declaration: ManagedInstallation): Promise<void> {
@@ -124,12 +157,11 @@ async function withDeclarationLock<T>(
 
 /**
  * Before the gateway starts: a declaration that is already the app's is kept, with the devices it
- * names, and a missing or unusable one is replaced by what the app owns before its devices are
- * known.
+ * names. Only a missing declaration may be initialized.
  */
 export async function ensureDesktopManagedInstallation(profile: DesktopProfile): Promise<void> {
   await withDeclarationLock(profile, async () => {
-    if ((await readDeclared(profile))?.managerId === DESKTOP_MANAGER_ID) return;
+    if (await readDesktopDeclaration(profile)) return;
     await write(profile, desktopManagedInstallation());
   });
 }
@@ -154,7 +186,7 @@ export async function ensureDesktopJoinedManagedInstallation(
 ): Promise<void> {
   const next = desktopJoinedManagedInstallation();
   await withDeclarationLock(profile, async () => {
-    const declared = await readDeclared(profile);
+    const declared = await readDesktopDeclaration(profile);
     if (declared && JSON.stringify(declared) === JSON.stringify(next)) return;
     await write(profile, next);
   });
@@ -173,7 +205,7 @@ export async function declareDesktopManagedDevices(
   // Status polling must leave the library directory untouched during backup review.
   // Creating even a temporary lock changes its ctime and invalidates the confirmation.
   const unchanged = async () =>
-    JSON.stringify(await readDeclared(profile)) === JSON.stringify(next);
+    JSON.stringify(await readDesktopDeclaration(profile)) === JSON.stringify(next);
   if (await unchanged()) return;
   const written = await withDeclarationLock(profile, async () => {
     if (await unchanged()) return false;
