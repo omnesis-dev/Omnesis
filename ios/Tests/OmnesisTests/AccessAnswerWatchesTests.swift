@@ -126,9 +126,9 @@ final class AccessAnswerWatchesTests: XCTestCase {
         XCTAssertEqual(accessWatchesReviewSummary(.ask), "Keeps watches you approve.")
 
         var level = decisions(prefill: watchesRules(.ask))
-        XCTAssertEqual(level.decisionLines.last?.value, "Keeps watches you approve.")
+        XCTAssertEqual(level.decisionLines.first { $0.step == .watches }?.value, "Keeps watches you approve.")
         level.setWatches(.off)
-        XCTAssertEqual(level.decisionLines.last?.value, "No watches")
+        XCTAssertEqual(level.decisionLines.first { $0.step == .watches }?.value, "No watches")
         XCTAssertFalse(level.releaseSummary.contains("watches"))
     }
 
@@ -149,8 +149,8 @@ final class AccessAnswerWatchesTests: XCTestCase {
         let flow = accessAuthorizationFlow(choice: nil, draft: level.draft)
         XCTAssertEqual(flow.suffix(3), [.release, .watches, .review])
         XCTAssertEqual(accessAuthorizationIndicatorSteps(flow), [.permissions, .data, .review])
-        XCTAssertEqual(level.decisionLines.last?.step, .watches)
-        XCTAssertEqual(level.decisionLines.last?.value, "No watches")
+        XCTAssertEqual(level.decisionLines.map(\.step).suffix(2), [.watches, .elicitation])
+        XCTAssertEqual(level.decisionLines.first { $0.step == .watches }?.value, "No watches")
         var navigation = AccessFlowNavigation(step: .release, started: true)
         navigation.advance(draft: level.draft, isEditing: false)
         XCTAssertEqual(navigation.step, .watches)
@@ -168,8 +168,8 @@ final class AccessAnswerWatchesTests: XCTestCase {
         level.setWatches(.off)
         let review = AccessLevelChangeReview(original: draft, draft: level.draft, overview: overview)
         XCTAssertEqual(review.changedTitles, [AccessDecisionTitle.watches])
-        XCTAssertEqual(level.decisionLines.last?.step, .watches)
-        XCTAssertEqual(level.decisionLines.last?.value, "No watches")
+        XCTAssertEqual(level.decisionLines.map(\.step).suffix(2), [.watches, .elicitation])
+        XCTAssertEqual(level.decisionLines.first { $0.step == .watches }?.value, "No watches")
         XCTAssertNil(try sentAnswer(level)["watches"])
     }
 
@@ -181,8 +181,8 @@ final class AccessAnswerWatchesTests: XCTestCase {
         editor.setWatches(.ask)
         let review = AccessLevelChangeReview(original: draft, draft: editor.draft, overview: overview)
         XCTAssertEqual(review.changedTitles, [AccessDecisionTitle.watches])
-        XCTAssertEqual(review.before.decisionLines.last?.value, "No watches")
-        XCTAssertEqual(review.after.decisionLines.last?.value, "Keeps watches you approve.")
+        XCTAssertEqual(review.before.decisionLines.first { $0.step == .watches }?.value, "No watches")
+        XCTAssertEqual(review.after.decisionLines.first { $0.step == .watches }?.value, "Keeps watches you approve.")
     }
 
     func testBlockedChoicePointsAtTheBoundaryThatNeedsReview() throws {

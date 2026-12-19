@@ -62,6 +62,16 @@ object AccessWatchApprovalSerializer : KSerializer<AccessWatchApproval> {
     override fun serialize(encoder: Encoder, value: AccessWatchApproval) = encoder.encodeString(value.wire)
 }
 
+/**
+ * How an Answer rule's connections may ask the owner to decide an approval inside the agent's own client: a form
+ * there, a link to the Omnesis approval page, or not at all. [FORM] is the default.
+ */
+enum class AccessMcpElicitation(val wire: String) {
+    FORM("form"),
+    LINK("link"),
+    DISABLED("disabled"),
+}
+
 @Serializable
 enum class AccessAnswerReleaseMode {
     @kotlinx.serialization.SerialName("reviewed") REVIEWED,
@@ -112,7 +122,16 @@ data class AccessGrantRule(
     val watches: AccessWatchApproval = AccessWatchApproval.OFF,
     val filterRevision: Int? = null,
     val scopePolicies: List<SourceFilter> = emptyList(),
+    /**
+     * Answer's in-client approval option, or null while the rule names none: absent on the wire, which is
+     * [AccessMcpElicitation.FORM], or a value this app does not know. Null is not sent, and the gateway then keeps what
+     * the level holds, so a rule carries a value only when the level held a known one or the owner chose one.
+     */
+    val mcpElicitation: AccessMcpElicitation? = null,
 ) {
+    /** How the rule's connections ask for approvals in the agent's app, the default when it names nothing. */
+    val mcpElicitationMode: AccessMcpElicitation get() = mcpElicitation ?: AccessMcpElicitation.FORM
+
     init {
         require(
             (capability == AccessCapability.ANSWER && release != null) ||
@@ -120,6 +139,9 @@ data class AccessGrantRule(
         ) { "Answer rules require a release policy; Direct and Notes rules cannot have one" }
         require(capability == AccessCapability.ANSWER || watches == AccessWatchApproval.OFF) {
             "Only Answer rules can keep watches"
+        }
+        require(capability == AccessCapability.ANSWER || mcpElicitation == null) {
+            "Only Answer rules offer approvals in the agent's app"
         }
         require(
             capability != AccessCapability.NOTES ||
@@ -150,6 +172,7 @@ private data class AccessGrantRuleWire(
     val filterRevision: Int? = null,
     val scopePolicies: List<SourceFilter> = emptyList(),
     val scopeSources: AccessSourceBoundary? = null,
+    val mcpElicitation: String? = null,
 )
 
 object AccessGrantRuleSerializer : KSerializer<AccessGrantRule> {
@@ -164,6 +187,8 @@ object AccessGrantRuleSerializer : KSerializer<AccessGrantRule> {
             wire.watches,
             wire.filterRevision,
             wire.scopePolicies,
+            // A value the gateway sends that this app does not know reads as no choice, so it is never sent back.
+            AccessMcpElicitation.entries.firstOrNull { it.wire == wire.mcpElicitation },
         )
     }
 
@@ -177,6 +202,7 @@ object AccessGrantRuleSerializer : KSerializer<AccessGrantRule> {
                 value.watches,
                 value.filterRevision,
                 value.scopePolicies,
+                mcpElicitation = value.mcpElicitation?.wire,
             ),
         )
     }

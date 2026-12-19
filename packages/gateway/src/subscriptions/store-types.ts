@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { InChatApprovalAuthority } from "../privacy/approval-authority.js";
 import type {
   SubscriptionApprovalDetail,
   SubscriptionApprovalInstructions,
@@ -183,7 +184,13 @@ export type SubscriptionApprovalResolvedBy =
   | { kind: "device"; deviceId: string | null; tokenId: string | null }
   | { kind: "policy" }
   | { kind: "operator" }
-  | { kind: "hook" };
+  | { kind: "hook" }
+  /**
+   * The owner, in the agent's own client or on the approval page it linked
+   * to. Stored as a device decision with no device behind it; the audit
+   * entry names the surface.
+   */
+  | { kind: "chat"; via: InChatApprovalAuthority };
 
 /** Exact grant material presented to an external approval service. */
 export interface SubscriptionApprovalHookSnapshot {

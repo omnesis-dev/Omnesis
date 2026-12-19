@@ -121,7 +121,7 @@ final class AccessLevelChangeReviewTests: XCTestCase {
             after: side("Not granted"),
             merged: []
         ))
-        XCTAssertEqual(review.unchangedLines.map(\.title), ["Name", "Answer data", "Answer release"])
+        XCTAssertEqual(review.unchangedLines.map(\.title), ["Name", "Answer data", "Answer release", "MCP elicitation"])
     }
 
     func testAnAccountReadableOnNeitherSideIsNotAChange() {
@@ -146,7 +146,7 @@ final class AccessLevelChangeReviewTests: XCTestCase {
             merged: []
         ))
         XCTAssertEqual(review.accountChange("direct", sourceId: chat.id).after.items, [workshop, maya])
-        XCTAssertEqual(review.unchangedLines.map(\.title), ["Name", "Answer data", "Answer release"])
+        XCTAssertEqual(review.unchangedLines.map(\.title), ["Name", "Answer data", "Answer release", "MCP elicitation"])
     }
 
     func testAFilterAddedToAnAccountSharingEverythingIsListedUnderAfter() {
@@ -319,7 +319,7 @@ extension AccessLevelChangeReviewTests {
             if let rule = draft.rule("answer") { draft.setRule(rule.replacing(release: .unreviewed)) }
         }
         XCTAssertEqual(review.changedTitles, ["Name", "Permissions", "Answer data", "Answer release"])
-        XCTAssertEqual(review.unchangedLines.map(\.title), ["Direct data", "New sources"])
+        XCTAssertEqual(review.unchangedLines.map(\.title), ["Direct data", "New sources", "MCP elicitation"])
     }
 
     func testAFilterThisEditorCannotExpressListsItsOwnItemsUnderEachSide() {
@@ -376,6 +376,9 @@ extension AccessLevelChangeReviewTests {
     func testOnlyTheNameChangedLeavesEveryOtherDecisionUnchanged() {
         let review = reviewing([answer, .direct(sources: accounts([mail]))]) { $0.name = "Updated helper" }
         XCTAssertEqual(review.changedTitles, ["Name"])
-        XCTAssertEqual(review.unchangedLines.map(\.title), ["Permissions", "Answer data", "Direct data", "New sources", "Answer release"])
+        XCTAssertEqual(
+            review.unchangedLines.map(\.title),
+            ["Permissions", "Answer data", "Direct data", "New sources", "Answer release", "MCP elicitation"]
+        )
     }
 }

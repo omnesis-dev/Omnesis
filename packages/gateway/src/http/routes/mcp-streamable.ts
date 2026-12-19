@@ -52,6 +52,10 @@ import { getMcpAnswerBoundary, submitAnswerBoundaryWithProfile } from "../answer
 import { BadRequestError, ForbiddenError, HttpError } from "../errors.js";
 import { eventsCapabilities, registerMcpEventsHandlers } from "../../mcp/events/server.js";
 import {
+  registerChatApprovalTools,
+  type ChatApprovalsBinding,
+} from "../../mcp/chat-approval-tools.js";
+import {
   envelopeCapabilities,
   EVENTS_ERROR,
   TEST_FIRING_PREFIX,
@@ -166,6 +170,18 @@ export interface McpStreamableRoutesDeps {
    * does not run the event log, which then offers no watch tools either.
    */
   mcpEvents?: McpEventsRouteDeps;
+  /**
+   * Approvals the owner decides in the agent's client. Absent, a connection's
+   * approvals are decided in Omnesis only, whatever its access level says.
+   */
+  chatApprovals?: () => Omit<ChatApprovalsBinding, "grantId" | "mode"> | undefined;
+}
+
+/** The approval-scoped identity of a call: its grant, and the host agent it speaks for. */
+function chatApprovalScope(grantId: string, caller: HostAnswerCaller | undefined): string {
+  return caller
+    ? `${grantId}\u0000${caller.issuer}\u0000${caller.person}\u0000${caller.agent}`
+    : grantId;
 }
 
 export interface McpEventsRouteDeps {
@@ -558,6 +574,21 @@ function createUnifiedHandler(
         watchService !== undefined &&
         deps.mcpEvents !== undefined &&
         deps.mcpEvents.isEnabled();
+      // How the access level lets this connection's approvals be decided in
+      // its client; a `disabled` level, or a gateway without the service,
+      // offers neither form nor card.
+      const elicitationMode = optionalStringExtra(auth, "mcpElicitation");
+      const chatApprovalDeps = deps.chatApprovals?.();
+      const chatApprovals: ChatApprovalsBinding | undefined =
+        chatApprovalDeps &&
+        answerAvailable &&
+        (elicitationMode === "form" || elicitationMode === "link")
+          ? {
+              ...chatApprovalDeps,
+              grantId: chatApprovalScope(stringExtra(auth, "grantId"), hostAnswerCallerExtra(auth)),
+              mode: elicitationMode,
+            }
+          : undefined;
       const unavailable = [
         hasNotes && !notesAvailable ? "Notes" : null,
         hasWatches && !watchesAvailable ? "Watches" : null,
@@ -573,6 +604,7 @@ function createUnifiedHandler(
         hasAnswer: answerAvailable,
         hasDirect: directAvailable,
         directInstructions: manifest?.instructions,
+        approvalsInChat: chatApprovals !== undefined,
         unavailable,
       });
       const server = new McpServer(
@@ -580,6 +612,7 @@ function createUnifiedHandler(
         {
           capabilities: {
             tools: { listChanged: false },
+            ...(chatApprovals ? { resources: { listChanged: false } } : {}),
             ...(watchesAvailable ? eventsCapabilities() : {}),
           },
           maxToolInputElements: MCP_TOOL_INPUT_ELEMENTS_LIMIT,
@@ -878,9 +911,10 @@ function createUnifiedHandler(
               );
             },
           },
-          { firings: firingService !== undefined },
+          { firings: firingService !== undefined, approvals: chatApprovals },
         );
       }
+      if (chatApprovals) registerChatApprovalTools(server, chatApprovals);
 
       if (directAvailable && manifest && deps.directBoundary) {
         registerDirectMcpTools(
@@ -1113,7 +1147,7 @@ function createUnifiedHandler(
               return { ...ticket, resource };
             },
           },
-          { push: eventsDialect !== null, hostBound: watchesHostBound },
+          { push: eventsDialect !== null, hostBound: watchesHostBound, approvals: chatApprovals },
         );
         registerEventStreamHandler(server, readDeps);
         registerEventPollHandler(server, readDeps);
@@ -1261,6 +1295,9 @@ function authInfo(
     const hasWatches = capabilities.some(
       (rule) => rule.capability === "answer" && rule.watches !== "off",
     );
+    const mcpElicitation = capabilities.find(
+      (rule) => rule.capability === "answer",
+    )?.mcpElicitation;
     return {
       token: auth.accessTokenId,
       clientId: auth.principalId,
@@ -1280,6 +1317,7 @@ function authInfo(
         ...(ticketResource ? { ticketResource } : {}),
         answer: String(answerAuthorization !== null),
         direct: String(directAuthorization !== null),
+        ...(mcpElicitation ? { mcpElicitation } : {}),
         ...(answerAuthorization
           ? { answerAuthorization: serializeCorpusAuthorization(answerAuthorization) }
           : {}),
@@ -1515,6 +1553,10 @@ function invocationFailureOutcome(
   return "failed";
 }
 
+const CHAT_APPROVALS_MCP_INSTRUCTIONS =
+  "When an Omnesis result names an approvalTicket, call show_approval with it so the user can approve or deny in this conversation; they may also decide in Omnesis. " +
+  "Only the user decides: never approve on their behalf.";
+
 function renderUnifiedInstructions(input: {
   hasNotes?: boolean;
   hasWatches?: boolean;
@@ -1527,6 +1569,8 @@ function renderUnifiedInstructions(input: {
   hasAnswer: boolean;
   hasDirect: boolean;
   directInstructions?: string;
+  /** The connection may offer its approvals for the user to decide in this client. */
+  approvalsInChat?: boolean;
   unavailable?: string[];
 }): string {
   const answerInstructions = input.hasAnswer
@@ -1553,6 +1597,7 @@ function renderUnifiedInstructions(input: {
           : WATCHES_MCP_INSTRUCTIONS
       : null,
     input.hasWatches && input.watchesHostBound ? WATCHES_HOST_MCP_INSTRUCTIONS : null,
+    input.approvalsInChat ? CHAT_APPROVALS_MCP_INSTRUCTIONS : null,
     unavailable,
   ]
     .filter((value): value is string => value !== null)

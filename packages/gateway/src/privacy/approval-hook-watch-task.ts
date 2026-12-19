@@ -16,6 +16,7 @@ import {
   type ApprovalHookPending,
 } from "./approval-hook.js";
 import { approvalHookReview } from "./approval-hook-review.js";
+import { declinedTaskReason } from "./approval-authority.js";
 import type { Db } from "../data/types.js";
 import type { WriteGate } from "../write-gate.js";
 
@@ -79,6 +80,9 @@ export function createWatchTaskApprovalHookAdapter(deps: {
     })();
   return {
     kind: "watch-task",
+    forWatch(watchId) {
+      return deps.isWatchesEnabled() ? read(watchId) : null;
+    },
     async list() {
       if (!deps.isWatchesEnabled()) return [];
       const result: ApprovalHookPending[] = [];
@@ -101,7 +105,7 @@ export function createWatchTaskApprovalHookAdapter(deps: {
       const pending = read(watchId);
       return pending?.id === id ? pending : null;
     },
-    async resolve(id, decision, pending) {
+    async resolve(id, decision, pending, authority) {
       if (!deps.isWatchesEnabled()) throw new ApprovalHookError(410, "Watches are disabled.");
       const guard = pending.guard as WatchTaskGuard | undefined;
       if (!guard || guard.hookId !== id)
@@ -114,6 +118,7 @@ export function createWatchTaskApprovalHookAdapter(deps: {
           askGrantId: guard.askGrantId,
           hookId: guard.hookId,
           actorTokenId: null,
+          authority,
           now: now(),
         });
         if (!confirmed) throw new ApprovalHookError(410, "The Claude task is no longer waiting.");
@@ -121,9 +126,10 @@ export function createWatchTaskApprovalHookAdapter(deps: {
       }
       const removed = await deps.writeGate.removeWatchHook({
         watchId: guard.watchId,
-        reason: "declined through the approval hook",
+        reason: declinedTaskReason(authority),
         awaitingHookId: guard.hookId,
         actorTokenId: null,
+        authority,
         now: now(),
       });
       if (!removed) throw new ApprovalHookError(410, "The Claude task is no longer waiting.");

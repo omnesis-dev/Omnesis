@@ -16,6 +16,7 @@ enum AccessStepCopy {
         case .future: String(localized: "What about new sources?")
         case .release: String(localized: "How should answers be released?")
         case .watches: String(localized: "Can agents keep watches?")
+        case .elicitation: accessMcpElicitationQuestion
         case .review: String(localized: "Review your changes")
         }
     }
@@ -23,6 +24,7 @@ enum AccessStepCopy {
     static func subtitle(_ step: AccessFlowStep) -> String? {
         switch step {
         case .watches: accessWatchesDetail
+        case .elicitation: accessMcpElicitationDetail
         case .directData, .directChoice:
             String(localized: "Direct allows the agent to read allowed original records directly without Answer’s privacy review.")
         default: nil
@@ -210,6 +212,7 @@ struct AccessDecisionControls: View {
         case .future: AccessNewSourcesStep(decisions: $decisions)
         case .release: AccessReleaseStep(decisions: $decisions, readPolicy: readPolicy)
         case .watches: AccessWatchesChoice(decisions: $decisions, changeAccess: changeAccess)
+        case .elicitation: AccessMcpElicitationChoice(decisions: $decisions)
         case .overview, .name, .review: EmptyView()
         }
     }
@@ -374,6 +377,24 @@ struct AccessWatchesChoice: View {
     }
 }
 
+/// How Answer's connections may ask for an approval inside the agent's own client. Choosing never changes what
+/// Answer reads.
+struct AccessMcpElicitationChoice: View {
+    @Binding var decisions: AccessDraftDecisions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AccessUI.cardGap) {
+            ForEach(accessMcpElicitationOptions, id: \.value) { option in
+                Button { decisions.setMcpElicitation(option.value) } label: {
+                    AccessOptionCard(title: option.title, detail: option.detail, selected: decisions.mcpElicitation == option.value)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("access-answer-elicitation-\(option.value.rawValue)")
+            }
+        }
+    }
+}
+
 /// The level's decisions as rows: each with its value and, where the host lets it change, the way into it.
 @available(iOS 17.0, *)
 struct AccessDecisionRows: View {
@@ -483,6 +504,9 @@ private struct AccessDecisionStepsPreview: View {
 
 @available(iOS 17.0, *)
 #Preview("Release") { AccessDecisionStepsPreview(step: .release) }
+
+@available(iOS 17.0, *)
+#Preview("MCP elicitation") { AccessDecisionStepsPreview(step: .elicitation) }
 
 @available(iOS 17.0, *)
 #Preview("Decision rows") { AccessDecisionStepsPreview(step: .overview) }

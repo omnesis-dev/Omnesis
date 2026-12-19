@@ -28,9 +28,11 @@ import {
   sourceBoundaryError,
   answerReadsEverySource,
   keepsWatches,
+  ruleMcpElicitation,
   ruleWatches,
   sharedScopePolicies,
   watchesError,
+  withMcpElicitation,
   withWatches,
 } from "../../components/grant-builder-state.js";
 import { copyRuleFilters } from "../../components/source-filter-state.js";
@@ -38,6 +40,7 @@ import { LevelDataDecision } from "./level-data-decision.js";
 import { LevelDecisionSummary } from "./level-review.js";
 import {
   dataDecisionCapability,
+  decidedAtReview,
   directFollowsAnswer,
   directMirrorsAnswer,
   levelDecisionPath,
@@ -60,6 +63,8 @@ function levelDecisionQuestion(step) {
       return [t("access.flow.question.release"), ""];
     case "watches":
       return [t("access.flow.question.watches"), t("access.grant.watchesHelp")];
+    case "elicitation":
+      return [t("access.flow.question.elicitation"), t("access.flow.elicitation.help")];
   }
 }
 function InfoTip({ id, label, children }) {
@@ -228,6 +233,34 @@ function WatchesDecision({ rules, disabled, onChange, onOpenDecision }) {
   </div>`;
 }
 
+/**
+ * How this level's connections may ask the owner to decide an approval inside
+ * the agent's own client: a form there, a link to the Omnesis approval page,
+ * or not at all. Clients that render MCP Apps show the approval card instead
+ * of a form, unless this is off.
+ */
+function ElicitationDecision({ rules, disabled, onChange }) {
+  const mode = ruleMcpElicitation(rules.answer);
+  return html`<div class="guided-choices" role="radiogroup" aria-label=${t("access.flow.question.elicitation")}>
+    ${[
+      ["form", t("access.flow.elicitation.form"), t("access.flow.elicitation.formHelp")],
+      ["link", t("access.flow.elicitation.link"), t("access.flow.elicitation.linkHelp")],
+      ["disabled", t("access.flow.elicitation.disabled"), t("access.flow.elicitation.disabledHelp")],
+    ].map(
+      ([value, label, detail]) => html`<label class=${`guided-choice${mode === value ? " is-selected" : ""}`}
+        ><input
+          type="radio"
+          name="level-elicitation"
+          value=${value}
+          checked=${mode === value}
+          disabled=${disabled}
+          onChange=${() => onChange(withMcpElicitation(rules.answer, value))}
+        /><span><strong>${label}</strong><small>${detail}</small></span></label
+      >`,
+    )}
+  </div>`;
+}
+
 /** What stops one decision from being left as it stands; empty when nothing does. */
 function levelDecisionError(step, rules, sources) {
   if (step === "permissions") return hasCapability(rules) ? "" : noCapabilityMessage();
@@ -300,8 +333,10 @@ export function useNewLevelWalk({ step, onStep, rules, linkDirect, offerWatches 
   const watchesOffered = useRef(false);
   if (rules.answer && (offerWatches || keepsWatches(rules))) watchesOffered.current = true;
   const path = levelDecisionPath(rules, !linkDirect, { offerWatches: watchesOffered.current });
-  const current = path.includes(step) ? step : path[0];
-  const position = path.indexOf(current);
+  // A decision settled at the review opens only as a correction from it, then returns there.
+  const fromReview = correction.current !== null && decidedAtReview(step, rules);
+  const current = path.includes(step) || fromReview ? step : path[0];
+  const position = fromReview ? path.length - 1 : path.indexOf(current);
   return {
     path,
     current,
@@ -526,6 +561,13 @@ export function LevelDecision({
           : null
       }
       ${step === "release" ? html`<${AnswerRelease} rule=${rules.answer} policies=${policies} disabled=${disabled} onChange=${(value) => update("answer", value)} />` : null}
+      ${step === "elicitation" && rules.answer
+        ? html`<${ElicitationDecision}
+            rules=${rules}
+            disabled=${disabled}
+            onChange=${(value) => update("answer", value)}
+          />`
+        : null}
       ${step === "watches" && rules.answer
         ? html`<${WatchesDecision}
             rules=${rules}

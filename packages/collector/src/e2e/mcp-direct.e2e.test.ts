@@ -5,6 +5,7 @@ import "./synth-env.js";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { ANSWER_TOOL_NAMES } from "./mcp-tool-names.js";
 import {
   authorizeMcpClient,
   revokeAccess,
@@ -828,10 +829,9 @@ describe("Direct MCP OAuth — synthetic-corpus gateway", () => {
       capabilities: ["answer"],
     });
     try {
-      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual([
-        "ask_omnesis",
-        "get_answer_status",
-      ]);
+      expect((await authorized.client.listTools()).tools.map((tool) => tool.name)).toEqual(
+        ANSWER_TOOL_NAMES,
+      );
       const answerOnlyToken = authorized.provider.savedTokens?.access_token;
       const expandedRevision = await updateAccessGrant(
         harness.gatewayUrl,
@@ -851,7 +851,7 @@ describe("Direct MCP OAuth — synthetic-corpus gateway", () => {
         (await authorized.client.listTools(undefined, { cacheMode: "refresh" })).tools.map(
           (tool) => tool.name,
         ),
-      ).toEqual(["ask_omnesis", "get_answer_status", ...STABLE_DIRECT_TOOL_NAMES]);
+      ).toEqual([...ANSWER_TOOL_NAMES, ...STABLE_DIRECT_TOOL_NAMES]);
       expect(authorized.provider.savedTokens?.access_token).not.toBe(answerOnlyToken);
       expect(authorized.provider.authorizationRedirects).toBe(1);
       expect(
@@ -892,7 +892,7 @@ describe("Direct MCP OAuth — synthetic-corpus gateway", () => {
         (await authorized.client.listTools(undefined, { cacheMode: "refresh" })).tools.map(
           (tool) => tool.name,
         ),
-      ).toEqual(["ask_omnesis", "get_answer_status"]);
+      ).toEqual(ANSWER_TOOL_NAMES);
       expect(authorized.provider.savedTokens?.access_token).not.toBe(combinedAccessToken);
       expect(authorized.provider.authorizationRedirects).toBe(1);
 

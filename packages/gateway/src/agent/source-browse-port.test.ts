@@ -132,6 +132,7 @@ function authorization(filtered = true) {
         sourceIds: [sourceId],
         releaseMode: "reviewed",
         watches: "off",
+        mcpElicitation: "form",
         policyFamilyId: "family",
         policyRevision: "revision",
         privacyPolicy: null,

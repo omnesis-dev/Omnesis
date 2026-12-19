@@ -69,6 +69,7 @@ function rule(
     policyFamilyId: null,
     policyRevision: null,
     watches: "off",
+    mcpElicitation: "form",
     privacyPolicy: null,
     ...release,
   };
@@ -143,6 +144,23 @@ describe("intersectCapabilities", () => {
         [rule("answer", "denylist", ["mail:alpha"], ask)],
       ]),
     ).toEqual([rule("answer", "denylist", ["mail:alpha"])]);
+  });
+
+  it("offers in-client approvals under the strictest mode every set allows", () => {
+    const link = { mcpElicitation: "link" as const };
+    const disabled = { mcpElicitation: "disabled" as const };
+    expect(
+      intersectCapabilities([[rule("answer", "all")], [rule("answer", "all", [], link)]]),
+    ).toEqual([rule("answer", "all", [], link)]);
+    expect(
+      intersectCapabilities([
+        [rule("answer", "all", [], link)],
+        [rule("answer", "all", [], disabled)],
+      ]),
+    ).toEqual([rule("answer", "all", [], disabled)]);
+    expect(intersectCapabilities([[rule("answer", "all")], [rule("answer", "all")]])).toEqual([
+      rule("answer", "all"),
+    ]);
   });
 
   it("keeps no watches once another set's filter narrows Answer", () => {

@@ -8,11 +8,12 @@ import { DEFAULT_PRIVACY_POLICY_FAMILY_ID } from "@omnesis/types/privacy";
 import { activeAccessTokenPredicate } from "./active-access-token.js";
 import { getOAuthClient, oauthClientAuthenticates } from "./store-clients.js";
 import { appendAudit, getActiveCredential, hashSecret, issueTokenPair } from "./store-helpers.js";
-import { parseStringArray } from "./store-rules.js";
+import { DEFAULT_MCP_ELICITATION, parseStringArray } from "./store-rules.js";
 import { isScopeQuarantined } from "./scope-quarantine.js";
 import { readScopeState } from "./scope-policy-store.js";
 import type {
   AccessCapability,
+  McpElicitationMode,
   WatchApprovalMode,
   AccessGrantCapability,
   OAuthClientCredentials,
@@ -195,6 +196,7 @@ function lookupPrincipalAccessTokenSnapshot(
         release_mode: "reviewed" | "unreviewed" | null;
         policy_family_id: string | null;
         watches: WatchApprovalMode;
+        mcp_elicitation: McpElicitationMode;
         policy_revision: string | null;
         policy_archived_at: number | null;
       }
@@ -205,7 +207,7 @@ function lookupPrincipalAccessTokenSnapshot(
          c.id AS credential_id, c.oauth_client_id, c.execution_device_id,
          g.id AS grant_id, p.id AS principal_id, p.name AS principal_name,
          cap.capability, cap.source_mode, cap.source_ids,
-         cap.release_mode, cap.policy_family_id, cap.watches,
+         cap.release_mode, cap.policy_family_id, cap.watches, cap.mcp_elicitation,
          ps.revision AS policy_revision, pf.archived_at AS policy_archived_at
        FROM oauth_access_tokens t
        JOIN principal_credentials c ON c.id = t.credential_id
@@ -237,6 +239,7 @@ function lookupPrincipalAccessTokenSnapshot(
       (row.source_mode === "all" && sourceIds.length !== 0) ||
       (row.capability === "notes" && (row.source_mode !== "all" || sourceIds.length !== 0)) ||
       (row.capability !== "answer" && row.watches !== "off") ||
+      (row.capability !== "answer" && row.mcp_elicitation !== DEFAULT_MCP_ELICITATION) ||
       (row.capability !== "answer"
         ? row.release_mode !== null || row.policy_family_id !== null
         : !(
@@ -258,6 +261,7 @@ function lookupPrincipalAccessTokenSnapshot(
       policyFamilyId: row.policy_family_id,
       policyRevision: row.policy_revision,
       watches: row.watches,
+      mcpElicitation: row.mcp_elicitation,
       privacyPolicy:
         row.policy_family_id === DEFAULT_PRIVACY_POLICY_FAMILY_ID
           ? "default"

@@ -15,6 +15,12 @@ export function capabilityName(capability) {
   const key = CAPABILITY_NAME_KEYS[capability];
   return key ? t(key) : undefined;
 }
+/**
+ * How an Answer rule's connections may ask for an approval inside the agent's
+ * own client: a form there, a link to the Omnesis approval page, or not at
+ * all. `form` is the default.
+ */
+export const MCP_ELICITATION_MODES = ["form", "link", "disabled"];
 /** The values of an Answer rule's `watches` option; `off` is the default and is never sent. */
 export const WATCH_APPROVAL_MODES = ["off", "policy", "ask"];
 export const DEFAULT_POLICY_FAMILY_ID = "00000000-0000-4000-8000-000000000001";
@@ -259,6 +265,20 @@ export function watchesApprovalPhrase(rule) {
     default:
       return null;
   }
+}
+
+/** An Answer rule's in-client approval option; anything unrecognised, or absent, is `form`. */
+export function ruleMcpElicitation(rule) {
+  return MCP_ELICITATION_MODES.includes(rule?.mcpElicitation) ? rule.mcpElicitation : "form";
+}
+
+/**
+ * The Answer rule with its in-client approval option set. The rule then sends
+ * the option explicitly, `form` included; a rule that never chose one sends
+ * nothing, and the gateway keeps what the level holds.
+ */
+export function withMcpElicitation(rule, mode) {
+  return { ...rule, mcpElicitation: mode };
 }
 
 /** The Answer rule with its watches option set; `off` removes it. */

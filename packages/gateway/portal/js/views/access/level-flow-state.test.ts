@@ -174,7 +174,19 @@ test("a level's decisions are listed in one order, with the ones either side of 
     "direct-data",
     "future",
     "release",
+    "elicitation",
   ]);
+});
+
+test("how approvals are offered in the agent's app is an Answer decision taken at the review", () => {
+  expect(levelDecisions([{ answer }])).toContain("elicitation");
+  expect(levelDecisions([{ direct }])).not.toContain("elicitation");
+  expect(levelDecisionPath({ answer })).not.toContain("elicitation");
+  expect(changedLevelDecisions({ answer }, { answer: { ...answer, mcpElicitation: "link" } }, sources)).toEqual([
+    "elicitation",
+  ]);
+  // A rule that never chose sends nothing and reads as the default.
+  expect(changedLevelDecisions({ answer }, { answer: { ...answer, mcpElicitation: "form" } }, sources)).toEqual([]);
 });
 
 test("watches are a decision of their own after the release, while offered or kept", () => {
@@ -186,6 +198,7 @@ test("watches are a decision of their own after the release, while offered or ke
     "future",
     "release",
     "watches",
+    "elicitation",
   ]);
   // Kept watches stay a decision with the feature off, so they can be turned off.
   expect(levelDecisions([{ answer: watching }])).toContain("watches");

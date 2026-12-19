@@ -265,6 +265,8 @@ interface AccessLevelRuleDto {
   release?: { mode: "reviewed"; policyFamilyId: string } | { mode: "unreviewed" };
   /** Answer only; absent means off. */
   watches?: "off" | "policy" | "ask";
+  /** Answer only: how approvals are offered in the agent's own app; absent means form. */
+  mcpElicitation?: "disabled" | "link" | "form";
 }
 
 export interface AccessLevelsOverviewDto {
@@ -337,7 +339,16 @@ export function formatAccessLevels(overview: AccessLevelsOverviewDto): string[] 
           : rule.watches === "policy"
             ? " · keeps watches the privacy policy approves"
             : "";
-      lines.push(`  ${rule.capability}${reach}${release}${watches}`);
+      const elicitation =
+        // Only a choice away from the default (in the agent's app) is worth a line.
+        rule.capability !== "answer"
+          ? ""
+          : rule.mcpElicitation === "disabled"
+            ? " · approvals only in Omnesis"
+            : rule.mcpElicitation === "link"
+              ? " · approvals on the approval page"
+              : "";
+      lines.push(`  ${rule.capability}${reach}${release}${watches}${elicitation}`);
     }
     if (devices.length > 0) {
       lines.push(

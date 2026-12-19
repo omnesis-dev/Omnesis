@@ -143,8 +143,9 @@ export function writeLevelCapabilities(db: Db, levelId: string, rules: StoredGra
   db.prepare("DELETE FROM access_level_capabilities WHERE level_id = ?").run(levelId);
   const insert = db.prepare(
     `INSERT INTO access_level_capabilities (
-       level_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches
-     ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       level_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches,
+       mcp_elicitation
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const rule of rules) {
     const scope: StoredScopeState | null = rule.filterRevision
@@ -165,6 +166,7 @@ export function writeLevelCapabilities(db: Db, levelId: string, rules: StoredGra
       rule.releaseMode,
       rule.policyFamilyId,
       rule.watches,
+      rule.mcpElicitation,
     );
   }
 }
@@ -197,9 +199,11 @@ export function createGrantOnLevel(
   ).run(id, principalId, name.trim(), now, now, expiresAt, levelId);
   db.prepare(
     `INSERT INTO access_grant_capabilities (
-       grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches
+       grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches,
+       mcp_elicitation
      )
-     SELECT ?, capability, source_mode, source_ids, release_mode, policy_family_id, watches
+     SELECT ?, capability, source_mode, source_ids, release_mode, policy_family_id, watches,
+            mcp_elicitation
        FROM access_level_capabilities WHERE level_id = ?`,
   ).run(id, levelId);
   db.prepare(

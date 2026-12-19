@@ -214,6 +214,8 @@ import { mountPrivacyRoutes } from "./http/routes/privacy.js";
 import { mountApprovalHookRoutes } from "./http/routes/approval-hook.js";
 import { ApprovalHookService } from "./privacy/approval-hook.js";
 import { createApprovalHookAdapters } from "./privacy/approval-hook-adapters.js";
+import { ChatApprovalService } from "./privacy/chat-approvals.js";
+import { approvalLinkUrl, mountApprovalLinkRoutes } from "./http/approval-link.js";
 import { createWatchInstructionsApprovalHookAdapter } from "./privacy/approval-hook-instructions.js";
 import { createWatchTaskApprovalHookAdapter } from "./privacy/approval-hook-watch-task.js";
 import { mountInstructionsRoutes } from "./http/routes/instructions.js";
@@ -2342,6 +2344,10 @@ export function createServer(
   }
   mountAgentRoutes(app, agentDeps);
   const eventStreamTiming = eventStreamTimingFromEnv(process.env);
+  // Built with the approval adapters below; MCP calls read it per request.
+  let chatApprovalService: ChatApprovalService | undefined;
+  const gatewayOrigin = () =>
+    opts?.cloudRelayManagement?.accountPairingIdentity?.()?.enrollment.gatewayPasskey?.()?.origin;
   const mcpHttpRuntime = mountMcpStreamableRoutes(app, {
     notesRuntime: () => getOmnesisNotesRuntime(),
     directBoundary: directMcpBoundary,
@@ -2361,6 +2367,23 @@ export function createServer(
     recordDirectAuditEvent: async (input) => {
       await w.appendDirectAuditEvent(input);
     },
+    chatApprovals: () =>
+      chatApprovalService
+        ? {
+            service: chatApprovalService,
+            linkUrl: (linkId) => {
+              const origin = gatewayOrigin() ?? opts?.publicAddress?.baseUrl();
+              return origin ? approvalLinkUrl(origin, linkId) : undefined;
+            },
+            omnesisUrl: (view) => {
+              const base = opts?.publicAddress?.baseUrl() ?? gatewayOrigin();
+              return base && view.kind === "answer"
+                ? new URL(`/portal/audit/approvals/${encodeURIComponent(view.approvalId)}`, base)
+                    .href
+                : undefined;
+            },
+          }
+        : undefined,
     ...(opts?.connectionWatches ? { connectionWatches: opts.connectionWatches } : {}),
     ...(opts?.connectionWatches && opts.mcpEventsTransport
       ? {
@@ -2467,29 +2490,59 @@ export function createServer(
         })
       : undefined);
   if (subscriptionService) opts?.onSubscriptionService?.(subscriptionService);
+  // Every approval the owner decides, adapted to its own decision path: the
+  // approval hook and the agent's client decide through the same adapters.
+  const approvalAdapters = agentDeps.privacyAdminService
+    ? [
+        ...createApprovalHookAdapters({
+          privacyAdminService: agentDeps.privacyAdminService,
+          subscriptionService,
+          isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+        }),
+        createWatchInstructionsApprovalHookAdapter({
+          db,
+          writeGate: w,
+          isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+        }),
+        createWatchTaskApprovalHookAdapter({
+          db,
+          writeGate: w,
+          isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+        }),
+      ]
+    : undefined;
+  /** After a decision outside the owner's apps: tell the portal and every agent that keeps a watch. */
+  const approvalsDecidedElsewhere = () => {
+    portalSignals.publish("answers");
+    portalSignals.publish("watches");
+    // A decision on a watch or on its instructions reaches the agent that
+    // keeps it; the decision does not say which watch, so every one is checked.
+    void opts
+      ?.connectionWatches?.()
+      ?.publishLifecycleChanges()
+      .catch((error: unknown) => {
+        log.warn(
+          `Could not publish watch lifecycle: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+  };
   const approvalHook =
-    opts?.configDir && agentDeps.privacyAdminService
-      ? new ApprovalHookService({
-          configDir: opts.configDir,
-          adapters: [
-            ...createApprovalHookAdapters({
-              privacyAdminService: agentDeps.privacyAdminService,
-              subscriptionService,
-              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
-            }),
-            createWatchInstructionsApprovalHookAdapter({
-              db,
-              writeGate: w,
-              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
-            }),
-            createWatchTaskApprovalHookAdapter({
-              db,
-              writeGate: w,
-              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
-            }),
-          ],
-        })
+    opts?.configDir && approvalAdapters
+      ? new ApprovalHookService({ configDir: opts.configDir, adapters: approvalAdapters })
       : undefined;
+  if (approvalAdapters) {
+    chatApprovalService = new ChatApprovalService({
+      adapters: approvalAdapters,
+      watchApprovalNeedsPasskey: () =>
+        opts?.cloudRelayManagement?.accountPairingIdentity?.()?.enrollment.stepUpRequired?.() ??
+        false,
+      onDecided: approvalsDecidedElsewhere,
+    });
+    mountApprovalLinkRoutes(app, {
+      service: chatApprovalService,
+      enrollment: () => opts?.cloudRelayManagement?.accountPairingIdentity?.()?.enrollment,
+    });
+  }
   let approvalHookClosed = false;
   const approvalHookReady = approvalHook
     ?.load()
@@ -2503,20 +2556,7 @@ export function createServer(
   mountApprovalHookRoutes(app, {
     service: approvalHook,
     ready: approvalHookReady,
-    onDecided: () => {
-      portalSignals.publish("answers");
-      portalSignals.publish("watches");
-      // A decision on a watch or on its instructions reaches the agent that
-      // keeps it; the hook does not say which watch, so every one is checked.
-      void opts
-        ?.connectionWatches?.()
-        ?.publishLifecycleChanges()
-        .catch((error: unknown) => {
-          log.warn(
-            `Could not publish watch lifecycle: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
-    },
+    onDecided: approvalsDecidedElsewhere,
   });
   mountSubscriptionRoutes(app, {
     isEnabled: () => labFeatureEnabled(db, "watches"),

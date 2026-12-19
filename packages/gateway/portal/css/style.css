@@ -20516,6 +20516,23 @@ summary.decision-card-head {
 /* The change an app asks the owner to confirm on /portal/step-up, in the gateway's words. */
 .step-up-action { margin: 12px 0 0; font-size: 1.15rem; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
 a.login-button { display: block; box-sizing: border-box; text-align: center; text-decoration: none; }
+/* An approval an agent's client sent the owner to decide on /portal/approval-link. */
+.approval-link-card { max-width: 520px; text-align: left; }
+.approval-link-summary { margin: 12px 0 0; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+.approval-link-details { margin: 14px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.approval-link-detail { padding: 10px 12px; border-radius: 8px; background: var(--bg-tertiary); border: 1px solid var(--border-light); }
+.approval-link-detail dt,
+.approval-link-reasons strong { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-muted); }
+.approval-link-detail dd { margin: 2px 0 0; font-size: 14px; line-height: 1.45; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-link-reasons { margin: 14px 0 0; }
+.approval-link-reasons ul { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
+.approval-link-actions { display: flex; gap: 10px; }
+.approval-link-actions .login-button.secondary { background: transparent; color: var(--text-primary); border: 1px solid var(--border); }
+.approval-link-actions .login-button.secondary:hover:not(:disabled) { background: var(--bg-hover); }
+.approval-link-outcome { margin: 16px 0 0; font-size: 15px; font-weight: 600; }
+.approval-link-outcome.approved { color: var(--success); }
+.approval-link-outcome.denied,
+.approval-link-outcome.expired { color: var(--danger); }
 /* A six-digit code reads as two groups of three. */
 .cloud-pairing-code > span + span { margin-left: 0.35em; }
 .cloud-pairing-email { display: block; margin: 2px 0; font-size: 15px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }

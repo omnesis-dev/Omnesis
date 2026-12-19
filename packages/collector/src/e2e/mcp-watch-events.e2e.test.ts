@@ -27,6 +27,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { ANSWER_TOOL_NAMES } from "./mcp-tool-names.js";
 import {
   startOpenAiServer,
   type OpenAiServerHandle,
@@ -566,7 +567,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
     ]);
 
     const plainTools = (await answerOnly.client.listTools()).tools.map((tool) => tool.name);
-    expect(plainTools).toEqual(["ask_omnesis", "get_answer_status"]);
+    expect(plainTools).toEqual(ANSWER_TOOL_NAMES);
     const plainCapabilities = (await initializeCapabilities(answerOnly)) ?? {};
     expect(plainCapabilities["tools"]).toBeDefined();
     expect(plainCapabilities["events"]).toBeUndefined();

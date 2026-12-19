@@ -23,6 +23,7 @@ import { appendAudit } from "../access/store-helpers.js";
 import { ANCHOR_ORDER } from "../watch/anchor-order.js";
 import { hostWatchAgentOfColumns, watchKeeperLive } from "./host-watch-agent.js";
 import type { Db } from "../data/types.js";
+import type { ApprovalDecisionAuthority } from "../privacy/approval-authority.js";
 
 /** The longest instructions a watch keeps. */
 export const MAX_WATCH_INSTRUCTIONS_CHARS = 2_000;
@@ -233,7 +234,7 @@ function audit(
     grantId: string;
     watchId: string;
     actorTokenId?: string | null;
-    authority?: "hook";
+    authority?: ApprovalDecisionAuthority;
     now: number;
   },
 ): void {
@@ -396,7 +397,10 @@ export function decideWatchInstructionsChange(
     changeId: string;
     decision: "approve" | "keep";
     actorTokenId: string | null;
+    /** The exact change the deciding surface showed; refused once it has moved on. */
     hookSnapshot?: WatchInstructionsHookSnapshot;
+    /** Where the decision was made, when not in the owner's own Omnesis app. */
+    authority?: ApprovalDecisionAuthority;
     now: number;
   },
 ): DecideWatchInstructionsChangeResult {
@@ -435,7 +439,7 @@ export function decideWatchInstructionsChange(
       grantId: row.access_grant_id,
       watchId: input.watchId,
       actorTokenId: input.actorTokenId,
-      ...(input.hookSnapshot ? { authority: "hook" as const } : {}),
+      ...(input.authority ? { authority: input.authority } : {}),
       now: input.now,
     });
     return {

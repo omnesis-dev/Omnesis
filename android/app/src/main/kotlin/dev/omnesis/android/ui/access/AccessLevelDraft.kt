@@ -135,6 +135,11 @@ data class AccessLevelDraft(
     val watches: AccessWatchApproval get() = rule(AccessCapability.ANSWER)?.watches ?: AccessWatchApproval.OFF
     fun withWatches(watches: AccessWatchApproval): AccessLevelDraft =
         rule(AccessCapability.ANSWER)?.let { setRule(it.copy(watches = watches)) } ?: this
+    /** How Answer's connections ask for approvals in the agent's app; [AccessMcpElicitation.FORM] when Answer is not held. */
+    val mcpElicitation: AccessMcpElicitation get() = rule(AccessCapability.ANSWER)?.mcpElicitationMode ?: AccessMcpElicitation.FORM
+    /** Records the choice on Answer, so the level sends it, [AccessMcpElicitation.FORM] included. */
+    fun withMcpElicitation(mode: AccessMcpElicitation): AccessLevelDraft =
+        rule(AccessCapability.ANSWER)?.let { setRule(it.copy(mcpElicitation = mode)) } ?: this
     /**
      * Show the Watches step when the gateway offers watches or the level
      * keeps or kept them, so they can be seen and turned off.
