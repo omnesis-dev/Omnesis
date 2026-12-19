@@ -9,6 +9,8 @@ import SwiftUI
 struct DesktopSetupChecklist: View {
     @Environment(DesktopStore.self) private var store
     @State private var model: ModelDisplay?
+    @State private var overview: ModelsOverview?
+    @State private var signingIn: DesktopAISettingsModel?
     @State private var assistantStatus = DesktopAssistantConnections()
     @State private var owner: DesktopOwnerQuestion
     @State private var choosingOwner = false
@@ -17,7 +19,11 @@ struct DesktopSetupChecklist: View {
     var presentSettings: (() -> Void)?
     var loadStatus = true
 
-    @MainActor init(presentSettings: (() -> Void)? = nil, loadStatus: Bool = true, owner: DesktopOwnerQuestion? = nil) {
+    @MainActor init(
+        presentSettings: (() -> Void)? = nil, loadStatus: Bool = true, owner: DesktopOwnerQuestion? = nil,
+        initialOverview: ModelsOverview? = nil
+    ) {
+        _overview = State(initialValue: initialOverview)
         self.presentSettings = presentSettings
         self.loadStatus = loadStatus
         _owner = State(initialValue: owner ?? DesktopOwnerQuestion())
@@ -29,12 +35,14 @@ struct DesktopSetupChecklist: View {
         let phone = phoneStatus
         DesktopPage(title: "Setup", width: DesktopDesignTokens.Layout.readingWidth) {
             hero
+            if store.requiredSetupReady { invitation }
             if let connected = store.accountConnected, !store.requiredSetupReady { DesktopAccountConnectedNote(progress: connected) }
             DesktopSection(title: "This Mac") { DesktopSetupReadinessView() }
             DesktopOwnerQuestionCard(question: owner, choose: { choosingOwner = true }) { _, _ in
                 store.destination = .people
             }
             DesktopSection(title: "Optional steps") {
+                if !store.requiredSetupReady { invitation }
                 DesktopTileGrid(minimum: 150) {
                     // A Mac that only uses its library has nothing of its own to add.
                     if !store.state.usesLibraryOnly {
@@ -47,16 +55,16 @@ struct DesktopSetupChecklist: View {
                             .accessibilityValue(localDetail)
                             .accessibilityIdentifier("setup-sources")
                     }
-                    DesktopIconTile(
-                        title: "Set up answers",
-                        detail: modelDetail,
-                        art: DesktopIdentityArt(symbol: "sparkles"),
-                        selected: model?.configured == true && model?.available == true
-                    ) {
-                        store.settingsTab = "ai"
-                        if let presentSettings { presentSettings() } else { store.openSettings() }
+                    if !offerChatGPT {
+                        DesktopIconTile(
+                            title: "Set up answers",
+                            detail: modelDetail,
+                            art: DesktopIdentityArt(symbol: "sparkles"),
+                            selected: model?.configured == true && model?.available == true,
+                            action: openAISettings
+                        )
+                        .accessibilityIdentifier("setup-models")
                     }
-                    .accessibilityIdentifier("setup-models")
                     DesktopIconTile(
                         title: "Connect your phone",
                         detail: phone.detail,
@@ -86,6 +94,10 @@ struct DesktopSetupChecklist: View {
         .task(id: store.apiContextEpoch) {
             if loadStatus, let context = store.apiContext { await owner.load(context: context) }
         }
+        .desktopPage(item: $signingIn) { settings in
+            DesktopChatGPTSignInPage(model: settings, startOnArrival: true)
+        }
+        .onChange(of: store.apiContextEpoch) { signingIn = nil }
         .desktopPage(isPresented: $showingSafari) {
             DesktopSafariCaptureGuide(capture: store.safariCapture) { showingSafari = false }
         }
@@ -96,8 +108,10 @@ struct DesktopSetupChecklist: View {
             await assistantStatus.refresh(context: scope)
         } } }
         .task(id: DesktopModelObservation(api: store.api.map(ObjectIdentifier.init), revision: store.modelConfigurationRevision)) {
-            guard loadStatus, let api = store.api else { return }
-            await checkModel(api)
+            guard loadStatus else { return }
+            overview = nil
+            model = nil
+            if let context = store.apiContext { await checkModel(context) }
         }
     }
 
@@ -130,9 +144,29 @@ struct DesktopSetupChecklist: View {
         return count == 1 ? "1 source on this Mac" : "\(count) sources on this Mac"
     }
 
+    @ViewBuilder private var invitation: some View {
+        if let overview, offerChatGPT {
+            DesktopChatGPTInvitation(context: store.apiContext, signIn: {
+                let settings = DesktopAISettingsModel(context: store.apiContext, overview: overview)
+                settings.observe = { [weak store] in store?.observeModelOverview($0) }
+                signingIn = settings
+            }, alternatives: openAISettings)
+        }
+    }
+
+    private var offerChatGPT: Bool {
+        guard let overview else { return false }
+        return DesktopChatGPTInvitation.available(overview, restored: store.reviewModelsAfterRestore)
+    }
+
+    private func openAISettings() {
+        store.settingsTab = "ai"
+        if let presentSettings { presentSettings() } else { store.openSettings() }
+    }
+
     private var modelDetail: String {
         guard let model else { return "Choose a model for Ask" }
-        if model.configured, model.available { return "\(model.providerLabel) · \(model.modelName)" }
+        if model.configured, model.available { return "\(DesktopAIProviderCatalog.plainProviderName(model.providerLabel)) · \(model.modelName)" }
         if model.configured { return "Your model needs you" }
         return "Choose a model for Ask"
     }
@@ -156,12 +190,17 @@ struct DesktopSetupChecklist: View {
         }
     }
 
-    private func checkModel(_ api: DesktopAPI) async {
-        model = nil
-        do {
-            let observed: ModelDisplay = try await api.request("GET", "agent/model")
-            guard !Task.isCancelled, store.api === api else { return }
+    private func checkModel(_ context: DesktopAPIContext) async {
+        if let current = try? await context.perform({ try await $0.admin.modelOverview() }) {
+            guard !Task.isCancelled, context.isCurrent else { return }
+            overview = current
+            model = current.assignmentDisplays["agent"]
+        } else {
+            guard !Task.isCancelled, context.isCurrent else { return }
+            // A connection without admin access can still report its answer model.
+            let observed: ModelDisplay? = try? await context.request("GET", "agent/model")
+            guard !Task.isCancelled, context.isCurrent else { return }
             model = observed
-        } catch { if !Task.isCancelled { model = nil } }
+        }
     }
 }

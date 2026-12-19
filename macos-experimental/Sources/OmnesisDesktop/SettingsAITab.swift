@@ -8,14 +8,58 @@ import SwiftUI
 enum DesktopAIRoute: Hashable, Identifiable {
     case capability(String)
     case provider(DesktopAIProvider)
-    case instructions
+    case signInWithChatGPT, instructions
 
     var id: String {
         switch self {
         case .capability(let role): "capability-" + role
         case .provider(let provider): "provider-" + provider.id
+        case .signInWithChatGPT: "sign-in-with-chatgpt"
         case .instructions: "instructions"
         }
+    }
+}
+
+/// The same first choice on Setup and in AI settings. Never prompt over a saved choice.
+struct DesktopChatGPTInvitation: View {
+    let context: DesktopAPIContext?
+    let signIn: () -> Void
+    var alternatives: (() -> Void)?
+
+    static func available(_ overview: ModelsOverview, restored: Bool) -> Bool {
+        guard !restored, DesktopAIReadiness.resolve(overview).state == .notSet,
+              let codex = overview.inference.codex else { return false }
+        return codex.runtime?.supported == true && !codex.loggedIn
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                DesktopProviderMark(brandId: "openai", symbol: "bubble.left.fill", size: 40, context: context)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                    Text("Get answers with ChatGPT").font(DesktopDesignTokens.Typography.section)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Use your ChatGPT account. No API key needed.")
+                        .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
+                }
+            }
+            Text("When you ask a question, Omnesis sends it and relevant information from your library to ChatGPT.")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                Button("Sign in with ChatGPT", action: signIn)
+                    .buttonStyle(DesktopButtonStyle(primary: true))
+                    .accessibilityIdentifier("ai-hero-sign-in")
+                if let alternatives {
+                    Button("Other options", action: alternatives)
+                        .buttonStyle(DesktopButtonStyle())
+                        .accessibilityIdentifier("setup-models")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .omnesisCard()
     }
 }
 
@@ -41,13 +85,19 @@ struct DesktopModelsView: View {
 
     var body: some View {
         DesktopSettingsPane {
-            hero
             if let overview = model.overview {
                 let ready = model.readiness?.state == .ready
                 let featured = DesktopAIProviderCatalog.featured(
                     overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
                 )
-                if !ready, !featured.isEmpty { providers(featured, title: "Connect a service you already use") }
+                if DesktopChatGPTInvitation.available(overview, restored: store.reviewModelsAfterRestore) {
+                    DesktopChatGPTInvitation(context: model.context, signIn: { route = .signInWithChatGPT })
+                    let alternatives = featured.filter { $0.kind != .chatGPT }
+                    if !alternatives.isEmpty { providers(alternatives, title: "Other options") }
+                } else {
+                    hero
+                    if !ready, !featured.isEmpty { providers(featured, title: "Connect a service you already use") }
+                }
                 capabilities(overview)
                 if ready, !featured.isEmpty { providers(featured, title: "AI services") }
                 DesktopSection(title: "Standing instructions") {
@@ -60,8 +110,9 @@ struct DesktopModelsView: View {
                             .accessibilityIdentifier("ai-instructions")
                     }
                 }
-            } else if model.loadProblem == nil {
-                DesktopLoadingRows(count: 3)
+            } else {
+                hero
+                if model.loadProblem == nil { DesktopLoadingRows(count: 3) }
             }
         }
         .desktopPage(item: $route) { destination($0) }
@@ -173,6 +224,7 @@ struct DesktopModelsView: View {
         switch route {
         case .capability(let role): DesktopModelCapabilityPage(role: role, model: model)
         case .provider(let provider): DesktopAIProviderPage(provider: provider, model: model)
+        case .signInWithChatGPT: DesktopChatGPTSignInPage(model: model, startOnArrival: true)
         case .instructions: DesktopStandingInstructionsPage(context: model.context)
         }
     }
@@ -227,7 +279,7 @@ struct DesktopAIProviderTile: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .accessibilityLabel(provider.connected ? "\(provider.name), connected" : provider.name)
+        .accessibilityLabel(provider.connected ? "\(provider.name), connected" : "\(provider.name), \(provider.detail)")
         .accessibilityIdentifier("ai-provider-" + provider.id)
     }
 }

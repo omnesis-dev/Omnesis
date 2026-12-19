@@ -10,7 +10,7 @@ import Observation
 /// receive a write meant for the old one.
 @MainActor
 @Observable
-final class DesktopAISettingsModel {
+final class DesktopAISettingsModel: Identifiable {
     let context: DesktopAPIContext?
     private(set) var overview: ModelsOverview?
     private(set) var credentials: [ModelCredentialEntry] = []

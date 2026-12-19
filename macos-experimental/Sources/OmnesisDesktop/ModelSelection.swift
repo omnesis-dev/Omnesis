@@ -330,19 +330,7 @@ enum DesktopAIProviderCatalog {
                 symbol: symbol, connected: backendKey(for: preset, in: overview) != nil
             ))
         }
-        let localModels = overview.catalog.filter { $0.kind == "gguf" && $0.roles.contains("agent") }
-        if !localModels.isEmpty {
-            let installed = Set(overview.installed.map(\.id))
-            tiles.append(.init(
-                kind: .local,
-                name: libraryOnThisMac ? "On this Mac" : "On your library computer",
-                detail: "Private, no account needed",
-                brandId: "local",
-                symbol: "desktopcomputer",
-                connected: localModels.contains { installed.contains($0.id) }
-            ))
-        }
-        let others = more(overview, credentials: credentials)
+        let others = more(overview, credentials: credentials, libraryOnThisMac: libraryOnThisMac)
         if !others.isEmpty {
             let names = others.prefix(3).map(\.name).joined(separator: ", ")
             tiles.append(.init(kind: .more, name: "More AI services", detail: names, brandId: "", symbol: "square.grid.2x2"))
@@ -350,9 +338,21 @@ enum DesktopAIProviderCatalog {
         return tiles
     }
 
+    private static func localInference(_ overview: ModelsOverview, libraryOnThisMac: Bool) -> DesktopAIProvider? {
+        let models = overview.catalog.filter { $0.kind == "gguf" && $0.roles.contains("agent") }
+        guard !models.isEmpty else { return nil }
+        let installed = Set(overview.installed.map(\.id))
+        return DesktopAIProvider(
+            kind: .local, name: "Local inference",
+            detail: libraryOnThisMac ? "Run a model on this Mac" : "Run a model on your library computer",
+            brandId: "local", symbol: "desktopcomputer",
+            connected: models.contains { installed.contains($0.id) }
+        )
+    }
+
     /// Every other service Omnesis can connect, by name: OpenAI-compatible services, then services
-    /// whose key Omnesis keeps itself.
-    static func more(_ overview: ModelsOverview, credentials: [ModelCredentialEntry] = []) -> [DesktopAIProvider] {
+    /// whose key Omnesis keeps itself, then local inference.
+    static func more(_ overview: ModelsOverview, credentials: [ModelCredentialEntry], libraryOnThisMac: Bool) -> [DesktopAIProvider] {
         let keyed = credentials
             .filter { !$0.spec.fields.isEmpty && $0.providerType != claudeProviderType }
             .map { entry in
@@ -361,7 +361,9 @@ enum DesktopAIProviderCatalog {
                     brandId: entry.providerType, symbol: "key.fill", connected: entry.configured
                 )
             }
-        return presetServices(overview) + keyed
+        var services = presetServices(overview) + keyed
+        if let local = localInference(overview, libraryOnThisMac: libraryOnThisMac) { services.append(local) }
+        return services
     }
 
     private static func presetServices(_ overview: ModelsOverview) -> [DesktopAIProvider] {
@@ -391,8 +393,9 @@ enum DesktopAIProviderCatalog {
         libraryOnThisMac: Bool
     ) -> [DesktopAIProvider] {
         let catalogRole = DesktopModelSelection.catalogRole(for: role)
-        let all = featured(overview, credentials: credentials, libraryOnThisMac: libraryOnThisMac).filter { $0.kind != .more }
+        var all = featured(overview, credentials: credentials, libraryOnThisMac: libraryOnThisMac).filter { $0.kind != .more }
             + presetServices(overview)
+        if let local = localInference(overview, libraryOnThisMac: libraryOnThisMac) { all.append(local) }
         return all.filter { provider in
             guard !provider.connected else { return false }
             switch provider.kind {
