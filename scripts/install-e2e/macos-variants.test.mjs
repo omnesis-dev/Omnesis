@@ -1423,6 +1423,34 @@ for arguments,shown in [
     expect(result.status, result.stderr).toBe(0);
   });
 
+  test("the deadlines of every mode fit in the job with time left to clean up", () => {
+    const limits = Object.fromEntries(
+      [...variants.matchAll(/^ *phase ([a-z-]+) (\d+)$/gm)].map((match) => [
+        match[1],
+        Number(match[2]),
+      ]),
+    );
+    const job = readFileSync(".github/workflows/installer-coverage.yml", "utf8").match(
+      /\n {2}macos:\n[\s\S]*?timeout-minutes: (\d+)/,
+    );
+    const isolationOnly = ["no-service", "foreground-restart-and-raw-data"];
+    const quarantineOnly = [
+      "prepare-homebrew",
+      "quarantine",
+      "actual-prerequisite-absence",
+      "restore-original-tools",
+    ];
+    expect(Object.keys(limits).sort()).toEqual(
+      ["setup", "client-only", ...isolationOnly, ...quarantineOnly].sort(),
+    );
+    for (const skipped of [isolationOnly, quarantineOnly]) {
+      const total = Object.entries(limits)
+        .filter(([name]) => !skipped.includes(name))
+        .reduce((sum, [, seconds]) => sum + seconds, 0);
+      expect(total).toBeLessThanOrEqual((Number(job[1]) - 10) * 60);
+    }
+  });
+
   test("the workflow step is replaced by the script, so a cancelled job signals it", () => {
     const workflow = readFileSync(".github/workflows/installer-coverage.yml", "utf8");
     expect(workflow).toMatch(

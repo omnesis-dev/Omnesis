@@ -33,6 +33,12 @@ PHASE_DEADLINE=0
 # end_phase <word>, and phase <name> <seconds>: every phase says when it starts
 # and ends, and its commands share one deadline. A test shortens a phase with
 # E2E_PHASE_LIMITS="name=seconds ...".
+#
+# The slowest hosted runs measured, in seconds (arm64, then Intel where it runs):
+# setup 5, 7; prepare-homebrew 6; quarantine 1; actual-prerequisite-absence 447;
+# restore-original-tools 1; client-only 466, 861; no-service 51, 83;
+# foreground-restart-and-raw-data 45, 76. A deadline is at least twice the
+# slowest, and each mode's deadlines together stay inside the job's 90 minutes.
 end_phase() {
   [ "$PHASE_DEADLINE" = 0 ] || log "$(date -u +%Y-%m-%dT%H:%M:%SZ) phase $PHASE $1 after $((SECONDS - PHASE_STARTED))s"
 }
@@ -163,7 +169,7 @@ cleanup() {
   case "$status" in 124|130|143) write_result "$status" ;; esac
   if [ -n "$CHILD_PID" ]; then kill -TERM "$CHILD_PID" 2>/dev/null; wait "$CHILD_PID"; CHILD_PID=''; fi
   if [ -e "$SESSION/quarantine-attempted" ]; then
-    owned 300 "$PYTHON" "$HERE/macos-variants-tools.py" restore --directory "$QUARANTINE" 4>&2 || { status=1; restored=0; PHASE=tool-restoration-failed; }
+    owned 120 "$PYTHON" "$HERE/macos-variants-tools.py" restore --directory "$QUARANTINE" 4>&2 || { status=1; restored=0; PHASE=tool-restoration-failed; }
   fi
   if ! /bin/launchctl list | awk '$3 ~ /^dev\.omnesis\.(gateway|collector)$/ {print}' | sort >"$SESSION/services-after"; then
     status=1; PHASE=host-services-unavailable
@@ -258,13 +264,13 @@ prepare_missing_node_brew() {
 }
 if [ "$MODE" != isolation ]; then
   if [ "$MODE" = missing-node ]; then
-    phase prepare-homebrew 600
+    phase prepare-homebrew 300
     prepare_missing_node_brew
   fi
-  phase quarantine 300
+  phase quarantine 120
   : >"$SESSION/quarantine-attempted"
   supervised "$PYTHON" "$HERE/macos-variants-tools.py" quarantine --directory "$QUARANTINE" --mode "$MODE"
-  phase actual-prerequisite-absence 1500
+  phase actual-prerequisite-absence 1800
   if [ "$MODE" = missing-homebrew ]; then
     if install_client >"$SESSION/absence.private.log" 2>&1; then echo 'missing prerequisites unexpectedly installed' >&2; exit 1; fi
     grep -F 'Homebrew was not found' "$SESSION/absence.private.log" >/dev/null
@@ -283,14 +289,14 @@ if [ "$MODE" != isolation ]; then
     supervised "$BREW" list --versions node@24 >/dev/null
     assert_client
   fi
-  phase restore-original-tools 300
+  phase restore-original-tools 120
   supervised "$PYTHON" "$HERE/macos-variants-tools.py" restore --directory "$QUARANTINE"
 fi
-phase client-only 1500
+phase client-only 1800
 install_client >"$SESSION/client.private.log" 2>&1
 assert_client
 if [ "$MODE" = isolation ]; then
-  phase no-service 1200
+  phase no-service 900
   child_command "$SESSION/server" sh "$E2E_ROOT/scripts/install.sh" --method source --commit "$COMMIT" \
     --source-dir "$SOURCE" --no-service --no-hardened --no-tls --no-model --no-keyring --no-prompt --no-modify-path \
     --port "$PORT" >"$SESSION/no-service.private.log" 2>&1
