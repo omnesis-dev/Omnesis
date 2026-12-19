@@ -315,7 +315,8 @@
           </li>
           <li>
             <strong>Link mode</strong>. The agent app opens the Omnesis approval page for the
-            request, and an approval card only links to it.
+            request, and an approval card only links to it. You read the held answer and decide on
+            that one page.
           </li>
           <li><strong>Disabled</strong>. Approvals are offered only in Omnesis.</li>
         </ul>
@@ -326,7 +327,7 @@
           that supports neither leaves the decision to Omnesis. In form mode the form and the card
           show the held answer itself, so you can read what you share without leaving the
           conversation; the answer is never part of what the agent's model reads until you approve
-          it. The approval page and a link-mode card leave the answer in Omnesis.
+          it. A link-mode card leaves the answer out, and the approval page shows it.
         </p>
         <p>
           Claude Code shows only the first rows of a form in the terminal. There the form is a plain
@@ -342,9 +343,10 @@
         </p>
         <p>
           The approval page lives at <code>/portal/approval-link</code> on your gateway's address.
-          The link names one request and decides nothing by itself. You decide there either while
-          signed in to the portal in that browser, or with the passkey you confirmed for the
-          gateway; a request that needs your passkey is approved only with it.
+          The link names one request; by itself it decides nothing and does not show the held
+          answer, because the agent's app has the link too. You read the answer and decide there
+          either while signed in to the portal in that browser, or with the passkey you confirmed
+          for the gateway; a request that needs your passkey is approved only with it.
         </p>
         <p>
           The first decision wins, wherever you make it: the agent's app, the Omnesis app, the

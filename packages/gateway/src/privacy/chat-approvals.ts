@@ -87,7 +87,7 @@ export interface ChatApprovalView {
   expiresAt: number | null;
   /** Whether approving needs the owner's passkey, so only the approval page can do it. */
   passkeyRequired: boolean;
-  /** For an answer: the held answer is read in Omnesis, never here. */
+  /** For an answer: the view leaves the held answer out; it travels apart, to the owner only. */
   answerHeldInOmnesis: boolean;
 }
 
