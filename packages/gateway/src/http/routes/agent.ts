@@ -494,6 +494,7 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
           {
             question: body.question,
             clientRequestId: body.clientRequestId ?? `request_${randomUUID()}`,
+            requestIdIsRetryKey: true,
             workflowId: body.workflowId,
             conversationId: body.conversationId,
             workflowName: body.workflowName,

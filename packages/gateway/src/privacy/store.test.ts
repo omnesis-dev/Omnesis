@@ -452,6 +452,28 @@ describe("answer privacy store", () => {
       });
     });
 
+    it("never hands out an approved answer to a retry key either", () => {
+      const first = begin({ requestIdIsRetryKey: true });
+      hold(first.taskId);
+      resolve("approve");
+      expect(begin({ ...repeat, requestIdIsRetryKey: true })).toMatchObject({
+        taskId: "task-2",
+        duplicate: false,
+        state: "running",
+      });
+    });
+
+    it("returns a delivered answer nobody had to approve to a retry key, and to nothing else", () => {
+      const first = begin({ requestIdIsRetryKey: true });
+      release(first.taskId);
+      deliver(first.taskId);
+      expect(begin({ ...repeat, requestIdIsRetryKey: true })).toMatchObject({
+        taskId: first.taskId,
+        duplicate: true,
+      });
+      expect(begin(repeat)).toMatchObject({ taskId: "task-2", duplicate: false });
+    });
+
     it("asks again every time, however often the id is reused", () => {
       const first = begin();
       hold(first.taskId);
