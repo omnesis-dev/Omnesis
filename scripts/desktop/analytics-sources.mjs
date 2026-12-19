@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { link, lstat, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
 
 const MAX_ARCHIVE_BYTES = 256 * 1024 ** 2;
@@ -105,8 +106,27 @@ async function withVerifiedArchive(pin, archive, work) {
   }
 }
 
-/** A complete reviewed archive is authenticated before any source is extracted or executed. */
-export async function acquireAnalyticsSource(pin, cache, { fetchSource = fetch, signal } = {}) {
+/** Waits before the second and third try of a download that could not reach its host. */
+const DOWNLOAD_RETRY_DELAYS_MS = [5_000, 20_000];
+
+/** Marks a response another try may improve on. */
+class TransientDownloadError extends Error {}
+
+/** Fetch reports a connection that failed or broke off as a TypeError; a timeout has its own name. */
+const transientDownload = (error) =>
+  error instanceof TransientDownloadError ||
+  error instanceof TypeError ||
+  error?.name === "TimeoutError";
+
+/**
+ * A complete reviewed archive is authenticated before any source is extracted or executed. An
+ * unreachable or overloaded host is tried again; bytes or an address that fail review are not.
+ */
+export async function acquireAnalyticsSource(
+  pin,
+  cache,
+  { fetchSource = fetch, signal, retryDelaysMs = DOWNLOAD_RETRY_DELAYS_MS } = {},
+) {
   signal?.throwIfAborted();
   await privateBuildDirectory(cache);
   const target = join(cache, `${pin.sha256}.tar.gz`);
@@ -117,6 +137,19 @@ export async function acquireAnalyticsSource(pin, cache, { fetchSource = fetch, 
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
+  for (const delayMs of retryDelaysMs) {
+    try {
+      return await downloadAnalyticsSource(pin, cache, target, { fetchSource, signal });
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!transientDownload(error)) throw error;
+      await delay(delayMs, undefined, { signal });
+    }
+  }
+  return downloadAnalyticsSource(pin, cache, target, { fetchSource, signal });
+}
+
+async function downloadAnalyticsSource(pin, cache, target, { fetchSource, signal }) {
   const pending = join(cache, `.download-${randomUUID()}`);
   const file = await open(pending, "wx", 0o600);
   try {
@@ -124,6 +157,10 @@ export async function acquireAnalyticsSource(pin, cache, { fetchSource = fetch, 
       ? AbortSignal.any([signal, AbortSignal.timeout(120_000)])
       : AbortSignal.timeout(120_000);
     const response = await fetchSource(pin.url, { signal: requestSignal, redirect: "follow" });
+    if (response.status === 429 || response.status >= 500)
+      throw new TransientDownloadError(
+        `The native source host answered ${response.status} for ${pin.url}`,
+      );
     if (
       !response.ok ||
       !response.body ||

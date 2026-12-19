@@ -95,6 +95,36 @@ test("bad checksums, cancelled downloads and insecure responses publish no archi
   expect(await readdir(f.root)).toEqual([]);
 });
 
+test("tries an unreachable or overloaded host again, and leaves one verified archive", async () => {
+  const f = await fixture();
+  const fetchSource = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError("fetch failed"))
+    .mockResolvedValueOnce(new Response("busy", { status: 503 }))
+    .mockImplementation(async () => new Response(f.bytes));
+  const path = await acquireAnalyticsSource(f.pin, f.root, { fetchSource, retryDelaysMs: [0, 0] });
+  expect(await readFile(path)).toEqual(f.bytes);
+  expect(fetchSource).toHaveBeenCalledTimes(3);
+  expect(await readdir(f.root)).toEqual([`${f.pin.sha256}.tar.gz`]);
+});
+
+test("stops after its tries, and never retries bytes or a response that fail review", async () => {
+  const f = await fixture();
+  const options = (fetchSource) => ({ fetchSource, retryDelaysMs: [0, 0] });
+  const unreachable = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+  await expect(acquireAnalyticsSource(f.pin, f.root, options(unreachable))).rejects.toThrow(
+    "fetch failed",
+  );
+  expect(unreachable).toHaveBeenCalledTimes(3);
+  const altered = vi.fn(async () => new Response("not the reviewed archive"));
+  await expect(acquireAnalyticsSource(f.pin, f.root, options(altered))).rejects.toThrow("checksum");
+  expect(altered).toHaveBeenCalledOnce();
+  const missing = vi.fn(async () => new Response("gone", { status: 404 }));
+  await expect(acquireAnalyticsSource(f.pin, f.root, options(missing))).rejects.toThrow("HTTPS");
+  expect(missing).toHaveBeenCalledOnce();
+  expect(await readdir(f.root)).toEqual([]);
+});
+
 test("refuses cache aliases and nonprivate compiler roots without following them", async () => {
   const f = await fixture();
   const other = await fixture();
