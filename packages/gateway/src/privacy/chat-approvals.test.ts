@@ -115,7 +115,7 @@ describe("ChatApprovalService", () => {
     });
     // The reviewer's own description can quote the held answer; the card never shows it.
     expect(JSON.stringify(approval.view)).not.toContain("fictional budget lead");
-    // The view is what the model and the approval page may read; the answer travels apart.
+    // The view is what the model and a bare approval link may read; the answer travels apart.
     expect(JSON.stringify(approval.view)).not.toContain(HELD_ANSWER);
     expect(approval.heldAnswer).toBe(HELD_ANSWER);
     expect(chatApprovalMessage(approval.view, null)).not.toContain(HELD_ANSWER);

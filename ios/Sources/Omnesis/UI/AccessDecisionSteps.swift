@@ -506,7 +506,7 @@ private struct AccessDecisionStepsPreview: View {
 #Preview("Release") { AccessDecisionStepsPreview(step: .release) }
 
 @available(iOS 17.0, *)
-#Preview("MCP elicitation") { AccessDecisionStepsPreview(step: .elicitation) }
+#Preview("Approvals in the agent's app") { AccessDecisionStepsPreview(step: .elicitation) }
 
 @available(iOS 17.0, *)
 #Preview("Decision rows") { AccessDecisionStepsPreview(step: .overview) }

@@ -5,7 +5,12 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 
 import { ChatApprovalService } from "../privacy/chat-approvals.js";
-import { approvalLinkBinding, approvalLinkUrl, mountApprovalLinkRoutes } from "./approval-link.js";
+import {
+  approvalAnswerBinding,
+  approvalLinkBinding,
+  approvalLinkUrl,
+  mountApprovalLinkRoutes,
+} from "./approval-link.js";
 import { errorResponse, HttpError } from "./errors.js";
 import { PORTAL_CSRF_HEADER } from "./cookies.js";
 import { strictRoute } from "./scope.js";
@@ -50,11 +55,32 @@ function watchTask(): ApprovalHookPending {
   };
 }
 
-async function setup(options: { passkeyRequired?: boolean; enrolled?: boolean } = {}) {
-  let record = watchTask();
+const HELD_ANSWER = "The fictional Q4 budget review is on 12 March.";
+
+function heldAnswerRequest(candidateAnswer = HELD_ANSWER): ApprovalHookPending {
+  return {
+    kind: "answer",
+    id: "answer-approval",
+    status: "pending",
+    expiresAt: null,
+    disclosure: {
+      externalAgent: { displayName: "Planning agent" },
+      question: "When is the Q4 budget review?",
+      workflowPurpose: "Prepare the weekly planning note",
+      workflowName: "Weekly planning",
+      candidateAnswer,
+      review: { findings: [{ category: "calendar", description: "Mentions a date." }] },
+    },
+  } as ApprovalHookPending;
+}
+
+async function setup(
+  options: { passkeyRequired?: boolean; enrolled?: boolean; answer?: boolean } = {},
+) {
+  let record = options.answer ? heldAnswerRequest() : watchTask();
   const decisions: Array<{ decision: string; authority: ApprovalDecisionAuthority }> = [];
   const adapter: ApprovalHookAdapter = {
-    kind: "watch-task",
+    kind: options.answer ? "answer" : "watch-task",
     list: () => [record],
     get: () => record,
     forWatch: () => record,
@@ -67,7 +93,9 @@ async function setup(options: { passkeyRequired?: boolean; enrolled?: boolean } 
     adapters: [adapter],
     watchApprovalNeedsPasskey: () => options.passkeyRequired ?? true,
   });
-  const [approval] = await service.forWatch("grant-fictional", { watchId: "watch-1" });
+  const approval = options.answer
+    ? await service.forAnswer("grant-fictional", "answer-approval")
+    : (await service.forWatch("grant-fictional", { watchId: "watch-1" }))[0];
   const bindings: string[] = [];
   const enrollment =
     options.enrolled === false
@@ -286,6 +314,72 @@ describe("the approval page's routes", () => {
     });
     expect(options.status).toBe(403);
     expect(await options.json()).toMatchObject({ code: "PASSKEY_UNAVAILABLE" });
+  });
+
+  describe("the held answer", () => {
+    it("is never given to someone who holds only the link, who may be the agent", async () => {
+      const { call, link, revision } = await setup({ answer: true });
+      const page = await call(`/devices/approval-link/${link}`);
+      const body = await page.text();
+      expect(JSON.parse(body)).toMatchObject({ signedIn: false, heldAnswer: null });
+      const options = await call(`/devices/approval-link/${link}/answer/options`, { revision });
+      const refused = await call(`/devices/approval-link/${link}/answer`, {
+        revision,
+        proof: proof("other-credential"),
+      });
+      expect(refused.status).toBe(403);
+      for (const text of [body, await options.text(), await refused.text()])
+        expect(text).not.toContain(HELD_ANSWER);
+    });
+
+    it("comes with the page to the owner's portal session, until it is decided", async () => {
+      const built = await setup({ answer: true });
+      const page = () => built.call(`/devices/approval-link/${built.link}`, undefined, true);
+      expect(await (await page()).json()).toMatchObject({
+        signedIn: true,
+        heldAnswer: HELD_ANSWER,
+      });
+      built.setRecord({ ...built.record(), status: "denied" });
+      expect(await (await page()).json()).toMatchObject({ heldAnswer: null });
+    });
+
+    it("is shown after the owner's passkey, confirmed for reading this answer", async () => {
+      const { call, link, revision, decisions, enrollment } = await setup({ answer: true });
+      await call(`/devices/approval-link/${link}/answer/options`, { revision });
+      expect(enrollment!.stepUpCeremony).toHaveBeenCalledWith(
+        approvalAnswerBinding(link, revision),
+      );
+      const shown = await call(`/devices/approval-link/${link}/answer`, { revision, proof: PROOF });
+      expect(shown.headers.get("Cache-Control")).toBe("no-store");
+      expect(await shown.json()).toEqual({ heldAnswer: HELD_ANSWER });
+      // The passkey that read the answer shares nothing.
+      const approve = await call(`/devices/approval-link/${link}`, {
+        decision: "approve",
+        revision,
+        proof: PROOF,
+      });
+      expect(approve.status).toBe(403);
+      expect(decisions).toEqual([]);
+    });
+
+    it("is not read with a passkey confirmed for a decision", async () => {
+      const { call, link, revision } = await setup({ answer: true });
+      await call(`/devices/approval-link/${link}/options`, { decision: "deny", revision });
+      const read = await call(`/devices/approval-link/${link}/answer`, { revision, proof: PROOF });
+      expect(read.status).toBe(403);
+      expect(await read.text()).not.toContain(HELD_ANSWER);
+    });
+
+    it("is not shown once the request changed or was decided", async () => {
+      const built = await setup({ answer: true });
+      const { call, link, revision } = built;
+      await call(`/devices/approval-link/${link}/answer/options`, { revision });
+      const read = () => call(`/devices/approval-link/${link}/answer`, { revision, proof: PROOF });
+      built.setRecord(heldAnswerRequest("Another fictional answer."));
+      expect(await (await read()).json()).toMatchObject({ code: "APPROVAL_CHANGED" });
+      built.setRecord({ ...heldAnswerRequest(), status: "approved" });
+      expect(await (await read()).json()).toMatchObject({ code: "APPROVAL_SETTLED" });
+    });
   });
 
   it("limits how often the public routes can be tried", async () => {

@@ -27,7 +27,7 @@ enum AccessDecisionTitle {
     static let newSources = String(localized: "New sources")
     static let release = String(localized: "Answer release")
     static let watches = String(localized: "Watches")
-    static let elicitation = String(localized: "MCP elicitation")
+    static let elicitation = String(localized: "Approvals in the agent's app")
 }
 
 /// What a decision reads as when the level does not hold the capability it belongs to.

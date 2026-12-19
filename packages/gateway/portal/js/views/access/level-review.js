@@ -394,7 +394,7 @@ export function releaseSummary(answer, policies) {
 
 /** How the level's approvals may be decided in the agent's client, in one phrase. */
 export function elicitationSummary(answer) {
-  return t(`access.flow.elicitation.summary.${ruleMcpElicitation(answer)}`);
+  return t(`access.flow.elicitation.${ruleMcpElicitation(answer)}`);
 }
 
 /** "Keeps watches you approve", or "No watches". */

@@ -64,9 +64,9 @@ class AccessMcpElicitationTest {
         assertTrue(changed.isChangedFrom(saved.savedLevel(state)))
         val change = changed.changes(state).single()
         assertEquals(AccessLevelPage.ELICITATION, change.page)
-        assertEquals("MCP elicitation", change.title)
-        assertEquals("Approve in the agent's app", change.before)
-        assertEquals("Approve in Omnesis only", change.after)
+        assertEquals("Approvals in the agent's app", change.title)
+        assertEquals("Show the answer there", change.before)
+        assertEquals("Off", change.after)
         assertTrue(changed.unchangedDecisions(state).none { it.page == AccessLevelPage.ELICITATION })
     }
 
@@ -82,7 +82,7 @@ class AccessMcpElicitationTest {
     @Test fun theDecisionIsListedOnlyWhileAnswerIsHeld() {
         val listed = levelDecisions("Helper", listOf(answer(AccessMcpElicitation.LINK)), overview)
         assertEquals(
-            AccessDecision(AccessLevelPage.ELICITATION, "MCP elicitation", "Approve on an Omnesis page the agent links to"),
+            AccessDecision(AccessLevelPage.ELICITATION, "Approvals in the agent's app", "Link to Omnesis only"),
             listed.last(),
         )
         val withoutAnswer = levelDecisions("Helper", listOf(AccessGrantRule.notes(), AccessGrantRule.direct(AccessSourceBoundary(AccessSourceMode.ALL, emptyList()))), overview)
@@ -104,8 +104,8 @@ class AccessMcpElicitationTest {
     @Test fun theChoiceOffersThePortalsThreeModesInOrder() {
         assertEquals(listOf(AccessMcpElicitation.FORM, AccessMcpElicitation.LINK, AccessMcpElicitation.DISABLED), MCP_ELICITATION_OPTIONS.map { it.value })
         assertEquals(R.string.access_flow_question_elicitation, AccessLevelPage.ELICITATION.questionRes(creating = false))
-        assertEquals("Approve in the agent's app", mcpElicitationSummary(AccessMcpElicitation.FORM))
-        assertEquals("Approve on an Omnesis page the agent links to", mcpElicitationSummary(AccessMcpElicitation.LINK))
-        assertEquals("Approve in Omnesis only", mcpElicitationSummary(AccessMcpElicitation.DISABLED))
+        assertEquals("Show the answer there", mcpElicitationSummary(AccessMcpElicitation.FORM))
+        assertEquals("Link to Omnesis only", mcpElicitationSummary(AccessMcpElicitation.LINK))
+        assertEquals("Off", mcpElicitationSummary(AccessMcpElicitation.DISABLED))
     }
 }

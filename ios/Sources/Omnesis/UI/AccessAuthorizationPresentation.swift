@@ -367,13 +367,14 @@ func accessWatchesReviewSummary(_ watches: AccessWatchApproval) -> String {
     }
 }
 
-/// The question of the MCP elicitation decision, and what it decides.
-let accessMcpElicitationQuestion = String(localized: "MCP elicitation: can agents ask you to approve inside their app?")
+/// The question of the "Approvals in the agent's app" decision, and what it decides.
+let accessMcpElicitationQuestion = String(localized: "Can you approve this level's requests in the agent's app?")
 let accessMcpElicitationDetail = String(
     localized: """
-    Requests this level's agents make that need your approval, such as a held answer, can be approved where you're \
-    talking to the agent. Clients that show MCP apps, like Claude and ChatGPT, show an approval card; others show a \
-    form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision comes first counts.
+    Requests this level's agents make that need your approval, such as a held answer, can be approved where \
+    you're talking to the agent. Apps that show cards, like Claude and ChatGPT, show an approval card; others \
+    show a form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision \
+    comes first counts.
     """
 )
 
@@ -388,32 +389,37 @@ struct AccessMcpElicitationOption: Equatable {
 let accessMcpElicitationOptions = [
     AccessMcpElicitationOption(
         value: .form,
-        title: String(localized: "Form mode"),
+        title: String(localized: "Show the answer there"),
         detail: String(
             localized: """
-            The agent's app shows the approval, including the answer it would share, with Approve and Deny. \
-            Quickest, but the agent's app draws it and receives the answer before you decide.
+            The agent's app shows the whole request, including the answer it would share, and you approve or \
+            deny it there. Quickest, but the app receives the answer before you decide.
             """
         )
     ),
     AccessMcpElicitationOption(
         value: .link,
-        title: String(localized: "Link mode"),
-        detail: String(localized: "The agent's app links to an Omnesis page where you decide with your passkey or your portal sign-in.")
+        title: String(localized: "Link to Omnesis only"),
+        detail: String(
+            localized: """
+            The agent's app shows only a link to an Omnesis page, where you read the answer and decide with \
+            your portal sign-in or your passkey. The app gets the answer only if you share it.
+            """
+        )
     ),
     AccessMcpElicitationOption(
         value: .disabled,
-        title: String(localized: "Disabled"),
+        title: String(localized: "access.approvals.off", defaultValue: "Off"),
         detail: String(localized: "Approvals are decided only in the Omnesis app, the portal or your approval hook.")
     ),
 ]
 
-/// What the MCP elicitation row says on a level's page and in a review.
+/// What the "Approvals in the agent's app" row says on a level's page and in a review.
 func accessMcpElicitationSummary(_ mode: AccessMcpElicitation) -> String {
     switch mode {
-    case .form: String(localized: "Approve in the agent's app")
-    case .link: String(localized: "Approve on an Omnesis page the agent links to")
-    case .disabled: String(localized: "Approve in Omnesis only")
+    case .form: String(localized: "Show the answer there")
+    case .link: String(localized: "Link to Omnesis only")
+    case .disabled: String(localized: "access.approvals.off", defaultValue: "Off")
     }
 }
 

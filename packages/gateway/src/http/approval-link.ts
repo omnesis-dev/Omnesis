@@ -5,8 +5,12 @@
  * The Omnesis approval page an MCP elicitation in link mode, or the approval
  * card, sends the owner to: `/portal/approval-link#<link>` on the gateway's
  * own origin. The link id is a secret the agent's client was handed for one
- * approval (`privacy/chat-approvals.ts`); it shows that approval's in-chat
- * view, never the held answer.
+ * approval (`privacy/chat-approvals.ts`); on its own it shows that approval's
+ * in-chat view, never the held answer, because the agent's client holds the
+ * link too. The owner reads the held answer on the page itself: it comes with
+ * the page to their portal session, and otherwise after their passkey
+ * (`POST /devices/approval-link/:link/answer/options`, then
+ * `POST /devices/approval-link/:link/answer` with the assertion).
  *
  * Deciding on the page takes one of two credentials, so the decision comes
  * from the owner rather than from whoever holds the link:
@@ -64,6 +68,10 @@ const decisionBody = z
 const assertionBody = decisionBody.extend({ proof: gatewayPasskeySignInProofSchema }).strict();
 type Decision = z.infer<typeof decisionBody>;
 
+/** Reading the held answer with the passkey: the revision of the request the page showed. */
+const answerBody = z.object({ revision: z.string().min(1).max(128) }).strict();
+const answerAssertionBody = answerBody.extend({ proof: gatewayPasskeySignInProofSchema }).strict();
+
 /**
  * What a passkey assertion for a decision on the page is bound to: the
  * page's own request, its decision on exactly the revision it showed, and no
@@ -76,6 +84,35 @@ export function approvalLinkBinding(linkId: string, { decision, revision }: Deci
     bodySha256: createHash("sha256").update(JSON.stringify({ decision, revision })).digest("hex"),
     deviceId: "approval-link",
   });
+}
+
+/**
+ * What a passkey assertion for reading the held answer is bound to. Its own
+ * path keeps it from deciding anything, and a decision's from reading.
+ */
+export function approvalAnswerBinding(linkId: string, revision: string): string {
+  return gatewayPasskeyStepUpBinding({
+    method: "POST",
+    path: `/devices/approval-link/${linkId}/answer`,
+    bodySha256: createHash("sha256").update(JSON.stringify({ revision })).digest("hex"),
+    deviceId: "approval-link",
+  });
+}
+
+function changed(): HttpError {
+  return new HttpError(
+    409,
+    "APPROVAL_CHANGED",
+    "The request changed. Reload this page to review it again.",
+  );
+}
+
+function settled(): HttpError {
+  return new HttpError(
+    409,
+    "APPROVAL_SETTLED",
+    "This was already decided or withdrawn in Omnesis.",
+  );
 }
 
 function gone(): HttpError {
@@ -100,19 +137,11 @@ function outcomeResponse(c: Context<AppEnv>, outcome: ChatApprovalOutcome) {
         "Approving this needs your passkey. Confirm with your passkey on this page.",
       );
     case "changed":
-      throw new HttpError(
-        409,
-        "APPROVAL_CHANGED",
-        "The request changed. Reload this page to review it again.",
-      );
+      throw changed();
     case "expired":
       throw new HttpError(410, "APPROVAL_EXPIRED", "This approval expired.");
     case "gone":
-      throw new HttpError(
-        409,
-        "APPROVAL_SETTLED",
-        "This was already decided or withdrawn in Omnesis.",
-      );
+      throw settled();
     case "unavailable":
       throw gone();
     default:
@@ -139,6 +168,31 @@ export function mountApprovalLinkRoutes(app: RouteApp, deps: ApprovalLinkDeps): 
     return id;
   };
   const passkeyAvailable = () => deps.enrollment()?.gatewayPasskey?.() !== undefined;
+  /** A passkey prompt for `binding`, only for something still waiting on the owner. */
+  const passkeyOptions = async (link: string, binding: string) => {
+    const approval = await deps.service.stateByLink(link);
+    if (!approval) throw gone();
+    if (approval.view.status !== "pending") throw settled();
+    const ceremony = deps.enrollment()?.stepUpCeremony?.(binding);
+    if (!ceremony)
+      throw new HttpError(
+        403,
+        "PASSKEY_UNAVAILABLE",
+        "Your passkey can't be used here right now. Decide in the Omnesis app or the portal.",
+      );
+    return ceremony;
+  };
+  const requirePasskey = async (
+    proof: z.infer<typeof gatewayPasskeySignInProofSchema>,
+    binding: string,
+  ) => {
+    if (!(await deps.enrollment()?.verifyStepUp?.(proof, binding)))
+      throw new HttpError(
+        403,
+        "PASSKEY_REFUSED",
+        "That passkey can't approve changes here. Use the passkey you set up for this gateway.",
+      );
+  };
 
   app.get("/devices/approval-link/:link", scope.public(), async (c) => {
     c.header("Cache-Control", "no-store");
@@ -146,10 +200,13 @@ export function mountApprovalLinkRoutes(app: RouteApp, deps: ApprovalLinkDeps): 
     const approval = await deps.service.stateByLink(linkOf(c));
     if (!approval) throw gone();
     const auth = c.get("auth");
+    const signedIn =
+      auth?.authMethod === "portal-session" && scopeSatisfies(auth.scopes, SCOPE_ADMIN);
     return c.json({
       view: approval.view,
       passkey: passkeyAvailable(),
-      signedIn: auth?.authMethod === "portal-session" && scopeSatisfies(auth.scopes, SCOPE_ADMIN),
+      signedIn,
+      heldAnswer: signedIn ? approval.heldAnswer : null,
     });
   });
 
@@ -162,25 +219,40 @@ export function mountApprovalLinkRoutes(app: RouteApp, deps: ApprovalLinkDeps): 
       c.header("Cache-Control", "no-store");
       limited(c);
       const link = linkOf(c);
-      // A passkey prompt only for something still waiting on the owner.
+      return c.json(await passkeyOptions(link, approvalLinkBinding(link, c.req.valid("json"))));
+    },
+  );
+
+  app.post(
+    "/devices/approval-link/:link/answer/options",
+    scope.public(),
+    bounded,
+    validateJson(answerBody),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      limited(c);
+      const link = linkOf(c);
+      const { revision } = c.req.valid("json");
+      return c.json(await passkeyOptions(link, approvalAnswerBinding(link, revision)));
+    },
+  );
+
+  app.post(
+    "/devices/approval-link/:link/answer",
+    scope.public(),
+    bounded,
+    validateJson(answerAssertionBody),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      limited(c);
+      const link = linkOf(c);
+      const { revision, proof } = c.req.valid("json");
+      await requirePasskey(proof, approvalAnswerBinding(link, revision));
       const approval = await deps.service.stateByLink(link);
       if (!approval) throw gone();
-      if (approval.view.status !== "pending")
-        throw new HttpError(
-          409,
-          "APPROVAL_SETTLED",
-          "This was already decided or withdrawn in Omnesis.",
-        );
-      const ceremony = deps
-        .enrollment()
-        ?.stepUpCeremony?.(approvalLinkBinding(link, c.req.valid("json")));
-      if (!ceremony)
-        throw new HttpError(
-          403,
-          "PASSKEY_UNAVAILABLE",
-          "Your passkey can't be used here right now. Decide in the Omnesis app or the portal.",
-        );
-      return c.json(ceremony);
+      if (approval.heldAnswer === null) throw settled();
+      if (approval.view.revision !== revision) throw changed();
+      return c.json({ heldAnswer: approval.heldAnswer });
     },
   );
 
@@ -194,16 +266,7 @@ export function mountApprovalLinkRoutes(app: RouteApp, deps: ApprovalLinkDeps): 
       limited(c);
       const link = linkOf(c);
       const { decision, revision, proof } = c.req.valid("json");
-      if (
-        !(await deps
-          .enrollment()
-          ?.verifyStepUp?.(proof, approvalLinkBinding(link, { decision, revision })))
-      )
-        throw new HttpError(
-          403,
-          "PASSKEY_REFUSED",
-          "That passkey can't approve changes here. Use the passkey you set up for this gateway.",
-        );
+      await requirePasskey(proof, approvalLinkBinding(link, { decision, revision }));
       return outcomeResponse(c, await deps.service.decideByLink(link, revision, decision, true));
     },
   );

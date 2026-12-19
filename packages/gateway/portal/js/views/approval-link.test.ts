@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("../api.js", () => ({ apiFetch: vi.fn() }));
 
 // @ts-expect-error — portal modules are plain JS.
-import { ApprovalLinkView, approvalLinkId, decideWithPasskey } from "./approval-link.js";
+import { ApprovalLinkView, approvalLinkId, decideWithPasskey, readAnswerWithPasskey } from "./approval-link.js";
 
 const LINK = "L".repeat(32);
 
@@ -154,6 +154,56 @@ describe("approval link page", () => {
     await mount({ view: view({ status: "denied" }), passkey: true, signedIn: true });
     expect(host.querySelector(".approval-link-outcome.denied")).not.toBeNull();
     expect(host.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  describe("a held answer", () => {
+    const ANSWER = "The fictional Q4 budget review is on 12 March.";
+    const held = () => view({ kind: "answer", answerHeldInOmnesis: true, approveLabel: "Share answer", denyLabel: "Don't share" });
+
+    test("is on the page for a signed-in owner, with no link to another page", async () => {
+      await mount({ view: held(), passkey: true, signedIn: true, heldAnswer: ANSWER });
+      expect(host.querySelector(".approval-link-answer-text")?.textContent).toBe(ANSWER);
+      expect(host.querySelectorAll("a")).toHaveLength(0);
+      expect(host.querySelectorAll("button")).toHaveLength(2);
+    });
+
+    test("is shown on the same page after the passkey", async () => {
+      const readAnswer = vi.fn(async () => json({ heldAnswer: ANSWER }));
+      await mount({ view: held(), passkey: true, signedIn: false, heldAnswer: null }, { readAnswer });
+      expect(host.textContent).not.toContain(ANSWER);
+      await click("Show the answer with your passkey");
+      expect(readAnswer).toHaveBeenCalledWith(LINK, "rev-1");
+      expect(host.querySelector(".approval-link-answer-text")?.textContent).toBe(ANSWER);
+      expect(host.querySelectorAll("a")).toHaveLength(0);
+    });
+
+    test("says why it could not be shown", async () => {
+      const readAnswer = vi.fn(async () => json({ code: "SOMETHING_NEW", error: "Server words." }, 500));
+      await mount({ view: held(), passkey: true, signedIn: false, heldAnswer: null }, { readAnswer });
+      await click("Show the answer with your passkey");
+      expect(host.querySelector("[role=alert]")?.textContent).toContain("The answer couldn't be shown");
+    });
+
+    test("asks a visitor with neither a session nor a passkey to sign in", async () => {
+      await mount({ view: held(), passkey: false, signedIn: false, heldAnswer: null });
+      expect(host.textContent).toContain("To read the answer here, sign in");
+    });
+
+    test("confirms the passkey for reading exactly this revision", async () => {
+      const posted: Array<{ url: string; body: unknown }> = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init: RequestInit) => {
+          posted.push({ url, body: JSON.parse(String(init.body)) });
+          return url.endsWith("/options") ? json({ challenge: "fictional" }) : json({ heldAnswer: ANSWER });
+        }),
+      );
+      await readAnswerWithPasskey(LINK, "rev-1", { prove: async () => ({ type: "gateway-passkey" }) });
+      expect(posted).toEqual([
+        { url: `/devices/approval-link/${LINK}/answer/options`, body: { revision: "rev-1" } },
+        { url: `/devices/approval-link/${LINK}/answer`, body: { revision: "rev-1", proof: { type: "gateway-passkey" } } },
+      ]);
+    });
   });
 
   test("confirms the passkey for exactly this decision and revision", async () => {

@@ -201,7 +201,7 @@ final class AccessDecisionsTests: XCTestCase {
             .init(title: "Direct data", value: "1 account selected · all content", step: .directData),
             .init(title: "New sources", value: "Answer: Blocked\nDirect: Blocked", step: .future),
             .init(title: "Answer release", value: "Privacy review · Everyday privacy", step: .release),
-            .init(title: "MCP elicitation", value: "Approve in the agent's app", step: .elicitation),
+            .init(title: "Approvals in the agent's app", value: "Show the answer there", step: .elicitation),
         ])
         XCTAssertTrue(decisions.filterEntryVisible(sources[1], capability: "answer"))
         let gone = accessDisconnectedSource("scope-chat:+15550100199", overview: overview)
@@ -319,10 +319,10 @@ final class AccessDecisionsTests: XCTestCase {
             updatedAt: 2
         )
         let lines = accessLevelSummaryLines(level, overview: overview)
-        XCTAssertEqual(lines.map(\.title), ["Answer data", "Direct data", "New sources", "Answer release", "MCP elicitation"])
+        XCTAssertEqual(lines.map(\.title), ["Answer data", "Direct data", "New sources", "Answer release", "Approvals in the agent's app"])
         XCTAssertEqual(lines.map(\.value), [
             "3 accounts selected · all content", "1 account selected · all content", "Answer: Blocked\nDirect: Blocked",
-            "No privacy review", "Approve in the agent's app",
+            "No privacy review", "Show the answer there",
         ])
         XCTAssertTrue(lines.allSatisfy(\.fixed))
     }

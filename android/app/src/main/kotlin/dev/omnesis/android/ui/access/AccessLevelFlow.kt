@@ -233,11 +233,11 @@ internal val MCP_ELICITATION_OPTIONS = listOf(
 
 /** Where this level's approvals are decided, in one line. */
 internal fun mcpElicitationSummary(mode: AccessMcpElicitation): String = when (mode) {
-    AccessMcpElicitation.FORM -> "Approve in the agent's app"
-    AccessMcpElicitation.LINK -> "Approve on an Omnesis page the agent links to"
-    AccessMcpElicitation.DISABLED -> "Approve in Omnesis only"
+    AccessMcpElicitation.FORM -> "Show the answer there"
+    AccessMcpElicitation.LINK -> "Link to Omnesis only"
+    AccessMcpElicitation.DISABLED -> "Off"
 }
-internal const val MCP_ELICITATION_TITLE = "MCP elicitation"
+internal const val MCP_ELICITATION_TITLE = "Approvals in the agent's app"
 internal val DIRECT_SAME_AS_ANSWER_LABEL: String @Composable get() = stringResource(R.string.access_flow_direct_same_as_answer)
 internal val DIRECT_OWN_LIST_LABEL: String @Composable get() = stringResource(R.string.access_flow_direct_own_list)
 

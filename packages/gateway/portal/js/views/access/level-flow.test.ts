@@ -372,18 +372,18 @@ test("correcting release or source data from create review returns immediately w
     "No privacy review",
   );
 });
-test("changing MCP elicitation from create review opens its choice and returns to the review", async () => {
+test("changing approvals in the agent's app from create review opens its choice and returns to the review", async () => {
   await createReview();
   expect(host.querySelector(".compact-review-elicitation")?.textContent).toContain(
-    "Approve in the agent's app",
+    "Show the answer there",
   );
-  await changeReview("MCP elicitation");
-  expect(host.textContent).toContain("can agents ask you to approve inside their app?");
+  await changeReview("Approvals in the agent's app");
+  expect(host.textContent).toContain("Can you approve this level's requests in the agent's app?");
   await change(host.querySelector<HTMLInputElement>('input[name="level-elicitation"][value="link"]')!);
   await click("Continue");
   expect(host.textContent).toContain("Ready to create this access level?");
   expect(host.querySelector(".compact-review-elicitation")?.textContent).toContain(
-    "Approve on an Omnesis page the agent links to",
+    "Link to Omnesis only",
   );
 });
 test("adding Direct from create review visits only newly required decisions and retains earlier answers", async () => {
