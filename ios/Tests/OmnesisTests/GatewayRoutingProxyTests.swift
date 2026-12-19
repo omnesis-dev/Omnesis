@@ -416,29 +416,6 @@ extension GatewayRoutingProxyTests {
         guard sent == data.count else { throw URLError(.networkConnectionLost) }
     }
 
-    // The proxy deadline is scripted. Yield while waiting for real socket delivery so a busy
-    // host cannot turn a blocking receive timeout into apparent EOF on the main actor.
-    private func readBytes(_ count: Int, from fd: Int32) async throws -> Data {
-        let watchdog = ContinuousClock.now + .seconds(5)
-        var result = Data()
-        while result.count < count {
-            guard ContinuousClock.now < watchdog else { throw URLError(.timedOut) }
-            var bytes = [UInt8](repeating: 0, count: count - result.count)
-            let length = bytes.withUnsafeMutableBytes { Darwin.recv(fd, $0.baseAddress, $0.count, MSG_DONTWAIT) }
-            if length > 0 {
-                result.append(contentsOf: bytes.prefix(length))
-                continue
-            }
-            let code = errno
-            if length == 0 || code == ECONNRESET { return result }
-            guard code == EAGAIN || code == EWOULDBLOCK || code == EINTR else {
-                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-            }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        return result
-    }
-
     func assertCanonicalIdentity(_ data: Data) throws {
         let result = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
         XCTAssertEqual(result["sni"], "gateway.example.test")

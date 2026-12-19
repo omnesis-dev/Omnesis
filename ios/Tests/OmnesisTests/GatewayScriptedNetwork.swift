@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import Darwin
 import Foundation
 import Network
 @testable import Omnesis
@@ -228,3 +229,30 @@ final class ScriptedGatewayClock: @unchecked Sendable {
         })
     }
 }
+
+#if os(macOS)
+extension GatewayRoutingProxyTests {
+    /// The proxy deadline is scripted. Yield while waiting for real socket delivery so a busy
+    /// host cannot turn a blocking receive timeout into apparent EOF on the main actor.
+    func readBytes(_ count: Int, from fd: Int32) async throws -> Data {
+        let watchdog = ContinuousClock.now + .seconds(5)
+        var result = Data()
+        while result.count < count {
+            guard ContinuousClock.now < watchdog else { throw URLError(.timedOut) }
+            var bytes = [UInt8](repeating: 0, count: count - result.count)
+            let length = bytes.withUnsafeMutableBytes { Darwin.recv(fd, $0.baseAddress, $0.count, MSG_DONTWAIT) }
+            if length > 0 {
+                result.append(contentsOf: bytes.prefix(length))
+                continue
+            }
+            let code = errno
+            if length == 0 || code == ECONNRESET { return result }
+            guard code == EAGAIN || code == EWOULDBLOCK || code == EINTR else {
+                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return result
+    }
+}
+#endif
