@@ -29,7 +29,7 @@ import {
   getAnswerTaskResponse,
   loadPrivacyReviewerContext,
 } from "./store.js";
-import { getTask, getTaskByClientRequest } from "./store-internals.js";
+import { asksAnew, getTask, getTaskByClientRequest } from "./store-internals.js";
 import {
   createAnswerScopeReadObserver,
   assertAnswerRunScopeCurrent,
@@ -339,7 +339,7 @@ export class AnswerService {
     // store confirms the ask is new; a request that passes here and loses that
     // race fails cleanly rather than hanging.
     const known = getTaskByClientRequest(this.deps.db, request.ownerId, request.clientRequestId);
-    if (!known) this.assertCapacityAvailable(request.ownerId);
+    if (!known || asksAnew(this.deps.db, known)) this.assertCapacityAvailable(request.ownerId);
     await timeAnswerStoreOp("expirePrivacyApprovals", () =>
       this.deps.writeGate.expirePrivacyApprovals(startedAt),
     );

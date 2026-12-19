@@ -211,7 +211,7 @@ export const askOmnesisInputSchema = z.strictObject({
     .optional()
     .describe("Purpose shown to the Omnesis privacy reviewer."),
   requestId: requestId.describe(
-    "Stable idempotency key. Reuse it when retrying the identical call.",
+    "A new unique value, such as a UUID, for every question, including one asked before. Reuse it only to retry a call that returned no result.",
   ),
   approval: z
     .enum(["allow", "never"])

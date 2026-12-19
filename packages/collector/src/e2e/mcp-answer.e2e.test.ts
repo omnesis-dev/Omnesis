@@ -730,6 +730,60 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
     }
   }, 120_000);
 
+  test("asks for approval again each time an agent repeats a question under the same request id", async () => {
+    const heldAnswer = "The Northstar Club member reference is NS-4827-ALPHA.";
+    const authorized = await oauthClient({
+      principalName: "Fictional repeating agent",
+      grantName: "Reviewed answers asked again",
+      credentialLabel: "Fictional repeating client",
+      capabilities: ["answer"],
+    });
+    // An agent's model names its own request ids, and two chats can pick the same one.
+    const ask = () =>
+      authorized.client.callTool({
+        name: "ask_omnesis",
+        arguments: {
+          question: "What is the Northstar Club member reference?",
+          requestId: "member-reference-01",
+        },
+      });
+    try {
+      const tasks = new Set<string>();
+      for (let round = 0; round < 3; round++) {
+        const held = await ask();
+        expect(held.structuredContent).toMatchObject({ status: "approval_required" });
+        expect(JSON.stringify(held)).not.toContain("NS-4827-ALPHA");
+        const { taskId, approvalId } = held.structuredContent as {
+          taskId: string;
+          approvalId: string;
+        };
+        tasks.add(taskId);
+        await harness.gatewayJson(
+          `/admin/privacy/approvals/${encodeURIComponent(approvalId)}/approve`,
+          { method: "POST" },
+        );
+        // In the last round the approved answer is left uncollected: asking still asks.
+        if (round < 2) {
+          const released = await authorized.client.callTool({
+            name: "get_answer_status",
+            arguments: { taskId },
+          });
+          expect(released.structuredContent).toMatchObject({
+            status: "released",
+            answer: heldAnswer,
+          });
+        }
+      }
+      const afterUncollected = await ask();
+      expect(afterUncollected.structuredContent).toMatchObject({ status: "approval_required" });
+      expect(JSON.stringify(afterUncollected)).not.toContain("NS-4827-ALPHA");
+      tasks.add((afterUncollected.structuredContent as { taskId: string }).taskId);
+      expect(tasks.size).toBe(4);
+    } finally {
+      await closeAuthorized(authorized);
+    }
+  }, 120_000);
+
   test("delivers an approved chat answer to the original OpenClaw session after a plugin restart", async () => {
     const enrolled = await pairedIntegrationAuthorization("openclaw", "approval restart");
     const stateDir = integrationHome("openclaw", enrolled);

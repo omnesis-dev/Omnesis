@@ -18,6 +18,7 @@ import {
   listPrivacyApprovals,
   listPrivacyAuditEvents,
   loadReleasedAnswerHistory,
+  recordAnswerEgress,
   recoverInterruptedAnswerTasks,
   resolvePrivacyApproval,
 } from "./store.js";
@@ -374,6 +375,145 @@ describe("answer privacy store", () => {
         clientRequestId: "request-other",
       }),
     ).toThrow("belongs to another caller");
+  });
+
+  describe("a request id used again once its answer is settled", () => {
+    const repeat = {
+      now: 1_000,
+      ids: { workflowId: "wf-2", conversationId: "conv-2", taskId: "task-2" },
+    };
+    const hold = (taskId: string) =>
+      completeAnswerTask(db, {
+        taskId,
+        ownerId: "token:external",
+        review,
+        now: 200,
+        outcome: {
+          kind: "approval",
+          approvalId: "approval-1",
+          candidateAnswer: "Friday afternoon.",
+          candidateCitations: [],
+          candidateDigest: digestCandidate("Friday afternoon."),
+          expiresAt: 5_000,
+        },
+      });
+    const resolve = (action: "approve" | "deny") =>
+      resolvePrivacyApproval(db, {
+        approvalId: "approval-1",
+        action,
+        requestContext: resolutionRequest,
+        releaseId: "release-approval-1",
+        now: 300,
+      });
+    const deliver = (taskId: string, id = "egress-1") =>
+      recordAnswerEgress(db, {
+        id,
+        taskId,
+        ownerId: "token:external",
+        endpoint: "/mcp",
+        now: 400,
+      });
+    const release = (taskId: string) =>
+      completeAnswerTask(db, {
+        taskId,
+        ownerId: "token:external",
+        review,
+        now: 200,
+        outcome: {
+          kind: "release",
+          releaseId: `release-${taskId}`,
+          answer: "Friday afternoon.",
+          citations: [],
+          expectedDisclosureRevision: 0,
+        },
+      });
+
+    it.each([
+      ["already delivered", true],
+      ["not delivered yet", false],
+    ])("never hands out an answer the owner approved, %s", (_label, delivered) => {
+      const first = begin();
+      hold(first.taskId);
+      deliver(first.taskId, "egress-held");
+      resolve("approve");
+      if (delivered) deliver(first.taskId);
+
+      expect(begin(repeat)).toMatchObject({
+        taskId: "task-2",
+        conversationId: "conv-2",
+        duplicate: false,
+        state: "running",
+      });
+      expect(getAnswerTaskResponse(db, "task-2", "token:external")).toBeNull();
+      // The approved task itself stays readable by its own id, as the caller was told to read it.
+      expect(getAnswerTaskResponse(db, first.taskId, "token:external")).toMatchObject({
+        status: "released",
+        answer: "Friday afternoon.",
+      });
+    });
+
+    it("asks again every time, however often the id is reused", () => {
+      const first = begin();
+      hold(first.taskId);
+      resolve("approve");
+      for (const n of [2, 3, 4]) {
+        const again = begin({
+          now: 1_000 * n,
+          ids: { workflowId: `wf-${n}`, conversationId: `conv-${n}`, taskId: `task-${n}` },
+        });
+        expect(again).toMatchObject({ taskId: `task-${n}`, duplicate: false, state: "running" });
+        release(again.taskId);
+        deliver(again.taskId, `egress-${n}`);
+      }
+    });
+
+    it("hands out an answer released without an approval once, then reviews the question again", () => {
+      const first = begin();
+      release(first.taskId);
+      // The caller may have lost the response: until one was delivered, a retry gets it.
+      expect(begin(repeat)).toMatchObject({ taskId: first.taskId, duplicate: true });
+      deliver(first.taskId);
+      expect(begin(repeat)).toMatchObject({ taskId: "task-2", duplicate: false, state: "running" });
+    });
+
+    it("refuses a settled id reused for another question", () => {
+      const first = begin();
+      release(first.taskId);
+      deliver(first.taskId);
+      expect(() => begin({ ...repeat, question: "When am I free?" })).toThrowError(
+        expect.objectContaining<Partial<AnswerStoreError>>({ code: "idempotency_conflict" }),
+      );
+    });
+
+    it("keeps a repeat on the approval that is still waiting, and on a denial", () => {
+      const first = begin();
+      hold(first.taskId);
+      deliver(first.taskId);
+      expect(begin(repeat)).toMatchObject({
+        taskId: first.taskId,
+        duplicate: true,
+        state: "approval_required",
+      });
+      resolve("deny");
+      expect(begin(repeat)).toMatchObject({
+        taskId: first.taskId,
+        duplicate: true,
+        state: "denied",
+      });
+    });
+
+    it("keeps one answer per watch firing, whose request id the gateway derives", () => {
+      // The store harness builds only its own tables; asking marks the firing handled.
+      db.exec("CREATE TABLE subscription_firings (id TEXT PRIMARY KEY, handled_at INTEGER)");
+      const firing = { subscriptionFiringId: "sfiring-1" };
+      const first = begin(firing);
+      release(first.taskId);
+      deliver(first.taskId);
+      expect(begin({ ...repeat, ...firing })).toMatchObject({
+        taskId: first.taskId,
+        duplicate: true,
+      });
+    });
   });
 
   it.each([

@@ -211,7 +211,10 @@ describe("AnswerService", () => {
     const candidate = { answer: "The private shipment detail prevents this watch.", citations: [] };
 
     it("reviews and audits the supplied explanation without another agent turn", async () => {
-      const { service, candidates, reviewer } = makeService([{ decision: "allow" }]);
+      const { service, candidates, reviewer } = makeService([
+        { decision: "allow" },
+        { decision: "allow" },
+      ]);
       const response = await service.answerCandidate(request, candidate);
       expect(response).toMatchObject({ status: "released", answer: candidate.answer });
       expect(candidates).not.toHaveBeenCalled();
@@ -219,11 +222,16 @@ describe("AnswerService", () => {
       const events = listPrivacyAuditEvents(db, response.conversationId, 20)?.events ?? [];
       expect(events.some((event) => event.kind === "candidate_generated")).toBe(true);
       expect(events.some((event) => event.kind === "privacy_review")).toBe(true);
+      const retry = await service.answerCandidate(request, candidate);
+      expect(retry).toEqual(response);
+      expect(reviewer).toHaveBeenCalledOnce();
       const egress = await service.recordEgress(response.taskId, request.ownerId, "/mcp");
       expect(egress?.response).toMatchObject({ status: "released", answer: candidate.answer });
-      const duplicate = await service.answerCandidate(request, candidate);
-      expect(duplicate).toEqual(response);
-      expect(reviewer).toHaveBeenCalledOnce();
+      // Once it was delivered, the same request is reviewed again.
+      const repeat = await service.answerCandidate(request, candidate);
+      expect(repeat.taskId).not.toBe(response.taskId);
+      expect(reviewer).toHaveBeenCalledTimes(2);
+      expect(candidates).not.toHaveBeenCalled();
     });
 
     it("tells the owner's surfaces once, when the answer first leaves", async () => {

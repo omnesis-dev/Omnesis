@@ -917,9 +917,15 @@ describe("PrivacyReviewer", () => {
           releaseId: "release-example",
           now: 1_001,
         });
-        const approved = await service.answer(request);
+        const approved = await service.getResponse(held.taskId, request.ownerId);
         expect(approved).toMatchObject({ status: "released", answer: candidate });
         expect(backend.turns).toHaveLength(1);
+        // The approval covered that answer, not the next time the question is asked.
+        const again = await service.answer(request);
+        expect(again.status).toBe("approval_required");
+        expect(again).not.toHaveProperty("answer");
+        expect(again.taskId).not.toBe(held.taskId);
+        expect(backend.turns).toHaveLength(2);
       } finally {
         db.close();
       }
