@@ -206,7 +206,8 @@ final class DesktopSourcesPageTests: XCTestCase {
             for fact in [
                 "Mail",
                 "maya.reeves@example.com",
-                "Collecting 42%",
+                "Collecting",
+                "Reading messages from 2024 · 42%",
                 "18,204 emails",
                 "87% searchable",
                 "collected 1 hour ago",

@@ -318,21 +318,16 @@ private extension DesktopSourceFilterEditor {
         while !Task.isCancelled, client.isCurrent, countsRequest == request {
             attempt += 1
             do {
-                let result = try await client.scopePreview(request.policy)
+                let value = try await client.scopePreview(request.policy)
                 guard !Task.isCancelled, client.isCurrent, countsRequest == request else { return }
-                switch result {
-                case .pending(let delay):
-                    try await Task.sleep(for: scopeRetryDelay(retryAfterMs: delay, attempt: attempt))
-                case .ready(let value):
-                    guard value.sourceId == draft.source.id else {
-                        countProblem = "Counts could not be verified for this account."
-                        return
-                    }
-                    hints = mergingScopeLabelHints(hints, scopeItemHints(value, fields: draft.editor?.fields ?? []))
-                    previewed = request.policy
-                    preview = value
+                guard value.sourceId == draft.source.id else {
+                    countProblem = "Counts could not be verified for this account."
                     return
                 }
+                hints = mergingScopeLabelHints(hints, scopeItemHints(value, fields: draft.editor?.fields ?? []))
+                previewed = request.policy
+                preview = value
+                return
             } catch {
                 guard !Task.isCancelled, client.isCurrent, countsRequest == request else { return }
                 countProblem = scopePreviewFailureMessage(error)

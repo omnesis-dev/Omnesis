@@ -192,11 +192,17 @@ struct DesktopChatGPTSignInPage: View {
 
     /// Checks every few seconds while a sign-in is open; the sign-in itself happens in the browser.
     private func waitForSignIn() async {
-        while !Task.isCancelled, flow?.status == "pending" {
+        while !Task.isCancelled, let expected = flow, expected.status == "pending" {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             do {
                 let current = try await model.chatGPTSignIn()
+                guard !Task.isCancelled, flow?.id == expected.id else { return }
+                if let current, current.id != expected.id {
+                    problem = "Another sign-in started. Start again to connect this Mac."
+                    flow = nil
+                    return
+                }
                 switch current?.status {
                 case "pending": continue
                 case "complete":

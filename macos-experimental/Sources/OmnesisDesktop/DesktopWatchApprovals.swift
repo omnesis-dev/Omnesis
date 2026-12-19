@@ -65,6 +65,26 @@ enum DesktopWatchRequestCopy {
         }
     }
 
+    static func estimate(_ estimate: PrivacyWatchFiringEstimate, pending: Bool) -> String {
+        var lines = [String]()
+        if let rate = estimate.perDay {
+            if rate < 0.05 {
+                lines.append("This watch would rarely find a match.")
+            } else {
+                let count = rate.formatted(.number.precision(.fractionLength(0 ... 1)))
+                let unit = count == "1" ? "match" : "matches"
+                let frequency = estimate.basis == "nominations" ? "Up to" : "About"
+                lines.append("\(frequency) \(count) \(unit) per day, based on recent activity.")
+            }
+        } else {
+            lines.append("There isn’t enough history to estimate how often this watch might find a match.")
+        }
+        if (estimate.unavailableRevisions ?? 0) > 0 { lines.append("Some past items weren’t available.") }
+        if estimate.shortWindowDays != nil { lines.append("The estimate covers only a short time.") }
+        if pending, estimate.requiresOwnerApproval { lines.append("You need to approve this watch before it starts.") }
+        return lines.joined(separator: " ")
+    }
+
     static func approveTitle(confirmsTask: Bool, stepUpRequired: Bool) -> String {
         if stepUpRequired { return "Approve with Passkey" }
         return confirmsTask ? "Approve Watch and Task" : "Approve Watch"
@@ -230,6 +250,7 @@ struct DesktopWatchRequestView: View {
     @Environment(\.dismiss) private var dismiss
     let request: PrivacySubscriptionApprovalSummary
     @State private var model: DesktopWatchRequestModel
+    @State private var reading: DesktopDocumentSelection?
 
     @MainActor init(request: PrivacySubscriptionApprovalSummary, model: DesktopWatchRequestModel? = nil) {
         self.request = request
@@ -246,6 +267,9 @@ struct DesktopWatchRequestView: View {
             } else if model.failure == nil {
                 DesktopLoadingRows(count: 3)
             }
+        }
+        .desktopPage(item: $reading) { selection in
+            DesktopDocumentView(selection: selection, context: store.apiContext).environment(store)
         }
         .task(id: store.apiContextEpoch) {
             await model.load(id: request.id, features: store.approvals.features, context: store.apiContext)
@@ -265,7 +289,7 @@ struct DesktopWatchRequestView: View {
         DesktopSection(title: "It watches for") {
             DesktopWatchText(text: detail.interpretedCondition.summary, identifier: "watch-request-condition")
         }
-        if let estimate = detail.firingEstimate { firingEstimate(estimate) }
+        if let estimate = detail.firingEstimate { firingEstimate(estimate, pending: pending) }
         if let task = detail.deliverTo {
             DesktopSection(title: "Delivers to a Claude scheduled task") {
                 DesktopWatchText(text: DesktopWatchRequestCopy.task(task, requestPending: pending, confirmsTask: confirmsTask)
@@ -316,21 +340,38 @@ struct DesktopWatchRequestView: View {
         }
     }
 
-    private func firingEstimate(_ estimate: PrivacyWatchFiringEstimate) -> some View {
-        DesktopSection(title: "Firing estimate") {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-                Text(estimate.explanation).font(DesktopDesignTokens.Typography.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                let titles = estimate.samples.compactMap(\.title).filter { !$0.isEmpty }
-                if !titles.isEmpty {
-                    Text("For example:").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    ForEach(Array(titles.prefix(5).enumerated()), id: \.offset) { _, title in
-                        Text("• \(title)").font(DesktopDesignTokens.Typography.secondary).lineLimit(1)
+    private func firingEstimate(_ estimate: PrivacyWatchFiringEstimate, pending: Bool) -> some View {
+        DesktopSection(title: "How often it might happen") {
+            Text(DesktopWatchRequestCopy.estimate(estimate, pending: pending))
+                .font(DesktopDesignTokens.Typography.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("watch-request-estimate")
+            if !estimate.samples.isEmpty {
+                Text("Recent examples").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                DesktopRowGroup {
+                    ForEach(Array(estimate.samples.enumerated()), id: \.offset) { index, sample in
+                        if index > 0 { DesktopRowSeparator() }
+                        let identity = sample.sourceId.flatMap { $0.isEmpty ? nil : store.sourceIdentity($0) }
+                        if let document = Self.document(for: sample) {
+                            DesktopListRow(
+                                title: document.title, detail: identity?.name, art: identity?.art ?? DesktopIdentityArt(symbol: "doc.text"),
+                                action: { reading = document }
+                            )
+                            .accessibilityIdentifier("watch-example-\(index)")
+                        } else {
+                            DesktopListRow(title: sample.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Example unavailable",
+                                           detail: identity?.name, art: identity?.art)
+                        }
                     }
                 }
             }
-            .accessibilityIdentifier("watch-request-estimate")
         }
+    }
+
+    static func document(for sample: PrivacyWatchFiringEstimate.Sample) -> DesktopDocumentSelection? {
+        guard let id = sample.docId, !id.isEmpty else { return nil }
+        let title = sample.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled"
+        return DesktopDocumentSelection(id: id, title: title, originalURL: nil, itemId: sample.itemId.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     /// Sends the decision. A refusal throws so the button shows it failed; the page says why.

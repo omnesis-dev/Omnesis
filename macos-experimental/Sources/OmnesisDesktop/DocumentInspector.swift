@@ -21,6 +21,10 @@ struct DesktopDocumentInspector: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
             DesktopInspectorCard(title: "Details", identifier: "document-details") {
                 details(facts)
+                if let context {
+                    DesktopDocumentAccessLink(context: context, document: content.document)
+                        .id(content.document.id).id(context.id)
+                }
             }
             let people = DesktopDocumentFacts.people(content.people)
             if !people.isEmpty || !facts.listedPeople.isEmpty {

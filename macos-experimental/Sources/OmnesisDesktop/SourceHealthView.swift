@@ -23,9 +23,7 @@ struct DesktopSourceHealthView: View {
     @State private var showDetails = false
 
     private var reports: [DesktopSourceHealth] {
-        guard let status else { return [] }
-        if let members = status.members, !members.isEmpty { return members }
-        return [status]
+        status?.collectionReports ?? []
     }
 
     private var policy: DesktopSourceActionPolicy {
@@ -73,7 +71,7 @@ struct DesktopSourceHealthView: View {
         if policy.historical { return "What it collected stays searchable. Connect a computer to collect again." }
         if !source.enabled { return "Nothing new is collected until you resume it." }
         guard current, let status else { return "Omnesis hasn’t heard from the computer collecting it yet." }
-        if status.state == "syncing", let message = status.progress?.message, !message.isEmpty { return message }
+        if reports.count == 1, let progress = reports.first?.collectionProgress { return progress }
         if let date = status.lastSyncDate { return "Last collected " + DesktopSourceText.relative(date) }
         return status.title
     }
@@ -87,7 +85,15 @@ struct DesktopSourceHealthView: View {
         let state = DesktopSourceStatus.make(source: source, health: report, devices: devices)
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
             Image(systemName: deviceSymbol(report.deviceId)).foregroundStyle(DesktopTheme.secondary).frame(width: 24).accessibilityHidden(true)
-            Text(deviceName(report.deviceId)).font(DesktopDesignTokens.Typography.body)
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                Text(deviceName(report.deviceId)).font(DesktopDesignTokens.Typography.body)
+                if state?.kind == .working, let progress = report.collectionProgress {
+                    Text(progress).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    if let fraction = report.progress?.fraction {
+                        ProgressView(value: fraction).frame(maxWidth: 180).accessibilityLabel(progress)
+                    }
+                }
+            }
             Spacer(minLength: DesktopDesignTokens.Space.medium)
             if let state { DesktopStatusBadge(kind: state.kind, label: state.label, compact: true) }
             actions(report)

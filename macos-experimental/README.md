@@ -269,12 +269,26 @@ above is for isolated development QA.
 
 When ChatGPT sign-in is available and answers are unset, Setup and Settings → AI
 offer **Sign in with ChatGPT**. **Other options** leads to API keys, with
-**Local inference** under **More AI services**.
+**Local inference** under **More AI services**. Signing in chooses an available
+answer model only when no other model is assigned. To replace your current
+model, choose **Use for answers** and confirm the switch. The ChatGPT page
+shows which model answers and tells you when your plan has no available
+answer model.
 
-Signing in to ChatGPT chooses an available answer model only
-when no other model is assigned. To replace your current model, choose **Use for
-answers** and confirm the switch. The ChatGPT page shows which model answers
-and tells you when your plan has no available answer model.
+Settings → Privacy shows the installation reporting preference for the library.
+A Mac that displays the first notice waits for a choice before recording
+acknowledgement. Opening Setup does not by itself activate reporting. A choice
+on another device applies to the same library.
+
+In Assistants, choose whether a connected app can show an answer for approval,
+link to Omnesis for review, or leave approvals in Omnesis. When Watches are
+available, granting access to them still requires unrestricted answer sources.
+A filtered account shows how many records are shared and how many are hidden.
+Use **Who can read this?** in the document inspector to check answers and
+direct access separately.
+
+Sources shows collection progress by device. In a conversation, follow a reply
+to its original message or use the links between parts when available.
 
 Managed ChatGPT sign-in uses a dedicated canonical Codex home and strict macOS
 Keychain credential storage. Concurrent workers share that credential namespace

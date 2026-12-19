@@ -46,12 +46,58 @@ struct DesktopSourceFilterSelection: View {
     }
 }
 
+/// Show the draft's effect beside its account without reopening the editor. The parent
+/// keys this view by library and policy so edits discard both counts and in-flight reads.
+struct DesktopFilterImpact: View {
+    let client: DesktopFilterClient
+    let policy: ScopePolicy
+    @State private var preview: ScopePreview?
+    @State private var failure: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            if let preview {
+                DesktopSourceFilterResult(client: client, policy: policy, preview: preview, compact: true)
+            } else if let failure {
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") { attempt += 1 }
+            } else {
+                Text("Counting records…").foregroundStyle(DesktopTheme.secondary)
+            }
+        }
+        .font(DesktopDesignTokens.Typography.secondary)
+        .task(id: attempt) {
+            failure = nil
+            preview = nil
+            do {
+                let value = try await client.scopePreview(policy)
+                guard !Task.isCancelled, client.isCurrent else { return }
+                guard value.sourceId == policy.sourceId else {
+                    failure = "Counts could not be verified for this account."
+                    return
+                }
+                preview = value
+            } catch {
+                guard !Task.isCancelled, client.isCurrent else { return }
+                failure = "Couldn’t count records for this filter."
+            }
+        }
+    }
+}
+
 /// Inspection is read-only, scoped to the same draft used for these counts.
 struct DesktopSourceFilterResult: View {
     let client: DesktopFilterClient
     let policy: ScopePolicy
     let preview: ScopePreview
+    var compact = false
     @State private var inspecting = false
+
+    private var counts: some View {
+        Text("\(preview.visible.formatted()) shared · \(preview.hidden.formatted()) hidden")
+            .monospacedDigit()
+            .accessibilityIdentifier("source-filter-counts")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
@@ -60,30 +106,42 @@ struct DesktopSourceFilterResult: View {
                     .foregroundStyle(DesktopTheme.danger)
             }
             if preview.connected {
-                Text("\(preview.visible.formatted()) shared · \(preview.hidden.formatted()) hidden")
-                    .font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                    .accessibilityIdentifier("source-filter-counts")
-                if let count = preview.combinedReasonCount { Text(scopeUncheckedCountText(count)) }
-                ForEach(preview.undecidedLines, id: \.self) { Text($0) }
-                if let coverage = preview.syncCoverage {
-                    DisclosureGroup("What does this sync cover?") {
-                        Text(coverage).frame(maxWidth: .infinity, alignment: .leading)
+                if !compact {
+                    counts.font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                    reasons
+                } else if preview.undecidedLines.isEmpty {
+                    counts
+                } else {
+                    DisclosureGroup {
+                        reasons
+                    } label: {
+                        counts
                     }
-                }
-                if preview.tooOld > 0 || preview.unmatched > 0 {
-                    Button("Inspect Hidden Items") { inspecting = true }
-                        .buttonStyle(DesktopButtonStyle())
-                        .accessibilityIdentifier("source-filter-inspect")
                 }
             } else {
                 Text("This account is no longer connected.")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DesktopDesignTokens.Space.medium)
-        .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
+        .padding(compact ? 0 : DesktopDesignTokens.Space.medium)
+        .background(compact ? Color.clear : DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
         .sheet(isPresented: $inspecting) {
             DesktopFilterHiddenItems(client: client, policy: policy)
+        }
+    }
+
+    @ViewBuilder private var reasons: some View {
+        if let count = preview.combinedReasonCount { Text(scopeUncheckedCountText(count)) }
+        ForEach(preview.undecidedLines, id: \.self) { Text($0) }
+        if let coverage = preview.syncCoverage {
+            DisclosureGroup("What does this sync cover?") {
+                Text(coverage).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        if preview.tooOld > 0 || preview.unmatched > 0 {
+            Button("Inspect Hidden Items") { inspecting = true }
+                .buttonStyle(DesktopButtonStyle())
+                .accessibilityIdentifier("source-filter-inspect")
         }
     }
 }

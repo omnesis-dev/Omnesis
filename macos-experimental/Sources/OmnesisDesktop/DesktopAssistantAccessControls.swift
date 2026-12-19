@@ -62,11 +62,18 @@ struct DesktopAccessSourcePicker: View {
             DesktopRowGroup {
                 ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
                     if index > 0 { DesktopRowSeparator() }
-                    HStack {
-                        row(source)
-                            .disabled(!canToggle(source.id, !isAllowed(source.id)))
-                        if let filters {
-                            filterButton(source, filters)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            row(source)
+                                .disabled(!canToggle(source.id, !isAllowed(source.id)))
+                            if let filters { filterButton(source, filters) }
+                        }
+                        if source.available, isAllowed(source.id), let filters, let context = filters.context,
+                           let policy = filters.policy(source.id), policy.sourceId == source.id {
+                            DesktopFilterImpact(client: DesktopFilterClient(context: context), policy: policy)
+                                .id(policy).id(context.id)
+                                .padding(.horizontal, DesktopDesignTokens.Space.medium)
+                                .padding(.bottom, DesktopDesignTokens.Space.small)
                         }
                     }
                 }

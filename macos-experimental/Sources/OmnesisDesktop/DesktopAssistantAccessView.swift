@@ -182,6 +182,50 @@ struct DesktopAssistantAccessView: View {
     }
 }
 
+/// A connection can display a held answer to its owner before the assistant itself may use it.
+struct DesktopAssistantApprovalPicker: View {
+    @Binding var choice: AccessMcpElicitation?
+
+    private var detail: String {
+        switch choice ?? .form {
+        case .form: "The assistant’s app receives the answer before you decide whether to share it with the assistant."
+        case .link: "Open the link to review the answer in Omnesis. The app receives it only if you approve."
+        case .disabled: "The assistant’s app won’t show approval requests. You can still decide in Omnesis."
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+            Picker("Approvals in the assistant’s app", selection: Binding(
+                get: { choice ?? .form }, set: { choice = $0 }
+            )) {
+                Text("Show the answer there").tag(AccessMcpElicitation.form)
+                Text("Link to Omnesis only").tag(AccessMcpElicitation.link)
+                Text("Off").tag(AccessMcpElicitation.disabled)
+            }
+            .accessibilityIdentifier("assistant-access-approvals")
+            Text(detail)
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(DesktopDesignTokens.Space.medium)
+    }
+}
+
+struct DesktopAssistantWatchPicker: View {
+    @Binding var choice: AccessWatchApproval
+
+    var body: some View {
+        Picker("Watches", selection: $choice) {
+            Text("Keeps no watches").tag(AccessWatchApproval.off)
+            Text("Keeps watches you approve").tag(AccessWatchApproval.ask)
+            Text("Keeps watches your privacy policy allows").tag(AccessWatchApproval.policy)
+        }
+        .padding(DesktopDesignTokens.Space.medium)
+        .accessibilityIdentifier("assistant-access-watches")
+    }
+}
+
 /// The permission controls of one assistant, bound to its draft.
 struct DesktopAssistantPermissionsEditor: View {
     @Bindable var model: DesktopAssistantPermissions
@@ -243,15 +287,14 @@ struct DesktopAssistantPermissionsEditor: View {
             )
             .padding(DesktopDesignTokens.Space.medium)
         }
+        DesktopRowSeparator()
+        DesktopAssistantApprovalPicker(choice: Binding(
+            get: { answer.mcpElicitation },
+            set: { model.draft.answer?.mcpElicitation = $0 }
+        ))
         if watchesAvailable {
             DesktopRowSeparator()
-            Picker("Watches", selection: Binding(get: { answer.watches }, set: { model.draft.answer?.watches = $0 })) {
-                Text("Keeps no watches").tag(AccessWatchApproval.off)
-                Text("Keeps watches you approve").tag(AccessWatchApproval.ask)
-                Text("Keeps watches your privacy policy allows").tag(AccessWatchApproval.policy)
-            }
-            .padding(DesktopDesignTokens.Space.medium)
-            .accessibilityIdentifier("assistant-access-watches")
+            DesktopAssistantWatchPicker(choice: Binding(get: { answer.watches }, set: { model.draft.answer?.watches = $0 }))
         }
     }
 

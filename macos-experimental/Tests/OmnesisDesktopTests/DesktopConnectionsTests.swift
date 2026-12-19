@@ -298,6 +298,39 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertNil(model.failure)
     }
 
+    func testWatchPermissionRequiresTheFeatureAndEverySourceBeforeSubmittingTheApprovalChoice() async throws {
+        let script = ScriptedDesktopHTTP { request in
+            if request.url?.path == "/admin/access/authorizations/lookup" { return Self.authorizationJSON() }
+            XCTAssertEqual(request.url?.path, "/admin/access/authorizations/approval-1/decision")
+            let selection = try XCTUnwrap(Self.body(request)["selection"] as? [String: Any])
+            let rules = try XCTUnwrap(selection["rules"] as? [[String: Any]])
+            XCTAssertEqual(rules.count, 1)
+            XCTAssertEqual(rules.first?["capability"] as? String, "answer")
+            XCTAssertEqual(rules.first?["watches"] as? String, "ask")
+            XCTAssertEqual(rules.first?["mcpElicitation"] as? String, "link")
+            return #"{"request":{"status":"approved"}}"#
+        }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
+        let overview = Self.authorizationOverview
+        model.code = "invented-code"
+        await model.requestLookup(context: context, overview: overview, expectedResource: Self.resource)?.value
+        let id = try XCTUnwrap(model.requestID)
+        model[direct: false].allowed = overview.availableSourceIds
+        model.watches = .ask
+        model.mcpElicitation = .link
+        await model.decide(approve: true, requestID: id, context: context, overview: overview, watchesAvailable: true)
+        XCTAssertEqual(script.requests.count, 1, "New sources have not been shared")
+        model[direct: false].includeFuture = true
+        await model.decide(approve: true, requestID: id, context: context, overview: overview)
+        XCTAssertEqual(script.requests.count, 1, "A stale watch choice cannot be sent when Watches is off")
+        await model.decide(approve: true, requestID: id, context: context, overview: overview, watchesAvailable: true)
+        XCTAssertEqual(model.decision, .approved)
+        XCTAssertNil(model.mcpElicitation)
+        XCTAssertEqual(model.watches, .off)
+    }
+
     func testApprovalSeparatesSourcesFutureAccessAndFiltersForAnswerAndDirect() async throws {
         let script = ScriptedDesktopHTTP { request in
             if request.url?.path == "/admin/access/authorizations/lookup" { return Self.authorizationJSON() }
@@ -414,6 +447,8 @@ final class DesktopConnectionsTests: XCTestCase {
         policy.rules[0].match = [.membership(field: "folder", id: "reports")]
         model.setFilter(policy, sourceId: "fixture-source", direct: true, requestID: oldID)
         model.reviewedAnswers = false
+        model.watches = .policy
+        model.mcpElicitation = .disabled
         model.policyFamilyId = "invented-policy"
         model.code = "invented-code-b"
         assertNoConsent(model)
@@ -794,13 +829,15 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertFalse(model.allowDirect, file: file, line: line)
         XCTAssertTrue(model.allowAnswers, file: file, line: line)
         XCTAssertTrue(model.reviewedAnswers, file: file, line: line)
+        XCTAssertNil(model.mcpElicitation, file: file, line: line)
+        XCTAssertEqual(model.watches, .off, file: file, line: line)
         XCTAssertEqual(model.policyFamilyId, "", file: file, line: line)
         XCTAssertNil(model.decision, file: file, line: line)
     }
 
     private nonisolated static let overviewJSON = #"{"principals":[],"sources":[],"policyFamilies":[],"oauth":{"resource":"https://localhost:17601/mcp","resources":[{"resource":"https://library.example.com/mcp","publiclyTrusted":true}]}}"#
 
-    private nonisolated static func body(_ request: URLRequest) throws -> [String: Any] {
+    nonisolated static func body(_ request: URLRequest) throws -> [String: Any] {
         let data: Data
         if let body = request.httpBody { data = body }
         else if let stream = request.httpBodyStream {
@@ -842,14 +879,14 @@ final class DesktopConnectionsTests: XCTestCase {
 // MARK: ChatGPT account and answer-model selection over the shared Apple transport
 
 extension DesktopConnectionsTests {
-    private nonisolated static let chatGPTStatus = """
+    nonisolated static let chatGPTStatus = """
     {"type":"codex","status":"ok","loggedIn":true,"configured":true,
      "runtime":{"source":"bundled","command":"codex","supported":true},
      "models":["fictional-reader","fictional-chat"],"modelRoles":{"fictional-reader":["ocr"],"fictional-chat":["agent"]},
      "modelDetails":[{"id":"retired","recommended":true},{"id":"fictional-chat","name":"Fictional Chat"}]}
     """
 
-    private nonisolated static func answerOverview(_ kind: String) -> String {
+    nonisolated static func answerOverview(_ kind: String) -> String {
         let provider = kind == "codex" ? "Codex" : "Local"
         let model = kind == "codex" ? "fictional-chat" : "fictional-local"
         return """
