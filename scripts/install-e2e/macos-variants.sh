@@ -184,6 +184,8 @@ owned() {
   shift
   "$PYTHON" "$HERE/macos-variants-command.py" --phase "$PHASE" --deadline "$seconds" --report-fd 4 -- "$@" &
   CHILD_PID=$!
+  printf '[probe] %s phase=%s supervisor=%s\n' "$(date -u +%T)" "$PHASE" "$CHILD_PID" >&2 2>/dev/null
+  printf '[probe] %s phase=%s supervisor=%s\n' "$(date -u +%T)" "$PHASE" "$CHILD_PID" >>"$SESSION/probe.log"
   wait "$CHILD_PID" || status=$?
   CHILD_PID=''
   return "$status"
@@ -214,6 +216,7 @@ exit 125
 SHGUARD
 chmod 700 "$SESSION/guards/security" "$SESSION/guards/launchctl"
 phase setup 300
+"$PYTHON" "$HERE/probe-sampler.py" "$HERE" "$SESSION" >&3 2>&3 &
 supervised node "$E2E_DIR/fixture.mjs" init --source "$E2E_ROOT" --out "$SESSION/fixture" >"$SESSION/fixture-init.private.json"
 COMMIT="$(json_get "$SESSION/fixture/fixture.json" 'j.candidate')"
 SOURCE="$SESSION/source"
