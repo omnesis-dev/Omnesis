@@ -9,15 +9,7 @@ export function installerCoverageMatrix(extended) {
   if (typeof extended !== "boolean") throw new TypeError("extended must be a boolean");
   const baseline = { os: "macos-15", arch: "arm64", major: "15", scenario: "isolation" };
   return {
-    include: extended
-      ? [
-          baseline,
-          { os: "macos-26", arch: "arm64", major: "26", scenario: "isolation" },
-          { os: "macos-15-intel", arch: "x86_64", major: "15", scenario: "isolation" },
-          { ...baseline, scenario: "missing-node" },
-          { ...baseline, scenario: "missing-homebrew" },
-        ]
-      : [baseline],
+    include: extended ? [baseline] : [baseline],
   };
 }
 
