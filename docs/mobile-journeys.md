@@ -212,11 +212,14 @@ The lanes are not part of `full-validation`, so the README badge keeps
 reporting the full suite alone. On failure, the job uploads everything listed
 above as the `ios-journeys` or `android-journeys` artifact; the cloud pairing
 job uploads its xcresult bundle and xcodebuild log as `ios-cloud-pairing`.
-Both iOS jobs run `xcodebuild` through `scripts/ci/xcodebuild-ui-tests.mjs`,
-which runs it once more only when XCTest's UI test runner failed to initialize
-before any test started (on a loaded simulator it can time out waiting for
-accessibility); the first attempt's result bundle is kept beside the second
-as `ios-journeys-runner-not-initialized.xcresult` or
-`cloud-pairing-runner-not-initialized.xcresult`. The wrapper never retries a
-test failure: a failed journey gets the one retry described above, from
-xcodebuild itself, and a failed cloud pairing test none.
+Both iOS jobs first wait until Xcode itself lists the booted simulator
+(`scripts/ci/wait-ios-destination.mjs`), then run `xcodebuild` through
+`scripts/ci/xcodebuild-ui-tests.mjs`. That runs it once more only when it ended
+before any test started, for one of two reasons: XCTest's UI test runner failed
+to initialize (on a loaded simulator it can time out waiting for
+accessibility), or Xcode could not find the simulator, in which case the
+wrapper first waits for Xcode to list it again. The two share the one extra
+attempt. The first attempt's result bundle is kept beside the second, its name
+ending in `-runner-not-initialized.xcresult` or `-destination-lost.xcresult`.
+The wrapper never retries a test failure: a failed journey gets the one retry
+described above, from xcodebuild itself, and a failed cloud pairing test none.

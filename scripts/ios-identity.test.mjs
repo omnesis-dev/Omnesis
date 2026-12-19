@@ -665,6 +665,12 @@ describe("hosted iOS simulator preparation", () => {
     const lane = index("lane [ios-cloud-pairing-interactions]");
     expect(lane).toBeGreaterThan(index("Generate the project and resolve its packages"));
     expect(lane).toBeGreaterThan(index("Prepare iPhone simulator"));
+    const wait = steps[lane - 1];
+    expect(wait.run).toContain(
+      'node scripts/ci/wait-ios-destination.mjs "platform=iOS Simulator,id=$OMNESIS_IOS_UDID"',
+    );
+    expect(wait.run).toContain("-scheme OmnesisDemoUITests");
+    expect(lane - 1).toBeGreaterThan(index("Generate the project and resolve its packages"));
     const interactions = steps[lane];
     expect(interactions.run).toContain("-scheme OmnesisDemoUITests");
     expect(interactions.run).toContain(
@@ -675,7 +681,7 @@ describe("hosted iOS simulator preparation", () => {
     expect(interactions.run).toContain("-enableCodeCoverage YES");
     expect(interactions.run).toContain("${{ runner.temp }}/cloud-pairing/cloud-pairing.xcresult");
     // The step's status is xcodebuild's, through the wrapper that retries
-    // only a UI test runner that never initialized.
+    // only a run that ended before any test started.
     expect(interactions.run).toMatch(
       /^\s*node scripts\/ci\/xcodebuild-ui-tests\.mjs \\\n\s*--log "\$\{\{ runner\.temp \}\}\/cloud-pairing\/cloud-pairing-xcodebuild\.log" -- \\\n\s*test \\$/m,
     );
@@ -751,6 +757,22 @@ describe("Xcode simulator destination discovery", () => {
       timeout: 5000,
     });
     expect(check.calls[1].timeout).toBe(3000);
+  });
+
+  it("asks for the caller's project and scheme in place of the app's", () => {
+    const queries = [];
+    waitForIOSDestination({
+      destination,
+      packageFlags: ["-project", "ios/Omnesis.xcodeproj", "-scheme", "OmnesisDemoUITests"],
+      run: (_command, args) => {
+        queries.push(args);
+        return `${heading}\n${phone}`;
+      },
+      log: () => {},
+    });
+    expect(queries).toEqual([
+      ["-showdestinations", "-project", "ios/Omnesis.xcodeproj", "-scheme", "OmnesisDemoUITests"],
+    ]);
   });
 
   it("bounds absent destinations by wall time and preserves the final inventory", () => {

@@ -133,7 +133,6 @@ final class CloudPairingSOCKSPeer {
     def handle_target(raw, context):
         try:
             with context.wrap_socket(raw, server_side=True) as conn:
-                conn.settimeout(8)
                 request = b''
                 while b'\r\n\r\n' not in request:
                     if len(request) > 16384: raise ValueError('Headers too large')

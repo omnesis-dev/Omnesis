@@ -11,68 +11,6 @@ import XCTest
 /// Real Foundation HTTPS and WebSocket tasks through an authenticated opaque SOCKS peer.
 @MainActor
 final class GatewayRoutingProxyTests: XCTestCase {
-    func testClosingOneControlStreamKeepsTheOtherSelectedPathAlive() async throws {
-        let peer = try CloudPairingSOCKSPeer()
-        defer { peer.stop() }
-        let unavailable = try reserveUnavailablePort()
-        defer { Darwin.close(unavailable.fd) }
-        for relay in [false, true] {
-            let route = try XCTUnwrap(try GatewayDirectRoute(
-                origin: XCTUnwrap(URL(string: "https://gateway.example.test")),
-                candidates: [
-                    GatewayDirectCandidate(address: "127.0.0.1", port: relay ? Int(unavailable.port) : peer.info.targetPort),
-                ],
-                allowLoopbackForTesting: true
-            ))
-            let limits = GatewayRoutingProxy.Limits(handshake: 1, attempt: 0.1, lanBudget: 1, fallback: 1, idle: 5)
-            let proxy = try GatewayRoutingProxy(
-                route: route,
-                limits: limits,
-                listenPort: 0,
-                relayEndpoint: .hostPort(
-                    host: "127.0.0.1",
-                    port: XCTUnwrap(NWEndpoint.Port(rawValue: UInt16(peer.info.targetPort)))
-                )
-            )
-            defer { proxy.close() }
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForResource = 5
-            proxy.configure(configuration)
-            let pin = PinnedSession(
-                fingerprintHex: peer.info.fingerprint,
-                host: route.host,
-                systemTrust: { _, _ in false },
-                requireCertificateValidity: true
-            )
-            let session = URLSession(configuration: configuration, delegate: pin, delegateQueue: nil)
-            defer { session.invalidateAndCancel() }
-            var upgrade = try URLRequest(url: XCTUnwrap(URL(string: "wss://gateway.example.test/events")))
-            upgrade.setValue("Bearer device-test-token", forHTTPHeaderField: "Authorization")
-            let first = session.webSocketTask(with: upgrade)
-            let second = session.webSocketTask(with: upgrade)
-            first.resume()
-            second.resume()
-            defer { first.cancel(with: .normalClosure, reason: nil)
-                second.cancel(with: .normalClosure, reason: nil)
-            }
-            _ = try await first.receive()
-            _ = try await second.receive()
-            XCTAssertEqual(proxy.activeStreamCount, 2)
-            XCTAssertEqual(proxy.connectionPath, relay ? .relay : .local)
-            first.cancel(with: .normalClosure, reason: nil)
-            for _ in 0 ..< 100 {
-                if proxy.activeStreamCount == 1 { break }
-                try await Task.sleep(nanoseconds: 5_000_000)
-            }
-            XCTAssertEqual(proxy.activeStreamCount, 1)
-            XCTAssertEqual(proxy.connectionPath, relay ? .relay : .local)
-            second.cancel(with: .normalClosure, reason: nil)
-            await waitForClosedStreams(proxy)
-            XCTAssertEqual(proxy.activeStreamCount, 0)
-            XCTAssertEqual(proxy.connectionPath, .reconnecting)
-        }
-    }
-
     func testFallbackReportsRelayAndObserversRetireWithTheSession() async throws {
         let peer = try CloudPairingSOCKSPeer()
         defer { peer.stop() }
@@ -241,21 +179,25 @@ extension GatewayRoutingProxyTests {
             let fd = try openLocalSocket(proxy.listeningPort)
             defer { Darwin.close(fd) }
             try sendBytes(bytes, to: fd)
-            XCTAssertEqual(try readBytes(2, from: fd), Data([5, 255]))
+            let rejection = try await readBytes(2, from: fd)
+            XCTAssertEqual(rejection, Data([5, 255]))
         }
         let wrong = try openLocalSocket(proxy.listeningPort)
         defer { Darwin.close(wrong) }
         try sendBytes(Data([5, 1, 2]), to: wrong)
-        XCTAssertEqual(try readBytes(2, from: wrong), Data([5, 2]))
+        let challenge = try await readBytes(2, from: wrong)
+        XCTAssertEqual(challenge, Data([5, 2]))
         try sendBytes(Data([1, 1, 65, 1, 66]), to: wrong)
-        XCTAssertEqual(try readBytes(2, from: wrong), Data([1, 1]))
+        let denial = try await readBytes(2, from: wrong)
+        XCTAssertEqual(denial, Data([1, 1]))
         let priorDeadlines = clock.deadlines.count
         let silent = try openLocalSocket(proxy.listeningPort)
         defer { Darwin.close(silent) }
         try await clock.waitForScheduledDeadline(after: priorDeadlines)
         clock.advance(limits.handshake)
         clock.expireDue()
-        XCTAssertThrowsError(try readBytes(1, from: silent))
+        let afterExpiry = try await readBytes(1, from: silent)
+        XCTAssertTrue(afterExpiry.isEmpty, "The expired peer must close without replying")
         await waitForClosedStreams(proxy)
         XCTAssertEqual(proxy.activeStreamCount, 0)
     }
@@ -360,11 +302,8 @@ extension GatewayRoutingProxyTests {
         XCTAssertEqual(counts["secondary"], 0)
     }
 
-    private func waitForClosedStreams(_ proxy: GatewayRoutingProxy) async {
-        for _ in 0 ..< 100 {
-            if proxy.activeStreamCount == 0 { return }
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
+    func waitForClosedStreams(_ proxy: GatewayRoutingProxy) async {
+        await waitUntil { proxy.activeStreamCount == 0 }
     }
 
     func reserveUnavailablePort() throws -> (fd: Int32, port: UInt16) {
@@ -404,25 +343,12 @@ extension GatewayRoutingProxyTests {
         guard result == 0 else { Darwin.close(fd)
             throw URLError(.cannotConnectToHost)
         }
-        var timeout = timeval(tv_sec: 1, tv_usec: 0)
-        _ = withUnsafePointer(to: &timeout) { setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, $0, socklen_t(MemoryLayout<timeval>.size)) }
         return fd
     }
 
     private func sendBytes(_ data: Data, to fd: Int32) throws {
         let sent = data.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) }
         guard sent == data.count else { throw URLError(.networkConnectionLost) }
-    }
-
-    private func readBytes(_ count: Int, from fd: Int32) throws -> Data {
-        var result = Data()
-        while result.count < count {
-            var bytes = [UInt8](repeating: 0, count: count - result.count)
-            let length = bytes.withUnsafeMutableBytes { Darwin.recv(fd, $0.baseAddress, $0.count, 0) }
-            guard length > 0 else { throw URLError(.networkConnectionLost) }
-            result.append(contentsOf: bytes.prefix(length))
-        }
-        return result
     }
 
     func assertCanonicalIdentity(_ data: Data) throws {
