@@ -212,11 +212,15 @@ public struct PrivacyWatchFiringEstimate: Decodable, Equatable, Sendable {
         public let seq: Int64
         public let docId: String?
         public let title: String?
+        public let sourceId: String?
+        public let itemId: String?
 
-        public init(seq: Int64, docId: String? = nil, title: String? = nil) {
+        public init(seq: Int64, docId: String? = nil, title: String? = nil, sourceId: String? = nil, itemId: String? = nil) {
             self.seq = seq
             self.docId = docId
             self.title = title
+            self.sourceId = sourceId
+            self.itemId = itemId
         }
     }
 

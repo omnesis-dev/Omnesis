@@ -113,7 +113,7 @@ struct DesktopSourceStatus: Equatable {
         if policy.historical { return Self(kind: .off, label: "History only") }
         if !source.enabled { return Self(kind: .paused, label: "Paused") }
         guard let health else { return nil }
-        let reports = health.members?.isEmpty == false ? health.members ?? [] : [health]
+        let reports = health.collectionReports
         if let access = reports.first(where: \.needsAccessRecovery) {
             let device = access.deviceId ?? (policy.members.count == 1 ? policy.members.first : nil)
             return Self(kind: .attention, label: "Needs permission", problem: .access(deviceId: device))
@@ -139,7 +139,7 @@ struct DesktopSourceStatus: Equatable {
             return Self(kind: .working, label: "Retrying soon")
         }
         if let syncing = reports.first(where: { $0.state == "syncing" }) {
-            return Self(kind: .working, label: "Collecting", progress: syncing.progress?.fraction)
+            return Self(kind: .working, label: "Collecting", progress: reports.count == 1 ? syncing.progress?.fraction : nil)
         }
         switch health.state {
         case "synced", "completed": return Self(kind: .ready, label: "Up to date")

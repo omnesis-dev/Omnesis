@@ -149,7 +149,9 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
-    func testOnePressOnSetupStartsDeviceSignInAndShowsTheCode() async throws {
+    private func exercise<Content: View>(
+        _ page: (DesktopStore) throws -> Content, check: (NSView) async throws -> Void
+    ) async throws {
         let store = try store()
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StoreRefreshFixtureProtocol.self]
@@ -160,10 +162,8 @@ final class DesktopSettingsRenderTests: XCTestCase {
             _ = StoreRefreshFixtureProtocol.take()
         }
         store.api = try DesktopAPI(connection: connection, sessionOverride: session)
-        let overview = try Self.overview(chatGPTSignedIn: false, answering: false)
-        let hosting = NSHostingView(rootView: NavigationStack {
-            DesktopSetupChecklist(loadStatus: false, initialOverview: overview)
-        }.environment(store))
+        let content = try page(store)
+        let hosting = NSHostingView(rootView: NavigationStack { content }.environment(store))
         hosting.frame = NSRect(x: 0, y: 0, width: 860, height: 900)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -171,25 +171,101 @@ final class DesktopSettingsRenderTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
-        func waitFor(_ condition: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(5)
-            while !condition() {
-                guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-                try await Task.sleep(for: .milliseconds(25))
+        try await check(hosting)
+    }
+
+    private func waitFor(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
+    private func next(_ method: String, _ path: String) async throws -> StoreRefreshFixtureProtocol {
+        try await waitFor { StoreRefreshFixtureProtocol.paths.contains(path) }
+        let requests = StoreRefreshFixtureProtocol.take()
+        XCTAssertEqual(requests.count, 1, "Only the expected operation may run")
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(request.request.url?.path, path)
+        XCTAssertEqual(request.request.httpMethod, method)
+        return request
+    }
+
+    func testSetupSignsInAndAssignsTheRecommendedAnswerModel() async throws {
+        try await signIn(competingChoice: false)
+    }
+
+    func testSetupRespectsAChoiceMadeElsewhereDuringSignIn() async throws {
+        try await signIn(competingChoice: true)
+    }
+
+    func testSetupDoesNotCompleteAnotherDevicesSignIn() async throws {
+        try await signIn(competingChoice: false, replaced: true)
+    }
+
+    private func signIn(competingChoice: Bool, replaced: Bool = false) async throws {
+        let overview = try Self.overview(chatGPTSignedIn: false, answering: false)
+        try await exercise { _ in
+            DesktopSetupChecklist(loadStatus: false, initialOverview: overview)
+        } check: { hosting in
+            try await waitFor { (try? DesktopAccessibilityDriver.element("ai-hero-sign-in", in: hosting)) != nil }
+            let path = "/admin/inference/codex/login"
+            XCTAssertFalse(StoreRefreshFixtureProtocol.paths.contains(path))
+            try DesktopAccessibilityDriver.press("ai-hero-sign-in", in: hosting)
+            try await next("POST", path).reply(#"{"id":"example","status":"pending","userCode":"ABCD-1234"}"#)
+            try await waitFor { (try? self.text("ABCD-1234", in: hosting)) == true }
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-cancel", in: hosting))
+            if replaced {
+                try await next("GET", path).reply(#"{"flow":{"id":"elsewhere","status":"complete"}}"#)
+                try await waitFor { (try? self.text("Another sign-in started", in: hosting)) == true }
+                XCTAssertTrue(StoreRefreshFixtureProtocol.paths.isEmpty)
+                return
+            }
+            try await next("GET", path).reply(#"{"flow":{"id":"example","status":"complete"}}"#)
+            try await next("POST", "/admin/inference/codex/refresh").reply(DesktopConnectionsTests.chatGPTStatus)
+            let choice = try await next("POST", "/admin/inference/codex/agent")
+            let body = try DesktopConnectionsTests.body(choice.request)
+            XCTAssertEqual(body["model"] as? String, "fictional-chat")
+            choice.reply("{}", status: competingChoice ? 409 : 200)
+            try await next("GET", "/admin/models").reply(DesktopConnectionsTests.answerOverview(competingChoice ? "local" : "codex"))
+            try await next("GET", "/admin/model-credentials").reply(#"{"items":[]}"#)
+            let expected = competingChoice ? "still fictional-local" : "Answering with fictional-chat"
+            try await waitFor { (try? self.text(expected, in: hosting)) == true }
+            XCTAssertFalse(StoreRefreshFixtureProtocol.paths.contains("/admin/config"))
+        }
+    }
+
+    func testReportingNoticeAndPrivacySwitch() async throws {
+        let store = try store()
+        for enabled in [false, true] {
+            let status = DesktopInstallationReporting.Status(enabled: enabled, acknowledged: false, forcedDisabled: false, runtimeAllowed: true)
+            try await render(DesktopInstallationReporting(context: nil, initial: status), store: store, name: "reporting-\(enabled)") { view in
+                let action = enabled ? "reports-disable" : "reports-toggle"
+                XCTAssertNotNil(try? DesktopAccessibilityDriver.element(action, in: view))
             }
         }
-        try await waitFor { (try? DesktopAccessibilityDriver.element("ai-hero-sign-in", in: hosting)) != nil }
-        let path = "/admin/inference/codex/login"
-        XCTAssertFalse(StoreRefreshFixtureProtocol.paths.contains(path))
-        try DesktopAccessibilityDriver.press("ai-hero-sign-in", in: hosting)
-        try await waitFor { StoreRefreshFixtureProtocol.paths.contains(path) }
-        let requests = StoreRefreshFixtureProtocol.take().filter { $0.request.url?.path == path }
-        XCTAssertEqual(requests.count, 1)
-        let request = try XCTUnwrap(requests.first)
-        XCTAssertEqual(request.request.httpMethod, "POST")
-        request.reply(#"{"id":"example","status":"pending","userCode":"ABCD-1234"}"#)
-        try await waitFor { (try? DesktopAccessibilityDriver.contains("ABCD-1234", in: hosting)) == true }
-        XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-cancel", in: hosting))
+    }
+
+    func testReportingNoticeNeverReenablesReportsDisabledElsewhere() async throws {
+        for disable in [true, false] {
+            try await exercise { store in
+                DesktopInstallationReporting(context: store.apiContext)
+            } check: { hosting in
+                let path = "/admin/telemetry"
+                try await next("GET", path).reply(#"{"enabled":true,"acknowledged":false,"forcedDisabled":false,"runtimeAllowed":true}"#)
+                let action = disable ? "reports-disable" : "reports-allow"
+                try await waitFor { (try? DesktopAccessibilityDriver.element(action, in: hosting)) != nil }
+                try DesktopAccessibilityDriver.press(action, in: hosting)
+                let change = try await next("PATCH", "/admin/config")
+                let body = try DesktopConnectionsTests.body(change.request)
+                let patch = try XCTUnwrap(body["telemetry"] as? [String: Bool])
+                XCTAssertEqual(patch, disable ? ["enabled": false, "acknowledged": true] : ["acknowledged": true])
+                change.reply(#"{"ok":true}"#)
+                try await next("GET", path).reply(#"{"enabled":false,"acknowledged":true,"forcedDisabled":false,"runtimeAllowed":true}"#)
+                try await waitFor { (try? DesktopAccessibilityDriver.element("reports-toggle", in: hosting)) != nil }
+            }
+        }
     }
 
     func testAIWithNoModelSaysWhatToDoAndOffersTheServicesPeopleHave() async throws {

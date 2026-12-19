@@ -126,7 +126,7 @@ struct DesktopGrantDraft: Equatable {
         var reviewed: Bool
         var policyFamilyId: String
         var watches: AccessWatchApproval
-        /// Carried as the level holds it: this app does not offer the choice, so it never changes it.
+        /// A missing choice shows the default but stays absent on the wire until explicitly changed.
         var mcpElicitation: AccessMcpElicitation?
         var filters = Filters()
     }
@@ -250,7 +250,7 @@ struct DesktopGrantDraft: Equatable {
 
     static let noCapabilityMessage = "Select at least one thing this assistant can do."
     static let watchesNeedAnswerMessage =
-        "Watches needs Answer over every source without filters: the assistant learns what a watch saw only by asking Answer."
+        "Watches need unfiltered answers from all current and future sources. Turn off watches to keep your source limits."
 
     /// Why these permissions can't be saved, or nil. `known` are the sources the library knows now.
     func problem(known: [String]) -> String? {

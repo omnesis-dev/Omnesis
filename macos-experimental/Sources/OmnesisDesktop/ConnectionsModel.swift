@@ -415,6 +415,8 @@ final class DesktopAgentAuthorization {
     var allowDirect = false
     var allowAnswers = true
     var reviewedAnswers = true
+    var mcpElicitation: AccessMcpElicitation?
+    var watches: AccessWatchApproval = .off
     var policyFamilyId = ""
     var failure: String?
     var busy = false
@@ -434,6 +436,8 @@ final class DesktopAgentAuthorization {
         allowDirect = false
         allowAnswers = true
         reviewedAnswers = true
+        mcpElicitation = nil
+        watches = .off
         policyFamilyId = ""
         decision = nil
         failure = nil
@@ -528,7 +532,14 @@ final class DesktopAgentAuthorization {
         self[direct: direct].filters.setPolicy(policy, sourceId: sourceId)
     }
 
-    func decide(approve: Bool, requestID identity: UUID, context: DesktopAPIContext, overview: AccessOverview) async {
+    func needsWatchAccess(in overview: AccessOverview) -> Bool {
+        allowAnswers && watches != .off
+            && (!shared.includeFuture || shared.allowed != overview.availableSourceIds || !shared.filters.policies.isEmpty)
+    }
+
+    func decide(
+        approve: Bool, requestID identity: UUID, context: DesktopAPIContext, overview: AccessOverview, watchesAvailable: Bool = false
+    ) async {
         guard let request, !busy, requestID == identity, generation == identity,
               requestContext === context, context.isCurrent else { return }
         let enteredCode = code
@@ -554,7 +565,13 @@ final class DesktopAgentAuthorization {
                     }
                     let release: AccessAnswerRelease = reviewedAnswers ? .reviewed(policyFamilyId: policyFamilyId) : .unreviewed
                     let (sources, policies) = try shared.grant(for: "answer", overview: overview)
-                    rules.append(.answer(sources: sources, release: release, scopePolicies: policies))
+                    guard watches == .off || watchesAvailable else {
+                        throw DesktopAPIError.message("Watches aren’t available. Reopen this request to review the permissions.")
+                    }
+                    guard !needsWatchAccess(in: overview) else { throw DesktopAPIError.message(DesktopGrantDraft.watchesNeedAnswerMessage) }
+                    rules.append(.answer(
+                        sources: sources, release: release, watches: watches, mcpElicitation: mcpElicitation, scopePolicies: policies
+                    ))
                 }
                 if allowDirect {
                     let (sources, policies) = try self[direct: true].grant(for: "direct", overview: overview)

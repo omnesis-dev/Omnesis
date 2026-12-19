@@ -169,6 +169,23 @@ final class DesktopGrantDraftTests: XCTestCase {
         XCTAssertNil(legacy["expectedFilterRevisions"])
     }
 
+    func testApprovalLocationKeepsLegacyDefaultsAndCanExplicitlyRestoreTheForm() throws {
+        let saved = DesktopGrantDraft(rules: [
+            .answer(sources: AccessSourceBoundary(mode: .all, sourceIds: []), release: .unreviewed),
+        ], fallbackPolicyFamilyId: "")
+        var draft = saved
+        let choices: [AccessMcpElicitation?] = [nil, .link, .disabled, .form]
+        for choice in choices {
+            draft.answer?.mcpElicitation = choice
+            let body = try draft.updateBody(levelId: "level-1", revision: 3, saved: saved)
+            let rule = try XCTUnwrap((body["rules"] as? [[String: Any]])?.first)
+            XCTAssertEqual(rule["mcpElicitation"] as? String, choice?.rawValue)
+            let response = try JSONDecoder().decode(AccessGrantRule.self, from: JSONSerialization.data(withJSONObject: rule))
+            let reloaded = DesktopGrantDraft(rules: [response], fallbackPolicyFamilyId: "")
+            XCTAssertEqual(reloaded.answer?.mcpElicitation, choice)
+        }
+    }
+
     func testRemovingWatchesIsExplicitWhenAddingAFilter() throws {
         let all = AccessSourceBoundary(mode: .all, sourceIds: [])
         let saved = DesktopGrantDraft(rules: [
@@ -473,6 +490,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
     func testCreatingStandaloneLevelSendsSelectedFilterWithoutAnAssistant() async throws {
         let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
         let model = DesktopAssistantPermissions(level: nil, overview: overview)
+        model.draft.answer?.mcpElicitation = .disabled
         model.updateSources(answer: true) { $0.allowing("mail:a", true) }
         var policy = ScopePolicy.empty(sourceId: "mail:a", levelId: "new", capability: "answer")
         policy.rules[0].match = [.membership(field: "group", id: "project")]
@@ -491,6 +509,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(PortalFixture.body(post))) as? [String: Any])
         XCTAssertEqual(body["name"] as? String, "Private projects")
         let rule = try XCTUnwrap((body["rules"] as? [[String: Any]])?.first)
+        XCTAssertEqual(rule["mcpElicitation"] as? String, "disabled")
         XCTAssertEqual(rule["filterRevision"] as? Int, 0)
         let policies = try JSONSerialization.data(withJSONObject: XCTUnwrap(rule["scopePolicies"]))
         XCTAssertEqual(try JSONDecoder().decode([ScopePolicy].self, from: policies), [policy])
@@ -561,6 +580,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
             NavigationStack { DesktopLevelEditor(selection: selection, context: nil, reload: {}) }.environment(store),
             name: "access-level-filters", size: CGSize(width: 900, height: 900)
         ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("before you decide whether to share", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Hide matching content", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Used by 2 connections", in: hosting))
         }

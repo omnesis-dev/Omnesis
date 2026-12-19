@@ -8,10 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { ownedProcessCleanupReceipt } from "@omnesis/core";
+import { type CodexLoginFlow, ownedProcessCleanupReceipt } from "@omnesis/core";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 import { gatewayJson, runAgentTurn, waitForAgentSearchReady } from "./agent-turn-helpers.js";
+import { waitForCondition } from "./multi-collector-harness.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 
 const fakeCodexPath = join(
@@ -75,6 +76,64 @@ describe("Codex agent backend — spawned gateway E2E", () => {
     for (const [dir, retained] of tempDirs)
       if (!retained) rmSync(dir, { recursive: true, force: true });
   });
+
+  test(
+    "desktop device sign-in assigns answers once and survives a gateway restart",
+    async () => {
+      const fixture = createFixture("omnesis-device-sign-in-", "tool", {
+        gatewayMode: "stable",
+        universe: "e2e-minimal",
+        extraGatewayEnv: { OMNESIS_FAKE_CODEX_LOGIN_AUTO_COMPLETE: "1" },
+      });
+      const { harness } = fixture;
+      const root = "/admin/inference/codex";
+      const model = "gpt-example-frontier";
+      const post = { method: "POST", body: "{}" };
+      const assignment = { ...post, body: JSON.stringify({ model }) };
+      try {
+        await harness.start();
+        const login = await gatewayJson<CodexLoginFlow>(harness, root + "/login", post);
+        expect(login.userCode).toBe("ABCD-12345");
+        await waitForCondition(
+          async () => {
+            const { flow } = await gatewayJson<{ flow: CodexLoginFlow | null }>(
+              harness,
+              root + "/login",
+            );
+            expect(flow?.id).toBe(login.id);
+            return flow?.status === "complete";
+          },
+          30_000,
+          "device login completion",
+        );
+        expect(await gatewayJson(harness, root + "/refresh", post)).toMatchObject({
+          loggedIn: true,
+          models: expect.arrayContaining([model]),
+        });
+        expect(await gatewayJson(harness, root + "/agent", assignment)).toMatchObject({
+          assignment: "codex/" + model,
+          allowRemoteInference: true,
+        });
+        // A second window could still have an empty assignment on screen.
+        await expect(gatewayJson(harness, root + "/agent", assignment)).rejects.toThrow(
+          "/agent failed: 409",
+        );
+        await harness.restartGateway();
+        expect(await gatewayJson(harness, "/admin/models")).toMatchObject({
+          inference: {
+            allowRemoteInference: true,
+            assignments: { agent: { kind: "codex", model } },
+          },
+        });
+      } catch (error) {
+        retainOnUncertainty(fixture.dir, error);
+        throw error;
+      } finally {
+        await stopFixture(fixture);
+      }
+    },
+    2 * gatewayBootBudgetMs() + 90_000,
+  );
 
   test("runs the main Omnesis agent through Codex app-server with dynamic Omnesis tools", async () => {
     const fixture = createFixture("omnesis-codex-e2e-tool-", "tool", {

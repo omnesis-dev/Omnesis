@@ -80,6 +80,7 @@ struct DesktopPrivacySettingsView: View {
             } else {
                 DesktopLoadingRows(count: 3)
             }
+            DesktopInstallationReporting(context: context).id(context?.id)
             DesktopSection(title: "Other apps") {
                 DesktopRowGroup {
                     DesktopSettingsRow(

@@ -12,14 +12,49 @@ struct DesktopSourceHealth: Decodable, Identifiable {
         let percentComplete: Double?
         let message: String?
 
+        let phase: String?
+
+        private var counts: (processed: Double, total: Double)? {
+            guard let total, let processed, total.isFinite, processed.isFinite,
+                  total > 0, (0 ... total).contains(processed) else { return nil }
+            return (processed, total)
+        }
+
         var fraction: Double? {
+            if let counts { return counts.processed / counts.total }
             if let percentComplete, percentComplete.isFinite, (0 ... 100).contains(percentComplete) {
                 return percentComplete / 100
             }
-            if let total, let processed, total.isFinite, processed.isFinite,
-               total > 0, (0 ... total).contains(processed) { return processed / total }
             return nil
         }
+
+        var label: String {
+            let stage = [phase, message].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+            let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
+            let count: String?
+            if let counts {
+                count = "\(counts.processed.formatted(number)) of \(counts.total.formatted(number))"
+            } else if let fraction {
+                count = fraction.formatted(.percent.precision(.fractionLength(0)))
+            } else if let processed, processed.isFinite, processed > 0, total == nil || total == 0 {
+                count = "\(processed.formatted(number)) so far"
+            } else {
+                count = nil
+            }
+            let text = [stage, count].compactMap { $0 }.joined(separator: " · ")
+            return text.isEmpty ? "Starting…" : text
+        }
+    }
+
+    var collectionProgress: String? {
+        guard state == "syncing" else { return nil }
+        return progress?.label ?? "Starting…"
+    }
+
+    /// A device's pass has its own total. Never present one member's fraction as the whole source's.
+    var collectionReports: [DesktopSourceHealth] {
+        if let members, !members.isEmpty { return members }
+        return [self]
     }
 
     struct Notice: Decodable, Identifiable {

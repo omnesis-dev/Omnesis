@@ -94,6 +94,23 @@ final class DesktopApprovalRenderTests: XCTestCase {
         }
     }
 
+    func testWatchExampleOpensTheMatchedItemAndStillOpensOlderSamplesWithoutMetadata() throws {
+        let samples = try JSONDecoder().decode([PrivacyWatchFiringEstimate.Sample].self, from: Data("""
+        [
+          {"seq":1, "docId":"doc-1", "sourceId":"inbox:projects", "title":"Plans", "itemId":"part-2"},
+          {"seq":2, "docId":"doc-2"},
+          {"seq":3, "title":"No longer available"}
+        ]
+        """.utf8))
+        XCTAssertEqual(samples[0].sourceId, "inbox:projects")
+        XCTAssertEqual(DesktopWatchRequestView.document(for: samples[0]),
+                       DesktopDocumentSelection(id: "doc-1", title: "Plans", originalURL: nil, itemId: "part-2"))
+        XCTAssertNil(samples[1].sourceId)
+        XCTAssertEqual(DesktopWatchRequestView.document(for: samples[1]),
+                       DesktopDocumentSelection(id: "doc-2", title: "Untitled", originalURL: nil))
+        XCTAssertNil(DesktopWatchRequestView.document(for: samples[2]))
+    }
+
     func testWatchRequestPage() async throws {
         let store = try waitingStore()
         let millis = Int64(Date().timeIntervalSince1970 * 1000)
@@ -138,7 +155,9 @@ final class DesktopApprovalRenderTests: XCTestCase {
                 watchId: "s1", triggerId: "trig_invented", awaitingOwner: true, askGrantId: "g1", askConnectionName: "Claude"
             ),
             firingEstimate: PrivacyWatchFiringEstimate(
-                watchId: "s1", perDay: 1.5, basis: "firings", samples: [.init(seq: 1, title: "Invoice 42")], requiresOwnerApproval: false
+                watchId: "s1", perDay: 1.5, basis: "firings",
+                samples: [.init(seq: 1, docId: "doc-1", title: "Invoice 42", sourceId: "inbox:projects")],
+                requiresOwnerApproval: true
             )
         )
         try await render(DesktopWatchRequestView(request: store.approvals.watchRequests[0], model: DesktopWatchRequestModel(detail: detail)),
@@ -147,6 +166,8 @@ final class DesktopApprovalRenderTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains(DesktopWatchRequestCopy.taskStillWaiting, in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("trig_invented", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Invoice 42", in: $0))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("You need to approve", in: $0))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("watch-example-0", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Privacy categories: finance", in: $0))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Approve Watch", in: $0), "A decided request offers no decision")
         }

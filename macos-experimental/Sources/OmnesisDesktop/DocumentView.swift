@@ -10,10 +10,12 @@ struct DesktopDocumentSelection: Identifiable, Hashable {
     let id: String
     let title: String
     let originalURL: URL?
+    var itemId: String?
 }
 
 private struct DesktopDocumentRequest: Equatable {
     let id: String
+    let itemId: String?
     let api: ObjectIdentifier?
 }
 
@@ -63,7 +65,7 @@ struct DesktopDocumentView: View {
 
     private var originalURL: URL? {
         DesktopOpenInSourceIcon.url(appUrl: document?.appUrl, sourceUrl: document?.sourceUrl)
-            ?? selection.originalURL.flatMap { DesktopAnswerBlock.allowsLink($0) ? $0 : nil }
+            ?? (document?.id == selection.id ? selection.originalURL.flatMap { DesktopAnswerBlock.allowsLink($0) ? $0 : nil } : nil)
     }
 
     private var title: String {
@@ -76,6 +78,10 @@ struct DesktopDocumentView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in reader(proxy) }
+    }
+
+    private func reader(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                 header
@@ -96,12 +102,12 @@ struct DesktopDocumentView: View {
                 if let content {
                     if DesktopDocumentLayout.isWide(width) {
                         HStack(alignment: .top, spacing: DesktopDesignTokens.Space.wide) {
-                            bodyColumn(content).frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
+                            bodyColumn(content, proxy: proxy).frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
                             inspector(content).frame(width: DesktopDocumentLayout.inspectorWidth)
                         }
                     } else {
                         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
-                            bodyColumn(content)
+                            bodyColumn(content, proxy: proxy)
                             inspector(content)
                         }
                     }
@@ -137,7 +143,7 @@ struct DesktopDocumentView: View {
                 }
             }
         }
-        .task(id: DesktopDocumentRequest(id: selection.id, api: context.map { ObjectIdentifier($0.api) })) { await load() }
+        .task(id: DesktopDocumentRequest(id: selection.id, itemId: selection.itemId, api: context.map(ObjectIdentifier.init))) { await load() }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -200,7 +206,7 @@ struct DesktopDocumentView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private func bodyColumn(_ content: DesktopDocumentContent) -> some View {
+    private func bodyColumn(_ content: DesktopDocumentContent, proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
             if let preview = content.document.preview {
                 DesktopDocumentPreviewImage(preview: preview, title: content.document.title, context: context)
@@ -214,11 +220,9 @@ struct DesktopDocumentView: View {
                     )))
                 }
             }
-            DesktopAnswerText(text: content.document.content.isEmpty ? "This document has no text." : content.document.content)
-                .font(DesktopDesignTokens.Typography.body).lineSpacing(3)
-                .textSelection(.enabled)
+            DesktopDocumentBody(content: content, itemId: selection.itemId, proxy: proxy)
+                .font(DesktopDesignTokens.Typography.body)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // One group for the whole body, with each heading and paragraph still read on its own.
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chat-document-content")
         }
@@ -244,12 +248,10 @@ struct DesktopDocumentView: View {
         loading = true
         defer { loading = false }
         do {
-            let loaded = try await context.perform { api in try await DesktopDocumentLoader.load(id: selection.id, api: api) }
-            guard !Task.isCancelled, context.isCurrent else { return }
-            guard loaded.document.id == selection.id else {
-                error = "This document could not be opened. Go back and try again."
-                return
+            let loaded = try await context.perform { api in
+                try await DesktopDocumentLoader.load(id: selection.id, itemId: selection.itemId, api: api)
             }
+            guard !Task.isCancelled, context.isCurrent else { return }
             content = loaded
         } catch {
             guard !DesktopPlainFailure.isCancellation(error), context.isCurrent, !Task.isCancelled else { return }

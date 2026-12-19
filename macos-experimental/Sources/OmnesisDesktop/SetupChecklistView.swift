@@ -41,6 +41,9 @@ struct DesktopSetupChecklist: View {
             DesktopOwnerQuestionCard(question: owner, choose: { choosingOwner = true }) { _, _ in
                 store.destination = .people
             }
+            if loadStatus, let context = store.apiContext {
+                DesktopInstallationReporting(context: context, noticeOnly: true).id(context.id)
+            }
             DesktopSection(title: "Optional steps") {
                 if !store.requiredSetupReady { invitation }
                 DesktopTileGrid(minimum: 150) {

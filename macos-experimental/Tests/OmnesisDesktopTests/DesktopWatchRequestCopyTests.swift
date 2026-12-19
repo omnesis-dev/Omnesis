@@ -36,6 +36,19 @@ final class DesktopWatchRequestCopyTests: XCTestCase {
         )
     }
 
+    func testWatchEstimateDistinguishesAnUpperBoundFromExpectedMatches() {
+        let estimate = PrivacyWatchFiringEstimate(
+            watchId: "w1", perDay: 3, basis: "nominations", unavailableRevisions: 2, shortWindowDays: 1, requiresOwnerApproval: true
+        )
+        let text = DesktopWatchRequestCopy.estimate(estimate, pending: true)
+        XCTAssertTrue(text.contains("Up to 3 matches"))
+        XCTAssertTrue(text.contains("Some past items"))
+        XCTAssertTrue(text.contains("only a short time"))
+        XCTAssertTrue(text.contains("You need to approve"))
+        let rare = PrivacyWatchFiringEstimate(watchId: "w1", perDay: 0.01, basis: "firings", requiresOwnerApproval: false)
+        XCTAssertTrue(DesktopWatchRequestCopy.estimate(rare, pending: true).contains("rarely"))
+    }
+
     func testAWaitingRequestAsksAndNamesItsRevision() {
         XCTAssertEqual(DesktopWatchRequestCopy.title(detail(), reviewed: false), "Approve this watch?")
         XCTAssertEqual(DesktopWatchRequestCopy.title(detail(revision: 3), reviewed: false), "Approve watch revision 3?")
