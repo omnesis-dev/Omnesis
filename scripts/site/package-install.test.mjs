@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -10,13 +10,17 @@ import { expect, test } from "vitest";
 const website = (name) => readFileSync(new URL("../../website/" + name, import.meta.url), "utf8");
 const guide = website("docs/install.html");
 
-test("Homebrew installs select the official tap and distinguish the CLI from the Mac app", () => {
-  const landing = website("index.html");
-  for (const kind of ["formula", "cask"]) {
-    const command = "brew install --" + kind + " omnesis-dev/tap/omnesis";
-    expect(guide).toContain(command);
-    expect(landing).toContain(command);
-    if (kind === "cask") expect(website("docs/apps.html")).toContain(command);
+test("offer the official Homebrew formula and keep the Mac app private during QA", () => {
+  const command = "brew install --formula omnesis-dev/tap/omnesis";
+  expect(guide).toContain(command);
+  expect(website("index.html")).toContain(command);
+  const docs = readdirSync(new URL("../../website/docs/", import.meta.url))
+    .filter((name) => name.endsWith(".html"))
+    .map((name) => "docs/" + name);
+  for (const file of ["index.html", "install-prompt.md", ...docs]) {
+    expect(website(file), file).not.toMatch(
+      /--cask|Omnesis for Mac|Omnesis desktop app|Mac app\b|Omnesis\.app\b(?!\/)|\.dmg\b|#desktop-(restore|update)|#mac-nearby/u,
+    );
   }
 });
 

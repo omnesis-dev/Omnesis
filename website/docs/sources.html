@@ -1196,9 +1196,7 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 </td>
                 <td>
                   Markdown notes as documents, with frontmatter, tags, and wikilinks. Vaults with
-                  the same folder name on one collector remain separate sources. On Mac, Sources and
-                  document details show the short vault label when available. If two vaults share a
-                  label, the app shows their full account IDs to distinguish them. Links outside the
+                  the same folder name on one collector remain separate sources. Links outside the
                   selected vault are not indexed. If the vault path is redirected to another folder,
                   restore the original folder or update the source's vault path before syncing.
                 </td>
@@ -2312,20 +2310,6 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <code>omnesis sources add obsidian-notes ~/Vaults/Work --device &lt;collector&gt;</code>.
           The path is checked on that collector, so <code>~</code> and relative paths refer to its
           machine, not the one running the CLI.
-        </p>
-
-        <p>
-          In the Mac app, enter one path per line when a source asks for a list of files or folders.
-          If this Mac collects the source, <strong>Choose…</strong> lets you select several at once.
-          For another computer, type the paths as they appear on that computer.
-        </p>
-        <p>
-          The Mac app checks the selected collection computer's source requirements. Missing
-          permission information is unverified, rather than permission to collect. If an older
-          gateway or collector cannot check required access, update it before adding that source in
-          the app. A collector that explicitly declares no local permission requirement needs no
-          file-access grant; account sign-in remains separate. Existing collection and library reads
-          remain available during this setup limitation.
         </p>
 
         <h3 id="adding-without-a-terminal">Adding a source from a script or an agent</h3>

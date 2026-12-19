@@ -19,6 +19,8 @@ export function desktopRedirects(releases) {
     if (!preview && prerelease !== false) continue;
     const version = preview ? tag.slice("desktop-preview-".length) : tag.slice(1);
     if (!STABLE_TAG.test(preview ? "v" + version : tag)) continue;
+    // The 0.10 line is private QA only, even if an asset is added by hand.
+    if (version.startsWith("0.10.")) continue;
     const order = best ? compareStableVersions(version, best.version) : 1;
     if (order < 0 || (order === 0 && preview)) continue;
     const lines = [];

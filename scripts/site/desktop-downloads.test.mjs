@@ -32,15 +32,16 @@ test("unlisted Mac URLs start on a preview then advance together by numeric rele
     "/download/mac/arm64.dmg " + preview.assets[0].browser_download_url + " 302",
     "/download/mac/x64.dmg " + preview.assets[1].browser_download_url + " 302",
   ]);
-  const stable = release("0.10.0");
+  expect(desktopRedirects([release("0.10.0"), release("0.10.1", true)])).toEqual([]);
+  const stable = release("0.11.0");
   for (const releases of [
     [stable, preview, release("0.9.1")],
     [preview, stable],
-    [release("0.10.0", true), stable],
-    [stable, release("0.10.0", true)],
+    [release("0.11.0", true), stable],
+    [stable, release("0.11.0", true)],
   ])
     expect(desktopRedirects(releases)).toEqual(desktopRedirects([stable]));
-  expect(desktopRedirects([stable])[0]).toContain("/v0.10.0/");
+  expect(desktopRedirects([stable])[0]).toContain("/v0.11.0/");
 });
 
 test("a draft, noncanonical tag, missing or unverified upload never displaces a complete pair", () => {

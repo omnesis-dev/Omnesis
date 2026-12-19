@@ -168,39 +168,6 @@
 
         <h2 id="backup">Backup</h2>
         <p>
-          In the Mac app, Settings → Backups can create a library backup or a data export and follow
-          the job until it finishes. The completed files remain on the library Mac. Save a copy
-          downloads an archive to a new file you choose on the Mac you are using; cancelling or
-          failing a download removes its incomplete local copy. The app explains whether the archive
-          includes readable contents before saving it. Recovery protection is prepared separately on
-          the library Mac under Settings → General.
-        </p>
-        <p>
-          Automatic recovery copies made for Mac app updates and library restores are separate from
-          personal backups and exports. Omnesis tracks up to sixteen verified automatic copies,
-          including copies retained after recovered update or restore attempts. Pinned copies count
-          toward that limit. The current operation's copy and a pending restore's recovery copy are
-          kept. At the limit, another update waits for reviewed cleanup instead of silently removing
-          a personal backup. Older copies whose ownership cannot be verified remain kept for review.
-          <strong>Settings → Backups → Automatic recovery copies on this Mac</strong> shows recorded
-          copies, when they were retained and their recorded size.
-          <strong>Always keep this copy</strong>
-          saves your keep preference. Clearing that preference does not remove the copy; copies
-          still needed for recovery stay protected. Unfinished and older unlisted copies remain
-          kept. Removing an eligible automatic copy requires a separate review and confirmation; the
-          app keeps copies that are still in use or whose ownership is uncertain. This does not
-          remove personal backups or exports. An interrupted cleanup can finish only against the
-          same original copy.
-        </p>
-        <p>
-          For a data export, <strong>Save readable export</strong> offers a separate choice. After
-          you approve saving private information without encryption, it downloads a TAR archive of
-          JSON Lines or CSV files you can use outside Omnesis. Anyone with that saved archive can
-          read its contents. Your library's stored files stay encrypted, and backups keep their
-          existing protection. If an older encrypted export cannot be downloaded in readable form,
-          create a new export and try again; you can still save its stored encrypted copy.
-        </p>
-        <p>
           <code>omnesis backup</code> takes a snapshot while the gateway keeps running, into
           <code>~/.config/omnesis/backups/&lt;timestamp&gt;/</code> on the gateway machine. It holds
           the databases (documents, index, analytics, document previews), <code>omnesis.json</code>,
@@ -266,43 +233,6 @@
         </p>
 
         <h2 id="restore">Restore and export</h2>
-        <h3 id="desktop-restore">In the Mac app</h3>
-        <p>
-          On the Mac that keeps the library, choose a completed backup archive in Backups settings.
-          Omnesis previews its measured contents and asks before replacing the current library. An
-          encrypted backup from another installation needs that backup's recovery code and, when
-          absent from the archive, its sealed recovery file. The app keeps this Mac's existing root
-          key, account, devices, access settings, certificates and model connections. If the Mac
-          needs an account during restore, sign in with your existing account. You can also create
-          one when signup is open or use an invitation when one is required.
-        </p>
-        <p>
-          Import staging and restored stores stay encrypted. A protected copy of the current library
-          is retained before replacement. Restored sources, watches and background automation remain
-          paused for review. Model connections are kept, while model assignments and automatic
-          deletion pause until you review Models and retention settings. Review source paths,
-          credentials and device assignments before resuming collection; search indexes and chat
-          summaries are rebuilt. The selected original archive is left untouched, so an original
-          containing readable data remains readable where you selected it.
-        </p>
-        <p>
-          After applying the backup, choose <strong>Start Omnesis and finish restoring</strong> to
-          verify protected startup, retained device identity and restored data. The app reports
-          completion only after those checks pass. If you choose <strong>Finish Later</strong>, the
-          restore remains pending. An interrupted or unverified restore blocks automatic startup and
-          offers recovery of the previous library. Unsupported database versions and backups with
-          uncheckpointed database sidecars are refused; create a completed online backup instead. A
-          Mac that only collects cannot restore the library.
-        </p>
-        <p>
-          Imported recording history, when present, keeps its saved audio and transcripts unchanged.
-          Its background work stays paused until you review transcription, speaker models and audio
-          retention on the portal's recording review page. This review remains available with
-          Recordings off. A zero-day audio retention choice can delete old or failed audio
-          immediately after resuming. Pending audio needs a transcription model before the guided
-          review can resume it. Recording features remain experimental; see
-          <a href="experimental#recordings">Recording conversations</a>.
-        </p>
         <h3 id="command-line-restore">From the command line</h3>
         <p>
           <code>omnesis restore &lt;backup-dir&gt;</code> puts a backup back into a configuration
@@ -452,9 +382,9 @@
         <h2 id="updating">Updating</h2>
         <p>
           Update the gateway first. Once it is serving the new release, update the collectors. Each
-          computer can use a different installation method. For example, a gateway in the
-          <a href="#desktop-update">Mac app</a> and a collector installed through APT stay paired
-          when you update each one separately.
+          computer can use a different installation method. For example, a gateway installed with
+          Homebrew on a Mac and a collector installed through APT on Linux stay paired when you
+          update each one separately.
         </p>
         <h3 id="package-update">Packages and archives</h3>
         <p>
@@ -501,11 +431,8 @@
             </thead>
             <tbody>
               <tr>
-                <td>Homebrew formula</td>
-                <td>
-                  <code>brew upgrade --formula omnesis</code>. The cask installs the
-                  <a href="#desktop-update">Mac app</a>.
-                </td>
+                <td>Homebrew</td>
+                <td><code>brew upgrade --formula omnesis</code></td>
               </tr>
               <tr>
                 <td>Debian or Ubuntu</td>
@@ -609,8 +536,7 @@
         </p>
         <p>
           Switch one computer at a time. Keep the same role, user services and library on each.
-          Manual processes, Docker and the Mac app use their own update procedures. Signing in to a
-          library through the Mac app leaves the gateway under its existing installer.
+          Manual processes and Docker use their own update procedures.
         </p>
 
         <h3 id="host-update">Source and Docker installs</h3>
@@ -1017,36 +943,6 @@
           </p>
         </details>
 
-        <h3 id="desktop-update">In the Mac app</h3>
-        <p>
-          If Settings → Updates shows <strong>Update status unavailable</strong>, choose
-          <strong>Try Again</strong> to check the status. If the library takes longer to start,
-          Omnesis keeps checking automatically. Choose <strong>Open Login Items</strong> to check
-          that macOS allows Omnesis to run in the background.
-        </p>
-        <p>
-          The Mac app updates itself. When Settings → Updates shows a new version, one button
-          downloads it, checks its signature and notarization, backs up the library, puts the new
-          app in place of the old one and opens it. The new version finishes the update as soon as
-          its library is open and encrypted. If the app's folder cannot be written, for example
-          because another account installed it, Finder opens the new version instead: drag it to
-          Applications and open it, and Omnesis carries on from there.
-        </p>
-        <p>
-          A newer Omnesis copied into Applications by hand is handled the same way. On its first
-          launch the app says which version it was updated to and offers
-          <strong>Finish Update</strong>, which checks the app, backs up the library and switches to
-          it in one step, showing each step as it runs. Nothing is asked unless a real choice
-          remains: an app older than the version your library uses is never switched to, and an
-          update that lacks the disk space for its backup says so before switching the app or
-          library.
-        </p>
-        <p>
-          Every update keeps the previous version and an automatic recovery copy of the library.
-          <strong>Go back to the previous version…</strong> in Settings → Updates restores that copy
-          and reopens the previous version; changes made since the update are replaced.
-        </p>
-
         <h2 id="fleet-update">Updating every machine</h2>
         <p>
           On a source or Docker gateway, <code>omnesis update --fleet</code> updates that machine,
@@ -1076,8 +972,7 @@
         <p>
           A packaged collector cannot upgrade itself on request. If it receives an update request,
           it reports a failure with instructions for its own installation method. Update it on that
-          machine and restart its service. For a collector in the
-          <a href="#desktop-update">Mac app</a>, use the app's updater.
+          machine and restart its service.
         </p>
         <p>
           No code travels over the connection. A device receives only a version number, runs its own
