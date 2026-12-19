@@ -41,7 +41,14 @@ final class DesktopHostedChatFlowTests: XCTestCase {
             "connection": ["url": fixture.url.absoluteString, "token": "gui-fixture-token"],
         ]))
         store.api = try DesktopAPI(connection: connection)
-        let hosting = NSHostingView(rootView: DesktopRootView().environment(store))
+        // The fixture controls the window size. Avoid remeasuring the whole transcript for
+        // window constraints and rendering intermediate animation frames on each stream event.
+        let root = DesktopRootView().environment(store).transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+        let hosting = NSHostingView(rootView: root)
+        hosting.sizingOptions = []
         hosting.frame = NSRect(x: 0, y: 0, width: 1080, height: 740)
         let window = NSWindow(
             contentRect: hosting.frame,

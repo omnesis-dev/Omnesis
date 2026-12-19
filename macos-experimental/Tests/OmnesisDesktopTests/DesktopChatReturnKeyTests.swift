@@ -120,7 +120,14 @@ final class DesktopChatReturnKeyTests: XCTestCase {
         store.api = api
         let context = try XCTUnwrap(store.apiContext)
         let epoch = store.apiContextEpoch
-        let hosting = NSHostingView(rootView: DesktopRootView().environment(store))
+        // The fixture controls the window size. Avoid remeasuring the whole transcript for
+        // window constraints and rendering intermediate animation frames on each stream event.
+        let root = DesktopRootView().environment(store).transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+        let hosting = NSHostingView(rootView: root)
+        hosting.sizingOptions = []
         hosting.frame = NSRect(x: 0, y: 0, width: 860, height: 600)
         let window = NSWindow(
             contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false
