@@ -1782,6 +1782,7 @@ export class InferenceRegistry {
         ? { modelBehavior: this.modelSettings[role]!.values }
         : {}),
       modelLimits: entry.config.modelLimits?.[resolvedModel],
+      modelModalities: entry.config.modelModalities?.[resolvedModel],
       agentTimeoutMs: entry.config.agentTimeoutMs,
       ...(entry.config.confidential ? { confidential: entry.config.confidential } : {}),
       allowRemoteInference: this.allowRemoteInference,

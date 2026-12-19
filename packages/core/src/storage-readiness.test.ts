@@ -49,6 +49,7 @@ describe("storageKeyNamesForHost", () => {
       "analytics-db",
       "watch2-db",
       "preview-db",
+      "ask-attachments-db",
     ]);
     expect([...collector]).toEqual(["whatsapp-store", "imessage-transcripts", "telegram-store"]);
   });

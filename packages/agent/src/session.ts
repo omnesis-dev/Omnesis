@@ -43,7 +43,9 @@ import type {
   ReportArtifactPart,
   ToolCaller,
   ReasoningBound,
+  ResolvedTurnAttachment,
   ToolHandle,
+  UserAttachmentPart,
   UserPart,
 } from "./backend.js";
 
@@ -187,6 +189,12 @@ export interface SendOptions {
    * text. It is never broadcast, shown, or kept in the conversation's history.
    */
   modelNote?: string;
+  /** Lightweight attachment metadata stored on the user turn and broadcast to clients. */
+  attachments?: ReadonlyArray<UserAttachmentPart>;
+  /** Hydrated bytes for this turn's attachments, forwarded to the backend. */
+  resolvedAttachments?: ReadonlyArray<ResolvedTurnAttachment>;
+  /** Optional resolver for hydrating historical attachments on replay. */
+  resolveAttachment?: (attachmentId: string) => ResolvedTurnAttachment | null;
 }
 
 export type Subscriber = (event: AgentEvent) => void;
@@ -521,9 +529,18 @@ export class AgentSession {
 
     // Append the user message to history before the turn runs so the
     // backend's view of "history" includes it via userMessage.
+    const userParts: UserPart[] = [];
+    if (text.length > 0 || !opts.attachments?.length) {
+      userParts.push({ kind: "text", text });
+    }
+    if (opts.attachments?.length) {
+      for (const att of opts.attachments) {
+        userParts.push({ ...att });
+      }
+    }
     const userTurn: ChatMessage = {
       role: "user",
-      parts: [{ kind: "text", text }],
+      parts: userParts,
     };
 
     // Broadcast the user message so devices that didn't originate the
@@ -534,6 +551,9 @@ export class AgentSession {
         sessionId: this.sessionId,
         userMessageId,
         text,
+        ...(opts.attachments?.length
+          ? { attachments: opts.attachments.map((a) => ({ ...a })) }
+          : {}),
         ...(opts.submissionIds?.length ? { submissionIds: [...opts.submissionIds] } : {}),
       },
     });
@@ -571,6 +591,8 @@ export class AgentSession {
             history: priorHistory,
             userMessage: opts.modelNote ? `${text}\n\n${opts.modelNote}` : text,
             ...(opts.modelNote ? { modelNote: opts.modelNote } : {}),
+            ...(opts.resolvedAttachments?.length ? { attachments: opts.resolvedAttachments } : {}),
+            ...(opts.resolveAttachment ? { resolveAttachment: opts.resolveAttachment } : {}),
             tools: this.tools,
             timeZone: this.zone,
             caller: this.speaksFor,

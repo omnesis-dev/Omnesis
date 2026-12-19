@@ -80,9 +80,16 @@ function AgentFailureCodes({ failure, className = "agent-msg-error-codes" }) {
   </span>`;
 }
 
+function formatAttachmentSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 // `header` and `footer` are optional slots around the message — the Morning
 // brief thread puts its brief header above a brief and its sources below it.
-export function MessageBubble({ turn, citations, dispatch, header = null, footer = null, onEdit, canEdit = true }) {
+export function MessageBubble({ turn, conversationId = null, citations, dispatch, header = null, footer = null, onEdit, canEdit = true, onReuseAttachment = null }) {
   const count = turn.role === "assistant" ? (turn.citationCount ?? 0) : 0;
   // Pre-compute citation-pill coalescing: every consecutive run of
   // pending annotate tool parts collapses into ONE pill rendered at the
@@ -123,6 +130,8 @@ export function MessageBubble({ turn, citations, dispatch, header = null, footer
             turn.role === "assistant" && turn.done === true,
             turn.role === "assistant",
             turn.role === "assistant" && followedByText.has(i),
+            conversationId,
+            onReuseAttachment,
           ))}
       </div>
       ${turn.error
@@ -206,8 +215,45 @@ function computeCitationPillRuns(parts) {
 // tool parts on resume, so only sub-agent `childTurns` (which retain them) need
 // the static path; without it the rolling cards animate-then-vanish, leaving
 // bare text blobs.
-export function renderPart(part, key, citations, dispatch, pillRuns, thinkingActive, live = true, turnDone = false, plainValueFences = true, followingText = false) {
+export function renderPart(part, key, citations, dispatch, pillRuns, thinkingActive, live = true, turnDone = false, plainValueFences = true, followingText = false, conversationId = null, onReuseAttachment = null) {
   switch (part.kind) {
+    case "attachment": {
+      const href = conversationId && part.attachmentId
+        ? `/agent/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(part.attachmentId)}`
+        : null;
+      const sizeLabel = formatAttachmentSize(part.sizeBytes);
+      const reuseBtn =
+        typeof onReuseAttachment === "function" && part.attachmentId
+          ? html`<button
+              type="button"
+              class="agent-part-attachment-reuse"
+              onClick=${() => onReuseAttachment({ ...part, previewUrl: href })}
+            >${t("agent.parts.useAgain")}</button>`
+          : null;
+      if (part.modality === "image" && href) {
+        return html`
+          <div key=${key} class="agent-part-attachment agent-part-attachment-image">
+            <a href=${href} target="_blank" rel="noopener noreferrer" title=${part.filename}>
+              <img src=${href} alt=${part.filename} loading="lazy" />
+            </a>
+            <span class="agent-part-attachment-meta">
+              ${part.filename}${sizeLabel ? ` · ${sizeLabel}` : ""}
+              ${reuseBtn}
+            </span>
+          </div>
+        `;
+      }
+      return html`
+        <div key=${key} class="agent-part-attachment agent-part-attachment-chip">
+          <span class="agent-part-attachment-badge">${part.modality}</span>
+          ${href
+            ? html`<a href=${href} target="_blank" rel="noopener noreferrer" class="agent-part-attachment-name">${part.filename}</a>`
+            : html`<span class="agent-part-attachment-name">${part.filename}</span>`}
+          ${sizeLabel ? html`<span class="agent-part-attachment-size">${sizeLabel}</span>` : null}
+          ${reuseBtn}
+        </div>
+      `;
+    }
     case "text":
       // Assistant text is markdown — tables, bold, lists, code fences.
       // User-side text is in agent-msg-user (rendered elsewhere); the
@@ -1631,7 +1677,7 @@ const SLASH_ICONS = {
  * character so the empty state stays uncluttered. When the slash menu is
  * open, Enter selects the highlighted command instead of sending.
  */
-export function Composer({ disabled, onSubmit, onCancel, busy, variant = "default", autoFocus = false, experimental = false, placeholder = null, draftKey = "new", controlsSupported = true }) {
+export function Composer({ disabled, onSubmit, onCancel, busy, variant = "default", autoFocus = false, experimental = false, placeholder = null, draftKey = "new", controlsSupported = true, attachmentsConfig = null, onUploadAttachment = null, reusedAttachment = null, onReusedAttachmentConsumed = null }) {
   const [text, setText] = useState(() => readConversationDraft(draftKey).text);
   const textRef = useRef(text);
   textRef.current = text;
@@ -1643,10 +1689,155 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
   const [armed, setArmed] = useState(() => getSlashCommand(readConversationDraft(draftKey).command));
   const armedRef = useRef(armed);
   armedRef.current = armed;
+  const [attachments, setAttachments] = useState([]);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState(null);
+  const fileInputRef = useRef(null);
   const [sending, setSending] = useState(false);
   const [storageFailed, setStorageFailed] = useState(false);
   const taRef = useRef(null);
-  const canSend = !disabled && !sending && (!busy || controlsSupported) && text.trim().length > 0;
+  const attachmentsEnabled = Boolean(
+    attachmentsConfig?.enabled &&
+    typeof onUploadAttachment === "function" &&
+    Array.isArray(attachmentsConfig.acceptMimeTypes) &&
+    attachmentsConfig.acceptMimeTypes.length > 0,
+  );
+  const maxFiles = attachmentsConfig?.maxFiles ?? 5;
+  const maxTotalBytes = attachmentsConfig?.maxTotalBytes ?? attachmentsConfig?.maxBytesPerFile ?? 20 * 1024 * 1024;
+  const deepResearchArmed = sendOptionsForArmed(armed?.id ?? null).deepResearch === true;
+  const canSend =
+    !disabled &&
+    !sending &&
+    !uploading &&
+    (!busy || controlsSupported) &&
+    !(deepResearchArmed && attachments.length > 0) &&
+    (text.trim().length > 0 || attachments.length > 0);
+  function revokePreviewUrl(url) {
+    if (typeof url === "string" && url.startsWith("blob:") && typeof URL !== "undefined" && URL.revokeObjectURL) {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      for (const att of attachmentsRef.current) {
+        revokePreviewUrl(att.previewUrl);
+      }
+    };
+  }, []);
+  useEffect(() => {
+    const item = reusedAttachment?.attachment;
+    if (!item || !item.attachmentId) return;
+    onReusedAttachmentConsumed?.();
+    if (!attachmentsEnabled || !attachmentsConfig?.modalities?.includes(item.modality)) {
+      setUploadError("The active agent model does not support this attachment.");
+      return;
+    }
+    if (sendOptionsForArmed(armedRef.current?.id ?? null).deepResearch === true) {
+      setUploadError("Deep Research does not support file attachments.");
+      return;
+    }
+    const existing = attachmentsRef.current;
+    if (existing.some((a) => a.attachmentId === item.attachmentId)) return;
+    if (existing.length >= maxFiles) {
+      setUploadError(`At most ${maxFiles} attachments can be sent per message.`);
+      return;
+    }
+    const currentBytes = existing.reduce((sum, a) => sum + (a.sizeBytes ?? 0), 0);
+    if (maxTotalBytes && currentBytes + (item.sizeBytes ?? 0) > maxTotalBytes) {
+      setUploadError(
+        `Attachments exceed the ${Math.round(maxTotalBytes / (1024 * 1024))} MB total request limit.`,
+      );
+      return;
+    }
+    setUploadError(null);
+    setAttachments((prev) => [
+      ...prev,
+      {
+        attachmentId: item.attachmentId,
+        filename: item.filename,
+        mimeType: item.mimeType,
+        sizeBytes: item.sizeBytes,
+        modality: item.modality,
+        previewUrl: item.previewUrl ?? null,
+      },
+    ]);
+    taRef.current?.focus();
+  }, [reusedAttachment]);
+  async function handleFilesSelected(fileList) {
+    if (!attachmentsEnabled || !fileList || fileList.length === 0) return;
+    if (sendOptionsForArmed(armedRef.current?.id ?? null).deepResearch === true) {
+      setUploadError("Deep Research does not support file attachments.");
+      return;
+    }
+    setUploadError(null);
+    const remaining = Math.max(0, maxFiles - attachmentsRef.current.length);
+    if (remaining === 0) {
+      setUploadError(`At most ${maxFiles} attachments can be sent per message.`);
+      return;
+    }
+    const files = Array.from(fileList).slice(0, remaining);
+    let runningBytes = attachmentsRef.current.reduce((sum, att) => sum + (att.sizeBytes ?? 0), 0);
+    const uploadDraftKey = draftKeyRef.current;
+    setUploading(true);
+    const uploaded = [];
+    try {
+      for (const file of files) {
+        if (attachmentsConfig.maxBytesPerFile && file.size > attachmentsConfig.maxBytesPerFile) {
+          throw new Error(
+            `${file.name} exceeds the ${Math.round(attachmentsConfig.maxBytesPerFile / (1024 * 1024))} MB limit.`,
+          );
+        }
+        if (maxTotalBytes && runningBytes + file.size > maxTotalBytes) {
+          throw new Error(
+            `Attachments exceed the ${Math.round(maxTotalBytes / (1024 * 1024))} MB total request limit.`,
+          );
+        }
+        const meta = await onUploadAttachment(file);
+        runningBytes += meta.sizeBytes ?? file.size;
+        const previewUrl =
+          meta.modality === "image" && typeof URL !== "undefined" && URL.createObjectURL
+            ? URL.createObjectURL(file)
+            : null;
+        uploaded.push({
+          attachmentId: meta.id,
+          filename: meta.filename,
+          mimeType: meta.mimeType,
+          sizeBytes: meta.sizeBytes,
+          modality: meta.modality,
+          previewUrl,
+        });
+      }
+      if (!mountedRef.current || draftKeyRef.current !== uploadDraftKey) {
+        for (const att of uploaded) {
+          revokePreviewUrl(att.previewUrl);
+        }
+        return;
+      }
+      setAttachments((prev) => [...prev, ...uploaded]);
+    } catch (err) {
+      for (const att of uploaded) {
+        revokePreviewUrl(att.previewUrl);
+      }
+      if (mountedRef.current && draftKeyRef.current === uploadDraftKey) {
+        setUploadError(err?.message || "Attachment upload failed.");
+      }
+    } finally {
+      if (mountedRef.current) setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+  function removeAttachment(attachmentId) {
+    setAttachments((prev) => {
+      const target = prev.find((a) => a.attachmentId === attachmentId);
+      revokePreviewUrl(target?.previewUrl);
+      return prev.filter((a) => a.attachmentId !== attachmentId);
+    });
+  }
   function updateDraft(value, command = armed) {
     textRef.current = value;
     armedRef.current = command;
@@ -1663,6 +1854,12 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
       setArmed(armedRef.current);
     }
     restore();
+    for (const att of attachmentsRef.current) {
+      revokePreviewUrl(att.previewUrl);
+    }
+    attachmentsRef.current = [];
+    setAttachments([]);
+    setUploadError(null);
     window.addEventListener("omnesis:conversation-draft", restore);
     return () => window.removeEventListener("omnesis:conversation-draft", restore);
   }, [draftKey]);
@@ -1691,6 +1888,11 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
   // `/query` token so the textarea is ready for the real prompt, refocus.
   function armCommand(cmd) {
     if (!cmd) return;
+    if (sendOptionsForArmed(cmd.id).deepResearch === true && attachmentsRef.current.length > 0) {
+      setUploadError("Deep Research does not support file attachments. Remove attached files first.");
+      return;
+    }
+    setUploadError(null);
     setArmed(cmd);
     updateDraft("", cmd);
     taRef.current?.focus();
@@ -1707,6 +1909,10 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
     if (!canSend) return;
     const options = sendOptionsForArmed(armed?.id ?? null);
     if (mode) options.mode = mode;
+    const currentAttachments = attachmentsRef.current;
+    if (currentAttachments.length > 0) {
+      options.attachments = currentAttachments.map(({ previewUrl: _previewUrl, ...rest }) => rest);
+    }
     const submittedRevision = conversationDraftRevision(draftKey);
     setSending(true);
     try {
@@ -1714,6 +1920,14 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
       if (accepted !== false) {
         const draftUnchanged = conversationDraftRevision(draftKey) === submittedRevision;
         clearConversationDraft(draftKey, text, armed?.id ?? null, submittedRevision);
+        for (const att of currentAttachments) {
+          revokePreviewUrl(att.previewUrl);
+        }
+        if (draftKeyRef.current === draftKey) {
+          attachmentsRef.current = [];
+          setAttachments([]);
+          setUploadError(null);
+        }
         if (draftUnchanged && draftKeyRef.current === draftKey && textRef.current === text && armedRef.current?.id === armed?.id) {
           textRef.current = "";
           setText("");
@@ -1791,8 +2005,48 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
         }}
         rows=${variant === "hero" ? 2 : 1}
       />
+      ${attachments.length > 0
+        ? html`
+          <div class="agent-composer-attachments">
+            ${attachments.map((att) => html`
+              <span key=${att.attachmentId} class="agent-composer-attachment-chip" title=${att.filename}>
+                ${att.previewUrl ? html`<img src=${att.previewUrl} alt="" class="agent-composer-attachment-thumb" />` : null}
+                <span class="agent-composer-attachment-name">${att.filename}</span>
+                <span class="agent-composer-attachment-size">${formatAttachmentSize(att.sizeBytes)}</span>
+                <button
+                  type="button"
+                  class="agent-composer-pill-dismiss"
+                  onClick=${() => removeAttachment(att.attachmentId)}
+                  aria-label=${`Remove ${att.filename}`}>×</button>
+              </span>
+            `)}
+          </div>
+        `
+        : null}
+      ${uploadError ? html`<p class="agent-composer-upload-error" role="alert">${uploadError}</p>` : null}
       ${storageFailed ? html`<p role="status">${t("agent.parts.draftStorageFailed")}</p>` : null}
       <div class="agent-composer-actions">
+        ${attachmentsEnabled
+          ? html`
+            <input
+              ref=${fileInputRef}
+              type="file"
+              multiple
+              accept=${attachmentsConfig.acceptMimeTypes.join(",")}
+              style="display:none"
+              onChange=${(e) => handleFilesSelected(e.target.files)}
+            />
+            <button
+              type="button"
+              class="agent-composer-attach-btn"
+              disabled=${disabled || sending || uploading || deepResearchArmed || attachments.length >= maxFiles}
+              onClick=${() => fileInputRef.current?.click()}
+              title=${deepResearchArmed
+                ? "Deep Research does not support file attachments"
+                : `Attach (${attachmentsConfig.modalities.join(", ")})`}
+            >${uploading ? "Uploading…" : "Attach"}</button>
+          `
+          : null}
         ${busy ? html`<button type="button" onClick=${onCancel}>${t("agent.parts.stop")}</button>` : null}
         ${busy && canSend ? html`<button type="button" onClick=${(e) => submit(e, "interrupt")}>${t("agent.parts.interruptAndSend")}</button>` : null}
         ${canSend ? html`<button type="submit" class="agent-composer-submit">${busy ? t("agent.parts.sendFollowUp") : t("agent.parts.send")}</button>` : null}

@@ -51,6 +51,7 @@ import {
   BACKUP_RECOVERY_ENVELOPE_NAME,
   DEFAULT_PRE_UPDATE_BACKUP_COUNT,
   ENCRYPTED_ARTIFACT_SUFFIX,
+  GATEWAY_ASK_ATTACHMENTS_STORE_FILE,
   GATEWAY_PREVIEW_STORE_FILE,
   backupConfigCopyNames,
   createBackupDir,
@@ -173,6 +174,8 @@ export interface BackupServiceOptions {
    */
   previewDbPath?: string;
   previewDbKeyHex?: string;
+  askAttachmentsDbPath?: string;
+  askAttachmentsDbKeyHex?: string;
   analyticsDbPath: string;
   /**
    * Online copy of the live DuckDB analytics database into `destPath`.
@@ -344,6 +347,7 @@ export class BackupService {
       this.opts.analyticsDbPath,
       this.opts.watchDbPath,
       ...(this.opts.previewDbPath ? [this.opts.previewDbPath] : []),
+      ...(this.opts.askAttachmentsDbPath ? [this.opts.askAttachmentsDbPath] : []),
       ...(includeIndex ? [this.opts.indexDbPath] : []),
     ];
     let requiredBytes = configBytes;
@@ -454,6 +458,14 @@ export class BackupService {
           destPath: join(cur.path, GATEWAY_PREVIEW_STORE_FILE),
           ...(this.opts.previewDbKeyHex ? { keyHex: this.opts.previewDbKeyHex } : {}),
           name: GATEWAY_PREVIEW_STORE_FILE,
+        });
+      }
+      if (this.opts.askAttachmentsDbPath && existsSync(this.opts.askAttachmentsDbPath)) {
+        vacuums.push({
+          sourcePath: this.opts.askAttachmentsDbPath,
+          destPath: join(cur.path, GATEWAY_ASK_ATTACHMENTS_STORE_FILE),
+          ...(this.opts.askAttachmentsDbKeyHex ? { keyHex: this.opts.askAttachmentsDbKeyHex } : {}),
+          name: GATEWAY_ASK_ATTACHMENTS_STORE_FILE,
         });
       }
       await this.runWorker(

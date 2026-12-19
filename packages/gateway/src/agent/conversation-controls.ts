@@ -4,17 +4,19 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createLogger } from "@omnesis/core";
+import { ASK_ATTACHMENT_MAX_FILES } from "@omnesis/core/models";
 import { conversationTurnReceiptSchema, type ConversationTurnReceipt } from "./voice-session.js";
 import type { ToolHandle } from "@omnesis/agent";
 
-export const submissionInputSchema = z
+const submissionInputBaseSchema = z
   .object({
     clientMessageId: z
       .string()
       .min(1)
       .max(128)
       .regex(/^[\w-]+$/),
-    text: z.string().trim().min(1).max(10_000),
+    text: z.string().trim().max(10_000),
+    attachmentIds: z.array(z.string().min(1).max(128)).max(ASK_ATTACHMENT_MAX_FILES).optional(),
     mode: z.enum(["queue", "interrupt"]),
     deepResearch: z.boolean().optional(),
     spokenContext: z.string().max(8192).optional(),
@@ -23,10 +25,30 @@ export const submissionInputSchema = z
   // Unknown keys are dropped rather than refused, so a newer app that adds an
   // optional field can still submit to this gateway.
   .strip();
+
+export const submissionInputSchema = submissionInputBaseSchema
+  .refine(
+    (value) =>
+      value.text.length > 0 ||
+      (value.attachmentIds !== undefined && value.attachmentIds.length > 0),
+    { message: "Message text or at least one attachment is required", path: ["text"] },
+  )
+  .refine(
+    (value) =>
+      !(
+        value.deepResearch === true &&
+        value.attachmentIds !== undefined &&
+        value.attachmentIds.length > 0
+      ),
+    {
+      message: "Deep Research does not support file attachments.",
+      path: ["attachmentIds"],
+    },
+  );
 export type SubmissionInput = z.infer<typeof submissionInputSchema>;
 export const sendQueuedInputSchema = z
   .object({
-    submissionIds: z.array(submissionInputSchema.shape.clientMessageId).min(1).max(32),
+    submissionIds: z.array(submissionInputBaseSchema.shape.clientMessageId).min(1).max(32),
   })
   .strip();
 const questionSchema = z
@@ -50,7 +72,7 @@ const clarificationSchema = questionSchema.strip().extend({
   choices: z.array(questionSchema.shape.choices.element.strip()).min(2).max(6),
 });
 export type PendingClarification = z.infer<typeof clarificationSchema>;
-const submissionSchema = submissionInputSchema.strip().extend({
+const submissionSchema = submissionInputBaseSchema.extend({
   id: z.string(),
   status: z.preprocess(
     (value) =>
@@ -88,8 +110,19 @@ interface ControlHost {
     submissionIds: string[],
   ): Promise<ConversationTurnReceipt | void>;
   cancel(id: string): void;
+  withinAttachmentBudget?: (ids: readonly string[]) => boolean;
 }
 const log = createLogger("gateway:agent").child("controls");
+
+function sameAttachmentIds(a?: readonly string[], b?: readonly string[]): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
 
 /** Serializes acceptance and start barriers; the conversation owns durable state. */
 export class ConversationControls {
@@ -240,6 +273,7 @@ export class ConversationControls {
           prior.mode !== input.mode ||
           !!prior.deepResearch !== !!input.deepResearch ||
           prior.spokenContext !== input.spokenContext ||
+          !sameAttachmentIds(prior.attachmentIds, input.attachmentIds) ||
           (!options.answerPendingClarification && prior.clarificationId !== input.clarificationId)
         ) {
           throw new ConversationControlError(
@@ -372,12 +406,25 @@ export class ConversationControls {
       // Accumulate pending text into one turn while retaining every retry receipt.
       const batch = [next];
       let length = next.text.length;
+      const batchAttachmentIds = [...(next.attachmentIds ?? [])];
       for (const item of state.submissions.slice(state.submissions.indexOf(next) + 1)) {
         if (item.status !== "queued") continue;
+        // Never mix Deep Research turns with ordinary (or attachment-bearing) turns in one batch.
+        if (Boolean(item.deepResearch) !== Boolean(next.deepResearch)) break;
         // Older gateways could persist a queue larger than a single prompt.
         if (length + 2 + item.text.length > 10_000) break;
+        const itemAttachments = item.attachmentIds ?? [];
+        if (batchAttachmentIds.length + itemAttachments.length > ASK_ATTACHMENT_MAX_FILES) break;
+        if (
+          itemAttachments.length > 0 &&
+          this.host.withinAttachmentBudget &&
+          !this.host.withinAttachmentBudget([...batchAttachmentIds, ...itemAttachments])
+        ) {
+          break;
+        }
         batch.push(item);
         length += 2 + item.text.length;
+        batchAttachmentIds.push(...itemAttachments);
       }
       for (const item of batch) item.status = "running";
       const question = state.pendingClarification;
@@ -415,13 +462,18 @@ export class ConversationControls {
     let failed = false;
     let result: ConversationTurnReceipt | undefined;
     try {
+      const combinedAttachments = batch.flatMap((item) => item.attachmentIds ?? []);
       result =
         (await this.host.start(
           id,
           {
             ...batch[0]!,
-            text: batch.map((item) => item.text).join("\n\n"),
-            deepResearch: batch.some((item) => item.deepResearch),
+            text: batch
+              .map((item) => item.text)
+              .filter((t) => t.length > 0)
+              .join("\n\n"),
+            ...(combinedAttachments.length > 0 ? { attachmentIds: combinedAttachments } : {}),
+            deepResearch: Boolean(batch[0]!.deepResearch),
             spokenContext: [...batch].reverse().find((item) => item.spokenContext !== undefined)
               ?.spokenContext,
           },

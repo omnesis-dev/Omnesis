@@ -374,6 +374,24 @@
           than being kept as a complete answer.
         </p>
 
+        <h3 id="attachments">Attachments</h3>
+        <p>
+          When the assigned <code>agent</code> model and its backend accept image inputs, the portal
+          composer shows an <strong>Attach</strong> button for supported image formats (PNG, JPEG,
+          WebP, GIF). Each message accepts up to 5 images (up to 20 MB total per request).
+          Attachments stay scoped to the conversation, are stored in
+          <code>ask-attachments.db</code> (encrypted at rest when live storage encryption is
+          enabled), and are deleted when the conversation is deleted or pruned by retention.
+          Attachments are not supported in Deep Research turns; to include an earlier image in a
+          follow-up turn, use <strong>Use again</strong> on that message.
+        </p>
+        <p>
+          For local or custom OpenAI-compatible servers that do not appear in Models.dev, declare
+          the model's input modalities under
+          <code>inference.backends.&lt;key&gt;.modelModalities.&lt;modelId&gt;.input</code> in
+          <code>omnesis.json</code>.
+        </p>
+
         <h2 id="times-and-time-zones">Times and time zones</h2>
         <p>
           The portal and the iOS and Android apps send their own time zone when they open a

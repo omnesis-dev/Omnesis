@@ -349,6 +349,28 @@ function anchoredMarkerIndex(text) {
  * them. Tool_result blocks land back on the matching tool part as
  * `result`/`durationMs`.
  */
+function buildUserTurnParts(text, attachments) {
+  const parts = [];
+  if (typeof text === "string" && (text.length > 0 || !Array.isArray(attachments) || attachments.length === 0)) {
+    parts.push({ kind: "text", text });
+  }
+  if (Array.isArray(attachments)) {
+    for (const att of attachments) {
+      if (att && typeof att.attachmentId === "string") {
+        parts.push({
+          kind: "attachment",
+          attachmentId: att.attachmentId,
+          filename: att.filename,
+          mimeType: att.mimeType,
+          sizeBytes: att.sizeBytes,
+          modality: att.modality,
+        });
+      }
+    }
+  }
+  return parts;
+}
+
 export function chatMessagesToTurns(
   messages,
   { includeEphemeralTools = false, turnBreaks = null } = {},
@@ -363,12 +385,26 @@ export function chatMessagesToTurns(
       continue;
     }
     if (m.role === "user") {
-      const userText = m.parts.find((p) => p && p.kind === "text" && typeof p.text === "string");
-      if (userText) {
+      const userParts = [];
+      for (const p of m.parts) {
+        if (p && p.kind === "text" && typeof p.text === "string" && p.text.length > 0) {
+          userParts.push({ kind: "text", text: p.text });
+        } else if (p && p.kind === "attachment" && typeof p.attachmentId === "string") {
+          userParts.push({
+            kind: "attachment",
+            attachmentId: p.attachmentId,
+            filename: p.filename,
+            mimeType: p.mimeType,
+            sizeBytes: p.sizeBytes,
+            modality: p.modality,
+          });
+        }
+      }
+      if (userParts.length > 0) {
         turns.push({
           id: `u-${n++}`,
           role: "user",
-          parts: [{ kind: "text", text: userText.text }],
+          parts: userParts,
           done: true,
         });
       }
@@ -480,10 +516,13 @@ export function chatMessagesToTurns(
         i++;
         continue;
       }
-      const hasUserText = cur.parts.some(
-        (p) => p && p.kind === "text" && typeof p.text === "string",
+      const hasUserContent = cur.parts.some(
+        (p) =>
+          p &&
+          ((p.kind === "text" && typeof p.text === "string") ||
+            (p.kind === "attachment" && typeof p.attachmentId === "string")),
       );
-      if (hasUserText) break;
+      if (hasUserContent) break;
       for (const p of cur.parts) {
         if (p && p.kind === "tool_result" && typeof p.toolCallId === "string") {
           const idx = toolIndexById.get(p.toolCallId);
@@ -1651,7 +1690,7 @@ export function reducer(state, action) {
           {
             id: action.optimisticId,
             role: "user",
-            parts: [{ kind: "text", text: action.text }],
+            parts: buildUserTurnParts(action.text, action.attachments),
             done: true,
             deepResearch: action.deepResearch === true,
           },
@@ -1705,8 +1744,9 @@ export function reducer(state, action) {
       // submissions into one turn: every matching placeholder collapses into
       // the single stamped bubble at the first one's position. Bubbles from
       // another device watching the same session land as new turns.
-      const { userMessageId, text, submissionIds } = action.payload;
+      const { userMessageId, text, attachments, submissionIds } = action.payload;
       if (state.turns.some((t) => t.id === userMessageId)) return state;
+      const userParts = buildUserTurnParts(text, attachments);
       const ids = new Set(Array.isArray(submissionIds) ? submissionIds : []);
       const first = ids.size
         ? state.turns.findIndex((t) => t.role === "user" && ids.has(t.id))
@@ -1716,14 +1756,14 @@ export function reducer(state, action) {
           ...state,
           turns: [
             ...state.turns,
-            { id: userMessageId, role: "user", parts: [{ kind: "text", text }], done: true },
+            { id: userMessageId, role: "user", parts: userParts, done: true },
           ],
         };
       }
       const turns = state.turns.filter(
         (t, i) => i === first || !(t.role === "user" && ids.has(t.id)),
       );
-      turns[first] = { ...turns[first], id: userMessageId, parts: [{ kind: "text", text }] };
+      turns[first] = { ...turns[first], id: userMessageId, parts: userParts };
       return { ...state, turns };
     }
     case "agent.message.start": {

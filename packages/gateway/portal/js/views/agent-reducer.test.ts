@@ -3209,3 +3209,27 @@ describe("agent reducer — retired report artifact compatibility", () => {
     expect(assistant.reportArtifact).toBeUndefined();
   });
 });
+
+describe("attachment-only follow-ups across reload", () => {
+  it("treats a file-only user follow-up as a turn boundary matching live state", () => {
+    const attachmentPart = {
+      kind: "attachment",
+      attachmentId: "att-1",
+      filename: "chart.png",
+      mimeType: "image/png",
+      sizeBytes: 128,
+      modality: "image",
+    };
+    const messages = [
+      { role: "user", parts: [{ kind: "text", text: "First question" }] },
+      { role: "assistant", parts: [{ kind: "text", text: "Answer A" }] },
+      { role: "user", parts: [attachmentPart] },
+      { role: "assistant", parts: [{ kind: "text", text: "Answer B" }] },
+    ];
+    const turns = (chatMessagesToTurns as any)(messages);
+    expect(turns.map((t: any) => t.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(turns[1].parts).toEqual([{ kind: "text", text: "Answer A" }]);
+    expect(turns[2].parts).toEqual([attachmentPart]);
+    expect(turns[3].parts).toEqual([{ kind: "text", text: "Answer B" }]);
+  });
+});

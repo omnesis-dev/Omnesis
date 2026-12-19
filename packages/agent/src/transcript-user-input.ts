@@ -24,6 +24,9 @@ export function renderTranscriptUserInput(
     if (msg.role === "user") {
       for (const part of msg.parts) {
         if (part.kind === "text") lines.push(`User: ${part.text}`);
+        if (part.kind === "attachment") {
+          lines.push(`User attached ${part.modality}: ${part.filename} (${part.mimeType})`);
+        }
         if (part.kind === "tool_result") {
           lines.push(
             `Tool result ${part.toolCallId}: ${serializeToolResultForModel(part.result, serialization)}`,

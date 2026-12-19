@@ -16,6 +16,12 @@ import {
   type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 
+import {
+  openAiAudioFormatForMimeType,
+  type ModelTokenLimits,
+  type ModelControls,
+  type ModelBehaviorValues,
+} from "@omnesis/core/models";
 import { invokeToolHandle } from "./invoke-tool.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
 import {
@@ -53,16 +59,29 @@ import {
   EXTENDED_HTTP_TIMEOUT_MS,
   retryHttpOutputBudget,
 } from "./http-output-budget.js";
-import type { ModelTokenLimits, ModelControls, ModelBehaviorValues } from "@omnesis/core/models";
-import type { ChatBackend, ChatMessage, ReasoningBound, ToolHandle, TurnInput } from "./backend.js";
+import type {
+  ChatBackend,
+  ChatMessage,
+  ReasoningBound,
+  ResolvedTurnAttachment,
+  ToolHandle,
+  TurnInput,
+} from "./backend.js";
 
 const log = createLogger("agent:http");
 
 // ─── OpenAI wire types (subset we consume) ──────────────────────────────
 
+type OpenAIContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } }
+  | { type: "file"; file: { filename: string; file_data: string } }
+  | { type: "input_audio"; input_audio: { data: string; format: string } }
+  | { type: "video_url"; video_url: { url: string } };
+
 interface OpenAIMessage {
   role: "system" | "user" | "assistant" | "tool";
-  content: string | null;
+  content: string | OpenAIContentPart[] | null;
   tool_calls?: OpenAIToolCall[];
   tool_call_id?: string;
   /** Exact plaintext reasoning trace required by this model for tool turns. */
@@ -375,6 +394,8 @@ export class HttpChatBackend implements ChatBackend {
       replayReasoningContent,
       replayReasoningDetails,
       { timeZone },
+      input.attachments,
+      input.resolveAttachment,
     );
 
     const totalUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
@@ -1538,6 +1559,24 @@ function recordHttpContextInput(
 
 // ─── Conversion helpers (exported for testing) ──────────────────────────
 
+function attachmentToOpenAIPart(att: ResolvedTurnAttachment): OpenAIContentPart {
+  const b64 = Buffer.from(att.bytes).toString("base64");
+  const dataUrl = `data:${att.mimeType};base64,${b64}`;
+  switch (att.modality) {
+    case "image":
+      return { type: "image_url", image_url: { url: dataUrl } };
+    case "pdf":
+      return { type: "file", file: { filename: att.filename, file_data: dataUrl } };
+    case "audio":
+      return {
+        type: "input_audio",
+        input_audio: { data: b64, format: openAiAudioFormatForMimeType(att.mimeType) },
+      };
+    case "video":
+      return { type: "video_url", video_url: { url: dataUrl } };
+  }
+}
+
 export function convertHistoryToOpenAI(
   history: ReadonlyArray<ChatMessage>,
   userMessage: string,
@@ -1545,17 +1584,27 @@ export function convertHistoryToOpenAI(
   replayReasoningContent = false,
   replayReasoningDetails = false,
   serialization: ToolResultSerializationOptions = {},
+  currentAttachments?: ReadonlyArray<ResolvedTurnAttachment>,
+  resolveAttachment?: (attachmentId: string) => ResolvedTurnAttachment | null,
 ): OpenAIMessage[] {
   const out: OpenAIMessage[] = [{ role: "system", content: systemPrompt }];
 
   for (const msg of history) {
     if (msg.role === "user") {
-      // User parts can contain text and tool_result entries. Tool results
-      // become separate `role: "tool"` messages; text becomes a user message.
+      // User parts can contain text, attachments, and tool_result entries. Tool results
+      // become separate `role: "tool"` messages; text/attachments become a user message.
       const textParts: string[] = [];
+      const attachmentParts: OpenAIContentPart[] = [];
       for (const part of msg.parts) {
         if (part.kind === "text") {
           textParts.push(part.text);
+        } else if (part.kind === "attachment") {
+          const resolved = resolveAttachment?.(part.attachmentId);
+          if (resolved) {
+            attachmentParts.push(attachmentToOpenAIPart(resolved));
+          } else {
+            textParts.push(`[Attachment unavailable: ${part.filename} (${part.mimeType})]`);
+          }
         } else if (part.kind === "tool_result") {
           out.push({
             role: "tool",
@@ -1564,7 +1613,12 @@ export function convertHistoryToOpenAI(
           });
         }
       }
-      if (textParts.length > 0) {
+      if (attachmentParts.length > 0) {
+        const content: OpenAIContentPart[] = [];
+        if (textParts.length > 0) content.push({ type: "text", text: textParts.join("\n") });
+        content.push(...attachmentParts);
+        out.push({ role: "user", content });
+      } else if (textParts.length > 0) {
         out.push({ role: "user", content: textParts.join("\n") });
       }
     } else {
@@ -1619,7 +1673,16 @@ export function convertHistoryToOpenAI(
     }
   }
 
-  out.push({ role: "user", content: userMessage });
+  if (currentAttachments?.length) {
+    const content: OpenAIContentPart[] = [];
+    if (userMessage.length > 0) content.push({ type: "text", text: userMessage });
+    for (const att of currentAttachments) {
+      content.push(attachmentToOpenAIPart(att));
+    }
+    out.push({ role: "user", content });
+  } else {
+    out.push({ role: "user", content: userMessage });
+  }
   return out;
 }
 

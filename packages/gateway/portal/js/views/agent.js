@@ -91,7 +91,12 @@ export async function requestConversationSubmission(client, sessionId, submissio
   } catch (error) {
     if (error.status !== 404) throw error;
     if (busy) throw new Error(t("agent.view.followUpNeedsUpdate"));
-    return client.sendMessage(sessionId, submission.text, { deepResearch: submission.deepResearch === true });
+    return client.sendMessage(sessionId, submission.text, {
+      deepResearch: submission.deepResearch === true,
+      ...(Array.isArray(submission.attachmentIds) && submission.attachmentIds.length > 0
+        ? { attachmentIds: submission.attachmentIds }
+        : {}),
+    });
   }
 }
 
@@ -313,6 +318,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
     dispatch(action);
   }
   const [editPrompt, setEditPrompt] = useState(null);
+  const [reusedAttachment, setReusedAttachment] = useState(null);
   const [unconfirmed, setUnconfirmed] = useState(null);
   const composerDraftKey = convoId ?? (shouldReplaceLandingUrl(window.location.pathname) ? "new" : (state.sessionId ?? "new"));
   const controlsRequestRef = useRef(0);
@@ -494,6 +500,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
     setHistoryLoading(false);
     setHistoryError(null);
     const cfg = await ensureAgentConfig();
+    if (cfg) dispatch({ kind: "agent-unconfigured", config: cfg });
     if (cfg && !cfg.enabled) {
       // Durable history does not depend on inference. Keep a pending resume
       // so the first send can establish the live session if the backend has
@@ -1040,6 +1047,11 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
       );
     }
     let submission;
+    const attachments = Array.isArray(options.attachments) ? options.attachments : [];
+    const attachmentIds =
+      Array.isArray(options.attachmentIds) && options.attachmentIds.length > 0
+        ? options.attachmentIds.filter((id) => typeof id === "string" && id.length > 0)
+        : attachments.map((a) => a.attachmentId).filter(Boolean);
     // The message shows the instant it is sent — as a transcript bubble when
     // it starts a turn, or on the queued-messages card while one is running —
     // keyed by its submission id. The gateway's `agent.user.message` event and
@@ -1049,6 +1061,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
     try {
       submission = submissionForRetry(sessionId, text, {
         mode: options.mode ?? "queue",
+        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
         ...(options.deepResearch ? { deepResearch: true } : {}),
         ...(options.clarificationId ? { clarificationId: options.clarificationId } : {}),
       });
@@ -1061,6 +1074,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
         dispatch({
           kind: "user-send",
           text,
+          attachments,
           optimisticId: submission.clientMessageId,
           deepResearch: options.deepResearch === true,
         });
@@ -1239,6 +1253,10 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
                     disabled=${agentComposerDisabled(state.sessionId, state.agentConfig, pendingSessionRef.current !== null)}
                     busy=${state.busy || (controls?.sessionId === state.sessionId && controls.busy)}
                     controlsSupported=${!(controls?.sessionId === state.sessionId && controls.unsupported)}
+                    attachmentsConfig=${state.agentConfig?.attachments ?? null}
+                    onUploadAttachment=${(file) => clientRef.current?.uploadAttachment(file)}
+                    reusedAttachment=${reusedAttachment}
+                    onReusedAttachmentConsumed=${() => setReusedAttachment(null)}
                     key=${editPrompt ? "editing" : "draft"}
                     draftKey=${editPrompt ? `${composerDraftKey}:edit` : composerDraftKey}
                     onSubmit=${async (text, options) => {
@@ -1282,9 +1300,23 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
                       citations=${state.citations}
                       dispatch=${dispatch}
                       canEdit=${!state.terminalFailure}
+                      onReuseAttachment=${state.agentConfig?.attachments?.enabled && !state.terminalFailure
+                        ? (attachment) => setReusedAttachment({ seq: Date.now(), attachment })
+                        : null}
                       onEdit=${(text) => { writeConversationDraft(`${composerDraftKey}:edit`, text); setEditPrompt({ text }); }} />`
                   : state.turns.map((turn) => html`
-                      <${MessageBubble} key=${turn.id} turn=${turn} citations=${state.citations} dispatch=${dispatch} canEdit=${!state.terminalFailure} onEdit=${(text) => { writeConversationDraft(`${composerDraftKey}:edit`, text); setEditPrompt({ text }); }} />
+                      <${MessageBubble}
+                        key=${turn.id}
+                        turn=${turn}
+                        conversationId=${state.sessionId}
+                        citations=${state.citations}
+                        dispatch=${dispatch}
+                        canEdit=${!state.terminalFailure}
+                        onReuseAttachment=${state.agentConfig?.attachments?.enabled && !state.terminalFailure
+                          ? (attachment) => setReusedAttachment({ seq: Date.now(), attachment })
+                          : null}
+                        onEdit=${(text) => { writeConversationDraft(`${composerDraftKey}:edit`, text); setEditPrompt({ text }); }}
+                      />
                     `)}
 
                 <${WorkingIndicator}
@@ -1311,6 +1343,10 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
                     disabled=${agentComposerDisabled(state.sessionId, state.agentConfig, pendingSessionRef.current !== null)}
                     busy=${state.busy || (controls?.sessionId === state.sessionId && controls.busy)}
                     controlsSupported=${!(controls?.sessionId === state.sessionId && controls.unsupported)}
+                    attachmentsConfig=${state.agentConfig?.attachments ?? null}
+                    onUploadAttachment=${(file) => clientRef.current?.uploadAttachment(file)}
+                    reusedAttachment=${reusedAttachment}
+                    onReusedAttachmentConsumed=${() => setReusedAttachment(null)}
                     key=${editPrompt ? "editing" : "draft"}
                     draftKey=${editPrompt ? `${composerDraftKey}:edit` : composerDraftKey}
                     onSubmit=${async (text, options) => {

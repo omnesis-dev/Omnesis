@@ -151,6 +151,7 @@ describe("writeOfflineBackup", () => {
       "index.db",
       "watch.db",
       "previews.db",
+      "ask-attachments.db",
       "analytics.db",
     ]);
     const { path } = writeOfflineBackup({
