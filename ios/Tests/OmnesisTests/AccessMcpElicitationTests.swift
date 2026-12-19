@@ -113,8 +113,8 @@ final class AccessMcpElicitationTests: XCTestCase {
         var level = editor(answerRules(.disabled))
         let line = level.decisionLines.last
         XCTAssertEqual(line?.step, .elicitation)
-        XCTAssertEqual(line?.title, "MCP elicitation")
-        XCTAssertEqual(line?.value, "Approve in Omnesis only")
+        XCTAssertEqual(line?.title, "Approvals in the agent's app")
+        XCTAssertEqual(line?.value, "Off")
 
         level.setHeld("notes", true)
         level.setHeld("answer", false)
@@ -130,7 +130,7 @@ final class AccessMcpElicitationTests: XCTestCase {
         XCTAssertFalse(draft.creationSteps.contains(.elicitation))
         XCTAssertFalse(accessAuthorizationFlow(choice: nil, draft: draft).contains(.elicitation))
         XCTAssertEqual(level.decisionLines.last?.step, .elicitation)
-        XCTAssertEqual(level.decisionLines.last?.value, "Approve in the agent's app")
+        XCTAssertEqual(level.decisionLines.last?.value, "Show the answer there")
 
         var navigation = AccessFlowNavigation(step: .release, started: true)
         navigation.advance(draft: draft, isEditing: false)
@@ -144,9 +144,9 @@ final class AccessMcpElicitationTests: XCTestCase {
 
     func testTheChoiceOffersThePortalsThreeModesInOrder() {
         XCTAssertEqual(accessMcpElicitationOptions.map(\.value), [.form, .link, .disabled])
-        XCTAssertEqual(accessMcpElicitationOptions.map(\.title), ["Form mode", "Link mode", "Disabled"])
-        XCTAssertEqual(accessMcpElicitationSummary(.form), "Approve in the agent's app")
-        XCTAssertEqual(accessMcpElicitationSummary(.link), "Approve on an Omnesis page the agent links to")
-        XCTAssertEqual(accessMcpElicitationSummary(.disabled), "Approve in Omnesis only")
+        XCTAssertEqual(accessMcpElicitationOptions.map(\.title), ["Show the answer there", "Link to Omnesis only", "Off"])
+        XCTAssertEqual(accessMcpElicitationSummary(.form), "Show the answer there")
+        XCTAssertEqual(accessMcpElicitationSummary(.link), "Link to Omnesis only")
+        XCTAssertEqual(accessMcpElicitationSummary(.disabled), "Off")
     }
 }

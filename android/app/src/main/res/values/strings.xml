@@ -197,13 +197,13 @@
     <string name="access_flow_watch_approval_policy_detail">Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</string>
     <string name="access_flow_watch_approval_ask">Ask me for every watch</string>
     <string name="access_flow_watch_approval_ask_detail">Nothing an agent creates starts watching until you approve it.</string>
-    <string name="access_flow_question_elicitation">MCP elicitation: can agents ask you to approve inside their app?</string>
-    <string name="access_flow_elicitation_detail">Requests this level\'s agents make that need your approval, such as a held answer, can be approved where you\'re talking to the agent. Clients that show MCP apps, like Claude and ChatGPT, show an approval card; others show a form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision comes first counts.</string>
-    <string name="access_flow_elicitation_form">Form mode</string>
-    <string name="access_flow_elicitation_form_detail">The agent\'s app shows the approval, including the answer it would share, with Approve and Deny. Quickest, but the agent\'s app draws it and receives the answer before you decide.</string>
-    <string name="access_flow_elicitation_link">Link mode</string>
-    <string name="access_flow_elicitation_link_detail">The agent\'s app links to an Omnesis page where you decide with your passkey or your portal sign-in.</string>
-    <string name="access_flow_elicitation_disabled">Disabled</string>
+    <string name="access_flow_question_elicitation">Can you approve this level\'s requests in the agent\'s app?</string>
+    <string name="access_flow_elicitation_detail">Requests this level\'s agents make that need your approval, such as a held answer, can be approved where you\'re talking to the agent. Apps that show cards, like Claude and ChatGPT, show an approval card; others show a form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision comes first counts.</string>
+    <string name="access_flow_elicitation_form">Show the answer there</string>
+    <string name="access_flow_elicitation_form_detail">The agent\'s app shows the whole request, including the answer it would share, and you approve or deny it there. Quickest, but the app receives the answer before you decide.</string>
+    <string name="access_flow_elicitation_link">Link to Omnesis only</string>
+    <string name="access_flow_elicitation_link_detail">The agent\'s app shows only a link to an Omnesis page, where you read the answer and decide with your portal sign-in or your passkey. The app gets the answer only if you share it.</string>
+    <string name="access_flow_elicitation_disabled">Off</string>
     <string name="access_flow_elicitation_disabled_detail">Approvals are decided only in the Omnesis app, the portal or your approval hook.</string>
     <!-- Access level flow: the name field -->
     <string name="access_flow_level_name_label">Access level name</string>

@@ -781,42 +781,22 @@
         }
       }
     },
+    "Approvals in the agent's app": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approvazioni nell'app dell'agente"
+          }
+        }
+      }
+    },
     "Approve change": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Approva modifica"
-          }
-        }
-      }
-    },
-    "Approve in Omnesis only": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approva solo in Omnesis"
-          }
-        }
-      }
-    },
-    "Approve in the agent's app": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approva nell'app dell'agente"
-          }
-        }
-      }
-    },
-    "Approve on an Omnesis page the agent links to": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approva su una pagina Omnesis indicata dall'agente"
           }
         }
       }
@@ -1047,6 +1027,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Può leggere"
+          }
+        }
+      }
+    },
+    "Can you approve this level's requests in the agent's app?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuoi poter approvare le richieste di questo livello nell'app dell'agente?"
           }
         }
       }
@@ -1611,16 +1601,6 @@
         }
       }
     },
-    "Disabled": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disattivata"
-          }
-        }
-      }
-    },
     "Discard changes": {
       "localizations": {
         "it": {
@@ -1807,16 +1787,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Segui la policy sulla privacy"
-          }
-        }
-      }
-    },
-    "Form mode": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modalità modulo"
           }
         }
       }
@@ -2221,12 +2191,12 @@
         }
       }
     },
-    "Link mode": {
+    "Link to Omnesis only": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modalità link"
+            "value": "Solo un link a Omnesis"
           }
         }
       }
@@ -2287,26 +2257,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Posizione"
-          }
-        }
-      }
-    },
-    "MCP elicitation": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "MCP elicitation"
-          }
-        }
-      }
-    },
-    "MCP elicitation: can agents ask you to approve inside their app?": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "MCP elicitation: gli agenti possono chiederti di approvare nella loro app?"
           }
         }
       }
@@ -3101,12 +3051,12 @@
         }
       }
     },
-    "Requests this level's agents make that need your approval, such as a held answer, can be approved where you're talking to the agent. Clients that show MCP apps, like Claude and ChatGPT, show an approval card; others show a form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision comes first counts.": {
+    "Requests this level's agents make that need your approval, such as a held answer, can be approved where you're talking to the agent. Apps that show cards, like Claude and ChatGPT, show an approval card; others show a form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision comes first counts.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le richieste degli agenti di questo livello che richiedono la tua approvazione, come una risposta trattenuta, si possono approvare dove parli con l'agente. I client che mostrano app MCP, come Claude e ChatGPT, mostrano una scheda di approvazione; gli altri un modulo o un link. Puoi sempre decidere nell'app o nel portale Omnesis, e vale la prima decisione."
+            "value": "Le richieste degli agenti di questo livello che richiedono la tua approvazione, come una risposta trattenuta, si possono approvare dove parli con l'agente. Le app che mostrano schede, come Claude e ChatGPT, mostrano una scheda di approvazione; le altre un modulo o un link. Puoi sempre decidere nell'app o nel portale Omnesis, e vale la prima decisione."
           }
         }
       }
@@ -3471,6 +3421,16 @@
         }
       }
     },
+    "Show the answer there": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra lì la risposta"
+          }
+        }
+      }
+    },
     "Show the original": {
       "localizations": {
         "it": {
@@ -3631,22 +3591,22 @@
         }
       }
     },
-    "The agent's app links to an Omnesis page where you decide with your passkey or your portal sign-in.": {
+    "The agent's app shows only a link to an Omnesis page, where you read the answer and decide with your portal sign-in or your passkey. The app gets the answer only if you share it.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "L'app dell'agente rimanda a una pagina Omnesis dove decidi con la passkey o con l'accesso al portale."
+            "value": "L'app dell'agente mostra solo un link a una pagina Omnesis, dove leggi la risposta e decidi con l'accesso al portale o con la passkey. L'app riceve la risposta solo se la condividi."
           }
         }
       }
     },
-    "The agent's app shows the approval, including the answer it would share, with Approve and Deny. Quickest, but the agent's app draws it and receives the answer before you decide.": {
+    "The agent's app shows the whole request, including the answer it would share, and you approve or deny it there. Quickest, but the app receives the answer before you decide.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "L'app dell'agente mostra l'approvazione, compresa la risposta che verrebbe condivisa, con Approva e Rifiuta. È la più rapida, ma la disegna l'app dell'agente, che riceve la risposta prima che tu decida."
+            "value": "L'app dell'agente mostra l'intera richiesta, compresa la risposta che verrebbe condivisa, e la approvi o la rifiuti lì. È la più rapida, ma l'app riceve la risposta prima che tu decida."
           }
         }
       }
@@ -4457,6 +4417,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le scelte non salvate verranno scartate. Rivedi le impostazioni più recenti prima di apportare di nuovo modifiche."
+          }
+        }
+      }
+    },
+    "access.approvals.off": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disattivate"
           }
         }
       }

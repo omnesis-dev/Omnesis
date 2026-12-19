@@ -77,7 +77,7 @@ class AccessLevelFlowTest {
         assertEquals(listOf(policy), changed.rules.single().scopePolicies)
         assertEquals(listOf("New sources"), changed.changes(state).map { it.title })
         assertEquals(listOf(AccessLevelPage.FUTURE), changed.changes(state).map { it.page })
-        assertEquals(listOf("Name", "Permissions", "Answer data", "Answer release", "MCP elicitation"), changed.unchangedDecisions(state).map { it.title })
+        assertEquals(listOf("Name", "Permissions", "Answer data", "Answer release", "Approvals in the agent's app"), changed.unchangedDecisions(state).map { it.title })
         assertEquals(4, changed.serializedRules.single().filterRevision)
     }
     @Test fun newlyEnabledAnswerReviewsItsFutureGrantAndReleaseChoice() {
