@@ -10,7 +10,7 @@ import { expect, test } from "vitest";
 const website = (name) => readFileSync(new URL("../../website/" + name, import.meta.url), "utf8");
 const guide = website("docs/install.html");
 
-test("Homebrew installs select the official tap and distinguish the CLI from the Mac app", () => {
+test("Homebrew installs select the official tap and distinguish the background install from the Mac app", () => {
   const landing = website("index.html");
   for (const kind of ["formula", "cask"]) {
     const command = "brew install --" + kind + " omnesis-dev/tap/omnesis";
@@ -18,6 +18,9 @@ test("Homebrew installs select the official tap and distinguish the CLI from the
     expect(landing).toContain(command);
     if (kind === "cask") expect(website("docs/apps.html")).toContain(command);
   }
+  // The formula is the whole of Omnesis without the Mac app, not only its command line.
+  expect(landing).toContain('"Homebrew (Mac app)"');
+  expect(landing).not.toContain("Homebrew CLI");
 });
 
 const hasGpg = process.platform === "linux" && spawnSync("gpg", ["--version"]).status === 0;
