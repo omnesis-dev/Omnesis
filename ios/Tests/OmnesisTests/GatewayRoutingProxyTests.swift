@@ -11,68 +11,6 @@ import XCTest
 /// Real Foundation HTTPS and WebSocket tasks through an authenticated opaque SOCKS peer.
 @MainActor
 final class GatewayRoutingProxyTests: XCTestCase {
-    func testClosingOneControlStreamKeepsTheOtherSelectedPathAlive() async throws {
-        let peer = try CloudPairingSOCKSPeer()
-        defer { peer.stop() }
-        let unavailable = try reserveUnavailablePort()
-        defer { Darwin.close(unavailable.fd) }
-        for relay in [false, true] {
-            let route = try XCTUnwrap(try GatewayDirectRoute(
-                origin: XCTUnwrap(URL(string: "https://gateway.example.test")),
-                candidates: [
-                    GatewayDirectCandidate(address: "127.0.0.1", port: relay ? Int(unavailable.port) : peer.info.targetPort),
-                ],
-                allowLoopbackForTesting: true
-            ))
-            let limits = GatewayRoutingProxy.Limits(handshake: 1, attempt: 0.1, lanBudget: 1, fallback: 1, idle: 5)
-            let proxy = try GatewayRoutingProxy(
-                route: route,
-                limits: limits,
-                listenPort: 0,
-                relayEndpoint: .hostPort(
-                    host: "127.0.0.1",
-                    port: XCTUnwrap(NWEndpoint.Port(rawValue: UInt16(peer.info.targetPort)))
-                )
-            )
-            defer { proxy.close() }
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForResource = 5
-            proxy.configure(configuration)
-            let pin = PinnedSession(
-                fingerprintHex: peer.info.fingerprint,
-                host: route.host,
-                systemTrust: { _, _ in false },
-                requireCertificateValidity: true
-            )
-            let session = URLSession(configuration: configuration, delegate: pin, delegateQueue: nil)
-            defer { session.invalidateAndCancel() }
-            var upgrade = try URLRequest(url: XCTUnwrap(URL(string: "wss://gateway.example.test/events")))
-            upgrade.setValue("Bearer device-test-token", forHTTPHeaderField: "Authorization")
-            let first = session.webSocketTask(with: upgrade)
-            let second = session.webSocketTask(with: upgrade)
-            first.resume()
-            second.resume()
-            defer { first.cancel(with: .normalClosure, reason: nil)
-                second.cancel(with: .normalClosure, reason: nil)
-            }
-            _ = try await first.receive()
-            _ = try await second.receive()
-            XCTAssertEqual(proxy.activeStreamCount, 2)
-            XCTAssertEqual(proxy.connectionPath, relay ? .relay : .local)
-            first.cancel(with: .normalClosure, reason: nil)
-            for _ in 0 ..< 100 {
-                if proxy.activeStreamCount == 1 { break }
-                try await Task.sleep(nanoseconds: 5_000_000)
-            }
-            XCTAssertEqual(proxy.activeStreamCount, 1)
-            XCTAssertEqual(proxy.connectionPath, relay ? .relay : .local)
-            second.cancel(with: .normalClosure, reason: nil)
-            await waitForClosedStreams(proxy)
-            XCTAssertEqual(proxy.activeStreamCount, 0)
-            XCTAssertEqual(proxy.connectionPath, .reconnecting)
-        }
-    }
-
     func testFallbackReportsRelayAndObserversRetireWithTheSession() async throws {
         let peer = try CloudPairingSOCKSPeer()
         defer { peer.stop() }
@@ -364,11 +302,8 @@ extension GatewayRoutingProxyTests {
         XCTAssertEqual(counts["secondary"], 0)
     }
 
-    private func waitForClosedStreams(_ proxy: GatewayRoutingProxy) async {
-        for _ in 0 ..< 100 {
-            if proxy.activeStreamCount == 0 { return }
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
+    func waitForClosedStreams(_ proxy: GatewayRoutingProxy) async {
+        await waitUntil { proxy.activeStreamCount == 0 }
     }
 
     func reserveUnavailablePort() throws -> (fd: Int32, port: UInt16) {
