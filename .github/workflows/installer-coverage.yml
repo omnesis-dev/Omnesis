@@ -88,7 +88,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: installer-${{ matrix.os }}-${{ matrix.scenario }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/installer-coverage/result.json
+          path: |
+            ${{ runner.temp }}/installer-coverage/result.json
+            ${{ runner.temp }}/installer-coverage/trace
           if-no-files-found: warn
           retention-days: 7
 

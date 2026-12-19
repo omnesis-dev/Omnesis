@@ -148,6 +148,7 @@ PYDIAG
     fi
   fi
 }
+T() { printf '%s sh %s\n' "$(date -u +%T)" "$*" >>"$E2E_WORK/trace"; }
 cleanup() {
   local status=$? restored=1
   # An errexit inside a redirected installer function keeps that redirection
@@ -159,9 +160,10 @@ cleanup() {
   # soon after: finish the cleanup, and leave a result before its slow parts.
   trap '' INT TERM
   set +e
+  T trap status=$status child=$CHILD_PID
   end_phase "$([ "$status" = 0 ] && echo ended || echo stopped)"
-  case "$status" in 124|130|143) write_result "$status" ;; esac
-  if [ -n "$CHILD_PID" ]; then kill -TERM "$CHILD_PID" 2>/dev/null; wait "$CHILD_PID"; CHILD_PID=''; fi
+  case "$status" in 124|130|143) write_result "$status"; T early-result ;; esac
+  if [ -n "$CHILD_PID" ]; then kill -TERM "$CHILD_PID" 2>/dev/null; wait "$CHILD_PID"; T "waited $?"; CHILD_PID=''; fi
   if [ -e "$SESSION/quarantine-attempted" ]; then
     owned 300 "$PYTHON" "$HERE/macos-variants-tools.py" restore --directory "$QUARANTINE" 4>&2 || { status=1; restored=0; PHASE=tool-restoration-failed; }
   fi
@@ -170,7 +172,9 @@ cleanup() {
   fi
   cmp -s "$BASELINE" "$SESSION/services-after" || { status=1; PHASE=host-services-changed; }
   if [ -s "$SESSION/forbidden-commands" ]; then status=1; PHASE=forbidden-host-command; fi
+  T checks
   if [ "$status" -ne 0 ]; then installer_failure_diagnostics "$restored"; fi
+  T diagnostics
   write_result "$status" || { [ "$status" -ne 0 ] || status=1; }
   printf '[install-e2e] macOS %s %s (phase %s)\n' "$MODE" "$([ "$status" = 0 ] && echo passed || echo failed)" "$PHASE"
   exit "$status"

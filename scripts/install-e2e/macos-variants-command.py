@@ -17,6 +17,8 @@ import sys
 import time
 
 DEADLINE_STATUS = 124
+def T(*a):
+    with open(os.environ['E2E_WORK']+'/trace','a') as f: f.write(time.strftime('%T ',time.gmtime())+'py '+' '.join(map(str,a))+'\n')
 # A cancelled GitHub job gets SIGINT, SIGTERM 7.5 s later, and is killed 2.5 s
 # after that. Retirement must leave the caller time to write its result.
 INTERRUPTED_GRACE_SECONDS = 3
@@ -95,8 +97,8 @@ def report(descriptor, phase, reason, processes):
                      f" {row['cpu']} {'  ' * depth}{row['command']}")
     try:
         os.write(descriptor, ('\n'.join(lines) + '\n').encode())
-    except OSError:
-        pass
+    except OSError as e:
+        T('report',repr(e))
 
 
 def group_running(group):
@@ -169,14 +171,18 @@ def supervise(argv, grace_seconds=110, deadline_seconds=None, phase='command', r
             signal.signal(signal.SIGINT, signal.SIG_IGN)
         if child is not None:
             if stopped:
+                T('stopped',stopped)
                 try:
                     processes = owned_processes(child.pid)
-                except (OSError, subprocess.SubprocessError):
-                    pass
+                except (OSError, subprocess.SubprocessError) as e:
+                    T('table',repr(e))
+                T('listed',len(processes))
                 if report_fd is not None:
                     report(report_fd, phase, stopped, processes)
+                T('reported')
             try:
                 retire(child, grace_seconds)
+                if stopped: T('retired')
             finally:
                 if processes:
                     kill_survivors(processes)
@@ -194,6 +200,7 @@ def main(arguments):
         return supervise(arguments, deadline_seconds=None if deadline is None else float(deadline),
                          phase=options['--phase'], report_fd=None if descriptor is None else int(descriptor))
     except InterruptedError:
+        T('returning')
         return 143
 
 
