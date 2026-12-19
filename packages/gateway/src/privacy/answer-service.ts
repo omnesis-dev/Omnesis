@@ -105,6 +105,11 @@ export interface AnswerRequest {
   ownerId: string;
   question: string;
   clientRequestId: string;
+  /**
+   * The caller's program made `clientRequestId` for this one ask, as `POST /answer`
+   * documents, so a repeat is a retry. Leave unset when a model may have chosen it.
+   */
+  requestIdIsRetryKey?: boolean;
   workflowId?: string;
   conversationId?: string;
   workflowName?: string;
@@ -339,7 +344,8 @@ export class AnswerService {
     // store confirms the ask is new; a request that passes here and loses that
     // race fails cleanly rather than hanging.
     const known = getTaskByClientRequest(this.deps.db, request.ownerId, request.clientRequestId);
-    if (!known || asksAnew(this.deps.db, known)) this.assertCapacityAvailable(request.ownerId);
+    if (!known || asksAnew(this.deps.db, known, request))
+      this.assertCapacityAvailable(request.ownerId);
     await timeAnswerStoreOp("expirePrivacyApprovals", () =>
       this.deps.writeGate.expirePrivacyApprovals(startedAt),
     );
@@ -352,6 +358,7 @@ export class AnswerService {
         workflowId: request.workflowId,
         conversationId: request.conversationId,
         clientRequestId: request.clientRequestId,
+        requestIdIsRetryKey: request.requestIdIsRetryKey,
         question: request.question,
         workflowName: request.workflowName,
         workflowPurpose: request.workflowPurpose,

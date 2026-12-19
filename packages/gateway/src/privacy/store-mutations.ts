@@ -83,7 +83,7 @@ export function beginAnswerTask(db: PrivacyDb, input: BeginAnswerTaskInput): Beg
     const asksNewQuestion =
       known !== null &&
       known.request_fingerprint === answerRequestFingerprint(input) &&
-      asksAnew(db, known);
+      asksAnew(db, known, input);
     if (asksNewQuestion) retireClientRequest(db, known);
     const duplicate = asksNewQuestion ? null : known;
     if (duplicate) {
