@@ -120,14 +120,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
         store.api = api
         let context = try XCTUnwrap(store.apiContext)
         let epoch = store.apiContextEpoch
-        // The fixture controls the window size. Avoid remeasuring the whole transcript for
-        // window constraints and rendering intermediate animation frames on each stream event.
-        let root = DesktopRootView().environment(store).transaction { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
-        let hosting = NSHostingView(rootView: root)
-        hosting.sizingOptions = []
+        let hosting = NSHostingView(rootView: DesktopRootView().environment(store))
         hosting.frame = NSRect(x: 0, y: 0, width: 860, height: 600)
         let window = NSWindow(
             contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false
@@ -148,6 +141,9 @@ final class DesktopChatReturnKeyTests: XCTestCase {
         do {
             phase = .materialize
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
+            // Accessibility setup yields to AppKit. Reestablish focus on our own window
+            // before checking ownership and locating the composer.
+            if NSApp.keyWindow !== window { window.makeKeyAndOrderFront(nil) }
             phase = .ownedComposerReady
             try await wait {
                 self.observed(.keyMatches, NSApp.keyWindow === window) && self.observed(.windowKey, window.isKeyWindow) &&
@@ -228,6 +224,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             }
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("The fictional", in: hosting))
             let completed = try await observedStatus(fixture.status())
+            XCTAssertEqual(completed.messages.filter { $0.role == "assistant" }.count, 1)
             XCTAssertEqual(completed.creates, 1)
             XCTAssertEqual(completed.sends, 1)
             XCTAssertEqual(completed.cancels, 0)
