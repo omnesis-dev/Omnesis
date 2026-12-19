@@ -23,7 +23,8 @@ extension GatewayRoutingProxyTests {
         clock: ScriptedGatewayClock = ScriptedGatewayClock(),
         listenerClock: ScriptedGatewayClock = ScriptedGatewayClock(),
         verifyTrust: GatewayDirectProbe.TrustVerifier? = nil
-    ) async throws -> GatewayRoutingProxy {
+    ) async throws
+        -> GatewayRoutingProxy {
         let proxy = try GatewayRoutingProxy(
             route: route,
             limits: limits,
