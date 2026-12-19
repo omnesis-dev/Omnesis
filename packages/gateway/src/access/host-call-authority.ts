@@ -12,12 +12,14 @@ import {
   type VerifiedHostCaller,
 } from "./host-identity.js";
 import { canonicalSourceFilters } from "./scope-policy.js";
+import { DEFAULT_MCP_ELICITATION } from "./store-rules.js";
 import type { Db } from "../data/types.js";
 import type { SourceFilter } from "@omnesis/types";
 import type {
   AccessCapability,
   AccessGrantCapability,
   HostCallerAudit,
+  McpElicitationMode,
   WatchApprovalMode,
 } from "./types.js";
 
@@ -126,7 +128,9 @@ type SourceRule = Pick<AccessGrantCapability, "sourceMode" | "sourceIds">;
  *
  * Answer keeps watches only when every set has them on and the intersected
  * Answer still reads every source without a filter, as watches require; the
- * stricter approval wins, so `ask` from any set beats `policy`.
+ * stricter approval wins, so `ask` from any set beats `policy`. In-chat
+ * approval takes the strictest set's choice too: `disabled` beats `link`,
+ * which beats `form`.
  */
 export function intersectCapabilities(
   sets: readonly (readonly AccessGrantCapability[])[],
@@ -151,6 +155,7 @@ export function intersectCapabilities(
         policyFamilyId: null,
         policyRevision: null,
         watches: "off",
+        mcpElicitation: DEFAULT_MCP_ELICITATION,
         privacyPolicy: null,
       });
       continue;
@@ -166,6 +171,7 @@ export function intersectCapabilities(
         ...filters,
         ...release,
         watches: everySource ? commonWatches(present) : "off",
+        mcpElicitation: commonMcpElicitation(present),
       });
     }
   }
@@ -263,6 +269,11 @@ function normalized(mode: SourceRule["sourceMode"], ids: readonly string[]): Sou
 function commonWatches(rules: readonly AccessGrantCapability[]): WatchApprovalMode {
   if (rules.some((rule) => rule.watches === "off")) return "off";
   return rules.some((rule) => rule.watches === "ask") ? "ask" : "policy";
+}
+
+function commonMcpElicitation(rules: readonly AccessGrantCapability[]): McpElicitationMode {
+  if (rules.some((rule) => rule.mcpElicitation === "disabled")) return "disabled";
+  return rules.some((rule) => rule.mcpElicitation === "link") ? "link" : "form";
 }
 
 function commonRelease(

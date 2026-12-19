@@ -396,6 +396,17 @@ function applyLevelRules(
   const explicitWatchMode =
     input.rules?.find((rule) => rule.capability === "answer")?.watches !== undefined;
   const previous = getLevelCapabilities(db, level.id);
+  // Editors that predate in-chat approvals send the Answer rule without
+  // `mcpElicitation`; editing anything else keeps what the level holds.
+  const heldElicitation = previous.find((rule) => rule.capability === "answer")?.mcpElicitation;
+  if (
+    heldElicitation !== undefined &&
+    input.rules?.find((rule) => rule.capability === "answer")?.mcpElicitation === undefined
+  ) {
+    rules = rules.map((rule) =>
+      rule.capability === "answer" ? { ...rule, mcpElicitation: heldElicitation } : rule,
+    );
+  }
   try {
     assertScopeEditRevisions(previous, rules, expectedFilterRevisions);
     rules = rules.map((rule) => {
@@ -546,8 +557,9 @@ function replaceGrantRules(
     ).run(grant.id);
     const insert = db.prepare(
       `INSERT INTO access_grant_capabilities
-       (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches,
+        mcp_elicitation)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const rule of rules) {
       writeScopeState(
@@ -573,6 +585,7 @@ function replaceGrantRules(
         rule.releaseMode,
         rule.policyFamilyId,
         rule.watches,
+        rule.mcpElicitation,
       );
     }
     const updatedCapabilities = getGrantCapabilities(db, grant.id);

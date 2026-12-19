@@ -56,6 +56,7 @@ import {
   type SubscriptionCompiledPlan,
   subscriptionReactionWorkflowPurpose,
 } from "./store-codecs.js";
+import type { ApprovalDecisionAuthority } from "../privacy/approval-authority.js";
 import type { WatchExistenceReviewer } from "../privacy/watch-existence-review.js";
 import type { WriteGate } from "../write-gate.js";
 import type { Db } from "../data/types.js";
@@ -1334,9 +1335,15 @@ export class SubscriptionService {
     approvalId: string,
     decision: "approve" | "deny",
     snapshot: SubscriptionApprovalHookSnapshot,
+    authority: ApprovalDecisionAuthority = "hook",
   ): Promise<SubscriptionApprovalDetail> {
     this.getDecidableApproval(approvalId);
-    return this.resolve({ kind: "hook" }, approvalId, decision, { hookSnapshot: snapshot });
+    return this.resolve(
+      authority === "hook" ? { kind: "hook" } : { kind: "chat", via: authority },
+      approvalId,
+      decision,
+      { hookSnapshot: snapshot },
+    );
   }
 
   async resolveApproval(

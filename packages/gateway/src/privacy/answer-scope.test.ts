@@ -69,6 +69,7 @@ const authorization = createCorpusAuthorization(
       policyRevision: null,
       privacyPolicy: null,
       watches: "off" as const,
+      mcpElicitation: "form" as const,
       filterRevision: 1,
       scopePolicies: [
         {
@@ -529,6 +530,7 @@ test("a fact change during reviewer work prevents both automatic and held releas
         policyRevision: policyRevision,
         privacyPolicy: "fictional-family",
         watches: "off" as const,
+        mcpElicitation: "form" as const,
       },
     ],
     "answer",
@@ -621,6 +623,7 @@ test("credential revocation during candidate generation prevents the reviewer fr
         policyRevision,
         privacyPolicy: "fictional-family",
         watches: "off" as const,
+        mcpElicitation: "form" as const,
       },
     ],
     "answer",

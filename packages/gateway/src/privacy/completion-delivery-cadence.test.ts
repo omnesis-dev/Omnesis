@@ -214,7 +214,7 @@ describe("approval completion scheduling", () => {
         const adapter = createApprovalHookAdapters({ privacyAdminService })[0]!;
         const pending = await adapter.get("cadence-approval");
         if (!pending) throw new Error("Fictional approval is missing");
-        return adapter.resolve(pending.id, action, pending);
+        return adapter.resolve(pending.id, action, pending, "hook");
       },
       decide: (action: "approve" | "deny" = "approve", id = "cadence-approval") =>
         server.request(`/admin/privacy/approvals/${id}/${action}`, {

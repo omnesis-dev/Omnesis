@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { assertNever } from "@omnesis/core";
 import { watchHookApprovalDestination } from "../mcp/events/watch-hook.js";
+import { approvalDecisionTitle } from "../privacy/approval-authority.js";
 import {
   getSubscriptionApproval,
   getSubscriptionForOwner,
@@ -551,12 +552,17 @@ function approvalResolutionTitle(
   decision: "approve" | "deny",
   resolvedBy: SubscriptionApprovalResolvedBy,
 ): string {
-  if (decision === "deny") return "Watch denied";
+  if (decision === "deny")
+    return resolvedBy.kind === "chat"
+      ? approvalDecisionTitle(resolvedBy.via, "denied", "Watch")
+      : "Watch denied";
   switch (resolvedBy.kind) {
     case "device":
       return "Watch approved";
     case "hook":
       return "Watch approved by approval hook";
+    case "chat":
+      return approvalDecisionTitle(resolvedBy.via, "approved", "Watch");
     case "policy":
       return "Watch allowed by your privacy policy";
     case "operator":
@@ -581,6 +587,7 @@ function approvalResolutionAttribution(resolvedBy: SubscriptionApprovalResolvedB
       return { deviceId: resolvedBy.deviceId, tokenId: resolvedBy.tokenId };
     case "policy":
     case "hook":
+    case "chat":
     case "operator":
       return { deviceId: null, tokenId: null };
     default:
@@ -693,7 +700,7 @@ function resolveSubscriptionApprovalInTransaction(
       return { outcome: "disclosure_changed" } as const;
   }
   if (
-    input.resolvedBy.kind === "hook" &&
+    (input.resolvedBy.kind === "hook" || input.resolvedBy.kind === "chat") &&
     input.decision === "approve" &&
     row.access_grant_id !== null &&
     !watchKeeperLive(db, row.access_grant_id, hostWatchAgentOfColumns(row), input.resolvedAt)
@@ -709,7 +716,11 @@ function resolveSubscriptionApprovalInTransaction(
   ).run(
     status,
     input.resolvedAt,
-    input.resolvedBy.kind === "hook" ? null : input.resolvedBy.kind,
+    input.resolvedBy.kind === "hook"
+      ? null
+      : input.resolvedBy.kind === "chat"
+        ? "device"
+        : input.resolvedBy.kind,
     input.resolvedBy.kind === "hook" ? 1 : 0,
     attribution.deviceId,
     attribution.tokenId,
@@ -770,7 +781,11 @@ function resolveSubscriptionApprovalInTransaction(
     eventType: "approval_resolved",
     title: approvalResolutionTitle(input.decision, input.resolvedBy),
     status,
-    payload: { approvalId: input.approvalId, resolvedBy: input.resolvedBy.kind },
+    payload: {
+      approvalId: input.approvalId,
+      resolvedBy: input.resolvedBy.kind,
+      ...(input.resolvedBy.kind === "chat" ? { via: input.resolvedBy.via } : {}),
+    },
     createdAt: input.resolvedAt,
   });
   const approval = getSubscriptionApproval(db, input.approvalId);

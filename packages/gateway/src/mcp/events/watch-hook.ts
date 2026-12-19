@@ -8,6 +8,7 @@ import { claudeTaskTriggerId } from "./claude-task.js";
 import { WATCH_FIRED_EVENT } from "./protocol.js";
 import type { SubscriptionApprovalDestination } from "@omnesis/types";
 import type { Db } from "../../data/types.js";
+import type { ApprovalDecisionAuthority } from "../../privacy/approval-authority.js";
 
 /**
  * A watch's own hook: the one address a watch's firings go to before any other
@@ -409,6 +410,8 @@ export function confirmWatchHook(
     /** When set, only this task is confirmed: a replaced one is left waiting. */
     hookId?: string;
     actorTokenId: string | null;
+    /** Where the owner confirmed it, when not in their own Omnesis app. */
+    authority?: ApprovalDecisionAuthority;
     now: number;
   },
 ): WatchHook | null {
@@ -434,6 +437,7 @@ export function confirmWatchHook(
       detail: {
         ...auditDetail(input.watchId, existing.id, existing.hook_format, existing.url),
         askGrantId: input.askGrantId,
+        ...(input.authority ? { authority: input.authority } : {}),
       },
       now: input.now,
     });
@@ -453,6 +457,8 @@ export function removeWatchHook(
     /** When set, only this task, and only while it waits for the owner, is removed. */
     awaitingHookId?: string;
     actorTokenId: string | null;
+    /** Where the owner declined it, when not in their own Omnesis app. */
+    authority?: ApprovalDecisionAuthority;
     now: number;
   },
 ): boolean {
@@ -475,7 +481,10 @@ export function removeWatchHook(
       ...(principal ? { principalId: principal.principal_id } : {}),
       grantId: existing.access_grant_id,
       actorTokenId: input.actorTokenId,
-      detail: auditDetail(input.watchId, existing.id, existing.hook_format, existing.url),
+      detail: {
+        ...auditDetail(input.watchId, existing.id, existing.hook_format, existing.url),
+        ...(input.authority ? { authority: input.authority } : {}),
+      },
       now: input.now,
     });
     return true;

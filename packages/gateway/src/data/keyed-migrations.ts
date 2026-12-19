@@ -37,6 +37,7 @@ import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
 import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
 import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
 import { addFilterListEquivalence } from "./migration-filter-list-equivalence.js";
+import { addAnswerMcpElicitationColumn } from "./migration-mcp-elicitation.js";
 import { invalidateFilterIdentifierProjections } from "./migration-filter-identifier-projection.js";
 import { addRetainedSyncCursor } from "./migration-retained-sync-cursor.js";
 import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
@@ -380,6 +381,13 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "record when each keeper of connection watches last polled for its firings",
     invalidatesSourceCursors: false,
     up: createMcpEventPollTable,
+  },
+  {
+    key: "2026-12-18-mcp-elicitation",
+    description:
+      "store how each Answer rule's connections may ask for an approval inside the agent's client",
+    invalidatesSourceCursors: false,
+    up: addAnswerMcpElicitationColumn,
   },
 ];
 

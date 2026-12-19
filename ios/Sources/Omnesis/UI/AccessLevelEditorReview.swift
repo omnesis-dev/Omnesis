@@ -63,6 +63,12 @@ extension AccessLevelEditorView {
                 before: accessWatchesReviewSummary(review.before.watches),
                 after: accessWatchesReviewSummary(review.after.watches)
             )
+        case AccessDecisionTitle.elicitation:
+            decisionHeading(title, step: .elicitation)
+            AccessBeforeAfter(
+                before: accessMcpElicitationSummary(review.before.mcpElicitation),
+                after: accessMcpElicitationSummary(review.after.mcpElicitation)
+            )
         default:
             decisionHeading(title, step: .release)
             AccessBeforeAfter(before: review.before.releaseSummary, after: review.after.releaseSummary)

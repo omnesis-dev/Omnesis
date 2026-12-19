@@ -91,7 +91,7 @@ final class DesktopGrantDraftTests: XCTestCase {
             fallbackPolicyFamilyId: "p0"
         )
         draft.updateSources(answer: true, together: false) { $0.allowing("mail:a", false) }
-        guard case .answer(_, _, _, let revision, let policies) = draft.rules.first else { return XCTFail("Answer is kept") }
+        guard case .answer(_, _, _, _, let revision, let policies) = draft.rules.first else { return XCTFail("Answer is kept") }
         XCTAssertEqual(revision, 2)
         XCTAssertEqual(policies, [])
         XCTAssertFalse(draft.hasFilters)

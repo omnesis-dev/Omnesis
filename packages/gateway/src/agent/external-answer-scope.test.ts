@@ -79,6 +79,7 @@ describe("external Answer context", () => {
           policyRevision: null,
           privacyPolicy: null,
           watches: "off" as const,
+          mcpElicitation: "form" as const,
           ...(filtered
             ? {
                 filterRevision: 1,

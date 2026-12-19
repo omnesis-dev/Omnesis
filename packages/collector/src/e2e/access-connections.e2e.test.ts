@@ -4,6 +4,7 @@
 import "./synth-env.js";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { ANSWER_TOOL_NAMES } from "./mcp-tool-names.js";
 import {
   accessOverview,
   InMemoryOAuthClientProvider,
@@ -24,8 +25,7 @@ const answerRule: TestGrantRule = {
   release: { mode: "unreviewed" },
 };
 const NOTES_TOOLS = ["add_note"];
-const ANSWER_TOOLS = ["ask_omnesis", "get_answer_status"];
-const ANSWER_AND_NOTES_TOOLS = ["ask_omnesis", "get_answer_status", "add_note"];
+const ANSWER_AND_NOTES_TOOLS = [...ANSWER_TOOL_NAMES, "add_note"];
 
 let nextCallbackPort = 48_300;
 function callback(): string {
@@ -639,7 +639,7 @@ describe("connections and access levels — spawned gateway", () => {
     })();
 
     try {
-      expect(await toolNames(original)).toEqual(ANSWER_TOOLS);
+      expect(await toolNames(original)).toEqual(ANSWER_TOOL_NAMES);
       const second = await stageConnectionApproval(
         harness,
         { clientName: appName, redirectUrl: callback() },
@@ -665,7 +665,7 @@ describe("connections and access levels — spawned gateway", () => {
 
         expect(replacement.principalId).toBe(original.principalId);
         expect(replacement.credentialId).not.toBe(original.credentialId);
-        expect(await toolNames(replacement)).toEqual(ANSWER_TOOLS);
+        expect(await toolNames(replacement)).toEqual(ANSWER_TOOL_NAMES);
         await expect(
           original.client.listTools(undefined, { cacheMode: "refresh" }),
         ).rejects.toBeDefined();
@@ -694,7 +694,7 @@ describe("connections and access levels — spawned gateway", () => {
     ).finish();
 
     try {
-      expect(await toolNames(original)).toEqual(ANSWER_TOOLS);
+      expect(await toolNames(original)).toEqual(ANSWER_TOOL_NAMES);
       const before = await accessOverview(harness.gatewayUrl, original.portal);
       const levelId = grantOf(before, original.grantId)?.levelId;
       expect(levelId).toEqual(expect.any(String));
@@ -717,7 +717,7 @@ describe("connections and access levels — spawned gateway", () => {
         expect(replacement.principalId).toBe(original.principalId);
         expect(replacement.grantId).toBe(original.grantId);
         expect(replacement.credentialId).not.toBe(original.credentialId);
-        expect(await toolNames(replacement)).toEqual(ANSWER_TOOLS);
+        expect(await toolNames(replacement)).toEqual(ANSWER_TOOL_NAMES);
         await expect(
           original.client.listTools(undefined, { cacheMode: "refresh" }),
         ).rejects.toBeDefined();

@@ -37,44 +37,57 @@ extension AccessGrantRule {
     var scopePolicies: [ScopePolicy] {
         switch self {
         case .notes: []
-        case .answer(_, _, _, _, let policies), .direct(_, _, let policies): policies
+        case .answer(_, _, _, _, _, let policies), .direct(_, _, let policies): policies
         }
     }
 
     var filterRevision: Int? {
         switch self {
         case .notes: nil
-        case .answer(_, _, _, let revision, _), .direct(_, let revision, _): revision
+        case .answer(_, _, _, _, let revision, _), .direct(_, let revision, _): revision
         }
     }
 
     var boundary: AccessSourceBoundary {
         switch self {
         case .notes: .init(mode: .all, sourceIds: [])
-        case .direct(let sources, _, _), .answer(let sources, _, _, _, _): sources
+        case .direct(let sources, _, _), .answer(let sources, _, _, _, _, _): sources
         }
     }
 
     var release: AccessAnswerRelease? {
-        if case .answer(_, let release, _, _, _) = self { release } else { nil }
+        if case .answer(_, let release, _, _, _, _) = self { release } else { nil }
+    }
+
+    /// The in-client approval option an Answer rule sends; nil when it sends none, and for any other rule.
+    var mcpElicitation: AccessMcpElicitation? {
+        if case .answer(_, _, _, let elicitation, _, _) = self { elicitation } else { nil }
+    }
+
+    /// The rule as two rules that ask the same way compare: an explicit default reads as no choice at all.
+    var withoutDefaultMcpElicitation: Self {
+        guard case .answer(let sources, let release, let watches, .some(.form), let revision, let policies) = self else { return self }
+        return .answer(sources: sources, release: release, watches: watches, filterRevision: revision, scopePolicies: policies)
     }
 
     func replacing(
         boundary: AccessSourceBoundary? = nil,
         policies: [ScopePolicy]? = nil,
         release: AccessAnswerRelease? = nil,
-        watches: AccessWatchApproval? = nil
+        watches: AccessWatchApproval? = nil,
+        mcpElicitation: AccessMcpElicitation? = nil
     )
         -> Self {
         switch self {
         case .notes: .notes
         case .direct(let old, let revision, let previous):
             .direct(sources: boundary ?? old, filterRevision: revision, scopePolicies: policies ?? previous)
-        case .answer(let old, let oldRelease, let oldWatches, let revision, let previous):
+        case .answer(let old, let oldRelease, let oldWatches, let oldElicitation, let revision, let previous):
             .answer(
                 sources: boundary ?? old,
                 release: release ?? oldRelease,
                 watches: watches ?? oldWatches,
+                mcpElicitation: mcpElicitation ?? oldElicitation,
                 filterRevision: revision,
                 scopePolicies: policies ?? previous
             )
@@ -143,7 +156,7 @@ struct AccessLevelDraft: Equatable {
 
     /// Whether the level's Answer keeps watches, whoever approves them.
     var keepsWatches: Bool {
-        if case .answer(_, _, let watches, _, _) = rule("answer") { return watches != .off }
+        if case .answer(_, _, let watches, _, _, _) = rule("answer") { return watches != .off }
         return false
     }
 
@@ -251,7 +264,9 @@ struct AccessLevelDraft: Equatable {
 
 /// Navigation never mutates permissions; only explicit decisions change the draft.
 enum AccessFlowStep: String, Hashable {
-    case overview, name, permissions, answerData, directChoice, directData, future, release, watches, review
+    /// `elicitation` is never a step of the creation walk: a new level starts at the default and changes it from the
+    /// review, as a saved level does from its page.
+    case overview, name, permissions, answerData, directChoice, directData, future, release, watches, elicitation, review
 }
 
 extension AccessLevelDraft {
@@ -519,7 +534,7 @@ func canonicalAccessPolicy(_ value: ScopePolicy) -> ScopePolicy {
 extension AccessLevelDraft {
     var comparisonRules: [AccessGrantRule] {
         let rules = serializedRules.map { rule in
-            rule.replacing(
+            rule.withoutDefaultMcpElicitation.replacing(
                 boundary: canonicalAccessBoundary(rule.boundary),
                 policies: rule.scopePolicies.map(canonicalAccessPolicy).sorted { $0.sourceId < $1.sourceId }
             )

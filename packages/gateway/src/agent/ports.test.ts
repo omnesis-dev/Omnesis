@@ -45,6 +45,7 @@ function restrictedAuthorization(mode: "allowlist" | "denylist", sourceIds: stri
         policyFamilyId: null,
         policyRevision: null,
         watches: "off",
+        mcpElicitation: "form",
         privacyPolicy: null,
       },
     ],
@@ -286,6 +287,7 @@ describe("createGatewayDocumentPort.fetch", () => {
             policyRevision: null,
             privacyPolicy: null,
             watches: "off" as const,
+            mcpElicitation: "form" as const,
             filterRevision: 1,
             scopePolicies: [
               {

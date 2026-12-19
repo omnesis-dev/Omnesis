@@ -176,6 +176,7 @@ internal fun AccessLevelDecisionControls(
         AccessLevelPage.FUTURE -> AccessFutureQuestion(draft, overview, update)
         AccessLevelPage.RELEASE -> AccessReleaseQuestion(draft, overview, readPolicy = readPolicy, update = update)
         AccessLevelPage.WATCHES -> AccessWatchesChoice(draft, update)
+        AccessLevelPage.ELICITATION -> AccessMcpElicitationChoice(draft, update)
         AccessLevelPage.OVERVIEW, AccessLevelPage.REVIEW -> Unit
     }
 }
@@ -235,6 +236,16 @@ private fun AccessWatchesChoice(draft: AccessLevelDraft, update: (AccessLevelDra
             AccessChoice(option.title, option.detail, draft.watches == option.value, enabled = allowed || option.value == AccessWatchApproval.OFF) {
                 update(draft.withWatches(option.value))
             }
+        }
+    }
+}
+
+/** How Answer's connections may ask for an approval inside the agent's own client. Choosing never changes what Answer reads. */
+@Composable
+private fun AccessMcpElicitationChoice(draft: AccessLevelDraft, update: (AccessLevelDraft) -> Unit) {
+    AccessOptions {
+        MCP_ELICITATION_OPTIONS.forEach { option ->
+            AccessChoice(option.title, option.detail, draft.mcpElicitation == option.value) { update(draft.withMcpElicitation(option.value)) }
         }
     }
 }

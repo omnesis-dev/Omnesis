@@ -16,10 +16,10 @@ import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.dto.*
 
-/** What "Change" on a decision reads out: "Change name", "Change Answer data". A capability keeps its capital. */
+/** What "Change" on a decision reads out: "Change name", "Change Answer data". A capability and an acronym keep their capitals. */
 @Composable
 internal fun changeDescription(title: String): String =
-    stringResource(R.string.access_review_change_description, if (ACCESS_CAPABILITIES.any { title.startsWith(it.title) }) title else title.replaceFirstChar { it.lowercase() })
+    stringResource(R.string.access_review_change_description, if (ACCESS_CAPABILITIES.any { title.startsWith(it.title) } || title.getOrNull(1)?.isUpperCase() == true) title else title.replaceFirstChar { it.lowercase() })
 
 /** The level page: every decision of the level with what it holds, each opened by its "Change". */
 @Composable
@@ -162,14 +162,18 @@ private fun ReviewedFilterItem(ref: FilterRef, source: AccessSourceInstance, edi
 
 /**
  * Every decision a set of rules holds, after its name, each as the level page states it. [change] adds a
- * "Change" to the decisions it is offered for; [linked] is a level whose Direct uses Answer's sources.
+ * "Change" to the decisions [changeable] offers it for; [linked] is a level whose Direct uses Answer's sources.
  */
 @Composable
-internal fun AccessDecisionSummary(rules: List<AccessGrantRule>, overview: AccessOverview, linked: Boolean = false, showWatches: Boolean = false, change: ((AccessLevelPage) -> Unit)? = null) {
+internal fun AccessDecisionSummary(
+    rules: List<AccessGrantRule>, overview: AccessOverview, linked: Boolean = false, showWatches: Boolean = false,
+    changeable: (AccessLevelPage) -> Boolean = { true }, change: ((AccessLevelPage) -> Unit)? = null,
+) {
     val decisions = levelDecisions("", rules, overview, linked, showWatches).drop(1)
     Column {
         decisions.forEachIndexed { index, decision ->
-            AccessDecisionRow(decision, last = index == decisions.lastIndex, action = stringResource(R.string.access_action_change).takeIf { change != null }) { change?.invoke(decision.page) }
+            val action = stringResource(R.string.access_action_change).takeIf { change != null && changeable(decision.page) }
+            AccessDecisionRow(decision, last = index == decisions.lastIndex, action = action) { if (action != null) change?.invoke(decision.page) }
         }
     }
 }

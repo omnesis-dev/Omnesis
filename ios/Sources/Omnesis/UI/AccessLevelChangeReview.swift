@@ -85,6 +85,11 @@ struct AccessLevelChangeReview {
         if newSourcesChanged { titles.append(AccessDecisionTitle.newSources) }
         if before.releaseSummary != after.releaseSummary { titles.append(AccessDecisionTitle.release) }
         if before.watches != after.watches { titles.append(AccessDecisionTitle.watches) }
+        // How approvals are offered is a change only on an Answer held before and after; granting or withdrawing
+        // Answer is told by its permissions.
+        if before.holds("answer"), after.holds("answer"), before.mcpElicitation != after.mcpElicitation {
+            titles.append(AccessDecisionTitle.elicitation)
+        }
         return titles
     }
 
