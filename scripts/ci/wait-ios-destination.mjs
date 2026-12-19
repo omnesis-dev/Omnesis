@@ -74,7 +74,12 @@ function eligible(output, requested) {
   return false;
 }
 
-/** Substitute process and clock seams to verify bounded discovery without Xcode. */
+/**
+ * Waits until Xcode lists `destination` for the app's scheme, or for the
+ * `-project` and `-scheme` that `packageFlags` names instead. The other
+ * parameters are process and clock seams, to verify bounded discovery without
+ * Xcode.
+ */
 export function waitForIOSDestination({
   destination,
   packageFlags = [],
@@ -118,10 +123,8 @@ export function waitForIOSDestination({
     log(`Resolved OS=latest to installed iOS ${requested.OS}.`);
   }
   const args = [
-    "-project",
-    "Omnesis.xcodeproj",
-    "-scheme",
-    "Omnesis",
+    ...(packageFlags.includes("-project") ? [] : ["-project", "Omnesis.xcodeproj"]),
+    ...(packageFlags.includes("-scheme") ? [] : ["-scheme", "Omnesis"]),
     "-showdestinations",
     ...packageFlags,
   ];

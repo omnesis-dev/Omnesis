@@ -121,7 +121,10 @@ function executable(path, lines) {
  * - `runner`: the UI test runner fails to initialize before any journey starts;
  * - `passed`: the journey passes;
  * - `failed`: the journey fails, on both of xcodebuild's own iterations;
- * - `refused`: xcodebuild rejects its arguments at once (exit 64).
+ * - `refused`: xcodebuild rejects its arguments at once (exit 64);
+ * - `lost`: Xcode cannot find the simulator and runs nothing (exit 70).
+ *
+ * `-showdestinations` lists the simulator and records a `discover` call.
  *
  * `simctl io … recordVideo` is a Node stand-in that, like simctl, ignores
  * SIGINT until it has printed "Recording started", then stops on it.
@@ -129,6 +132,12 @@ function executable(path, lines) {
 function writeIosTools(bin) {
   executable(join(bin, "xcodebuild"), [
     'if [[ "$1" == build-for-testing ]]; then echo "** TEST BUILD SUCCEEDED **"; exit 0; fi',
+    'if [[ " $* " == *" -showdestinations "* ]]; then',
+    '  echo "discover $*" >>"$TEST_CALLS"',
+    '  echo "Available destinations for the \\"OmnesisDemoUITests\\" scheme:"',
+    '  echo "{ platform:iOS Simulator, id:$OMNESIS_JOURNEY_IOS_UDID, OS:26.5, name:iPhone 17 }"',
+    "  exit 0",
+    "fi",
     'args=("$@"); bundle=""',
     "for ((i = 0; i < $#; i++)); do",
     '  if [[ "${args[i]}" == -resultBundlePath ]]; then bundle="${args[i + 1]}"; fi',
@@ -161,6 +170,9 @@ function writeIosTools(bin) {
     "  refused)",
     '    echo "xcodebuild: error: Must specify -test-iterations with more than 1 iteration." >&2',
     "    exit 64 ;;",
+    "  lost)",
+    '    echo "xcodebuild: error: Unable to find a device matching the provided destination specifier:" >&2',
+    "    exit 70 ;;",
     "esac",
   ]);
   writeFileSync(
@@ -212,10 +224,13 @@ function runIosJourneys(outcomes, env = {}) {
   const checkout = join(sandbox, "checkout");
   const scripts = join(checkout, "scripts");
   mkdirSync(join(scripts, "ci"), { recursive: true });
+  mkdirSync(join(scripts, "lib"));
   mkdirSync(join(checkout, "ios"));
   for (const file of [
     "run-mobile-journeys.sh",
     "ci/xcodebuild-ui-tests.mjs",
+    "ci/wait-ios-destination.mjs",
+    "lib/is-entry-script.mjs",
     "ci/wait-ios-trust-service.mjs",
     "ci/ios-journey-stall-watch.sh",
   ]) {
@@ -264,6 +279,7 @@ function runIosJourneys(outcomes, env = {}) {
       .filter((line) => line.startsWith("xcodebuild "))
       .map((line) => line.split(" => ")[1]),
     calls: lines,
+    tests: lines.filter((line) => line.startsWith("xcodebuild ")),
   };
 }
 
@@ -298,12 +314,26 @@ describe.skipIf(process.platform === "win32")(
       expect(log).toContain("** TEST EXECUTE SUCCEEDED **");
     });
 
+    it("waits for Xcode to list the simulator, and again when a run loses it", () => {
+      const { result, calls } = runIosJourneys(["lost", "passed"]);
+      expect(result.status, result.stderr).toBe(0);
+      const steps = calls.filter((call) => !call.startsWith("config "));
+      expect(steps.map((call) => call.split(" ")[0])).toEqual([
+        "discover",
+        "xcodebuild",
+        "discover",
+        "xcodebuild",
+      ]);
+      expect(steps[0]).toContain("-scheme OmnesisDemoUITests");
+      expect(result.stdout).toContain("✓ iOS journeys passed on the stable gateway.");
+    });
+
     it("leaves a failed journey to xcodebuild's own retry and fails the lane", () => {
-      const { result, outcomes, calls } = runIosJourneys(["failed", "passed"]);
+      const { result, outcomes, tests } = runIosJourneys(["failed", "passed"]);
       expect(result.status).toBe(65);
       expect(outcomes).toEqual(["failed"]);
-      expect(calls[0]).toContain("-retry-tests-on-failure -test-iterations 2");
-      expect(calls[0]).toContain(
+      expect(tests[0]).toContain("-retry-tests-on-failure -test-iterations 2");
+      expect(tests[0]).toContain(
         "-only-testing:OmnesisDemoUITests/MobileJourneyUITests/testAskingTheAgentShowsItsAnswer",
       );
       expect(result.stderr).not.toContain("running xcodebuild once more");
@@ -313,13 +343,13 @@ describe.skipIf(process.platform === "win32")(
     });
 
     it("passes no retry flags when journey retries are turned off", () => {
-      const { result, outcomes, calls } = runIosJourneys(["passed"], {
+      const { result, outcomes, tests } = runIosJourneys(["passed"], {
         OMNESIS_JOURNEY_RETRIES: "0",
       });
       expect(result.status, result.stderr).toBe(0);
       expect(outcomes).toEqual(["passed"]);
-      expect(calls[0]).not.toContain("-retry-tests-on-failure");
-      expect(calls[0]).not.toContain("-test-iterations");
+      expect(tests[0]).not.toContain("-retry-tests-on-failure");
+      expect(tests[0]).not.toContain("-test-iterations");
     });
 
     it("stops the screen recording when xcodebuild fails before it has started", () => {
