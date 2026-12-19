@@ -1,12 +1,112 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Adrien Conrath
-"""Run one owned child session; drain the whole group before restoring tools."""
+"""Run one owned child session; drain the whole group before restoring tools.
+
+usage: macos-variants-command.py [--phase NAME] [--deadline SECONDS] [--report-fd FD] [--] COMMAND...
+
+A command still running at its deadline is stopped and the exit status is 124.
+Before a command is stopped, for its deadline or because this supervisor was
+interrupted, its processes are listed on the report descriptor.
+"""
 import os
+import re
 import signal
 import subprocess
 import sys
 import time
+
+DEADLINE_STATUS = 124
+# A cancelled GitHub job gets SIGINT, SIGTERM 7.5 s later, and is killed 2.5 s
+# after that. Retirement must leave the caller time to write its result.
+INTERRUPTED_GRACE_SECONDS = 3
+
+
+class Interrupted(BaseException):
+    """Raised by the signal handler. Never an OSError: the timed
+    Popen.wait of Python 3.15 on macOS discards those and keeps waiting."""
+
+
+def interrupted(*_):
+    raise Interrupted()
+
+
+SCRIPT = re.compile(r'[A-Za-z0-9@._/+-]+\.(?:[cm]?[jt]s|py|sh)')
+PROGRAM = re.compile(r'[A-Za-z0-9._+-]{1,64}')
+SUBCOMMANDS = frozenset((
+    'ci', 'run', 'install', 'rebuild', 'config', 'view', 'build', 'fetch', 'clone', 'checkout', 'index-pack',
+    'compile', 'link', 'update', 'upgrade', 'list', 'gateway', 'collector', 'serve', 'sources', 'add', 'sync',
+    'quarantine', 'restore', 'heartbeat-loop'))
+
+
+def describe(arguments):
+    """Name a process without its arguments, which can carry credentials: the
+    program, the script an interpreter runs, and known subcommands only."""
+    words = arguments.split()
+    if not words:
+        return '?'
+    program = words[0].rsplit('/', 1)[-1]
+    shown = [program if PROGRAM.fullmatch(program) else '?']
+    rest = words[1:]
+    for index, word in enumerate(rest):
+        if SCRIPT.fullmatch(word):
+            shown.append('/'.join([part for part in word.split('/') if part][-4:]))
+            rest = rest[index + 1:]
+            break
+    for word in rest[:2]:
+        if word not in SUBCOMMANDS:
+            break
+        shown.append(word)
+    return ' '.join(shown)
+
+
+def process_table():
+    output = subprocess.check_output(
+        ['ps', '-axww', '-o', 'pid=,ppid=,pgid=,stat=,etime=,time=,args='],
+        text=True, errors='replace', timeout=5)
+    rows = {}
+    for line in output.splitlines():
+        parts = line.split(None, 6)
+        if len(parts) >= 6 and all(part.isdigit() for part in parts[:3]):
+            rows[int(parts[0])] = {
+                'parent': int(parts[1]), 'group': int(parts[2]), 'stat': parts[3],
+                'elapsed': parts[4], 'cpu': parts[5], 'command': describe(parts[6] if len(parts) > 6 else '')}
+    return rows
+
+
+def owned_processes(root):
+    """(pid, depth, row) for the command's descendants, parents first, then
+    members of its group whose parent has already exited."""
+    rows = process_table()
+    children = {}
+    for pid, row in rows.items():
+        children.setdefault(row['parent'], []).append(pid)
+    found = []
+    seen = set()
+
+    def visit(pid, depth):
+        if pid in seen or pid not in rows:
+            return
+        seen.add(pid)
+        found.append((pid, depth, rows[pid]))
+        for child in sorted(children.get(pid, ())):
+            visit(child, depth + 1)
+    visit(root, 0)
+    for pid in sorted(rows):
+        if rows[pid]['group'] == root:
+            visit(pid, 0)
+    return found
+
+
+def report(descriptor, phase, reason, processes):
+    lines = [f'[install-e2e] phase {phase} {reason}; its processes (pid ppid pgid stat elapsed cpu command):']
+    for pid, depth, row in processes[:200]:
+        lines.append(f"[install-e2e]   {pid} {row['parent']} {row['group']} {row['stat']} {row['elapsed']}"
+                     f" {row['cpu']} {'  ' * depth}{row['command']}")
+    try:
+        os.write(descriptor, ('\n'.join(lines) + '\n').encode())
+    except OSError:
+        pass
 
 
 def group_running(group):
@@ -46,19 +146,68 @@ def retire(child, grace_seconds):
     child.wait(timeout=5)
 
 
-def supervise(argv, grace_seconds=110):
+def kill_survivors(processes):
+    """Kill descendants that led or joined a group of their own, which the
+    command's group signals never reach."""
+    rows = process_table()
+    for pid, _, row in processes:
+        if pid in rows and rows[pid]['group'] == row['group']:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+
+def supervise(argv, grace_seconds=110, deadline_seconds=None, phase='command', report_fd=None):
     child = None
+    stopped = None
+    processes = []
     try:
         child = subprocess.Popen(argv, start_new_session=True)
-        return child.wait()
+        return child.wait(timeout=deadline_seconds)
+    except subprocess.TimeoutExpired:
+        stopped = 'reached its deadline'
+        return DEADLINE_STATUS
+    except Interrupted:
+        stopped = 'was interrupted'
+        grace_seconds = min(grace_seconds, INTERRUPTED_GRACE_SECONDS)
+        raise
     finally:
+        # A second signal must not abandon a retirement under way.
+        if stopped and __name__ == '__main__':
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
         if child is not None:
-            retire(child, grace_seconds)
+            if stopped:
+                try:
+                    processes = owned_processes(child.pid)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                if report_fd is not None:
+                    report(report_fd, phase, stopped, processes)
+            try:
+                retire(child, grace_seconds)
+            finally:
+                if processes:
+                    kill_survivors(processes)
+
+
+def main(arguments):
+    options = {'--phase': 'command', '--deadline': None, '--report-fd': None}
+    while arguments and arguments[0] in options:
+        options[arguments[0]] = arguments[1]
+        arguments = arguments[2:]
+    if arguments and arguments[0] == '--':
+        arguments = arguments[1:]
+    deadline, descriptor = options['--deadline'], options['--report-fd']
+    try:
+        return supervise(arguments, deadline_seconds=None if deadline is None else float(deadline),
+                         phase=options['--phase'], report_fd=None if descriptor is None else int(descriptor))
+    except Interrupted:
+        return 143
 
 
 if __name__ == '__main__':
-    def interrupted(*_):
-        raise InterruptedError('owned command interrupted')
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
-    sys.exit(supervise(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))
