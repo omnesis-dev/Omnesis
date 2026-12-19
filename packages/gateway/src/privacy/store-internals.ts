@@ -113,6 +113,54 @@ export function getTaskByClientRequest(
   );
 }
 
+/**
+ * Whether asking under this task's request id again is a new question rather
+ * than a retry. An id can come from an agent's model, which readily picks the
+ * same one in two conversations (`budget-review-01`), so it cannot decide that
+ * an owner's approval, or a past review, covers another ask:
+ *
+ * - an answer the owner approved is never handed out by asking. The caller
+ *   reads it by the task id it was given when the answer was held;
+ * - an answer released without the owner is handed out by asking until one
+ *   response carrying it was delivered, which keeps a lost response retryable.
+ *   A caller whose id is a real retry key keeps getting it: several of its
+ *   requests may be waiting on one task, and each collects the same bytes.
+ *
+ * A watch firing's ask is exempt while no approval is involved: the gateway
+ * derives its request id from the firing, which is one event with one answer.
+ */
+export function asksAnew(
+  db: PrivacyDb,
+  task: TaskDbRow,
+  ask: { requestIdIsRetryKey?: boolean | undefined },
+): boolean {
+  if (task.status !== "released" && task.status !== "released_with_reductions") return false;
+  if (task.approval_id !== null) return true;
+  if (task.subscription_firing_id !== null || ask.requestIdIsRetryKey) return false;
+  return (
+    db
+      .prepare<[string], { found: number }>(
+        `SELECT 1 AS found FROM answer_egress_events e
+           JOIN answer_egress_payloads p ON p.digest = e.response_digest
+          WHERE e.task_id = ?
+            AND json_extract(p.response_json, '$.status') IN ('released', 'released_with_reductions')
+          LIMIT 1`,
+      )
+      .get(task.id) !== undefined
+  );
+}
+
+/**
+ * Give up a settled task's request id so the same id can name a new task. The
+ * task keeps the id it was asked under, followed by its own.
+ */
+export function retireClientRequest(db: PrivacyDb, task: TaskDbRow): void {
+  db.prepare("UPDATE answer_tasks SET client_request_id = ? WHERE id = ?").run(
+    `${task.client_request_id}#${task.id}`,
+    task.id,
+  );
+}
+
 export function ensureWorkflowAvailable(
   db: PrivacyDb,
   workflowId: string,

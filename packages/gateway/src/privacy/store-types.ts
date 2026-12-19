@@ -43,6 +43,11 @@ export interface BeginAnswerTaskInput {
   workflowId?: string;
   conversationId?: string;
   clientRequestId: string;
+  /**
+   * The caller's program made `clientRequestId` for this one ask, as `POST /answer`
+   * documents, so a repeat is a retry. Leave unset when a model may have chosen it.
+   */
+  requestIdIsRetryKey?: boolean;
   question: string;
   workflowName?: string;
   workflowPurpose?: string;

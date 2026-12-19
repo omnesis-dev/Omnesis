@@ -35,7 +35,9 @@ import {
   getConversation,
   getOwnedTask,
   getTask,
+  asksAnew,
   getTaskByClientRequest,
+  retireClientRequest,
   getWorkflowIdentity,
   getWorkflowPurpose,
   insertRelease,
@@ -76,7 +78,14 @@ export function beginAnswerTask(db: PrivacyDb, input: BeginAnswerTaskInput): Beg
         "The privacy conversation for this request was deleted.",
       );
     }
-    const duplicate = getTaskByClientRequest(db, input.ownerId, input.clientRequestId);
+    const known = getTaskByClientRequest(db, input.ownerId, input.clientRequestId);
+    // An id reused for other input is refused below, whatever became of its task.
+    const asksNewQuestion =
+      known !== null &&
+      known.request_fingerprint === answerRequestFingerprint(input) &&
+      asksAnew(db, known, input);
+    if (asksNewQuestion) retireClientRequest(db, known);
+    const duplicate = asksNewQuestion ? null : known;
     if (duplicate) {
       const workflow = getWorkflowIdentity(db, duplicate.workflow_id);
       if (answerRequestFingerprint(input) !== duplicate.request_fingerprint) {
