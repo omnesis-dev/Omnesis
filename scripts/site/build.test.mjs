@@ -116,7 +116,7 @@ describe("site build", () => {
       "website/index.html": readFileSync(join(REPO_ROOT, "website/index.html"), "utf8"),
       "website/install.sh": "#!/bin/sh\n#   --method npm|brew|apt\n",
     });
-    const env = { ...GIT_ENV, OMNESIS_SITE_PACKAGES: "brew, npm,brew" };
+    const env = { ...GIT_ENV, OMNESIS_SITE_PACKAGES: "brew, npm,brew,cask" };
     const html = () => readFileSync(join(out, "index.html"), "utf8");
     build({ repo, out, env });
     expect(html()).toContain('data-packages=""');
@@ -132,6 +132,10 @@ describe("site build", () => {
     build({ repo, out, env });
     expect(html()).toContain("@omnesis/omnesis");
     expect(html()).toContain('data-packages="brew,npm"');
+    expect(html()).not.toMatch(/cask|Mac app/u);
+    build({ repo, out, env: { ...GIT_ENV, OMNESIS_SITE_PACKAGES: "cask" } });
+    expect(html()).toContain('data-packages=""');
+    expect(html()).not.toMatch(/Homebrew|@omnesis\/omnesis|apt install omnesis/u);
     expect(() =>
       build({ repo, out, env: { ...GIT_ENV, OMNESIS_SITE_PACKAGES: 'npm" onclick="oops' } }),
     ).toThrow(/Unknown OMNESIS_SITE_PACKAGES/);

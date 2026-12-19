@@ -22,7 +22,7 @@ function stub(name, script) {
 }
 function run(args, env = {}) {
   return spawnSync("/bin/sh", [resolve("scripts/install.sh"), ...args], {
-    env: { HOME: home, PATH: bin, ...env },
+    env: { HOME: home, PATH: bin, OMNESIS_TEST_HOST_ROOT: home, ...env },
     encoding: "utf8",
     timeout: 10_000,
   });
@@ -32,6 +32,8 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "omnesis prebuilt-"));
   bin = join(home, "tools");
   mkdirSync(bin);
+  mkdirSync(join(home, "etc"));
+  writeFileSync(join(home, "etc/os-release"), "ID=debian\n");
   // An allowlist keeps the real package managers and service supervisors
   // inaccessible even when an installer branch selects the wrong manager.
   for (const cmd of [
@@ -85,19 +87,48 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 describe("prebuilt installation", () => {
   test.each([
-    ["Linux", "apt"],
-    ["Darwin", "brew"],
-  ])("recommends local choices without activating a manager on %s", (OS, method) => {
-    const preview = run(["--recommend"], { OS });
+    ["Linux", "x86_64", "debian", "apt"],
+    ["Linux", "arm64", '"ubuntu"', "apt"],
+    ["Linux", "x86_64", "fedora", "npm"],
+    ["Darwin", "x86_64", "", "brew"],
+    ["Darwin", "arm64", "", "brew"],
+  ])(
+    "recommends local choices without activating a manager on %s/%s %s",
+    (OS, ARCH, id, method) => {
+      writeFileSync(join(home, "etc/os-release"), `ID=${id}\nID_LIKE=debian\n`);
+      const preview = run(["--recommend"], { OS, ARCH });
+      expect(preview.status, preview.stderr).toBe(0);
+      expect(preview.stdout.match(/--method \w+/gu)).toEqual([
+        ...new Set(["--method " + method, "--method npm", "--method source"]),
+      ]);
+      const plan = run(["--method", method, "--dry-run", "--gateway-only"], { OS, ARCH });
+      expect(plan.status, plan.stderr).toBe(0);
+      expect(plan.stdout).toContain("setup --role gateway");
+      expect(existsSync(join(home, "manager"))).toBe(false);
+      expect(existsSync(join(home, ".config"))).toBe(false);
+    },
+  );
+
+  test.each(["exit 1", "echo 'glibc 2.34'"])(
+    "suggests Docker for unsupported libc (%s)",
+    (report) => {
+      stub("getconf", report);
+      const preview = run(["--recommend"]);
+      expect(preview.status, preview.stderr).toBe(0);
+      expect(preview.stdout).toContain("--docker");
+      expect(preview.stdout).not.toContain("--method");
+    },
+  );
+
+  test("offers installed Homebrew on other Linux when npm is unavailable", () => {
+    rmSync(join(home, "etc/os-release"));
+    rmSync(join(bin, "npm"));
+    const preview = run(["--recommend"]);
     expect(preview.status, preview.stderr).toBe(0);
-    expect(preview.stdout).toContain("--method " + method);
-    expect(preview.stdout).toContain("--method source");
-    const plan = run(["--method", method, "--dry-run", "--gateway-only"], { OS, ARCH: "arm64" });
-    expect(plan.status, plan.stderr).toBe(0);
-    expect(plan.stdout).toContain("setup --role gateway");
+    expect(preview.stdout.match(/--method \w+/gu)).toEqual(["--method brew", "--method source"]);
     expect(existsSync(join(home, "manager"))).toBe(false);
-    expect(existsSync(join(home, ".config"))).toBe(false);
   });
+
   test("does not add or install from an unrelated tap", () => {
     const result = run(["--method", "brew"], { OS: "Darwin", ARCH: "arm64", TAP: "other/tap" });
     expect(result.status).not.toBe(0);

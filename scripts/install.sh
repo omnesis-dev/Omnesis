@@ -10123,16 +10123,26 @@ recommend_install() {
     info "Found an existing command, service or configuration. Keep its installer. For managed headless services preview an update with the original command: omnesis update --dry-run"
     return
   fi
-  if [ "$PLATFORM" = linux ] && ! getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
-    info "Prebuilt packages require glibc on Linux. Consider --docker."
-    return
-  fi
-  if [ "$PLATFORM" = linux ] && command -v apt-get >/dev/null 2>&1; then
-    info "With the signed Omnesis repository configured, use --method apt."
+  if [ "$PLATFORM" = linux ]; then
+    if ! getconf GNU_LIBC_VERSION >/dev/null 2>&1 || ! (ensure_supported_linux_libc) >/dev/null 2>&1; then
+      info "Prebuilt packages require glibc 2.35 or newer on Linux. Consider --docker."
+      return
+    fi
+    # APT can be installed on other distributions. Read the distribution ID
+    # without executing the contents of the release file.
+    OS_RELEASE="${OMNESIS_TEST_HOST_ROOT:-}/etc/os-release"
+    [ -r "$OS_RELEASE" ] || OS_RELEASE="${OMNESIS_TEST_HOST_ROOT:-}/usr/lib/os-release"
+    if command -v apt-get >/dev/null 2>&1 &&
+       grep -Eq "^ID=(debian|ubuntu|'debian'|'ubuntu'|\"debian\"|\"ubuntu\")$" "$OS_RELEASE" 2>/dev/null; then
+      info "With administrator access and the signed Omnesis repository configured, use --method apt."
+    fi
   elif find_brew >/dev/null; then
     info "With the Omnesis tap configured, use --method brew."
-  elif node_install_compatible && (unset -f npm; command -v npm >/dev/null); then
+  fi
+  if node_install_compatible && (unset -f npm; command -v npm >/dev/null); then
     info "With a writable npm prefix, use --method npm."
+  elif [ "$PLATFORM" = linux ] && find_brew >/dev/null; then
+    info "With the Omnesis tap configured, use --method brew."
   fi
   info "Check package availability in the release notes. The default is --method source."
 }

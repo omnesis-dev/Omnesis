@@ -229,6 +229,24 @@ test("manual desktop recovery cannot bypass same-run policy, both architectures 
 test("legacy and explicitly disabled headless recovery do not require desktop artifacts", () => {
   const legacy = completedReleaseJobs.filter((job) => !job.name.startsWith("desktop"));
   expect(desktopRecoveryArchitectures(legacy, null, desktopRecoveryBinding)).toEqual([]);
+  const qa = completedReleaseJobs.map((job) => ({
+    ...job,
+    name: job.name.replace("desktop (", "desktop QA ("),
+  }));
+  expect(
+    desktopRecoveryArchitectures(
+      qa,
+      { ...desktopRecoveryBinding, enabled: false },
+      desktopRecoveryBinding,
+    ),
+  ).toEqual([]);
+  expect(() =>
+    desktopRecoveryArchitectures(
+      qa,
+      { ...desktopRecoveryBinding, enabled: true },
+      desktopRecoveryBinding,
+    ),
+  ).toThrow(/desktop/);
   expect(
     desktopRecoveryArchitectures(
       legacy,

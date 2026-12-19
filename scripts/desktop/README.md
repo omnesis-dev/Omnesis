@@ -77,8 +77,9 @@ checks Gatekeeper assessment, creates/signs the DMG, submits/staples it and
 validates its ticket. None of this publishes an artifact.
 
 The stable-tag release workflow optionally owns both native architecture builds,
-signing and notarization with `OMNESIS_DESKTOP_RELEASE=1`. Its release-only wrapper
-requires notarization and an isolated temporary signing Keychain. It uploads only
+signing and notarization. Use `OMNESIS_DESKTOP_RELEASE=qa` for private encrypted
+installers on 0.10. The public mode (`1`) is disabled on that line. Its release-only wrapper
+requires notarization and an isolated temporary signing Keychain. Public mode uploads only
 canonical `Omnesis-X.Y.Z-macos-{arm64,x64}.dmg` files and bounded manifests, then
 verifies actual GitHub asset digests in a draft before publication. Both installers
 must succeed before package/image publication starts. The default headless release

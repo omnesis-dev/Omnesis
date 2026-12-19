@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { tmpdir, userInfo } from "node:os";
@@ -605,3 +605,115 @@ test("desktop preview dispatch binds main, keeps both validation gates and canno
   expect(jobs.packages.if).toContain("needs.verify.outputs.preview == 'false'");
   expect(jobs["github-release"].if).toContain("needs.packages.result == 'success'");
 });
+
+test("private qualification builds both installers without enabling a public DMG or cask", async () => {
+  const { jobs } = parse(
+    readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"),
+  );
+  const arming = jobs.verify.steps.find((step) => step.id === "arming");
+  const root = await scratch();
+  const output = join(root, "outputs");
+  const run = (tag, mode) =>
+    execFileSync("bash", ["-eu", "-c", arming.run], {
+      cwd: fileURLToPath(new URL("../..", import.meta.url)),
+      env: {
+        ...environment(),
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: output,
+        ARMED: "false",
+        IMAGE_PUBLISH: "0",
+        GITHUB_REF: "refs/tags/" + tag,
+        GITHUB_WORKFLOW_REF: "omnesis-dev/Omnesis/.github/workflows/release.yml@refs/tags/" + tag,
+        RELEASE_TAG: tag,
+        OMNESIS_DESKTOP_RELEASE: mode,
+        DISTRIBUTION_RELEASE: "1",
+      },
+      stdio: "pipe",
+    });
+  for (const [tag, mode, publish] of [
+    ["v0.10.0", "qa", false],
+    ["v0.10.1", "qa", false],
+    ["v1.2.3", "1", true],
+    ["desktop-preview", "1", false],
+  ]) {
+    await writeFile(output, "");
+    run(tag, mode);
+    const lines = (await readFile(output, "utf8")).trim().split("\n");
+    expect(lines).toContain("desktop=true");
+    expect(lines).toContain("publish_desktop=" + publish);
+  }
+  expect(() => run("v0.10.0", "1")).toThrow();
+  expect(jobs.verify.outputs.desktop_armed).toContain("steps.arming.outputs.publish_desktop");
+  expect(jobs.verify.outputs.desktop_build).toContain("steps.arming.outputs.desktop");
+  expect(jobs.desktop.if).toContain("desktop_build == 'true'");
+  expect(jobs.packages.if).toContain(
+    "desktop_build == 'false' && needs.desktop.result == 'skipped'",
+  );
+  const uploads = jobs.desktop.steps.filter((step) =>
+    step.uses?.startsWith("actions/upload-artifact"),
+  );
+  expect(uploads).toHaveLength(2);
+  const [qa, release] = uploads;
+  expect(qa.if).toBe(
+    "steps.qa.outputs.encrypted == 'true' && needs.verify.outputs.desktop_armed == 'false'",
+  );
+  expect(qa.with.path).toBe("${{ runner.temp }}/desktop-qa/*.dmg.gpg");
+  expect(release.if).toBe("needs.verify.outputs.desktop_armed == 'true'");
+  expect(release.with.path).toBe("${{ runner.temp }}/desktop-artifacts/*");
+});
+
+test.skipIf(process.platform !== "linux" || !existsSync("/usr/bin/gpg"))(
+  "QA upload round trips with a disposable recipient and fails closed without it",
+  async () => {
+    const { jobs } = parse(
+      readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"),
+    );
+    const step = jobs.desktop.steps.find((s) => s.id === "qa");
+    const root = await scratch();
+    const input = join(root, "desktop-artifacts");
+    await mkdir(input);
+    const file = "Omnesis-0.10.0-macos-arm64.dmg";
+    await writeFile(join(input, file), "synthetic installer");
+    const output = join(root, "output");
+    const preflight = jobs.desktop.steps.find((s) => s.id === "recipient");
+    expect(preflight.env.QA_KEY).toBe("${{ secrets.OMNESIS_DESKTOP_QA_PUBLIC_KEY }}");
+    expect(step.env.QA_KEY).toBe(preflight.env.QA_KEY);
+    const run = (key, preview = "false", script = step.run) =>
+      execFileSync("bash", ["-eu", "-c", script], {
+        env: {
+          PATH: process.env.PATH,
+          QA_KEY: key,
+          RUNNER_TEMP: root,
+          DESKTOP_ARCH: "arm64",
+          PREVIEW: preview,
+          RELEASE_TAG: "v0.10.0",
+          GITHUB_OUTPUT: output,
+        },
+        stdio: "pipe",
+      });
+    expect(() => run("invalid", "false", preflight.run)).toThrow();
+    expect(() => run("", "false", preflight.run)).toThrow();
+    run("", "true", preflight.run);
+    run("", "true");
+    expect(() => run("")).toThrow();
+    expect(existsSync(output)).toBe(false);
+    const home = join(root, "recipient");
+    await mkdir(home, { mode: 0o700 });
+    const gpg = (...args) =>
+      execFileSync("gpg", ["--batch", "--homedir", home, ...args], {
+        stdio: "pipe",
+        encoding: "utf8",
+      });
+    try {
+      gpg("--passphrase", "", "--quick-gen-key", "QA <qa@example.org>", "rsa2048", "encr", "1d");
+      run(gpg("--armor", "--export"), "false", preflight.run);
+      run(gpg("--armor", "--export"));
+      expect(await readFile(output, "utf8")).toBe("encrypted=true\n");
+      const encrypted = join(root, "desktop-qa", file + ".gpg");
+      expect(await readdir(join(root, "desktop-qa"))).toEqual([file + ".gpg"]);
+      expect(gpg("--decrypt", encrypted)).toBe("synthetic installer");
+    } finally {
+      execFileSync("gpgconf", ["--homedir", home, "--kill", "gpg-agent"]);
+    }
+  },
+);

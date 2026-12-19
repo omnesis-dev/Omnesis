@@ -137,14 +137,16 @@ export function buildSite({ repo, out, tag = null, env = process.env, log = () =
 
   // Main deploys ahead of stable docs. Never advertise unpublished channels
   // or send users to setup instructions missing from the tagged release.
-  const channels = (env.OMNESIS_SITE_PACKAGES ?? "")
+  const configured = (env.OMNESIS_SITE_PACKAGES ?? "")
     .split(",")
     .map((name) => name.trim())
     .filter(Boolean);
-  for (const name of channels) {
+  for (const name of configured) {
     if (!["npm", "apt", "brew", "cask"].includes(name))
       throw new Error("Unknown OMNESIS_SITE_PACKAGES channel");
   }
+  // Ignore a stale cask switch until the app has passed private QA.
+  const channels = configured.filter((name) => name !== "cask");
   const landing = join(outDir, "index.html");
   const html = readFileSync(landing, "utf8");
   const enabled =
@@ -155,7 +157,7 @@ export function buildSite({ repo, out, tag = null, env = process.env, log = () =
   // maintenance release must never make the package picker appear.
   const rendered = enabled
     ? html.replace('data-packages=""', `data-packages="${[...new Set(channels)].join(",")}"`)
-    : html.replace(/ *\/\/ packages-start[\s\S]*?\/\/ packages-end/u, "");
+    : html.replace(/ *\/\/ packages-start[\s\S]*?\/\/ packages-end/gu, "");
   if (!enabled && /@omnesis\/omnesis|omnesis-dev\/tap\/omnesis|apt install omnesis/u.test(rendered))
     throw new Error("Unreleased package commands in the homepage");
   writeFileSync(landing, rendered);

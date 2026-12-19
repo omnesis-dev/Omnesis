@@ -845,7 +845,7 @@ changes which npm package publishes and moves its publication after GitHub.
   Each job that moves one decides it again from the remote's tags
   (`pointers --remote`) right before the write, so a rerun after a higher
   release, or two releases pushed close together, never moves one backwards.
-- **desktop**, when `OMNESIS_DESKTOP_RELEASE=1` — both native architecture jobs
+- **desktop**, when `OMNESIS_DESKTOP_RELEASE` is `qa` or `1` — both native architecture jobs
   build, qualify, sign and notarize their complete apps and canonical DMGs.
   Missing credentials or either failed architecture blocks subsequent publication.
   Disabled desktop jobs leave the headless release path unchanged.
@@ -944,7 +944,7 @@ The homepage offers only source and Docker before 0.10.0, even with package swit
 installer supports the method, test a fresh install with the public package
 source on a clean machine. Verify the running version and a real paired
 collector. Add only verified methods to this repository variable as a
-comma-separated list, for example `npm,brew,apt,cask`, then deploy the site
+comma-separated list, for example `npm,brew,apt`, then deploy the site
 through its normal workflow. Removing a name hides its shortcut on the next
 site build. This switch grants no publication authority.
 
@@ -953,7 +953,10 @@ site build. This switch grants no publication authority.
 | `npm`  | The scoped launcher is public and can fetch the matching verified archives.                      |
 | `brew` | The tap contains the headless formula and installs the same release.                             |
 | `apt`  | The signed index and key verification instructions are available and both architectures install. |
-| `cask` | Both signed Mac downloads are available through the tap.                                         |
+
+During private qualification the site ignores `cask`. Restoring it requires a separate
+decision after QA and both signed downloads. Keep the names **Homebrew** for the
+background services and **Homebrew (Mac app)** for the future cask.
 
 The native jobs exercise installation changes on disposable Linux and Mac
 runners. A same-version switch should restart both services and preserve the
@@ -1125,9 +1128,25 @@ Package installation places the runtime in `/usr/lib/omnesis`. Run
 
 ## Signed macOS desktop releases
 
+For 0.10 use `OMNESIS_DESKTOP_RELEASE=qa` on the product tag. Both Apple Silicon
+and Intel jobs must sign and notarize successfully before package publication.
+The workflow records a disabled desktop publication policy, excludes installers
+from the GitHub Release and omits the cask from the tap archive. The 0.10 line
+rejects public mode. Leave the public Homebrew tap formula-only.
+
+To retrieve private builds, set the environment secret `OMNESIS_DESKTOP_QA_PUBLIC_KEY` in the protected
+`desktop-release` environment to one ASCII-armored OpenPGP **public** key with an
+encryption subkey and a generic QA identity. Keep its private counterpart with the tester. Actions artifacts
+on a public repository are readable by signed-in users. Only encrypted
+`desktop-qa-arm64` and `desktop-qa-x64` downloads are retained for seven days.
+Decrypt locally with `gpg --output installer.dmg --decrypt FILE.dmg.gpg` and
+verify the signature, ticket and architecture before installation. A manual
+`desktop-preview` follows the same privacy rule. Without a recipient it verifies
+and discards the installers. A tagged QA run requires a recipient.
+
 Desktop publication is an explicit additional channel. Set the repository variable
 `OMNESIS_DESKTOP_RELEASE=1` only after signing and installed-app qualification.
-Unset or `0` preserves the headless release flow; other values fail verification.
+Unset or `0` preserves the headless release flow. Unknown modes fail verification.
 Enabling it requires both native architectures, not a best-effort subset. The
 `desktop-release` GitHub environment should restrict permitted release refs and
 require the organization's release approval. Its credentials are never exposed

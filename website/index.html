@@ -861,6 +861,7 @@
          agent, or run the installer yourself. Each pane is one copyable line
          with a short note; the tabs swap panes without moving the page. */
       .install-card {
+        scroll-margin-top: 88px;
         max-width: 620px;
         margin: 36px auto 0;
         text-align: left;
@@ -6710,14 +6711,14 @@
             [
               "npm",
               "npm install -g @omnesis/omnesis && omnesis setup",
-              "Requires a supported Node version.",
+              "Requires a supported Node version. Linux needs glibc 2.35 or later.",
               "/docs/install#packages",
             ],
           ],
           [
             "apt",
             [
-              "APT",
+              "APT (Debian, Ubuntu)",
               "sudo apt install omnesis && omnesis setup",
               "Verify the signing key and add the repository first.",
               "/docs/install#apt",
@@ -6726,26 +6727,65 @@
           [
             "brew",
             [
-              "Homebrew CLI",
+              "Homebrew",
               "brew install --formula omnesis-dev/tap/omnesis && omnesis setup",
-              "Installs the command line on macOS or Linux.",
+              "Includes Node. Runs in the background on macOS or Linux.",
               "/docs/install#packages",
-            ],
-          ],
-          [
-            "cask",
-            [
-              "Homebrew Mac app",
-              "brew install --cask omnesis-dev/tap/omnesis",
-              "Open the Mac app to set up.",
-              "/docs/apps#mac",
             ],
           ],
           // packages-end
         ]);
-        for (const key of method.dataset.packages.split(",")) {
-          if (key && choices.has(key)) method.add(new Option(choices.get(key)[0], key));
+        // packages-start
+        const available = new Set(
+          method.dataset.packages.split(",").filter((key) => choices.has(key)),
+        );
+        if (available.size) {
+          // Most Linux browsers omit the distribution. Keep both Linux paths
+          // visible, including when the visitor is setting up another computer.
+          const ua = navigator.userAgent;
+          const mac = /Macintosh/i.test(ua) && navigator.maxTouchPoints < 2;
+          const linux = /Linux/i.test(ua) && !/Android/i.test(ua);
+          const debian = linux && /Ubuntu|Debian/i.test(ua);
+          const preferred = mac ? "brew" : debian ? "apt" : linux ? "npm" : "source";
+          const first = available.has(preferred)
+            ? preferred
+            : (mac || debian) && available.has("npm")
+              ? "npm"
+              : "source";
+          const other = document.createElement("optgroup");
+          other.label = "Other ways to install";
+          const option = (key) => new Option(choices.get(key)[0], key);
+          for (const key of ["npm", "apt", "brew", "source", "docker"]) {
+            if (key !== first && (available.has(key) || key === "source" || key === "docker"))
+              other.append(option(key));
+          }
+          method.replaceChildren(option(first), other);
+          method.value = first;
+          const alternative = first === "npm" && linux && !debian ? "apt" : "npm";
+          if (first !== alternative && available.has(alternative)) {
+            const line = document.createElement("p");
+            line.className = "install-alt";
+            const link = document.createElement("a");
+            link.href = choices.get(alternative)[3];
+            link.textContent = alternative === "apt" ? "Install with APT" : "Install with npm";
+            link.addEventListener("click", (event) => {
+              event.preventDefault();
+              method.value = alternative;
+              method.dispatchEvent(new Event("change"));
+              method.focus();
+            });
+            line.append(
+              alternative === "apt" ? "Using Debian or Ubuntu? " : "Already use Node? ",
+              link,
+              ".",
+            );
+            card.querySelector("#install-pane-manual").append(line);
+            method.addEventListener("change", () => {
+              line.hidden = method.value === alternative;
+            });
+          }
         }
+        // packages-end
         const updateCommand = () => {
           const [, text, note, guide] = choices.get(method.value);
           command.textContent = text;

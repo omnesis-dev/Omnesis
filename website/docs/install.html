@@ -127,6 +127,7 @@
               <a href="install" aria-current="page">Install</a>
               <ul class="side-sub">
                 <li><a href="#requirements">Requirements</a></li>
+                <li><a href="#packages">Install a package</a></li>
                 <li><a href="#guided-install">Guided install</a></li>
                 <li><a href="#one-command-install">One-command install</a></li>
                 <li><a href="#first-run">First run</a></li>
@@ -227,27 +228,33 @@
         </p>
         <ul>
           <li>
-            <strong>Homebrew.</strong> Use
-            <code>brew install --formula omnesis-dev/tap/omnesis</code> for the command line on
-            macOS or Linux. On a Mac,
-            <code>brew install --cask omnesis-dev/tap/omnesis</code> installs the
-            <a href="apps#mac">Mac app</a> from the same disk image as the direct download. Follow
-            setup inside that app. Both commands identify the
-            <a href="https://github.com/omnesis-dev/homebrew-tap">official tap</a>, the repository
-            that tells Homebrew where to download Omnesis.
+            <strong>Mac.</strong> Use Homebrew on Apple Silicon or Intel. Run
+            <code>brew install --formula omnesis-dev/tap/omnesis</code> to install from the
+            <a href="https://github.com/omnesis-dev/homebrew-tap">official tap</a>. Homebrew
+            includes Node and also works on supported Linux systems.
           </li>
           <li>
-            <strong>Debian or Ubuntu.</strong> <a href="#apt">Add the signed repository</a>, then
-            run <code>sudo apt install omnesis</code>. You can also download the matching
+            <strong>Debian or Ubuntu.</strong> Use APT with administrator access. It includes Node.
+            <a href="#apt">Add the signed repository</a>, then run
+            <code>sudo apt install omnesis</code>. You can also download the matching
             <code>.deb</code> and run <code>sudo apt install ./filename.deb</code>. A local file
             alone does not subscribe you to updates.
           </li>
           <li>
-            <strong>npm.</strong> With a supported Node version and a writable global prefix, run
-            <code>npm install -g @omnesis/omnesis</code>. The first command downloads the matching
-            runtime from GitHub and checks its size and SHA-256 digest. For offline setup, set
+            <strong>Other Linux distributions.</strong> Use npm. Linux packages require glibc 2.35
+            or later. On Alpine, use <a href="#docker">Docker</a>.
+          </li>
+        </ul>
+        <h3 id="other-methods">Other ways to install</h3>
+        <ul>
+          <li>
+            <strong>Already use Node?</strong> Install with npm on macOS or Linux, including Macs
+            without Homebrew and Linux machines without administrator access. With a supported Node
+            version and a writable global prefix, run <code>npm install -g @omnesis/omnesis</code>.
+            The first run of <code>omnesis</code> downloads the matching runtime from GitHub and
+            checks its size and SHA-256 digest. For offline setup, set
             <code>OMNESIS_RUNTIME_ARCHIVE</code> to the absolute path of that same release archive
-            before the first command. The launcher stores the runtime in
+            before that first run. The launcher stores the runtime in
             <code>~/.local/share/omnesis/npm</code>. Each directory from <code>~/.local</code>
             down must belong to you and prevent other users from writing. If the launcher names an
             unsafe directory, review its permissions before retrying. Avoid changing permissions
