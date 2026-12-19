@@ -14,12 +14,14 @@ struct DesktopChatGPTSignInPage: View {
     @Environment(DesktopStore.self) private var store
     @State private var flow: CodexLoginFlow?
     @State private var starting = false
+    @State private var startOnArrival: Bool
     @State private var problem: String?
     @State private var replacement: String?
     @State private var confirmingSignOut = false
     @StateObject private var actions = DesktopActionRunner()
 
-    init(model: DesktopAISettingsModel, initialFlow: CodexLoginFlow? = nil) {
+    init(model: DesktopAISettingsModel, initialFlow: CodexLoginFlow? = nil, startOnArrival: Bool = false) {
+        _startOnArrival = State(initialValue: startOnArrival)
         self.model = model
         _flow = State(initialValue: initialFlow)
     }
@@ -36,6 +38,8 @@ struct DesktopChatGPTSignInPage: View {
         ) {
             if let flow, flow.status == "pending" {
                 pending(flow)
+            } else if starting || startOnArrival {
+                DesktopStatusCard(kind: .working, title: "Opening ChatGPT…")
             } else if signedIn {
                 signedInCard
                 if let problem { DesktopInlineNotice(tone: .error, text: problem) }
@@ -44,13 +48,18 @@ struct DesktopChatGPTSignInPage: View {
             } else {
                 DesktopStatusCard(kind: problem == nil ? .off : .attention, title: problem == nil ? "Not signed in" : "Sign-in didn’t finish",
                                   message: problem ?? "Sign in once; Omnesis keeps you signed in.") {
-                    Button(starting ? "Opening…" : problem == nil ? "Sign in with ChatGPT" : "Try again") {
-                        model.context?.run { _ in await start() }
+                    Button(problem == nil ? "Sign in with ChatGPT" : "Try again") {
+                        beginSignIn()
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true)).disabled(starting)
                     .accessibilityIdentifier("chatgpt-sign-in")
                 }
             }
+        }
+        .onAppear {
+            guard startOnArrival else { return }
+            startOnArrival = false
+            if !signedIn, flow == nil { beginSignIn() }
         }
         .task(id: flow?.id) { await waitForSignIn() }
         .confirmationDialog(
@@ -161,8 +170,13 @@ struct DesktopChatGPTSignInPage: View {
         }
     }
 
-    private func start() async {
+    private func beginSignIn() {
+        guard !starting, let context = model.context, context.isCurrent else { return }
         starting = true
+        context.run { _ in await start() }
+    }
+
+    private func start() async {
         problem = nil
         defer { starting = false }
         do {
@@ -319,7 +333,9 @@ struct DesktopAIMoreServicesPage: View {
             ? DesktopAIProviderCatalog.featured(overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home")
                 .filter { $0.kind != .more }
             : []
-        let all = featured + DesktopAIProviderCatalog.more(overview, credentials: model.credentials)
+        let all = featured + DesktopAIProviderCatalog.more(
+            overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
+        )
         let words = query.trimmingCharacters(in: .whitespaces)
         return words.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(words) }
     }

@@ -8,7 +8,7 @@ import Omnesis
 import SwiftUI
 import XCTest
 
-private final class StoreRefreshFixtureProtocol: URLProtocol, @unchecked Sendable {
+final class StoreRefreshFixtureProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     private static var requests: [StoreRefreshFixtureProtocol] = []
     static func take() -> [StoreRefreshFixtureProtocol] {
