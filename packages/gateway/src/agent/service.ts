@@ -116,6 +116,8 @@ import {
   type ToolPorts,
 } from "@omnesis/agent";
 import { observeSessionForAnswerProfile, type AnswerProfiler } from "../privacy/answer-profile.js";
+import { isWritingAnswer, researchStage } from "../privacy/answer-stage.js";
+import type { AnswerStage } from "../privacy/answer-stage.js";
 import { AnswerCitationCollector } from "../privacy/answer-citations.js";
 
 import {
@@ -3108,6 +3110,8 @@ export class AgentService {
        * every other caller (interactive sessions never profile).
        */
       profiler?: AnswerProfiler;
+      /** Told when the turn turns to searching, reading or writing. */
+      onStage?: (stage: AnswerStage) => void;
     },
   ): Promise<AnswerCandidateResult> {
     const backend = this.backendFactory("agent");
@@ -3218,6 +3222,7 @@ export class AgentService {
         }
         text = next;
         segmentBreak = false;
+        if (isWritingAnswer(text)) options?.onStage?.("writing");
       } else if (event.type === "agent.tool.start") {
         // A citation call only attaches documents to the answer, so the text
         // on either side of it is one answer: a model may write its reply,
@@ -3236,6 +3241,7 @@ export class AgentService {
           else text = "";
           return;
         }
+        options?.onStage?.(researchStage(event.payload.tool));
         if (text.trim().length > 0) earlierText = text;
         text = "";
         segmentBreak = false;

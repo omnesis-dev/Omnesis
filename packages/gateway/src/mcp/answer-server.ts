@@ -5,6 +5,7 @@ import { assertNever } from "@omnesis/core";
 import * as z from "zod/v4";
 import { ANSWER_PROFILE_META_KEY, type AnswerProfileReport } from "../privacy/answer-profile.js";
 import { renderCitationsText } from "../privacy/answer-citations.js";
+import { answerProgress } from "./answer-progress.js";
 import {
   chatApprovalCardText,
   chatApprovalOutcomeText,
@@ -15,6 +16,7 @@ import {
 } from "./chat-approval-tools.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { AnswerResponse } from "@omnesis/types/privacy";
+import type { AnswerStage } from "../privacy/answer-stage.js";
 
 export const ANSWER_MCP_SUPPORTED_VERSIONS = ["2026-07-28", "2025-11-25"] as const;
 export const NATIVE_ANSWER_CONVERSATION_META_KEY = "dev.omnesis/nativeConversationId";
@@ -101,6 +103,8 @@ export interface AnswerMcpCallOptions {
   citationsDeclared?: boolean;
   /** This client explicitly accepts durable pending receipts. */
   pendingDeclared?: boolean;
+  /** Told what the call is doing while it runs. */
+  onStage?: (stage: AnswerStage) => void;
 }
 
 const id = z.string().regex(/^[A-Za-z0-9_:-]{1,128}$/);
@@ -327,6 +331,7 @@ export function registerAnswerMcpTools(
     },
     // The base input is the firing input without its optional `firingId`.
     async (args: z.output<typeof askOmnesisFiringInputSchema>, context) => {
+      const progress = answerProgress(context);
       try {
         // The answer to a form this tool asked for: read the task it was
         // about rather than asking again.
@@ -362,6 +367,7 @@ export function registerAnswerMcpTools(
           },
           {
             signal: context.mcpReq.signal,
+            onStage: progress.onStage,
             citationsDeclared,
             pendingDeclared: context.mcpReq._meta?.[ANSWER_PENDING_META_KEY] === true,
           },
@@ -376,6 +382,8 @@ export function registerAnswerMcpTools(
         );
       } catch (error) {
         return answerToolError(error);
+      } finally {
+        progress.stop();
       }
     },
   );
@@ -395,12 +403,14 @@ export function registerAnswerMcpTools(
       },
     },
     async ({ taskId, waitSeconds }, context) => {
+      const progress = answerProgress(context);
       try {
         const citationsDeclared = parseCitationsMeta(context.mcpReq._meta);
         const received = await receiveChatApproval(approvals, context);
         const response = await client.getTask(received?.subject ?? taskId, {
           waitSeconds: received ? (received.outcome?.kind === "resolved" ? 5 : 0) : waitSeconds,
           signal: context.mcpReq.signal,
+          onStage: progress.onStage,
           citationsDeclared,
           pendingDeclared: context.mcpReq._meta?.[ANSWER_PENDING_META_KEY] === true,
         });
@@ -412,6 +422,8 @@ export function registerAnswerMcpTools(
         );
       } catch (error) {
         return answerToolError(error);
+      } finally {
+        progress.stop();
       }
     },
   );

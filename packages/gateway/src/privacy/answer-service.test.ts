@@ -404,6 +404,7 @@ describe("AnswerService", () => {
     expect(reviewer).not.toHaveBeenCalled();
     expect(candidates).toHaveBeenCalledWith(request.question, [], undefined, expect.any(Function), {
       corpusAuthorization: authorization,
+      onStage: expect.any(Function),
     });
     // No policy reviewed this release, so its record names none: a "Reviewed
     // under" line here would be the one place it is actively wrong.
@@ -604,7 +605,7 @@ describe("AnswerService", () => {
       ],
       undefined,
       expect.any(Function),
-      undefined,
+      { onStage: expect.any(Function) },
     );
     expect(reviewer.mock.calls[1]?.[0]).toMatchObject({
       currentQuestion: "A follow-up",
@@ -626,6 +627,7 @@ describe("AnswerService", () => {
 
     expect(candidates).toHaveBeenCalledWith(request.question, [], undefined, expect.any(Function), {
       evidenceDocumentIds: ["doc_fictional_evidence"],
+      onStage: expect.any(Function),
     });
   });
 
@@ -644,6 +646,7 @@ describe("AnswerService", () => {
 
     expect(candidates).toHaveBeenCalledWith(request.question, [], undefined, expect.any(Function), {
       firingEvidence,
+      onStage: expect.any(Function),
     });
     expect(JSON.stringify(candidates.mock.calls[0])).not.toContain("evidenceDocumentIds");
   });
@@ -1995,6 +1998,56 @@ describe("AnswerService", () => {
           now: 1_000,
         }),
       ).toThrow(AnswerStoreError);
+    });
+  });
+  describe("stages", () => {
+    it("tells the asking call and a later wait on the task what the turn is doing", async () => {
+      const gate = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const { service } = makeService([{ decision: "allow" }], {
+        reviewGate: gate.promise,
+        onReviewStarted: started.resolve,
+      });
+      const asked: string[] = [];
+      const waited: string[] = [];
+      let taskId = "";
+      const answer = service.answer({
+        ...request,
+        onTaskStarted: (id) => (taskId = id),
+        onStage: (stage) => asked.push(stage),
+      });
+      await started.promise;
+      const wait = service.getResponse(taskId, request.ownerId, {
+        waitSeconds: 1,
+        waitForGeneration: true,
+        onStage: (stage) => waited.push(stage),
+      });
+      gate.resolve();
+      await Promise.all([answer, wait]);
+      expect(asked).toEqual(["searching", "reviewing"]);
+      expect(waited).toEqual(["reviewing"]);
+    });
+
+    it("names no review for an answer released without one", async () => {
+      const { service } = makeService([]);
+      const stages: string[] = [];
+      await service.answer({
+        ...request,
+        corpusAuthorization: answerAuthorization("unreviewed"),
+        onStage: (stage) => stages.push(stage),
+      });
+      expect(stages).toEqual(["searching"]);
+    });
+
+    it("names the owner's decision only while a call waits for it", async () => {
+      const { service } = makeService([{ decision: "ask" }]);
+      const held = await service.answer(request);
+      const stages: string[] = [];
+      const onStage = (stage: string) => stages.push(stage);
+      await service.getResponse(held.taskId, request.ownerId, { onStage });
+      expect(stages).toEqual([]);
+      await service.getResponse(held.taskId, request.ownerId, { waitSeconds: 0.01, onStage });
+      expect(stages).toEqual(["awaiting_approval"]);
     });
   });
   describe("bounded approval waits", () => {

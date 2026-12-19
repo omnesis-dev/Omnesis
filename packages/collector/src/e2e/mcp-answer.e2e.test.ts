@@ -172,6 +172,40 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
     }
   }, 60_000);
 
+  test("reports the stages of an answer to a client that asks for progress, and nothing else", async () => {
+    const authorized = await oauthClient({
+      principalName: "Progress-watching assistant",
+      grantName: "Answers with progress",
+      credentialLabel: "Fictional progress desktop",
+      capabilities: ["answer"],
+    });
+    try {
+      const updates: Array<{ progress: number; message?: string | undefined }> = [];
+      const response = await authorized.client.callTool(
+        {
+          name: "ask_omnesis",
+          arguments: { question: QUESTION, requestId: `mcp_answer_progress_${randomUUID()}` },
+        },
+        { onprogress: ({ progress, message }) => updates.push({ progress, message }) },
+      );
+      expect(response.isError).not.toBe(true);
+      expect(updates.map(({ progress }) => progress)).toEqual(updates.map((_, index) => index + 1));
+      const messages = updates.map(({ message }) => message);
+      expect(messages[0]).toBe("Searching your data");
+      expect(messages.at(-1)).toBe("Checking your privacy policy");
+      // Progress leaves before the privacy review, so only fixed phrases may.
+      for (const message of messages)
+        expect([
+          "Searching your data",
+          "Reading documents",
+          "Writing the answer",
+          "Checking your privacy policy",
+        ]).toContain(message);
+    } finally {
+      await closeAuthorized(authorized);
+    }
+  }, 60_000);
+
   test("releases through a named policy revision and makes unreviewed release explicit", async () => {
     const portal = await loginPortal(gateway());
     const named = await portalJson<{

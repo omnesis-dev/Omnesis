@@ -76,6 +76,7 @@ import type {
   PrivacyReviewResult,
 } from "./reviewer.js";
 import type { FiringAnswerEvidence } from "./firing-evidence.js";
+import type { AnswerStage } from "./answer-stage.js";
 
 const log = createLogger("gateway:privacy:answer");
 
@@ -133,6 +134,8 @@ export interface AnswerRequest {
   profiling?: boolean;
   /** Durable task receipt for transports that bound their synchronous wait. */
   onTaskStarted?: (taskId: string) => void;
+  /** Told each stage of the turn as it begins; must not throw. */
+  onStage?: (stage: AnswerStage) => void;
 }
 
 export interface AnswerCandidateGenerator {
@@ -147,6 +150,7 @@ export interface AnswerCandidateGenerator {
       corpusAuthorization?: CorpusAuthorization;
       scopeReads?: AnswerScopeReadObserver;
       profiler?: AnswerProfiler;
+      onStage?: (stage: AnswerStage) => void;
     },
   ): ReturnType<AgentService["generateReadOnlyAnswerCandidate"]>;
 }
@@ -233,6 +237,8 @@ export class AnswerService {
   private readonly activeByOwner = new Map<string, number>();
   private readonly lastEscalationAt = new Map<string, number>();
   private activeTotal = 0;
+  /** The stage each running turn is at, for a caller that waits on its task. */
+  private readonly stages = new Map<string, AnswerStage>();
   private readonly scopeObservers = new Map<
     string,
     ReturnType<typeof createAnswerScopeReadObserver>
@@ -398,6 +404,10 @@ export class AnswerService {
     let capturedTrace: AnswerCandidateTrace | undefined;
     let tracePersisted = false;
     let capacityHeld = false;
+    const enterStage = (stage: AnswerStage): void => {
+      this.stages.set(task.taskId, stage);
+      request.onStage?.(stage);
+    };
     try {
       // The ask is new and the turn is next, so this is the moment the run
       // starts costing something. Acquiring inside the try means a refusal
@@ -456,7 +466,9 @@ export class AnswerService {
       );
       // Known bug: #50 — this in-process agent run can hold the event loop
       // long enough to starve trusted-app reads (incl. the approval surface).
+      if (!preparedCandidate) enterStage("searching");
       const candidateOptions = {
+        onStage: enterStage,
         ...(this.scopeObservers.has(task.taskId)
           ? { scopeReads: this.scopeObservers.get(task.taskId)! }
           : {}),
@@ -485,7 +497,7 @@ export class AnswerService {
           (trace) => {
             capturedTrace = trace;
           },
-          Object.keys(candidateOptions).length > 0 ? candidateOptions : undefined,
+          candidateOptions,
         ));
       assertAnswerRunScopeCurrent(
         this.deps.db,
@@ -510,6 +522,7 @@ export class AnswerService {
       tracePersisted = true;
       const candidateWallMs = this.now() - candidatePhaseStart;
       const reviewPhaseStart = this.now();
+      if (!unreviewed) enterStage("reviewing");
       const response = unreviewed
         ? await this.releaseUnreviewed(
             task.taskId,
@@ -585,6 +598,7 @@ export class AnswerService {
       throw err;
     } finally {
       this.scopeObservers.delete(task.taskId);
+      this.stages.delete(task.taskId);
       if (capacityHeld) this.releaseCapacity(request.ownerId);
     }
   }
@@ -638,6 +652,8 @@ export class AnswerService {
       signal?: AbortSignal;
       /** Generation waiting is available only to a caller that negotiated pending receipts. */
       waitForGeneration?: boolean;
+      /** Told what the wait is for: the running turn's stage, or the owner's decision. */
+      onStage?: (stage: AnswerStage) => void;
     } = {},
   ): Promise<AnswerResponse | null> {
     const readResponse = () => {
@@ -650,6 +666,7 @@ export class AnswerService {
       return response;
     };
     const deadline = performance.now() + (options.waitSeconds ?? 0) * 1_000;
+    let reported: AnswerStage | undefined;
     // Pending observations are local reads, not extra caller invocations or egresses.
     // The caller's authority is revalidated by the single final recordEgress commit.
     for (;;) {
@@ -663,6 +680,9 @@ export class AnswerService {
       const awaitingApproval =
         response?.status === "approval_required" && response.approvalExpiresAt > this.now();
       if ((!running && !awaitingApproval) || remaining <= 0) break;
+      const stage = awaitingApproval ? "awaiting_approval" : this.stages.get(taskId);
+      if (stage && stage !== reported) options.onStage?.(stage);
+      reported = stage;
       await delay(Math.min(1_000, remaining), undefined, { signal: options.signal });
     }
     options.signal?.throwIfAborted();

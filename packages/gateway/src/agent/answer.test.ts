@@ -367,6 +367,28 @@ afterEach(() => {
 });
 
 describe("AgentService.generateReadOnlyAnswerCandidate", () => {
+  it("names the stage of the turn from the tools it calls and the answer it writes", async () => {
+    const stages: string[] = [];
+    const service = new AgentService({
+      backendFactory: () =>
+        new ScriptedAnswerBackend([
+          { text: "I'm checking the invented calendar." },
+          { tool: "search_many" },
+          { tool: "fetch_many" },
+          { text: "The invented review is on Tuesday. ".repeat(10) },
+          { tool: "annotate_many" },
+        ]),
+      ports: { search: stubSearch, document: stubDocument },
+      systemPrompt: "Fictional prompt",
+    });
+    await service.generateReadOnlyAnswerCandidate("Invented question", [], undefined, undefined, {
+      onStage: (stage) => stages.push(stage),
+    });
+    // A line of narration is not the answer, and a citation call is not research.
+    expect(stages).toEqual(["searching", "reading", "writing"]);
+    await service.dispose();
+  });
+
   it("uses only the supplied scoped tools and prompt for a restricted external Answer", async () => {
     const backend = new RecordingBackend();
     const scopeReads = { recordDocuments: vi.fn(), markComplete: vi.fn() };

@@ -681,6 +681,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
     expect(getResponse).toHaveBeenCalledWith("task-test", expect.any(String), {
       waitSeconds: 30,
       signal: expect.any(AbortSignal),
+      onStage: expect.any(Function),
     });
     expect(recordEgress).toHaveBeenCalledTimes(1);
     expect(recordMcpToolInvocation).toHaveBeenCalledTimes(1);

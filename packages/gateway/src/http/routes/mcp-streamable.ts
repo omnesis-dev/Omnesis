@@ -769,6 +769,7 @@ function createUnifiedHandler(
             approvalMode: input.approval ?? "never",
             corpusAuthorization: answerAuthorization,
             ...(input.profiling ? { profiling: true as const } : {}),
+            onStage: options?.onStage,
           },
           "/mcp",
           options?.signal,
@@ -821,6 +822,7 @@ function createUnifiedHandler(
                         approvalMode: input.approval ?? "never",
                         corpusAuthorization: answerAuthorization!,
                         ...(input.profiling ? { profiling: true as const } : {}),
+                        onStage: options?.onStage,
                         ...(input.nativeConversationId && activeExecutionDeviceId
                           ? {
                               completionRoute: {
@@ -878,6 +880,7 @@ function createUnifiedHandler(
                       {
                         allowPending: includePending(options?.pendingDeclared),
                         ...(options?.waitSeconds ? { waitSeconds: options.waitSeconds } : {}),
+                        onStage: options?.onStage,
                         ...(citations ? { includeCitations: true } : {}),
                         ...(firingTask && firingService
                           ? {
