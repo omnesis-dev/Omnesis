@@ -28,6 +28,31 @@ CHILD_PID=''
 QUARANTINE="$SESSION/quarantine"
 BASELINE="$SESSION/services-before"
 /bin/launchctl list | awk '$3 ~ /^dev\.omnesis\.(gateway|collector)$/ {print}' | sort >"$BASELINE"
+PHASE_STARTED=0
+PHASE_DEADLINE=0
+# end_phase <word>, and phase <name> <seconds>: every phase says when it starts
+# and ends, and its commands share one deadline. A test shortens a phase with
+# E2E_PHASE_LIMITS="name=seconds ...".
+#
+# The slowest hosted runs measured, in seconds (arm64, then Intel where it runs):
+# setup 5, 7; prepare-homebrew 6; quarantine 1; actual-prerequisite-absence 447;
+# restore-original-tools 1; client-only 466, 861; no-service 51, 83;
+# foreground-restart-and-raw-data 45, 76. A deadline is at least twice the
+# slowest, and each mode's deadlines together stay inside the job's 90 minutes.
+end_phase() {
+  [ "$PHASE_DEADLINE" = 0 ] || log "$(date -u +%Y-%m-%dT%H:%M:%SZ) phase $PHASE $1 after $((SECONDS - PHASE_STARTED))s"
+}
+phase() {
+  local limit="$2" entry
+  for entry in ${E2E_PHASE_LIMITS:-}; do
+    [ "${entry%%=*}" != "$1" ] || limit="${entry#*=}"
+  done
+  end_phase ended
+  PHASE="$1"
+  PHASE_STARTED=$SECONDS
+  PHASE_DEADLINE=$((SECONDS + limit))
+  log "$(date -u +%Y-%m-%dT%H:%M:%SZ) phase $PHASE started (deadline ${limit}s)"
+}
 write_result() {
   "$PYTHON" - "$E2E_WORK/result.json" "$MODE" "$1" "$PHASE" "$SESSION" "$COMMIT" "$HERE/macos-native-probes.py" \
     "$HERE/macos-variants-runtime.py" <<'PY'
@@ -39,6 +64,7 @@ def load(name,path):
     return module
 result={'mode':sys.argv[2],'passed':sys.argv[3]=='0','last_phase':sys.argv[4],'source_commit':sys.argv[6],
  'scope':'real isolated client/no-service foreground runtime' if sys.argv[2]=='isolation' else 'real prerequisite absence, exact restoration and successful rerun',
+ 'stopped_by':{'124':'deadline','130':'interruption','143':'interruption'}.get(sys.argv[3]),
  'model_inference':'excluded','secret_store':'file'}
 runtime=Path(sys.argv[5])/'runtime-result.json'
 if runtime.exists():result['runtime']=json.loads(runtime.read_text())
@@ -134,11 +160,16 @@ cleanup() {
   # active during EXIT. Restore the original console before diagnostics.
   exec 1>&3 2>&4
   exec 3>&- 4>&-
-  trap - EXIT INT TERM
+  trap - EXIT
+  # A cancelled job is sent SIGTERM a few seconds after SIGINT, and is killed
+  # soon after: finish the cleanup, and leave a result before its slow parts.
+  trap '' INT TERM
   set +e
+  end_phase "$([ "$status" = 0 ] && echo ended || echo stopped)"
+  case "$status" in 124|130|143) write_result "$status" ;; esac
   if [ -n "$CHILD_PID" ]; then kill -TERM "$CHILD_PID" 2>/dev/null; wait "$CHILD_PID"; CHILD_PID=''; fi
   if [ -e "$SESSION/quarantine-attempted" ]; then
-    "$PYTHON" "$HERE/macos-variants-tools.py" restore --directory "$QUARANTINE" || { status=1; restored=0; PHASE=tool-restoration-failed; }
+    owned 120 "$PYTHON" "$HERE/macos-variants-tools.py" restore --directory "$QUARANTINE" 4>&2 || { status=1; restored=0; PHASE=tool-restoration-failed; }
   fi
   if ! /bin/launchctl list | awk '$3 ~ /^dev\.omnesis\.(gateway|collector)$/ {print}' | sort >"$SESSION/services-after"; then
     status=1; PHASE=host-services-unavailable
@@ -149,6 +180,28 @@ cleanup() {
   write_result "$status" || { [ "$status" -ne 0 ] || status=1; }
   printf '[install-e2e] macOS %s %s (phase %s)\n' "$MODE" "$([ "$status" = 0 ] && echo passed || echo failed)" "$PHASE"
   exit "$status"
+}
+# owned <seconds> <command...>: run a command in a session of its own and stop
+# it, its processes listed on the console, at the deadline (status 124) or when
+# this script is interrupted. bash runs a trap during `wait`, but only after a
+# foreground command ends, so whatever can block runs through here.
+owned() {
+  local seconds="$1" status=0
+  shift
+  "$PYTHON" "$HERE/macos-variants-command.py" --phase "$PHASE" --deadline "$seconds" --report-fd 4 -- "$@" &
+  CHILD_PID=$!
+  wait "$CHILD_PID" || status=$?
+  CHILD_PID=''
+  return "$status"
+}
+# Run a command within the phase's deadline. Reaching it ends the script even
+# where the caller expects the command to fail.
+supervised() {
+  local remaining=$((PHASE_DEADLINE - SECONDS)) status=0
+  [ "$remaining" -gt 0 ] || remaining=0
+  owned "$remaining" "$@" || status=$?
+  [ "$status" != 124 ] || exit 124
+  return "$status"
 }
 exec 3>&1 4>&2
 trap cleanup EXIT
@@ -166,14 +219,15 @@ printf '%s\n' launchctl >> '$SESSION/forbidden-commands'
 exit 125
 SHGUARD
 chmod 700 "$SESSION/guards/security" "$SESSION/guards/launchctl"
-fixture init --source "$E2E_ROOT" --out "$SESSION/fixture" >"$SESSION/fixture-init.private.json"
+phase setup 300
+supervised node "$E2E_DIR/fixture.mjs" init --source "$E2E_ROOT" --out "$SESSION/fixture" >"$SESSION/fixture-init.private.json"
 COMMIT="$(json_get "$SESSION/fixture/fixture.json" 'j.candidate')"
 SOURCE="$SESSION/source"
 ORIGINAL_PATH="$PATH"
 PORT="$("$PYTHON" -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
 child_command() {
   local home="$1"; shift
-  "$PYTHON" "$HERE/macos-variants-command.py" /usr/bin/env -i \
+  supervised /usr/bin/env -i \
     HOME="$home" USER="$(id -un)" LOGNAME="$(id -un)" \
     PATH="$SESSION/guards:$ORIGINAL_PATH" TMPDIR="$SESSION/tmp" LANG=C.UTF-8 \
     OMNESIS_CONFIG_DIR="$home/config" OMNESIS_SECRET_STORE=file OMNESIS_MDNS_DISABLE=1 \
@@ -181,12 +235,7 @@ child_command() {
     OMNESIS_GATEWAY_PORT="$PORT" OMNESIS_BIND=127.0.0.1 OMNESIS_NO_PROMPT=1 \
     OMNESIS_EXPERIMENTAL=0 OMNESIS_DEV_MODE=0 "${ISOLATION_ENV[@]}" NODE_OPTIONS=--max-old-space-size=3072 \
     npm_config_cache="$SESSION/npm-cache" npm_config_jobs=2 CMAKE_BUILD_PARALLEL_LEVEL=2 MAKEFLAGS=-j2 \
-    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 "$@" &
-  CHILD_PID=$!
-  local status=0
-  wait "$CHILD_PID" || status=$?
-  CHILD_PID=''
-  return "$status"
+    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 "$@"
 }
 install_client() {
   child_command "$SESSION/client" sh "$E2E_ROOT/scripts/install.sh" --method source --commit "$COMMIT" \
@@ -215,13 +264,13 @@ prepare_missing_node_brew() {
 }
 if [ "$MODE" != isolation ]; then
   if [ "$MODE" = missing-node ]; then
-    PHASE=prepare-homebrew
+    phase prepare-homebrew 300
     prepare_missing_node_brew
   fi
-  PHASE=quarantine
+  phase quarantine 120
   : >"$SESSION/quarantine-attempted"
-  "$PYTHON" "$HERE/macos-variants-tools.py" quarantine --directory "$QUARANTINE" --mode "$MODE"
-  PHASE=actual-prerequisite-absence
+  supervised "$PYTHON" "$HERE/macos-variants-tools.py" quarantine --directory "$QUARANTINE" --mode "$MODE"
+  phase actual-prerequisite-absence 1800
   if [ "$MODE" = missing-homebrew ]; then
     if install_client >"$SESSION/absence.private.log" 2>&1; then echo 'missing prerequisites unexpectedly installed' >&2; exit 1; fi
     grep -F 'Homebrew was not found' "$SESSION/absence.private.log" >/dev/null
@@ -234,26 +283,28 @@ if [ "$MODE" != isolation ]; then
   else
     BREW=/opt/homebrew/bin/brew
     [ -x "$BREW" ] || BREW=/usr/local/bin/brew
-    if "$BREW" list --versions node@24 >/dev/null 2>&1; then echo 'quarantined formula still installed' >&2; exit 1; fi
+    if supervised "$BREW" list --versions node@24 >/dev/null 2>&1; then echo 'quarantined formula still installed' >&2; exit 1; fi
     install_client >"$SESSION/absence.private.log" 2>&1
     grep -F 'Installing Node 24 via Homebrew' "$SESSION/absence.private.log" >/dev/null
-    "$BREW" list --versions node@24 >/dev/null
+    supervised "$BREW" list --versions node@24 >/dev/null
     assert_client
   fi
-  PHASE=restore-original-tools
-  "$PYTHON" "$HERE/macos-variants-tools.py" restore --directory "$QUARANTINE"
+  phase restore-original-tools 120
+  supervised "$PYTHON" "$HERE/macos-variants-tools.py" restore --directory "$QUARANTINE"
 fi
-PHASE=client-only
+phase client-only 1800
 install_client >"$SESSION/client.private.log" 2>&1
 assert_client
 if [ "$MODE" = isolation ]; then
-  PHASE=no-service
+  phase no-service 900
   child_command "$SESSION/server" sh "$E2E_ROOT/scripts/install.sh" --method source --commit "$COMMIT" \
     --source-dir "$SOURCE" --no-service --no-hardened --no-tls --no-model --no-keyring --no-prompt --no-modify-path \
     --port "$PORT" >"$SESSION/no-service.private.log" 2>&1
   test ! -d "$SESSION/server/Library/LaunchAgents"
-  PHASE=foreground-restart-and-raw-data
+  phase foreground-restart-and-raw-data 1500
   child_command "$SESSION/server" "$PYTHON" "$HERE/macos-variants-runtime.py" "$SESSION" "$SESSION/server/.local/bin/omnesis"
   test -s "$SESSION/runtime-result.json"
 fi
+end_phase ended
+PHASE_DEADLINE=0
 PHASE=verified

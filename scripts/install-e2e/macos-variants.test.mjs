@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -406,7 +415,11 @@ failure.write_text(saved)
 
   test("actual scrubbed child environment restricts cascading Brew upgrades and drops ambient credentials", () => {
     const source = readFileSync("scripts/install-e2e/macos-variants.sh", "utf8");
-    const command = source.match(/(^child_command\(\) \{\n[\s\S]*?\n\})\ninstall_client/m)[1];
+    const command = [
+      source.match(/(^owned\(\) \{\n[\s\S]*?\n\})\n# Run a command within/m)[1],
+      source.match(/(^supervised\(\) \{\n[\s\S]*?\n\})\nexec 3>&1/m)[1],
+      source.match(/(^child_command\(\) \{\n[\s\S]*?\n\})\ninstall_client/m)[1],
+    ].join("\n");
     const directory = mkdtempSync(join(tmpdir(), "macos-scrubbed-child-"));
     try {
       const result = spawnSync(
@@ -417,6 +430,8 @@ failure.write_text(saved)
             ...process.env,
             PYTHON: "python3",
             SESSION: directory,
+            PHASE: "client-only",
+            PHASE_DEADLINE: "60",
             HERE: resolve("scripts/install-e2e"),
             ORIGINAL_PATH: process.env.PATH,
             PORT: "19999",
@@ -451,7 +466,7 @@ failure.write_text(saved)
     )[1];
     const start = source.indexOf('if [ "$MODE" != isolation ]; then');
     const boundary =
-      source.slice(start, source.indexOf("  PHASE=actual-prerequisite-absence", start)) + "fi\n";
+      source.slice(start, source.indexOf("  phase actual-prerequisite-absence", start)) + "fi\n";
     const directory = mkdtempSync(join(tmpdir(), "macos-brew-preparation-"));
     writeFileSync(
       join(directory, "brew"),
@@ -481,6 +496,8 @@ failure.write_text(saved)
             "-c",
             `set -euo pipefail
 child_command() { shift; "$@"; }
+phase() { :; }
+supervised() { "$@"; }
 git() { printf 'verify %s\\n' "$*" >>"$TRACE"; return "$VERIFY_STATUS"; }
 ${preparation}
 ${boundary}
@@ -1055,7 +1072,6 @@ with tempfile.TemporaryDirectory() as temporary:
   });
 
   test("controller TERM waits for runtime cleanup of two separately owned daemon sessions", async () => {
-    const { spawn } = await import("node:child_process");
     const directory = mkdtempSync(join(tmpdir(), "macos-runtime-cancel-"));
     const pidfile = join(directory, "daemons.json");
     const runtime = resolve("scripts/install-e2e/macos-variants-runtime.py");
@@ -1105,7 +1121,6 @@ with tempfile.TemporaryDirectory() as temporary:
   });
 
   test("the real command supervisor drains its exact child before returning on cancellation", async () => {
-    const { spawn } = await import("node:child_process");
     const root = mkdtempSync(join(tmpdir(), "macos-owned-command-"));
     const ready = join(root, "ready");
     const stopped = join(root, "stopped");
@@ -1138,5 +1153,308 @@ with tempfile.TemporaryDirectory() as temporary:
       if (process.exitCode === null && process.signalCode === null) process.kill("SIGKILL");
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * The real script, supervisor, shared library and redactor, beside stand-ins
+ * for what needs a hosted Mac: the runner guard, launchctl, the source fixture,
+ * the installer and the runtime scenario.
+ */
+function variantLane(installer) {
+  const root = mkdtempSync(join(tmpdir(), "macos-variant-lane-"));
+  const lane = join(root, "scripts/install-e2e");
+  const real = (name) => resolve("scripts/install-e2e", name);
+  const executable = (path, body) => {
+    writeFileSync(path, body);
+    chmodSync(path, 0o700);
+  };
+  mkdirSync(lane, { recursive: true });
+  mkdirSync(join(root, "scripts/lib"));
+  mkdirSync(join(root, "temp"));
+  const script = readFileSync(real("macos-variants.sh"), "utf8");
+  expect(script).toContain("/bin/launchctl list");
+  writeFileSync(
+    join(lane, "macos-variants.sh"),
+    script.replaceAll("/bin/launchctl", join(root, "launchctl")),
+  );
+  executable(join(root, "launchctl"), "#!/bin/sh\nexit 0\n");
+  for (const name of ["macos-variants-command.py", "lib.sh", "redact.mjs"])
+    writeFileSync(join(lane, name), readFileSync(real(name)));
+  writeFileSync(
+    join(root, "scripts/lib/is-entry-script.mjs"),
+    readFileSync(resolve("scripts/lib/is-entry-script.mjs")),
+  );
+  writeFileSync(join(lane, "macos-variants-tools.py"), "");
+  writeFileSync(
+    join(lane, "macos-variants-runtime.py"),
+    `import sys
+from pathlib import Path
+if sys.argv[1] != '--check-models': (Path(sys.argv[1])/'runtime-result.json').write_text('{"passed": true}')
+`,
+  );
+  writeFileSync(
+    join(lane, "fixture.mjs"),
+    `import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+const out = process.argv[process.argv.indexOf("--out") + 1];
+const source = out.replace(/fixture$/, "source");
+mkdirSync(out);
+const git = (...args) => execFileSync("git", ["-C", source, "-c", "user.name=ci", "-c", "user.email=ci@example.com", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8" });
+execFileSync("git", ["init", "-q", source]);
+git("commit", "-q", "--allow-empty", "-m", "fixture");
+writeFileSync(out + "/fixture.json", JSON.stringify({ candidate: git("rev-parse", "HEAD").trim() }));
+`,
+  );
+  writeFileSync(
+    join(root, "scripts/install.sh"),
+    `mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\\nexit 0\\n' >"$HOME/.local/bin/omnesis"
+chmod 700 "$HOME/.local/bin/omnesis"
+${installer}
+`,
+  );
+  return {
+    root,
+    pids: () => readFileSync(join(root, "pids"), "utf8").trim().split(/\s+/),
+    result: () => JSON.parse(readFileSync(join(root, "temp/work/result.json"), "utf8")),
+    hung: () => existsSync(join(root, "hung")),
+    // As the workflow runs it: a step file bash reads, replaced by the script.
+    run(limits = "") {
+      const step = join(root, "step.sh");
+      writeFileSync(
+        step,
+        `exec env E2E_WORK="$RUNNER_TEMP/work" bash "${lane}/macos-variants.sh" isolation\n`,
+      );
+      const child = spawn("bash", ["-e", step], {
+        env: { ...process.env, RUNNER_TEMP: join(root, "temp"), E2E_PHASE_LIMITS: limits },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let output = "";
+      for (const stream of [child.stdout, child.stderr])
+        stream.on("data", (chunk) => (output += chunk));
+      const ended = new Promise((done) =>
+        child.once("close", (status) => done({ status, output })),
+      );
+      return { child, ended };
+    },
+    dispose() {
+      if (existsSync(join(root, "pids")))
+        for (const pid of this.pids()) if (running(pid, root)) process.kill(Number(pid), "SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+function running(pid, marker = "") {
+  const observed = spawnSync("ps", ["-ww", "-p", String(pid), "-o", "stat=,args="], {
+    encoding: "utf8",
+  });
+  const line = observed.stdout.trim();
+  return line !== "" && !line.startsWith("Z") && line.includes(marker);
+}
+
+// An installer stuck the way a stalled download would leave it: a child that
+// ignores TERM, and another in a session of its own, with credentials in both
+// the arguments and the installer's log.
+const ARGUMENT_SECRET = "fictional-argument-credential";
+const LOG_SECRET = "fictional-log-credential";
+const HANGING_INSTALLER = `root="$(dirname "$(dirname "$0")")"
+echo "Bearer ${LOG_SECRET}"
+echo "Installing dependencies"
+cat >"$root/stalled-download.py" <<'PY'
+import os,signal,subprocess,sys,time
+from pathlib import Path
+root = Path(sys.argv[1])
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if len(sys.argv) == 4:
+    detached = subprocess.Popen([sys.executable, __file__, str(root), 'install'], start_new_session=True)
+    (root / 'pids').write_text(str(os.getpid()) + ' ' + str(detached.pid))
+    (root / 'hung').write_text('')
+time.sleep(600)
+PY
+python3 "$root/stalled-download.py" "$root" --token "${ARGUMENT_SECRET}"
+`;
+
+describe("a stuck or cancelled macOS variant", () => {
+  test("a normal run dates the start and end of every phase and stops nothing", async () => {
+    const lane = variantLane("");
+    try {
+      const { status, output } = await lane.run().ended;
+      expect(status, output).toBe(0);
+      const phases = [
+        "setup",
+        "client-only",
+        "no-service",
+        "foreground-restart-and-raw-data",
+      ].flatMap((name) => [`${name} started`, `${name} ended`]);
+      expect(
+        [
+          ...output.matchAll(
+            /^\[install-e2e\] \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ phase (\S+ \S+) (?:\(deadline \d+s\)|after \d+s)$/gm,
+          ),
+        ].map((match) => match[1]),
+      ).toEqual(phases);
+      expect(output).not.toContain("its processes");
+      expect(lane.result()).toMatchObject({
+        passed: true,
+        last_phase: "verified",
+        stopped_by: null,
+        runtime: { passed: true },
+      });
+    } finally {
+      lane.dispose();
+    }
+  });
+
+  test("a phase that hangs is stopped at its deadline, explained, and leaves nothing running", async () => {
+    const lane = variantLane(HANGING_INSTALLER);
+    // The stand-in ignores TERM, so shorten the grace the supervisor allows a
+    // stopped command instead of waiting it out.
+    const command = join(lane.root, "scripts/install-e2e/macos-variants-command.py");
+    const source = readFileSync(command, "utf8");
+    expect(source).toContain("grace_seconds=110");
+    writeFileSync(command, source.replace("grace_seconds=110", "grace_seconds=0.2"));
+    try {
+      const { status, output } = await lane.run("client-only=5").ended;
+      expect(status, output).toBe(124);
+      expect(output).toMatch(/phase client-only stopped after \d+s/);
+      expect(output).toContain("phase client-only reached its deadline; its processes");
+      expect(output.match(/python3 .*stalled-download\.py/g)).toHaveLength(2);
+      expect(output).toContain("redacted client installer tail");
+      expect(output).toContain("Bearer ***\nInstalling dependencies\n");
+      expect(output).not.toContain(ARGUMENT_SECRET);
+      expect(output).not.toContain(LOG_SECRET);
+      expect(output).not.toContain("--token");
+      expect(lane.pids()).toHaveLength(2);
+      for (const pid of lane.pids()) expect(running(pid, lane.root)).toBe(false);
+      expect(lane.result()).toMatchObject({
+        passed: false,
+        last_phase: "client-only",
+        stopped_by: "deadline",
+      });
+    } finally {
+      lane.dispose();
+    }
+  }, 60_000);
+
+  for (const [signal, expected] of [
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ]) {
+    test(`${signal} to the step mid-phase still explains itself and cleans up`, async () => {
+      const lane = variantLane(HANGING_INSTALLER);
+      try {
+        const { child, ended } = lane.run();
+        await expect.poll(lane.hung, { timeout: 20_000 }).toBe(true);
+        child.kill(signal);
+        // GitHub follows with SIGTERM while the cleanup is still running.
+        await expect
+          .poll(() => existsSync(join(lane.root, "temp/work/result.json")), { timeout: 20_000 })
+          .toBe(true);
+        child.kill("SIGTERM");
+        const { status, output } = await ended;
+        expect(status, output).toBe(expected);
+        expect(output).toContain("phase client-only was interrupted; its processes");
+        expect(output).toContain("redacted client installer tail");
+        expect(output).not.toContain(ARGUMENT_SECRET);
+        expect(output).not.toContain(LOG_SECRET);
+        for (const pid of lane.pids()) expect(running(pid, lane.root)).toBe(false);
+        expect(lane.result()).toMatchObject({
+          passed: false,
+          last_phase: "client-only",
+          stopped_by: "interruption",
+        });
+      } finally {
+        lane.dispose();
+      }
+    }, 60_000);
+  }
+
+  test("an interruption survives code that absorbs OSError", () => {
+    const helper = (name) => JSON.stringify(resolve("scripts/install-e2e", name));
+    const result = python(`
+import os,signal,sys,time
+def load(name,path):
+ s=importlib.util.spec_from_file_location(name,path);module=importlib.util.module_from_spec(s);s.loader.exec_module(module);return module
+command=load('command',${helper("macos-variants-command.py")})
+runtime=load('runtime',${helper("macos-variants-runtime.py")})
+# Popen.wait(timeout) as Python 3.15 implements it on macOS.
+class AbsorbingPopen(command.subprocess.Popen):
+ absorbed=False
+ def wait(self,timeout=None):
+  if not self.absorbed:
+   self.absorbed=True
+   try:
+    os.kill(os.getpid(),signal.SIGTERM)
+    time.sleep(1)
+   except OSError:pass
+  return super().wait(timeout)
+real=command.subprocess.Popen
+command.subprocess.Popen=AbsorbingPopen
+signal.signal(signal.SIGTERM,command.interrupted)
+try:command.supervise([sys.executable,'-c','import time;time.sleep(3)'],deadline_seconds=60)
+except command.Interrupted:pass
+else:raise AssertionError('the supervisor lost its interruption')
+command.subprocess.Popen=real
+signal.signal(signal.SIGTERM,runtime.interrupted)
+def probe():os.kill(os.getpid(),signal.SIGTERM);time.sleep(1)
+try:runtime.wait_for(probe,seconds=0)
+except runtime.Interrupted:pass
+else:raise AssertionError('a readiness probe absorbed the interruption')
+`);
+    expect(result.status, result.stderr).toBe(0);
+  });
+
+  test("process descriptions keep programs and scripts and drop every other argument", () => {
+    const command = resolve("scripts/install-e2e/macos-variants-command.py");
+    const result = python(`
+s=importlib.util.spec_from_file_location('command',${JSON.stringify(command)});command=importlib.util.module_from_spec(s);s.loader.exec_module(command)
+for arguments,shown in [
+ ('/opt/homebrew/bin/node /tmp/a/node_modules/node-gyp/bin/node-gyp.js rebuild --token=canary','node node_modules/node-gyp/bin/node-gyp.js rebuild'),
+ ('node install.js canary','node install.js'),
+ ('npm ci --//registry/:_authToken=canary','npm ci'),
+ ('curl -fsSL -H Bearer canary https://user:canary@example.com/archive','curl'),
+ ('git fetch https://user:canary@example.com/repository.git','git fetch'),
+ ('TOKEN=canary program','?'),
+ ('','?'),
+]:assert command.describe(arguments)==shown,command.describe(arguments)
+`);
+    expect(result.status, result.stderr).toBe(0);
+  });
+
+  test("the deadlines of every mode fit in the job with time left to clean up", () => {
+    const limits = Object.fromEntries(
+      [...variants.matchAll(/^ *phase ([a-z-]+) (\d+)$/gm)].map((match) => [
+        match[1],
+        Number(match[2]),
+      ]),
+    );
+    const job = readFileSync(".github/workflows/installer-coverage.yml", "utf8").match(
+      /\n {2}macos:\n[\s\S]*?timeout-minutes: (\d+)/,
+    );
+    const isolationOnly = ["no-service", "foreground-restart-and-raw-data"];
+    const quarantineOnly = [
+      "prepare-homebrew",
+      "quarantine",
+      "actual-prerequisite-absence",
+      "restore-original-tools",
+    ];
+    expect(Object.keys(limits).sort()).toEqual(
+      ["setup", "client-only", ...isolationOnly, ...quarantineOnly].sort(),
+    );
+    for (const skipped of [isolationOnly, quarantineOnly]) {
+      const total = Object.entries(limits)
+        .filter(([name]) => !skipped.includes(name))
+        .reduce((sum, [, seconds]) => sum + seconds, 0);
+      expect(total).toBeLessThanOrEqual((Number(job[1]) - 10) * 60);
+    }
+  });
+
+  test("the workflow step is replaced by the script, so a cancelled job signals it", () => {
+    const workflow = readFileSync(".github/workflows/installer-coverage.yml", "utf8");
+    expect(workflow).toMatch(
+      /run: exec env E2E_WORK=\S+ bash scripts\/install-e2e\/macos-variants\.sh/,
+    );
   });
 });

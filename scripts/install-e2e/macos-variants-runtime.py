@@ -20,6 +20,15 @@ import urllib.parse
 import urllib.request
 
 
+class Interrupted(BaseException):
+    """Raised by the signal handler. Never an OSError, which a readiness probe
+    treats as a gateway that is not up yet."""
+
+
+def interrupted(*_):
+    raise Interrupted()
+
+
 def gateway_boot_budget():
     path = Path(__file__).resolve().parents[1] / 'lib/gateway-boot-budget.json'
     seconds = json.loads(path.read_text()).get('seconds')
@@ -389,8 +398,6 @@ def run(work, cli):
 
 
 if __name__ == '__main__':
-    def interrupted(*_):
-        raise InterruptedError('runtime scenario interrupted')
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     if sys.argv[1] == '--check-models':
