@@ -26,23 +26,20 @@ extension GatewayRoutingProxyTests {
             ))
             let clock = ScriptedGatewayClock()
             let network = HeldReadinessNetwork(clock: clock, unreachable: Int(unavailable.port))
-            let proxy = try GatewayRoutingProxy(
+            let proxy = try await listeningProxy(
                 route: route,
-                limits: .production,
-                listenPort: 0,
                 relayEndpoint: .hostPort(
                     host: "127.0.0.1",
                     port: XCTUnwrap(NWEndpoint.Port(rawValue: UInt16(peer.info.targetPort)))
                 ),
                 transport: network.transport,
-                clock: clock.clock
+                clock: clock
             )
             defer { proxy.close() }
             let configuration = URLSessionConfiguration.ephemeral
-            // No resource deadline: URLSession's runs on the wall clock from the moment a task resumes, and a WebSocket
-            // whose budget runs out before its upgrade fails as "cancelled". The request timeout only catches a hang:
-            // its default of 60 s is shorter than the stalls hosted runners have shown here.
-            configuration.timeoutIntervalForRequest = 300
+            // No resource deadline: it runs on the wall clock from the moment a task resumes, and a WebSocket whose
+            // budget runs out before its upgrade fails as "cancelled".
+            configuration.timeoutIntervalForRequest = Self.hangGuard
             proxy.configure(configuration)
             let pin = PinnedSession(
                 fingerprintHex: peer.info.fingerprint,
@@ -83,15 +80,6 @@ extension GatewayRoutingProxyTests {
             await waitForClosedStreams(proxy)
             XCTAssertEqual(proxy.activeStreamCount, 0)
             XCTAssertEqual(proxy.connectionPath, .reconnecting)
-        }
-    }
-
-    /// Bounded by turns rather than elapsed time: a stalled runner cannot spend the wait without polling. The caller
-    /// asserts the condition. Hidden from Objective-C, whose async bridge cannot take a non-escaping closure.
-    @nonobjc func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0 ..< 2000 {
-            if condition() { return }
-            try? await Task.sleep(nanoseconds: 5_000_000)
         }
     }
 }

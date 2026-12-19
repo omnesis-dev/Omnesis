@@ -200,8 +200,8 @@ final class ScriptedGatewayClock: @unchecked Sendable {
 
     /// Wait for a newly accepted stream to finish scheduling its timer before moving time.
     func waitForScheduledDeadline(after previousCount: Int) async throws {
-        let watchdog = ContinuousClock.now + .seconds(5)
-        while ContinuousClock.now < watchdog {
+        // Bounded by polls: a stalled process cannot spend the wait without looking.
+        for _ in 0 ..< 2000 {
             let snapshot = deadlines
             if snapshot.count > previousCount {
                 let deadline = snapshot[previousCount]
@@ -235,10 +235,12 @@ extension GatewayRoutingProxyTests {
     /// The proxy deadline is scripted. Yield while waiting for real socket delivery so a busy
     /// host cannot turn a blocking receive timeout into apparent EOF on the main actor.
     func readBytes(_ count: Int, from fd: Int32) async throws -> Data {
-        let watchdog = ContinuousClock.now + .seconds(5)
+        // Bounded by polls: a stalled process cannot spend the wait without looking.
+        var polls = 0
         var result = Data()
         while result.count < count {
-            guard ContinuousClock.now < watchdog else { throw URLError(.timedOut) }
+            guard polls < 2000 else { throw URLError(.timedOut) }
+            polls += 1
             var bytes = [UInt8](repeating: 0, count: count - result.count)
             let length = bytes.withUnsafeMutableBytes { Darwin.recv(fd, $0.baseAddress, $0.count, MSG_DONTWAIT) }
             if length > 0 {
