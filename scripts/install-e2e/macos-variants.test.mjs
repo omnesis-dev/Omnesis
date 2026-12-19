@@ -1371,6 +1371,41 @@ describe("a stuck or cancelled macOS variant", () => {
     }, 60_000);
   }
 
+  test("an interruption survives code that absorbs OSError", () => {
+    const helper = (name) => JSON.stringify(resolve("scripts/install-e2e", name));
+    const result = python(`
+import os,signal,sys,time
+def load(name,path):
+ s=importlib.util.spec_from_file_location(name,path);module=importlib.util.module_from_spec(s);s.loader.exec_module(module);return module
+command=load('command',${helper("macos-variants-command.py")})
+runtime=load('runtime',${helper("macos-variants-runtime.py")})
+# Popen.wait(timeout) as Python 3.15 implements it on macOS.
+class AbsorbingPopen(command.subprocess.Popen):
+ absorbed=False
+ def wait(self,timeout=None):
+  if not self.absorbed:
+   self.absorbed=True
+   try:
+    os.kill(os.getpid(),signal.SIGTERM)
+    time.sleep(1)
+   except OSError:pass
+  return super().wait(timeout)
+real=command.subprocess.Popen
+command.subprocess.Popen=AbsorbingPopen
+signal.signal(signal.SIGTERM,command.interrupted)
+try:command.supervise([sys.executable,'-c','import time;time.sleep(3)'],deadline_seconds=60)
+except command.Interrupted:pass
+else:raise AssertionError('the supervisor lost its interruption')
+command.subprocess.Popen=real
+signal.signal(signal.SIGTERM,runtime.interrupted)
+def probe():os.kill(os.getpid(),signal.SIGTERM);time.sleep(1)
+try:runtime.wait_for(probe,seconds=0)
+except runtime.Interrupted:pass
+else:raise AssertionError('a readiness probe absorbed the interruption')
+`);
+    expect(result.status, result.stderr).toBe(0);
+  });
+
   test("process descriptions keep programs and scripts and drop every other argument", () => {
     const command = resolve("scripts/install-e2e/macos-variants-command.py");
     const result = python(`

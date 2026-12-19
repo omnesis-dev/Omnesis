@@ -21,6 +21,16 @@ DEADLINE_STATUS = 124
 # after that. Retirement must leave the caller time to write its result.
 INTERRUPTED_GRACE_SECONDS = 3
 
+
+class Interrupted(BaseException):
+    """Raised by the signal handler. Never an OSError: the timed
+    Popen.wait of Python 3.15 on macOS discards those and keeps waiting."""
+
+
+def interrupted(*_):
+    raise Interrupted()
+
+
 SCRIPT = re.compile(r'[A-Za-z0-9@._/+-]+\.(?:[cm]?[jt]s|py|sh)')
 PROGRAM = re.compile(r'[A-Za-z0-9._+-]{1,64}')
 SUBCOMMANDS = frozenset((
@@ -158,7 +168,7 @@ def supervise(argv, grace_seconds=110, deadline_seconds=None, phase='command', r
     except subprocess.TimeoutExpired:
         stopped = 'reached its deadline'
         return DEADLINE_STATUS
-    except InterruptedError:
+    except Interrupted:
         stopped = 'was interrupted'
         grace_seconds = min(grace_seconds, INTERRUPTED_GRACE_SECONDS)
         raise
@@ -193,13 +203,11 @@ def main(arguments):
     try:
         return supervise(arguments, deadline_seconds=None if deadline is None else float(deadline),
                          phase=options['--phase'], report_fd=None if descriptor is None else int(descriptor))
-    except InterruptedError:
+    except Interrupted:
         return 143
 
 
 if __name__ == '__main__':
-    def interrupted(*_):
-        raise InterruptedError('owned command interrupted')
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     sys.exit(main(sys.argv[1:]))
