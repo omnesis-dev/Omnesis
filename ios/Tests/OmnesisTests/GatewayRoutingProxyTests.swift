@@ -241,21 +241,25 @@ extension GatewayRoutingProxyTests {
             let fd = try openLocalSocket(proxy.listeningPort)
             defer { Darwin.close(fd) }
             try sendBytes(bytes, to: fd)
-            XCTAssertEqual(try readBytes(2, from: fd), Data([5, 255]))
+            let rejection = try await readBytes(2, from: fd)
+            XCTAssertEqual(rejection, Data([5, 255]))
         }
         let wrong = try openLocalSocket(proxy.listeningPort)
         defer { Darwin.close(wrong) }
         try sendBytes(Data([5, 1, 2]), to: wrong)
-        XCTAssertEqual(try readBytes(2, from: wrong), Data([5, 2]))
+        let challenge = try await readBytes(2, from: wrong)
+        XCTAssertEqual(challenge, Data([5, 2]))
         try sendBytes(Data([1, 1, 65, 1, 66]), to: wrong)
-        XCTAssertEqual(try readBytes(2, from: wrong), Data([1, 1]))
+        let denial = try await readBytes(2, from: wrong)
+        XCTAssertEqual(denial, Data([1, 1]))
         let priorDeadlines = clock.deadlines.count
         let silent = try openLocalSocket(proxy.listeningPort)
         defer { Darwin.close(silent) }
         try await clock.waitForScheduledDeadline(after: priorDeadlines)
         clock.advance(limits.handshake)
         clock.expireDue()
-        XCTAssertThrowsError(try readBytes(1, from: silent))
+        let afterExpiry = try await readBytes(1, from: silent)
+        XCTAssertTrue(afterExpiry.isEmpty, "The expired peer must close without replying")
         await waitForClosedStreams(proxy)
         XCTAssertEqual(proxy.activeStreamCount, 0)
     }
@@ -404,25 +408,12 @@ extension GatewayRoutingProxyTests {
         guard result == 0 else { Darwin.close(fd)
             throw URLError(.cannotConnectToHost)
         }
-        var timeout = timeval(tv_sec: 1, tv_usec: 0)
-        _ = withUnsafePointer(to: &timeout) { setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, $0, socklen_t(MemoryLayout<timeval>.size)) }
         return fd
     }
 
     private func sendBytes(_ data: Data, to fd: Int32) throws {
         let sent = data.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) }
         guard sent == data.count else { throw URLError(.networkConnectionLost) }
-    }
-
-    private func readBytes(_ count: Int, from fd: Int32) throws -> Data {
-        var result = Data()
-        while result.count < count {
-            var bytes = [UInt8](repeating: 0, count: count - result.count)
-            let length = bytes.withUnsafeMutableBytes { Darwin.recv(fd, $0.baseAddress, $0.count, 0) }
-            guard length > 0 else { throw URLError(.networkConnectionLost) }
-            result.append(contentsOf: bytes.prefix(length))
-        }
-        return result
     }
 
     func assertCanonicalIdentity(_ data: Data) throws {
