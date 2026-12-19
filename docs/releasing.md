@@ -1154,7 +1154,10 @@ The build step has no signing secrets; the signing step uses a temporary private
 Keychain, explicit tool access and explicit Keychain selectors. On disposable
 GitHub-hosted runners only, the signing step prepends the temporary Keychain
 to the user search list and checks the exact identity and team through both
-lookup paths. It restores the prior list during cleanup. The default Keychain
+lookup paths. Before signing the bundle, the script signs and strictly verifies
+a disposable copy of the native runtime helper with the same Keychain, identity,
+hardened runtime and timestamp options. Either failure stops packaging.
+It restores the prior list during cleanup. The default Keychain
 is unchanged. Signing failures expose fixed diagnostics,
 not raw tool arguments. Cleanup removes only that attempt's signing material,
 including after a failed credentialed step. No credential file, Keychain,

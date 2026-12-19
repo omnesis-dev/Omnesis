@@ -5,6 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  copyFile,
   cp,
   lstat,
   mkdir,
@@ -222,6 +223,23 @@ function verifyIdentity(output, input, message) {
   if (matches.length !== 1) throw new Error(message);
 }
 
+// Child process errors can contain credentials, including in their cause.
+function sanitizedSigningError(command, args, stderr) {
+  if (command === "/usr/bin/codesign" && args.includes("--sign")) {
+    // Classify only known tool diagnostics. Never forward stderr or arguments.
+    const diagnostic = String(stderr ?? "");
+    if (/no identity found/i.test(diagnostic))
+      return new Error("Desktop signing probe could not resolve the identity");
+    if (/user interaction is not allowed/i.test(diagnostic))
+      return new Error("Desktop signing probe requires interactive Keychain access");
+    if (/timestamp service/i.test(diagnostic))
+      return new Error("Desktop signing probe could not obtain a timestamp");
+    return new Error("Desktop signing probe failed to sign the disposable executable");
+  }
+  const step = [command.split("/").at(-1), ...args.slice(0, command.endsWith("xcrun") ? 2 : 1)];
+  return new Error(`Desktop signing step "${step.join(" ")}" failed`);
+}
+
 /** Only the disposable hosted runner temporarily adds the attempt Keychain to its search list. */
 export async function signDesktopRelease({
   build,
@@ -267,9 +285,8 @@ export async function signDesktopRelease({
             : ["ignore", "pipe", "pipe"],
         maxBuffer: 16 * 1024 * 1024,
       });
-    } catch {
-      const step = [command.split("/").at(-1), ...args.slice(0, command.endsWith("xcrun") ? 2 : 1)];
-      throw new Error(`Desktop signing step "${step.join(" ")}" failed`);
+    } catch (error) {
+      throw sanitizedSigningError(command, args, error?.stderr);
     }
   };
   const search = ["list-keychains", "-d", "user"];
@@ -334,6 +351,28 @@ export async function signDesktopRelease({
         "Desktop signing identity is unavailable through the runner Keychain search list",
       );
     }
+    // find-identity can succeed even when codesign cannot use the private key.
+    // Exercise the same flags as a nested executable without touching the bundle.
+    const probe = join(privateRoot, "signing-probe");
+    await copyFile(join(build, "shell/Build/Products/Release/OmnesisRuntimeExec"), probe);
+    invoke("/usr/bin/codesign", [
+      "--keychain",
+      keychain,
+      "--force",
+      "--options",
+      "runtime",
+      "--timestamp",
+      "--sign",
+      input.SIGNING_IDENTITY,
+      probe,
+    ]);
+    try {
+      invoke("/usr/bin/codesign", ["--verify", "--strict", probe]);
+    } catch {
+      throw new Error("Desktop signing probe failed signature verification");
+    }
+    await rm(probe);
+    process.stdout.write("Desktop signing probe signed and verified successfully.\n");
     const output = join(privateRoot, name);
     const result = await packageApp({
       app: join(build, "Omnesis.app"),
