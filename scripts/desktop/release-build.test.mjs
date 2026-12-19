@@ -31,6 +31,13 @@ async function scratch() {
   roots.push(root);
   return root;
 }
+async function signingBuild() {
+  const build = await scratch();
+  const shell = join(build, "shell/Build/Products/Release");
+  await mkdir(shell, { recursive: true });
+  await writeFile(join(shell, "OmnesisRuntimeExec"), "unsigned");
+  return build;
+}
 function environment() {
   return {
     GITHUB_REPOSITORY: "omnesis-dev/Omnesis",
@@ -110,7 +117,7 @@ test("missing or malformed signing input refuses without leaking values or invok
   expect(releaseToolEnvironment(env)).toEqual({ PATH: "/usr/bin:/bin" });
 });
 test("signing uses only its private Keychain and publishes only finalized notarized bytes", async () => {
-  const build = await scratch(),
+  const build = await signingBuild(),
     artifacts = join(build, "artifacts"),
     commands = [];
   const packageApp = vi.fn(async (options) => {
@@ -148,69 +155,112 @@ test("signing uses only its private Keychain and publishes only finalized notari
     expect(command.options.env.OMNESIS_DESKTOP_NOTARY_PRIVATE_KEY).toBeUndefined();
   }
 });
-test.each(["success", "missing", "packaging", "malformed", "register", "wrong-team", "ambiguous"])(
-  "hosted signing confines Keychain lookup and restores the runner after %s",
-  async (scenario) => {
-    const build = await scratch();
-    const artifacts = join(build, "artifacts");
-    const original = ["/example/first keychain.keychain-db", "/example/login.keychain-db"];
-    let search = [...original];
-    let temporary;
-    const commands = [];
-    const record = security(commands);
-    const run = (command, args, options) => {
-      const result = record(command, args, options);
-      if (args[0] === "create-keychain") temporary = args.at(-1);
-      if (args[0] === "list-keychains") {
-        expect(args.slice(1, 3)).toEqual(["-d", "user"]);
-        if (args[3] === "-s") {
-          search = args.slice(4);
-          if (scenario === "register" && search.includes(temporary))
-            throw new Error("private fixture");
-        } else if (scenario === "malformed") return '  "unterminated';
-        return search.map((path) => '    "' + path + '"').join("\n");
-      }
-      if (args[0] === "find-identity" && !args.includes(temporary)) {
-        if (scenario === "missing" || search[0] !== temporary) return "0 valid identities found";
-        if (scenario === "wrong-team") return result.replace("A1B2C3D4E5", "Z9Y8X7W6V5");
-        if (scenario === "ambiguous") return [result, result].join("\n");
-      }
-      return result;
-    };
-    const packageApp = vi.fn(async (options) => {
-      expect(search).toEqual([options.keychain, ...original]);
-      expect(options.identity).toBe(identity);
-      if (scenario === "packaging") throw new Error("Desktop packaging failed");
-      await writeFile(options.output, "fixture");
-      return { output: options.output, notarized: true };
-    });
-    const signing = signDesktopRelease({
-      build,
-      artifacts,
-      architecture: "arm64",
-      version: "1.2.3",
-      sha,
-      platform: "darwin",
-      environment: { ...environment(), RUNNER_ENVIRONMENT: "github-hosted" },
-      run,
-      packageApp,
-    });
-    if (scenario === "success") await signing;
-    else await expect(signing).rejects.toThrow(/Desktop/);
-    expect(search).toEqual(original);
-    expect(commands.some((c) => c.args.includes("default-keychain"))).toBe(false);
-    if (scenario === "malformed") expect(temporary).toBeUndefined();
-    else expect(commands.at(-1).args[0]).toBe("delete-keychain");
-    if (scenario === "success" || scenario === "packaging")
-      expect(packageApp).toHaveBeenCalledOnce();
-    else expect(packageApp).not.toHaveBeenCalled();
-    if (scenario !== "success") expect(await readdir(build)).toEqual([]);
-  },
-);
+test.each([
+  "success",
+  "sign",
+  "lookup",
+  "verify",
+  "missing",
+  "packaging",
+  "malformed",
+  "register",
+  "wrong-team",
+  "ambiguous",
+])("hosted signing confines Keychain lookup and restores the runner after %s", async (scenario) => {
+  const build = await signingBuild();
+  const artifacts = join(build, "artifacts");
+  const original = ["/example/first keychain.keychain-db", "/example/login.keychain-db"];
+  let search = [...original];
+  let temporary;
+  const commands = [];
+  const record = security(commands);
+  const run = (command, args, options) => {
+    const result = record(command, args, options);
+    if (command === "/usr/bin/codesign") {
+      if (scenario === "lookup" && args.includes("--sign"))
+        throw Object.assign(new Error("private fixture"), {
+          stderr: "private fixture: no identity found",
+        });
+      if (scenario === "sign" && args.includes("--sign")) throw new Error("private fixture");
+      if (scenario === "verify" && args.includes("--verify")) throw new Error("private fixture");
+    }
+    if (args[0] === "create-keychain") temporary = args.at(-1);
+    if (args[0] === "list-keychains") {
+      expect(args.slice(1, 3)).toEqual(["-d", "user"]);
+      if (args[3] === "-s") {
+        search = args.slice(4);
+        if (scenario === "register" && search.includes(temporary))
+          throw new Error("private fixture");
+      } else if (scenario === "malformed") return '  "unterminated';
+      return search.map((path) => '    "' + path + '"').join("\n");
+    }
+    if (args[0] === "find-identity" && !args.includes(temporary)) {
+      if (scenario === "missing" || search[0] !== temporary) return "0 valid identities found";
+      if (scenario === "wrong-team") return result.replace("A1B2C3D4E5", "Z9Y8X7W6V5");
+      if (scenario === "ambiguous") return [result, result].join("\n");
+    }
+    return result;
+  };
+  const packageApp = vi.fn(async (options) => {
+    expect(search).toEqual([options.keychain, ...original]);
+    expect(options.identity).toBe(identity);
+    const probe = join(dirname(temporary), "signing-probe");
+    expect(commands.slice(-3).map((c) => c.args)).toEqual([
+      ["find-identity", "-v", "-p", "codesigning"],
+      [
+        "--keychain",
+        temporary,
+        "--force",
+        "--options",
+        "runtime",
+        "--timestamp",
+        "--sign",
+        identity,
+        probe,
+      ],
+      ["--verify", "--strict", probe],
+    ]);
+    await expect(readFile(probe)).rejects.toMatchObject({ code: "ENOENT" });
+    if (scenario === "packaging") throw new Error("Desktop packaging failed");
+    await writeFile(options.output, "fixture");
+    return { output: options.output, notarized: true };
+  });
+  const signing = signDesktopRelease({
+    build,
+    artifacts,
+    architecture: "arm64",
+    version: "1.2.3",
+    sha,
+    platform: "darwin",
+    environment: { ...environment(), RUNNER_ENVIRONMENT: "github-hosted" },
+    run,
+    packageApp,
+  });
+  if (scenario === "success") await signing;
+  else if (scenario === "lookup")
+    await expect(signing).rejects.toThrow(/^Desktop signing probe could not resolve the identity$/);
+  else if (scenario === "sign")
+    await expect(signing).rejects.toThrow(
+      /^Desktop signing probe failed to sign the disposable executable$/,
+    );
+  else if (scenario === "verify")
+    await expect(signing).rejects.toThrow(/^Desktop signing probe failed signature verification$/);
+  else await expect(signing).rejects.toThrow(/Desktop/);
+  expect(
+    await readFile(join(build, "shell/Build/Products/Release/OmnesisRuntimeExec"), "utf8"),
+  ).toBe("unsigned");
+  expect(search).toEqual(original);
+  expect(commands.some((c) => c.args.includes("default-keychain"))).toBe(false);
+  if (scenario === "malformed") expect(temporary).toBeUndefined();
+  else expect(commands.at(-1).args[0]).toBe("delete-keychain");
+  if (scenario === "success" || scenario === "packaging") expect(packageApp).toHaveBeenCalledOnce();
+  else expect(packageApp).not.toHaveBeenCalled();
+  if (scenario !== "success") expect(await readdir(build)).toEqual(["shell"]);
+});
 test.each(["tool-failure", "not-notarized", "wrong-identity"])(
   "failed signing cannot emit a release manifest and cleans up its private credentials: %s",
   async (failure) => {
-    const build = await scratch(),
+    const build = await signingBuild(),
       artifacts = join(build, "artifacts"),
       commands = [];
     const record = security(commands);
@@ -236,7 +286,7 @@ test.each(["tool-failure", "not-notarized", "wrong-identity"])(
         packageApp,
       }),
     ).rejects.toThrow(/Desktop/);
-    expect(await readdir(build)).toEqual([]);
+    expect(await readdir(build)).toEqual(["shell"]);
     expect(commands.at(-1).args[0]).toBe("delete-keychain");
     if (failure !== "not-notarized") expect(packageApp).not.toHaveBeenCalled();
   },
