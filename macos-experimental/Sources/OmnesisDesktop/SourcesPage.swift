@@ -313,9 +313,6 @@ struct DesktopSourcesView: View {
 
     private func line(_ row: DesktopSourceRow) -> DesktopSourcesTableLine {
         var state = row.status.map { (kind: $0.kind, label: $0.label) }
-        if let progress = row.status?.progress, row.status?.kind == .working {
-            state?.label = "Collecting \(Int((progress * 100).rounded()))%"
-        }
         let id = row.source.id
         if let action = runningAction[id] {
             switch running.phase(id) {
@@ -326,8 +323,15 @@ struct DesktopSourcesView: View {
         }
         let members = DesktopSourceActionPolicy(source: row.source, devices: store.devices).members
         let collectedBy = members.count > 1 ? "\(members.count) computers" : computer(members.first)
+        let reports = row.health?.collectionReports ?? []
+        let progress = reports.compactMap { report -> String? in
+            guard row.source.enabled, row.status?.kind != .off, let label = report.collectionProgress else { return nil }
+            if reports.count > 1, let id = report.deviceId { return computer(id) + " · " + label }
+            return label
+        }
         return DesktopSourcesTableLine(
             row: row,
+            progress: progress,
             state: state,
             count: live.counts.items[id].map { DesktopSourceText.count($0, unitName: row.unitName) },
             indexed: live.counts.indexed[id].map { "\($0)%" },

@@ -24,12 +24,37 @@ final class DesktopSourceHealthTests: XCTestCase {
     func testProgressUsesRealFiniteCountsAndRejectsInvalidRanges() throws {
         let status = try health(#"{"sourceId":"invented:example","state":"syncing","progress":{"processed":3,"total":12}}"#)
         XCTAssertEqual(status.progress?.fraction, 0.25)
+        XCTAssertEqual(status.collectionProgress, "3 of 12")
         let invalid =
             try health(#"{"sourceId":"invented:example","state":"syncing","progress":{"percentComplete":150,"processed":13,"total":12}}"#)
         XCTAssertNil(invalid.progress?.fraction)
         let unknown = try health(#"{"sourceId":"invented:example","state":"syncing","progress":{"message":"Reading available items"}}"#)
         XCTAssertNil(unknown.progress?.fraction)
         XCTAssertEqual(unknown.progress?.message, "Reading available items")
+    }
+
+    func testCollectionProgressStaysWithItsDevice() async throws {
+        let source = try JSONDecoder().decode(DesktopSource.self, from: Data(
+            #"{"id":"s","type":"invented","accountId":"a","enabled":true,"deviceId":"one","members":["one","two"]}"#.utf8
+        ))
+        let status = try health("""
+        {"sourceId":"s","state":"syncing","members":[
+          {"sourceId":"s","state":"syncing","deviceId":"one","progress":{"phase":"Checking files","processed":3,"total":10}},
+          {"sourceId":"s","state":"syncing","deviceId":"two","progress":{"phase":"Reading folders","processed":25}}
+        ]}
+        """)
+        let aggregate = try XCTUnwrap(DesktopSourceStatus.make(source: source, health: status, devices: []))
+        XCTAssertNil(aggregate.progress, "Separate devices have no shared total")
+        try await DesktopSnapshotRenderer.render(
+            DesktopSourceHealthView(source: source, status: status, current: true, devices: [], canSignIn: false,
+                                    localId: "one", signIn: { _ in }).padding(24),
+            name: "source-collection-progress", size: CGSize(width: 520, height: 300)
+        ) { root in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Checking files · 3 of 10", in: root))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Reading folders · 25 so far", in: root))
+        }
+        XCTAssertNil(try health(#"{"sourceId":"s","state":"synced","progress":{"phase":"Old stage"}}"#).collectionProgress)
+        XCTAssertEqual(try health(#"{"sourceId":"s","state":"syncing"}"#).collectionProgress, "Starting…")
     }
 
     func testNoticesAndRemediesStayOnTheirReportingDevice() throws {

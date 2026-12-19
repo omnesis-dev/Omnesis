@@ -173,6 +173,87 @@ final class DesktopDocumentPageTests: XCTestCase {
 
     // MARK: Inspector
 
+    private let itemizedDocument = #"""
+    {"id":"doc-2","provider_id":"example","source_id":"plan-1","external_id":"second","title":"Trail plans",
+     "content":"Team 🌲\nHi\nYes\nOK","content_hash":"h","source_created_at":"2026-11-30T09:15:00Z","itemNoun":"message",
+     "items":[
+       {"id":"a","start":8,"end":10,"textStart":8,"textEnd":10,"at":"2026-11-30T09:20:00Z",
+        "author":{"personId":"p1","name":"Maya Reeves"},"flags":["edited"]},
+       {"id":"b","start":11,"end":14,"textStart":11,"textEnd":14,"at":"2026-11-30T09:21:00Z",
+        "flags":["fromSelf"],"parent":{"id":"a"}},
+       {"id":"c","start":15,"end":17,"textStart":15,"textEnd":17,"at":"2026-11-30T09:22:00Z",
+        "author":{"name":"Jamie Lopez"},"parent":{"id":"earlier","documentId":"doc-1","title":"Itinerary"}}],
+     "continuation":{"part":2,"parts":3,"documents":[{"id":"doc-2","part":2},{"id":"doc-3","part":3}]}}
+    """#
+
+    func testItemizedDocumentShowsAuthorsAndOpensOnlyReadableTargets() async throws {
+        let content = try DesktopDocumentContent(document: decode(DesktopDocumentRecord.self, itemizedDocument).document)
+        let navigator = DesktopLibraryNavigator()
+        let view = DesktopDocumentView(selection: .init(id: "doc-2", title: "Trail plans", originalURL: nil, itemId: "b"), preloaded: content)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { view }.environment(DesktopStore.preview()).environment(\.desktopLibraryNavigator, navigator),
+            name: "document-items", size: CGSize(width: 720, height: 900)
+        ) { root in
+            for label in ["Maya Reeves", "Edited", "In reply to Maya Reeves", "Jamie Lopez", "Itinerary"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(label, in: root), label)
+            }
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("document-previous-part", in: root))
+            try DesktopAccessibilityDriver.press("document-item-reply", in: root)
+            XCTAssertTrue(navigator.path.isEmpty)
+            try DesktopAccessibilityDriver.press("document-item-author", in: root)
+            XCTAssertEqual(navigator.path.last, .person(.init(id: "p1", name: "Maya Reeves")))
+            try DesktopAccessibilityDriver.press("document-item-other-reply", in: root)
+            XCTAssertEqual(navigator.path.last, .document(.init(id: "doc-1", title: "Itinerary", originalURL: nil, itemId: "earlier")))
+            try DesktopAccessibilityDriver.press("document-next-part", in: root)
+            XCTAssertEqual(navigator.path.last, .document(.init(id: "doc-3", title: "Trail plans", originalURL: nil)))
+            navigator.path.removeAll()
+        }
+    }
+
+    func testAReplyThatMovedUsesOnlyTheListedPartWithTheMatchingItem() async throws {
+        let original = try decode(DesktopDocumentRecord.self, itemizedDocument)
+        let moved = try decode(DesktopDocumentRecord.self, itemizedDocument
+            .replacingOccurrences(of: "doc-2", with: "doc-3")
+            .replacingOccurrences(of: #""id":"a""#, with: #""id":"moved""#))
+        var requests: [String] = []
+        let resolved = try await DesktopDocumentLoader.resolveItem("moved", in: original) { id in
+            requests.append(id)
+            return moved
+        }
+        XCTAssertEqual(requests, ["doc-3"])
+        XCTAssertEqual(resolved.document.id, "doc-3")
+        let unchanged = try await DesktopDocumentLoader.resolveItem("a", in: original) { _ in
+            XCTFail("A local reply never reads a second part")
+            return moved
+        }
+        XCTAssertEqual(unchanged.document.id, original.document.id)
+        do {
+            _ = try await DesktopDocumentLoader.resolveItem("moved", in: original) { _ in throw CancellationError() }
+            XCTFail("A cancelled read must not publish even the original document")
+        } catch is CancellationError {}
+    }
+
+    func testLookingForAMissingItemDoesNotScanEveryPartOfALargeDocument() async throws {
+        let parts = (3 ... 50).map { #"{"id":"part-\#($0)","part":\#($0)}"# }.joined(separator: ",")
+        let original = try decode(DesktopDocumentRecord.self, itemizedDocument
+            .replacingOccurrences(of: #""parts":3"#, with: #""parts":50"#)
+            .replacingOccurrences(of: #"{"id":"doc-3","part":3}"#, with: parts))
+        var requests = 0
+        let result = try await DesktopDocumentLoader.resolveItem("missing", in: original) { _ in
+            requests += 1
+            throw URLError(.resourceUnavailable)
+        }
+        XCTAssertEqual(requests, 20)
+        XCTAssertEqual(result.document.id, original.document.id)
+    }
+
+    func testInvalidItemRangesKeepTheWholeTextInsteadOfMisattributingIt() throws {
+        let invalid = itemizedDocument.replacingOccurrences(of: #""start":8"#, with: #""start":6"#)
+        let content = try DesktopDocumentContent(document: decode(DesktopDocumentRecord.self, invalid).document)
+        XCTAssertNil(content.itemLayout, "An offset inside a surrogate pair cannot split a document")
+        XCTAssertEqual(content.document.content, "Team 🌲\nHi\nYes\nOK")
+    }
+
     func testTheInspectorShowsEverythingAboutARichDocument() async throws {
         let content = try richContent()
         XCTAssertEqual(content.document.sourceUrl, "https://mail.example.org/messages/msg-7",

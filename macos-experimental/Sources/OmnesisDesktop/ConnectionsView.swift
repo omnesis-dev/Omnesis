@@ -548,6 +548,12 @@ struct DesktopAssistantConsentForm: View {
                                 ForEach(overview.policyFamilies) { policy in Text(policy.name).tag(policy.id) }
                             }.padding(DesktopDesignTokens.Space.medium)
                         }
+                        DesktopRowSeparator()
+                        DesktopAssistantApprovalPicker(choice: $authorization.mcpElicitation)
+                        if store.approvals.features.watches {
+                            DesktopRowSeparator()
+                            DesktopAssistantWatchPicker(choice: $authorization.watches)
+                        }
                     }
                     DesktopRowSeparator()
                     toggle(
@@ -574,6 +580,9 @@ struct DesktopAssistantConsentForm: View {
                     sourcePicker(direct: !authorization.allowAnswers)
                 }
             }
+            if authorization.needsWatchAccess(in: overview) {
+                DesktopInlineNotice(tone: .error, text: DesktopGrantDraft.watchesNeedAnswerMessage)
+            }
             HStack(alignment: .top) {
                 Spacer()
                 DesktopActionButton(title: "Deny", workingTitle: "Denying…", doneTitle: "Denied", showsFailure: false) {
@@ -582,11 +591,14 @@ struct DesktopAssistantConsentForm: View {
                 DesktopActionButton(title: "Allow", workingTitle: "Allowing…", doneTitle: "Allowed", primary: true, showsFailure: false) {
                     try await decide(true)
                 }
-                .disabled(!authorization.hasSelectedSources)
+                .disabled(!authorization.hasSelectedSources || authorization.needsWatchAccess(in: overview))
                 .accessibilityIdentifier("assistant-allow")
             }
         }
         .disabled(authorization.busy)
+        .onChange(of: store.approvals.features.watches, initial: true) { _, available in
+            if !available { authorization.watches = .off }
+        }
         .task(id: context?.id) { await models.load(context) }
     }
 
@@ -603,7 +615,10 @@ struct DesktopAssistantConsentForm: View {
     /// Sends the decision; a refusal is shown once, under the form, and marks the button failed.
     private func decide(_ approve: Bool) async throws {
         guard let context else { throw DesktopAPIError.message("Your library isn’t connected. Try again.") }
-        await authorization.decide(approve: approve, requestID: requestID, context: context, overview: overview)
+        await authorization.decide(
+            approve: approve, requestID: requestID, context: context, overview: overview,
+            watchesAvailable: store.approvals.features.watches
+        )
         if let failure = authorization.failure { throw DesktopAPIError.message(failure) }
         await store.approvals.refresh(context: context)
     }

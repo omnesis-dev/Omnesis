@@ -36,12 +36,35 @@ struct DesktopFilterClient {
         try await context.perform { [access] _ in try await access.checkIdentifier(type: type, value: value) }
     }
 
-    func scopePreview(_ policy: ScopePolicy) async throws -> ScopePreviewResponse {
-        try await context.perform { [access] _ in try await access.scopePreview(policy) }
+    /// Both the level overview and the editor follow the library's suggested counting delay.
+    func scopePreview(_ policy: ScopePolicy) async throws -> ScopePreview {
+        var poll = 0
+        while true {
+            let result = try await context.perform { [access] _ in try await access.scopePreview(policy) }
+            switch result {
+            case .pending(let delay):
+                poll += 1
+                try await Task.sleep(for: scopeRetryDelay(retryAfterMs: delay, attempt: poll))
+            case .ready(let value):
+                return value
+            }
+        }
     }
 
     func scopeUnchecked(_ policy: ScopePolicy, after: String? = nil) async throws -> ScopeUncheckedRecords {
         try await context.perform { [access] _ in try await access.scopeUnchecked(policy, after: after) }
+    }
+
+    func documentAccess(_ id: String, expectedSourceId: String) async throws -> DocumentAccessAudit {
+        let audit = try await context.perform { [access] _ in try await access.documentAccess(documentId: id) }
+        guard audit.documentId == id, audit.sourceId == expectedSourceId else { throw GatewayClient.Error.invalidResponse }
+        return audit
+    }
+
+    func filterDetails(_ id: String) async throws -> DocumentFilterDetails {
+        let result = try await context.perform { [access] _ in try await access.documentFilterDetails(documentId: id) }
+        guard result.documentId == id else { throw GatewayClient.Error.invalidResponse }
+        return result
     }
 
     func documentBody(_ id: String, expectedSourceId: String) async throws -> String {

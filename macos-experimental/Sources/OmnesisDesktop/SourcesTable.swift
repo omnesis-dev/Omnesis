@@ -65,6 +65,30 @@ private struct DesktopSourcesTableRow<Actions: View>: View {
     @State private var hovered = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+            cells
+            ForEach(line.progress.indices, id: \.self) { index in
+                Text(line.progress[index])
+                    .font(DesktopDesignTokens.Typography.metadata.monospacedDigit())
+                    .foregroundStyle(DesktopTheme.secondary)
+                    .padding(.leading, 24 + DesktopDesignTokens.Space.medium)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 9)
+        .background(hovered ? DesktopTheme.hover : Color.clear, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .onHover { hovered = $0 }
+        .contextMenu { actions() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibilitySummary)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Open", open)
+        .accessibilityIdentifier("source-row-\(line.row.source.id)")
+    }
+
+    private var cells: some View {
         HStack(spacing: Column.spacing) {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 DesktopIdentityIcon(art: line.row.art, size: 24)
@@ -88,17 +112,6 @@ private struct DesktopSourcesTableRow<Actions: View>: View {
             .accessibilityLabel("Actions for \(line.row.name)")
             .accessibilityIdentifier("source-actions-\(line.row.source.id)")
         }
-        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 9)
-        .background(hovered ? DesktopTheme.hover : Color.clear, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
-        .contentShape(Rectangle())
-        .onTapGesture(perform: open)
-        .onHover { hovered = $0 }
-        .contextMenu { actions() }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(accessibilitySummary)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Open", open)
-        .accessibilityIdentifier("source-row-\(line.row.source.id)")
     }
 
     @ViewBuilder private func cell(_ column: Column) -> some View {
@@ -132,6 +145,7 @@ private struct DesktopSourcesTableRow<Actions: View>: View {
         var parts = [line.row.name]
         if let account = line.row.account { parts.append(account) }
         if let state = line.state { parts.append(state.label) }
+        parts.append(contentsOf: line.progress)
         if let count = line.count { parts.append(count) }
         if let indexed = line.indexed { parts.append("\(indexed) searchable") }
         if let lastSync = line.lastSync { parts.append("collected \(lastSync)") }
@@ -144,6 +158,7 @@ private struct DesktopSourcesTableRow<Actions: View>: View {
 /// One source as the table shows it.
 struct DesktopSourcesTableLine: Identifiable {
     let row: DesktopSourceRow
+    let progress: [String]
     let state: (kind: DesktopStatusKind, label: String)?
     let count: String?
     let indexed: String?
