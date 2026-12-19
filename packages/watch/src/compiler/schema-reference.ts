@@ -23,7 +23,7 @@ import { z } from "zod";
 import { watchDslSchema } from "../dsl/schema.js";
 
 /**
- * The schema as it appears in the prompt: stable, indented, fenced.
+ * The schema as it appears in the prompt: stable, compact, fenced.
  *
  * Generated in `input` mode: the compiler writes what goes *in*, and the two
  * modes differ wherever the schema defaults a field — a model shown the parsed
@@ -39,5 +39,5 @@ export function dslSchemaReference(): string {
   // shown a field with that name will fill it in for any request that sounds
   // urgent. It is turned on afterwards, by whoever will be interrupted.
   delete schema.properties?.watch?.properties?.["delivery"];
-  return "```json\n" + JSON.stringify(schema, null, 1) + "\n```";
+  return "```json\n" + JSON.stringify(schema) + "\n```";
 }

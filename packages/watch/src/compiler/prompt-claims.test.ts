@@ -3,10 +3,14 @@
 
 /** Validator edge cases represented by the compiler's supported watch shapes. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
+import { watchDslSchema } from "../dsl/schema.js";
+import { WatchEngine } from "../runtime/engine.js";
+import { WatchStateStore } from "../runtime/state.js";
 import { loadOntology } from "../universe/paths.js";
 import { validateWatch } from "../validator/validate.js";
+import { PENDING_REVIEW, PLAN } from "./planning.js";
 import { examplesFor } from "./examples.js";
 
 const ontology = loadOntology();
@@ -38,6 +42,56 @@ const MAIL = {
 };
 
 const TICK = { id: "tick", type: "source.time", recurring: "0 12 * * *" };
+
+describe("the compiler's fixed-date reminder example", () => {
+  it.each([
+    { settlement: "10", alerts: 0 },
+    { settlement: "14", alerts: 1 },
+  ])("settlement at $settlement:00 gives $alerts noon alerts", async ({ settlement, alerts }) => {
+    expect(PLAN).toContain(JSON.stringify(PENDING_REVIEW));
+    const nodes = [
+      {
+        id: "closed",
+        type: "source.time",
+        one_off: `2031-05-11T${settlement}:00:00Z`,
+        output_map: { slot: "'closed'", points: "0" },
+      },
+      {
+        id: "review",
+        type: "source.time",
+        one_off: "2031-05-11T12:00:00Z",
+        output_map: { slot: "'review'", points: "1" },
+      },
+      {
+        id: "updates",
+        type: "stateless.or",
+        inputs: { closed: { role: "arm" }, review: { role: "arm" } },
+      },
+      PENDING_REVIEW,
+    ];
+    expect(codesFor(nodes, "pending")).toEqual([]);
+    const watch = watchDslSchema.parse(watchOf(nodes, "pending")).watch;
+    const store = new WatchStateStore();
+    onTestFinished(() => store.close());
+    const advance = async (hour: string) => {
+      const engine = new WatchEngine({
+        watch,
+        ontology,
+        store,
+        journal: [],
+        timeReachedMs: Date.parse(`2031-05-11T${hour}:30:00Z`),
+        analytics: { query: async () => ({ rows: [], columns: [] }) },
+        recall: { score: () => 0 },
+        judge: { judge: () => ({ fired: false, output: {} }) },
+      });
+      return (await engine.run()).firings;
+    };
+    expect(await advance("09")).toHaveLength(0);
+    expect(await advance("11")).toHaveLength(0);
+    expect(await advance("12")).toHaveLength(alerts);
+    expect(await advance("15")).toHaveLength(0);
+  });
+});
 
 describe("wait, cooldown and persistence deadline validation", () => {
   it.each([
