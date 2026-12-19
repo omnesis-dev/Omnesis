@@ -109,6 +109,7 @@ function completeAnswer() {
   });
   finish("end_turn");
 }
+const directAnswer = process.argv.includes("--complete-answer");
 function finish(reason) {
   if (!busy) return;
   busy = false;
@@ -122,8 +123,8 @@ function finish(reason) {
           model: "fictional-scripted",
         }
       : null;
-  messages.push(...searchStep(sends));
-  if (reason === "end_turn") {
+  if (!directAnswer) messages.push(...searchStep(sends));
+  if (!directAnswer && reason === "end_turn") {
     const quote =
       "The outline separates confirmed decisions from questions for the planning session.";
     emit("agent.tool.start", {
@@ -501,6 +502,14 @@ const server = createServer(async (request, response) => {
         messageId: `assistant-${sends}`,
       });
       const live = { sessionId: "fixture-session", messageId: `assistant-${sends}` };
+      // The keyboard test exercises submission and completion without a tool
+      // presentation holding back the text. The Ask flow streams the full search.
+      if (directAnswer) {
+        partial = "The fictional project is ready. Example reference: PROJECT-42";
+        emit("agent.text.delta", { ...live, delta: partial });
+        finish("end_turn");
+        return;
+      }
       emit("agent.thinking.delta", {
         ...live,
         delta: "Looking for the project outline and anything about its next step.",
@@ -533,7 +542,6 @@ const server = createServer(async (request, response) => {
         messageId: `assistant-${sends}`,
         delta: partial,
       });
-      if (process.argv.includes("--complete-answer")) completeAnswer();
     }, 20);
     return;
   }

@@ -141,6 +141,9 @@ final class DesktopChatReturnKeyTests: XCTestCase {
         do {
             phase = .materialize
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
+            // Accessibility setup yields to AppKit. Reestablish focus on our own window
+            // before checking ownership and locating the composer.
+            if NSApp.keyWindow !== window { window.makeKeyAndOrderFront(nil) }
             phase = .ownedComposerReady
             try await wait {
                 self.observed(.keyMatches, NSApp.keyWindow === window) && self.observed(.windowKey, window.isKeyWindow) &&
@@ -221,6 +224,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             }
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("The fictional", in: hosting))
             let completed = try await observedStatus(fixture.status())
+            XCTAssertEqual(completed.messages.filter { $0.role == "assistant" }.count, 1)
             XCTAssertEqual(completed.creates, 1)
             XCTAssertEqual(completed.sends, 1)
             XCTAssertEqual(completed.cancels, 0)
