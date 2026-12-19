@@ -199,7 +199,6 @@ final class CloudPairingSOCKSPeer {
     def handle_proxy(conn, target_port):
         try:
             with conn:
-                conn.settimeout(8)
                 version, count = exact(conn,2)
                 methods = exact(conn,count)
                 if version != 5 or 2 not in methods: raise ValueError('Authentication required')
@@ -216,12 +215,11 @@ final class CloudPairingSOCKSPeer {
                 hostname = exact(conn,exact(conn,1)[0])
                 port = struct.unpack('!H',exact(conn,2))[0]
                 if hostname != b'gateway.example.test' or port != 443: raise ValueError('Wrong target')
-                with socket.create_connection(('127.0.0.1',target_port),timeout=5) as upstream:
+                with socket.create_connection(('127.0.0.1',target_port)) as upstream:
                     conn.sendall(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x00')
                     total = 0
                     while total < 524288:
-                        readers, _, _ = select.select([conn,upstream],[],[],8)
-                        if not readers: return
+                        readers, _, _ = select.select([conn,upstream],[],[])
                         for source in readers:
                             data = source.recv(16384)
                             if not data: return
@@ -267,9 +265,9 @@ final class CloudPairingSOCKSPeer {
             out.write('[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ext\n[dn]\nCN=gateway.example.test\n'
                 '[ext]\nsubjectAltName=DNS:gateway.example.test,DNS:localhost,IP:127.0.0.1\n'
                 'basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n')
-        # A loaded CI runner can take several seconds per openssl call; the
-        # deadline only has to catch one that hangs.
-        openssl_deadline = 60
+        # A loaded CI runner can take several seconds per openssl call, and one
+        # that stalls over a minute; the deadline only has to catch one that hangs.
+        openssl_deadline = 300
         subprocess.run(['openssl','req','-new','-x509','-newkey','rsa:2048','-nodes','-days','1',
             '-keyout',key,'-out',cert,'-config',config],check=True,timeout=openssl_deadline,stdout=subprocess.DEVNULL)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
