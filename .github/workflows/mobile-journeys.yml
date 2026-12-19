@@ -30,6 +30,7 @@ on:
       - "scripts/run-mobile-journeys.sh"
       - "scripts/synth-gateway.sh"
       - "scripts/ci/xcodebuild-ui-tests.mjs"
+      - "scripts/ci/wait-ios-destination.mjs"
       - "scripts/ci/macos-interactive-job.sh"
       - "scripts/ci/ios-trust-asset-block.sh"
       - "evals/universes/default/agent-demos/**"
@@ -81,7 +82,7 @@ jobs:
           set -euo pipefail
           files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
           shared='^(scripts/(run-mobile-journeys|synth-gateway)\.sh|evals/universes/(default/agent-demos|e2e-minimal)/|\.github/workflows/mobile-journeys\.yml)'
-          ios_only='^(ios/|scripts/ci/(xcodebuild-ui-tests\.mjs|macos-interactive-job\.sh|ios-trust-asset-block\.sh))'
+          ios_only='^(ios/|scripts/ci/(xcodebuild-ui-tests\.mjs|wait-ios-destination\.mjs|macos-interactive-job\.sh|ios-trust-asset-block\.sh))'
           ios=false
           android=false
           if grep -Eq "$ios_only|$shared" <<<"$files"; then ios=true; fi
@@ -197,9 +198,9 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'android')) }}
     runs-on: macos-26
     # About 5 min of setup, then a clean build and eight UI tests: 8 to 21 min
-    # measured. A runner that fails to initialize costs about 3 min before its
-    # one retry. The limit stops a hung simulator or xcodebuild from holding
-    # the runner.
+    # measured. A runner that fails to initialize costs about 3 min, and a
+    # simulator Xcode cannot find about 1 min, before their one shared retry.
+    # The limit stops a hung simulator or xcodebuild from holding the runner.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -239,11 +240,22 @@ jobs:
           (cd ios && xcodegen generate)
           scripts/ci/resolve-ios-packages.sh OmnesisDemoUITests
 
+      - name: Wait for Xcode to discover the simulator
+        # A phone CoreSimulator reports as booted can still be missing from
+        # Xcode's destinations; xcodebuild then exits 70 before building.
+        run: |
+          node scripts/ci/wait-ios-destination.mjs "platform=iOS Simulator,id=$OMNESIS_IOS_UDID" \
+            -project ios/Omnesis.xcodeproj \
+            -scheme OmnesisDemoUITests \
+            -clonedSourcePackagesDirPath "$PWD/ios/build/packages" \
+            -disableAutomaticPackageResolution
+
       - name: lane [ios-cloud-pairing-interactions]
         # The bounded Demo simulator scene uses the production views and models.
         # These XCUI actions complement the real gateway and TLS journey tests.
-        # A UI test runner that fails to initialize before any test runs gets
-        # one more attempt; a test failure fails the step at once.
+        # A UI test runner that fails to initialize, or a simulator Xcode
+        # loses, before any test runs gets one more attempt; a test failure
+        # fails the step at once.
         run: |
           mkdir -p "${{ runner.temp }}/cloud-pairing"
           node scripts/ci/xcodebuild-ui-tests.mjs \

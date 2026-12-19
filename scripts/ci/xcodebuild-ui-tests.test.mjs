@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 const script = fileURLToPath(new URL("./xcodebuild-ui-tests.mjs", import.meta.url));
+const scripts = fileURLToPath(new URL("..", import.meta.url));
+const DESTINATION = "platform=iOS Simulator,id=00000000-0000-0000-0000-000000000017";
 const sandboxes = [];
 
 afterEach(() => {
@@ -36,11 +38,21 @@ afterEach(() => {
  * - `passed`: every test passes (exit 0);
  * - `failed`: a test fails (exit 65);
  * - `runner-mid-run`: a test ran, then the relaunched runner failed to
- *   initialize (exit 65).
+ *   initialize (exit 65);
+ * - `lost`: Xcode cannot find the simulator and runs nothing (exit 70);
+ * - `unsupported`: another refusal with the same exit status (exit 70).
+ *
+ * `-showdestinations` lists the simulator and records a `discover` call.
  */
 const STAND_IN = String.raw`#!/usr/bin/env bash
 set -eu
 args=("$@")
+if [[ " $* " == *" -showdestinations "* ]]; then
+  echo "discover $*" >> "$TEST_CALLS"
+  echo "Available destinations for the \"OmnesisDemoUITests\" scheme:"
+  echo "{ platform:iOS Simulator, id:00000000-0000-0000-0000-000000000017, OS:26.5, name:iPhone 17 }"
+  exit 0
+fi
 bundle=""
 for ((i = 0; i < ${"$"}{#args[@]}; i++)); do
   if [[ "${"$"}{args[i]}" == -resultBundlePath ]]; then bundle="${"$"}{args[i + 1]}"; fi
@@ -85,6 +97,13 @@ case "$outcome" in
     echo "	OmnesisDemoUITests-Runner (30457) encountered an error (The test runner failed to initialize for UI testing. (Underlying Error: Timed out waiting for AX loaded notification))"
     echo "** TEST FAILED **"
     exit 65 ;;
+  lost)
+    echo "xcodebuild: error: Unable to find a device matching the provided destination specifier:" >&2
+    echo "		{ platform:iOS Simulator, id:00000000-0000-0000-0000-000000000017 }" >&2
+    exit 70 ;;
+  unsupported)
+    echo "xcodebuild: error: Failed to build project Omnesis with scheme OmnesisDemoUITests." >&2
+    exit 70 ;;
 esac
 `;
 
@@ -93,15 +112,22 @@ esac
  * picks the wrapper's path: the checkout's own, or a copy reached through a
  * symlinked directory, as every path under macOS's temporary directory is.
  */
-function run(outcomes, { entry = "checkout" } = {}) {
+function run(outcomes, { entry = "checkout", destination = DESTINATION } = {}) {
   const sandbox = mkdtempSync(join(tmpdir(), "omnesis-xcodebuild-ui-tests-"));
   sandboxes.push(sandbox);
   let wrapper = script;
   if (entry === "symlinked") {
-    mkdirSync(join(sandbox, "real"));
-    copyFileSync(script, join(sandbox, "real", "xcodebuild-ui-tests.mjs"));
+    mkdirSync(join(sandbox, "real", "ci"), { recursive: true });
+    mkdirSync(join(sandbox, "real", "lib"));
+    for (const file of [
+      "ci/xcodebuild-ui-tests.mjs",
+      "ci/wait-ios-destination.mjs",
+      "lib/is-entry-script.mjs",
+    ]) {
+      copyFileSync(join(scripts, file), join(sandbox, "real", file));
+    }
     symlinkSync(join(sandbox, "real"), join(sandbox, "linked"));
-    wrapper = join(sandbox, "linked", "xcodebuild-ui-tests.mjs");
+    wrapper = join(sandbox, "linked", "ci", "xcodebuild-ui-tests.mjs");
   }
   const bin = join(sandbox, "bin");
   const results = join(sandbox, "results");
@@ -122,6 +148,9 @@ function run(outcomes, { entry = "checkout" } = {}) {
       "test",
       "-scheme",
       "OmnesisDemoUITests",
+      "-destination",
+      destination,
+      "-disableAutomaticPackageResolution",
       "-resultBundlePath",
       bundle,
     ],
@@ -141,10 +170,14 @@ function run(outcomes, { entry = "checkout" } = {}) {
     log: readFileSync(log, "utf8"),
     bundle,
     keptBundle: join(results, "cloud-pairing-runner-not-initialized.xcresult"),
+    lostBundle: join(results, "cloud-pairing-destination-lost.xcresult"),
   };
 }
 
-const ARGS = "test -scheme OmnesisDemoUITests -resultBundlePath";
+const ARGS = `test -scheme OmnesisDemoUITests -destination ${DESTINATION} -disableAutomaticPackageResolution -resultBundlePath`;
+/** Each call's outcome, or `discover` for a destination query. */
+const played = (result) =>
+  result.calls.map((call) => (call.startsWith("discover ") ? "discover" : call.split(" => ")[1]));
 
 describe.skipIf(process.platform === "win32")("scripts/ci/xcodebuild-ui-tests.mjs", () => {
   it("runs xcodebuild once with its own arguments and logs what it printed", () => {
@@ -185,7 +218,7 @@ describe.skipIf(process.platform === "win32")("scripts/ci/xcodebuild-ui-tests.mj
     const result = run(["runner", "runner", "passed"]);
     expect(result.status).toBe(65);
     expect(result.calls.map((call) => call.split(" => ")[1])).toEqual(["runner", "runner"]);
-    expect(result.stderr).toContain("failed to initialize again; not retrying");
+    expect(result.stderr).toContain("failed to initialize on the second attempt; not retrying");
   });
 
   it("does not retry a test failure", () => {
@@ -200,6 +233,58 @@ describe.skipIf(process.platform === "win32")("scripts/ci/xcodebuild-ui-tests.mj
     const result = run(["runner-mid-run", "passed"]);
     expect(result.status).toBe(65);
     expect(result.calls.map((call) => call.split(" => ")[1])).toEqual(["runner-mid-run"]);
+  });
+
+  it("waits for a lost simulator and runs once more, keeping both result bundles", () => {
+    const result = run(["lost", "passed"]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(played(result)).toEqual(["lost", "discover", "passed"]);
+    // The query is for the scheme and packages under test.
+    expect(result.calls[1]).toBe(
+      "discover -project Omnesis.xcodeproj -showdestinations -scheme OmnesisDemoUITests -disableAutomaticPackageResolution",
+    );
+    expect(readFileSync(join(result.lostBundle, "attempt"), "utf8")).toBe("attempt 1\n");
+    expect(readFileSync(join(result.bundle, "attempt"), "utf8")).toBe("attempt 2\n");
+    expect(result.log).toContain("Unable to find a device matching");
+    expect(result.log).toContain("running xcodebuild once more");
+    expect(result.log).toContain("** TEST SUCCEEDED **");
+  });
+
+  it("fails when Xcode loses the simulator a second time", () => {
+    const result = run(["lost", "lost", "passed"]);
+    expect(result.status).toBe(70);
+    expect(played(result)).toEqual(["lost", "discover", "lost"]);
+    expect(result.stderr).toContain(
+      "Xcode could not find the simulator on the second attempt; not retrying",
+    );
+  });
+
+  it("gives a lost simulator and a runner that never initialized one retry between them", () => {
+    const lostFirst = run(["lost", "runner", "passed"]);
+    expect(lostFirst.status).toBe(65);
+    expect(played(lostFirst)).toEqual(["lost", "discover", "runner"]);
+    const runnerFirst = run(["runner", "lost", "passed"]);
+    expect(runnerFirst.status).toBe(70);
+    expect(played(runnerFirst)).toEqual(["runner", "lost"]);
+  });
+
+  it("does not retry a test failure after recovering a lost simulator", () => {
+    const result = run(["lost", "failed", "passed"]);
+    expect(result.status).toBe(65);
+    expect(played(result)).toEqual(["lost", "discover", "failed"]);
+  });
+
+  it("keeps xcodebuild's status when the simulator cannot be waited for", () => {
+    const result = run(["lost", "passed"], { destination: "generic/platform=iOS Simulator" });
+    expect(result.status).toBe(70);
+    expect(played(result)).toEqual(["lost"]);
+    expect(result.stderr).toContain("not running xcodebuild again");
+  });
+
+  it("does not retry another refusal with the same exit status", () => {
+    const result = run(["unsupported", "passed"]);
+    expect(result.status).toBe(70);
+    expect(played(result)).toEqual(["unsupported"]);
   });
 
   it("refuses to run without a log file and xcodebuild arguments", () => {

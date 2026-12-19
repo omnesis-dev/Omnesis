@@ -25,8 +25,8 @@
 # A journey that fails is retried once (OMNESIS_JOURNEY_RETRIES), because
 # simulators and emulators have known one-off flakes; a journey that fails
 # every attempt fails the run. On iOS, an XCTest runner that fails to
-# initialize before any journey starts gets one more xcodebuild run. The
-# screen is recorded for the whole run.
+# initialize, or a simulator Xcode cannot find, before any journey starts gets
+# one more xcodebuild run. The screen is recorded for the whole run.
 # Everything worth reading after a failure lands in OMNESIS_JOURNEY_ARTIFACTS:
 # the recording, per-failure screenshots, test reports / the xcresult bundle,
 # the iOS app's touch log, the simulator's trust service and network state
@@ -242,6 +242,11 @@ print(json.dumps({"gatewayURL": os.environ["URL"], "token": os.environ["TOKEN"],
 
   local recording="$ARTIFACTS/ios-journeys-$phase.mp4"
   local result="$ARTIFACTS/ios-journeys-$phase.xcresult"
+  # A phone CoreSimulator reports as booted can still be missing from Xcode's
+  # destinations; xcodebuild then exits 70 before running anything.
+  node "$ROOT/scripts/ci/wait-ios-destination.mjs" "platform=iOS Simulator,id=$udid" \
+    -project "$ROOT/ios/Omnesis.xcodeproj" -scheme OmnesisDemoUITests \
+    "${IOS_PACKAGE_FLAGS[@]}" || return 1
   # Every TLS handshake in the simulator waits on its trust service, which
   # replaces its trust store when it gets a new one from Apple (#1206). CI
   # keeps it from getting any (`scripts/ci/ios-trust-asset-block.sh`); a run
@@ -264,9 +269,9 @@ print(json.dumps({"gatewayURL": os.environ["URL"], "token": os.environ["TOKEN"],
     "$ARTIFACTS/network-stalls" >/dev/null 2>&1 &
   local watcher=$!
   # The full xcodebuild output goes to the artifacts; the console keeps the
-  # test verdicts and errors. A UI test runner that fails to initialize before
-  # any journey starts gets one more attempt (`xcodebuild-ui-tests.mjs`, which
-  # says so on stderr); a journey that fails is retried by xcodebuild itself.
+  # test verdicts and errors. A UI test runner that fails to initialize, or a
+  # simulator Xcode loses, before any journey starts gets one more attempt
+  # (`xcodebuild-ui-tests.mjs`, which says so on stderr); a journey that fails is retried by xcodebuild itself.
   local status=0
   set +e
   TEST_RUNNER_OMNESIS_JOURNEY_CONFIG="$config" node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" \
