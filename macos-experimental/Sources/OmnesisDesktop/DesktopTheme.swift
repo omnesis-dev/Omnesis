@@ -123,7 +123,6 @@ private struct DesktopThemeModifier: ViewModifier {
         else {
             content
                 .environment(\.desktopThemeApplied, true)
-                .preferredColorScheme(appearance.colorScheme)
                 .toolbarColorScheme(appearance.colorScheme, for: .windowToolbar)
                 .toolbarBackground(DesktopTheme.toolbarCanvas(appearance.colorScheme ?? systemScheme), for: .windowToolbar)
                 .toolbarBackground(.visible, for: .windowToolbar)

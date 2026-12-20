@@ -221,7 +221,7 @@ struct DesktopPersonView: View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             Text("Seen in").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             HStack(spacing: 6) {
-                ForEach(sources, id: \.type) { source in
+                ForEach(sources.filter { $0.art.image != nil }, id: \.type) { source in
                     DesktopIdentityIcon(art: source.art, size: 20).help(source.name)
                 }
             }
