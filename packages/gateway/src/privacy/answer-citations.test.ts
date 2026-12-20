@@ -59,6 +59,24 @@ describe("answerCitationFromDocRef", () => {
   });
 });
 
+describe("answerCitationFromDocRef on an event", () => {
+  const event = {
+    documentId: "doc-1",
+    sourceType: "invented-calendar",
+    ts: Date.parse("2027-03-01T08:00:00Z"),
+  };
+
+  it("dates it when it takes place, not when its entry was created", () => {
+    expect(
+      answerCitationFromDocRef({ ...event, eventAt: Date.parse("2027-03-12T10:00:00Z") }).timestamp,
+    ).toBe("2027-03-12T10:00:00.000Z");
+  });
+
+  it("gives no date when no single instant describes it", () => {
+    expect(answerCitationFromDocRef({ ...event, eventAt: null })).not.toHaveProperty("timestamp");
+  });
+});
+
 describe("answerCitationFromDocRef safety", () => {
   it("flattens a title to one line without control characters", () => {
     const citation = answerCitationFromDocRef({
