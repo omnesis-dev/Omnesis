@@ -29,56 +29,6 @@ struct DesktopDocumentPeopleSummary: Decodable, Equatable {
     let total: Int
 }
 
-/// `GET /people/:id`: the person, with the lifetime scores the shared `PersonDetail` leaves out.
-struct DesktopPersonRecord: Decodable {
-    let person: PersonDetail
-    let inboundScore: Double?
-    let outboundScore: Double?
-
-    private enum CodingKeys: String, CodingKey { case inboundScore, outboundScore }
-
-    init(from decoder: Decoder) throws {
-        person = try PersonDetail(from: decoder)
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        inboundScore = try container.decodeIfPresent(Double.self, forKey: .inboundScore)
-        outboundScore = try container.decodeIfPresent(Double.self, forKey: .outboundScore)
-    }
-}
-
-/// How often the owner and a person write to each other, as the portal shows it.
-struct DesktopInteraction: Equatable {
-    let recent: (inbound: Double?, outbound: Double?, score: Double?)
-    let lifetime: (inbound: Double?, outbound: Double?, score: Double?)
-    let inboundCount: Int
-    let outboundCount: Int
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.inboundCount == rhs.inboundCount && lhs.outboundCount == rhs.outboundCount
-            && lhs.recent.score == rhs.recent.score && lhs.lifetime.score == rhs.lifetime.score
-    }
-
-    /// Nil when nothing was computed for this person yet.
-    init?(person: PersonDetail, inboundScore: Double?, outboundScore: Double?) {
-        guard Self.format(person.interactionScoreRecent) != nil else { return nil }
-        recent = (person.inboundScoreRecent, person.outboundScoreRecent, person.interactionScoreRecent)
-        lifetime = (inboundScore, outboundScore, person.interactionScore)
-        inboundCount = person.inboundCount ?? 0
-        outboundCount = person.outboundCount ?? 0
-    }
-
-    /// Scores are fractions, usually small: three decimals above 0.01, scientific below, nil for none.
-    static func format(_ score: Double?) -> String? {
-        guard let score, score > 0 else { return nil }
-        if score >= 0.01 { return String(format: "%.3f", score) }
-        return String(format: "%.1e", score)
-    }
-
-    static func line(_ values: (inbound: Double?, outbound: Double?, score: Double?)) -> String? {
-        guard let score = format(values.score) else { return nil }
-        return "In \(format(values.inbound) ?? "0") · Out \(format(values.outbound) ?? "0") · Score \(score)"
-    }
-}
-
 /// A merge rule in words: which two identities it joins, and whether the owner or Omnesis made it.
 enum DesktopMergeRuleText {
     static func sides(_ rule: MergeRule) -> String {
@@ -98,7 +48,6 @@ enum DesktopMergeRuleText {
 @MainActor @Observable
 final class DesktopPersonModel {
     var person: PersonDetail?
-    var interaction: DesktopInteraction?
     var documents: [DesktopPersonDocument] = []
     var documentsLoaded = false
     var annotations: [Annotation] = []
@@ -116,12 +65,11 @@ final class DesktopPersonModel {
     private(set) var loadingMore = false
 
     init(person: PersonDetail? = nil, documents: [DesktopPersonDocument] = [], rules: [MergeRule] = [],
-         annotations: [Annotation] = [], interaction: DesktopInteraction? = nil) {
+         annotations: [Annotation] = []) {
         self.person = person
         self.documents = documents
         self.rules = rules
         self.annotations = annotations
-        self.interaction = interaction ?? person.flatMap { DesktopInteraction(person: $0, inboundScore: nil, outboundScore: nil) }
         documentsLoaded = person != nil
         loaded = person != nil
     }
@@ -133,7 +81,7 @@ final class DesktopPersonModel {
             let (record, annotations, rules, developer) = try await context.perform { api in
                 let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
                 let path = try "people/" + pathPart(id)
-                async let record: DesktopPersonRecord = api.request("GET", path)
+                async let record: PersonDetail = api.request("GET", path)
                 async let annotations = Self.optional { try await client.getPersonAnnotations(id: id) }
                 async let rules = Self.optional { () -> RulePage in try await api.request("GET", path + "/merge-rules?limit=25") }
                 async let developer = Self.optional { () -> Bool in
@@ -144,8 +92,7 @@ final class DesktopPersonModel {
                 return try await (record, annotations, rules, developer)
             }
             guard !Task.isCancelled else { return }
-            person = record.person
-            interaction = DesktopInteraction(person: record.person, inboundScore: record.inboundScore, outboundScore: record.outboundScore)
+            person = record
             self.annotations = annotations?.annotations ?? []
             annotationsPage = annotations?.pageInfo
             self.rules = rules?.rules ?? []

@@ -299,7 +299,6 @@ struct DesktopPersonIdentities {
         let value: String
         let detail: String
         let symbol: String
-        let sourceId: String?
     }
 
     let kinds: [Kind]
@@ -329,7 +328,7 @@ struct DesktopPersonIdentities {
                 let kind = Self.kindLabel(alias.aliasType)
                 let detail = alias.sourceId.map { "\(kind) · seen in \(source($0).name)" } ?? kind
                 let symbol = Self.order.first { $0.type == alias.aliasType }?.symbol ?? "number"
-                return Alias(id: alias.id, value: alias.alias, detail: detail, symbol: symbol, sourceId: alias.sourceId)
+                return Alias(id: alias.id, value: alias.alias, detail: detail, symbol: symbol)
             }
         var seen = Set<String>()
         let ids = person.aliases.compactMap(\.sourceId) + documents.compactMap(\.sourceId)

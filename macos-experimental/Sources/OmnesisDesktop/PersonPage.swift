@@ -112,9 +112,6 @@ struct DesktopPersonView: View {
             }
             .accessibilityIdentifier("person-rules")
         }
-        if let interaction = model.interaction {
-            DesktopPersonInteractionSection(interaction: interaction)
-        }
         DesktopPersonDocumentsSection(
             person: person, documents: model.documents, loaded: model.documentsLoaded, hasMore: model.hasMoreDocuments,
             loadingMore: model.loadingMore,
@@ -193,15 +190,24 @@ struct DesktopPersonView: View {
     @ViewBuilder private func identities(_ person: PersonDetail) -> some View {
         let identities = DesktopPersonIdentities(person: person, documents: model.documents) { store.sourceIdentity($0) }
         if !identities.kinds.isEmpty || !identities.sources.isEmpty {
-            DesktopSection(title: person.isSelf ? "How you appear" : "How they appear") {
-                DesktopRowList(items: identities.aliases) { alias in
-                    DesktopListRow(title: alias.value, detail: alias.detail, art: DesktopIdentityArt(symbol: alias.symbol)) {
-                        if let sourceId = alias.sourceId {
-                            DesktopIdentityIcon(art: store.sourceIdentity(sourceId).art, size: 16)
-                                .help(store.sourceIdentity(sourceId).name)
+            DesktopSection(title: identities.aliases.isEmpty ? nil : "Aliases") {
+                DesktopFlowLayout(spacing: 5) {
+                    ForEach(identities.aliases) { alias in
+                        HStack(spacing: 5) {
+                            Image(systemName: alias.symbol).font(.system(size: 10)).accessibilityHidden(true)
+                            Text(verbatim: alias.value).font(.system(size: 11, design: .monospaced))
+                                .textSelection(.enabled)
                         }
+                        .foregroundStyle(DesktopTheme.secondary)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .frame(maxWidth: 320).fixedSize(horizontal: false, vertical: true)
+                        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(DesktopTheme.border))
+                        .help(alias.detail)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(alias.value)
+                        .accessibilityValue(alias.detail)
+                        .accessibilityIdentifier("person-alias-" + alias.id)
                     }
-                    .accessibilityIdentifier("person-alias-" + alias.id)
                 }
                 if !identities.sources.isEmpty {
                     seenIn(identities.sources)

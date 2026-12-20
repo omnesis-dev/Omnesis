@@ -218,7 +218,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
         try await render(DesktopPersonView(selection: DesktopPersonSelection(id: "p0", name: "Alex Example"),
                                            model: DesktopPersonModel(person: person, documents: documents)), "library-person-self") {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-you", in: $0))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("How you appear", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Aliases", in: $0))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("How they appear", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("alex@example.org", in: $0))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-seen-in", in: $0))
