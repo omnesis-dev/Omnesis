@@ -157,30 +157,35 @@ struct AskActivityCard: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+        // Keep the rail, header and rolling slot aligned with the portal's .agent-ephemeral.
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: AgentToolCards.symbol(for: call.tool))
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(DesktopTheme.accent)
-                    .frame(width: 20, height: 20)
-                    .background(DesktopTheme.accent.opacity(0.12), in: Circle())
-                Text(AgentToolCards.label(for: call.tool)).font(DesktopDesignTokens.Typography.metadata.weight(.semibold))
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(DesktopTheme.accent)
+                    .frame(width: 14)
+                Text(AgentToolCards.label(for: call.tool)).font(.system(size: 11, weight: .semibold))
+                    .layoutPriority(1)
                     .foregroundStyle(DesktopTheme.secondary)
                 if let scoped = AskActivityContent.scopedSource(call) {
                     AskSourceIcon(sourceId: scoped, size: 14)
                 }
                 let argument = AskActivityContent.argument(call)
                 if !argument.isEmpty {
-                    Text(argument).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)
+                    Text(argument).font(.system(size: 11, design: .monospaced)).foregroundStyle(DesktopTheme.tertiary)
                         .lineLimit(1).truncationMode(.tail)
                 }
-                if call.result == nil { DesktopActivityIndicator().controlSize(.mini) }
+                Spacer(minLength: 0)
+                if call.result == nil { AskActivitySpinner() }
             }
             if call.result != nil, !lines.isEmpty {
                 AskRollingSlot(lines: lines, index: frozen ? (currentIndex ?? 0) : currentIndex)
-                    .padding(.leading, 28)
             }
         }
+        .padding(.vertical, 4)
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) { Rectangle().fill(DesktopTheme.accent.opacity(0.5)).frame(width: 2) }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("ask-tool-activity")
         .accessibilityLabel(Text("\(AgentToolCards.label(for: call.tool)) \(AskActivityContent.argument(call))"))
     }
 
@@ -227,11 +232,27 @@ struct AskActivityCard: View {
     }
 }
 
+private struct AskActivitySpinner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.askActivityFrozen) private var frozen
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion || frozen)) { context in
+            let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.8) / 0.8
+            Circle().stroke(DesktopTheme.accent.opacity(0.25), lineWidth: 1.5)
+                .overlay(Circle().trim(from: 0, to: 0.25).stroke(DesktopTheme.accent, lineWidth: 1.5)
+                    .rotationEffect(.degrees(reduceMotion || frozen ? -135 : phase * 360)))
+        }
+        .frame(width: 10, height: 10)
+        .accessibilityHidden(true)
+    }
+}
+
 /// One line tall; each result slides up into view in turn.
 private struct AskRollingSlot: View {
     let lines: [AskActivityLine]
     let index: Int?
-    private let height: CGFloat = 20
+    private let height: CGFloat = 18
 
     var body: some View {
         VStack(spacing: 0) {
@@ -242,7 +263,7 @@ private struct AskRollingSlot: View {
                     } else if let symbol = line.symbol {
                         Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(DesktopTheme.tertiary).frame(width: 14)
                     }
-                    Text(line.text).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    Text(line.text).font(.system(size: 11)).foregroundStyle(DesktopTheme.secondary)
                         .lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
                 }.frame(height: height)
