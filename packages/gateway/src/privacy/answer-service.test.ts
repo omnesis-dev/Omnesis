@@ -7,6 +7,7 @@ import { BACKGROUND_RATE_LIMIT_PATIENCE } from "@omnesis/core";
 
 import { waitForAnswerSubmission } from "../mcp/answer-wait.js";
 import { directWriteGate } from "../write-gate.js";
+import { LiveAnswerTranscripts } from "./answer-live.js";
 import { AgentError } from "../agent/service.js";
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
 import {
@@ -1190,6 +1191,65 @@ describe("AnswerService", () => {
       reviewGate.resolve();
     }
     await expect(answer).resolves.toMatchObject({ status: "released" });
+  });
+
+  it("holds a live transcript for a running turn and lets it go once the trace is stored", async () => {
+    const liveTranscripts = new LiveAnswerTranscripts();
+    const heldDuringTurn: boolean[] = [];
+    const taskIdOf = () =>
+      db.prepare<[], { id: string }>("SELECT id FROM answer_tasks ORDER BY rowid DESC").get()!.id;
+    const fail = { next: false };
+    const service = new AnswerService({
+      db,
+      writeGate: directWriteGate(db),
+      agent: {
+        generateReadOnlyAnswerCandidate: vi.fn(
+          async (_question, _history, _signal, onTrace, options) => {
+            options?.live?.begin({
+              provider: "synthetic-provider",
+              model: "synthetic-model",
+              read: () => [{ role: "user", parts: [{ kind: "text", text: "Invented question" }] }],
+            });
+            heldDuringTurn.push(liveTranscripts.read(taskIdOf())?.messages.length === 1);
+            onTrace?.({
+              provider: "synthetic-provider",
+              model: "synthetic-model",
+              sessionId: "trace-session",
+              messages: [],
+              subagentEvents: [],
+              terminalStopReason: fail.next ? "error" : "end_turn",
+            });
+            if (fail.next) throw new Error("synthetic model failure");
+            return { answer: "An invented answer.", citations: [] };
+          },
+        ),
+      },
+      reviewer: {
+        review: vi.fn(async () => {
+          // Reviewing starts after the trace is stored: nothing is held live.
+          heldDuringTurn.push(liveTranscripts.read(taskIdOf()) !== null);
+          throw new Error("synthetic reviewer stop");
+        }),
+      },
+      policyStore: {
+        get: async () => ({ policy: "Synthetic policy", revision: "policy-a", updatedAt: 1 }),
+        runIfRevision: async (_revision, operation) => operation(),
+      },
+      liveTranscripts,
+      now: () => 1_000,
+      idGen: (kind) => `${kind}-${++id}`,
+    });
+
+    await service.answer(request).catch(() => undefined);
+    expect(heldDuringTurn).toEqual([true, false]);
+    expect(liveTranscripts.read(taskIdOf())).toBeNull();
+
+    fail.next = true;
+    await expect(
+      service.answer({ ...request, idempotencyKey: "live-transcript-failure" }),
+    ).rejects.toThrow("synthetic model failure");
+    expect(heldDuringTurn).toEqual([true, false, true]);
+    expect(liveTranscripts.read(taskIdOf())).toBeNull();
   });
 
   it("persists a partial trusted trace before marking a failed answer", async () => {

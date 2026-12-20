@@ -1860,6 +1860,14 @@ export const listPrivacyExchanges = (
     { query: { limit, cursor, includeAgentTracesTaskId } },
   );
 
+// An answer's agent transcript while its turn runs: the transcript so far, and
+// the address of its live feed (server-sent events: snapshot, begin, messages,
+// done, beat). Both answer 404 where the gateway holds none for the task.
+export const getPrivacyLiveAnswer = (taskId) =>
+  privacyRequest("GET", `/admin/privacy/answers/${encodeURIComponent(taskId)}/live`);
+export const privacyLiveAnswerEventsUrl = (taskId) =>
+  `/admin/privacy/answers/${encodeURIComponent(taskId)}/live/events`;
+
 export const listPrivacyAuditEvents = (conversationId, { limit = 50, cursor } = {}) =>
   privacyRequest(
     "GET",

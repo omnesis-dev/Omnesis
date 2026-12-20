@@ -689,3 +689,33 @@ export interface PrivacyReviewerHealth {
   recentOperationalFailureCount: number;
   lastFailureAt: number | null;
 }
+
+/**
+ * The transcript of an answer's agent turn while it runs, for the owner's
+ * audit view. `messages` has the shape of `PrivacyAnswerAgentTrace.messages`,
+ * so a client renders it with the transcript view it already has. Held in the
+ * gateway's memory only until the turn's trace is stored: once that happens
+ * the exchange carries the trace and this is gone.
+ */
+export interface PrivacyLiveAnswerTranscript {
+  taskId: string;
+  state: "running" | "done";
+  startedAt: number;
+  finishedAt: number | null;
+  /** The model running the turn; null until the turn reaches it. */
+  provider: string | null;
+  model: string | null;
+  messages: unknown[];
+  /** Observable parts left out to stay within the transcript's bounds. */
+  omittedParts: number;
+}
+
+/**
+ * One change to a live transcript: every message from index `from` on is
+ * replaced by `messages`, which may be fewer or more than were there.
+ */
+export interface PrivacyLiveAnswerMessages {
+  from: number;
+  messages: unknown[];
+  omittedParts: number;
+}

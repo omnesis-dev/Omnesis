@@ -87,6 +87,7 @@ import type { BriefItemReactor } from "../../brain/observations/brief-reactions.
 import type { AnswerService } from "../../privacy/answer-service.js";
 import type { PrivacyReviewer } from "../../privacy/reviewer.js";
 import type { PrivacyAdminService } from "../../privacy/admin-service.js";
+import type { LiveAnswerTranscripts } from "../../privacy/answer-live.js";
 import type { AppEnv, AuthContext, RouteApp } from "./types.js";
 import type { Context } from "hono";
 
@@ -240,6 +241,8 @@ export interface AgentRoutesDeps {
   privacyReviewer?: PrivacyReviewer;
   /** Trusted operator facade for policy, approval, and release-audit routes. */
   privacyAdminService?: PrivacyAdminService;
+  /** The transcripts of answers whose agent turn is running. */
+  liveAnswerTranscripts?: LiveAnswerTranscripts;
   /**
    * Optional reason the harness is disabled. When `agentService` is
    * undefined and this is set, the 503 carries this text so the portal
