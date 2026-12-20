@@ -1,0 +1,431 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { CredentialPersistError, createLogger, oauthCallbackHost } from "@omnesis/core";
+import { AuthFailure, config as configSchema } from "@omnesis/source-sdk";
+import { SyncError } from "@omnesis/types";
+import { PortabilityClient } from "./portability-api.js";
+import { ALL_SCOPES, PRODUCTS, productLabel, productResource } from "./products.js";
+import {
+  TOKEN_ENDPOINT,
+  applyTokenResponse,
+  loadClientCredentials,
+  postTokenForm,
+  readGrant,
+  writeGrant,
+} from "./tokens.js";
+import type { Product } from "./products.js";
+import type { AuthNotice, AuthResult, AuthSession, FieldsChallenge } from "@omnesis/source-sdk";
+import type { AddressInfo } from "node:net";
+import type { FetchLike, StoredGrant, TokenResponse } from "./tokens.js";
+
+const log = createLogger("provider:google-activity");
+
+const AUTHORIZE_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
+
+const CALLBACK_PATH = "/oauth2callback";
+/** How long the loopback listener waits for the browser before giving up. */
+const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
+/** A consent shorter than this is worth a word at connect time. */
+const SHORT_CONSENT_MS = 60 * 24 * 60 * 60 * 1000;
+
+const ACCOUNT_PATTERN = "^[^\\s@/\\\\]+@[^\\s@/\\\\]+\\.[^\\s@/\\\\]+$";
+
+/** What the tests substitute for Google and for the wait. */
+export interface AuthenticateDeps {
+  fetch?: FetchLike;
+  tokenEndpoint?: string;
+  apiBaseUrl?: string;
+  /** The loopback port to listen on. Defaults to any free one. */
+  port?: number;
+  timeoutMs?: number;
+}
+
+const ACCOUNT_CHALLENGE: FieldsChallenge = {
+  kind: "fields",
+  title: "Which Google account is this?",
+  instructions:
+    "Enter the address of the Google account whose activity you want. Google does not tell " +
+    "Omnesis which account signs in for this kind of access, so this is how the connection " +
+    "is named. Sign in with the same account on the next screen.",
+  schema: configSchema.object({
+    account: configSchema.string({
+      label: "Google account email",
+      required: true,
+      placeholder: "you@example.com",
+      pattern: ACCOUNT_PATTERN,
+      patternHint: "Must be an email address",
+    }),
+  }),
+};
+
+function normalizeAccount(value: string | undefined): string | null {
+  const account = value?.trim().toLowerCase();
+  return account && new RegExp(ACCOUNT_PATTERN, "u").test(account) ? account : null;
+}
+
+/**
+ * The name this connection is stored under.
+ *
+ * A Data Portability token is opaque and Google refuses to pair these scopes
+ * with one that would name the account, so the owner says which account it
+ * is. The answer becomes Google's `login_hint`, which preselects that account
+ * at sign-in; it cannot be checked afterwards.
+ */
+async function resolveAccount(session: AuthSession): Promise<string> {
+  if (session.accountId) return session.accountId;
+  const supplied = normalizeAccount(session.supplied.account);
+  if (supplied) return supplied;
+  if (!session.canShow("fields")) {
+    throw new AuthFailure(
+      "unsupported",
+      "This client cannot ask which Google account to connect.",
+      { remedy: "Add the source from the portal or an updated CLI." },
+    );
+  }
+  const answer = await session.ask(ACCOUNT_CHALLENGE);
+  const account = normalizeAccount(answer.account);
+  if (!account) {
+    throw new AuthFailure("credential-rejected", "That is not an email address.", {
+      remedy: "Start again and enter the Google account's email address.",
+    });
+  }
+  return account;
+}
+
+interface CallbackListener {
+  readonly port: number;
+  /** The authorization the browser delivered here, or why it will not arrive. */
+  readonly result: Promise<{ code: string; state?: string }>;
+  close(): void;
+}
+
+function callbackFailure(error: string): AuthFailure {
+  if (error === "access_denied") {
+    return new AuthFailure("denied", "The Google authorization was declined.", {
+      remedy: "Start the connection again and approve the access Omnesis asks for.",
+    });
+  }
+  return new AuthFailure("unknown", `Google refused the authorization: ${error}.`, {
+    remedy:
+      "Check that the Data Portability API is enabled in your Google Cloud project, that its " +
+      "consent screen is published, and that the OAuth client is a Desktop app. This access " +
+      "is offered to accounts in the European Economic Area, Switzerland and the United " +
+      "Kingdom.",
+  });
+}
+
+/**
+ * Bind the loopback listener, and resolve only once it is listening: an owner
+ * who is already signed in can finish Google's screen before a listener bound
+ * afterwards has come up.
+ *
+ * A request is accepted only on the callback path and only with the `state`
+ * this flow minted, so another local process cannot hand it a code.
+ */
+function bindCallbackListener(
+  expectedState: string,
+  port: number,
+  timeoutMs: number,
+): Promise<CallbackListener> {
+  return new Promise<CallbackListener>((bound, bindFailed) => {
+    let settle: {
+      resolve: (value: { code: string; state?: string }) => void;
+      reject: (err: Error) => void;
+    };
+    const result = new Promise<{ code: string; state?: string }>((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+    // Rejected on a bind failure and on the deadline, when the caller may not
+    // be awaiting it.
+    void result.catch(() => {});
+
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const answer = (status: number, body: string): void => {
+        res.writeHead(status, { "Content-Type": "text/plain" });
+        res.end(body);
+      };
+      if (url.pathname !== CALLBACK_PATH) return answer(404, "Not found.");
+      const error = url.searchParams.get("error");
+      const code = url.searchParams.get("code");
+      if (error) {
+        answer(200, "Authentication failed. You can close this tab.");
+        return settle.reject(callbackFailure(error));
+      }
+      if (!code) return answer(400, "Waiting for the Google authorization.");
+      if (url.searchParams.get("state") !== expectedState) {
+        return answer(400, "This authorization belongs to a different sign-in attempt.");
+      }
+      answer(200, "Authentication successful! You can close this tab.");
+      settle.resolve({ code, state: expectedState });
+    });
+
+    server.on("error", (err: NodeJS.ErrnoException) => {
+      server.close();
+      const failure = new AuthFailure(
+        "local-conflict",
+        `The Google sign-in listener could not start: ${err.message}`,
+        { remedy: "Close any other Omnesis sign-in that is running, then try again." },
+      );
+      bindFailed(failure);
+      settle.reject(failure);
+    });
+
+    const deadline = setTimeout(() => {
+      settle.reject(
+        new AuthFailure("timeout", "Nobody completed the Google sign-in in time.", {
+          remedy: "Start the connection again when you are ready to finish it.",
+        }),
+      );
+    }, timeoutMs);
+    deadline.unref?.();
+
+    server.listen(port, oauthCallbackHost("127.0.0.1"), () => {
+      bound({
+        port: (server.address() as AddressInfo).port,
+        result,
+        close: () => {
+          clearTimeout(deadline);
+          // Long enough for the answer that ended this flow to reach the browser.
+          setTimeout(() => server.close(), 100).unref?.();
+        },
+      });
+    });
+  });
+}
+
+function exchangeFailure(status: number, body: TokenResponse): AuthFailure {
+  if (body.error === "invalid_client" || body.error === "unauthorized_client") {
+    return new AuthFailure(
+      "credential-rejected",
+      "Google refused the OAuth client this install presents.",
+      {
+        remedy:
+          "Check the client ID and client secret against the Desktop-app client in your " +
+          "Google Cloud project.",
+      },
+    );
+  }
+  if (body.error === "invalid_grant") {
+    return new AuthFailure("challenge-expired", "The Google authorization code was not accepted.", {
+      remedy: "Start the connection again; a code can be used once, shortly after it is issued.",
+    });
+  }
+  if (status >= 500 || status === 429) {
+    return new AuthFailure("unavailable", `Google's sign-in service answered ${status}.`);
+  }
+  return new AuthFailure(
+    "unknown",
+    `Google refused the token exchange (${body.error ?? `status ${status}`}).`,
+  );
+}
+
+/** A failure of the first Data Portability call, in the terms a connecting owner needs. */
+function accessCheckFailure(err: unknown): AuthFailure {
+  if (err instanceof SyncError && err.kind === "permission") {
+    return new AuthFailure("unavailable", err.message, {
+      remedy:
+        "Enable the Data Portability API and link a billing account in your Google Cloud " +
+        "project, then connect again. The account must be in the European Economic Area, " +
+        "Switzerland or the United Kingdom, and not a child, work or Advanced Protection " +
+        "account.",
+    });
+  }
+  if (err instanceof SyncError && (err.kind === "network" || err.kind === "transient")) {
+    return new AuthFailure("unavailable", err.message);
+  }
+  return new AuthFailure("unknown", err instanceof Error ? err.message : String(err));
+}
+
+/**
+ * Connect a Google account's activity.
+ *
+ * The authorization is caught two ways at once, as the other Google
+ * connection does: a listener on this machine takes the redirect when the
+ * browser is here, and the same redirect is put to the owner as a question, so
+ * a browser on another machine gets through by bringing the address it landed
+ * on back by hand.
+ *
+ * Google's screen is where the owner chooses which products to share and for
+ * how long. A consent for a single export is refused and handed back: it would
+ * import history once and then leave the source failing every later sync.
+ */
+export function authenticate(session: AuthSession): Promise<AuthResult> {
+  return authenticateWith(session, {});
+}
+
+/** {@link authenticate}, with the endpoints its tests substitute. */
+export async function authenticateWith(
+  session: AuthSession,
+  deps: AuthenticateDeps = {},
+): Promise<AuthResult> {
+  const configDir = session.host.configDir;
+  const fetchImpl: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init));
+  // Thrown as the real class: the host routes a missing client to the wizard
+  // that collects one.
+  const creds = await loadClientCredentials(configDir);
+  const accountId = await resolveAccount(session);
+
+  const state = randomUUID();
+  const listener = await bindCallbackListener(
+    state,
+    deps.port ?? 0,
+    deps.timeoutMs ?? AUTH_TIMEOUT_MS,
+  );
+  const redirectUri = `http://127.0.0.1:${listener.port}${CALLBACK_PATH}`;
+  const authUrl = `${AUTHORIZE_ENDPOINT}?${new URLSearchParams({
+    client_id: creds.clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    // Only these: Google refuses an authorization that mixes Data Portability
+    // scopes with any other, or that asks to include earlier grants.
+    scope: ALL_SCOPES.join(" "),
+    access_type: "offline",
+    prompt: "consent",
+    login_hint: accountId,
+    state,
+  }).toString()}`;
+
+  let code: string;
+  try {
+    const delivered = session.ask({
+      kind: "redirect",
+      via: "loopback",
+      title: "Authorize Omnesis in Google",
+      instructions:
+        `Sign in as ${accountId}. Leave ticked the products whose activity you want, and ` +
+        "under how long to give access choose **180 days**: with a single export Omnesis " +
+        "could not keep the activity up to date, and refuses the connection.",
+      url: authUrl,
+    });
+    // Only one of the two is awaited to completion; the other needs a reader.
+    void delivered.catch(() => {});
+    const answer = await Promise.race([listener.result, delivered]);
+    if (answer.state !== undefined && answer.state !== state) {
+      throw new AuthFailure(
+        "unknown",
+        "The Google authorization that came back belongs to a different sign-in attempt.",
+        { remedy: "Close any other Google sign-in you have open, then start this one again." },
+      );
+    }
+    code = answer.code;
+  } finally {
+    listener.close();
+  }
+
+  session.show({ kind: "wait", title: "Finishing the Google authorization" });
+  const now = session.host.now();
+  let exchanged: { status: number; body: TokenResponse };
+  try {
+    exchanged = await postTokenForm(fetchImpl, deps.tokenEndpoint ?? TOKEN_ENDPOINT, {
+      code,
+      client_id: creds.clientId,
+      client_secret: creds.clientSecret,
+      redirect_uri: redirectUri,
+      grant_type: "authorization_code",
+    });
+  } catch (err) {
+    throw new AuthFailure(
+      "unavailable",
+      `Google could not be reached: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  const { status, body } = exchanged;
+  if (status !== 200 || !body.access_token || !body.refresh_token) {
+    throw exchangeFailure(status, body);
+  }
+
+  const previous = await readGrant(configDir, accountId).catch(() => null);
+  let grant: StoredGrant = applyTokenResponse(
+    {
+      refreshToken: body.refresh_token,
+      products: [],
+      connectedAt: previous?.connectedAt ?? now.toISOString(),
+    },
+    body,
+    now,
+  );
+  if (grant.products.length === 0) {
+    throw new AuthFailure("denied", "No product was left ticked on Google's screen.", {
+      remedy: "Start the connection again and leave at least one product ticked.",
+    });
+  }
+
+  const accessToken = body.access_token;
+  const api = new PortabilityClient({
+    fetch: fetchImpl,
+    accessToken: () => Promise.resolve(accessToken),
+    now: () => session.host.now(),
+    ...(deps.apiBaseUrl ? { baseUrl: deps.apiBaseUrl } : {}),
+  });
+  let repeatable: Product[];
+  try {
+    const access = await api.accessTypes();
+    repeatable = grant.products.filter((p) => access.timeBased.includes(productResource(p)));
+    if (repeatable.length === 0 && access.oneTime.length === 0) {
+      // Google named no kind for anything granted; the first export says.
+      repeatable = grant.products;
+    }
+  } catch (err) {
+    throw accessCheckFailure(err);
+  }
+  if (repeatable.length === 0) {
+    // Handed back so the next sign-in starts from Google's screen rather than
+    // from a consent that is already spent. Losing this call costs nothing:
+    // the consent ends by itself.
+    await api.resetAuthorization().catch(() => {});
+    throw new AuthFailure(
+      "credential-rejected",
+      "Google was given access for a single export, which cannot keep activity up to date.",
+      {
+        remedy:
+          "Start the connection again and, where Google asks how long to give access, " +
+          "choose 180 days.",
+      },
+    );
+  }
+  grant = { ...grant, products: repeatable };
+
+  try {
+    await writeGrant(configDir, accountId, grant);
+  } catch (err) {
+    throw new CredentialPersistError("google-activity", accountId, err);
+  }
+  log.info(`Connected Google activity for ${repeatable.length} product(s)`);
+
+  const notices: AuthNotice[] = [];
+  const withheld = PRODUCTS.filter((product) => !repeatable.includes(product));
+  if (withheld.length > 0) {
+    notices.push({
+      title: "Some products were not shared.",
+      detail:
+        `Activity from ${withheld.map(productLabel).join(", ")} is not included. Connect ` +
+        "again and leave them ticked to add it.",
+    });
+  }
+  if (
+    grant.consentExpiresAt &&
+    Date.parse(grant.consentExpiresAt) - now.getTime() < SHORT_CONSENT_MS
+  ) {
+    notices.push({
+      title: `This access ends on ${grant.consentExpiresAt.slice(0, 10)}.`,
+      detail:
+        "Google offers up to 180 days. Connect again and choose 180 days to sign in less often.",
+    });
+  }
+  return {
+    accounts: [
+      {
+        accountId,
+        state: {
+          status: "connected",
+          ...(grant.consentExpiresAt ? { expiresAt: grant.consentExpiresAt } : {}),
+        },
+      },
+    ],
+    ...(notices.length > 0 ? { notices } : {}),
+  };
+}

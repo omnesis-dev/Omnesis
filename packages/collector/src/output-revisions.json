@@ -93,6 +93,10 @@
       "people": 2
     }
   },
+  "google-activity": {
+    "revision": 1,
+    "filters": {}
+  },
   "google-calendar": {
     "revision": 2,
     "filters": {

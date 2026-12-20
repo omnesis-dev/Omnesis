@@ -52,6 +52,7 @@ const EXPECTED: Record<string, string[]> = {
   github: SCHEDULED,
   "github-commits": SCHEDULED,
   gmail: [...SCHEDULED, ...ATTACHMENTS],
+  "google-activity": SCHEDULED,
   "google-calendar": SCHEDULED,
   "google-contacts": ["syncInterval"],
   "google-drive": [...SCHEDULED, ...ATTACHMENTS],

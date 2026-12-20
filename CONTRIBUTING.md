@@ -220,7 +220,10 @@ or update one in the same commit when you add or materially change a view.
 
 Sources are how Omnesis ingests data. Every source authenticates **once**
 and then syncs in the background — sources whose only ingestion path is
-a manual export (Google Takeout, Facebook DYI, …) are out of scope.
+a manual export (Google Takeout, Facebook DYI, …) are out of scope. An
+authorization the platform ends on a stated date and lets the user renew
+(a bank consent, Google's Data Portability access) is in scope, provided
+the source reports that date so Omnesis can warn ahead of it.
 
 Walk through:
 [omnesis.dev/docs/building-sources](https://omnesis.dev/docs/building-sources)

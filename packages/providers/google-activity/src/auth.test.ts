@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { afterEach, expect, test } from "vitest";
+import { MissingCredentialsError, createLogger } from "@omnesis/core";
+import { AuthFailure } from "@omnesis/source-sdk";
+import { authenticateWith } from "./auth.js";
+import { productScope } from "./products.js";
+import {
+  ACCOUNT,
+  CLIENT_ID,
+  FakeGoogle,
+  removeTempDirs,
+  tempDir,
+  writeClient,
+  writeTestGrant,
+} from "./testing/fakes.js";
+import { readGrant } from "./tokens.js";
+import type { AskableChallenge, AuthSession, ShowableChallenge } from "@omnesis/source-sdk";
+
+afterEach(removeTempDirs);
+
+const NOW = new Date("2026-12-20T12:00:00.000Z");
+const DAYS_180 = 180 * 24 * 60 * 60;
+
+type Answer = (challenge: AskableChallenge) => Promise<Record<string, unknown>>;
+
+function scriptedSession(options: {
+  configDir: string;
+  accountId?: string;
+  supplied?: Record<string, string>;
+  canShow?: boolean;
+  answer: Answer;
+}) {
+  const asked: AskableChallenge[] = [];
+  const shown: ShowableChallenge[] = [];
+  const session: AuthSession = {
+    reason: options.accountId ? "reauthenticate" : "connect",
+    flowId: "flow-1",
+    accountId: options.accountId,
+    supplied: options.supplied ?? {},
+    host: {
+      log: createLogger("test:google-activity"),
+      now: () => NOW,
+      stateDir: options.configDir,
+      configDir: options.configDir,
+    },
+    canShow: () => options.canShow ?? true,
+    show: (challenge) => {
+      shown.push(challenge);
+    },
+    ask: (async (challenge: AskableChallenge) => {
+      asked.push(challenge);
+      return await options.answer(challenge);
+    }) as AuthSession["ask"],
+  };
+  return { session, asked, shown };
+}
+
+/** The owner: names the account, then brings the code back by hand. */
+const byHand: Answer = (challenge) => {
+  if (challenge.kind === "fields")
+    return Promise.resolve({ account: ` ${ACCOUNT.toUpperCase()} ` });
+  if (challenge.kind !== "redirect") throw new Error(`unexpected ${challenge.kind} challenge`);
+  const state = new URL(challenge.url).searchParams.get("state");
+  return Promise.resolve({ code: "auth-code", state });
+};
+
+function granting(google: FakeGoogle, scope: string, lifetime = DAYS_180): void {
+  google.tokenResponse = {
+    status: 200,
+    body: {
+      access_token: "access-new",
+      expires_in: 3600,
+      refresh_token: "refresh-new",
+      refresh_token_expires_in: lifetime,
+      scope,
+    },
+  };
+  google.accessTypes = {
+    timeBasedResources: scope
+      .split(" ")
+      .map((value) => value.replace("https://www.googleapis.com/auth/dataportability.", "")),
+  };
+}
+
+async function failureOf(run: Promise<unknown>): Promise<AuthFailure> {
+  const failure = await run.catch((err: unknown) => err);
+  expect(failure).toBeInstanceOf(AuthFailure);
+  return failure as AuthFailure;
+}
+
+test("connects an account with the products and end date Google granted", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  const google = new FakeGoogle();
+  granting(google, `${productScope("search")} ${productScope("youtube")}`);
+  const { session, asked, shown } = scriptedSession({ configDir, answer: byHand });
+
+  const result = await authenticateWith(session, { fetch: google.fetch });
+
+  expect(result.accounts).toEqual([
+    { accountId: ACCOUNT, state: { status: "connected", expiresAt: "2027-06-18T12:00:00.000Z" } },
+  ]);
+  expect(result.notices?.[0]?.detail).toContain("Google Maps, Google Play, Google Shopping");
+  expect(result.notices).toHaveLength(1);
+  expect(shown).toEqual([{ kind: "wait", title: "Finishing the Google authorization" }]);
+
+  const redirect = asked.find((challenge) => challenge.kind === "redirect");
+  if (redirect?.kind !== "redirect") throw new Error("expected a redirect challenge");
+  const url = new URL(redirect.url);
+  const params = Object.fromEntries(url.searchParams);
+  expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+  expect(params).toMatchObject({
+    client_id: CLIENT_ID,
+    response_type: "code",
+    access_type: "offline",
+    prompt: "consent",
+    login_hint: ACCOUNT,
+  });
+  expect(params.redirect_uri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/oauth2callback$/u);
+  // Only Data Portability scopes, and no request to fold in earlier grants.
+  expect(params.scope?.split(" ").every((scope) => scope.includes("/dataportability."))).toBe(true);
+  expect(params.scope?.split(" ")).toHaveLength(5);
+  expect(params.include_granted_scopes).toBeUndefined();
+
+  const exchange = String(google.calls[0]?.body);
+  expect(exchange).toContain("grant_type=authorization_code");
+  expect(exchange).toContain("code=auth-code");
+  expect(exchange).toContain(`redirect_uri=${encodeURIComponent(params.redirect_uri as string)}`);
+
+  expect(await readGrant(configDir, ACCOUNT)).toEqual({
+    refreshToken: "refresh-new",
+    accessToken: "access-new",
+    accessTokenExpiresAt: NOW.getTime() + 3_600_000,
+    consentExpiresAt: "2027-06-18T12:00:00.000Z",
+    products: ["search", "youtube"],
+    connectedAt: NOW.toISOString(),
+  });
+});
+
+test("the browser on this machine delivers the code to the loopback listener", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  const google = new FakeGoogle();
+  granting(google, productScope("search"));
+  const { session } = scriptedSession({
+    configDir,
+    supplied: { account: ACCOUNT },
+    answer: async (challenge) => {
+      if (challenge.kind !== "redirect") throw new Error("unexpected challenge");
+      const url = new URL(challenge.url);
+      const callback = url.searchParams.get("redirect_uri") as string;
+      const state = url.searchParams.get("state") as string;
+      // Somebody else's request is answered and ignored.
+      expect((await fetch(`${callback}?code=stolen&state=wrong`)).status).toBe(400);
+      expect((await fetch(callback.replace("/oauth2callback", "/other"))).status).toBe(404);
+      const landed = await fetch(`${callback}?code=browser-code&state=${state}`);
+      expect(await landed.text()).toContain("Authentication successful");
+      return new Promise<never>(() => {});
+    },
+  });
+  const result = await authenticateWith(session, { fetch: google.fetch });
+  expect(result.accounts[0]?.accountId).toBe(ACCOUNT);
+  expect(String(google.calls[0]?.body)).toContain("code=browser-code");
+});
+
+test("a consent for a single export is handed back and refused", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  const google = new FakeGoogle();
+  granting(google, productScope("search"));
+  google.accessTypes = { oneTimeResources: ["myactivity.search"] };
+  const { session } = scriptedSession({ configDir, answer: byHand });
+
+  const failure = await failureOf(authenticateWith(session, { fetch: google.fetch }));
+  expect(failure.code).toBe("credential-rejected");
+  expect(failure.remedy).toContain("180 days");
+  expect(google.resets).toBe(1);
+  expect(await readGrant(configDir, ACCOUNT)).toBeNull();
+});
+
+test("renewing keeps the account's name and the date it was first connected", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  await writeTestGrant(configDir, { products: ["search", "maps"] });
+  const google = new FakeGoogle();
+  granting(google, productScope("search"), 30 * 24 * 60 * 60);
+  const { session, asked } = scriptedSession({ configDir, accountId: ACCOUNT, answer: byHand });
+
+  const result = await authenticateWith(session, { fetch: google.fetch });
+  // The account is not asked for again.
+  expect(asked.map((challenge) => challenge.kind)).toEqual(["redirect"]);
+  expect(result.accounts[0]).toEqual({
+    accountId: ACCOUNT,
+    state: { status: "connected", expiresAt: "2027-01-19T12:00:00.000Z" },
+  });
+  // A 30-day consent is worth a word.
+  expect(result.notices?.map((notice) => notice.title)).toContain(
+    "This access ends on 2027-01-19.",
+  );
+  expect(await readGrant(configDir, ACCOUNT)).toMatchObject({
+    refreshToken: "refresh-new",
+    products: ["search"],
+    connectedAt: "2026-12-01T00:00:00.000Z",
+  });
+});
+
+test("an install with no OAuth client is sent to the wizard", async () => {
+  const { session } = scriptedSession({ configDir: tempDir(), answer: byHand });
+  await expect(authenticateWith(session, {})).rejects.toBeInstanceOf(MissingCredentialsError);
+});
+
+test("each way the sign-in can go wrong is named for the owner", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  const google = new FakeGoogle();
+  const run = (
+    answer: Answer = byHand,
+    extra: Partial<Parameters<typeof scriptedSession>[0]> = {},
+  ) =>
+    failureOf(
+      authenticateWith(scriptedSession({ configDir, answer, ...extra }).session, {
+        fetch: google.fetch,
+      }),
+    );
+
+  // A client that cannot ask which account it is.
+  expect((await run(byHand, { canShow: false })).code).toBe("unsupported");
+  // Not an email address.
+  expect(
+    (await run((c) => Promise.resolve(c.kind === "fields" ? { account: "maya" } : {}))).code,
+  ).toBe("credential-rejected");
+  // A code that answers another attempt.
+  expect(
+    (
+      await run((c) =>
+        Promise.resolve(c.kind === "fields" ? { account: ACCOUNT } : { code: "x", state: "other" }),
+      )
+    ).message,
+  ).toContain("different sign-in attempt");
+
+  google.tokenResponse = { status: 401, body: { error: "invalid_client" } };
+  expect((await run()).code).toBe("credential-rejected");
+  google.tokenResponse = { status: 400, body: { error: "invalid_grant" } };
+  expect((await run()).code).toBe("challenge-expired");
+  google.tokenResponse = { status: 503, body: {} };
+  expect((await run()).code).toBe("unavailable");
+  // Google answered without a refresh token.
+  google.tokenResponse = { status: 200, body: { access_token: "a", expires_in: 3600 } };
+  expect((await run()).code).toBe("unknown");
+
+  // Every product unticked.
+  granting(google, "openid");
+  expect((await run()).code).toBe("denied");
+
+  // The API is not enabled in the Cloud project.
+  granting(google, productScope("search"));
+  google.apiFailure = { status: 403, body: { error: { message: "API has not been used" } } };
+  const disabled = await run();
+  expect(disabled.code).toBe("unavailable");
+  expect(disabled.remedy).toContain("Enable the Data Portability API");
+  expect(await readGrant(configDir, ACCOUNT)).toBeNull();
+
+  const unreachable = await failureOf(
+    authenticateWith(scriptedSession({ configDir, answer: byHand }).session, {
+      fetch: () => Promise.reject(new TypeError("fetch failed")),
+    }),
+  );
+  expect(unreachable.code).toBe("unavailable");
+});
+
+test("declining at Google, and never finishing, end the flow", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  const google = new FakeGoogle();
+  const declined = scriptedSession({
+    configDir,
+    supplied: { account: ACCOUNT },
+    answer: async (challenge) => {
+      if (challenge.kind !== "redirect") throw new Error("unexpected challenge");
+      const callback = new URL(challenge.url).searchParams.get("redirect_uri") as string;
+      await fetch(`${callback}?error=access_denied`);
+      return new Promise<never>(() => {});
+    },
+  });
+  expect((await failureOf(authenticateWith(declined.session, { fetch: google.fetch }))).code).toBe(
+    "denied",
+  );
+
+  const abandoned = scriptedSession({
+    configDir,
+    supplied: { account: ACCOUNT },
+    answer: () => new Promise<never>(() => {}),
+  });
+  expect(
+    (await failureOf(authenticateWith(abandoned.session, { fetch: google.fetch, timeoutMs: 20 })))
+      .code,
+  ).toBe("timeout");
+});
