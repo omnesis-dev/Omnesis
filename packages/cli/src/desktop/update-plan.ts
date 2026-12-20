@@ -45,9 +45,9 @@ export interface DesktopUpdatePlan {
   targetVersion: string;
   architecture: "arm64" | "x64";
   migration: boolean;
-  backupRequired: true;
+  backupRequired: false;
   requiredFreeBytes: number;
-  recovery: "resume-before-start-or-restore-backup-after-start";
+  recovery: "resume-before-start-only";
 }
 
 /** Call only with metadata read by the native adapter AFTER source signature and notary assessment. */
@@ -59,7 +59,6 @@ interface DesktopUpdateInputs {
   payloadBytes: number;
   applicationBytes: number;
   oldApplicationBytes: number;
-  backupBytes: number;
   freeBytes: number;
   separateCodeFreeBytes?: number;
 }
@@ -136,7 +135,6 @@ function buildDesktopUpdatePlan(
     options.payloadBytes,
     options.applicationBytes,
     options.oldApplicationBytes,
-    options.backupBytes,
     options.freeBytes,
     ...(options.separateCodeFreeBytes === undefined ? [] : [options.separateCodeFreeBytes]),
   ];
@@ -148,15 +146,12 @@ function buildDesktopUpdatePlan(
     options.oldApplicationBytes === 0
   )
     throw new DesktopUpdateFailure("UPDATE_LIBRARY_UNMEASURABLE");
-  // Downloads and recovery snapshots live beside the library. Application archives
+  // Downloads live beside the library. Application archives
   // and the immutable runtime cache stay on the Mac, sometimes on the same volume.
   const codeBytes = options.payloadBytes + options.applicationBytes + options.oldApplicationBytes;
   const reserve = 512 * 1024 ** 2;
   const requiredFreeBytes =
-    artifact.bytes +
-    options.backupBytes +
-    reserve +
-    (options.separateCodeFreeBytes === undefined ? codeBytes : 0);
+    artifact.bytes + reserve + (options.separateCodeFreeBytes === undefined ? codeBytes : 0);
   if (
     !Number.isSafeInteger(requiredFreeBytes) ||
     options.freeBytes < requiredFreeBytes ||
@@ -173,9 +168,9 @@ function buildDesktopUpdatePlan(
       candidate.compat.stores.mainDb.version > observed.mainDbVersion ||
       knowsOtherMigrations(current, candidate) ||
       candidate.compat.stores.config.version > observed.configVersion,
-    backupRequired: true,
+    backupRequired: false,
     requiredFreeBytes,
-    recovery: "resume-before-start-or-restore-backup-after-start",
+    recovery: "resume-before-start-only",
   };
 }
 

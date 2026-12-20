@@ -24,7 +24,7 @@ struct DesktopRecoveryCopiesSection: View {
     var body: some View {
         Section("Automatic recovery copies on this Mac") {
             Text(
-                "Omnesis keeps protected copies before updates and restorations. These stay on this Mac and are separate from the backups and exports you save elsewhere."
+                "Omnesis keeps protected copies from earlier updates and from before restores. These stay on this Mac and are separate from the backups and exports you save elsewhere."
             )
             .foregroundStyle(DesktopTheme.secondary)
             if store.state.mode == "joined" {

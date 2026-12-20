@@ -237,12 +237,6 @@ export async function proveHeldDesktopUpdate(
   await fixture.useOwnedNodeExecutable(runtimes.candidate.node);
   expect(await fixture.command("connect")).toMatchObject({ phase: "waiting", pending: "update" });
   await expect(fixture.request("/health")).rejects.toThrow();
-  const inventory = JSON.parse(
-    await fixture.script(`
-    const {measureDesktopUpdateSnapshot}=await import(${JSON.stringify(desktopModule("update-snapshot"))});
-    process.stdout.write(JSON.stringify(await measureDesktopUpdateSnapshot(profile,new AbortController().signal)));
-  `),
-  ) as { bytes: number; entries: number };
   const removeExport = await excludedExport(fixture);
   try {
     // This stable production call is deliberately first: old code fails on the absent gateway,
@@ -271,13 +265,11 @@ export async function proveHeldDesktopUpdate(
       });
     const observed = JSON.parse(observation) as {
       mode: string;
-      backupBytes: number;
       observed: { mainDbVersion: number };
     };
     expect(observed.mode).toBe("home");
     expect(observed.observed.mainDbVersion).toBe(before.schema);
-    expect(observed.backupBytes).toBeGreaterThan(0);
-    expect(observed.backupBytes, "HELD_UPDATE_EXCLUDED_EXPORT_COUNTED").toBe(inventory.bytes);
+    expect(observed).not.toHaveProperty("backupBytes");
 
     await installUpdateBridge(fixture);
     expect(await fixture.command("updateStatus")).toMatchObject({ phase: "application-replaced" });
@@ -319,8 +311,9 @@ export async function proveHeldDesktopUpdate(
       if (interaction.kind === "activateCurrentDesktopApplication") {
         const state = await updateState(fixture);
         expect(state).toMatchObject({
-          phase: "backed-up",
-          backup: { manifestSha256: expect.any(String) },
+          phase: "quiesced",
+          handoffVersion: 2,
+          backup: null,
         });
         activated = true;
         return { opened: true };
@@ -330,7 +323,7 @@ export async function proveHeldDesktopUpdate(
     const result = await fixture.interactiveCommand("updateApplyCurrent", {}, native);
     expect(result.phase).toBe(options.linkedReady ? "complete" : "candidate-started");
     expect(activated).toBe(true);
-    expect(stages).toEqual(["verify", "prepare", "backup", "switch", "start", "finish"]);
+    expect(stages).toEqual(["verify", "prepare", "pause", "switch", "start", "finish"]);
     expect(await fixture.command("status")).toMatchObject({
       phase: options.linkedReady ? "ready" : "accountRequired",
       encrypted: true,
@@ -357,30 +350,24 @@ export async function proveHeldDesktopUpdate(
     expect(state).toMatchObject({
       oldEpoch: runtimes.previous.epoch,
       candidateEpoch: runtimes.candidate.epoch,
-      backup: { manifestSha256: expect.any(String) },
+      handoffVersion: 2,
+      backup: null,
     });
-    expect(state?.backup?.bytes).toBeGreaterThan(0);
     const backup = JSON.parse(
       await fixture.script(`
-    const {readFile}=await import('node:fs/promises');
-    const {join}=await import('node:path');
+    const {lstat}=await import('node:fs/promises');
     const {readDesktopActiveRuntime}=await import(${JSON.stringify(desktopModule("update-active"))});
     const {readDesktopUpdateState}=await import(${JSON.stringify(desktopModule("update-state"))});
-    const {desktopUpdateSnapshotPath,verifyDesktopUpdateSnapshot}=await import(${JSON.stringify(desktopModule("update-snapshot"))});
+    const {desktopUpdateSnapshotPath}=await import(${JSON.stringify(desktopModule("update-snapshot"))});
     const state=await readDesktopUpdateState(profile);
-    await verifyDesktopUpdateSnapshot(profile,{operationId:state.operationId,manifestSha256:state.backup.manifestSha256,signal:new AbortController().signal});
     const path=desktopUpdateSnapshotPath(profile,state.operationId);
-    const manifest=JSON.parse(await readFile(join(path,'snapshot.json'),'utf8'));
+    const exists=await lstat(path).then(()=>true,error=>{if(error.code==="ENOENT")return false;throw error;});
     const active=await readDesktopActiveRuntime(profile);
-    process.stdout.write(JSON.stringify({epoch:active?.epoch,paths:manifest.entries.map(row=>row.path)}));
+    process.stdout.write(JSON.stringify({epoch:active?.epoch,exists}));
   `),
-    ) as { epoch: string; paths: string[] };
+    ) as { epoch: string; exists: boolean };
     expect(backup.epoch).toBe(runtimes.candidate.epoch);
-    expect(backup.paths).toContain("omnesis.db");
-    expect(backup.paths.some((path) => path.startsWith(`conversations/${chatId}.`))).toBe(true);
-    expect(backup.paths.some((path) => path === "exports" || path.startsWith("exports/"))).toBe(
-      false,
-    );
+    expect(backup.exists).toBe(false);
     // Do not make the plaintext probe read the logical zeroes in the sparse capacity fixture.
     await removeExport();
     expect(await fixture.plaintextFiles(chatMarker)).toEqual([]);

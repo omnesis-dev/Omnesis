@@ -126,3 +126,18 @@ test("same-version replacement requires explicit current-application source and 
     }).success,
   ).toBe(false);
 });
+
+test("only the explicit second handoff protocol allows snapshot-free activation", () => {
+  const state = record();
+  for (const phase of ["quiesced", "installer-opened", "candidate-started", "complete"] as const) {
+    expect(desktopUpdateStateSchema.safeParse({ ...state, phase }).success).toBe(false);
+    const valid = desktopUpdateStateSchema.parse({ ...state, phase, handoffVersion: 2 });
+    expect(desktopUpdateEpochDisposition(valid, state.oldEpoch)).toBe("block");
+    expect(
+      desktopUpdateStateSchema.safeParse({
+        ...valid,
+        backup: { manifestSha256: "d".repeat(64), bytes: 1 },
+      }).success,
+    ).toBe(false);
+  }
+});

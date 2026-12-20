@@ -65,13 +65,13 @@ test("a held home library is observed without a gateway, from the runtime that l
   expect(await observeDesktopUpdate(profile, current, signal())).toEqual({
     mode: "home",
     observed: { mainDbVersion: 240, configVersion: 3 },
-    backupBytes: 2,
     freeBytes: expect.any(Number),
   });
 });
 
-test("excluded exports and Codex runtimes cannot make a fitting recovery copy fail update preflight", async () => {
+test("large stores, exports and cached runtimes add no copy requirement to update preflight", async () => {
   for (const [directory, bytes] of [
+    ["stores", 2 * 1024 ** 3],
     ["exports", 2 * 1024 ** 3],
     ["codex-runtimes", 256 * 1024 ** 2],
   ] as const) {
@@ -115,7 +115,7 @@ test("excluded exports and Codex runtimes cannot make a fitting recovery copy fa
       freeBytes: 512 * 1024 ** 2 + 8192,
     }),
   ).not.toThrow();
-  expect(observed.backupBytes).toBe(2);
+  expect(observed).not.toHaveProperty("backupBytes");
 });
 
 test("a home library without both encryption markers is refused with a message the app can show", async () => {

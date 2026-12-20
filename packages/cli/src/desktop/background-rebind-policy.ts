@@ -62,7 +62,7 @@ export async function validateDesktopBackgroundHandoff(
     !(
       state &&
       epoch === state.candidateEpoch &&
-      ["backed-up", "installer-opened", "candidate-started"].includes(state.phase)
+      ["quiesced", "backed-up", "installer-opened", "candidate-started"].includes(state.phase)
     )
   )
     return null;
@@ -73,14 +73,15 @@ export async function validateDesktopBackgroundHandoff(
   if (state && sameScope) {
     const candidate =
       epoch === state.candidateEpoch &&
-      ["backed-up", "installer-opened", "candidate-started", "complete"].includes(state.phase);
+      ["quiesced", "backed-up", "installer-opened", "candidate-started", "complete"].includes(
+        state.phase,
+      );
     const previous = epoch === state.oldEpoch && state.phase === "resumed";
     if ((candidate || previous) && [state.oldEpoch, state.candidateEpoch].includes(binding.epoch)) {
       if (!sameDesktopRoot(await desktopRootIdentity(profile), state.root)) throw refused();
       const active = await readDesktopActiveRuntime(profile);
       if (!active || ![state.oldEpoch, state.candidateEpoch].includes(active.epoch))
         throw refused();
-      if (candidate && !state.backup) throw refused();
       if (state.backup)
         await (dependencies.verifySnapshot ?? verifyDesktopUpdateSnapshot)(profile, {
           operationId: state.operationId,

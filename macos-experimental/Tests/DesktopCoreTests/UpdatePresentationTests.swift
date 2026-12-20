@@ -61,7 +61,22 @@ final class UpdatePresentationTests: XCTestCase {
         }
     }
 
+    func testOnlyAnAvailableRecoveryOffersGoBack() throws {
+        let token = String(repeating: "a", count: 64)
+        for (phase, recovery, allowed) in [
+            ("installer-opened", "resume", true),
+            ("complete", "snapshot", true),
+            ("candidate-started", "none", false),
+            ("complete", "none", false),
+        ] {
+            let json = #"{"kind":"desktopUpdate","phase":"\#(phase)","currentVersion":"1.0.0","message":"m","confirmationId":"\#(token)","recovery":"\#(recovery)"}"#
+            let value = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
+            XCTAssertEqual(value.canGoBack, allowed)
+        }
+    }
+
     func testProgressNamesEachStepAndCountsTheDownload() throws {
+        XCTAssertEqual(DesktopUpdateProgress(["stage": .string("pause")])?.description, "Pausing collection…")
         XCTAssertEqual(DesktopUpdateProgress(["stage": .string("backup")])?.description, "Backing up your library…")
         XCTAssertEqual(DesktopUpdateProgress(["stage": .string("switch")])?.stage, .switchVersion)
         let download = DesktopUpdateProgress(["stage": .string("download"), "bytes": .number(1_000_000), "totalBytes": .number(4_000_000)])

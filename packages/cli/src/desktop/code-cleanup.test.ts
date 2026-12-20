@@ -10,7 +10,7 @@ import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile } from "./environment.js";
 import { desktopRootIdentity } from "./retirement.js";
 import { writeDesktopActiveRuntime } from "./update-active.js";
-import { writeDesktopUpdateState } from "./update-state.js";
+import { readDesktopUpdateState, writeDesktopUpdateState } from "./update-state.js";
 import { writeDesktopRestoreIntent } from "./restore-intent.js";
 import { DesktopCodeCleanup } from "./code-cleanup.js";
 
@@ -135,6 +135,17 @@ test("explicit cleanup retains current and one previous verified app while repor
     expect.any(AbortSignal),
   );
   expect(f.dependencies.verifySnapshot).toHaveBeenCalledTimes(2);
+});
+
+test("cleanup after a snapshot-free upgrade keeps current and previous code without probing a copy", async () => {
+  const f = await fixture();
+  const state = (await readDesktopUpdateState(f.profile))!;
+  await writeDesktopUpdateState(f.profile, { ...state, handoffVersion: 2, backup: null });
+  const cleanup = new DesktopCodeCleanup(f.profile, f.dependencies);
+  const preview = await cleanup.handle("updateCleanupPreview", {}, signal());
+  expect(preview.codeCleanup!.reclaimableBytes).toBeGreaterThan(0);
+  expect(f.dependencies.verifySnapshot).not.toHaveBeenCalled();
+  expect(f.dependencies.remove).not.toHaveBeenCalled();
 });
 
 test("an external library still cleans up the local runtime cache", async () => {

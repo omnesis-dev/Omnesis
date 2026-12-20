@@ -60,7 +60,7 @@ export async function handoffDesktopUpdate(
       if (!sameDesktopRoot(await desktopRootIdentity(profile), state.root))
         throw new Error("The managed library folder changed before updating");
       await assertDesktopConfigSecretsProtected(profile, options.signal);
-      const stopping = { ...state, phase: "stopping" as const };
+      const stopping = { ...state, handoffVersion: 2 as const, phase: "stopping" as const };
       await writeDesktopUpdateState(profile, stopping);
       operationId = state.operationId;
       await deps.stop(profile, options.signal);
@@ -78,10 +78,10 @@ export async function handoffDesktopUpdate(
         (await desktopRestoreBlocked(profile))
       )
         throw new Error("The update handoff changed before installer presentation");
-      // A deliberately launched candidate may have claimed the verified backup first.
+      // A deliberately launched candidate may have claimed the library first.
       if (state.phase === "candidate-started" || state.phase === "complete") return state;
-      if (state.phase !== "backed-up" || !state.backup)
-        throw new Error("The update host did not publish a verified recovery snapshot");
+      if (state.phase !== "quiesced" || state.handoffVersion !== 2)
+        throw new Error("The update host did not finish stopping the library");
       await deps.openInstaller(state, options.signal);
       options.signal.throwIfAborted();
       const opened = { ...state, phase: "installer-opened" as const };
@@ -95,7 +95,7 @@ export async function handoffDesktopUpdate(
         if (
           state &&
           state.operationId === operationId &&
-          ["stopping", "backed-up", "installer-opened"].includes(state.phase)
+          ["stopping", "quiesced", "installer-opened"].includes(state.phase)
         )
           await writeDesktopUpdateState(profile, { ...state, phase: "recovery-required" });
       }).catch(() => {

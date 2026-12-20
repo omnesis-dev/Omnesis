@@ -196,7 +196,7 @@ export async function retainDesktopUpdateBeforeReplacement(
   const restore = await readDesktopRestoreIntent(profile);
   if (restore?.backup && ["complete", "rolled-back"].includes(restore.phase))
     await registerVerifiedDesktopRestoreSnapshot(profile, restore, signal);
-  await assertDesktopSnapshotRetentionCapacity(profile);
+  await assertDesktopSnapshotRetentionCapacity(profile, false);
 }
 /** Caller has already validated the journal's profile and physical root. */
 export async function assertDesktopSnapshotStageSettled(
@@ -216,15 +216,16 @@ export async function assertDesktopSnapshotStageSettled(
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
     }
 }
-/** Refuse before staging/stopping another update if its automatic copy cannot be registered. */
+/** Only a restore needs a new slot. Both operations must respect pending cleanup. */
 export async function assertDesktopSnapshotRetentionCapacity(
   profile: DesktopProfile,
+  needsSlot = true,
 ): Promise<void> {
   const ledger = await readDesktopSnapshotRetention(profile);
   if (!ledger) return;
   assertRoot(ledger, await desktopRootIdentity(profile));
   if (ledger.pending) throw new DesktopSnapshotRetentionFailure("RECOVERY_CLEANUP_PENDING");
-  if (ledger.records.length >= MAX_RETAINED_DESKTOP_SNAPSHOTS) capacity();
+  if (needsSlot && ledger.records.length >= MAX_RETAINED_DESKTOP_SNAPSHOTS) capacity();
 }
 export async function listRetainedDesktopSnapshots(
   profile: DesktopProfile,

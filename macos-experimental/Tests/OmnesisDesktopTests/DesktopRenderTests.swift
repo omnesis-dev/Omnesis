@@ -272,7 +272,7 @@ final class DesktopRenderTests: XCTestCase {
     func testVerifiedUpdateStillRequiresExplicitInstallConfirmation() async throws {
         let store = DesktopStore.preview()
         store.update = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(
-            #"{"kind":"desktopUpdate","phase":"verified","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"The installer signature was checked. Review the backup and installation before continuing.","confirmationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
+            #"{"kind":"desktopUpdate","phase":"verified","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"The installer signature was checked. Review the installation before continuing.","confirmationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
                 .utf8
         ))
         try await render(DesktopUpdatesView(loadStatus: false).environment(store), name: "update-verified-awaiting-confirmation")

@@ -62,6 +62,7 @@ public enum DesktopKeyRecoveryAuthority {
     static let updatePhases: Set<String> = [
         "verified",
         "stopping",
+        "quiesced",
         "backed-up",
         "installer-opened",
         "candidate-started",

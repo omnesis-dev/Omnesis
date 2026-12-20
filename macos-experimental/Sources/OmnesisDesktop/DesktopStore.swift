@@ -878,9 +878,9 @@ final class DesktopStore {
             if prompt.kind == "desktopUpdateProgress" {
                 if let progress = DesktopUpdateProgress(prompt.payload) {
                     updateProgress = progress
-                    if installingAutomatically, [.download, .verify, .prepare, .backup].contains(progress.stage),
+                    if installingAutomatically, [.download, .verify, .prepare, .pause, .backup].contains(progress.stage),
                        !readyForScheduledUpdates || !DesktopUpdateSchedule.unattended ||
-                       (progress.stage == .backup && !canInstallUnattended) {
+                       ([.pause, .backup].contains(progress.stage) && !canInstallUnattended) {
                         self.command("cancel", params: ["interactionId": .string(prompt.id)])
                         return
                     }

@@ -255,19 +255,23 @@ into a separate, non-purgeable Application Support cache, keyed by the runtime m
 login helper run from that stable path even if Finder moves or replaces the app.
 Release builds require the source app's valid signature to match the executing
 shell's signing team and the desktop bundle identity. An update is one action:
-a release is downloaded, verified, staged, backed up and put in place of the
+a release is downloaded, verified, staged and put in place of the
 running app, which reopens as the new version and finishes once its library is
 ready and encrypted (Finder opens the release instead when the app's folder is not
 writable). An app replaced by hand holds the library until its first launch, which
 offers one Finish Update step that observes the library offline from the runtime
-that last ran it and its encryption markers, then backs it up and switches.
+that last ran it and its encryption markers, then switches versions.
+Desktop upgrades keep data in place without taking a backup. Make a personal
+backup first if needed. The previous app can resume until the new runtime claims
+the library. After that, the new runtime must finish opening it. Older updates
+with verified recovery copies still support explicit rollback.
 Updates offers an explicit preview and confirmation to remove older application code. Cleanup keeps the
 current and active versions, pending recovery/update versions, uncertain launch
 reservations and one previous verified application. Kernel-held usage leases
 prevent removing code still in use. Personal data and recovery snapshots are
 retained separately. The portable runtime tracks at most sixteen verified automatic
-recovery copies from application updates and library restores, preserves pin choices and refuses another update when its copy cannot
-be retained. Explicit snapshot reclamation requires a separate native reservation;
+recovery copies from earlier application updates and library restores. It
+preserves pin choices and checks capacity before another restore. Explicit snapshot reclamation requires a separate native reservation;
 application-code cleanup never deletes a personal backup.
 The app
 refuses to launch an incomplete bundle; it never substitutes a globally installed
@@ -403,8 +407,12 @@ The Storage settings page refreshes the gateway's actual measurement, changes
 its library size limit, and starts or cancels older-history cleanup. Cleanup
 requires confirmation and always preserves the newest backup. Unknown
 measurements stay unknown; cancelled or partially failed cleanup reports what
-was already removed. Source history limits require a separate confirmation before automatic deletion
-is enabled. Memory settings show the measured library process and save startup budgets.
+was already removed. Selecting a source history limit previews monthly and cumulative storage
+and estimates how much Omnesis would keep or remove. The cutoff month and
+unreliable dates appear separately. Protected items stay, and freed space may
+be reused inside the library. Changing the selection only updates the preview.
+Review the change and confirm separately to apply the rolling limit.
+Memory settings show the measured library process and save startup budgets.
 Applying them requires an explicit restart on the Mac that owns the library.
 
 Backups settings creates actual backups or JSON/CSV exports, follows generation
