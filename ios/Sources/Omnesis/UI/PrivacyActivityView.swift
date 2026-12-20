@@ -54,16 +54,14 @@ struct PrivacyReviewCard: View {
 
     private var heldAnswer: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text("Answer held inside Omnesis")
-                .scaledFont(size: 11, weight: .semibold)
-                .foregroundStyle(Theme.textSecondary)
             if review.candidateAvailable, let answer = review.candidateAnswer {
-                PrivacyAnswerBlock(answer: answer, role: "held answer", tinted: true)
+                PrivacyHeldAnswer(answer: answer)
                 if let citations = privacyReviewCitationList(review) {
                     PrivacyCitationListView(list: citations)
                         .padding(.top, Theme.Spacing.xs)
                 }
             } else {
+                PrivacyHeldAnswer.heading
                 VStack(alignment: .leading, spacing: 3) {
                     Text("The exact answer is unavailable.")
                         .scaledFont(size: 13, weight: .semibold)

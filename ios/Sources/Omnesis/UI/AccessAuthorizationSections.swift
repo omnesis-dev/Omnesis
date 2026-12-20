@@ -38,7 +38,7 @@ struct AccessAuthorizationReviewSection: View {
     /// agent's app, so that line reports what the new level starts with; the level's page changes it later.
     private static func approvalLine(_ line: AccessDecisionLine) -> AccessDecisionLine {
         var line = line
-        if line.step == .elicitation { line.fixed = true }
+        if line.step == .agentApp { line.fixed = true }
         return line
     }
 

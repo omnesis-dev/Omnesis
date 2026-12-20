@@ -38,6 +38,7 @@ class AccessGalleryScreenshotTest {
     @get:Rule val compose = createComposeRule()
     private val fixture = AccessLevelScreenshotTest
     private var dark = true
+    private val agentAppChange = "Change approve from the agent's app"
 
     /** Document timestamps are shown in local time; every render draws them in UTC so they read the same on any host. */
     @org.junit.Before fun utc() { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC")) }
@@ -132,6 +133,14 @@ class AccessGalleryScreenshotTest {
     fun reviewChangesDark() = render("review_changes", dark = true) { reviewChanges() }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
     fun reviewChangesLight() = render("review_changes", dark = false) { reviewChanges() }
+    @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
+    fun agentAppApprovalsDark() = render("agent_app_approvals", dark = true) { decision(agentAppChange) }
+    @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
+    fun agentAppApprovalsLight() = render("agent_app_approvals", dark = false) { decision(agentAppChange) }
+    @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
+    fun agentAppApprovalsOffDark() = render("agent_app_approvals_off", dark = true) { agentAppApprovalsOff() }
+    @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
+    fun agentAppApprovalsOffLight() = render("agent_app_approvals_off", dark = false) { agentAppApprovalsOff() }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h1040dp-xxhdpi")
     fun reviewChangedFilterDark() = render("review_changed_filter", dark = true) { reviewChangedFilter() }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h1040dp-xxhdpi")
@@ -264,6 +273,11 @@ class AccessGalleryScreenshotTest {
     private fun decision(change: String) {
         level()
         compose.onNodeWithContentDescription(change).performClick()
+    }
+    /** Both switches off, which leaves nothing to show in the agent's app. */
+    private fun agentAppApprovalsOff() {
+        decision(agentAppChange)
+        compose.onNodeWithText("Cards in chat apps").performClick()
     }
     /** The saved level's Direct data after Direct was linked to Answer, opened again from the level page. */
     private fun linkedDirectData() {

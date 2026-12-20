@@ -644,6 +644,12 @@ internal fun privacyAuditQuotedParts(kind: PrivacyAuditStepKind): PrivacyQuotedP
         -> PrivacyQuotedParts()
     }
 
+/** Whether a step's body is an answer, which is written in Markdown and read as one, unlike every other quotation. */
+internal fun privacyAuditStepCarriesAnswer(kind: PrivacyAuditStepKind): Boolean =
+    kind == PrivacyAuditStepKind.CANDIDATE_GENERATED ||
+        kind == PrivacyAuditStepKind.REDUCTION_GENERATED ||
+        kind == PrivacyAuditStepKind.RELEASED
+
 /**
  * Findings are the category-level reasons the check paused. When the check
  * itself could not run there are none to show, and listing the categories it

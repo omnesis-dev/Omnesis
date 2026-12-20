@@ -9,10 +9,10 @@ import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.*
 
 /**
- * The screens of the level flow. [ELICITATION] is never a step of a new level's walk: the level starts at the default
+ * The screens of the level flow. [AGENT_APP] is never a step of a new level's walk: the level starts at the default
  * and changes it from the review, as a saved level does from its page.
  */
-enum class AccessLevelPage { OVERVIEW, NAME, PERMISSIONS, ANSWER_DATA, DIRECT_CHOICE, DIRECT_DATA, FUTURE, RELEASE, WATCHES, ELICITATION, REVIEW }
+enum class AccessLevelPage { OVERVIEW, NAME, PERMISSIONS, ANSWER_DATA, DIRECT_CHOICE, DIRECT_DATA, FUTURE, RELEASE, WATCHES, AGENT_APP, REVIEW }
 /** The three capabilities in the order every list states them, so a capability keeps its place wherever they are listed. */
 internal val ACCESS_CAPABILITIES = listOf(AccessCapability.ANSWER, AccessCapability.DIRECT, AccessCapability.NOTES)
 /** A capability as an audience and a filter revision name it: "answer". */
@@ -60,14 +60,14 @@ internal fun AccessLevelPage.questionRes(creating: Boolean): Int = when (this) {
     AccessLevelPage.FUTURE -> R.string.access_flow_question_future
     AccessLevelPage.RELEASE -> R.string.access_flow_question_release
     AccessLevelPage.WATCHES -> R.string.access_flow_question_watches
-    AccessLevelPage.ELICITATION -> R.string.access_flow_question_elicitation
+    AccessLevelPage.AGENT_APP -> R.string.access_flow_question_agent_app
     AccessLevelPage.REVIEW -> if (creating) R.string.access_flow_question_review_create else R.string.access_flow_question_review_edit
 }
 @Composable
 internal fun AccessLevelPage.question(creating: Boolean): String = stringResource(questionRes(creating))
 internal val AccessLevelPage.subtitle: String? @Composable get() = when (this) {
     AccessLevelPage.DIRECT_CHOICE, AccessLevelPage.DIRECT_DATA -> stringResource(R.string.access_flow_direct_subtitle)
-    AccessLevelPage.ELICITATION -> stringResource(R.string.access_flow_elicitation_detail)
+    AccessLevelPage.AGENT_APP -> stringResource(R.string.access_flow_agent_app_detail)
     else -> null
 }
 internal const val NO_PERMISSION_MESSAGE = "Choose at least one permission."
@@ -218,26 +218,18 @@ internal fun watchesReviewSummary(watches: AccessWatchApproval): String = when (
     AccessWatchApproval.POLICY -> "Keeps watches your privacy policy allows."
     AccessWatchApproval.ASK -> "Keeps watches you approve."
 }
-/** One way Answer's connections may ask for an approval inside the agent's app, as its decision offers it. */
-data class AccessMcpElicitationOption(val value: AccessMcpElicitation, @StringRes val titleRes: Int, @StringRes val detailRes: Int) {
-    val title: String @Composable get() = stringResource(titleRes)
-    val detail: String @Composable get() = stringResource(detailRes)
-}
 
-/** The choices in the portal's order, the default first. */
-internal val MCP_ELICITATION_OPTIONS = listOf(
-    AccessMcpElicitationOption(AccessMcpElicitation.FORM, R.string.access_flow_elicitation_form, R.string.access_flow_elicitation_form_detail),
-    AccessMcpElicitationOption(AccessMcpElicitation.LINK, R.string.access_flow_elicitation_link, R.string.access_flow_elicitation_link_detail),
-    AccessMcpElicitationOption(AccessMcpElicitation.DISABLED, R.string.access_flow_elicitation_disabled, R.string.access_flow_elicitation_disabled_detail),
-)
-
-/** Where this level's approvals are decided, in one line. */
-internal fun mcpElicitationSummary(mode: AccessMcpElicitation): String = when (mode) {
-    AccessMcpElicitation.FORM -> "Show the answer there"
-    AccessMcpElicitation.LINK -> "Link to Omnesis only"
-    AccessMcpElicitation.DISABLED -> "Off"
+/** Where this level's approvals can be decided besides Omnesis, in one line. */
+internal fun agentAppApprovalsSummary(approvals: AccessAgentAppApprovals): String {
+    val places = when {
+        approvals.cards && approvals.terminal -> "Cards in chat apps and questions in the terminal"
+        approvals.cards -> "Cards in chat apps"
+        approvals.terminal -> "Questions in the terminal"
+        else -> return "Only in Omnesis"
+    }
+    return if (approvals.show == AccessAgentAppShow.LINK) "$places, with a link" else places
 }
-internal const val MCP_ELICITATION_TITLE = "Approvals in the agent's app"
+internal const val AGENT_APP_APPROVALS_TITLE = "Approve from the agent's app"
 internal val DIRECT_SAME_AS_ANSWER_LABEL: String @Composable get() = stringResource(R.string.access_flow_direct_same_as_answer)
 internal val DIRECT_OWN_LIST_LABEL: String @Composable get() = stringResource(R.string.access_flow_direct_own_list)
 
@@ -290,7 +282,7 @@ internal fun levelDecisions(name: String, rules: List<AccessGrantRule>, overview
     if (answer != null && (showWatches || answer.watches != AccessWatchApproval.OFF)) {
         add(AccessDecision(AccessLevelPage.WATCHES, "Watches", watchesReviewSummary(answer.watches)))
     }
-    answer?.let { add(AccessDecision(AccessLevelPage.ELICITATION, MCP_ELICITATION_TITLE, mcpElicitationSummary(it.mcpElicitationMode))) }
+    answer?.let { add(AccessDecision(AccessLevelPage.AGENT_APP, AGENT_APP_APPROVALS_TITLE, agentAppApprovalsSummary(it.effectiveAgentAppApprovals))) }
 }
 
 /** Whether the draft's Direct uses Answer's sources and filters, now and after later edits of Answer. */
@@ -345,7 +337,7 @@ internal fun AccessLevelDraft.changes(overview: AccessOverview): List<AccessLeve
         // Two policies can share a name, so the release is compared as saved and not as stated. How approvals are
         // offered changes only on an Answer held before and after; granting or withdrawing Answer is a permission change.
         val changed = page.capability()?.let { changedAccounts(it, overview).isNotEmpty() }
-            ?: if (page == AccessLevelPage.ELICITATION) oldAnswer != null && newAnswer != null && oldAnswer.mcpElicitationMode != newAnswer.mcpElicitationMode
+            ?: if (page == AccessLevelPage.AGENT_APP) oldAnswer != null && newAnswer != null && !oldAnswer.effectiveAgentAppApprovals.asksLike(newAnswer.effectiveAgentAppApprovals)
             else if (page == AccessLevelPage.RELEASE) previous.rules.firstOrNull { it.capability == AccessCapability.ANSWER }
                 .let { it?.release != rule(AccessCapability.ANSWER)?.release }
             else before.firstOrNull { it.page == page }?.value != after.firstOrNull { it.page == page }?.value

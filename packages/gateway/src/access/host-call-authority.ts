@@ -12,14 +12,13 @@ import {
   type VerifiedHostCaller,
 } from "./host-identity.js";
 import { canonicalSourceFilters } from "./scope-policy.js";
-import { DEFAULT_MCP_ELICITATION } from "./store-rules.js";
+import { commonAgentAppApprovals, DEFAULT_AGENT_APP_APPROVALS } from "./agent-app-approvals.js";
 import type { Db } from "../data/types.js";
 import type { SourceFilter } from "@omnesis/types";
 import type {
   AccessCapability,
   AccessGrantCapability,
   HostCallerAudit,
-  McpElicitationMode,
   WatchApprovalMode,
 } from "./types.js";
 
@@ -155,7 +154,7 @@ export function intersectCapabilities(
         policyFamilyId: null,
         policyRevision: null,
         watches: "off",
-        mcpElicitation: DEFAULT_MCP_ELICITATION,
+        agentAppApprovals: DEFAULT_AGENT_APP_APPROVALS,
         privacyPolicy: null,
       });
       continue;
@@ -171,7 +170,7 @@ export function intersectCapabilities(
         ...filters,
         ...release,
         watches: everySource ? commonWatches(present) : "off",
-        mcpElicitation: commonMcpElicitation(present),
+        agentAppApprovals: commonAgentAppApprovals(present.map((rule) => rule.agentAppApprovals)),
       });
     }
   }
@@ -269,11 +268,6 @@ function normalized(mode: SourceRule["sourceMode"], ids: readonly string[]): Sou
 function commonWatches(rules: readonly AccessGrantCapability[]): WatchApprovalMode {
   if (rules.some((rule) => rule.watches === "off")) return "off";
   return rules.some((rule) => rule.watches === "ask") ? "ask" : "policy";
-}
-
-function commonMcpElicitation(rules: readonly AccessGrantCapability[]): McpElicitationMode {
-  if (rules.some((rule) => rule.mcpElicitation === "disabled")) return "disabled";
-  return rules.some((rule) => rule.mcpElicitation === "link") ? "link" : "form";
 }
 
 function commonRelease(

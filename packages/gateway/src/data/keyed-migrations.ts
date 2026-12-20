@@ -37,7 +37,7 @@ import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
 import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
 import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
 import { addFilterListEquivalence } from "./migration-filter-list-equivalence.js";
-import { addAnswerMcpElicitationColumn } from "./migration-mcp-elicitation.js";
+import { addAnswerAgentAppApprovalsColumn } from "./migration-agent-app-approvals.js";
 import { invalidateFilterIdentifierProjections } from "./migration-filter-identifier-projection.js";
 import { addRetainedSyncCursor } from "./migration-retained-sync-cursor.js";
 import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
@@ -385,9 +385,16 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
   {
     key: "2026-12-18-mcp-elicitation",
     description:
-      "store how each Answer rule's connections may ask for an approval inside the agent's client",
+      "no-op: the option it stored is the agent_app_approvals column of 2026-12-20-agent-app-approvals",
     invalidatesSourceCursors: false,
-    up: addAnswerMcpElicitationColumn,
+    up() {},
+  },
+  {
+    key: "2026-12-20-agent-app-approvals",
+    description:
+      "store where each Answer rule's connections may ask for an approval inside the agent's app",
+    invalidatesSourceCursors: false,
+    up: addAnswerAgentAppApprovalsColumn,
   },
 ];
 

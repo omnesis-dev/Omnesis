@@ -144,7 +144,8 @@ internal fun PrivacyQuote(
  * machine, the answer held pending a decision, the text that left. Rendered as
  * markdown, because that is what an agent writes an answer in — headings
  * included, which take the quote's face so an answer carrying one does not read
- * in two faces at once.
+ * in two faces at once. The text may quote anything the agent read, so each link
+ * states its destination; MarkdownText loads no image and runs no HTML.
  *
  * A container announces a label of its own only when it merges what is inside
  * it, so the block is one node: a listener hears what this is a quotation of
@@ -167,6 +168,7 @@ internal fun PrivacyAnswerBlock(
         style = privacyQuoteTextStyle(style),
         color = OmTheme.colors.textPrimary,
         headingFontFamily = FontFamily.Monospace,
+        spellOutLinks = true,
         modifier = modifier
             .privacyQuoteSurface(tint = tint)
             .semantics(mergeDescendants = true) { contentDescription = "Quoted $role: $answer" },

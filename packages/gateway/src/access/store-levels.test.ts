@@ -8,6 +8,12 @@ import { runSchemaSetup } from "../data/schema.js";
 import { commitPrivacyPolicy } from "../privacy/policy-history.js";
 import { setLabFlag } from "../lab/store.js";
 import {
+  DEFAULT_STORED_AGENT_APP_APPROVALS,
+  decodeAgentAppApprovals,
+  STORED_AGENT_APP_APPROVALS,
+  type AgentAppApprovals,
+} from "./agent-app-approvals.js";
+import {
   agentDeviceRevocationImpacts,
   createAccessLevel,
   createAuthorizationRequest,
@@ -1125,10 +1131,13 @@ describe("the overview", () => {
   });
 });
 
-describe("MCP elicitation on the Answer rule", () => {
-  const answerWith = (mcpElicitation: "disabled" | "link" | "form"): AccessGrantRuleInput[] => [
-    { ...(ANSWER_RULES[0] as AccessGrantRuleInput & { capability: "answer" }), mcpElicitation },
+describe("approvals in the agent's app on the Answer rule", () => {
+  const answerWith = (agentAppApprovals: AgentAppApprovals): AccessGrantRuleInput[] => [
+    { ...(ANSWER_RULES[0] as AccessGrantRuleInput & { capability: "answer" }), agentAppApprovals },
   ];
+
+  const DEFAULT = { cards: true, terminal: false, show: "answer" } as const;
+  const LINK = { cards: true, terminal: false, show: "link" } as const;
 
   function tokenCapability(accessToken: string) {
     return lookupPrincipalAccessToken(db, accessToken, RESOURCE, NOW + 11)?.capabilities.find(
@@ -1136,29 +1145,31 @@ describe("MCP elicitation on the Answer rule", () => {
     );
   }
 
-  test("defaults to form, which is never written back, and reaches a connection's tokens", () => {
+  test("defaults to cards that show the answer, which is never written back, and reaches a connection's tokens", () => {
     const plain = level("Plain", ANSWER_RULES);
     expect(plain.rules).toEqual(ANSWER_RULES);
     const connection = connectOnLevel("plain desk", plain.id);
     expect(tokenCapability(connection.tokens.accessToken)).toMatchObject({
-      mcpElicitation: "form",
+      agentAppApprovals: DEFAULT,
     });
   });
 
-  test("stores link and disabled on a level and its connections", () => {
-    for (const mode of ["link", "disabled"] as const) {
-      const chosen = level(`Chosen ${mode}`, answerWith(mode));
-      expect(chosen.rules).toEqual(answerWith(mode));
-      const connection = connectOnLevel(`desk ${mode}`, chosen.id);
-      expect(grantOf(connection.principalId)?.rules).toEqual(answerWith(mode));
+  test("stores every other choice on a level and its connections", () => {
+    for (const [index, mode] of STORED_AGENT_APP_APPROVALS.entries()) {
+      const choice = decodeAgentAppApprovals(mode)!;
+      if (mode === DEFAULT_STORED_AGENT_APP_APPROVALS) continue;
+      const chosen = level(`Chosen ${index}`, answerWith(choice));
+      expect(chosen.rules).toEqual(answerWith(choice));
+      const connection = connectOnLevel(`desk ${index}`, chosen.id);
+      expect(grantOf(connection.principalId)?.rules).toEqual(answerWith(choice));
       expect(tokenCapability(connection.tokens.accessToken)).toMatchObject({
-        mcpElicitation: mode,
+        agentAppApprovals: choice,
       });
     }
   });
 
   test("an editor that omits it keeps what the level holds, and a current one can change it", () => {
-    const chosen = level("Linked", answerWith("link"));
+    const chosen = level("Linked", answerWith(LINK));
     const connection = connectOnLevel("linked desk", chosen.id);
     expect(
       updateAccessLevel(
@@ -1167,15 +1178,17 @@ describe("MCP elicitation on the Answer rule", () => {
         NOW + 20,
       ),
     ).toMatchObject({ ok: true });
-    expect(currentLevel(chosen.id).rules).toEqual([...answerWith("link"), ...DIRECT_RULES]);
-    expect(grantOf(connection.principalId)?.rules).toEqual([
-      ...answerWith("link"),
-      ...DIRECT_RULES,
-    ]);
+    expect(currentLevel(chosen.id).rules).toEqual([...answerWith(LINK), ...DIRECT_RULES]);
+    expect(grantOf(connection.principalId)?.rules).toEqual([...answerWith(LINK), ...DIRECT_RULES]);
     expect(
       updateAccessLevel(
         db,
-        { levelId: chosen.id, expectedRevision: 2, actorTokenId: ACTOR, rules: answerWith("form") },
+        {
+          levelId: chosen.id,
+          expectedRevision: 2,
+          actorTokenId: ACTOR,
+          rules: answerWith(DEFAULT),
+        },
         NOW + 30,
       ),
     ).toMatchObject({ ok: true });
@@ -1188,7 +1201,7 @@ describe("MCP elicitation on the Answer rule", () => {
         db,
         {
           name: "Direct asks",
-          rules: [{ ...DIRECT_RULES[0]!, mcpElicitation: "link" } as never],
+          rules: [{ ...DIRECT_RULES[0]!, agentAppApprovals: LINK } as never],
           actorTokenId: ACTOR,
         },
         NOW,
@@ -1198,14 +1211,14 @@ describe("MCP elicitation on the Answer rule", () => {
     expect(() =>
       db
         .prepare(
-          "UPDATE access_level_capabilities SET mcp_elicitation = 'link' WHERE level_id = ? AND capability = 'direct'",
+          "UPDATE access_level_capabilities SET agent_app_approvals = 'cards:link' WHERE level_id = ? AND capability = 'direct'",
         )
         .run(both.id),
     ).toThrow(/CHECK/);
     expect(() =>
       db
         .prepare(
-          "UPDATE access_level_capabilities SET mcp_elicitation = 'sometimes' WHERE level_id = ? AND capability = 'answer'",
+          "UPDATE access_level_capabilities SET agent_app_approvals = 'sometimes' WHERE level_id = ? AND capability = 'answer'",
         )
         .run(both.id),
     ).toThrow(/CHECK/);

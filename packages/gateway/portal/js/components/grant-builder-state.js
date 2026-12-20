@@ -16,11 +16,11 @@ export function capabilityName(capability) {
   return key ? t(key) : undefined;
 }
 /**
- * How an Answer rule's connections may ask for an approval inside the agent's
- * own client: a form there, a link to the Omnesis approval page, or not at
- * all. `form` is the default.
+ * Where, besides Omnesis, the owner can decide an Answer rule's approvals, and
+ * what is shown there. Questions in the terminal are off unless chosen: the
+ * agent stops until someone answers there, even once Omnesis has the decision.
  */
-export const MCP_ELICITATION_MODES = ["form", "link", "disabled"];
+const DEFAULT_AGENT_APP_APPROVALS = { cards: true, terminal: false, show: "answer" };
 /** The values of an Answer rule's `watches` option; `off` is the default and is never sent. */
 export const WATCH_APPROVAL_MODES = ["off", "policy", "ask"];
 export const DEFAULT_POLICY_FAMILY_ID = "00000000-0000-4000-8000-000000000001";
@@ -267,18 +267,31 @@ export function watchesApprovalPhrase(rule) {
   }
 }
 
-/** An Answer rule's in-client approval option; anything unrecognised, or absent, is `form`. */
-export function ruleMcpElicitation(rule) {
-  return MCP_ELICITATION_MODES.includes(rule?.mcpElicitation) ? rule.mcpElicitation : "form";
+/** An Answer rule's approvals in the agent's app; the default where it has chosen none. */
+export function ruleAgentAppApprovals(rule) {
+  const chosen = rule?.agentAppApprovals;
+  if (!chosen) return DEFAULT_AGENT_APP_APPROVALS;
+  return {
+    cards: chosen.cards === true,
+    terminal: chosen.terminal === true,
+    show: chosen.show === "link" ? "link" : "answer",
+  };
+}
+
+/** Whether two Answer rules offer approvals in the agent's app alike; `show` means nothing with both ways off. */
+export function sameAgentAppApprovals(left, right) {
+  const a = ruleAgentAppApprovals(left), b = ruleAgentAppApprovals(right);
+  if (a.cards !== b.cards || a.terminal !== b.terminal) return false;
+  return (!a.cards && !a.terminal) || a.show === b.show;
 }
 
 /**
- * The Answer rule with its in-client approval option set. The rule then sends
- * the option explicitly, `form` included; a rule that never chose one sends
+ * The Answer rule with its approvals in the agent's app set. The rule then
+ * sends them explicitly, the default included; a rule that never chose sends
  * nothing, and the gateway keeps what the level holds.
  */
-export function withMcpElicitation(rule, mode) {
-  return { ...rule, mcpElicitation: mode };
+export function withAgentAppApprovals(rule, agentAppApprovals) {
+  return { ...rule, agentAppApprovals };
 }
 
 /** The Answer rule with its watches option set; `off` removes it. */

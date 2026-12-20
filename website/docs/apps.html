@@ -506,10 +506,16 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           not send its credentials to an address it has not been paired with: open the portal at the
           new address, mint a pairing code and re-pair. A pairing pinned to the gateway's
           certificate can also have its address edited, and the pin still decides whether the app
-          connects. Re-pairing with the same gateway gives the phone its device back, so its source
-          settings stay, and the phone reads its data again from where the gateway last received it;
-          pairing with a different gateway starts clean. The app confirms the connection as soon as
-          the new pairing succeeds.
+          connects. The app confirms the connection as soon as the new pairing succeeds.
+        </p>
+        <p>
+          Re-pairing keeps your source settings if the gateway recognizes the same device. On iPhone
+          and iPad it discards queued source uploads even on the same gateway. If you can still
+          connect, let uploads finish first. The gateway can save your Apple Health sync position
+          before it receives the samples. If samples are missing after re-pairing, wait for any
+          current sync to finish, then open Apple Health in the app's Sources and choose
+          <strong>Resync → In place</strong> if available. This reads the data the app can still
+          access without deleting existing records.
         </p>
         <p>
           A paired phone reports its app version to the gateway, and
@@ -1391,11 +1397,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           none is deleted to make room for another: once the space for them is full, a batch that
           still cannot be delivered waits in the upload queue instead, the warning says how many
           wait that way, and Discard makes room. Whether the data comes back on a re-sync depends on
-          the source. One that re-reads a window of history each time, like Apple Health, can resend
-          retained data. An ordinary Photos sync does not replay its whole library; resyncing that
-          phone's contribution, or turning Photos off and on again, re-reads the photos it can still
-          access. Deleted or no-longer-accessible originals cannot be recovered that way. Treat a
-          set-aside batch as data that did not make it.
+          the source. For Apple Health, an in-place resync can resend samples the app can still
+          read. An ordinary Photos sync does not replay its whole library. Resyncing that phone's
+          contribution, or turning Photos off and on again, re-reads the photos it can still access.
+          Deleted or no-longer-accessible originals cannot be recovered that way. Treat a set-aside
+          batch as data that did not make it.
         </p>
 
         <p>

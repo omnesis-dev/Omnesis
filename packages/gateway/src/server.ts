@@ -2536,6 +2536,7 @@ export function createServer(
       watchApprovalNeedsPasskey: () =>
         opts?.cloudRelayManagement?.accountPairingIdentity?.()?.enrollment.stepUpRequired?.() ??
         false,
+      sourceMeta: () => sourceService.getMeta(),
       onDecided: approvalsDecidedElsewhere,
     });
     mountApprovalLinkRoutes(app, {

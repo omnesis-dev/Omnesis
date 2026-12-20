@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
@@ -164,7 +165,7 @@ internal const val PRIVACY_CITATIONS_WITHHELD_NOTE =
 
 /**
  * A compact list of cited documents under the answer they belong to: each row's
- * title, source and date, then every link it carries written out, because the
+ * title, source icon, source name and date, then every link it carries written out, because the
  * links are what leaves and the reader must be able to see them rather than a
  * label standing in for them. A link an app on this phone opens is tappable.
  *
@@ -257,6 +258,7 @@ private fun PrivacyCitationRowView(
         ) {
             val source = catalog.familyLabel(row.citation.sourceType).takeIf { it.isNotBlank() }
             val day = privacyCitationDay(value(PrivacyCitationField.DATE))
+            SourceIcon(catalog.iconModel(row.citation.sourceType), size = 14.dp)
             if (source != null) {
                 Text(source, style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
             }

@@ -57,7 +57,7 @@ function authorization(
         policyFamilyId: null,
         policyRevision: null,
         watches: "off",
-        mcpElicitation: "form",
+        agentAppApprovals: { cards: true, terminal: false, show: "answer" as const },
         privacyPolicy: null,
       },
     ],

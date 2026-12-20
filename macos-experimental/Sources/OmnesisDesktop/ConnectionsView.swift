@@ -549,7 +549,7 @@ struct DesktopAssistantConsentForm: View {
                             }.padding(DesktopDesignTokens.Space.medium)
                         }
                         DesktopRowSeparator()
-                        DesktopAssistantApprovalPicker(choice: $authorization.mcpElicitation)
+                        DesktopAssistantApprovalPicker(choice: $authorization.agentAppApprovals)
                         if store.approvals.features.watches {
                             DesktopRowSeparator()
                             DesktopAssistantWatchPicker(choice: $authorization.watches)
@@ -603,13 +603,7 @@ struct DesktopAssistantConsentForm: View {
     }
 
     private func toggle(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .toggleStyle(.switch).padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+        DesktopPermissionSwitch(title: title, detail: detail, isOn: isOn)
     }
 
     /// Sends the decision; a refusal is shown once, under the form, and marks the button failed.

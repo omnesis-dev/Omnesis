@@ -367,60 +367,36 @@ func accessWatchesReviewSummary(_ watches: AccessWatchApproval) -> String {
     }
 }
 
-/// The question of the "Approvals in the agent's app" decision, and what it decides.
-let accessMcpElicitationQuestion = String(localized: "Can you approve this level's requests in the agent's app?")
-let accessMcpElicitationDetail = String(
-    localized: """
-    Requests this level's agents make that need your approval, such as a held answer, can be approved where \
-    you're talking to the agent. Apps that show cards, like Claude and ChatGPT, show an approval card; others \
-    show a form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision \
-    comes first counts.
-    """
-)
+/// The "Approve from the agent's app" decision: what it is called, what it leaves unchanged, and its controls.
+enum AccessAgentAppCopy {
+    static let title = String(localized: "Approve from the agent's app")
+    static let intro = String(localized: "You can always approve in the Omnesis app, the portal or your webhook.")
+    static let cards = String(localized: "Cards in chat apps")
+    static let cardsDetail = String(localized: "For apps that can show cards, such as ChatGPT and Claude.")
+    static let terminal = String(localized: "Questions in the terminal")
+    static let terminalDetail = String(
+        localized: "For terminal agents that support it, such as Claude Code. The agent waits until you answer there."
+    )
+    static let show = String(localized: "What to show")
 
-/// One way Answer's connections may ask for an approval inside the agent's app.
-struct AccessMcpElicitationOption: Equatable {
-    let value: AccessMcpElicitation
-    let title: String
-    let detail: String
+    static func showTitle(_ show: AccessAgentAppApprovals.Show) -> String {
+        switch show {
+        case .answer: String(localized: "The answer, with buttons to share it or not")
+        case .link: String(localized: "A link to review and approve the answer in Omnesis")
+        }
+    }
 }
 
-/// The choices in the portal's order, the default first.
-let accessMcpElicitationOptions = [
-    AccessMcpElicitationOption(
-        value: .form,
-        title: String(localized: "Show the answer there"),
-        detail: String(
-            localized: """
-            The agent's app shows the whole request, including the answer it would share, and you approve or \
-            deny it there. Quickest, but the app receives the answer before you decide.
-            """
-        )
-    ),
-    AccessMcpElicitationOption(
-        value: .link,
-        title: String(localized: "Link to Omnesis only"),
-        detail: String(
-            localized: """
-            The agent's app shows only a link to an Omnesis page, where you read the answer and decide with \
-            your portal sign-in or your passkey. The app gets the answer only if you share it.
-            """
-        )
-    ),
-    AccessMcpElicitationOption(
-        value: .disabled,
-        title: String(localized: "access.approvals.off", defaultValue: "Off"),
-        detail: String(localized: "Approvals are decided only in the Omnesis app, the portal or your approval hook.")
-    ),
-]
-
-/// What the "Approvals in the agent's app" row says on a level's page and in a review.
-func accessMcpElicitationSummary(_ mode: AccessMcpElicitation) -> String {
-    switch mode {
-    case .form: String(localized: "Show the answer there")
-    case .link: String(localized: "Link to Omnesis only")
-    case .disabled: String(localized: "access.approvals.off", defaultValue: "Off")
+/// What the "Approve from the agent's app" row says on a level's page and in a review.
+func accessAgentAppSummary(_ approvals: AccessAgentAppApprovals) -> String {
+    let ways: String
+    switch (approvals.cards, approvals.terminal) {
+    case (false, false): return String(localized: "Only in Omnesis")
+    case (true, false): ways = AccessAgentAppCopy.cards
+    case (false, true): ways = AccessAgentAppCopy.terminal
+    case (true, true): ways = String(localized: "Cards in chat apps and questions in the terminal")
     }
+    return approvals.show == .link ? String(localized: "\(ways), with a link") : ways
 }
 
 /// The numbered steps the approval's indicator shows. Data & privacy stands for every screen between Permissions
@@ -436,7 +412,7 @@ enum AccessAuthorizationStep: CaseIterable, Hashable {
         switch step {
         case .name, .overview: self = .connection
         case .permissions: self = .permissions
-        case .answerData, .directChoice, .directData, .future, .release, .watches, .elicitation: self = .data
+        case .answerData, .directChoice, .directData, .future, .release, .watches, .agentApp: self = .data
         case .review: self = .review
         }
     }
@@ -510,12 +486,12 @@ extension AccessLevelDraft {
                 return .notes
             case .direct(let sources, _, _):
                 return .direct(sources: sources, scopePolicies: policies)
-            case .answer(let sources, let release, let watches, let elicitation, _, _):
+            case .answer(let sources, let release, let watches, let approvals, _, _):
                 var kept = release
                 if case .reviewed(let family) = release, !overview.policyFamilies.contains(where: { $0.id == family }) {
                     kept = .reviewed(policyFamilyId: overview.startingPolicyFamilyId)
                 }
-                return .answer(sources: sources, release: kept, watches: watches, mcpElicitation: elicitation, scopePolicies: policies)
+                return .answer(sources: sources, release: kept, watches: watches, agentAppApprovals: approvals, scopePolicies: policies)
             }
         }
         directSameAsAnswer = accessDirectMirrorsAnswer(rules)

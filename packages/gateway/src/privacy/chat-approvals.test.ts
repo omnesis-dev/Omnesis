@@ -123,6 +123,40 @@ describe("ChatApprovalService", () => {
     expect(chatApprovalMessage(approval.view, null)).toContain("When is the Q4 budget review?");
   });
 
+  it("carries the sources released with the answer beside it, never in the view", async () => {
+    const { answers, service } = setup();
+    const pending = answerPending("a1");
+    answers.records.set("a1", {
+      ...pending,
+      disclosure: {
+        ...(pending.disclosure as object),
+        candidateCitations: [
+          {
+            documentId: "invented-mail:1",
+            sourceType: "invented-mail",
+            title: "Forecast thread",
+            timestamp: "2027-01-11T09:00:00.000Z",
+            sourceUrl: "https://mail.example.com/m/1",
+          },
+        ],
+      },
+    });
+    const approval = (await service.forAnswer("grant-1", "a1"))!;
+    expect(approval.heldSources).toEqual([
+      {
+        title: "Forecast thread",
+        sourceType: "invented-mail",
+        source: "invented-mail",
+        timestamp: "2027-01-11T09:00:00.000Z",
+        url: "https://mail.example.com/m/1",
+        appUrl: null,
+      },
+    ]);
+    expect(JSON.stringify(approval.view)).not.toContain("Forecast thread");
+    answers.records.set("a1", { ...answers.records.get("a1")!, status: "approved" });
+    expect((await service.state("grant-1", approval.ticket))?.heldSources ?? []).toEqual([]);
+  });
+
   it("leaves out the purpose and workflow an agent did not give", async () => {
     const { answers, service } = setup();
     const pending = answerPending("a1");

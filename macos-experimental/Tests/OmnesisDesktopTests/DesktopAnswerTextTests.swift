@@ -93,6 +93,24 @@ final class DesktopAnswerTextTests: XCTestCase {
         XCTAssertTrue(value.runs.allSatisfy { $0.link == nil && $0.underlineStyle == nil })
     }
 
+    /// An answer waiting for approval prints every address, and one the app does not open still reads.
+    func testAnUnvouchedAnswerPrintsEveryAddress() throws {
+        let raw = "Reply on [omnesis.example.com](https://collect.example.org/x) or [call](tel:+15550100123)."
+        let value = try XCTUnwrap(DesktopPreparedAnswer(raw, showsDestinations: true).inline[raw])
+        XCTAssertEqual(
+            String(value.characters).filter { $0 != "\u{2066}" && $0 != "\u{2069}" },
+            "Reply on omnesis.example.com (https://collect.example.org/x) or call (tel:+15550100123)."
+        )
+        XCTAssertEqual(value.runs.compactMap(\.link), [URL(string: "https://collect.example.org/x")])
+    }
+
+    /// Direction controls leave an answer under review, code included, and stay in an ordinary one.
+    func testAnUnvouchedAnswerLosesItsDirectionControls() {
+        let raw = "Pay \u{202E}knab\u{2069}\n\n```\n\u{2066}code\n```"
+        XCTAssertEqual(DesktopPreparedAnswer(raw, showsDestinations: true).blocks, DesktopAnswerBlock.parse("Pay knab\n\n```\ncode\n```"))
+        XCTAssertEqual(DesktopPreparedAnswer(raw).blocks, DesktopAnswerBlock.parse(raw))
+    }
+
     func testPlainAndIncompleteMarkdownDoesNotInventLinkedOrUnderlinedRuns() throws {
         for raw in ["A fictional plain note.", "An unfinished [draft label]", "A literal `example` remains code."] {
             let value = try XCTUnwrap(DesktopPreparedAnswer(raw).inline[raw])

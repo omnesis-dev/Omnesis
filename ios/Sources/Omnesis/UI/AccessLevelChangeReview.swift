@@ -87,8 +87,8 @@ struct AccessLevelChangeReview {
         if before.watches != after.watches { titles.append(AccessDecisionTitle.watches) }
         // How approvals are offered is a change only on an Answer held before and after; granting or withdrawing
         // Answer is told by its permissions.
-        if before.holds("answer"), after.holds("answer"), before.mcpElicitation != after.mcpElicitation {
-            titles.append(AccessDecisionTitle.elicitation)
+        if before.holds("answer"), after.holds("answer"), !before.agentAppApprovals.asksLike(after.agentAppApprovals) {
+            titles.append(AccessDecisionTitle.agentApp)
         }
         return titles
     }

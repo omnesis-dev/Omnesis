@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -182,6 +183,46 @@ class PrivacyCitationsUiTest {
         compose.onNodeWithText(PRIVACY_CITATIONS_PENDING_HEADING).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(PRIVACY_CITATIONS_WITHHELD_NOTE).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Withheld").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aPendingSpineShowsTheHeldAnswerBesideTheButtonsWhenItDiffersFromTheDraft() {
+        showSpine(pendingExchange.copy(draftAnswer = "The invented budget review is on Friday, per the planning notes."))
+
+        compose.onNodeWithContentDescription("Quoted held answer: The invented budget review is on Friday.")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aPendingSpineDoesNotRepeatAHeldAnswerTheDraftCardAlreadyShows() {
+        showSpine(pendingExchange.copy(draftAnswer = pendingExchange.pendingCandidate))
+
+        compose.onNodeWithText("Answer held inside Omnesis").assertDoesNotExist()
+    }
+
+    @Test
+    fun aHeldAnswerIsReadAsMarkdownWithEveryLinksDestination() {
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                PrivacyReviewCard(
+                    exchange = pendingExchange.copy(
+                        pendingCandidate = "## Budget review\n\n- **Friday** at 10:00\n- See [the plan](https://plans.example.org/q4)\n" +
+                            "\n![seal](https://tracker.example.org/pixel.png)\n\n\u202E[notes](https://notes.example.org/a)",
+                    ),
+                )
+            }
+        }
+
+        // The block is one merged node, so its parts are read from the unmerged tree.
+        for (part in listOf(
+            "Budget review",
+            "Friday at 10:00",
+            "See the plan (https://plans.example.org/q4)",
+            "!seal (https://tracker.example.org/pixel.png)",
+            "notes (https://notes.example.org/a)",
+        )) {
+            compose.onNodeWithText(part, useUnmergedTree = true).assertExists()
+        }
     }
 
     @Test

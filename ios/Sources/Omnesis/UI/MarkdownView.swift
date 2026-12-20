@@ -33,6 +33,8 @@ struct MarkdownView: View {
     var plainValueFences: Bool = false
     var copyFont: UIFont = .systemFont(ofSize: 14)
     var allowsTextSelection = true
+    /// Prints the address of every link and image after its text, for text nobody has vouched for.
+    var showsDestinations = false
 
     @State private var cache = MarkdownCache()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -46,7 +48,7 @@ struct MarkdownView: View {
     }
 
     var body: some View {
-        let blocks = cache.blocks(for: text)
+        let blocks = cache.blocks(for: showsDestinations ? withoutDirectionControls(text) : text)
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 view(for: block)
@@ -130,6 +132,7 @@ struct MarkdownView: View {
                 rows: rows,
                 bodyFont: resolvedBodyFont,
                 cache: cache,
+                showsDestinations: showsDestinations,
                 copyValues: copyValues,
                 copyFont: scaledCopyFont
             )
@@ -160,7 +163,7 @@ struct MarkdownView: View {
         if copyValues, !MarkdownCopyContent.values(in: raw).isEmpty {
             MarkdownCopyText(raw: raw, font: font ?? scaledCopyFont, color: color)
         } else {
-            Text(cache.inline(raw))
+            Text(cache.inline(raw, showsDestinations: showsDestinations))
         }
     }
 
@@ -264,7 +267,8 @@ final class MarkdownCache {
         return blocks
     }
 
-    func inline(_ raw: String) -> AttributedString {
+    /// A cache serves one `MarkdownView`, so every call passes the same `showsDestinations`.
+    func inline(_ raw: String, showsDestinations: Bool = false) -> AttributedString {
         if let cached = inlineCache[raw] { return cached }
         let opts = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace
@@ -275,7 +279,8 @@ final class MarkdownCache {
         // synthetic closer is markup, so it's consumed (never shown);
         // if parsing fails we fall back to the untouched original.
         let completed = MarkdownStreaming.completeTrailingMarkup(raw)
-        let parsed = (try? AttributedString(markdown: completed, options: opts)) ?? AttributedString(raw)
+        var parsed = (try? AttributedString(markdown: completed, options: opts)) ?? AttributedString(raw)
+        if showsDestinations { parsed = markdownShowingDestinations(parsed) }
         if inlineCache.count >= inlineCacheCap {
             inlineCache.removeAll(keepingCapacity: true)
         }

@@ -5,12 +5,61 @@ import { randomUUID } from "node:crypto";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { SubscriptionServiceError, type SubscriptionService } from "../subscriptions/service.js";
 import { approvalHookReview } from "./approval-hook-review.js";
+import { DEFAULT_WORKFLOW_NAME } from "./store-types.js";
 import { digestCandidate } from "./store.js";
 import type { PrivacyApprovalDetail } from "@omnesis/types/privacy";
 import type { SubscriptionApprovalDetail } from "@omnesis/types";
 import type { PrivacyAdminService } from "./admin-service.js";
 import type { SubscriptionApprovalHookSnapshot } from "../subscriptions/store-types.js";
-import type { ApprovalHookAdapter, ApprovalHookPending } from "./approval-hook.js";
+import type {
+  ApprovalHookAdapter,
+  ApprovalHookPending,
+  ApprovalHookReview,
+} from "./approval-hook.js";
+
+/**
+ * Everything sharing a held answer would release, in the order a person
+ * decides: what was asked, why Omnesis held it, the answer, then every source
+ * whose title, date and links go with it.
+ */
+function answerReview(approval: PrivacyApprovalDetail): ApprovalHookReview {
+  const sources = approval.candidateCitations;
+  const count = sources.length === 1 ? "the 1 source" : `the ${sources.length} sources`;
+  const reasons = [
+    ...new Set(approval.review.findings.map((finding) => finding.description.trim())),
+  ].filter(Boolean);
+  const sections = [
+    `${approval.externalAgent.displayName} asked: ${approval.question}`,
+    ...[
+      ["Purpose", approval.workflowPurpose],
+      ["Workflow", approval.workflowName === DEFAULT_WORKFLOW_NAME ? "" : approval.workflowName],
+    ].flatMap(([label, value]) => (value!.trim() ? [`${label}: ${value}`] : [])),
+    reasons.length
+      ? `Why Omnesis asks you:\n${reasons.map((reason) => `- ${reason}`).join("\n")}`
+      : "Why Omnesis asks you: your privacy policy asks for your approval first.",
+    `Approve shares the answer below${sources.length ? ` and ${count} listed after it` : ""} with this agent, once. Deny shares nothing.`,
+    `Answer:\n${approval.candidateAnswer ?? "The held answer is unavailable; sharing will be refused."}`,
+    ...(sources.length
+      ? [
+          `Sources also shared (${sources.length}):\n${sources
+            .map((source) =>
+              [
+                `- ${source.title ?? "Untitled"} (${[source.sourceType, source.timestamp].filter(Boolean).join(", ")})`,
+                source.sourceUrl,
+                source.appUrl,
+              ]
+                .filter(Boolean)
+                .join("\n  "),
+            )
+            .join("\n")}`,
+        ]
+      : []),
+  ];
+  return {
+    title: `Share this answer with ${approval.externalAgent.displayName}?`,
+    text: sections.join("\n\n"),
+  };
+}
 
 function answerPending(approval: PrivacyApprovalDetail): ApprovalHookPending {
   const { status, resolvedAt: _resolvedAt, sharedAt: _sharedAt, ...disclosure } = approval;
@@ -20,18 +69,7 @@ function answerPending(approval: PrivacyApprovalDetail): ApprovalHookPending {
     status,
     expiresAt: approval.expiresAt,
     disclosure,
-    review: approvalHookReview(
-      "Share proposed answer",
-      [
-        `Requester: ${approval.externalAgent.displayName}`,
-        `Workflow: ${approval.workflowName}`,
-        `Purpose: ${approval.workflowPurpose}`,
-        `Question: ${approval.question}`,
-        "Decision: share this exact held answer and its citation payload once, or deny it.",
-        `Proposed answer:\n${approval.candidateAnswer ?? "The held answer snapshot is unavailable; sharing will be refused."}`,
-      ].join("\n\n"),
-      disclosure,
-    ),
+    review: answerReview(approval),
   };
 }
 

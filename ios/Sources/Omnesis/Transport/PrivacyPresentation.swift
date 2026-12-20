@@ -287,6 +287,15 @@ func privacyDisplayedAnswer(_ exchange: PrivacyExchangePresentation) -> PrivacyD
     return PrivacyDisplayedAnswer(text: text, role: selected.role)
 }
 
+/// The answer a pending approval would share, when it is not the text the draft card already shows: the privacy
+/// check may hold a shortened answer, and the owner must read the one they decide on.
+func privacyHeldAnswerBesideDraft(_ exchange: PrivacyExchangePresentation) -> String? {
+    guard let held = exchange.candidateAwaitingReview,
+          !held.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          held != privacyDisplayedAnswer(exchange)?.text else { return nil }
+    return held
+}
+
 func privacyExchangeNeedsPolling(_ exchange: PrivacyExchangePresentation?) -> Bool {
     exchange?.status == .running
 }

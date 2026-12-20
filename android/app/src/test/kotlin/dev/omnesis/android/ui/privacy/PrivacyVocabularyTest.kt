@@ -497,6 +497,15 @@ class PrivacyVocabularyTest {
     /* ── Whose words a ledger step carries ── */
 
     @Test
+    fun onlyAnswerStepsAreReadAsMarkdown() {
+        assertEquals(
+            listOf("candidate_generated", "reduction_generated", "released"),
+            listOf("external_request", "candidate_generated", "reduction_generated", "privacy_review", "released", "denied", "some_future_kind")
+                .filter { privacyAuditStepCarriesAnswer(privacyAuditStepKind(it)) },
+        )
+    }
+
+    @Test
     fun onlyTheStepsCarryingTheExchangesOwnWordsAreQuoted() {
         assertEquals(
             PrivacyQuotedParts(text = "question", detail = "stated purpose"),

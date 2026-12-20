@@ -10,6 +10,8 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+// DOMPurify needs a full browser DOM; what the page relies on is asked of the renderer's own output.
+vi.mock("dompurify", () => ({ default: { sanitize: (html: string) => html } }));
 vi.mock("../api.js", () => ({ apiFetch: vi.fn() }));
 
 // @ts-expect-error — portal modules are plain JS.
@@ -158,11 +160,15 @@ describe("approval link page", () => {
 
   describe("a held answer", () => {
     const ANSWER = "The fictional Q4 budget review is on 12 March.";
+    const SOURCES = [
+      { title: "Q4 budget review", sourceType: "calendar-x", source: "Invented Calendar", timestamp: "2027-03-12T10:00:00Z", url: "https://calendar.example.com/e/1", appUrl: null },
+      { title: null, sourceType: "chat-x", source: "Invented Chat", timestamp: null, url: null, appUrl: "chat-x://thread/2" },
+    ];
     const held = () => view({ kind: "answer", answerHeldInOmnesis: true, approveLabel: "Share answer", denyLabel: "Don't share" });
 
     test("is on the page for a signed-in owner, with no link to another page", async () => {
       await mount({ view: held(), passkey: true, signedIn: true, heldAnswer: ANSWER });
-      expect(host.querySelector(".approval-link-answer-text")?.textContent).toBe(ANSWER);
+      expect(host.querySelector(".approval-link-answer")?.textContent?.trim()).toBe(ANSWER);
       expect(host.querySelectorAll("a")).toHaveLength(0);
       expect(host.querySelectorAll("button")).toHaveLength(2);
     });
@@ -173,8 +179,53 @@ describe("approval link page", () => {
       expect(host.textContent).not.toContain(ANSWER);
       await click("Show the answer with your passkey");
       expect(readAnswer).toHaveBeenCalledWith(LINK, "rev-1");
-      expect(host.querySelector(".approval-link-answer-text")?.textContent).toBe(ANSWER);
+      expect(host.querySelector(".approval-link-answer")?.textContent?.trim()).toBe(ANSWER);
       expect(host.querySelectorAll("a")).toHaveLength(0);
+    });
+
+    test("shows every source released with it, opening only web links", async () => {
+      await mount({
+        view: held(), passkey: true, signedIn: true, heldAnswer: ANSWER, heldSources: SOURCES,
+        sourceIcons: { "calendar-x": "data:image/png;base64,AAAA" },
+      });
+      const rail = host.querySelector(".approval-link-sources")!;
+      expect(rail.textContent).toContain("Sources also shared");
+      expect(rail.textContent).toContain("Q4 budget review");
+      expect(rail.textContent).toContain("Invented Calendar · ");
+      expect(rail.textContent).toContain("Invented Chat · app link");
+      expect([...rail.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["https://calendar.example.com/e/1"]);
+      expect(rail.querySelectorAll("li")[1]!.firstElementChild?.getAttribute("title")).toBe("chat-x://thread/2");
+      expect(rail.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+    });
+
+    test("shows the sources the passkey reveals with the answer", async () => {
+      const readAnswer = vi.fn(async () => json({ heldAnswer: ANSWER, heldSources: SOURCES, sourceIcons: {} }));
+      await mount({ view: held(), passkey: true, signedIn: false, heldAnswer: null, heldSources: [] }, { readAnswer });
+      expect(host.querySelector(".approval-link-sources")).toBeNull();
+      await click("Show the answer with your passkey");
+      expect(host.querySelectorAll(".approval-link-sources li")).toHaveLength(2);
+    });
+
+    test("draws its Markdown, with link destinations, images and HTML as text", async () => {
+      const heldAnswer =
+        "**Bring** the [agenda](https://docs.example.com/a?x=1&y=2).\n\n![pixel](https://tracker.example.com/p.png) <img src=x onerror=alert(1)>";
+      await mount({ view: held(), passkey: true, signedIn: true, heldAnswer });
+      const answer = host.querySelector(".approval-link-answer")!;
+      expect(answer.querySelector("strong")?.textContent).toBe("Bring");
+      expect(answer.textContent).toContain("agenda (https://docs.example.com/a?x=1&y=2)");
+      expect(answer.textContent).toContain("[pixel] (https://tracker.example.com/p.png)");
+      expect(answer.textContent).toContain("<img src=x onerror=alert(1)>");
+      expect(answer.querySelectorAll("img")).toHaveLength(0);
+    });
+
+    test("drops characters that would let an address read as another one", async () => {
+      await mount({ view: held(), passkey: true, signedIn: true, heldAnswer: "[menu](https://example.com/a) \u202Eevil\u2069" });
+      expect(host.querySelector(".approval-link-answer")?.textContent?.trim()).toBe("menu (https://example.com/a) evil");
+    });
+
+    test("keeps why Omnesis asks beside the buttons", async () => {
+      await mount({ view: { ...held(), reasons: ["It includes invented schedule details."] }, passkey: true, signedIn: true, heldAnswer: ANSWER });
+      expect(host.querySelector(".approval-link-why")?.textContent).toBe("It includes invented schedule details.");
     });
 
     test("says why it could not be shown", async () => {

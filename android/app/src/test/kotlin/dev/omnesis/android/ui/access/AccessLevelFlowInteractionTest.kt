@@ -87,6 +87,29 @@ class AccessLevelFlowInteractionTest {
         compose.runOnIdle { assertEquals(answer.copy(watches = AccessWatchApproval.ASK), submitted?.rules?.single()) }
     }
 
+    @Test fun whatToShowIsOfferedOnlyWhileTheAgentsAppAsksForApprovals() {
+        val answer = AccessGrantRule.answer(AccessSourceBoundary(AccessSourceMode.ALL, emptyList()), AccessAnswerRelease.unreviewed())
+        val level = AccessLevelSummary("saved-level", "Project helper", 7, listOf(answer), 2)
+        val catalogue = overview.copy(levels = listOf(level))
+        show(AccessLevelDraft.opening(level, catalogue), catalogue)
+        compose.onNodeWithContentDescription("Change approve from the agent's app").performScrollTo().performClick()
+        compose.onNodeWithText("You can always approve in the Omnesis app, the portal or your webhook.").assertExists()
+        compose.onNodeWithText("Cards in chat apps").assertIsOn()
+        compose.onNodeWithText("Questions in the terminal").assertIsOff()
+        compose.onNodeWithText("The answer, with buttons to share it or not").assertIsSelected()
+        compose.onNodeWithText("A link to review and approve the answer in Omnesis").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("Cards in chat apps").performScrollTo().performClick().assertIsOff()
+        compose.onNodeWithText("What to show").assertDoesNotExist()
+        compose.onNodeWithText("A link to review and approve the answer in Omnesis").assertDoesNotExist()
+        compose.onNodeWithText("Questions in the terminal").performClick().assertIsOn()
+        compose.onNodeWithText("What to show").assertExists()
+        compose.onNodeWithText("A link to review and approve the answer in Omnesis").assertIsSelected()
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("Review changes").performClick()
+        compose.onNodeWithText("Cards in chat apps").assertExists()
+        compose.onNodeWithText("Questions in the terminal, with a link").assertExists()
+    }
+
     @Test fun targetedEditReviewsOnlyItsChangedReleaseAndSavesOnlyAtTheEnd() {
         val answer = AccessGrantRule.answer(AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf(source.id)), AccessAnswerRelease.reviewed("policy-example"))
         val level = AccessLevelSummary("saved-level", "Project helper", 7, listOf(answer), 2)

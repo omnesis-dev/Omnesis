@@ -45,6 +45,39 @@ const review: PrivacyReviewRecord = {
   rationale: "Owner review required.",
 };
 
+const CITATIONS = [
+  {
+    documentId: "invented-calendar:1",
+    sourceType: "invented-calendar",
+    title: "Fictional outing",
+    timestamp: "2027-03-12T10:00:00.000Z",
+    sourceUrl: "https://calendar.example.com/e/1",
+  },
+  {
+    documentId: "invented-chat:2",
+    sourceType: "invented-chat",
+    appUrl: "invented-chat://thread/2",
+  },
+];
+
+/** The whole review of the held answer: question, reason, answer, then everything released with it. */
+const REVIEW_TEXT = `External agent asked: What is the invented schedule?
+
+Purpose: Plan a fictional outing.
+
+Why Omnesis asks you: your privacy policy asks for your approval first.
+
+Approve shares the answer below and the 2 sources listed after it with this agent, once. Deny shares nothing.
+
+Answer:
+Tuesday afternoon.
+
+Sources also shared (2):
+- Fictional outing (invented-calendar, 2027-03-12T10:00:00.000Z)
+  https://calendar.example.com/e/1
+- Untitled (invented-chat)
+  invented-chat://thread/2`;
+
 describe("approval hook domain adapters", () => {
   let db: Database.Database;
   let dir: string;
@@ -115,8 +148,8 @@ describe("approval hook domain adapters", () => {
         kind: "approval",
         approvalId: "approval",
         candidateAnswer: "Tuesday afternoon.",
-        candidateCitations: [],
-        candidateDigest: digestCandidate("Tuesday afternoon."),
+        candidateCitations: CITATIONS,
+        candidateDigest: digestCandidate("Tuesday afternoon.", CITATIONS),
         releaseStatus: "released",
         reductions: [],
         expiresAt: 5_000,
@@ -173,9 +206,10 @@ describe("approval hook domain adapters", () => {
       question: "What is the invented schedule?",
       workflowPurpose: "Plan a fictional outing.",
     });
-    expect(pending.review?.title).toBe("Share proposed answer");
-    expect(pending.review?.text).toContain("Tuesday afternoon.");
-    expect(pending.review?.text).toContain(JSON.stringify(pending.disclosure, null, 2));
+    expect(pending.review).toEqual({
+      title: "Share this answer with External agent?",
+      text: REVIEW_TEXT,
+    });
     await adapter.resolve(pending.id, "approve", pending, "hook");
     await privacy.resolveApproval(pending.id, "deny", {
       requestId: "app",
@@ -302,7 +336,10 @@ describe("approval hook domain adapters", () => {
     expect(JSON.stringify(pending)).not.toContain("fictional-task-credential");
     expect(pending.review?.title).toBe("Allow proposed watch");
     expect(pending.review?.text).toContain("existence-only");
-    expect(pending.review?.text).toContain(JSON.stringify(pending.disclosure, null, 2));
+    // Every field by name, as text rather than JSON.
+    expect(pending.review?.text).toContain("Description: When a fictional itinerary arrives");
+    expect(pending.review?.text).toContain("Push detail: existence");
+    expect(pending.review?.text).not.toMatch(/[{}]|\[object/);
     await adapter.resolve(id, "approve", pending, "hook");
     expect((await adapter.get(id))?.status).toBe("approved");
     expect(subscriptions.getApproval(id).resolvedBy).toBe("hook");

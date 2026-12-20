@@ -415,7 +415,7 @@ final class DesktopAgentAuthorization {
     var allowDirect = false
     var allowAnswers = true
     var reviewedAnswers = true
-    var mcpElicitation: AccessMcpElicitation?
+    var agentAppApprovals: AccessAgentAppApprovals?
     var watches: AccessWatchApproval = .off
     var policyFamilyId = ""
     var failure: String?
@@ -436,7 +436,7 @@ final class DesktopAgentAuthorization {
         allowDirect = false
         allowAnswers = true
         reviewedAnswers = true
-        mcpElicitation = nil
+        agentAppApprovals = nil
         watches = .off
         policyFamilyId = ""
         decision = nil
@@ -570,7 +570,8 @@ final class DesktopAgentAuthorization {
                     }
                     guard !needsWatchAccess(in: overview) else { throw DesktopAPIError.message(DesktopGrantDraft.watchesNeedAnswerMessage) }
                     rules.append(.answer(
-                        sources: sources, release: release, watches: watches, mcpElicitation: mcpElicitation, scopePolicies: policies
+                        sources: sources, release: release, watches: watches, agentAppApprovals: agentAppApprovals,
+                        scopePolicies: policies
                     ))
                 }
                 if allowDirect {

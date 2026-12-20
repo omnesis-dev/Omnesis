@@ -10,7 +10,9 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { apiFetch } from "../api.js";
+import { AssistantMarkdown } from "../shared/agent-ui/assistant-markdown.js";
 import { t } from "../lib/i18n.js";
+import { formatPrivacyDay } from "./shared/privacy-vocabulary.js";
 import { gatewayPasskeyProof, GatewayPasskeyError, PASSKEY_HINT, PASSKEY_NOT_ACCEPTED } from "../lib/gateway-passkey.js";
 
 /** The page's own words for each refusal the gateway names; anything else is a generic failure. */
@@ -79,6 +81,38 @@ async function errorBody(response) {
   }
 }
 
+/**
+ * The documents whose title, date and links go out with the answer. Only a web link opens, in a
+ * new tab with no referrer; any other is named, since following it would hand it to a native app.
+ */
+function SharedSources({ sources, icons }) {
+  return html`<aside class="approval-link-sources" aria-label=${t("content.approvalLink.sources")}>
+    <h2><span>${t("content.approvalLink.sources")}</span><span>${sources.length}</span></h2>
+    <ul>
+      ${sources.map((source) => {
+        const url = source.url ?? source.appUrl;
+        const web = /^https?:\/\//i.test(source.url ?? "");
+        const day = source.timestamp ? (formatPrivacyDay(Date.parse(source.timestamp)) ?? source.timestamp) : null;
+        const icon = icons?.[source.sourceType];
+        const row = html`<span class="approval-link-source-tile" aria-hidden="true">${
+            icon ? html`<img src=${icon} alt="" width="20" height="20" />` : source.source.slice(0, 1).toUpperCase()
+          }</span>
+          <span>
+            <span class="approval-link-source-title">${source.title ?? t("content.approvalLink.untitled")}</span>
+            <span class="approval-link-source-from">${source.source}${day && ` · ${day}`}${
+              url && !web ? ` · ${t("content.approvalLink.appLink")}` : ""
+            }</span>
+          </span>`;
+        return html`<li>${
+          web
+            ? html`<a class="approval-link-source" href=${source.url} title=${source.url} target="_blank" rel="noopener noreferrer">${row}</a>`
+            : html`<div class="approval-link-source" title=${url ?? undefined}>${row}</div>`
+        }</li>`;
+      })}
+    </ul>
+  </aside>`;
+}
+
 export function ApprovalLinkView({
   link = approvalLinkId(),
   withPasskey = decideWithPasskey,
@@ -123,7 +157,7 @@ export function ApprovalLinkView({
     setError("");
     try {
       const response = await readAnswer(link, revision);
-      if (response.ok) setRevealed({ revision, answer: (await response.json()).heldAnswer });
+      if (response.ok) setRevealed({ revision, held: await response.json() });
       else await showFailure(response, "content.approvalLink.couldNotShowAnswer");
     } catch (failure) {
       setError(failure instanceof GatewayPasskeyError ? failure.message : t("content.approvalLink.couldNotShowAnswer"));
@@ -162,9 +196,13 @@ export function ApprovalLinkView({
   const view = data?.view;
   const decided = result ?? (view && view.status !== "pending" ? { outcome: "already_resolved", status: view.status } : null);
   const usesPasskey = (decision) => !(data?.signedIn && !(decision === "approve" && view?.passkeyRequired)) && data?.passkey;
-  const heldAnswer = data?.heldAnswer ?? (revealed && revealed.revision === view?.revision ? revealed.answer : null);
+  const held = data?.heldAnswer ? data : revealed && revealed.revision === view?.revision ? revealed.held : null;
+  const isAnswer = view?.kind === "answer";
+  const question = isAnswer ? view.details.find((detail) => detail.label === "Question") : null;
+  const sources = held?.heldSources ?? [];
+  const showsAnswer = Boolean(held?.heldAnswer) && !decided;
   return html`<div class="login-container">
-    <div class="login-card approve-card approval-link-card">
+    <div class=${`login-card approve-card approval-link-card${showsAnswer && sources.length > 0 ? " has-sources" : ""}`}>
       ${
         state === "missing"
           ? html`<h1 class="login-title">${t("content.approvalLink.title")}</h1>
@@ -174,10 +212,10 @@ export function ApprovalLinkView({
                 <p class="login-subtitle" role="status">${t("content.approvalLink.loading")}</p>`
             : html`
                 <h1 class="login-title">${view.title}</h1>
-                <p class="login-subtitle">${t("content.approvalLink.askedBy", { requester: view.requester })}</p>
-                <p class="approval-link-summary">${view.summary}</p>
+                <p class="login-subtitle">${question ? `“${question.value}”` : t("content.approvalLink.askedBy", { requester: view.requester })}</p>
+                ${!showsAnswer && html`<p class="approval-link-summary">${view.summary}</p>`}
                 <dl class="approval-link-details">
-                  ${view.details.map(
+                  ${view.details.filter((detail) => detail !== question).map(
                     (detail) => html`<div class="approval-link-detail">
                       <dt>${detail.label}</dt>
                       <dd>${detail.value}</dd>
@@ -186,6 +224,7 @@ export function ApprovalLinkView({
                 </dl>
                 ${
                   view.reasons.length > 0 &&
+                  !showsAnswer &&
                   html`<div class="approval-link-reasons">
                     <strong>${t("content.approvalLink.why")}</strong>
                     <ul>${view.reasons.map((reason) => html`<li>${reason}</li>`)}</ul>
@@ -194,10 +233,12 @@ export function ApprovalLinkView({
                 ${
                   view.answerHeldInOmnesis &&
                   !decided &&
-                  (heldAnswer
-                    ? html`<div class="approval-link-answer">
-                        <strong id="approval-link-answer-label">${t("content.approvalLink.answer")}</strong>
-                        <div class="approval-link-answer-text" tabindex="0" role="region" aria-labelledby="approval-link-answer-label">${heldAnswer}</div>
+                  (showsAnswer
+                    ? html`<div class="approval-link-shared">
+                        <div class="approval-link-answer" tabindex="0" role="region" aria-label=${t("content.approvalLink.answer")}>
+                          <${AssistantMarkdown} text=${held.heldAnswer} review=${true} className="doc-content" />
+                        </div>
+                        ${sources.length > 0 && html`<${SharedSources} sources=${sources} icons=${held.sourceIcons} />`}
                       </div>`
                     : data.passkey
                       ? html`<button type="button" class="login-button secondary approval-link-reveal" disabled=${busy !== null} onClick=${reveal}>
@@ -230,6 +271,7 @@ export function ApprovalLinkView({
                             ${busy === "deny" && usesPasskey("deny") ? t("content.approvalLink.waitingPasskey") : view.denyLabel}
                           </button>
                         </div>
+                        ${showsAnswer && view.reasons.length > 0 && html`<p class="approval-link-why">${view.reasons.join(" ")}</p>`}
                       `
                 }
               `

@@ -65,7 +65,7 @@ internal fun ReviewStep(
         // The approval's walk never asks how approvals are offered in the agent's app: that row reports what the new
         // level starts with, and the level's page changes it later.
         if (decides) AccessDecisionSummary(review.rules, overview, linked = review.linked, showWatches = form.level.showsWatches,
-            changeable = { it != AccessLevelPage.ELICITATION }, change = if (permissions == null) null else { page ->
+            changeable = { it != AccessLevelPage.AGENT_APP }, change = if (permissions == null) null else { page ->
             val target = if (page == AccessLevelPage.PERMISSIONS) permissions
                 else positions.firstOrNull { it.dataPage == page } ?: positions.firstOrNull { it.dataPage != null && it.dataPage.capability() == page.capability() }
             target?.let(change)

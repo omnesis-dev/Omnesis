@@ -447,7 +447,7 @@ describe("agent search v2 enrollment and compatibility", () => {
           policyFamilyId: null,
           policyRevision: null,
           watches: "off",
-          mcpElicitation: "form",
+          agentAppApprovals: { cards: true, terminal: false, show: "answer" as const },
           privacyPolicy: null,
         },
       ],

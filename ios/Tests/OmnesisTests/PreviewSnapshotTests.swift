@@ -11020,7 +11020,9 @@ final class PreviewSnapshotTests: XCTestCase {
         accessGallery("direct-data-linked") { accessGalleryEditor(.directData, change: PreviewMocks.accessDirectLinked) }
         accessGallery("new-sources") { accessGalleryEditor(.future) }
         accessGallery("release") { accessGalleryEditor(.release) }
-        accessGallery("elicitation") { accessGalleryEditor(.elicitation) }
+        accessGallery("agent-app") { accessGalleryEditor(.agentApp) }
+        accessGallery("agent-app-off") { accessGalleryEditor(.agentApp, change: PreviewMocks.accessAgentAppOff) }
+        accessGallery("agent-app-link") { accessGalleryEditor(.agentApp, change: PreviewMocks.accessAgentAppLink) }
         accessGallery("direct-choice") {
             accessGalleryEditor(.directChoice, new: true, change: PreviewMocks.accessNewLevel)
         }
@@ -11076,7 +11078,7 @@ final class PreviewSnapshotTests: XCTestCase {
 
     func testAccessGalleryReviews() {
         accessGallery("review-changes") { accessGalleryEditor(.review, change: PreviewMocks.accessNameChange) }
-        accessGallery("review-elicitation") { accessGalleryEditor(.review, change: PreviewMocks.accessElicitationChange) }
+        accessGallery("review-agent-app") { accessGalleryEditor(.review, change: PreviewMocks.accessAgentAppLink) }
         accessGallery("review-changed-filter", height: 1200) { accessGalleryEditor(.review, change: PreviewMocks.accessFilterChange) }
         accessGallery("review-new-level") { accessGalleryEditor(.review, new: true, change: PreviewMocks.accessNewLevel) }
         accessGallery("review-direct-removed", height: 1600) {

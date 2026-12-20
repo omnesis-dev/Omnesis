@@ -307,7 +307,7 @@ final class DesktopConnectionsTests: XCTestCase {
             XCTAssertEqual(rules.count, 1)
             XCTAssertEqual(rules.first?["capability"] as? String, "answer")
             XCTAssertEqual(rules.first?["watches"] as? String, "ask")
-            XCTAssertEqual(rules.first?["mcpElicitation"] as? String, "link")
+            XCTAssertEqual(rules.first?["agentAppApprovals"] as? NSDictionary, ["cards": true, "terminal": false, "show": "link"])
             return #"{"request":{"status":"approved"}}"#
         }
         let fixture = try makeAPI(script: script)
@@ -319,7 +319,7 @@ final class DesktopConnectionsTests: XCTestCase {
         let id = try XCTUnwrap(model.requestID)
         model[direct: false].allowed = overview.availableSourceIds
         model.watches = .ask
-        model.mcpElicitation = .link
+        model.agentAppApprovals = .init(show: .link)
         await model.decide(approve: true, requestID: id, context: context, overview: overview, watchesAvailable: true)
         XCTAssertEqual(script.requests.count, 1, "New sources have not been shared")
         model[direct: false].includeFuture = true
@@ -327,7 +327,7 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertEqual(script.requests.count, 1, "A stale watch choice cannot be sent when Watches is off")
         await model.decide(approve: true, requestID: id, context: context, overview: overview, watchesAvailable: true)
         XCTAssertEqual(model.decision, .approved)
-        XCTAssertNil(model.mcpElicitation)
+        XCTAssertNil(model.agentAppApprovals)
         XCTAssertEqual(model.watches, .off)
     }
 
@@ -448,7 +448,7 @@ final class DesktopConnectionsTests: XCTestCase {
         model.setFilter(policy, sourceId: "fixture-source", direct: true, requestID: oldID)
         model.reviewedAnswers = false
         model.watches = .policy
-        model.mcpElicitation = .disabled
+        model.agentAppApprovals = .init(cards: false)
         model.policyFamilyId = "invented-policy"
         model.code = "invented-code-b"
         assertNoConsent(model)
@@ -829,7 +829,7 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertFalse(model.allowDirect, file: file, line: line)
         XCTAssertTrue(model.allowAnswers, file: file, line: line)
         XCTAssertTrue(model.reviewedAnswers, file: file, line: line)
-        XCTAssertNil(model.mcpElicitation, file: file, line: line)
+        XCTAssertNil(model.agentAppApprovals, file: file, line: line)
         XCTAssertEqual(model.watches, .off, file: file, line: line)
         XCTAssertEqual(model.policyFamilyId, "", file: file, line: line)
         XCTAssertNil(model.decision, file: file, line: line)

@@ -103,7 +103,7 @@ describe("external self memory evidence boundaries", () => {
           policyRevision: null,
           privacyPolicy: null,
           watches: "off" as const,
-          mcpElicitation: "form" as const,
+          agentAppApprovals: { cards: true, terminal: false, show: "answer" as const },
           filterRevision: 1,
           scopePolicies: [
             {

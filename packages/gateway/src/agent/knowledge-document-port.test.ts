@@ -357,7 +357,7 @@ it("keeps corpus authorization and read-size limits effective for aliases", asyn
         policyFamilyId: null,
         policyRevision: null,
         watches: "off",
-        mcpElicitation: "form",
+        agentAppApprovals: { cards: true, terminal: false, show: "answer" as const },
         privacyPolicy: null,
       },
     ],

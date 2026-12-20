@@ -19,6 +19,35 @@ import type { ApprovalHookAdapter, ApprovalHookPending } from "../privacy/approv
 import type { ApprovalDecisionAuthority } from "../privacy/approval-authority.js";
 
 const HELD_ANSWER = "Fictional held answer: the dentist appointment is on Tuesday";
+const CITATIONS = [
+  {
+    documentId: "invented-calendar:1",
+    sourceType: "invented-calendar",
+    title: "Dentist appointment",
+    timestamp: "2027-03-09T10:00:00.000Z",
+    sourceUrl: "https://calendar.example.com/e/1",
+  },
+  { documentId: "invented-chat:2", sourceType: "invented-chat", appUrl: "invented-chat://t/2" },
+];
+const HELD_SOURCES = [
+  {
+    title: "Dentist appointment",
+    sourceType: "invented-calendar",
+    source: "Invented Calendar",
+    timestamp: "2027-03-09T10:00:00.000Z",
+    url: "https://calendar.example.com/e/1",
+    appUrl: null,
+  },
+  {
+    title: null,
+    sourceType: "invented-chat",
+    source: "invented-chat",
+    timestamp: null,
+    url: null,
+    appUrl: "invented-chat://t/2",
+  },
+];
+const SOURCE_ICON = "data:image/png;base64,AAAA";
 const RELEASED_ANSWER = "Fictional released answer.";
 const APPROVAL_ID = "approval-fictional";
 const TASK_ID = "task-fictional";
@@ -26,7 +55,7 @@ const TASK_ID = "task-fictional";
 const base = { workflowId: "wf-fictional", conversationId: "conv-fictional", taskId: TASK_ID };
 
 /** An approval of an answer, the way the privacy store's adapter serves it. */
-function answerFixture(heldAnswer = HELD_ANSWER) {
+function answerFixture(heldAnswer = HELD_ANSWER, candidateCitations: object[] = []) {
   let record: ApprovalHookPending = {
     kind: "answer",
     id: APPROVAL_ID,
@@ -38,6 +67,7 @@ function answerFixture(heldAnswer = HELD_ANSWER) {
       workflowPurpose: "Plan the week",
       workflowName: "Weekly planning",
       candidateAnswer: heldAnswer,
+      candidateCitations,
       review: { findings: [{ description: "Mentions a health appointment." }] },
     },
   };
@@ -88,7 +118,9 @@ afterEach(async () => {
 });
 
 interface Setup {
-  mode?: ChatApprovalsBinding["mode"];
+  /** The level's choice. Both ways are on unless a test is about which is. */
+  asks?: Partial<ChatApprovalsBinding["asks"]>;
+  citations?: object[];
   capabilities?: Record<string, unknown>;
   clientName?: string;
   heldAnswer?: string;
@@ -100,7 +132,8 @@ interface Setup {
 }
 
 async function setup({
-  mode = "form",
+  asks = {},
+  citations = [],
   capabilities = { elicitation: { form: {}, url: {} } },
   clientName = "fixture-client",
   heldAnswer = HELD_ANSWER,
@@ -108,15 +141,16 @@ async function setup({
   elicit,
   allowed = () => true,
 }: Setup = {}) {
-  const fixture = answerFixture(heldAnswer);
+  const fixture = answerFixture(heldAnswer, citations);
   const service = new ChatApprovalService({
     adapters: [fixture.adapter],
     watchApprovalNeedsPasskey: () => false,
+    sourceMeta: () => ({ "invented-calendar": { label: "Invented Calendar", icon: SOURCE_ICON } }),
   });
   const binding: ChatApprovalsBinding = {
     service,
     grantId: "grant-fictional",
-    mode,
+    asks: { cards: true, terminal: true, show: "answer", ...asks },
     linkUrl: (link) => `https://gateway.example.com/portal/approval-link#${link}`,
     omnesisUrl: (view) => `https://gateway.example.com/portal/audit/approvals/${view.approvalId}`,
   };
@@ -132,7 +166,7 @@ async function setup({
       );
       const on = allowed();
       registerAnswerMcpTools(server, fixture.client, on ? { approvals: binding } : {});
-      if (on) registerChatApprovalTools(server, binding);
+      if (on && binding.asks.cards) registerChatApprovalTools(server, binding);
       return server;
     },
     { legacy: "stateless", responseMode: "sse" },
@@ -198,6 +232,73 @@ describe("approvals in the agent's client", () => {
     expect(built.client.getTask).toHaveBeenCalledWith(TASK_ID, expect.anything());
     expect(result.structuredContent).toMatchObject({ status: "released" });
     expect(text(result)).toContain(RELEASED_ANSWER);
+  });
+
+  it.each([
+    ["a terminal client", "claude-code", { elicitation: { form: {}, url: {} } }],
+    ["any other client", "fixture-client", { elicitation: { form: {} } }],
+  ])(
+    "never stops %s at a question unless the level asks in the terminal",
+    async (_name, clientName, capabilities) => {
+      const built = await setup({ asks: { terminal: false }, clientName, capabilities });
+      const held = await built.ask();
+      expect(held.structuredContent).toMatchObject({ status: "approval_required" });
+      expect(text(held)).toContain("get_answer_status");
+      // The owner approves in Omnesis; the agent reads it with nothing to answer in its client.
+      built.decideInOmnesis("approved");
+      const status = (await built.mcp.callTool({
+        name: "get_answer_status",
+        arguments: { taskId: TASK_ID },
+      })) as { structuredContent?: unknown };
+      expect(status.structuredContent).toMatchObject({ status: "released" });
+      expect(built.elicitations).toHaveLength(0);
+    },
+  );
+
+  it("asks in the terminal without offering a card when only that is on", async () => {
+    const built = await setup({ asks: { cards: false } });
+    const result = await built.ask();
+    expect(built.elicitations).toHaveLength(1);
+    expect(text(result)).not.toContain("show_approval");
+    const tools = (await built.mcp.listTools()).tools.map((tool) => tool.name);
+    expect(tools).not.toContain("show_approval");
+  });
+
+  it("offers no card to a client that renders them when only the terminal is on", async () => {
+    const built = await setup({
+      asks: { cards: false },
+      capabilities: {
+        elicitation: { form: {} },
+        extensions: { "io.modelcontextprotocol/ui": {} },
+      },
+    });
+    const result = await built.ask();
+    expect(built.elicitations).toHaveLength(0);
+    expect(text(result)).not.toContain("show_approval");
+  });
+
+  it("names every source in the form that would share them", async () => {
+    const built = await setup({ citations: CITATIONS });
+    await built.ask();
+    const message = String(built.elicitations[0]!["message"]);
+    expect(message).toContain("Sources also shared:");
+    expect(message).toContain("- Dentist appointment (Invented Calendar, 2027-03-09)");
+    expect(message).toContain("https://calendar.example.com/e/1");
+    expect(message).toContain("invented-chat://t/2");
+  });
+
+  it("counts the sources in what a terminal line must fit", async () => {
+    const short = await setup({ clientName: "claude-code", citations: CITATIONS.slice(0, 1) });
+    await short.ask();
+    expect(short.elicitations[0]!["message"]).toBe(
+      `Share this answer with Research agent? ${HELD_ANSWER} · Sources also shared: Dentist appointment (Invented Calendar, 2027-03-09)`,
+    );
+    const long = await setup({
+      clientName: "claude-code",
+      citations: [...CITATIONS, ...CITATIONS, ...CITATIONS],
+    });
+    await long.ask();
+    expect(long.elicitations[0]!["message"]).toContain("Read it in full: https://");
   });
 
   it("leaves a declined form to Omnesis and never asks about the same request twice", async () => {
@@ -296,8 +397,8 @@ describe("approvals in the agent's client", () => {
     expect(result.structuredContent).toMatchObject({ status: "approval_required" });
   });
 
-  it("sends a link-mode level to the approval page", async () => {
-    const built = await setup({ mode: "link" });
+  it("sends a level that shows only a link to the approval page", async () => {
+    const built = await setup({ asks: { show: "link" } });
     const result = await built.ask();
     expect(built.elicitations).toHaveLength(1);
     expect(built.elicitations[0]).toMatchObject({
@@ -355,7 +456,7 @@ describe("approvals in the agent's client", () => {
       omnesisUrl: string;
     };
     expect(card.view).toMatchObject({
-      title: "Share an answer from Omnesis?",
+      title: "Share this answer with Research agent?",
       answerHeldInOmnesis: true,
     });
     expect(card.omnesisUrl).toContain(`/portal/audit/approvals/${APPROVAL_ID}`);
@@ -399,6 +500,39 @@ describe("approvals in the agent's client", () => {
       arguments: { approvalTicket: ticket },
     })) as { structuredContent?: Record<string, unknown> };
     expect(state.structuredContent).toEqual({ status: "approved" });
+  });
+
+  it("gives the card every source with its logo, and the model none of them", async () => {
+    const built = await setup({
+      citations: CITATIONS,
+      capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+    });
+    const result = await built.ask();
+    const ticket = /approvalTicket "([A-Za-z0-9_-]+)"/.exec(text(result))![1];
+    const call = async (name: string) =>
+      (await built.mcp.callTool({ name, arguments: { approvalTicket: ticket } })) as {
+        _meta?: Record<string, unknown>;
+        content: unknown;
+        structuredContent?: unknown;
+      };
+    const shown = await call("show_approval");
+    expect(shown._meta?.[APPROVAL_APP_META_KEY]).toMatchObject({
+      heldSources: HELD_SOURCES,
+      sourceIcons: { "invented-calendar": SOURCE_ICON },
+    });
+    for (const seen of [result, shown])
+      expect(JSON.stringify([seen.content, seen.structuredContent])).not.toContain(
+        "Dentist appointment",
+      );
+    // The logos travel once; the card keeps them across the states it polls.
+    const state = (await call("approval_state"))._meta?.[APPROVAL_APP_META_KEY];
+    expect(state).toMatchObject({ heldSources: HELD_SOURCES });
+    expect(state).not.toHaveProperty("sourceIcons");
+    built.decideInOmnesis("approved");
+    expect((await call("approval_state"))._meta?.[APPROVAL_APP_META_KEY]).toMatchObject({
+      heldAnswer: null,
+      heldSources: [],
+    });
   });
 
   it("shows the card's state after a decision made in Omnesis", async () => {
@@ -483,9 +617,9 @@ describe("approvals in the agent's client", () => {
     expect(built.decisions).toEqual([]);
   });
 
-  it("gives a link-mode level a card that opens the page and cannot decide", async () => {
+  it("gives a level that shows only a link a card that opens the page and cannot decide", async () => {
     const built = await setup({
-      mode: "link",
+      asks: { show: "link" },
       capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
     });
     const ticket = /approvalTicket "([A-Za-z0-9_-]+)"/.exec(text(await built.ask()))![1];
@@ -496,7 +630,7 @@ describe("approvals in the agent's client", () => {
     expect(shown._meta?.[APPROVAL_APP_META_KEY]).toMatchObject({
       decisionNonce: null,
       heldAnswer: null,
-      mode: "link",
+      heldSources: [],
       linkUrl: expect.stringContaining("/portal/approval-link#"),
     });
     const tools = (await built.mcp.listTools()).tools.map((tool) => tool.name);

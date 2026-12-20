@@ -182,39 +182,81 @@ struct DesktopAssistantAccessView: View {
     }
 }
 
-/// A connection can display a held answer to its owner before the assistant itself may use it.
+/// Where in the assistant's own app its owner can decide an approval, and what the app shows there. A library that
+/// reports no setting shows the default, which is sent only once something is chosen.
 struct DesktopAssistantApprovalPicker: View {
-    @Binding var choice: AccessMcpElicitation?
+    @Binding var choice: AccessAgentAppApprovals?
 
-    private var detail: String {
-        switch choice ?? .form {
-        case .form: "The assistant’s app receives the answer before you decide whether to share it with the assistant."
-        case .link: "Open the link to review the answer in Omnesis. The app receives it only if you approve."
-        case .disabled: "The assistant’s app won’t show approval requests. You can still decide in Omnesis."
-        }
+    private var approvals: AccessAgentAppApprovals {
+        choice ?? AccessAgentAppApprovals()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-            LabeledContent {
-                Picker("Approvals in the assistant’s app", selection: Binding(
-                    get: { choice ?? .form }, set: { choice = $0 }
-                )) {
-                    Text("Show the answer there").tag(AccessMcpElicitation.form)
-                    Text("Link to Omnesis only").tag(AccessMcpElicitation.link)
-                    Text("Off").tag(AccessMcpElicitation.disabled)
-                }
-                .accessibilityIdentifier("assistant-access-approvals")
-                .labelsHidden()
-            } label: {
-                Text("Approvals in the assistant’s app").font(DesktopDesignTokens.Typography.body.weight(.medium))
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Approve from the agent's app").font(DesktopDesignTokens.Typography.body.weight(.medium))
+                    .accessibilityAddTraits(.isHeader)
+                Text("You can always approve in the Omnesis app, the portal or your webhook.")
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(detail)
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+            VStack(alignment: .leading, spacing: 0) {
+                DesktopPermissionSwitch(
+                    title: "Cards in chat apps",
+                    detail: "For apps that can show cards, such as ChatGPT and Claude.",
+                    isOn: setting(\.cards)
+                )
+                .accessibilityIdentifier("assistant-access-approval-cards")
+                DesktopPermissionSwitch(
+                    title: "Questions in the terminal",
+                    detail: "For terminal agents that support it, such as Claude Code. The agent waits until you answer there.",
+                    isOn: setting(\.terminal)
+                )
+                .accessibilityIdentifier("assistant-access-approval-terminal")
+                if approvals.asksInAgentApp {
+                    VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                        Text("What to show").font(DesktopDesignTokens.Typography.body.weight(.medium))
+                        Picker("What to show", selection: setting(\.show)) {
+                            Text("The answer, with buttons to share it or not").tag(AccessAgentAppApprovals.Show.answer)
+                            Text("A link to review and approve the answer in Omnesis").tag(AccessAgentAppApprovals.Show.link)
+                        }
+                        .pickerStyle(.radioGroup).labelsHidden()
+                        .accessibilityIdentifier("assistant-access-approval-show")
+                    }
+                    .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+                }
+            }
+            .padding(.leading, DesktopDesignTokens.Space.medium)
         }
-        .padding(DesktopDesignTokens.Space.medium)
+    }
+
+    private func setting<Value>(_ field: WritableKeyPath<AccessAgentAppApprovals, Value>) -> Binding<Value> {
+        Binding(
+            get: { approvals[keyPath: field] },
+            set: { value in
+                var changed = approvals
+                changed[keyPath: field] = value
+                choice = changed
+            }
+        )
+    }
+}
+
+/// One permission that is on or off: its name, what it allows, and its switch.
+struct DesktopPermissionSwitch: View {
+    let title: String
+    let detail: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium))
+                Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch).padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
     }
 }
 
@@ -301,8 +343,8 @@ struct DesktopAssistantPermissionsEditor: View {
         }
         DesktopRowSeparator()
         DesktopAssistantApprovalPicker(choice: Binding(
-            get: { answer.mcpElicitation },
-            set: { model.draft.answer?.mcpElicitation = $0 }
+            get: { answer.agentAppApprovals },
+            set: { model.draft.answer?.agentAppApprovals = $0 }
         ))
         if watchesAvailable {
             DesktopRowSeparator()
@@ -364,14 +406,7 @@ struct DesktopAssistantPermissionsEditor: View {
     }
 
     private func switchRow(_ title: String, detail: String, isOn: Binding<Bool>, identifier: String) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .toggleStyle(.switch).padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
-        .accessibilityIdentifier(identifier)
+        DesktopPermissionSwitch(title: title, detail: detail, isOn: isOn).accessibilityIdentifier(identifier)
     }
 }
 

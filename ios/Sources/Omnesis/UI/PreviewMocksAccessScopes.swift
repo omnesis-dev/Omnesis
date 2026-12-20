@@ -435,9 +435,18 @@ extension PreviewMocks {
         draft.name = "Updated helper"
     }
 
-    /// Approvals offered as a link to the Omnesis approval page rather than a form in the agent's app.
-    static func accessElicitationChange(_ draft: inout AccessLevelDraft) {
-        if let answer = draft.rule("answer") { draft.setRule(answer.replacing(mcpElicitation: .link)) }
+    /// Approvals decided only in Omnesis, never from the agent's app.
+    static func accessAgentAppOff(_ draft: inout AccessLevelDraft) {
+        accessAgentApp(&draft, .init(cards: false, terminal: false))
+    }
+
+    /// Approvals asked for both in chat apps and in the terminal, each with a link to the Omnesis approval page.
+    static func accessAgentAppLink(_ draft: inout AccessLevelDraft) {
+        accessAgentApp(&draft, .init(cards: true, terminal: true, show: .link))
+    }
+
+    private static func accessAgentApp(_ draft: inout AccessLevelDraft, _ approvals: AccessAgentAppApprovals) {
+        if let answer = draft.rule("answer") { draft.setRule(answer.replacing(agentAppApprovals: approvals)) }
     }
 
     /// Direct reading Answer's sources and filters rather than a list of its own.

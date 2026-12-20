@@ -3,24 +3,27 @@
 
 /**
  * Approvals an MCP connection's tools surface, offered for the owner to
- * decide inside the agent's client. The connection's access level picks how
- * (`McpElicitationMode`); the client's declared support picks what it can
+ * decide inside the agent's client. The connection's access level picks where
+ * (`AgentAppApprovals`); the client's declared support picks what it can
  * show:
  *
- * - a client that renders MCP Apps (`io.modelcontextprotocol/ui`) gets the
- *   Omnesis approval card through `show_approval`, and no elicitation;
- * - a client on the 2026-07-28 protocol that declares elicitation gets one
- *   form (or, in link mode, the Omnesis approval page) the first time a tool
- *   result names the approval;
- * - any other client is offered `show_approval`, which hosts that render MCP
- *   Apps show as the card, and the usual words to approve in Omnesis.
+ * - with `cards`, a client that renders MCP Apps
+ *   (`io.modelcontextprotocol/ui`) gets the Omnesis approval card through
+ *   `show_approval`, and never an elicitation. A client on an older protocol,
+ *   which cannot say what it renders, is offered it too;
+ * - with `terminal`, a client on the 2026-07-28 protocol that declares
+ *   elicitation and no MCP Apps gets one form (or, when the level shows only
+ *   a link, the Omnesis approval page) the first time a tool result names the
+ *   approval. The client then waits for that form: the protocol cannot
+ *   withdraw it once the owner decided elsewhere, so an agent left alone
+ *   stays stopped. That is why the option is off unless chosen;
+ * - any other client gets the plain result, whose words send the owner to
+ *   Omnesis and have the agent read the decision from there.
  *
  * Every surface falls back toward a stricter one: an approval that needs the
- * owner's passkey is approved only on the approval page, a link-mode level
- * decides only there, and a client that can show neither form nor page
- * leaves the decision to Omnesis. An answer
- * given anywhere else first (the app, the hook, the portal) wins; the form
- * cannot be withdrawn under the protocol, so its late answer is checked
+ * owner's passkey is approved only on the approval page, and so is every
+ * approval of a level that shows only a link. A decision made anywhere else
+ * first (the app, the hook, the portal) wins: a form's late answer is checked
  * against the approval as it stands and dropped once it is decided.
  */
 
@@ -36,7 +39,7 @@ import {
 import { chatApprovalMessage, chatApprovalTerminalMessage } from "../privacy/chat-approvals.js";
 import { APPROVAL_APP_HTML } from "./approval-app.js";
 import type { McpServer, InputRequiredResult } from "@modelcontextprotocol/server";
-import type { McpElicitationMode } from "../access/types.js";
+import type { AgentAppApprovals } from "../access/agent-app-approvals.js";
 import type {
   ChatApproval,
   ChatApprovalOutcome,
@@ -72,8 +75,8 @@ const STATE_PREFIX = "omnesis-approval.v1:";
 export interface ChatApprovalsBinding {
   service: ChatApprovalService;
   grantId: string;
-  /** The access level's choice; a `disabled` level gets no binding at all. */
-  mode: Exclude<McpElicitationMode, "disabled">;
+  /** The access level's choice; a level with both ways off gets no binding at all. */
+  asks: AgentAppApprovals;
   /** The approval page for a link id, or undefined when the gateway has no address to give. */
   linkUrl(linkId: string): string | undefined;
   /** Where Omnesis shows an approval in full, for an answer whose text stays there. */
@@ -211,14 +214,13 @@ export function offerChatApproval(
   subject: string,
 ): InputRequiredResult | null {
   const support = clientSupport(context);
-  if (!support.modern || support.apps) return null;
+  if (!binding.asks.terminal || !support.modern || support.apps) return null;
   for (const approval of approvals) {
     const link =
-      binding.mode === "link" || approval.view.passkeyRequired || !support.form
+      binding.asks.show === "link" || approval.view.passkeyRequired || !support.form
         ? binding.linkUrl(approval.linkId)
         : undefined;
-    const useForm =
-      !link && binding.mode === "form" && !approval.view.passkeyRequired && support.form;
+    const useForm = !link && !approval.view.passkeyRequired && support.form;
     if (!useForm && !(link && support.url)) continue;
     if (!binding.service.claimElicitation(binding.grantId, approval, useForm ? "form" : "url"))
       continue;
@@ -227,10 +229,13 @@ export function offerChatApproval(
       ? chatApprovalTerminalMessage(
           approval.view,
           approval.heldAnswer,
+          approval.heldSources,
           // A watch is shown in full on the approval page itself.
           binding.omnesisUrl(approval.view) ?? binding.linkUrl(approval.linkId),
         )
-      : chatApprovalMessage(approval.view, useForm ? approval.heldAnswer : null);
+      : useForm
+        ? chatApprovalMessage(approval.view, approval.heldAnswer, approval.heldSources)
+        : chatApprovalMessage(approval.view, null);
     return inputRequired({
       inputRequests: {
         [REQUEST_KEY]: useForm
@@ -293,13 +298,14 @@ export function chatApprovalOutcomeText(outcome: ChatApprovalOutcome): string {
 
 /**
  * A sentence for a tool result's text that offers the card. Empty when the
- * client is about to be asked in a form or page instead.
+ * level has cards off, or the client says it renders none.
  */
 export function chatApprovalCardText(
+  binding: ChatApprovalsBinding,
   context: ChatApprovalCallContext,
   approvals: readonly ChatApproval[],
 ): string {
-  if (approvals.length === 0) return "";
+  if (!binding.asks.cards || approvals.length === 0) return "";
   const support = clientSupport(context);
   if (support.modern && !support.apps) return "";
   const tickets = approvals.map((approval) => `"${approval.ticket}"`).join(", ");
@@ -307,30 +313,35 @@ export function chatApprovalCardText(
 }
 
 /**
- * Whether the card may decide in this call: only on a form-mode level, and
- * only for a client that renders MCP Apps (a 2026 client says so on every
+ * Whether the card may decide in this call: only on a level that
+ * shows the answer, and only for a client that renders MCP Apps (a 2026 client says so on every
  * request; an older one cannot, and is taken at its word that it shows the
  * card it was offered). Elsewhere the nonce is never handed out, since a
  * client that does not render the card may pass its result to the model.
  */
 function cardDecides(binding: ChatApprovalsBinding, context: ChatApprovalCallContext): boolean {
   const support = clientSupport(context);
-  return binding.mode === "form" && (!support.modern || support.apps);
+  return binding.asks.show === "answer" && (!support.modern || support.apps);
 }
 
 function cardState(
   binding: ChatApprovalsBinding,
   context: ChatApprovalCallContext,
   approval: ChatApproval,
+  { withIcons = false } = {},
 ) {
   const decides = cardDecides(binding, context);
   return {
     ticket: approval.ticket,
     decisionNonce: decides ? approval.decisionNonce : null,
-    // Only a card that decides shows the answer it approves; a link-mode card leaves it on the page.
+    // Only a card that decides shows what it approves; any other leaves it on the approval page.
     heldAnswer: decides ? approval.heldAnswer : null,
+    heldSources: decides ? approval.heldSources : [],
+    // Sent once, as the card opens: it keeps them across the states it polls.
+    ...(withIcons && decides
+      ? { sourceIcons: binding.service.sourceIcons(approval.heldSources) }
+      : {}),
     view: approval.view,
-    mode: binding.mode,
     linkUrl: binding.linkUrl(approval.linkId) ?? null,
     omnesisUrl: binding.omnesisUrl(approval.view) ?? null,
   };
@@ -408,7 +419,7 @@ export function registerChatApprovalTools(server: McpServer, binding: ChatApprov
       title: "Show an Omnesis approval",
       description:
         "Show the user an Omnesis approval card in this conversation, so they can approve or deny a request Omnesis holds for them: an answer, a watch, a watch's task or a change of a watch's instructions. " +
-        "Call it with the approvalTicket an Omnesis tool result named. The card shows the user who asks, why, and the answer they would share; that answer reaches you only once the user approves it. " +
+        "Call it with the approvalTicket an Omnesis tool result named. The card shows the user who asks, why, and the answer they would share with its sources; those reach you only once the user approves it. " +
         "Never approve on the user's behalf: only the user decides, on the card or in Omnesis.",
       inputSchema: z.strictObject({ approvalTicket: ticketInput }),
       annotations: readOnly,
@@ -429,12 +440,14 @@ export function registerChatApprovalTools(server: McpServer, binding: ChatApprov
           status: approval.view.status,
           title: approval.view.title,
         },
-        _meta: { [APPROVAL_APP_META_KEY]: cardState(binding, context, approval) },
+        _meta: {
+          [APPROVAL_APP_META_KEY]: cardState(binding, context, approval, { withIcons: true }),
+        },
       };
     },
   );
-  // Only a form-mode level's card decides; a link-mode card opens the page.
-  if (binding.mode === "form")
+  // A level that shows only a link has a card that opens the page and decides nothing.
+  if (binding.asks.show === "answer")
     server.registerTool(
       "decide_approval",
       {

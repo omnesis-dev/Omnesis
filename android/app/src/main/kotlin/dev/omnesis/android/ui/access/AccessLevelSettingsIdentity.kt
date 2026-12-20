@@ -16,8 +16,9 @@ private fun settings(rule: AccessGrantRule): GrantSettings = GrantSettings(
     grant = rule.copy(
         sources = AccessSourceBoundary(if (rule.capability != AccessCapability.NOTES && rule.sources.mode == AccessSourceMode.ALL) AccessSourceMode.DENYLIST else rule.sources.mode, emptyList()),
         scopePolicies = emptyList(), filterRevision = rule.filterRevision ?: 0,
-        // An explicit default asks the same way as no choice at all.
-        mcpElicitation = rule.mcpElicitation?.takeUnless { it == AccessMcpElicitation.FORM },
+        // An explicit default asks the same way as no choice at all, and what is shown matters only where something asks.
+        agentAppApprovals = rule.effectiveAgentAppApprovals.let { if (it.asksInApp) it else it.copy(show = AccessAgentAppShow.ANSWER) }
+            .takeIf { rule.capability == AccessCapability.ANSWER },
     ),
     sourceIds = if (rule.sources.mode == AccessSourceMode.ALL) emptySet() else rule.sources.sourceIds.toSet(),
     policies = settings(rule.scopePolicies),
