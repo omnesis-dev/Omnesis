@@ -1,8 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import AppKit
 import Omnesis
 import SwiftUI
+
+/// Native menu items use the intrinsic image dimensions, ignoring a SwiftUI frame.
+/// Size a copy so the timeline and detail views keep their original artwork.
+@MainActor
+func auditMenuImage(_ art: DesktopIdentityArt) -> NSImage? {
+    guard let source = art.image, let original = DesktopIdentityImageCache.image(for: source),
+          let icon = original.copy() as? NSImage else { return nil }
+    let longest = max(original.size.width, original.size.height)
+    guard longest > 0 else { return nil }
+    icon.size = NSSize(width: original.size.width * 16 / longest, height: original.size.height * 16 / longest)
+    icon.isTemplate = art.template
+    return icon
+}
 
 /// What the Audit page shows of the timeline: the pinned items still waiting for the owner, and
 /// the rest narrowed as the controls ask, as the portal's Audit timeline does.
@@ -243,8 +257,9 @@ struct DesktopAuditTimelineContent: View {
                     Divider()
                     ForEach(agents, id: \.self) { name in
                         Button { filter.agent = name } label: {
-                            HStack {
-                                if let art = marks[name] { DesktopIdentityIcon(art: art, size: 16) }
+                            if let art = marks[name], let icon = auditMenuImage(art) {
+                                Label { Text(name) } icon: { Image(nsImage: icon) }
+                            } else {
                                 Text(name)
                             }
                         }
@@ -269,9 +284,16 @@ struct DesktopAuditTimelineContent: View {
 
     private var agentMarks: [String: DesktopIdentityArt] {
         var marks: [String: DesktopIdentityArt] = [:]
-        for exchange in timeline.exchanges {
-            let name = externalAgentNarrativeName(exchange.externalAgent)
-            if marks[name] == nil { marks[name] = DesktopAssistantBrand.art(for: exchange.externalAgent) }
+        for source in timeline.sources {
+            for entry in timeline.stream(source).entries where marks[entry.agent] == nil {
+                let art: DesktopIdentityArt
+                switch entry.value {
+                case .answer(let exchange): art = DesktopAssistantBrand.art(for: exchange.externalAgent)
+                case .direct(let session): art = DesktopAssistantBrand.art(for: session.clientName)
+                case .review, .activity: continue
+                }
+                if art.image != nil { marks[entry.agent] = art }
+            }
         }
         return marks
     }

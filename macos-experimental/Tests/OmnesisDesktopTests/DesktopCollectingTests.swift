@@ -168,6 +168,17 @@ final class DesktopCollectingTests: XCTestCase {
         }
     }
 
+    func testOneTimeCommandIsVisibleAlongsideCopyAtNarrowWidth() async throws {
+        let pairing = PendingPairing(pairingCode: "TEST123456", expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 600_000)
+        try await DesktopSnapshotRenderer.render(
+            DesktopPairingCodeCard(code: pairing, address: "https://gateway.example.org", command: true) {},
+            name: "pairing-cli-command", size: CGSize(width: 360, height: 280)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("omnesis pair TEST123456 --gateway-url https://gateway.example.org", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy command", in: view))
+        }
+    }
+
     func testConnectedMacsOfferTheWebPortal() async throws {
         let store = DesktopStore.preview()
         store.state = try state(

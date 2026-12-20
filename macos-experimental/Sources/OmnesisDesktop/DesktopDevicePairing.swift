@@ -7,7 +7,7 @@ import SwiftUI
 
 // MARK: - Choose a device
 
-/// Connect a device: everyday devices first, then other ways to connect.
+/// Each pairing destination has one card.
 struct DesktopAddDeviceView: View {
     @Environment(DesktopStore.self) private var store
     @State private var chosen: DesktopDeviceKind?
@@ -33,30 +33,18 @@ struct DesktopAddDeviceView: View {
     var body: some View {
         DesktopPage(title: "Connect a device", subtitle: "Choose what you want to connect.") {
             DesktopTileGrid(uniformText: true, columnCount: columns) {
-                ForEach(Self.offered.filter { $0 != .cli }) { kind in
+                ForEach(Self.offered) { kind in
                     DesktopIconTile(title: kind.title, detail: Self.detail(kind), art: DesktopDeviceIcon.art(kind: kind.rawValue)) {
                         chosen = kind
                     }.accessibilityIdentifier("connect-device-\(kind.rawValue)")
                 }
             }
-            .onGeometryChange(for: Int.self) { DesktopTileLayout.columns(for: $0.size.width) } action: { columns = $0 }
-            DesktopSection(title: "Other connections") {
-                DesktopRowGroup {
-                    DesktopConnectionChoice(
-                        title: "Connect an assistant",
-                        detail: "Let ChatGPT, Claude or another assistant ask your library questions",
-                        art: DesktopIdentityArt(symbol: "sparkles"),
-                        action: { store.destination = .assistants }
-                    )
-                    DesktopRowSeparator()
-                    DesktopConnectionChoice(
-                        title: DesktopDeviceKind.cli.title,
-                        detail: Self.detail(.cli),
-                        art: DesktopDeviceIcon.art(kind: DesktopDeviceKind.cli.rawValue),
-                        action: { chosen = .cli }
-                    ).accessibilityIdentifier("connect-device-cli")
-                }
-            }
+            .onGeometryChange(for: Int.self) { geometry in
+                // Avoid a lone fifth tile at intermediate widths.
+                let gap = DesktopDesignTokens.Space.medium
+                let capacity = Int((geometry.size.width + gap) / (168 + gap))
+                return capacity >= 5 ? 5 : min(3, max(1, capacity))
+            } action: { columns = $0 }
         }
         .task(id: store.apiContextEpoch) {
             if let context = store.apiContext { await DesktopPlatformMarks.shared.load(context) }
@@ -402,7 +390,14 @@ struct DesktopPairingCodeCard: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
             if command, let address {
                 Label("Your one-time command is ready", systemImage: "terminal").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                DesktopCopyButton(title: "Copy command", value: "omnesis pair \(code.pairingCode) --gateway-url \(address)")
+                let instruction = "omnesis pair \(code.pairingCode) --gateway-url \(address)"
+                Text(verbatim: instruction)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled).privacySensitive()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("pairing-cli-command")
+                DesktopCopyButton(title: "Copy command", value: instruction)
+                    .id(code.pairingCode)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Code").font(DesktopDesignTokens.Typography.metadata.weight(.medium)).foregroundStyle(DesktopTheme.secondary)

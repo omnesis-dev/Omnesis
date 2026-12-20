@@ -343,15 +343,15 @@ final class DesktopLibraryRenderTests: XCTestCase {
 
     // MARK: Devices
 
-    func testDeviceChooserKeepsCompleteRowsBesideTheSidebar() async throws {
+    func testDeviceChooserSizesAllFiveCardsEquallyBesideTheSidebar() async throws {
         // The sidebar consumes about 216 points of the window before the page margins.
-        for (width, columns) in [(864, 4), (644, 2), (420, 1)] {
+        for (width, columns) in [(1000, 5), (864, 3), (644, 3), (420, 2)] {
             try await DesktopSnapshotRenderer.render(
                 NavigationStack { DesktopAddDeviceView() }.environment(DesktopStore.preview()),
                 name: "library-device-options-\(width)",
                 size: CGSize(width: CGFloat(width), height: 900)
             ) { view in
-                let tiles = try DesktopAddDeviceView.offered.filter { $0 != .cli }.map { kind in
+                let tiles = try DesktopAddDeviceView.offered.map { kind in
                     try DesktopAccessibilityDriver.element("connect-device-\(kind.rawValue)", in: view).accessibilityFrame()
                 }
                 let first = try XCTUnwrap(tiles.first)
@@ -395,7 +395,9 @@ final class DesktopLibraryRenderTests: XCTestCase {
             try self.assertNoRawCopy($0)
         }
         try await render(DesktopAddDeviceView(), "library-add-device") { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Other connections", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Other connections", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Connect an assistant", in: view))
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("connect-device-cli", in: view))
             for kind in DesktopAddDeviceView.offered {
                 XCTAssertNoThrow(try DesktopAccessibilityDriver.element("connect-device-\(kind.rawValue)", in: view))
             }
@@ -464,6 +466,21 @@ final class DesktopLibraryRenderTests: XCTestCase {
         XCTAssertEqual(DesktopAssistantKind.muse.commands(mcp: mcp, gateway: gateway, code: nil).first?.kind, .message)
         XCTAssertTrue(DesktopAssistantKind.chatgpt.commands(mcp: mcp, gateway: gateway, code: nil).isEmpty)
         XCTAssertEqual(DesktopAssistantKind.shellQuote("it's"), #"'it'\''s'"#)
+    }
+
+    func testAuditMenuBoundsLogosWithoutChangingTheSharedImage() throws {
+        let shape = #"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48"><rect width="96" height="48"/></svg>"#
+        let uri = "data:image/svg+xml;base64," + Data(shape.utf8).base64EncodedString()
+        let original = try XCTUnwrap(DesktopIdentityImageCache.image(for: uri))
+        let size = original.size
+        let menu = try XCTUnwrap(auditMenuImage(DesktopIdentityArt(image: uri, template: true)))
+        XCTAssertEqual(menu.size, NSSize(width: 16, height: 8))
+        XCTAssertTrue(menu.isTemplate)
+        XCTAssertEqual(original.size, size)
+        XCTAssertFalse(menu === original)
+        XCTAssertEqual(DesktopAssistantKind.reported("Claude Code 12")?.mark, .provider("anthropic"))
+        XCTAssertEqual(DesktopAssistantKind.reported("Muse 15")?.mark, .provider("meta"))
+        XCTAssertNil(DesktopAssistantKind.reported("Muse studio"))
     }
 
     func testAssistantMarksAndAPluginAgentsSteps() async throws {
