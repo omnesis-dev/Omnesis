@@ -30,7 +30,7 @@ with DSStore.open(str(here / "installer.dsstore"), "w+") as layout:
     root["vSrn"] = ("long", 1)
     root["icvl"] = ("type", b"icnv")
     root["bwsp"] = {
-        "WindowBounds": "{{180, 160}, {520, 256}}",
+        "WindowBounds": "{{180, 160}, {520, 286}}",
         "ContainerShowSidebar": False,
         "ShowSidebar": False,
         "ShowToolbar": False,
@@ -41,6 +41,11 @@ with DSStore.open(str(here / "installer.dsstore"), "w+") as layout:
     }
     root["icvp"] = {
         "viewOptionsVersion": 1,
+        # Finder ignores the whole icon-view record without these fallback channels,
+        # even when the view uses an image as its background.
+        "backgroundColorRed": 1.0,
+        "backgroundColorGreen": 1.0,
+        "backgroundColorBlue": 1.0,
         "backgroundType": 2,
         "backgroundImageAlias": image.to_bytes(),
         "arrangeBy": "none",

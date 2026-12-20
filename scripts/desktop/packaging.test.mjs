@@ -911,8 +911,11 @@ test("isolated release Keychain is used for every signature and both notarizatio
       expect(args[args.indexOf("-volname") + 1]).toBe("Omnesis");
       expect(readlinkSync(join(volume, "Applications"))).toBe("/Applications");
       const layout = readFileSync(join(volume, ".DS_Store"));
-      expect(layout.includes("{{180, 160}, {520, 256}}")).toBe(true);
+      expect(layout.includes("{{180, 160}, {520, 286}}")).toBe(true);
       expect(layout.includes("icvltypeicnv")).toBe(true);
+      for (const component of ["Red", "Green", "Blue"]) {
+        expect(layout.includes(`backgroundColor${component}`)).toBe(true);
+      }
       expect(layout.includes("Omnesis:.install.tiff")).toBe(true);
       expect(readFileSync(join(volume, ".install.tiff")).subarray(0, 4).toString("hex")).toBe(
         "49492a00",
