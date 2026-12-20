@@ -57,6 +57,7 @@ import type {
 } from "./store-types.js";
 import type { McpToolInvocationAuditInput } from "../access/types.js";
 import type { ChatMessage } from "@omnesis/agent";
+import type { LiveAnswerObserver, LiveAnswerTranscripts } from "./answer-live.js";
 import type {
   AnswerCitation,
   AnswerResponse,
@@ -151,6 +152,7 @@ export interface AnswerCandidateGenerator {
       scopeReads?: AnswerScopeReadObserver;
       profiler?: AnswerProfiler;
       onStage?: (stage: AnswerStage) => void;
+      live?: LiveAnswerObserver;
     },
   ): ReturnType<AgentService["generateReadOnlyAnswerCandidate"]>;
 }
@@ -189,6 +191,8 @@ export interface AnswerServiceDeps {
    * held-then-approved answer from waiting to shared on the owner's surfaces.
    */
   onEgressRecorded?: () => void;
+  /** Where a running turn shows itself to the owner. Absent, nothing is shown live. */
+  liveTranscripts?: LiveAnswerTranscripts;
   now?: () => number;
   idGen?: (kind: "workflow" | "conversation" | "task" | "approval" | "release") => string;
   workflowTtlMs?: number;
@@ -401,6 +405,8 @@ export class AnswerService {
           ),
         ),
       );
+    // A candidate prepared elsewhere runs no turn here, so it has nothing to show.
+    const live = preparedCandidate ? undefined : this.deps.liveTranscripts?.start(task.taskId);
     let capturedTrace: AnswerCandidateTrace | undefined;
     let tracePersisted = false;
     let capacityHeld = false;
@@ -469,6 +475,7 @@ export class AnswerService {
       if (!preparedCandidate) enterStage("searching");
       const candidateOptions = {
         onStage: enterStage,
+        ...(live ? { live } : {}),
         ...(this.scopeObservers.has(task.taskId)
           ? { scopeReads: this.scopeObservers.get(task.taskId)! }
           : {}),
@@ -520,6 +527,8 @@ export class AnswerService {
         this.now(),
       );
       tracePersisted = true;
+      // The exchange carries the transcript from here on.
+      this.deps.liveTranscripts?.finish(task.taskId);
       const candidateWallMs = this.now() - candidatePhaseStart;
       const reviewPhaseStart = this.now();
       if (!unreviewed) enterStage("reviewing");
@@ -597,6 +606,7 @@ export class AnswerService {
       }
       throw err;
     } finally {
+      if (live) this.deps.liveTranscripts?.finish(task.taskId);
       this.scopeObservers.delete(task.taskId);
       this.stages.delete(task.taskId);
       if (capacityHeld) this.releaseCapacity(request.ownerId);

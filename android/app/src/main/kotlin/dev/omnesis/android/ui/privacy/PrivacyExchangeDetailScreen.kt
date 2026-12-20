@@ -106,6 +106,19 @@ fun PrivacyExchangeDetailScreen(
             )
         }
     }
+    // The running answer's transcript, followed while the screen is in front.
+    // It adds to the re-read above and never replaces it: a gateway with no
+    // feed to offer leaves that re-read as the only source.
+    val liveTaskId = vm.liveAnswerTaskId(state.exchanges)
+    LaunchedEffect(lifecycleOwner, liveTaskId) {
+        if (liveTaskId == null) {
+            vm.dropLiveAnswer()
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.followLiveAnswer(liveTaskId)
+        }
+    }
     val context = LocalContext.current
     PrivacyExchangeDetailContent(
         state = state,
@@ -358,6 +371,7 @@ private fun PrivacyExchangeDetailBody(
                     onOpenPerson = onOpenPerson,
                     onOpenUrl = onOpenUrl,
                     catalog = catalog,
+                    liveTranscript = state.liveTranscript,
                 )
             }
         }

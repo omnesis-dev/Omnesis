@@ -34,6 +34,8 @@ private let privacySharedOutcomes: Set<PrivacyExchangeOutcome> = [.shared, .shar
 struct PrivacyExchangeSpine: View {
     let exchange: PrivacyExchangePresentation
     var events: [PrivacyAuditEventSummary] = []
+    /// The attempt still running, while the gateway serves it live.
+    var live: PrivacyLiveAnswerTranscript?
     var busy: String?
     var actionError: String?
     var onApprove: () -> Void = {}
@@ -48,6 +50,7 @@ struct PrivacyExchangeSpine: View {
     init(
         exchange: PrivacyExchangePresentation,
         events: [PrivacyAuditEventSummary] = [],
+        live: PrivacyLiveAnswerTranscript? = nil,
         busy: String? = nil,
         actionError: String? = nil,
         onApprove: @escaping () -> Void = {},
@@ -55,6 +58,7 @@ struct PrivacyExchangeSpine: View {
     ) {
         self.exchange = exchange
         self.events = events
+        self.live = live
         self.busy = busy
         self.actionError = actionError
         self.onApprove = onApprove
@@ -204,13 +208,14 @@ struct PrivacyExchangeSpine: View {
                     switch item {
                     case .draft(let event):
                         draftCard(event)
-                        // The stored local-generation attempts sit under the
-                        // draft card, where the portal nests its own agent
-                        // transcripts. The traces ride on the exchange, so no
-                        // extra spine state is needed to reach them here.
+                        // The local-generation attempts sit under the draft
+                        // card, where the portal nests its own agent
+                        // transcripts: the stored ones ride on the exchange,
+                        // and the running one only while the answer is drafted.
                         PrivacyAgentTranscriptsView(
                             traces: exchange.agentTraces,
-                            omittedAttempts: exchange.agentTraceOmittedAttempts
+                            omittedAttempts: exchange.agentTraceOmittedAttempts,
+                            live: privacyExchangeNeedsPolling(exchange) ? live : nil
                         )
                     case .check(let event): decisionCard(event)
                     case .step(let event): PrivacyLedgerStep(event: event)
@@ -487,6 +492,32 @@ struct PrivacyExchangeSpine: View {
     ScrollView {
         PrivacyExchangeSpine(exchange: PreviewMocks.privacyRunningExchange)
             .padding(Theme.Spacing.lg)
+    }
+    .environment(AppStore.preview())
+    .background(Theme.bgPrimary)
+    .omnesisColorScheme()
+}
+
+#Preview("Exchange spine — drafting, transcript live") {
+    ScrollView {
+        PrivacyExchangeSpine(
+            exchange: PreviewMocks.privacyRunningExchange,
+            live: PreviewMocks.privacyLiveAnswer
+        )
+        .padding(Theme.Spacing.lg)
+    }
+    .environment(AppStore.preview())
+    .background(Theme.bgPrimary)
+    .omnesisColorScheme()
+}
+
+#Preview("Exchange spine — drafting, waiting for the first step") {
+    ScrollView {
+        PrivacyExchangeSpine(
+            exchange: PreviewMocks.privacyRunningExchange,
+            live: PreviewMocks.privacyLiveAnswerStarting
+        )
+        .padding(Theme.Spacing.lg)
     }
     .environment(AppStore.preview())
     .background(Theme.bgPrimary)

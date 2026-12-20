@@ -10,6 +10,8 @@ import { z } from "zod";
 
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
 import { FsConversationStore, type ConversationStore } from "./conversation-store.js";
+import { LiveAnswerTranscripts } from "../privacy/answer-live.js";
+import { sanitizePresentedTraceMessages } from "../privacy/presentation.js";
 import { AgentService, MAX_READ_ONLY_ANSWER_CANDIDATE_CHARS } from "./service.js";
 import type { AgentError } from "./service.js";
 import type {
@@ -386,6 +388,53 @@ describe("AgentService.generateReadOnlyAnswerCandidate", () => {
     });
     // A line of narration is not the answer, and a citation call is not research.
     expect(stages).toEqual(["searching", "reading", "writing"]);
+    await service.dispose();
+  });
+
+  it("shows the turn while it runs exactly as its stored trace will read", async () => {
+    const live = new LiveAnswerTranscripts();
+    const seenWhileRunning: number[] = [];
+    const scripted = new ScriptedAnswerBackend([
+      { tool: "search_many" },
+      { tool: "fetch_many" },
+      { text: "The invented review is on Tuesday. ".repeat(10) },
+    ]);
+    const backend: ChatBackend = {
+      name: scripted.name,
+      model: scripted.model,
+      async *runTurn(input) {
+        for await (const event of scripted.runTurn(input)) {
+          yield event;
+          // Mid-turn: the question and the calls made so far are already visible.
+          if (event.type === "agent.tool.result") {
+            seenWhileRunning.push(live.read("task-live")?.messages.length ?? -1);
+          }
+        }
+      },
+    };
+    const service = new AgentService({
+      backendFactory: () => backend,
+      ports: { search: stubSearch, document: stubDocument },
+      systemPrompt: "Fictional prompt",
+    });
+    let stored: unknown[] = [];
+    await service.generateReadOnlyAnswerCandidate(
+      "Invented question",
+      [{ role: "user", parts: [{ kind: "text", text: "An earlier released question" }] }],
+      undefined,
+      (trace) => {
+        stored = trace.messages;
+      },
+      { live: live.start("task-live") },
+    );
+    expect(seenWhileRunning).toHaveLength(2);
+    expect(seenWhileRunning[0]).toBeGreaterThanOrEqual(2);
+    expect(seenWhileRunning[1]).toBeGreaterThan(seenWhileRunning[0]!);
+    const shown = live.read("task-live");
+    expect(shown).toMatchObject({ state: "running", provider: expect.any(String) });
+    // Earlier turns of the conversation are not the transcript of this one.
+    expect(JSON.stringify(shown!.messages)).not.toContain("An earlier released question");
+    expect(shown!.messages).toEqual(sanitizePresentedTraceMessages(stored).messages);
     await service.dispose();
   });
 

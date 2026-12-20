@@ -37,6 +37,8 @@ struct PrivacyExchangeDetailView: View {
     @State private var confirmDelete = false
     @State private var deleting = false
     @State private var loadArbiter = PrivacyExchangeLoadArbiter()
+    /// The running attempt's transcript, while the gateway serves it live.
+    @State private var live: PrivacyLiveAnswerTranscript?
 
     private let isPreview: Bool
     private let onChanged: () -> Void
@@ -51,13 +53,15 @@ struct PrivacyExchangeDetailView: View {
     #if DEBUG
     init(
         previewExchange: PrivacyExchangePresentation,
-        previewEvents: [PrivacyAuditEventSummary] = []
+        previewEvents: [PrivacyAuditEventSummary] = [],
+        previewLive: PrivacyLiveAnswerTranscript? = nil
     ) {
         self.conversationId = previewExchange.conversationId
         self.taskId = previewExchange.taskId
         self._exchange = State(initialValue: previewExchange)
         self._events = State(initialValue: previewEvents)
         self._loading = State(initialValue: false)
+        self._live = State(initialValue: previewLive)
         self.onChanged = {}
         self.isPreview = true
     }
@@ -91,6 +95,10 @@ struct PrivacyExchangeDetailView: View {
                     await load(background: true)
                     if !privacyExchangeNeedsPolling(exchange) { return }
                 }
+            }
+            .task(id: liveFollowKey) {
+                guard !isPreview else { return }
+                await followLiveTranscript()
             }
             .refreshable { await load() }
             .onDisappear { loadArbiter.invalidate() }
@@ -139,6 +147,7 @@ struct PrivacyExchangeDetailView: View {
                     PrivacyExchangeSpine(
                         exchange: exchange,
                         events: events,
+                        live: live,
                         busy: busy,
                         actionError: actionError,
                         onApprove: { resolve(approve: true) },
@@ -194,6 +203,44 @@ struct PrivacyExchangeDetailView: View {
         } catch {
             if !background, loadArbiter.owns(generation) { loadError = error }
         }
+    }
+
+    /// What a live follow belongs to: the exchange while it is drafted, and
+    /// how many attempts it has stored. A follow ends when either changes, and
+    /// a turn that goes on to another attempt gets a new one.
+    private var liveFollowKey: PrivacyLiveAnswerFollowKey {
+        PrivacyLiveAnswerFollowKey(
+            running: privacyExchangeNeedsPolling(exchange),
+            storedAttempts: exchange?.agentTraces.count ?? 0
+        )
+    }
+
+    /// Shows the running attempt as the gateway reports it, until the turn
+    /// ends or nothing live can be had. The poll above keeps the exchange
+    /// itself current throughout, so a gateway that serves nothing live, or a
+    /// stream that drops, costs only the live view: it is tried once more,
+    /// then left alone.
+    private func followLiveTranscript() async {
+        live = nil
+        guard liveFollowKey.running, let client = store.privacy else { return }
+        for attempt in 0 ..< 2 {
+            if attempt > 0 {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            }
+            let end = try? await client.followLiveAnswer(taskId: taskId) { event in
+                live = privacyLiveAnswerApplying(event, to: live)
+            }
+            if Task.isCancelled { return }
+            if end == .finished {
+                // The attempt's trace is stored by now: the reload brings it,
+                // and the live copy gives way to it.
+                await load()
+                live = nil
+                return
+            }
+            if end == .unavailable { break }
+        }
+        if !Task.isCancelled { live = nil }
     }
 
     /// A conversation is read a page at a time, newest first, and there is no
@@ -373,6 +420,28 @@ private func previewLedger(for exchange: PrivacyExchangePresentation)
 #Preview("Privacy exchange — checking") {
     NavigationStack {
         PrivacyExchangeDetailView(previewExchange: PreviewMocks.privacyCheckingExchange)
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Privacy exchange — drafting, transcript live") {
+    NavigationStack {
+        PrivacyExchangeDetailView(
+            previewExchange: PreviewMocks.privacyRunningExchange,
+            previewLive: PreviewMocks.privacyLiveAnswer
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Privacy exchange — drafting, waiting for the first step") {
+    NavigationStack {
+        PrivacyExchangeDetailView(
+            previewExchange: PreviewMocks.privacyRunningExchange,
+            previewLive: PreviewMocks.privacyLiveAnswerStarting
+        )
     }
     .environment(AppStore.preview())
     .omnesisColorScheme()

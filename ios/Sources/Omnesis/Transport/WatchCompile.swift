@@ -355,40 +355,26 @@ enum WatchCompileEvent: Equatable {
 /// Reads the compile event stream line by line. `beat` events, unknown events
 /// and data this build cannot decode yield nothing.
 struct WatchCompileEventParser {
-    private var event = ""
-    private var data = ""
+    private var frames = GatewayServerSentEventParser()
 
-    mutating func consume(line raw: String) -> WatchCompileEvent? {
-        let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
-        if line.isEmpty {
-            defer {
-                event = ""
-                data = ""
-            }
-            guard let payload = data.data(using: .utf8), !data.isEmpty else { return nil }
-            let decoder = JSONDecoder()
-            switch event {
-            case "snapshot":
-                return (try? decoder.decode(WatchCompileDocument.self, from: payload)).map { .snapshot($0) }
-            case "entry":
-                return (try? decoder.decode(WatchCompileEntry.self, from: payload)).map { .entry($0) }
-            case "queue":
-                struct Queue: Decodable { let queuedAhead: Int? }
-                guard let queue = try? decoder.decode(Queue.self, from: payload) else { return nil }
-                return .queue(queue.queuedAhead)
-            case "done":
-                return .done((try? decoder.decode(WatchCompileDone.self, from: payload)) ?? WatchCompileDone(outcome: nil))
-            default:
-                return nil
-            }
+    mutating func consume(line: String) -> WatchCompileEvent? {
+        frames.consume(line: line).flatMap(Self.event)
+    }
+
+    private static func event(_ frame: GatewayServerSentEvent) -> WatchCompileEvent? {
+        switch frame.event {
+        case "snapshot":
+            return frame.decode(WatchCompileDocument.self).map { .snapshot($0) }
+        case "entry":
+            return frame.decode(WatchCompileEntry.self).map { .entry($0) }
+        case "queue":
+            struct Queue: Decodable { let queuedAhead: Int? }
+            return frame.decode(Queue.self).map { .queue($0.queuedAhead) }
+        case "done":
+            return .done(frame.decode(WatchCompileDone.self) ?? WatchCompileDone(outcome: nil))
+        default:
+            return nil
         }
-        if line.hasPrefix("event:") {
-            event = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
-        } else if line.hasPrefix("data:") {
-            if !data.isEmpty { data += "\n" }
-            data += String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-        }
-        return nil
     }
 }
 
@@ -426,61 +412,17 @@ extension WatchesClient {
     /// opened or drops; the caller then re-reads the transcript instead.
     @MainActor
     func followCompile(watchId: String, onEvent: (WatchCompileEvent) -> Void) async throws {
-        guard let streamingSession = gatewayStreamingSession(session) else {
-            throw GatewayClient.Error.invalidResponse
-        }
-        guard let url = URL(
-            string: "/admin/watch/watches/\(percentEncode(watchId))/compile/events",
-            relativeTo: baseURL
-        )?.absoluteURL else { throw GatewayClient.Error.invalidURL }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        request.timeoutInterval = 60
-        let (bytes, response) = try await openGatewayEventStream(streamingSession, request: request)
-        guard let http = response as? HTTPURLResponse else { throw GatewayClient.Error.invalidResponse }
-        if http.statusCode == 404 { throw GatewayClient.Error.notFound }
-        guard http.statusCode == 200 else {
-            throw GatewayClient.Error.serverError(status: http.statusCode, body: "")
-        }
         var parser = WatchCompileEventParser()
-        var lineBytes: [UInt8] = []
-        for try await byte in bytes {
-            try Task.checkCancellation()
-            guard byte == 10 else {
-                lineBytes.append(byte)
-                continue
-            }
-            let line = String(bytes: lineBytes, encoding: .utf8) ?? ""
-            lineBytes.removeAll(keepingCapacity: true)
-            guard let event = parser.consume(line: line) else { continue }
+        try await followGatewayEventStream(
+            session: session,
+            baseURL: baseURL,
+            token: token,
+            path: "/admin/watch/watches/\(percentEncode(watchId))/compile/events"
+        ) { line in
+            guard let event = parser.consume(line: line) else { return true }
             onEvent(event)
-            if case .done = event { return }
+            if case .done = event { return false }
+            return true
         }
-    }
-}
-
-/// The concrete session a streaming read needs. A test double has none, and
-/// a streaming read is then not attempted.
-func gatewayStreamingSession(_ session: URLSessionLike) -> URLSession? {
-    if let routed = session as? RouteHealingSession { return routed.session }
-    if let owned = session as? GatewayOwnedSession { return owned.session }
-    return session as? URLSession
-}
-
-/// Opens a server-sent event stream on the gateway, re-checking how the
-/// gateway is reached once when it cannot be.
-func openGatewayEventStream(
-    _ session: URLSession,
-    request: URLRequest
-) async throws
-    -> (URLSession.AsyncBytes, URLResponse) {
-    do {
-        return try await session.bytes(for: request)
-    } catch let error as URLError where error.code == .cannotConnectToHost {
-        guard let routing = session.delegate as? any GatewaySocketRouting,
-              await routing.verifyRouting() else { throw error }
-        return try await session.bytes(for: request)
     }
 }
