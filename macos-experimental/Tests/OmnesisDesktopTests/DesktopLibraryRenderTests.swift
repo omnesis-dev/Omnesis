@@ -532,6 +532,9 @@ final class DesktopLibraryRenderTests: XCTestCase {
             status: .pending, createdAt: now - 120_000, expiresAt: now + 3_000_000, resolvedAt: nil
         )], connections: [AccessPendingRequest(id: "r1", clientName: "Claude", createdAt: now - 60000, expiresAt: now + 540_000)])
         try await render(DesktopAssistantsView(context: nil, connections: connections), "library-assistants", store: store) {
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("assistant-connect", in: $0))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("assistant-policies", in: $0))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Developer tools and other assistants", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for you", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Access levels", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Reviewed answers", in: $0))
@@ -541,6 +544,10 @@ final class DesktopLibraryRenderTests: XCTestCase {
         let empty = DesktopConnections()
         empty.overview = try decode(AccessOverview.self, #"{"principals":[],"sources":[],"policyFamilies":[]}"#)
         try await render(DesktopAssistantsView(context: nil, connections: empty), "library-assistants-empty") { view in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("assistant-connect", in: view))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("assistant-policies", in: view))
+        }
+        try await render(DesktopAssistantPicker(context: nil), "library-assistant-picker", store: store) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Developer tools and other assistants", in: view))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("connect-assistant-chatgpt", in: view))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("connect-assistant-claudeCode", in: view))

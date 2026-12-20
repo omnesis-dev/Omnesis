@@ -22,6 +22,9 @@ Both Quit commands close the app. Background collection, when enabled,
 continues. The sidebar shows a status only while setting up or when the
 library needs attention.
 
+Open **Assistants → Connect an assistant** to choose a chat app or developer tool.
+**Privacy policies** is beside it. Pending approvals appear above the access levels.
+
 In **Assistants → Access levels**, each level lists the connections that use it.
 Choose **Edit Level** to change permissions for everyone on that level. To change
 one connection, open its row and choose **Move Access Level**. Select another
