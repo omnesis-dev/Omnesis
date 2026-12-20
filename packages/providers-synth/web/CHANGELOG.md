@@ -1,5 +1,17 @@
 # @omnesis/provider-web-synth
 
+## 0.10.0
+
+### Patch Changes
+
+- Updated dependencies [8238b8a]
+  - @omnesis/extension@0.10.0
+  - @omnesis/core@0.10.0
+  - @omnesis/providers-synth-common@0.10.0
+  - @omnesis/provider-web@0.10.0
+  - @omnesis/source-sdk@0.10.0
+  - @omnesis/types@0.10.0
+
 ## 0.9.0
 
 ### Patch Changes
