@@ -2034,7 +2034,49 @@ describe("SourceSyncRunner — in-place re-read", () => {
     expect(settled).toHaveLength(1);
   });
 
-  test("leaves the source named when the re-read does not complete", async () => {
+  test.each(["structured", "document"])(
+    "resumes a %s re-read interrupted after a committed page",
+    async (kind) => {
+      const { registry } = makeRegistry();
+      const gateway = new RecordingGateway();
+      const cursors: Array<SyncCursor | null> = [];
+      const fetchPage = async (cursor: SyncCursor | null) => {
+        cursors.push(cursor);
+        if (cursors.length === 2) throw new SyncError("network", "upstream unreachable");
+        return {
+          documents: [makeDoc("day-1", "chat-days")],
+          deletedExternalIds: [],
+          analytics: [],
+          cursor: { page: cursors.length },
+          hasMore: cursors.length === 1,
+        };
+      };
+      const source =
+        kind === "structured"
+          ? makeStructuredSource("chat-days", fetchPage)
+          : makeDocumentSource("chat-days", fetchPage);
+      registry.registerProvider(makeProvider(source));
+      const { gate, settled } = rereads(new Set(["chat-days"]));
+      const runner = new SourceSyncRunner(
+        gateway as unknown as GatewayClient,
+        registry,
+        60_000,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        gate,
+      );
+
+      await runner.runOne(source);
+      expect(gateway.syncStates.get("chat-days")?.cursor).toEqual({ page: 1 });
+      await runner.runOne(source);
+      expect(cursors).toEqual([null, { page: 1 }, { page: 1 }]);
+      expect(settled).toEqual([["chat-days", 7]]);
+    },
+  );
+
+  test("leaves the source named when the first page of the re-read fails", async () => {
     const { registry } = makeRegistry();
     const gateway = new RecordingGateway();
     gateway.syncStates.set("chat-days", {

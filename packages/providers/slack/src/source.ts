@@ -674,7 +674,9 @@ export class SlackSource {
       finish(cur, p);
     }
     return {
-      documents: changed ? documents : [],
+      // During a full read, the stored hash proves the analytics rows are
+      // current, but an older gateway may have received only the first part.
+      documents: changed || !previous?.complete ? documents : [],
       deletedExternalIds: changed ? dropped : [],
       analytics,
       cursor: cur,
