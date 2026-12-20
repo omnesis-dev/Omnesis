@@ -193,7 +193,7 @@ fun PrivacyAgentTranscripts(
     val c = OmTheme.colors
     // The transcripts follow the draft card in the same moment, as their own block.
     Column(
-        modifier = Modifier.padding(top = OmSpacing.md),
+        modifier = Modifier.padding(top = OmSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
     ) {
         Text(

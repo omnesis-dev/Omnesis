@@ -56,7 +56,7 @@ struct PrivacyAgentTranscriptsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // The transcripts follow the draft card in the same moment, as their own block.
-            .padding(.top, Theme.Spacing.md)
+            .padding(.top, Theme.Spacing.lg)
         }
     }
 }

@@ -115,8 +115,14 @@ describe("an answer's agent transcript, live", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/event-stream");
     const pending = frames(res.body!, 3);
+    // The end may only follow once the change has been sent to the stream.
+    const sent = new Promise<void>((resolve) => {
+      live.subscribe("task-a", (signal) => {
+        if (signal.kind === "messages") resolve();
+      });
+    });
     turn.set([question, search]);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await sent;
     live.finish("task-a");
     const [snapshot, messages, done] = (await pending).map(event);
     expect(snapshot).toMatchObject({
