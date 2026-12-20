@@ -211,6 +211,15 @@ jobs:
         id: production-network
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
 
+      - name: Keep the simulator's trust service off Apple's trust asset servers
+        # The Demo scene checks its fixture gateway's certificate before it
+        # draws. While the simulator's trust service installs newer trust data
+        # that check waits for minutes, and the first test times out on an app
+        # that has not drawn anything (#2060). The block is in place before
+        # the simulator boots.
+        id: trust-assets
+        run: $GITHUB_WORKSPACE/scripts/ci/ios-trust-asset-block.sh block
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
@@ -271,9 +280,26 @@ jobs:
             -resultBundlePath "${{ runner.temp }}/cloud-pairing/cloud-pairing.xcresult" \
             -only-testing:OmnesisDemoUITests/CloudPairingInteractionUITests
 
+      - name: Report the simulator's trust asset activity
+        if: ${{ always() && steps.trust-assets.outcome == 'success' }}
+        env:
+          OMNESIS_JOURNEY_IOS_UDID: ${{ env.OMNESIS_IOS_UDID }}
+        run: $GITHUB_WORKSPACE/scripts/ci/ios-trust-asset-block.sh report
+
+      - name: Keep the simulator's trust service log
+        # What the trust service did since the simulator booted, for a check
+        # that waited on it for some other reason.
+        if: ${{ failure() && env.OMNESIS_IOS_UDID != '' }}
+        continue-on-error: true
+        run: |
+          mkdir -p "${{ runner.temp }}/cloud-pairing"
+          xcrun simctl spawn "$OMNESIS_IOS_UDID" log show --last 60m --info --style compact \
+            --predicate 'process == "trustd"' >"${{ runner.temp }}/cloud-pairing/trust-service.log" 2>&1
+
       - name: Upload cloud pairing artifacts
-        # The xcresult bundle (screenshots of every failure) and the xcodebuild
-        # log. A failed upload must not mask the test result.
+        # The xcresult bundle (screenshots of every failure), the xcodebuild
+        # log and the trust service's log. A failed upload must not mask the
+        # test result.
         if: failure() || cancelled()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

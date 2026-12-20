@@ -143,29 +143,42 @@ describe("the iOS trust asset block", () => {
     expect(result.stderr).toContain("macOS runners only");
   });
 
-  test("is in place before the journeys' simulator boots, and reported after the lane", () => {
-    const workflow = parse(
-      readFileSync(join(root, ".github", "workflows", "mobile-journeys.yml"), "utf8"),
-    );
-    const names = workflow.jobs.ios.steps.map((step) => step.name);
-    const block = names.indexOf(
-      "Keep the simulator's trust service off Apple's trust asset servers",
-    );
-    const boot = names.indexOf("Prepare iPhone simulator");
-    const lane = names.indexOf("lane [ios-journeys]");
-    const reported = names.indexOf("Report the simulator's trust asset activity");
-    expect(block).toBeGreaterThan(-1);
-    expect(block).toBeLessThan(boot);
-    expect(reported).toBeGreaterThan(lane);
-    expect(workflow.jobs.ios.steps[block]).toMatchObject({
-      id: "trust-assets",
-      run: "$GITHUB_WORKSPACE/scripts/ci/ios-trust-asset-block.sh block",
-    });
-    expect(workflow.jobs.ios.steps[reported]).toMatchObject({
-      if: "${{ always() && steps.trust-assets.outcome == 'success' }}",
-      run: "$GITHUB_WORKSPACE/scripts/ci/ios-trust-asset-block.sh report",
-    });
-  });
+  test.each([
+    ["ios", "lane [ios-journeys]"],
+    ["ios-cloud-pairing", "lane [ios-cloud-pairing-interactions]"],
+  ])(
+    "is in place before the %s job's simulator boots, and reported after its lane",
+    (job, lane) => {
+      const workflow = parse(
+        readFileSync(join(root, ".github", "workflows", "mobile-journeys.yml"), "utf8"),
+      );
+      const steps = workflow.jobs[job].steps;
+      const names = steps.map((step) => step.name);
+      const block = names.indexOf(
+        "Keep the simulator's trust service off Apple's trust asset servers",
+      );
+      const boot = names.indexOf("Prepare iPhone simulator");
+      const tests = names.indexOf(lane);
+      const reported = names.indexOf("Report the simulator's trust asset activity");
+      expect(block).toBeGreaterThan(-1);
+      expect(block).toBeLessThan(boot);
+      expect(tests).toBeGreaterThan(boot);
+      expect(reported).toBeGreaterThan(tests);
+      expect(steps[block]).toMatchObject({
+        id: "trust-assets",
+        run: "$GITHUB_WORKSPACE/scripts/ci/ios-trust-asset-block.sh block",
+      });
+      expect(steps[reported]).toMatchObject({
+        if: "${{ always() && steps.trust-assets.outcome == 'success' }}",
+        run: "$GITHUB_WORKSPACE/scripts/ci/ios-trust-asset-block.sh report",
+      });
+      // The report reads the booted simulator's log by this name, set either for
+      // the job by its preparation step or for the report alone.
+      expect(steps[boot].run + JSON.stringify(steps[reported].env ?? {})).toContain(
+        "OMNESIS_JOURNEY_IOS_UDID",
+      );
+    },
+  );
 });
 
 const trustDomains = [

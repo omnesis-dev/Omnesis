@@ -150,6 +150,12 @@ and trustd keeps the trust data the simulator runtime ships with. The job's
 `report` step lists the questions it refused and warns if trustd updated its
 trust data anyway.
 
+The cloud pairing job takes the same block and report. Its tests make no TLS
+connection, but the Demo app's account scene evaluates its fixture gateway's
+certificate before it draws, on the main thread, so a trust service that does
+not answer keeps the whole app from responding. If a test there fails, the
+artifact's `trust-service.log` holds trustd's log since the simulator booted.
+
 Before the first journey `scripts/ci/wait-ios-trust-service.mjs` also waits
 until the newest trustd has loaded its trust store without announcing an exit,
 which covers a run without the block, such as a local one. A trustd that has
