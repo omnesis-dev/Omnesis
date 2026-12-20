@@ -601,7 +601,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
             NavigationStack { DesktopLevelEditor(selection: selection, context: nil, reload: {}) }.environment(store),
             name: "access-level-filters", size: CGSize(width: 900, height: 900)
         ) { hosting in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("before you decide whether to share", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("You can always approve in the Omnesis app", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Hide matching content", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Used by 2 connections", in: hosting))
         }
