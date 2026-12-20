@@ -604,6 +604,8 @@ export class WatchEngineHost {
    * resume it belongs to.
    */
   skipToHead(watchId: string): void {
+    const watch = watchDslSchema.parse(this.deps.definitions.get(watchId)?.dsl).watch;
+    WatchEngine.armTimeSources(this.state, watchId, watch, this.now(), "resume");
     this.state.advanceCursor(watchId, this.deps.journal.head());
   }
 

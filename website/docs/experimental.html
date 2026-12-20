@@ -4092,10 +4092,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         <p>
           On a watch's portal page, <strong>Pause</strong> and <strong>Resume</strong> sit beside
           its status, which says who paused it: you or the agent. Pausing stops watching; what
-          arrives while a watch is paused is not evaluated when it resumes. You can resume a watch
-          its agent paused, but the agent cannot resume one you paused. A watch Omnesis stopped
-          itself (drifted, failed or retired) is resumed from the CLI as above. Revoking and
-          removing are in the page's <strong>More actions</strong> menu.
+          arrives while a watch is paused is not evaluated when it resumes. Scheduled reminders due
+          during a pause are skipped. After ordinary gateway downtime, the watch still catches up on
+          missed reminders. You can resume a watch its agent paused, but the agent cannot resume one
+          you paused. A watch Omnesis stopped itself (drifted, failed or retired) is resumed from
+          the CLI as above. Revoking and removing are in the page's
+          <strong>More actions</strong> menu.
         </p>
         <p>
           An agent's watch has a second record, the approved request behind it. Revoking it from the

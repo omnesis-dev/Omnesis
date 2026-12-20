@@ -26,6 +26,7 @@ import { runSchemaSetup } from "../data/schema.js";
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
 import { WatchDefinitionStore } from "./definitions.js";
 import { nodeFailedNote } from "./health.js";
+import { watchPauses } from "./pause.js";
 import { WatchEngineHost } from "./engine-host.js";
 import { buildOntologySnapshot } from "./ontology.js";
 import { WatchJournalStore } from "./store.js";
@@ -363,6 +364,16 @@ describe("deadlines across journal slices", () => {
       expect(running.firingCount("w-1")).toBe(0);
     },
   );
+
+  it("keeps a wait already armed by a document when the watch resumes", async () => {
+    journal.commit({ events: [mail(1, id, at(3))] });
+    let now = Date.parse(at(2));
+    const running = host({ now: () => now });
+    expect((await running.evaluate()).firings).toBe(0);
+    now = Date.parse(at(4));
+    running.skipToHead("w-1");
+    expect((await running.evaluate()).firings).toBe(1);
+  });
 
   it("drains an owed deadline at the head even if the final slice only skips index events", async () => {
     journal.commit({ events: [mail(1, id, at(3)), indexed(2)] });
@@ -822,28 +833,61 @@ describe("what the shadow report can say about cost", () => {
     expect(latency.maxMs).toBeGreaterThanOrEqual(latency.p95Ms);
   });
 
-  it("does not report a pass that fired a timer as idle", async () => {
-    // Idleness is about what happened, not about what was read. A purely
-    // time-driven watch fires with no events at all, and a pass that called
-    // that idle would have the scheduler back off to its idle cadence — so
-    // whether a daily digest is late depends on whether anything else happened.
-    const dsl = {
+  async function scheduled(schedule: { recurring: string } | { one_off: string }) {
+    return {
       watch: {
-        name: "every-minute",
+        name: "scheduled",
         firing_policy: "stays_active",
         ontology_fingerprint: await fingerprint(),
         nodes: [
           {
             id: "tick",
             type: "source.time",
-            recurring: "* * * * *",
+            ...schedule,
             output_map: { at: "$e.dueAt" },
           },
         ],
         sink: { input: "tick", output_map: { at: "$n.tick.at" } },
       },
     };
-    addWatch(dsl, 0);
+  }
+
+  it.each([
+    { schedule: { recurring: "* * * * *" }, expected: 2 },
+    { schedule: { one_off: at(1, 9) }, expected: 0 },
+    { schedule: { one_off: new Date(Date.parse(at(1, 9)) + 60_000).toISOString() }, expected: 1 },
+  ])(
+    "skips paused ticks but catches up after resume for $schedule",
+    async ({ schedule, expected }) => {
+      let now = Date.parse(at(1, 9)) - 180_000;
+      const writes = new WriteLease();
+      const running = host({ now: () => now, writes });
+      const pauses = watchPauses({
+        definitions,
+        writes,
+        reactivate: (id) => running.reactivate(id),
+        skipToHead: (id) => running.skipToHead(id),
+      });
+      addWatch(await scheduled(schedule), 0);
+      expect((await running.evaluate()).firings).toBe(0);
+      expect(await pauses.pause("w-1", "owner")).toBe("paused");
+      now += 180_000;
+      expect((await running.evaluate()).firings).toBe(0);
+      expect(await pauses.resume("w-1", "owner")).toBe("resumed");
+      // No pass until two more minutes go by. Only post-resume ticks are owed.
+      now += 120_000;
+      const restarted = host({ now: () => now });
+      expect((await restarted.evaluate()).firings).toBe(expected);
+      expect((await restarted.evaluate()).firings).toBe(0);
+    },
+  );
+
+  it("does not report a pass that fired a timer as idle", async () => {
+    // Idleness is about what happened, not about what was read. A purely
+    // time-driven watch fires with no events at all, and a pass that called
+    // that idle would have the scheduler back off to its idle cadence — so
+    // whether a daily digest is late depends on whether anything else happened.
+    addWatch(await scheduled({ recurring: "* * * * *" }), 0);
 
     // The first pass arms the boundary; a later one, with the clock past it,
     // fires — with nothing in the journal at all.

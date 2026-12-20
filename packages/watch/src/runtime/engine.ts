@@ -710,7 +710,16 @@ export class WatchEngine {
       // every other write, so it takes the host's turn rather than reaching
       // SQLite while another writer holds the lock.
       await this.transact(() => {
-        this.armTimeSources();
+        // Backfills can carry instants from before this watch was installed.
+        const from = Math.max(this.clock.nowMs, this.options.timeReachedMs ?? this.clock.nowMs);
+        WatchEngine.armTimeSources(
+          this.store,
+          this.watchId,
+          this.options.watch,
+          from,
+          "evaluate",
+          this.tz,
+        );
         return Promise.resolve("continue");
       });
 
@@ -1492,45 +1501,51 @@ export class WatchEngine {
   // Sources
   // -------------------------------------------------------------------------
 
-  /** Give every recurring time source its first due-gate. */
-  private armTimeSources(): void {
-    // Never behind real time, where a host has told us what real time is. The
-    // semantic clock starts at the first event in the slice, and a source
-    // backfilling carries instants from years ago — arming a daily boundary
-    // back there would make the first drain fire every boundary since, for a
-    // watch that did not exist for any of them.
-    const from = Math.max(this.clock.nowMs, this.options.timeReachedMs ?? this.clock.nowMs);
-    for (const node of this.nodes.values()) {
+  /** Ordinary passes preserve missed ticks. A deliberate resume starts at its own instant. */
+  static armTimeSources(
+    store: WatchStateStore,
+    watchId: string,
+    watch: WatchDefinition,
+    from: number,
+    mode: "evaluate" | "resume",
+    timeZoneOffsetMinutes = 0,
+  ): void {
+    for (const node of watch.nodes) {
       if (node.type !== "source.time") continue;
-      const due = this.nextTick(node, from);
-      if (due !== null) {
-        // Only if the store is not already holding a tick for this source. A
-        // crash before the first event commits leaves fired boundaries behind
-        // with the cursor still at zero, so a resumed run re-enters this path;
-        // overwriting the tick would wind it back and fire them all again.
-        this.store.setTimerIfAbsent({
-          watchId: this.watchId,
-          nodeId: node.id,
-          keyHash: hashKey({}),
-          instance: 0,
-          key: {},
-          dueAtMs: due,
-          kind: "tick",
-        });
+      const due = WatchEngine.nextTick(node, from, timeZoneOffsetMinutes);
+      if (due === null) {
+        // An expired one-off has no future occurrence to replace it.
+        if (mode === "resume") store.clearTimer(watchId, node.id, hashKey({}), 0, "tick");
+        continue;
       }
+      const timer = {
+        watchId,
+        nodeId: node.id,
+        keyHash: hashKey({}),
+        instance: 0,
+        key: {},
+        dueAtMs: due,
+        kind: "tick" as const,
+      };
+      // Replace a paused schedule immediately. A delay before the next pass
+      // still owes every occurrence after resume. Ordinary recovery keeps
+      // the original boundary even when a crash left the cursor at zero.
+      if (mode === "resume") store.setTimer(timer);
+      else store.setTimerIfAbsent(timer);
     }
   }
 
-  private nextTick(
+  private static nextTick(
     node: Extract<WatchNode, { type: "source.time" }>,
     afterMs: number,
+    timeZoneOffsetMinutes: number,
   ): number | null {
     if (node.one_off !== undefined) {
       const at = Date.parse(node.one_off);
       return at > afterMs ? at : null;
     }
     const cron = node.recurring === undefined ? null : parseCron(node.recurring);
-    return cron ? nextCronOccurrence(cron, afterMs, this.tz) : null;
+    return cron ? nextCronOccurrence(cron, afterMs, timeZoneOffsetMinutes) : null;
   }
 
   /** The document a `doc.indexed` event is about, from wherever it is held. */
@@ -3976,7 +3991,7 @@ export class WatchEngine {
         await this.propagate(node.id, this.emit(node, signal, payload));
         // Catch-up re-arms from the boundary, so an outage produces the
         // boundaries it missed in order rather than a burst at the resume.
-        const next = this.nextTick(node, timer.dueAtMs);
+        const next = WatchEngine.nextTick(node, timer.dueAtMs, this.tz);
         if (next !== null) this.store.setTimer({ ...timer, dueAtMs: next });
         continue;
       }
