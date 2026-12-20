@@ -11,7 +11,7 @@ import Foundation
 public final class PrivacyClient: Sendable {
     public let baseURL: URL
     public let token: String
-    private let session: URLSessionLike
+    let session: URLSessionLike
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
 
@@ -454,7 +454,7 @@ public final class PrivacyClient: Sendable {
         return approval
     }
 
-    private func percentEncode(_ raw: String) -> String {
+    func percentEncode(_ raw: String) -> String {
         let unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         return raw.addingPercentEncoding(withAllowedCharacters: unreserved) ?? raw
     }

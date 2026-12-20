@@ -7714,6 +7714,79 @@ extension PreviewMocks {
         agentTraceOmittedAttempts: 1
     )
 
+    /// The running exchange's attempt as the gateway serves it live: one
+    /// search that came back, and a document read still in flight.
+    static let privacyLiveAnswer = PrivacyLiveAnswerTranscript(
+        taskId: privacyRunningExchange.taskId,
+        startedAt: 1_786_000_001_000,
+        provider: "anthropic",
+        model: "claude-preview-large",
+        messages: [
+            PrivacyAgentTraceMessage(
+                role: "user",
+                parts: [
+                    .object([
+                        "kind": .string("text"),
+                        "text": .string("When does the fictional venue desk close?"),
+                    ]),
+                ]
+            ),
+            PrivacyAgentTraceMessage(
+                role: "assistant",
+                parts: [
+                    .object([
+                        "kind": .string("tool_use"),
+                        "toolCallId": .string("call_preview_live_01"),
+                        "tool": .string("search_documents"),
+                        "args": .object(["query": .string("venue desk opening hours")]),
+                    ]),
+                ]
+            ),
+            PrivacyAgentTraceMessage(
+                role: "user",
+                parts: [
+                    .object([
+                        "kind": .string("tool_result"),
+                        "toolCallId": .string("call_preview_live_01"),
+                        "result": .object([
+                            "kind": .string("search.results"),
+                            "query": .string("venue desk opening hours"),
+                            "results": .array([
+                                .object([
+                                    "documentId": .string("doc_preview_venue_hours"),
+                                    "sourceType": .string("email"),
+                                    "sourceId": .string("gmail"),
+                                    "title": .string("Riverside Estate visitor information"),
+                                ]),
+                            ]),
+                        ]),
+                    ]),
+                ]
+            ),
+            PrivacyAgentTraceMessage(
+                role: "assistant",
+                parts: [
+                    .object([
+                        "kind": .string("tool_use"),
+                        "toolCallId": .string("call_preview_live_02"),
+                        "tool": .string("fetch_document"),
+                        "args": .object(["documentId": .string("doc_preview_venue_hours")]),
+                    ]),
+                ]
+            ),
+        ]
+    )
+
+    /// The same attempt a moment earlier: it reached its model and has run
+    /// no tool yet.
+    static let privacyLiveAnswerStarting = PrivacyLiveAnswerTranscript(
+        taskId: privacyRunningExchange.taskId,
+        startedAt: 1_786_000_001_000,
+        provider: "anthropic",
+        model: "claude-preview-large",
+        messages: Array(privacyLiveAnswer.messages.prefix(1))
+    )
+
     /// The longest principal name accepted by the authorization flow, paired
     /// with a reduced release so the compact feed must accommodate both the
     /// actor sentence and its name-aware outcome at accessibility sizes.

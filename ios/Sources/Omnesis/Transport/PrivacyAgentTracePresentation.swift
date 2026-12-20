@@ -39,10 +39,17 @@ private let agentTraceSilentTools: Set<String> = ["annotate", "cite_record", "an
 /// portal, pending or settled; malformed parts — no object, no kind, no tool
 /// call id — are skipped rather than rendered as anonymous cards.
 public func agentTraceToolCalls(_ trace: PrivacyAgentTrace) -> [AgentTraceToolCall] {
+    agentTraceToolCalls(messages: trace.messages)
+}
+
+/// The same projection over an attempt's messages alone, which is all a
+/// running attempt has. A `tool_use` whose result has not arrived yet earns
+/// its card without one.
+func agentTraceToolCalls(messages: [PrivacyAgentTraceMessage]) -> [AgentTraceToolCall] {
     var order: [String] = []
     var pending: [String: (tool: String, args: JSONValue?)] = [:]
     var results: [String: JSONValue] = [:]
-    for message in trace.messages {
+    for message in messages {
         guard message.role == "user" || message.role == "assistant" else { continue }
         for part in message.parts {
             guard case .object(let fields) = part,
@@ -104,4 +111,35 @@ public func agentTraceTruncatedNote(_ trace: PrivacyAgentTrace) -> String? {
             : "\(omitted) observable transcript parts were omitted from this stored transcript."
     }
     return "This stored transcript is incomplete; some activity could not be shown."
+}
+
+/// Whether a running attempt has anything to show yet: the model it reached,
+/// or a first message. Before either, the draft card's own line says all
+/// there is to say.
+func privacyLiveAnswerIsShown(_ live: PrivacyLiveAnswerTranscript?) -> Bool {
+    guard let live else { return false }
+    return live.provider != nil || live.model != nil || !live.messages.isEmpty
+}
+
+/// The ordinal of the attempt still running: one past the stored attempts,
+/// counting the ones this bounded view omits, as their own ordinals do.
+func privacyLiveAnswerAttemptNumber(after traces: [PrivacyAgentTrace], omittedAttempts: Int) -> Int {
+    max(traces.map(\.attempt).max() ?? 0, traces.count + max(omittedAttempts, 0)) + 1
+}
+
+/// "Attempt N · provider / model" for the attempt still running, as a stored
+/// attempt is titled but with no stop reason: it has not stopped. The names
+/// are left out until the turn reaches its model.
+func privacyLiveAnswerAttemptTitle(_ live: PrivacyLiveAnswerTranscript, attempt: Int) -> String {
+    let names = [live.provider, live.model].compactMap { $0 }
+    let title = "Attempt \(attempt)"
+    return names.isEmpty ? title : "\(title) · \(names.joined(separator: " / "))"
+}
+
+/// The bounded-view note for a running attempt. Nil when nothing was dropped.
+func privacyLiveAnswerOmittedNote(_ live: PrivacyLiveAnswerTranscript) -> String? {
+    guard live.omittedParts > 0 else { return nil }
+    return live.omittedParts == 1
+        ? "1 observable transcript part was omitted from this live transcript."
+        : "\(live.omittedParts) observable transcript parts were omitted from this live transcript."
 }

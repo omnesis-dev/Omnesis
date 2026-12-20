@@ -8879,6 +8879,33 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view, name: "111yaa-privacy-spine-drafting", size: CGSize(width: 393, height: 1100))
     }
 
+    /// The answer still being drafted, with its running attempt shown live:
+    /// the attempt open under the draft card, its title carrying the working
+    /// dots, one settled search and one read still in flight.
+    func testPrivacyExchangeDraftingLiveTranscript() {
+        let view = NavigationStack {
+            PrivacyExchangeDetailView(
+                previewExchange: PreviewMocks.privacyRunningExchange,
+                previewLive: PreviewMocks.privacyLiveAnswer
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111yaa-live-privacy-spine-drafting-live", size: CGSize(width: 393, height: 1300))
+    }
+
+    /// The same attempt before its first tool call: the section is there,
+    /// saying it is waiting, rather than an empty box.
+    func testPrivacyExchangeDraftingLiveTranscriptWaiting() {
+        let view = NavigationStack {
+            PrivacyExchangeDetailView(
+                previewExchange: PreviewMocks.privacyRunningExchange,
+                previewLive: PreviewMocks.privacyLiveAnswerStarting
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111yaa-live-privacy-spine-drafting-waiting", size: CGSize(width: 393, height: 1100))
+    }
+
     func testPrivacyExchangeHardStopped() {
         let view = NavigationStack {
             PrivacyExchangeDetailView(previewExchange: PreviewMocks.privacyHardStoppedExchange)

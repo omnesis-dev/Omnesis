@@ -4121,6 +4121,16 @@
         }
       }
     },
+    "Waiting for the first step…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa del primo passaggio…"
+          }
+        }
+      }
+    },
     "Waiting for you": {
       "localizations": {
         "it": {

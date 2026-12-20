@@ -211,6 +211,7 @@ import {
 } from "./http/routes/agent.js";
 import { createGatewayDirectMcpService } from "./agent/direct-mcp.js";
 import { mountPrivacyRoutes } from "./http/routes/privacy.js";
+import { mountPrivacyAnswerLiveRoutes } from "./http/routes/privacy-answer-live.js";
 import { mountApprovalHookRoutes } from "./http/routes/approval-hook.js";
 import { ApprovalHookService } from "./privacy/approval-hook.js";
 import { createApprovalHookAdapters } from "./privacy/approval-hook-adapters.js";
@@ -2445,6 +2446,10 @@ export function createServer(
   }
   opts?.onMcpHttpRuntime?.(mcpHttpRuntime);
   mountPrivacyRoutes(app, agentDeps, () => portalSignals.publish("answers"));
+  mountPrivacyAnswerLiveRoutes(app, {
+    transcripts: () => agentDeps.liveAnswerTranscripts ?? null,
+    stillAuthorized: streamStillAuthorized,
+  });
   // OMNESIS.md. Defaulted from `configDir` the same way the privacy policy
   // store is below, so a server built with a config directory serves it
   // without the composition root having to pass the store twice.

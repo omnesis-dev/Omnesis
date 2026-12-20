@@ -777,7 +777,11 @@ function StaticToolCard({ call }) {
   // Nothing rendered and nothing expected to render: a missing result, or a
   // matched result kind with an empty list, reads "No result" instead of a
   // bare header.
+  // A call marked `pending` is still running in a transcript shown as it
+  // happens: it has no result yet, which is not the same as having none.
+  const pending = call.pending === true && call.result == null;
   const showEmpty =
+    !pending &&
     !isError &&
     !silent &&
     headerExtra == null &&
@@ -802,7 +806,7 @@ function StaticToolCard({ call }) {
         label=${label}
         monospaceArg=${arg || null}
         headerExtra=${headerExtra}
-        showSpinner=${false}
+        showSpinner=${pending}
         trailing=${trailing}
       />
       ${isError

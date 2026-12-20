@@ -8425,6 +8425,8 @@ button.privacy-direct-row {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* The transcripts follow the draft card in the same moment, as their own block. */
+  margin-top: 20px;
 }
 
 .privacy-agent-transcripts > h3,
@@ -8451,6 +8453,15 @@ button.privacy-direct-row {
   font-size: 12px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.privacy-agent-transcript-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .privacy-agent-transcript-body {

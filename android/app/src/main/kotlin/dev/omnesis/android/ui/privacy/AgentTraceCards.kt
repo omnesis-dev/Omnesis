@@ -114,9 +114,13 @@ internal fun AgentTraceToolCall.cardRecord(): JsonElement = buildJsonObject {
  * never landed (a truncated-away tail) reads "No result" under its header —
  * the portal's `StaticToolCard` shows the same empty line for a result-less
  * non-silent tool instead of a bare header.
+ *
+ * In a transcript that is still being written a missing result means the call
+ * has not returned yet, so it carries [pendingNote] instead of "No result".
  */
-internal fun agentTraceCards(call: AgentTraceToolCall): List<TranscriptCard> =
-    directTranscriptCards(call.tool, call.cardRecord()).map { card ->
+internal fun agentTraceCards(call: AgentTraceToolCall, pendingNote: String? = null): List<TranscriptCard> {
+    if (pendingNote != null && call.result == null) return agentTracePendingCards(call, pendingNote)
+    return directTranscriptCards(call.tool, call.cardRecord()).map { card ->
         val base = card.content
         if (call.result != null || base.error != null || base.showsEmpty) return@map card
         if (base.sections != null || base.rows.isNotEmpty() || base.sql != null || base.note != null) {
@@ -124,6 +128,30 @@ internal fun agentTraceCards(call: AgentTraceToolCall): List<TranscriptCard> =
         }
         card.copy(content = base.copy(showsEmpty = true))
     }
+}
+
+/**
+ * The cards of a call that has not returned yet. A batch search is projected
+ * from its arguments into the one card per query its result will become, so
+ * what is being searched for reads before anything is found.
+ */
+private fun agentTracePendingCards(call: AgentTraceToolCall, note: String): List<TranscriptCard> {
+    val queries = if (call.tool == "search_many") directArgQueries(call.args).filter { it.isNotBlank() } else emptyList()
+    if (queries.isNotEmpty()) {
+        return queries.map { query ->
+            TranscriptCard("search_documents", DirectCardContent(label = "Search", arg = query, note = note))
+        }
+    }
+    return directTranscriptCards(call.tool, call.cardRecord()).map { card ->
+        card.copy(
+            content = card.content.copy(
+                showsEmpty = false,
+                sections = card.content.sections?.map { it.copy(showsEmpty = false) },
+                note = note,
+            ),
+        )
+    }
+}
 
 /** Header line for one attempt: "Attempt N · provider / model" plus the stop reason when present. */
 internal fun agentTraceAttemptHeader(trace: PrivacyAnswerAgentTrace): String = buildString {
@@ -147,21 +175,29 @@ internal fun agentTraceTruncatedNote(trace: PrivacyAnswerAgentTrace): String? {
  * The agent-transcript section under an exchange's draft card. Renders nothing
  * when the gateway sent no traces — old gateways omit them, which is version
  * skew, never an error.
+ *
+ * [live] is the attempt still running, from [privacyLiveAttempt]. It follows the
+ * stored attempts, in the order they were made, and is the one shown open.
  */
 @Composable
 fun PrivacyAgentTranscripts(
     traces: List<PrivacyAnswerAgentTrace>,
     omittedAttempts: Int,
+    live: PrivacyAnswerAgentTrace? = null,
     onOpenDocument: (String) -> Unit = {},
     onOpenPerson: (canonicalId: String, name: String?) -> Unit = { _, _ -> },
     onOpenUrl: (String) -> Unit = {},
     catalog: SourceCatalog = SourceCatalog(),
 ) {
-    if (traces.isEmpty() && omittedAttempts <= 0) return
+    if (traces.isEmpty() && omittedAttempts <= 0 && live == null) return
     val c = OmTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+    // The transcripts follow the draft card in the same moment, as their own block.
+    Column(
+        modifier = Modifier.padding(top = OmSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+    ) {
         Text(
-            if (traces.size == 1) "Agent transcript" else "Agent transcripts",
+            if (traces.size + (if (live == null) 0 else 1) == 1) "Agent transcript" else "Agent transcripts",
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = c.textPrimary,
         )
@@ -182,7 +218,16 @@ fun PrivacyAgentTranscripts(
         traces.forEachIndexed { index, trace ->
             PrivacyAgentTranscript(
                 trace = trace,
-                open = index == 0,
+                open = index == 0 && live == null,
+                onOpenDocument = onOpenDocument,
+                onOpenPerson = onOpenPerson,
+                onOpenUrl = onOpenUrl,
+                catalog = catalog,
+            )
+        }
+        if (live != null) {
+            PrivacyLiveAgentTranscript(
+                live = live,
                 onOpenDocument = onOpenDocument,
                 onOpenPerson = onOpenPerson,
                 onOpenUrl = onOpenUrl,
@@ -236,20 +281,13 @@ private fun PrivacyAgentTranscript(
                     color = c.textMuted,
                 )
             } else {
-                calls.forEach { call ->
-                    agentTraceCards(call).forEach { card ->
-                        AuditToolCard(
-                            tool = card.tool,
-                            content = card.content,
-                            rawPayload = call.rawPart,
-                            timeText = null,
-                            onOpenDocument = onOpenDocument,
-                            onOpenPerson = onOpenPerson,
-                            onOpenUrl = onOpenUrl,
-                            catalog = catalog,
-                        )
-                    }
-                }
+                AgentTraceCallCards(
+                    calls = calls,
+                    onOpenDocument = onOpenDocument,
+                    onOpenPerson = onOpenPerson,
+                    onOpenUrl = onOpenUrl,
+                    catalog = catalog,
+                )
             }
             agentTraceTruncatedNote(trace)?.let {
                 Text(
@@ -258,6 +296,32 @@ private fun PrivacyAgentTranscript(
                     color = c.textMuted,
                 )
             }
+        }
+    }
+}
+
+/** The shared tool cards of one attempt's paired calls, stored or still running. */
+@Composable
+internal fun AgentTraceCallCards(
+    calls: List<AgentTraceToolCall>,
+    onOpenDocument: (String) -> Unit,
+    onOpenPerson: (canonicalId: String, name: String?) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    catalog: SourceCatalog,
+    pendingNote: String? = null,
+) {
+    calls.forEach { call ->
+        agentTraceCards(call, pendingNote).forEach { card ->
+            AuditToolCard(
+                tool = card.tool,
+                content = card.content,
+                rawPayload = call.rawPart,
+                timeText = null,
+                onOpenDocument = onOpenDocument,
+                onOpenPerson = onOpenPerson,
+                onOpenUrl = onOpenUrl,
+                catalog = catalog,
+            )
         }
     }
 }

@@ -60,6 +60,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.PrivacyAuditEventSummary
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
+import dev.omnesis.android.transport.dto.PrivacyLiveAnswerTranscript
 import dev.omnesis.android.transport.dto.PrivacyExchangeReview
 import dev.omnesis.android.ui.agent.WorkingDots
 import dev.omnesis.android.ui.common.TimeFormat
@@ -281,6 +282,7 @@ internal fun PrivacyExchangeSpine(
     onOpenPerson: (canonicalId: String, name: String?) -> Unit = { _, _ -> },
     onOpenUrl: (String) -> Unit = {},
     catalog: SourceCatalog = SourceCatalog(),
+    liveTranscript: PrivacyLiveAnswerTranscript? = null,
 ) {
     val c = OmTheme.colors
     val agentName = externalAgentNarrativeName(exchange.externalAgent)
@@ -380,10 +382,13 @@ internal fun PrivacyExchangeSpine(
                             PrivacyDraftCard(exchange, moment.event, catalog, onOpenUrl)
                             // Local generation activity sits under the draft
                             // it produced — the portal's PrivacyAgentTranscripts
-                            // placement. Renders nothing on old gateways.
+                            // placement. Renders nothing on old gateways. While
+                            // the answer is being drafted, the attempt in
+                            // progress leads it.
                             PrivacyAgentTranscripts(
                                 traces = exchange.agentTraces,
                                 omittedAttempts = exchange.agentTraceOmittedAttempts,
+                                live = privacyLiveAttempt(exchange, liveTranscript),
                                 onOpenDocument = onOpenDocument,
                                 onOpenPerson = onOpenPerson,
                                 onOpenUrl = onOpenUrl,

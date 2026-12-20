@@ -741,7 +741,7 @@ private fun directNeighborhoodRows(data: JsonObject): List<DirectCardRow> {
 
 /* ── Args helpers ────────────────────────────────────────────────────── */
 
-private fun directArgQueries(args: JsonElement?): List<String> =
+internal fun directArgQueries(args: JsonElement?): List<String> =
     ((args as? JsonObject)?.get("queries") as? JsonArray).orEmpty().map {
         (it as? JsonObject).stringField("query")
     }

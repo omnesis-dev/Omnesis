@@ -455,6 +455,20 @@ function oneHopNeighborToDocRef(
   };
 }
 
+/**
+ * When an event document takes place. Calendar sources record its start and
+ * any recurrence under `metadata.extra`. An all-day start is a date with no
+ * instant, and a repeating entry's start is only its first occurrence.
+ */
+function eventMoment(metadata: Record<string, unknown> | undefined): { eventAt?: number | null } {
+  if (metadata?.documentType !== "event") return {};
+  const extra = (metadata.extra ?? {}) as Record<string, unknown>;
+  if (typeof extra.start !== "string" || !extra.start) return {};
+  const instant =
+    /T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(extra.start) && !extra.recurrence && !extra.allDay;
+  return { eventAt: (instant ? parseEpochMillis(extra.start) : undefined) ?? null };
+}
+
 function parseEpochMillis(iso: string | undefined): number | undefined {
   if (!iso) return undefined;
   const n = Date.parse(iso);
@@ -575,6 +589,7 @@ export function createGatewayDocumentPort(
           title: row.title,
           snippet: snippetOf(row.content),
           ts: parseEpochMillis(row.sourceCreatedAt),
+          ...eventMoment(metadata),
           url,
           appUrl,
           mimeType,

@@ -252,6 +252,38 @@ describe("maintained knowledge read boundary", () => {
 });
 
 describe("createGatewayDocumentPort.fetch", () => {
+  test.each([
+    [
+      "a timed event",
+      "event",
+      { start: "2027-03-12T10:00:00+01:00" },
+      Date.parse("2027-03-12T09:00:00Z"),
+    ],
+    ["an all-day event", "event", { start: "2027-03-12" }, null],
+    [
+      "an all-day event stored as midnight",
+      "event",
+      { start: "2027-03-12T00:00:00.000Z", allDay: true },
+      null,
+    ],
+    ["a repeating event", "event", { start: "2027-03-12T10:00:00Z", recurrence: "weekly" }, null],
+    ["an event with no recorded start", "event", {}, undefined],
+    ["any other document", "note", { start: "2027-03-12T10:00:00Z" }, undefined],
+  ])("says when %s takes place", async (_name, documentType, extra, eventAt) => {
+    insertDocument({
+      id: "invented-doc",
+      sourceId: "files:test",
+      title: "Invented",
+      content: "Body",
+    });
+    db.prepare("UPDATE documents SET metadata = ? WHERE id = ?").run(
+      JSON.stringify({ documentType, extra }),
+      "invented-doc",
+    );
+    const fetched = await createGatewayDocumentPort(db).fetch("invented-doc");
+    expect(fetched?.ref.eventAt).toBe(eventAt);
+  });
+
   test.each(["share", "hide"] as const)(
     "filters document bodies and URL lookup with %s lists",
     async (action) => {

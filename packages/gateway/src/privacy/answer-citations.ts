@@ -40,6 +40,7 @@ export interface CitableDocumentRef {
   sourceType: string;
   title?: string;
   ts?: number;
+  eventAt?: number | null;
   url?: string;
   appUrl?: string;
 }
@@ -50,8 +51,9 @@ export interface CitableDocumentRef {
  */
 export function answerCitationFromDocRef(ref: CitableDocumentRef): AnswerCitation {
   const title = ref.title === undefined ? undefined : singleLine(ref.title);
-  const timestamp =
-    typeof ref.ts === "number" && Number.isFinite(ref.ts) ? isoTimestamp(ref.ts) : undefined;
+  // An event happened when it took place, not when its entry was created.
+  const at = ref.eventAt === undefined ? ref.ts : ref.eventAt;
+  const timestamp = typeof at === "number" && Number.isFinite(at) ? isoTimestamp(at) : undefined;
   return {
     documentId: ref.documentId,
     sourceType: ref.sourceType,

@@ -283,6 +283,13 @@ export const docRefSchema = z.object({
    * iOS Swift `Codable`: `Date(timeIntervalSince1970: ts / 1000)`.
    */
   ts: z.number().optional(),
+  /**
+   * When a calendar event takes place, in epoch milliseconds: `ts` is when its
+   * entry was created. Null for an event no single instant describes, such as
+   * an all-day or a repeating one. Set by a document read; absent for
+   * documents that are not events.
+   */
+  eventAt: z.number().nullable().optional(),
   /** Deep link from `metadata.sourceUrl` (e.g. `https://mail.google.com/…`). */
   url: z.string().optional(),
   /** Native-app deep link preferred on mobile clients (e.g. `googlecalendar://…`). */
