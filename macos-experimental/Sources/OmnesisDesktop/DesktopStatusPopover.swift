@@ -91,6 +91,7 @@ struct DesktopStatusPopover: View {
         Button { perform(command) } label: { row(title, symbol, tint: tint) }
             .buttonStyle(StatusActionStyle())
             .accessibilityIdentifier("menu-\(command)")
+            .accessibilityLabel(title)
             .disabled(!enabled)
     }
 

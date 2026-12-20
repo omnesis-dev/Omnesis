@@ -75,7 +75,6 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate, NSPopoverDelegate {
             button.title = ""
             button.image = DesktopMenuBarImage.make(dot: false)
             button.imagePosition = .imageOnly
-            button.toolTip = "Omnesis"
             button.setAccessibilityLabel("Omnesis")
             button.setAccessibilityIdentifier("Omnesis")
         } else {
