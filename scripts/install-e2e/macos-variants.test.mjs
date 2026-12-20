@@ -1314,13 +1314,26 @@ describe("a stuck or cancelled macOS variant", () => {
     const command = join(lane.root, "scripts/install-e2e/macos-variants-command.py");
     const source = readFileSync(command, "utf8");
     expect(source).toContain("grace_seconds=110");
-    writeFileSync(command, source.replace("grace_seconds=110", "grace_seconds=0.2"));
+    // Start the deadline once the stand-in runs, however slow the host is.
+    const started = "        child = subprocess.Popen(argv, start_new_session=True)\n";
+    expect(source).toContain(started);
+    const hung = JSON.stringify(join(lane.root, "hung"));
+    writeFileSync(
+      command,
+      source
+        .replace("grace_seconds=110", "grace_seconds=0.2")
+        .replace(
+          started,
+          `${started}        while phase == 'client-only' and not os.path.exists(${hung}): time.sleep(0.01)\n`,
+        ),
+    );
     try {
-      const { status, output } = await lane.run("client-only=5").ended;
+      const { status, output } = await lane.run("client-only=1").ended;
       expect(status, output).toBe(124);
       expect(output).toMatch(/phase client-only stopped after \d+s/);
       expect(output).toContain("phase client-only reached its deadline; its processes");
-      expect(output.match(/python3 .*stalled-download\.py/g)).toHaveLength(2);
+      // macOS lists a framework build of python3 as "Python".
+      expect(output.match(/python[\d.]* .*stalled-download\.py/gi), output).toHaveLength(2);
       expect(output).toContain("redacted client installer tail");
       expect(output).toContain("Bearer ***\nInstalling dependencies\n");
       expect(output).not.toContain(ARGUMENT_SECRET);
