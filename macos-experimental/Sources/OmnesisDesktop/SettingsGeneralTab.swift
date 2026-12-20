@@ -81,11 +81,10 @@ struct DesktopGeneralSettingsView: View {
                         )
                         .accessibilityIdentifier("settings-collecting")
                     }
-                    if store.state.mode == "joined", let nearby = store.state.nearby {
+                    if store.state.mode == "joined", !store.state.canOpenLibrary, let nearby = store.state.nearby {
                         DesktopRowSeparator()
                         DesktopNearbyConnectionView(
                             status: DesktopNearbyGatewayHints.State(rawValue: nearby) ?? .unavailable,
-                            connected: store.state.canOpenLibrary,
                             busy: store.busy,
                             recheck: { store.command("status") }
                         )

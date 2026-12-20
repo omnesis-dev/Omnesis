@@ -519,6 +519,20 @@ final class DesktopSettingsRenderTests: XCTestCase {
 
     // MARK: Other tabs
 
+    func testConnectedCollectorHidesNearbyDiscovery() async throws {
+        let store = try store(mode: "joined")
+        store.state = DesktopState(
+            phase: .ready, mode: "joined", connection: store.state.connection,
+            encrypted: true, nearby: "finding", collecting: true
+        )
+        XCTAssertTrue(store.state.canOpenLibrary)
+        try await render(DesktopGeneralSettingsView(), store: store, name: "joined-collector") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view))
+            XCTAssertFalse(try self.text("Nearby connection", in: view))
+            XCTAssertFalse(try self.text("Looking for your library", in: view))
+        }
+    }
+
     func testGeneralTabInsideTheSettingsPage() async throws {
         let store = try store()
         store.settingsTab = DesktopSettingsTab.general.rawValue

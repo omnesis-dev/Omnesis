@@ -9,7 +9,6 @@ import SwiftUI
 /// and whenever Omnesis comes back to the front, for example after the person changes System Settings.
 struct DesktopNearbyConnectionView: View {
     let status: DesktopNearbyGatewayHints.State
-    let connected: Bool
     let busy: Bool
     let recheck: () -> Void
     var navigate: () -> DesktopPermissionSettings.NavigationResult = { DesktopPermissionSettings.open(.privacySecurity) }
@@ -61,7 +60,7 @@ struct DesktopNearbyConnectionView: View {
         case .finding: "Looking for your library on this network."
         case .ready: "Used when your library is on the same network."
         case .denied: "Allow Omnesis to find your library on this network."
-        case .unavailable: connected ? "Omnesis connects securely from anywhere instead." : "Omnesis tries again by itself."
+        case .unavailable: "Omnesis tries again by itself."
         }
     }
 }
