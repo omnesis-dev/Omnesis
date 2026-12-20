@@ -155,6 +155,7 @@ final class DesktopAskRenderTests: XCTestCase {
         ]
         """#))
         try await render(chat, name: "ask-answer-citations") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Answer from Omnesis", in: view))
             XCTAssertEqual(try DesktopAccessibilityDriver.element("chat-citations", in: view).accessibilityLabel(), "2 citations")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Nothing else asks for a reply.", in: view))
         }

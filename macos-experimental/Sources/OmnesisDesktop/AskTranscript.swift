@@ -103,10 +103,6 @@ struct AskAnswerView: View {
         let pills = computeCitationPillRuns(parts: parts)
         let lastText = agentLastAnswerTextIndex(in: parts)
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            HStack(spacing: 8) {
-                DesktopBrandMark(size: 18)
-                Text("Omnesis").font(DesktopDesignTokens.Typography.metadata.weight(.medium))
-            }.foregroundStyle(DesktopTheme.secondary).accessibilityHidden(true)
             ForEach(Array(zip(Self.ids(of: parts), parts).enumerated()), id: \.element.0) { index, element in
                 let part = element.1
                 AskPartView(
@@ -125,6 +121,8 @@ struct AskAnswerView: View {
             }
             if answer.isComplete { AskAnswerFooter(answer: answer) }
         }.frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Answer from Omnesis")
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(AskAnswerFooter.text(of: answer)) }
             }
