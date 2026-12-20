@@ -16,9 +16,14 @@ const search = (id: string): ChatMessage => ({
     { kind: "tool_use", toolCallId: id, tool: "search", args: { query: "budget review" } },
   ],
 });
+const BUDGET_RESULT = {
+  kind: "structured",
+  resultType: "test",
+  data: { title: "Q4 budget" },
+} as const;
 const result = (id: string): ChatMessage => ({
   role: "user",
-  parts: [{ kind: "tool_result", toolCallId: id, result: { results: [{ title: "Q4 budget" }] } }],
+  parts: [{ kind: "tool_result", toolCallId: id, result: BUDGET_RESULT }],
 });
 
 /** A turn whose messages the test replaces as it goes. */
@@ -89,7 +94,7 @@ describe("an answer's transcript while its turn runs", () => {
             {
               kind: "tool_result",
               toolCallId: "call-1",
-              result: { results: [{ title: "Q4 budget" }] },
+              result: BUDGET_RESULT,
             },
           ],
         },
@@ -264,7 +269,7 @@ describe("an answer's transcript while its turn runs", () => {
     expect(signals).toEqual([expect.objectContaining({ kind: "done" })]);
     expect(live.read("task-a")).toBeNull();
     expect(live.hasRoom()).toBe(true);
-    unsubscribe();
+    unsubscribe?.();
     expect(live.hasRoom()).toBe(true);
     expect(live.subscribe("task-a", () => {})).toBeNull();
   });

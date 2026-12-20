@@ -9,12 +9,12 @@ import { errorResponse, HttpError } from "../errors.js";
 import { strictRoute } from "../scope.js";
 import { mountPrivacyAnswerLiveRoutes } from "./privacy-answer-live.js";
 import type { ChatMessage } from "@omnesis/agent";
-import type { DeviceId, TokenId } from "@omnesis/types";
+import type { DeviceId, Scope, TokenId } from "@omnesis/types";
 import type { AppEnv } from "./types.js";
 
 function app(
   transcripts: LiveAnswerTranscripts | null,
-  options: { scopes?: string[]; heartbeatMs?: number; stillAuthorized?: () => boolean } = {},
+  options: { scopes?: Scope[]; heartbeatMs?: number; stillAuthorized?: () => boolean } = {},
 ) {
   const router = strictRoute(new Hono<AppEnv>());
   router.onError((e, c) => {

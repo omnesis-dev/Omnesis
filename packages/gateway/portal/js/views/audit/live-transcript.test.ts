@@ -11,11 +11,13 @@ vi.mock("../../api.js", () => ({
   privacyLiveAnswerEventsUrl: (taskId: string) => `/admin/privacy/answers/${taskId}/live/events`,
 }));
 
+// @ts-expect-error — portal is plain JS without sibling declarations.
 import { getPrivacyLiveAnswer } from "../../api.js";
 import {
   applyLiveAnswerMessages,
   liveAnswerFromDocument,
   useLiveAnswerTranscript,
+  // @ts-expect-error — portal is plain JS without sibling declarations.
 } from "./live-transcript.js";
 
 const QUESTION = { role: "user", parts: [{ kind: "text", text: "When is the fictional review?" }] };

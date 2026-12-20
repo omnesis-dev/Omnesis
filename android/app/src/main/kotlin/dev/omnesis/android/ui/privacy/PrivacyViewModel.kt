@@ -19,6 +19,7 @@ import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentationPage
 import dev.omnesis.android.transport.dto.PrivacyExchangeReview
 import dev.omnesis.android.transport.dto.PrivacyExchangeWorkflow
+import dev.omnesis.android.transport.dto.PrivacyLiveAnswerTranscript
 import dev.omnesis.android.transport.dto.PrivacyReviewerHealth
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalsEnvelope
@@ -725,6 +726,8 @@ data class PrivacyExchangeDetailUiState(
     val resolving: String? = null,
     val actionError: String? = null,
     val error: Throwable? = null,
+    /** The agent transcript of the answer being drafted, while the gateway offers one. */
+    val liveTranscript: PrivacyLiveAnswerTranscript? = null,
 )
 
 /** The exchange's own slice of the conversation ledger. */
@@ -997,6 +1000,29 @@ class PrivacyExchangeDetailViewModel @Inject constructor(
     /** The shown exchanges: one when the route names a task, the whole conversation otherwise. */
     fun shownExchanges(all: List<PrivacyExchangePresentation>): List<PrivacyExchangePresentation> =
         if (taskId == null) all else all.filter { it.taskId == taskId }
+
+    /**
+     * The task whose live transcript the screen follows: the one exchange the
+     * route names, while its answer is being drafted. The conversation-wide
+     * route shows no agent transcripts, stored or live.
+     */
+    fun liveAnswerTaskId(all: List<PrivacyExchangePresentation>): String? =
+        privacyLiveAnswerTaskId(taskId, all)
+
+    /** Follows [liveTaskId]'s live transcript into the state until the caller is cancelled. */
+    internal suspend fun followLiveAnswer(liveTaskId: String) {
+        val feed = runCatching { session.requireSession().privacyLiveAnswerEvents }.getOrNull() ?: return
+        followPrivacyLiveAnswer(
+            events = { feed.follow(liveTaskId) },
+            show = { transcript -> _state.value = _state.value.copy(liveTranscript = transcript) },
+            onDone = ::refreshRunningExchange,
+        )
+    }
+
+    /** No answer is being drafted any more: whatever was followed is stale. */
+    fun dropLiveAnswer() {
+        if (_state.value.liveTranscript != null) _state.value = _state.value.copy(liveTranscript = null)
+    }
 
     fun approve(approvalId: String) = resolve(approvalId, approve = true)
 
