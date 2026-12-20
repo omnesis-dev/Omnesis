@@ -34,6 +34,18 @@ final class DesktopLibraryRenderTests: XCTestCase {
 
     // MARK: Search
 
+    func testThumbnailDecodePreservesAspectAndRejectsBrokenImages() async throws {
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 80,
+                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let result = await DesktopPreviewDecoder.decode(png, limit: 64)
+        XCTAssertEqual(result?.width, 64)
+        XCTAssertEqual(result?.height, 32)
+        let broken = await DesktopPreviewDecoder.decode(Data(), limit: 64)
+        XCTAssertNil(broken)
+    }
+
     func testPreviewScopeAndRecapture() async throws {
         typealias Preview = DesktopPreview<Image, EmptyView>
         let path = "/documents/doc-1/preview"

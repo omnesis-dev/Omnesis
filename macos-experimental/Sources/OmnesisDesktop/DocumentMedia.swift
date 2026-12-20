@@ -2,8 +2,24 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import ImageIO
 import Omnesis
 import SwiftUI
+
+/// Downsample off the UI actor before a list of viewport captures reaches AppKit.
+enum DesktopPreviewDecoder {
+    static func decode(_ data: Data, limit: Int) async -> CGImage? {
+        guard !Task.isCancelled,
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: limit,
+        ] as CFDictionary)
+    }
+}
 
 /// Keep row images and pending work scoped to one library and one capture revision.
 struct DesktopPreview<Content: View, Fallback: View>: View {
@@ -52,8 +68,10 @@ struct DesktopPreview<Content: View, Fallback: View>: View {
                 guard image == nil, !failed else { return }
                 do {
                     let data = try await context.perform { api in try await api.previews.imageData(for: preview) }
+                    let limit = size.map { Int(max($0.width, $0.height) * 3) } ?? 4096
+                    let decoded = await DesktopPreviewDecoder.decode(data, limit: limit)
                     guard context.isCurrent, !Task.isCancelled else { return }
-                    image = NSImage(data: data)
+                    image = decoded.map { NSImage(cgImage: $0, size: .zero) }
                     failed = image == nil
                 } catch {
                     if !Task.isCancelled { failed = true }
@@ -87,18 +105,18 @@ struct DesktopDocumentPreviewImage: View {
     var context: DesktopAPIContext?
     var body: some View {
         DesktopPreview(preview: preview, context: context, size: nil) { image in
-                VStack(alignment: .leading, spacing: 4) {
-                    image.resizable().aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: CGFloat(max(preview.width, 1)))
-                        .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
-                        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
-                        .accessibilityLabel("Preview of \(title.isEmpty ? "this document" : title)")
-                    if let captured = DesktopFriendlyDate.relative(DesktopFriendlyDate.parse(preview.capturedAt)) {
-                        Text("Preview captured \(captured)").font(DesktopDesignTokens.Typography.caption)
-                            .foregroundStyle(DesktopTheme.tertiary)
-                    }
+            VStack(alignment: .leading, spacing: 4) {
+                image.resizable().aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: CGFloat(max(preview.width, 1)))
+                    .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
+                    .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
+                    .accessibilityLabel("Preview of \(title.isEmpty ? "this document" : title)")
+                if let captured = DesktopFriendlyDate.relative(DesktopFriendlyDate.parse(preview.capturedAt)) {
+                    Text("Preview captured \(captured)").font(DesktopDesignTokens.Typography.caption)
+                        .foregroundStyle(DesktopTheme.tertiary)
                 }
-                .accessibilityIdentifier("document-preview")
+            }
+            .accessibilityIdentifier("document-preview")
         } fallback: { EmptyView() }
     }
 }
