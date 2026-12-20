@@ -1955,7 +1955,7 @@ class PrivacyScreenshotTest {
 
     /** Placeholder art standing in for a logo the gateway serves; never real brand art. */
     private val agentLogos = mapOf(
-        "agent:claude.svg" to
+        "provider:anthropic" to
             """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" """ +
             """fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>""",
     )

@@ -150,7 +150,7 @@ struct DesktopPrivacyPoliciesView: View {
         ) {
             HStack(spacing: DesktopDesignTokens.Space.small) {
                 if model.isDefault(family) { DesktopPolicyDefaultTag() }
-                if actions.isWorking(family.id) { ProgressView().controlSize(.small) }
+                if actions.isWorking(family.id) { DesktopActivityIndicator().controlSize(.small) }
                 DesktopRowMenu(label: "Actions for \(family.displayName)") { menu(family, blocked: blocked) }
                     .disabled(actions.isWorking(family.id))
             }

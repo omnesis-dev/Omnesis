@@ -21,10 +21,10 @@ final class DesktopOnboardingUITests: XCTestCase {
         XCTAssertTrue(status.isHittable, "The owned menu item must be visible and usable")
         for _ in 0 ..< 3 {
             status.click()
-            let open = app.menuItems["Open Omnesis"]
+            let open = app.buttons["menu-open"]
             guard open.waitForExistence(timeout: 5) else {
                 recordOwnedMenuCandidates(in: app)
-                return XCTFail("The owned status item must open its native menu")
+                return XCTFail("The owned status item must open its panel")
             }
             XCTAssertEqual(open.label, "Open Omnesis")
             XCTAssertTrue(open.isEnabled)
@@ -44,7 +44,7 @@ final class DesktopOnboardingUITests: XCTestCase {
         )
         XCTAssertNotEqual(app.state, .notRunning, "Closing the library window must keep the menu-bar app available")
         status.click()
-        let open = app.menuItems["Open Omnesis"]
+        let open = app.buttons["menu-open"]
         guard open.waitForExistence(timeout: 5) else {
             recordOwnedMenuCandidates(in: app)
             return XCTFail("The menu must remain available after closing the library window")
@@ -82,13 +82,13 @@ final class DesktopOnboardingUITests: XCTestCase {
         let settings = app.windows.containing(.any, identifier: "settings-startup")
         for _ in 0 ..< 2 {
             status.click()
-            let actions = status.menuItems.matching(identifier: "Settings…")
+            let actions = app.buttons.matching(identifier: "menu-settings")
             let uniqueAction = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: actions)
             guard XCTWaiter.wait(for: [uniqueAction], timeout: 5) == .completed else {
-                return XCTFail("The owned status menu must offer exactly one Settings action")
+                return XCTFail("The owned status panel must offer exactly one Settings action")
             }
             let action = actions.element
-            XCTAssertEqual(action.label, "Settings…")
+            XCTAssertEqual(action.label, "Settings")
             XCTAssertTrue(action.isEnabled)
             XCTAssertTrue(action.isHittable)
             action.click()

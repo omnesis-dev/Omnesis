@@ -193,7 +193,7 @@ final class AskTranscriptScroller {
         observation?(DesktopChatScrollObservation(
             kind: .geometry, raw: raw, prior: prior, candidate: candidate,
             decision: candidate == nil ? .invalid : candidate == prior ? .unchanged : .assignmentRequested,
-            displayScale: scale, target: .some(.none)
+            displayScale: scale, followsLatest: snapshot.followsLatest, target: .some(.none)
         ))
         guard let candidate else { return false }
         if prepend != nil {
@@ -238,22 +238,6 @@ final class AskTranscriptScroller {
             if let geometry = source.geometry?.normalized(displayScale: scale) { snapshot.geometry = geometry }
             snapshot.following = snapshot.geometry?.nearLatest ?? snapshot.following
         }
-        publishSnapshot()
-    }
-
-    func followsLatest(_ kind: DesktopChatScrollObservation.Kind, using projection: AskTranscriptSnapshot? = nil) -> Bool {
-        let selected = projection ?? snapshot
-        observation?(DesktopChatScrollObservation(
-            kind: kind, prior: selected.geometry, followsLatest: selected.followsLatest, target: .some(.none)
-        ))
-        return selected.followsLatest
-    }
-
-    func transcriptChanged() {
-        guard !snapshot.liveScrolling, followsLatest(.streamEvaluation) else { return }
-        snapshot.following = true
-        observation?(DesktopChatScrollObservation(kind: .streamRequest, target: .some(.none), requestedTarget: .bottom))
-        requestEnd()
         publishSnapshot()
     }
 
@@ -312,6 +296,8 @@ final class AskTranscriptScroller {
         publishedSnapshot = nil
     }
 
+    // Follow the rendered document's frame, not incoming tokens. A token often leaves the
+    // layout unchanged, and Markdown finishes asynchronously after the token has arrived.
     private func requestEnd() {
         guard followsEnd, let source = view, let window = source.window,
               let scroll = source.enclosingScrollView, let document = scroll.documentView else { return }
@@ -472,11 +458,22 @@ final class AskLiveScrollView: NSView {
         }
     }
 
+    var transcriptFits: Bool {
+        guard let scroll = enclosingScrollView, let document = scroll.documentView else { return false }
+        let insets = scroll.contentInsets
+        let available = scroll.contentView.bounds.height - insets.top - insets.bottom
+        return document.bounds.height > 0 && document.bounds.height <= available + 0.5
+    }
+
     func scrollToDocumentEnd() {
         guard let controller, controller.view === self, controller.followsEnd,
               let scroll = enclosingScrollView, let document = scroll.documentView else { return }
         let clip = scroll.contentView
-        let end = document.isFlipped ? max(document.bounds.minY, document.bounds.maxY - clip.bounds.height) : document.bounds.minY
+        // A short transcript rests at AppKit's natural top, which can be a negative origin
+        // below the title bar. Forcing it to zero clips the question on every activity resize.
+        let insets = scroll.contentInsets
+        guard !transcriptFits else { return }
+        let end = document.isFlipped ? document.bounds.maxY - clip.bounds.height + insets.bottom : document.bounds.minY - insets.bottom
         guard abs(clip.bounds.origin.y - end) > 0.5 else { return }
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: end))
         scroll.reflectScrolledClipView(clip)
@@ -490,10 +487,7 @@ final class AskLiveScrollView: NSView {
 }
 
 struct DesktopChatScrollObservation: Sendable {
-    enum Kind: String,
-        Sendable { case geometry, footerEvaluation, streamEvaluation, conversationReset, apiReset, streamRequest,
-                    jumpRequest
-    }
+    enum Kind: String, Sendable { case geometry, conversationReset, apiReset, jumpRequest }
 
     enum Target: String, Sendable { case none, bottom }
 

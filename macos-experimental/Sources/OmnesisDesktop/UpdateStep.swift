@@ -32,7 +32,7 @@ struct DesktopUpdateProgressRow: View {
 
     var body: some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
-            ProgressView().controlSize(.small)
+            DesktopActivityIndicator().controlSize(.small)
             Text(store.updateProgress?.description ?? "Working…")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .accessibilityIdentifier("update-progress")

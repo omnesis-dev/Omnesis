@@ -9,8 +9,10 @@ import { acquireDesktopRestoreSessionLease } from "./restore-owner.js";
 import { desktopRootIdentity, readDesktopRetirement, sameDesktopRoot } from "./retirement.js";
 import { desktopUpdateConfirmation } from "./update-handoff.js";
 import { runDesktopUpdateDataOperation } from "./update-data-operation.js";
+import { DesktopUpdateFailure } from "./update-errors.js";
 import { verifyDesktopUpdateSnapshot } from "./update-snapshot.js";
 import {
+  desktopUpdateRecovery,
   readDesktopUpdateState,
   writeDesktopUpdateState,
   type DesktopUpdateState,
@@ -43,11 +45,11 @@ export async function recoverDesktopUpdate(
         throw new Error("The reviewed recovery changed. Review it again before continuing");
       if (!sameDesktopRoot(await desktopRootIdentity(profile), state.root))
         throw new Error("The managed library folder changed before update recovery");
+      if (desktopUpdateRecovery(state) === "none")
+        throw new DesktopUpdateFailure("UPDATE_ROLLBACK_UNAVAILABLE");
       await operations.verifyPrevious(state, options.signal);
       options.signal.throwIfAborted();
       if (state.phase === "resumed") return state;
-      if (!state.backup && !["verified", "stopping", "recovery-required"].includes(state.phase))
-        throw new Error("The update's recovery snapshot is unavailable");
       if (state.backup)
         await verifyDesktopUpdateSnapshot(profile, {
           operationId: state.operationId,

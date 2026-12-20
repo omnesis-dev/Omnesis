@@ -159,7 +159,7 @@ struct DesktopSourceFilterEditor: View {
                 switch state {
                 case .needsResync:
                     if starting {
-                        ProgressView("Starting resync…")
+                        DesktopActivityIndicator("Starting resync…")
                     } else {
                         Button("Resync Account") { confirmResync = true }
                             .buttonStyle(DesktopButtonStyle())
@@ -173,14 +173,14 @@ struct DesktopSourceFilterEditor: View {
                     if let resyncProblem { DesktopInlineFailure(message: resyncProblem) }
                 case .resyncing(let processed, let total?, _):
                     ProgressView(value: Double(max(0, min(processed, total))), total: Double(max(1, total)))
-                case .resyncing, .listPending: ProgressView().controlSize(.small)
+                case .resyncing, .listPending: DesktopActivityIndicator().controlSize(.small)
                 default: EmptyView()
                 }
             } else {
                 Text(editor.profileText ?? "This account has no available filters.").foregroundStyle(DesktopTheme.secondary)
             }
         } else {
-            ProgressView("Loading filters…").controlSize(.small)
+            DesktopLoadingRows(count: 3).accessibilityLabel("Loading filters")
         }
     }
 
@@ -243,7 +243,7 @@ struct DesktopSourceFilterEditor: View {
             } else if let countProblem {
                 DesktopInlineFailure(message: countProblem, retryTitle: "Try Again") { countAttempt += 1 }
             } else {
-                ProgressView("Counting…").controlSize(.small)
+                DesktopActivityIndicator("Counting…").controlSize(.small)
             }
         }
         if draft.mode != .all { selectionProblem }

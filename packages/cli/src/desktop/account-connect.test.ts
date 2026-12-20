@@ -295,3 +295,20 @@ test("a create refused as closed, at the start or while connecting, is told apar
   await expect(refused).rejects.toBeInstanceOf(DesktopAccountFailure);
   await expect(refused).rejects.toThrow(/already been used/);
 });
+
+test("the code comparison identifies each permission even after returning from the browser", async () => {
+  const f = fixture();
+  const ui = desktopEnrollmentUI(f.context);
+  for (const role of ["interactive", "collector"] as const) {
+    await ui.openBrowser("https://relay.example.test/desktop/begin", f.controller.signal, role);
+    const comparison = ui.compareCode(
+      { gatewayUrl: "https://library.example.test", verificationCode: "123 456" },
+      f.controller.signal,
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const prompt = f.prompts.at(-1)!;
+    expect(prompt).toMatchObject({ kind: "compareCode", role });
+    f.context.interactions.respond(String(prompt.id), "approve");
+    expect(await comparison).toBe(true);
+  }
+});

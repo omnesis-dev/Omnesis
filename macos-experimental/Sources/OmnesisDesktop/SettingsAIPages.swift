@@ -144,14 +144,14 @@ struct DesktopChatGPTSignInPage: View {
             }
             if actions.isWorking("sign-out") {
                 HStack(spacing: DesktopDesignTokens.Space.small) {
-                    ProgressView().controlSize(.small)
+                    DesktopActivityIndicator().controlSize(.small)
                     Text("Signing out…").font(DesktopDesignTokens.Typography.secondary)
                 }
                 .accessibilityIdentifier("chatgpt-signing-out")
             } else {
                 Menu {
                     Button("Sign out of ChatGPT…", role: .destructive) { confirmingSignOut = true }
-                } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
+                } label: { DesktopMoreIcon().font(.system(size: 16)) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("More actions for ChatGPT")
                     .disabled(actions.isWorking("use"))

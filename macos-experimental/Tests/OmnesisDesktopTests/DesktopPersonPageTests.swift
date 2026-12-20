@@ -47,30 +47,25 @@ final class DesktopPersonPageTests: XCTestCase {
 
     // MARK: Decoding and wording
 
-    func testThePersonRecordKeepsTheLifetimeScores() throws {
-        let record = try decode(DesktopPersonRecord.self, personJSON)
-        XCTAssertEqual(record.person.canonicalName, "Maya Reeves")
-        XCTAssertEqual(record.person.mergedFrom?.map(\.id), ["p9"])
-        XCTAssertEqual(record.inboundScore, 0.025)
-        let interaction = try XCTUnwrap(DesktopInteraction(person: record.person, inboundScore: record.inboundScore,
-                                                           outboundScore: record.outboundScore))
-        XCTAssertEqual(DesktopInteraction.line(interaction.recent), "In 1.9e-03 · Out 1.2e-03 · Score 3.1e-03")
-        XCTAssertEqual(DesktopInteraction.line(interaction.lifetime), "In 0.025 · Out 0.017 · Score 0.042")
-        XCTAssertEqual(DesktopPersonInteractionSection.counts(interaction), "90 in · 58 out")
-        XCTAssertNil(DesktopInteraction.format(0))
-        XCTAssertNil(DesktopInteraction.format(nil))
+    func testMergedProfileResolvesAccountsAndSkipsUnknownArtwork() throws {
+        let ids = personJSON.replacingOccurrences(of: #"["mail-2"]"#, with: #"["mail:one","mail:two","unknown"]"#)
+        let person = try decode(PersonDetail.self, ids)
+        let entry = try XCTUnwrap(person.mergedFrom?.first)
+        let meta = try decode([String: SourceMeta].self, #"{"mail":{"label":"Mail","icon":"envelope"}}"#)
+        let sources = DesktopPersonMergedFromList.sources(entry, catalog: DesktopSourceCatalog(meta: meta))
+        XCTAssertEqual(sources.map(\.type), ["mail"])
+        XCTAssertEqual(sources.first?.art.image, "envelope")
     }
 
-    func testAPersonWithNoScoresHasNoInteractionSection() throws {
+    func testExtractedPersonOrigin() throws {
         let person = PersonDetail(id: "p2", canonicalName: "David Lin", source: "extracted", isSelf: false, firstSeen: nil, lastSeen: nil,
                                   aliases: [], aliasesOwn: nil, inboundCount: 0, outboundCount: 0, interactionScore: nil,
                                   interactionScoreRecent: nil, inboundScoreRecent: nil, outboundScoreRecent: nil)
-        XCTAssertNil(DesktopInteraction(person: person, inboundScore: nil, outboundScore: nil))
         XCTAssertEqual(DesktopPersonPage.origin(person), "Found in your documents")
     }
 
     func testEveryIdentityIsListedWithItsKindAndSource() throws {
-        let person = try decode(DesktopPersonRecord.self, personJSON).person
+        let person = try decode(PersonDetail.self, personJSON)
         let identities = DesktopPersonIdentities(person: person, documents: []) {
             DesktopSourceIdentity(type: $0, name: "Source \($0)", art: DesktopIdentityArt(symbol: "tray"))
         }
@@ -86,6 +81,23 @@ final class DesktopPersonPageTests: XCTestCase {
         XCTAssertEqual(DesktopMergeRuleText.action(rules[1]), "Veto")
         XCTAssertTrue(DesktopPersonRuleList.detail(rules[0]).hasPrefix("Merged by you · Same person"))
         XCTAssertEqual(DesktopPersonRuleList.detail(rules[1]), "Found by Omnesis")
+    }
+
+    func testLargeProfileLoadsOnlyWhenTheFooterEntersView() {
+        typealias Footer = DesktopPersonDocumentsSection.FooterPosition
+        XCTAssertFalse(Footer.reachedBottom(from: .unknown, to: .visible))
+        XCTAssertFalse(Footer.reachedBottom(from: .unknown, to: .below))
+        XCTAssertTrue(Footer.reachedBottom(from: .below, to: .visible))
+        XCTAssertFalse(Footer.reachedBottom(from: .visible, to: .visible))
+        let rows = (0 ..< 600).map { DesktopPersonDocument(id: String($0), title: "Plan", sourceId: "s", roles: []) }
+        let store = DesktopStore.preview()
+        var lookups = 0
+        let sources = DesktopPersonDocumentsSection.sources(rows) { id in
+            lookups += 1
+            return store.sourceIdentity(id)
+        }
+        XCTAssertEqual(lookups, 1)
+        XCTAssertEqual(sources.count, 1)
     }
 
     func testDocumentFiltersAndBubbles() {
@@ -176,24 +188,23 @@ final class DesktopPersonPageTests: XCTestCase {
 
     // MARK: Renders
 
-    func testAPersonsPageShowsEverythingThePortalShows() async throws {
-        let record = try decode(DesktopPersonRecord.self, personJSON)
-        let interaction = DesktopInteraction(person: record.person, inboundScore: record.inboundScore, outboundScore: record.outboundScore)
+    func testProfileShowsAliasesAndMergedPeopleWithoutTechnicalScores() async throws {
+        let record = try decode(PersonDetail.self, personJSON)
         var document = DesktopPersonDocument(id: "doc-1", title: "Q4 budget review", sourceId: "mail-1", roles: ["from"])
         document.others = [DesktopDocumentPeopleSummary.Person(personId: "p2", canonicalName: "David Lin", isSelf: false)]
         document.peopleTotal = 3
         let annotation = Annotation(id: "n1", claimType: "fact", claimText: "Maya Reeves leads the planning group.", evidenceDocId: "doc-1",
                                     evidenceQuote: nil, confidence: 0.8, createdAt: "2026-12-01T10:10:00Z")
-        let model = DesktopPersonModel(person: record.person, documents: [document], rules: try rules(), annotations: [annotation],
-                                       interaction: interaction)
+        let model = DesktopPersonModel(person: record, documents: [document], rules: try rules(), annotations: [annotation])
         try await render(DesktopPersonView(selection: DesktopPersonSelection(id: "p1", name: "Maya Reeves"), model: model),
                          "person-page-full") { root in
             for identifier in ["person-merge", "person-more", "person-annotations", "person-alias-a3", "person-merged-from",
-                               "person-merged-from-p9", "person-rules", "person-rule-r1", "person-rule-remove-r2", "person-interaction",
+                               "person-merged-from-p9", "person-rules", "person-rule-r1", "person-rule-remove-r2",
                                "person-documents", "person-document-doc-1", "person-origin"] {
                 XCTAssertNotNil(try? DesktopAccessibilityDriver.element(identifier, in: root), "\(identifier) is shown")
             }
-            for text in ["Maya Reeves leads the planning group.", "U0EXAMPLE", "M. Reeves", "Remove", "Veto", "0.042", "+2"] {
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Interaction", in: root))
+            for text in ["Maya Reeves leads the planning group.", "U0EXAMPLE", "M. Reeves", "Remove", "Veto", "Aliases", "+2"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: root), "\(text) is shown")
             }
         }

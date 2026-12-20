@@ -6,7 +6,7 @@ import DesktopCore
 import ServiceManagement
 import SwiftUI
 
-/// Removing Omnesis from this Mac: keep or erase the library, then one button that names the outcome.
+/// Removing Omnesis from this Mac: keep or erase local data, then one button that names the outcome.
 /// The runtime reviews the removal first; the person confirms it in a native alert.
 struct DesktopRemovalView: View {
     @Environment(DesktopStore.self) private var store
@@ -17,6 +17,19 @@ struct DesktopRemovalView: View {
     @State private var confirmTrash = false
     @State private var confirmRemoval = false
     @State private var localFailure: String?
+
+    private var joined: Bool { store.state.mode == "joined" }
+
+    private var confirmationMessage: String {
+        if joined {
+            return eraseData
+                ? "This permanently erases local Omnesis data and saved connections from this Mac. Your remote library and original files stay intact."
+                : "Saved connections and local data stay on this Mac. Your remote library stays intact."
+        }
+        return eraseData
+            ? "This permanently deletes your library on this Mac. Your original files and accounts aren’t touched."
+            : "Your library stays on this Mac, so you can set Omnesis up again later."
+    }
 
     var body: some View {
         DesktopPage(
@@ -41,7 +54,7 @@ struct DesktopRemovalView: View {
         }
         .onChange(of: store.failure) { if store.failure != nil { awaitingPlan = false } }
         .confirmationDialog(
-            eraseData ? "Erase your library and remove Omnesis?" : "Remove Omnesis from this Mac?",
+            eraseData ? (joined ? "Erase local Omnesis data on this Mac?" : "Erase your library and remove Omnesis?") : "Remove Omnesis from this Mac?",
             isPresented: $confirmRemoval
         ) {
             Button(eraseData ? "Erase and Remove" : "Remove Omnesis", role: .destructive) {
@@ -49,9 +62,7 @@ struct DesktopRemovalView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(eraseData ?
-                "This permanently deletes your library on this Mac. Your original files and accounts aren’t touched." :
-                "Your library stays on this Mac, so you can set Omnesis up again later.")
+            Text(confirmationMessage)
         }
         .confirmationDialog("Move Omnesis to the Trash?", isPresented: $confirmTrash) {
             Button("Move to Trash and Quit", role: .destructive) {
@@ -67,7 +78,7 @@ struct DesktopRemovalView: View {
                 }
             }
         } message: {
-            Text("Only the app moves to the Trash. Your library follows the choice you already made.")
+            Text("Only the app moves to the Trash. This won’t change any more data.")
         }
     }
 
@@ -75,7 +86,10 @@ struct DesktopRemovalView: View {
 
     private var choice: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
-            if store.state.mode == "home" {
+            if joined {
+                Text("Your library stays on the other computer. Both options affect only this Mac.")
+                    .foregroundStyle(DesktopTheme.secondary)
+            } else if store.state.mode == "home" {
                 DesktopStatusCard(
                     kind: .attention,
                     title: "This Mac keeps your library",
@@ -83,10 +97,12 @@ struct DesktopRemovalView: View {
                 )
             }
             DesktopRowGroup {
-                option(erase: false, title: "Keep my library", detail: "Set Omnesis up again later and pick up where you left off.")
+                option(erase: false, title: joined ? "Keep local data and connections" : "Keep my library",
+                       detail: "Set Omnesis up again later and pick up where you left off.")
                 DesktopRowSeparator()
-                option(erase: true, title: "Erase my library on this Mac",
-                       detail: "Deletes this Mac’s library and saved connections. Original files, app caches and logs stay on this Mac.")
+                option(erase: true, title: joined ? "Erase local data and connections" : "Erase my library on this Mac",
+                       detail: joined ? "Deletes saved connections, local copies and the Omnesis key on this Mac. Original files, app caches and logs stay." :
+                           "Deletes this Mac’s library and saved connections. Original files, app caches and logs stay on this Mac.")
                     .accessibilityIdentifier("remove-erase-data")
             }
             if let failure = localFailure ?? store.failure {
@@ -102,7 +118,7 @@ struct DesktopRemovalView: View {
                     Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.buttonStyle(DesktopButtonStyle())
                 }
                 Spacer()
-                if store.busy || awaitingPlan { ProgressView().controlSize(.small) }
+                if store.busy || awaitingPlan { DesktopActivityIndicator().controlSize(.small) }
                 Button("Cancel") { dismiss() }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
                 Button(eraseData ? "Erase and Remove…" : "Remove Omnesis…", role: .destructive) { review() }
                     .buttonStyle(DesktopButtonStyle(primary: true))
@@ -151,7 +167,7 @@ struct DesktopRemovalView: View {
                 DesktopStatusCard(kind: .failed, title: localFailure).accessibilityIdentifier("removal-error")
             }
             HStack(spacing: DesktopDesignTokens.Space.medium) {
-                if movingApplication { ProgressView().controlSize(.small) }
+                if movingApplication { DesktopActivityIndicator().controlSize(.small) }
                 Spacer()
                 Button("Keep the App") { dismiss() }.buttonStyle(DesktopButtonStyle())
                 if outcome.finished {

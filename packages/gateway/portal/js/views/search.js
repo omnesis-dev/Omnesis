@@ -3,8 +3,8 @@
 
 import { html } from "htm/preact";
 import { sourceTypeOf } from "../lib/source-id.js";
-import { sourceIcon, sourceIconResolves, sourceIsExperimental, sourceLabel } from "../lib/format.js";
-import { buildSourceChips, hasSourceFilter, toggleSourceFilter } from "../lib/search-source-filter.js";
+import { sourceIsExperimental, sourceLabel } from "../lib/format.js";
+import { buildSourceChips } from "../lib/search-source-filter.js";
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "preact/hooks";
 import {
   search,
@@ -16,6 +16,7 @@ import {
   searchAgentContext,
   getDocumentSummariesBulk,
 } from "../api.js";
+import { SearchSourcePicker } from "../components/search-source-picker.js";
 import { Loading } from "../components/loading.js";
 import { ResultCard } from "../components/result-card.js";
 import { FacetPanel } from "../components/facets.js";
@@ -72,7 +73,7 @@ function clearSearchCache() {
 function syncQueryToUrl(text) {
   if (typeof location === "undefined") return;
   if (location.pathname !== "/portal/search" && location.pathname !== "/portal/search/") return;
-  const path = `/portal/search?q=${encodeURIComponent(text)}`;
+  const path = text ? `/portal/search?q=${encodeURIComponent(text)}` : "/portal/search";
   if (location.pathname + location.search !== path) replaceUrl(path);
 }
 
@@ -283,19 +284,21 @@ export function SearchView({ initialQuery = "" } = {}) {
   // A chip edits the query text. With a blank query it only sets the token,
   // as typing it would, and the search runs when the operator submits;
   // otherwise the edited query is searched straight away.
-  function handleSourceChip(type) {
-    const next = toggleSourceFilter(query, type);
+  function handleSourceQuery(next) {
     setQuery(next);
-    if (query.trim()) {
+    if (!next.trim()) {
+      // Clearing the last filter must also retire an in-flight filter-only search.
+      searchSequence.current++;
+      setLoading(false);
+      setResults(null);
+      setResponse(null);
+      setError(null);
+      setCompletedQuery(null);
+      clearSearchCache();
+      syncQueryToUrl("");
+    } else if (query.trim()) {
       doSearch(next, verbose);
-      return;
     }
-    requestAnimationFrame(() => {
-      const input = inputRef.current;
-      if (!input) return;
-      input.focus();
-      input.setSelectionRange?.(next.length, next.length);
-    });
   }
 
   function handleFilter(filterType, value) {
@@ -362,8 +365,8 @@ export function SearchView({ initialQuery = "" } = {}) {
             ${loading ? html`<span class="spinner"></span>` : t("content.search.submitBtn")}
           </button>
         </div>
-        <${SourceChips} chips=${sourceChips} query=${query} onToggle=${handleSourceChip} />
         <div class="search-controls">
+          ${sourceChips.length > 0 && html`<${SearchSourcePicker} chips=${sourceChips} query=${query} onEdit=${handleSourceQuery} />`}
           <label class="toggle-label">
             <input type="checkbox" checked=${verbose} onChange=${(e) => setVerbose(e.target.checked)} />
             ${t("content.search.showDiagnostics")}
@@ -421,34 +424,6 @@ export function SearchView({ initialQuery = "" } = {}) {
           </div>
         </div>
       `}
-    </div>
-  `;
-}
-
-/**
- * One chip per source type, under the search box. A chip is selected while
- * the query holds its `source:` token; pressing it adds or removes the token.
- */
-function SourceChips({ chips, query, onToggle }) {
-  if (!chips.length) return null;
-  return html`
-    <div class="search-source-chips" role="group" aria-label=${t("content.search.filterBySourceAria")}>
-      ${chips.map((chip) => {
-        const selected = hasSourceFilter(query, chip.type);
-        return html`
-          <button
-            key=${chip.type}
-            type="button"
-            class=${`search-source-chip${selected ? " selected" : ""}`}
-            aria-pressed=${selected ? "true" : "false"}
-            title=${selected ? t("content.search.removeSourceFilter", { type: chip.type }) : t("content.search.addSourceFilter", { type: chip.type })}
-            onClick=${() => onToggle(chip.type)}
-          >
-            ${sourceIconResolves(chip.type) && sourceIcon(chip.type, { size: 14 })}
-            <span class="search-source-chip-label">${chip.label}</span>
-          </button>
-        `;
-      })}
     </div>
   `;
 }

@@ -41,13 +41,11 @@ struct DesktopAccessUsage: Decodable {
 @MainActor @Observable
 final class DesktopAssistantPermissions {
     let principalId: String?
+    let grantId: String?
     let standaloneLevel: AccessLevelSummary?
     private(set) var usage: DesktopAccessUsage?
     var draft = DesktopGrantDraft()
     private(set) var original = DesktopGrantDraft()
-    /// For a level other assistants share: true changes it for all of them, false gives this one
-    /// its own level with the new permissions.
-    var appliesToLevel = true
     /// Keep the owner's separate Direct choices while temporarily linking it to Answer.
     private typealias Reading = (sources: AccessSourceBoundary, filters: DesktopGrantDraft.Filters)
     private var independentReading: Reading?
@@ -76,13 +74,15 @@ final class DesktopAssistantPermissions {
 
     private(set) var loadFailure: String?
 
-    init(principalId: String) {
+    init(principalId: String, grantId: String? = nil) {
+        self.grantId = grantId
         self.principalId = principalId
         standaloneLevel = nil
     }
 
     init(level: AccessLevelSummary?, overview: AccessOverview) {
         principalId = nil
+        grantId = nil
         standaloneLevel = level
         usage = DesktopAccessUsage(overview: overview)
         if let level {
@@ -107,7 +107,8 @@ final class DesktopAssistantPermissions {
 
     var connection: Connection? {
         guard let principalId, let overview else { return nil }
-        return Self.connection(principalId, in: overview)
+        let selected = Self.connection(principalId, in: overview)
+        return grantId == nil || selected?.grant.id == grantId ? selected : nil
     }
 
     static func connection(_ principalId: String, in overview: AccessOverview) -> Connection? {
@@ -268,62 +269,6 @@ final class DesktopAssistantPermissions {
         removedAnswer = nil
         removedReading = nil
         independentReading = nil
-        appliesToLevel = true
-    }
-
-    // MARK: - Saving
-
-    enum SavePlan: Equatable {
-        /// Changes the level, and so every assistant on it.
-        case level(id: String, expectedRevision: Int)
-        /// Moves the connection onto a new level copying its rules, then changes that level: for an
-        /// assistant leaving a shared level, or one that has no level yet.
-        case ownLevel(principalId: String, expectedGrantRevision: Int, name: String)
-    }
-
-    static func plan(_ connection: Connection, appliesToLevel: Bool, levels: [AccessLevelSummary]) -> SavePlan {
-        if let level = connection.level, connection.sharers.isEmpty || appliesToLevel {
-            return .level(id: level.id, expectedRevision: level.revision)
-        }
-        return .ownLevel(
-            principalId: connection.principal.id,
-            expectedGrantRevision: connection.grant.revision,
-            name: firstFreeLevelName(connection.principal.name, levels: levels)
-        )
-    }
-
-    func save(context: DesktopAPIContext) async throws {
-        guard let connection, let overview else { throw DesktopAPIError.message("This assistant is no longer connected.") }
-        if let problem { throw DesktopAPIError.message(problem) }
-        let edited = draft
-        let saved = original
-        let plan = Self.plan(connection, appliesToLevel: appliesToLevel, levels: overview.levels)
-        do {
-            try await context.perform { (api: DesktopAPI) async throws in
-                switch plan {
-                case .level(let id, let revision):
-                    try await api.ownerMutate(
-                        "PATCH", "admin/access/levels/\(pathPart(id))",
-                        body: try edited.updateBody(levelId: id, revision: revision, saved: saved)
-                    )
-                case .ownLevel(let principal, let grantRevision, let name):
-                    let moved: Moved = try await api.ownerRequest(
-                        "PUT", "admin/access/connections/\(pathPart(principal))/level",
-                        body: ["newLevel": ["name": name], "expectedGrantRevision": grantRevision]
-                    )
-                    try context.check()
-                    let copied = DesktopGrantDraft(rules: moved.level.rules, fallbackPolicyFamilyId: "")
-                    try await api.ownerMutate(
-                        "PATCH", "admin/access/levels/\(pathPart(moved.level.id))",
-                        body: try edited.updateBody(levelId: moved.level.id, revision: moved.level.revision, saved: copied)
-                    )
-                }
-            }
-        } catch {
-            await load(context: context)
-            throw Self.refusal(error, fallback: "These permissions could not be saved. Try again.")
-        }
-        await load(context: context)
     }
 
     // MARK: - Moving and disconnecting
@@ -400,10 +345,6 @@ final class DesktopAssistantPermissions {
     }
 
     // MARK: - Helpers
-
-    private struct Moved: Decodable {
-        let level: AccessLevelSummary
-    }
 
     /// The first name a new level can take: `base`, then `base 2`, `base 3`…, compared without
     /// regard to case, as the library compares level names.

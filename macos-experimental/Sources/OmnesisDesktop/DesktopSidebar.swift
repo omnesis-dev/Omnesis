@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
+
+extension DesktopState {
+    var remoteLibraryLabel: String? {
+        guard mode == "joined" else { return nil }
+        let name = homeName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "Library on another computer" : "Remote library · \(name)"
+    }
+}
 
 /// One selectable row of the sidebar: a place, or a saved conversation under Ask.
 enum DesktopSidebarItem: Hashable {
@@ -78,18 +87,27 @@ struct DesktopSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                DesktopBrandMark(size: 24)
-                Text("Omnesis").font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                    .accessibilityIdentifier("library-brand-title")
-                Spacer()
-            }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.top, DesktopDesignTokens.Space.regular)
-            List(selection: selection) {
-                Section {
-                    ForEach(DesktopStore.Destination.allCases.filter { $0 != .settings }) { item in placeRow(item) }
+                DesktopBlueMark(size: 35)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("OMNESIS").tracking(1.2).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                        .accessibilityIdentifier("library-brand-title")
+                    if let label = store.state.remoteLibraryLabel {
+                        Label("Remote library", systemImage: "network")
+                            .font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
+                            .accessibilityLabel(label).help(label)
+                    } else {
+                        Text("PERSONAL INDEX").tracking(0.8).font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(DesktopTheme.tertiary)
+                    }
                 }
-                Section { placeRow(.settings) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 19).padding(.top, 18).padding(.bottom, 10)
+            List(selection: selection) {
+                ForEach(DesktopStore.Destination.allCases) { item in placeRow(item) }
                 conversations
-            }.listStyle(.sidebar).scrollContentBackground(.hidden)
+            }.listStyle(.plain).scrollContentBackground(.hidden)
+                .padding(.horizontal, 9)
                 .accessibilityIdentifier("library-sidebar")
             DesktopSidebarStatus()
         }
@@ -125,18 +143,27 @@ struct DesktopSidebar: View {
     }
 
     private func placeRow(_ item: DesktopStore.Destination) -> some View {
-        DesktopSidebarLabel(title: item.rawValue, symbol: item.symbol)
+        let selected = selection.wrappedValue == .place(item)
+        return DesktopSidebarLabel(title: item.rawValue, symbol: item.symbol, selected: selected)
             .badge(item == .assistants ? store.approvals.assistantCount : item == .devices ? store.approvals.deviceCount : 0)
-            .frame(minHeight: 34).tag(DesktopSidebarItem.place(item))
-            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .frame(minHeight: 36).tag(DesktopSidebarItem.place(item))
+            .background { highlight(selected) }
+            .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
             .listRowSeparator(.hidden)
             .accessibilityIdentifier("sidebar-place-" + item.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))
+    }
+
+    private func highlight(_ selected: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 7)
+            .fill(selected ? DesktopTheme.selected : Color.clear)
+            .background(SidebarSelectionStyle())
     }
 
     // MARK: Conversations
 
     private var conversations: some View {
         Section {
+            Divider().selectionDisabled().accessibilityHidden(true)
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(DesktopTheme.tertiary)
                     .accessibilityHidden(true)
@@ -151,7 +178,8 @@ struct DesktopSidebar: View {
                     }.buttonStyle(.plain).accessibilityLabel("Clear search")
                 }
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
+            .padding(.horizontal, 9).frame(minHeight: DesktopDesignTokens.Control.height)
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
             .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
             .selectionDisabled()
@@ -161,7 +189,9 @@ struct DesktopSidebar: View {
                     .foregroundStyle(DesktopTheme.danger).selectionDisabled()
                     .accessibilityIdentifier("sidebar-conversations-failure")
             }
-            if engine.conversations.isEmpty {
+            if engine.conversations.isEmpty && engine.conversationsLoading {
+                DesktopLoadingRows(count: 3, style: .compact).selectionDisabled()
+            } else if engine.conversations.isEmpty {
                 Text(emptyText).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     .selectionDisabled().listRowSeparator(.hidden)
@@ -171,13 +201,10 @@ struct DesktopSidebar: View {
                 conversationRow(conversation)
             }
             pager
-        } header: {
-            Text("Conversations").accessibilityIdentifier("sidebar-conversations-header")
         }
     }
 
     private var emptyText: String {
-        if engine.conversationsLoading { return engine.conversationQuery == nil ? "Loading…" : "Searching…" }
         if engine.conversationsError != nil { return "History unavailable" }
         return engine.conversationQuery == nil ? "No conversations yet" : "No matches"
     }
@@ -187,7 +214,7 @@ struct DesktopSidebar: View {
             Button("Load older conversations") { Task { await engine.loadMoreConversations() } }
                 .buttonStyle(.borderless).font(DesktopDesignTokens.Typography.metadata).selectionDisabled()
         } else if engine.conversationsNextCursor != nil {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity).selectionDisabled()
+            DesktopActivityIndicator().controlSize(.small).frame(maxWidth: .infinity).selectionDisabled()
                 .onAppear { Task { await engine.loadMoreConversations() } }
                 .accessibilityLabel("Loading older conversations")
         }
@@ -210,15 +237,18 @@ struct DesktopSidebar: View {
                     .accessibilityLabel("Pinned")
             }
             Text(Self.title(conversation))
-                .font(unread ? DesktopDesignTokens.Typography.navigation.weight(.semibold) : DesktopDesignTokens.Typography.navigation)
+                .font(unread ? DesktopDesignTokens.Typography.metadata.weight(.semibold) : DesktopDesignTokens.Typography.metadata)
+                .foregroundStyle(unread || chat.selectedConversationId == conversation.sessionId ? DesktopTheme.ink : DesktopTheme.secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            if working { ProgressView().controlSize(.mini).accessibilityLabel("Saving") }
+            if working { DesktopActivityIndicator().controlSize(.mini).accessibilityLabel("Saving") }
         }
         .help(Self.title(conversation))
+        .padding(.horizontal, 8)
         .frame(minHeight: 28)
+        .background { highlight(chat.selectedConversationId == conversation.sessionId && store.destination == .ask) }
         .tag(DesktopSidebarItem.conversation(conversation.sessionId))
-        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+        .listRowInsets(EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5))
         .listRowSeparator(.hidden)
         .accessibilityIdentifier("sidebar-conversation-" + conversation.sessionId)
         .contextMenu {
@@ -271,6 +301,10 @@ struct DesktopSidebarStatus: View {
 
     var body: some View {
         let status = DesktopLibraryStatus.of(store)
+        if status.kind != .ready { indicator(status) }
+    }
+
+    private func indicator(_ status: DesktopLibraryStatus) -> some View {
         Button { if status.needsPerson { store.destination = .setup } } label: {
             HStack(spacing: DesktopDesignTokens.Space.small) {
                 Circle().fill(status.kind.color).frame(width: 8, height: 8).accessibilityHidden(true)
@@ -291,4 +325,17 @@ struct DesktopSidebarStatus: View {
         .accessibilityLabel(Text("Status: \(status.label)"))
         .accessibilityIdentifier("sidebar-status")
     }
+}
+
+/// Only the highlight is custom. The table still owns selection, focus and accessibility.
+private struct SidebarSelectionStyle: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            (enclosingScrollView?.documentView as? NSTableView)?.selectionHighlightStyle = .none
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
 }

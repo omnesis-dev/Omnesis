@@ -106,7 +106,7 @@ final class DesktopSourceFilterEditorRenderTests: XCTestCase {
     private let audit = """
     {"documentId":"entry","title":"Reading list","sourceId":"archive-a","sourceName":"Example Archive","sourceVersion":3,
      "notes":{"answer":"Answers follow your sharing rules.","owner":"Only you can see this check."},
-     "levels":[{"id":"reading","name":"Book club","agents":[{"id":"guest","name":"Reading assistant","kind":"connection"}],
+     "levels":[{"id":"reading","name":"Book club","agents":[{"id":"guest","name":"Reading assistant","kind":"connection","app":"Codex"}],
        "answer":{"readable":true,"code":"allowed","text":"This entry matches the shared label."},
        "direct":{"readable":false,"code":"permission-not-granted","text":"This level cannot read original documents."}}]}
     """
@@ -120,6 +120,8 @@ final class DesktopSourceFilterEditorRenderTests: XCTestCase {
         {"id":"entry","provider_id":"archive","source_id":"archive-a","external_id":"entry","title":"Reading list",
          "content":"A reading list.","content_hash":"h","metadata":"{}","source_created_at":"2026-01-01T00:00:00Z"}
         """.utf8))
+        let decoded = try JSONDecoder().decode(DocumentAccessAudit.self, from: Data(audit.utf8))
+        XCTAssertEqual(DesktopAssistantKind.reported(decoded.levels.first?.agents.first?.app), .codex)
         let inspector = DesktopDocumentInspector(content: DesktopDocumentContent(document: record.document), context: context) { _ in }
         let host = NSHostingView(rootView: NavigationStack { inspector }.environment(store))
         host.frame = NSRect(x: 0, y: 0, width: 720, height: 540)
@@ -139,8 +141,8 @@ final class DesktopSourceFilterEditorRenderTests: XCTestCase {
         XCTAssertTrue(requests.contains { $0.path == "/admin/documents/entry/access" && $0.authorization == "Bearer invented-token" })
         XCTAssertFalse(requests.contains { $0.path == "/admin/documents/entry/filter-details" })
         let page = DesktopDocumentAccessPage(client: DesktopFilterClient(context: context), documentId: "entry", sourceId: source.id)
-        try await DesktopSnapshotRenderer.render(page, name: "document-access", size: CGSize(width: 720, height: 540)) {
-            for value in ["Book club", "Use for answers · Allowed", "Read the original · Blocked", "Filter details"] {
+        try await DesktopSnapshotRenderer.render(page.environment(store), name: "document-access", size: CGSize(width: 720, height: 720)) {
+            for value in ["Book club", "ANSWER", "DIRECT", "Use for answers · Allowed", "Read the original · Blocked", "Filter details"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(value, in: $0), value)
             }
         }

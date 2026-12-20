@@ -9,9 +9,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
-import { FsConversationStore, type ConversationStore } from "./conversation-store.js";
 import { LiveAnswerTranscripts } from "../privacy/answer-live.js";
 import { sanitizePresentedTraceMessages } from "../privacy/presentation.js";
+import { FsConversationStore, type ConversationStore } from "./conversation-store.js";
 import { AgentService, MAX_READ_ONLY_ANSWER_CANDIDATE_CHARS } from "./service.js";
 import type { AgentError } from "./service.js";
 import type {

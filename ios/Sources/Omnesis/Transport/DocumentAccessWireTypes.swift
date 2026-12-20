@@ -84,6 +84,8 @@ public struct DocumentAccessAudit: Decodable, Equatable, Sendable {
         public var name: String
         /// "connection" for an agent that connected itself, "device" for a paired integration.
         public var kind: String
+        /// Reported application identity, independent of the editable connection name.
+        public var app: String?
 
         public init(id: String, name: String, kind: String) {
             self.id = id

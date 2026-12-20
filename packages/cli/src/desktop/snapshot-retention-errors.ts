@@ -3,7 +3,7 @@
 
 const messages = {
   RECOVERY_COPIES_FULL:
-    "Automatic recovery copies are full. Save a personal backup, then remove eligible older recovery copies before updating again.",
+    "Automatic recovery copies are full. Save a personal backup, then remove eligible older recovery copies before creating another copy.",
   RECOVERY_COPY_INCOMPLETE:
     "An earlier automatic recovery copy is incomplete. Review it in Backups settings before preparing another update.",
   RECOVERY_CLEANUP_PENDING:

@@ -107,9 +107,7 @@ struct DesktopDocumentBody: View {
         return HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.small) {
             if case .words = block.content, let name = wording.authorName(of: item) {
                 if let id = item.author?.personId, !id.isEmpty, let navigator {
-                    Button(name) { navigator.open(.person(.init(id: id, name: name))) }
-                        .buttonStyle(.link).fontWeight(.semibold)
-                        .accessibilityIdentifier("document-item-author")
+                    DocumentAuthorLink(name: name) { navigator.open(.person(.init(id: id, name: name))) }
                 } else {
                     Text(name).fontWeight(.semibold).foregroundStyle(DesktopTheme.ink)
                 }
@@ -144,5 +142,23 @@ struct DesktopDocumentBody: View {
         case .elsewhere, .unavailable:
             Text(title).foregroundStyle(DesktopTheme.secondary)
         }
+    }
+}
+
+private struct DocumentAuthorLink: View {
+    let name: String
+    let open: () -> Void
+    @State private var hovered = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button(action: open) {
+            Text(name).fontWeight(.semibold).underline(hovered || focused)
+                .foregroundStyle(hovered || focused ? DesktopTheme.accent : DesktopTheme.ink)
+        }
+        .buttonStyle(.plain).focused($focused)
+        .onHover { hovered = $0 }
+        .help("Open person")
+        .accessibilityIdentifier("document-item-author")
     }
 }

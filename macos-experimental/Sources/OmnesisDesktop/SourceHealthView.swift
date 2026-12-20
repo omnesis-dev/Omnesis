@@ -73,6 +73,7 @@ struct DesktopSourceHealthView: View {
         guard current, let status else { return "Omnesis hasn’t heard from the computer collecting it yet." }
         if reports.count == 1, let progress = reports.first?.collectionProgress { return progress }
         if let date = status.lastSyncDate { return "Last collected " + DesktopSourceText.relative(date) }
+        if source.pushBased == true, status.state == "idle" { return "New items arrive automatically." }
         return status.title
     }
 

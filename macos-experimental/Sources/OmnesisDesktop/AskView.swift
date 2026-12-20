@@ -75,7 +75,8 @@ private struct DesktopAskContent: View {
 
     @State private var navigation = AskNavigation()
     @FocusState private var composerFocused: Bool
-    @State private var scrollSnapshot = AskTranscriptSnapshot()
+    @State private var activityVisible = false
+    @State private var followingLatest = true
     @State private var scroller: AskTranscriptScroller
     @State private var transcriptRows = AskTranscriptRows()
     @State private var prependRequest: UUID?
@@ -101,15 +102,30 @@ private struct DesktopAskContent: View {
                 cited: !engine.trailAnnotations.byDoc.isEmpty || !engine.recordCitations.isEmpty
             )
             HStack(spacing: 0) {
-                reading.frame(width: layout.readingWidth).frame(maxHeight: .infinity)
-                    .clipped().opacity(layout.showsReading ? 1 : 0)
-                    .accessibilityHidden(!layout.showsReading).allowsHitTesting(layout.showsReading).disabled(!layout.showsReading)
-                if layout.showsSources {
-                    if layout.showsReading {
-                        Rectangle().fill(DesktopTheme.border).frame(width: DesktopChatLayout.separatorWidth)
+                if chat.sidebarRequest != nil {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let failure = chat.failure {
+                            Label(failure, systemImage: "wifi.exclamationmark").foregroundStyle(DesktopTheme.secondary)
+                        }
+                        DesktopLoadingRows(count: 4, style: .chat)
+                            .accessibilityLabel("Opening conversation")
+                            .accessibilityIdentifier("chat-history-loading")
                     }
-                    DesktopChatSourcesView(close: layout.docked ? nil : { navigation.showsSources = false })
-                        .frame(width: layout.sourcesWidth).frame(maxHeight: .infinity).clipped()
+                    .padding(.horizontal, 32).padding(.vertical, 24)
+                    .frame(maxWidth: 760, maxHeight: .infinity, alignment: .top)
+                    .clipped()
+                } else {
+                    reading.frame(width: layout.readingWidth).frame(maxHeight: .infinity)
+                        .background { if landing { AskLandingBackground() } }
+                        .clipped().opacity(layout.showsReading ? 1 : 0)
+                        .accessibilityHidden(!layout.showsReading).allowsHitTesting(layout.showsReading).disabled(!layout.showsReading)
+                    if layout.showsSources {
+                        if layout.showsReading {
+                            Rectangle().fill(DesktopTheme.border).frame(width: DesktopChatLayout.separatorWidth)
+                        }
+                        DesktopChatSourcesView(close: layout.docked ? nil : { navigation.showsSources = false })
+                            .frame(width: layout.sourcesWidth).frame(maxHeight: .infinity).clipped()
+                    }
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -117,7 +133,7 @@ private struct DesktopAskContent: View {
             .onChange(of: layout.docked, initial: true) { navigation.sourcesDocked = layout.docked }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if !layout.docked, !engine.citations.isEmpty || !engine.recordCitations.isEmpty {
+                    if chat.sidebarRequest == nil, !layout.docked, !engine.citations.isEmpty || !engine.recordCitations.isEmpty {
                         Button("Sources", systemImage: "doc.text.magnifyingglass") { navigation.showsSources.toggle() }
                             .accessibilityIdentifier("chat-evidence").help("Read the documents this conversation cites")
                             .disabled(chat.opening)
@@ -149,6 +165,10 @@ private struct DesktopAskContent: View {
             navigator?.open(.document(DesktopDocumentSelection(
                 id: ref.documentId, title: ref.title ?? "Document", originalURL: ref.url.flatMap(URL.init(string:))
             )))
+        }
+        .task(id: chat.sidebarRequest) { [request = chat.sidebarRequest] in
+            guard let request, let context, store.apiContext === context else { return }
+            chat.resumeSelection(request, in: context)
         }
         .task(id: DesktopModelObservation(
             api: context.map { ObjectIdentifier($0.api) }, revision: store.modelConfigurationRevision,
@@ -194,11 +214,16 @@ private struct DesktopAskContent: View {
 
     // MARK: - Reading column
 
+    private var landing: Bool { !chat.hasTranscript && !chat.opening && !chat.needsModel }
+
     private var reading: some View {
         VStack(spacing: 0) {
             if chat.hasTranscript || chat.opening && engine.transcriptLoading {
                 transcript
             } else {
+                if landing, let model = chat.model, model.configured, model.available {
+                    AskModelHeader(model: model, centered: true).padding(.top, DesktopDesignTokens.Space.regular)
+                }
                 Spacer(minLength: DesktopDesignTokens.Space.regular)
                 emptyState
             }
@@ -233,30 +258,22 @@ private struct DesktopAskContent: View {
             AskChooseModelCard().padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
                 .padding(.bottom, DesktopDesignTokens.Space.section)
         } else {
-            VStack(spacing: DesktopDesignTokens.Space.regular) {
-                DesktopBrandMark(size: 40)
-                Text("Ask your library")
-                    .font(DesktopDesignTokens.Typography.emptyTitle).multilineTextAlignment(.center)
+            VStack(spacing: 26) {
+                DesktopBlueMark(size: 100)
+                Text("Ask Omnesis about your library")
+                    .font(.system(size: 21, weight: .semibold)).multilineTextAlignment(.center)
                     .accessibilityIdentifier("chat-empty-title").accessibilityAddTraits(.isHeader)
-                Text(emptyDescription)
-                    .font(DesktopDesignTokens.Typography.body).lineSpacing(4)
-                    .foregroundStyle(DesktopTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
-                if let model = chat.model, model.configured, model.available { AskModelHeader(model: model, centered: true) }
                 if store.sourcesLoaded, store.sources.isEmpty {
+                    Text(store.state.usesLibraryOnly ? DesktopSourceSetupAction.useOnlyMessage :
+                        "Add your first source to give Omnesis information to search. Your originals stay where they are.")
+                        .font(DesktopDesignTokens.Typography.body).lineSpacing(4)
+                        .foregroundStyle(DesktopTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
                     DesktopSourceSetupAction()
                 }
             }
             .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
             .padding(.bottom, DesktopDesignTokens.Space.section).frame(maxWidth: .infinity)
         }
-    }
-
-    private var emptyDescription: String {
-        if store.sourcesLoaded, store.sources.isEmpty {
-            if store.state.usesLibraryOnly { return DesktopSourceSetupAction.useOnlyMessage }
-            return "Add your first source to give Omnesis information to search. Your originals stay where they are."
-        }
-        return "Try “What did I agree to last week?” You can open the sources behind each answer."
     }
 
     private var transcript: some View {
@@ -266,8 +283,11 @@ private struct DesktopAskContent: View {
                     // Loaded cursor pages remain materialized so native row anchors survive a prepend.
                     // Further pages are requested only when their header enters the viewport.
                     VStack(alignment: .leading, spacing: 28) {
+                        if chat.opening, engine.turns.isEmpty {
+                            DesktopLoadingRows(count: 4, style: .chat).accessibilityLabel("Opening conversation")
+                        }
                         if engine.hasOlderMessages {
-                            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
+                            DesktopActivityIndicator().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
                                 .onGeometryChange(for: Bool.self) { geometry in
                                     guard let height = geometry.bounds(of: .named("chat-scroll"))?.height, height > 0 else { return false }
                                     let frame = geometry.frame(in: .named("chat-scroll"))
@@ -279,7 +299,7 @@ private struct DesktopAskContent: View {
                         }
                         if let origin = engine.conversationOrigin { AskOriginCard(origin: origin) }
                         ForEach(engine.turns) { turn in
-                            AskTurnView(turn: turn)
+                            AskTurnView(turn: turn).equatable()
                                 .environment(
                                     \.askTranscriptTextRegistration,
                                     AskTranscriptTextRegistration(rowID: turn.id, rows: transcriptRows)
@@ -287,16 +307,23 @@ private struct DesktopAskContent: View {
                                 .background(AskTranscriptRowMarker(id: turn.id, rows: transcriptRows))
                                 .id(turn.id)
                         }
-                        if engine.workingIndicatorActive { AskWorkingIndicator().padding(.leading, 26) }
+                        if engine.workingIndicatorActive, !activityVisible {
+                            AskWorkingIndicator(version: engine.transcriptVersion).padding(.leading, 26)
+                        }
                         if !engine.planItems.isEmpty { AskPlanPanel(items: engine.planItems) }
                         if engine.isResearchWorkspaceActive { AskResearchWorkspace(panels: engine.researchPanels) }
                     }
                     .padding(.horizontal, 32).padding(.vertical, 24)
-                    .background(AskLiveScroll(scroller: scroller, displayScale: displayScale) { scrollSnapshot = $0 })
+                    // Only the visibility of Jump belongs in SwiftUI. Publishing every pixel of
+                    // growth back into the page invalidates the entire layout as each line wraps.
+                    .background(AskLiveScroll(scroller: scroller, displayScale: displayScale) { snapshot in
+                        if followingLatest != snapshot.followsLatest { followingLatest = snapshot.followsLatest }
+                    })
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
                 }
+                .onPreferenceChange(AskActivityVisible.self) { activityVisible = $0 }
+                .scrollBounceBehavior(.basedOnSize)
                 .accessibilityIdentifier("chat-transcript").coordinateSpace(name: "chat-scroll")
-                .onChange(of: engine.transcriptVersion) { scroller.transcriptChanged() }
                 .onChange(of: prependRequest) { _, request in
                     guard let request else { return }
                     prependRequest = nil
@@ -306,13 +333,14 @@ private struct DesktopAskContent: View {
                     // A reopened conversation starts at the top of the reply not yet read; a turn
                     // already in flight follows the bottom instead.
                     guard engine.pendingReadingAnchor != nil, let anchor = engine.takeReadingAnchor(), !engine.busy else { return }
+                    if scroller.view?.transcriptFits == true { return }
                     scroller.beginReadingEarlier()
                     proxy.scrollTo(anchor, anchor: .top)
                 }
             }
             HStack {
                 Spacer()
-                if !scroller.followsLatest(.footerEvaluation, using: scrollSnapshot) {
+                if !followingLatest {
                     Button("Jump to latest", systemImage: "arrow.down") { scroller.jumpToLatest()
                     }.buttonStyle(DesktopButtonStyle())
                         .background(DesktopTheme.panel, in: RoundedRectangle(cornerRadius: 8))
@@ -359,7 +387,9 @@ private struct DesktopAskContent: View {
     private var notices: some View {
         Group {
             if chat.opening {
-                ProgressView("Opening conversation…").controlSize(.small)
+                if !engine.turns.isEmpty || !engine.transcriptLoading {
+                    DesktopActivityIndicator("Opening conversation…").controlSize(.small)
+                }
             } else if let failure = chat.terminalFailure {
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(failure).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
@@ -537,4 +567,31 @@ private struct AskOriginCard: View {
 #Preview("Ask empty · Dark") {
     DesktopAskView().environment(DesktopStore.preview()).environment(\.desktopAppearanceOverride, .dark)
         .frame(width: 1080, height: 740)
+}
+
+/// Same three layers as the portal's new conversation page, confined to the reading pane.
+private struct AskLandingBackground: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.desktopContrast) private var contrast
+
+    var body: some View {
+        let base = DesktopTheme.Landing.base
+        let lift = DesktopTheme.Landing.lift
+        let halo = DesktopTheme.Landing.halo
+        let edge = DesktopTheme.Landing.edge
+        ZStack {
+            base
+            if !reduceTransparency && contrast != .increased {
+                LinearGradient(stops: [
+                    .init(color: base, location: 0), .init(color: lift, location: 0.4), .init(color: base, location: 0.92),
+                ], startPoint: .top, endPoint: .bottom)
+                RadialGradient(stops: [
+                    .init(color: halo.opacity(0.34), location: 0), .init(color: halo.opacity(0.10), location: 0.34),
+                    .init(color: halo.opacity(0.018), location: 0.62), .init(color: halo.opacity(0), location: 1),
+                ], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 470)
+                EllipticalGradient(colors: [edge.opacity(0), edge.opacity(0.55)], startRadiusFraction: 0.3744, endRadiusFraction: 0.78)
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
 }

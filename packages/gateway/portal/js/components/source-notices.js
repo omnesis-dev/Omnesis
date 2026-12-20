@@ -265,11 +265,16 @@ export function SourceNoticeIcons({ notices, deviceName }) {
                   </span>
                   <span class="source-notice-entry-title">${n.title}</span>
                 </div>
-                ${n.detail && html`<p class="source-notice-entry-detail">${n.detail}</p>`}
                 ${n.steps?.length > 0 &&
                 html`<ol class="source-notice-entry-steps">
                   ${n.steps.map((step) => html`<li>${step}</li>`)}
                 </ol>`}
+                ${n.detail && (n.severity === "error" && n.steps?.length > 0
+                  ? html`<details class="source-notice-diagnostics">
+                      <summary>${t("content.pageState.technicalDetails")}</summary>
+                      <p class="source-notice-entry-detail">${n.detail}</p>
+                    </details>`
+                  : html`<p class="source-notice-entry-detail">${n.detail}</p>`)}
                 ${since && html`<div class="source-notice-entry-since">${t("sources.notices.since", { since })}</div>`}
               </div>
             `;

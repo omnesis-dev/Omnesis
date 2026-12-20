@@ -274,7 +274,13 @@ final class DesktopSourcesPageTests: XCTestCase {
             for id in ["mail", "messages", "notes", "calendar", "files", "health", "bookmarks", "tasks"] {
                 XCTAssertNoThrow(try DesktopAccessibilityDriver.element("add-source-\(id)", in: hosting))
             }
-            XCTAssertEqual(try DesktopAccessibilityDriver.element("add-source-mail", in: hosting).accessibilityLabel(), "Mail, added")
+            let mail = try DesktopAccessibilityDriver.element("add-source-mail", in: hosting)
+            XCTAssertEqual(mail.accessibilityLabel(), "Mail, added")
+            let frame = mail.accessibilityFrame()
+            XCTAssertGreaterThanOrEqual(frame.width, 139)
+            XCTAssertLessThan(frame.width, 160, "Six tiles fit across the source picker")
+            XCTAssertGreaterThanOrEqual(frame.height, 107)
+            XCTAssertLessThan(frame.height, 120)
             for group in ["On your computer", "Online accounts", "Apps and devices", "Experimental"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(group, in: hosting))
             }

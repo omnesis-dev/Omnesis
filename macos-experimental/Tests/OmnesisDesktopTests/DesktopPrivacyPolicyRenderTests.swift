@@ -101,6 +101,18 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
         }
     }
 
+    func testReviewOpensFromAnEditedPolicyAndBackKeepsTheDraft() async throws {
+        let draft = text + "\n- Ask before sharing appointment times."
+        let edited = try policyModel(draft: draft)
+        defer { edited.discard() }
+        try await checkDesktopNestedPage(
+            DesktopPrivacyPolicyView(familyId: household, name: edited.name, model: edited),
+            store: DesktopStore.preview(), action: "policy-review", destination: "Check what assistants may share"
+        )
+        XCTAssertEqual(edited.draft, draft)
+        XCTAssertEqual(edited.document?.policy, text)
+    }
+
     func testReviewShowsTheDiffAndWhoItChanges() async throws {
         let edited = try policyModel(draft: text.replacingOccurrences(of: "Shopping lists and recipes.", with: "Shopping lists only.")
             + "\n- Never share a home address.")

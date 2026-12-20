@@ -463,6 +463,23 @@ final class DesktopStartupTests: XCTestCase {
         }
     }
 
+    func testReturningLaunchOffersCancellationOnlyAfterTheHelpDelay() async throws {
+        let bridge = RuntimeBridge(preparation: { _ in
+            try await Task.sleep(for: .seconds(30))
+            throw CancellationError()
+        })
+        let store = DesktopStore(startRuntime: false, runtimeBridge: bridge)
+        store.start()
+        let size = CGSize(width: 720, height: 540)
+        try await DesktopSnapshotRenderer.render(DesktopStartingView().environment(store), name: "returning-quick", size: size) {
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("starting-cancel", in: $0))
+        }
+        try await DesktopSnapshotRenderer.render(DesktopStartingView(helpDelay: .zero).environment(store), name: "returning-slow", size: size) {
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("starting-cancel", in: $0))
+        }
+        await store.cancelStartup()
+    }
+
     func testPendingPreparationIsVisibleCannotOpenLibraryAndCanBeCancelled() async {
         let bridge = RuntimeBridge(preparation: { _ in
             try await Task.sleep(for: .seconds(30))

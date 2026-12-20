@@ -11,16 +11,21 @@ enum DesktopLibraryRoute: Hashable {
     /// Choosing who else a person is; closes once merged, back to that person's page, which then
     /// waits for the merge to show.
     case merge(DesktopPersonSelection)
-    /// A place's own page, such as a source's page. Opened by value like the library pages, so a
-    /// document it opens stacks above it: a page pushed by a flag is replaced, not covered, when
-    /// the path grows.
+    /// A place's own page, such as a source's page or an editor opened via a binding.
     case place(DesktopPlacePage)
 }
 
 /// A page a place builds itself. Two are the same page when their ids match.
 struct DesktopPlacePage: Hashable {
     let id: String
+    let didPop: (() -> Void)?
     let build: () -> AnyView
+
+    init(id: String, didPop: (() -> Void)? = nil, build: @escaping () -> AnyView) {
+        self.id = id
+        self.didPop = didPop
+        self.build = build
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -52,28 +57,41 @@ final class DesktopLibraryNavigator {
         if let index = path.lastIndex(of: route) { path.removeSubrange(index...) }
     }
 
-    /// Pages pushed by a flag that are showing, in order, each with the path length it was shown
-    /// over. They sit above the library pages under them, so the front page can be either kind.
-    private(set) var flagPages: [(id: UUID, depth: Int)] = []
-
-    func flagPageShown(_ id: UUID) {
-        flagPages.removeAll { $0.id == id }
-        flagPages.append((id, path.count))
+    /// A bound page uses the same value path as documents and people. Registration of a
+    /// second navigationDestination(isPresented:) in a pushed page can loop in SwiftUI's
+    /// NavigationStackChildren layout on macOS. Build once, when the binding becomes true.
+    func present(id: UUID, binding: Binding<Bool>, build: () -> AnyView) {
+        guard binding.wrappedValue else { return closePresented(id: id) }
+        guard presentedIndex(id: id) == nil else { return }
+        let key = "presented-\(id)"
+        let page = build()
+        open(.place(DesktopPlacePage(id: key, didPop: {
+            if binding.wrappedValue { binding.wrappedValue = false }
+        }) { page }))
     }
 
-    func flagPageHidden(_ id: UUID) {
-        flagPages.removeAll { $0.id == id }
+    private func presentedIndex(id: UUID) -> Int? {
+        path.firstIndex {
+            if case .place(let page) = $0 { return page.id == "presented-\(id)" }
+            return false
+        }
     }
 
-    /// Whether the library page for `route` is the page in front.
+    func closePresented(id: UUID) {
+        if let index = presentedIndex(id: id) { path.removeSubrange(index...) }
+    }
+
+    /// The system Back button, dismiss(), keyboard shortcuts, and a sidebar change can all
+    /// shorten the path. Reconcile removed bindings after the path transaction, deepest first.
+    func reconcilePoppedPages(from previous: [DesktopLibraryRoute]) {
+        for route in previous.reversed() {
+            guard case .place(let page) = route, let didPop = page.didPop, !path.contains(route) else { continue }
+            didPop()
+        }
+    }
+
     func isInFront(_ route: DesktopLibraryRoute) -> Bool {
-        path.last == route && flagPages.last?.depth != path.count
-    }
-
-    /// Whether the flag page `id` is the page in front.
-    func isInFront(flagPage id: UUID) -> Bool {
-        guard let last = flagPages.last else { return true }
-        return last.id == id && last.depth == path.count
+        path.last == route
     }
 }
 
@@ -85,6 +103,27 @@ extension EnvironmentValues {
     var desktopLibraryNavigator: DesktopLibraryNavigator? {
         get { self[DesktopLibraryNavigatorKey.self] }
         set { self[DesktopLibraryNavigatorKey.self] = newValue }
+    }
+}
+
+/// Place the navigator above the split view. A destination in its detail column can be
+/// hosted outside the stack's own environment. All pages must share this window's navigator,
+/// including the pages opened via a binding from another pushed page.
+struct DesktopLibrarySplit<Sidebar: View, Detail: View>: View {
+    @State private var navigator = DesktopLibraryNavigator()
+    @State private var columns = NavigationSplitViewVisibility.all
+    let place: AnyHashable
+    @ViewBuilder var sidebar: () -> Sidebar
+    @ViewBuilder var detail: () -> Detail
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            sidebar()
+        } detail: {
+            DesktopLibraryStack(place: place, navigator: navigator, root: detail)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .environment(\.desktopLibraryNavigator, navigator)
     }
 }
 
@@ -110,6 +149,7 @@ struct DesktopLibraryStack<Root: View>: View {
             }
         }
         .environment(\.desktopLibraryNavigator, navigator)
+        .onChange(of: navigator.path) { previous, _ in navigator.reconcilePoppedPages(from: previous) }
         .onChange(of: place) {
             // Writing the path when nothing is pushed would still count as a change to it, and the stack would
             // answer in the same frame as the sidebar.
@@ -134,7 +174,9 @@ private struct DesktopLibraryPage: View {
     @ViewBuilder private var page: some View {
         switch route {
         case .document(let selection):
-            DesktopDocumentView(selection: selection, context: store.apiContext)
+            // Two consecutive readers have the same view type. Keep their loaded records,
+            // scroll positions and toolbar commands scoped to their own selections.
+            DesktopDocumentView(selection: selection, context: store.apiContext).id(selection)
         case .person(let selection):
             DesktopPersonView(selection: selection, context: store.apiContext)
         case .merge(let selection):

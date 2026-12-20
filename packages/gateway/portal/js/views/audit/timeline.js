@@ -31,6 +31,8 @@ import { DirectSessionRow } from "./direct.js";
 import {
   CallerMark,
   ExternalAgentGlyph,
+  externalAgentAppIcon,
+  externalAgentDeviceKind,
   externalAgentNarrativeName,
   PRIVACY_FEED_FILTERS,
   privacyFeedFilterMatches,
@@ -79,22 +81,23 @@ export function auditTimelineEntry(source, value) {
 
 /**
  * Every agent named on the loaded rows, sorted by name, each with the caller
- * of its first row that has a mark of its own, so the filter shows the logo
- * the rows show; the first row's caller otherwise.
+ * of its first recognized app, otherwise its first device or first row.
+ * Never copy this mark to another row with the same display name.
  */
 export function auditTimelineAgents(entries) {
   const agents = new Map();
   for (const entry of entries) {
     const known = agents.get(entry.agent);
-    if (!known || (!callerHasMark(known.caller) && callerHasMark(entry.caller))) {
+    if (!known || callerMarkRank(entry.caller) > callerMarkRank(known.caller)) {
       agents.set(entry.agent, { name: entry.agent, caller: entry.caller ?? null });
     }
   }
   return [...agents.values()].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 }
 
-function callerHasMark(caller) {
-  return Boolean(caller?.externalAgent?.clientName ?? caller?.clientName ?? caller?.externalAgent?.deviceKind ?? caller?.deviceKind);
+function callerMarkRank(caller) {
+  if (externalAgentAppIcon(caller)) return 2;
+  return externalAgentDeviceKind(caller) ? 1 : 0;
 }
 
 /**

@@ -159,7 +159,7 @@ class AuditTimelineTest {
         assertEquals(listOf("answer:failed"), answers.filterIsInstance<AuditTimelineEntry.Answer>().map { it.id })
         val jamieOnly = auditTimelineFeed(entries, AuditTimelineFilter(agent = "Jamie Lopez"))
         assertEquals(listOf("answer:failed", "watch:call:call"), jamieOnly.map { it.id })
-        assertEquals(listOf("Jamie Lopez", "Maya Reeves"), auditTimelineAgents(entries))
+        assertEquals(listOf("Jamie Lopez", "Maya Reeves"), auditTimelineAgents(entries).keys.toList())
     }
 
     @Test
@@ -291,7 +291,12 @@ class AuditTimelineTest {
 
     @Test
     fun logos_come_from_the_app_a_caller_signed_in_from() {
-        assertEquals(AgentLogo.PortalAsset("claude.svg"), agentLogoFor("Claude Code"))
+        for (name in listOf("Claude Code", "claude-code 19", "Claude_CLI_23")) {
+            assertEquals(AgentLogo.Provider("anthropic"), agentLogoFor(name))
+        }
+        assertEquals(AgentLogo.Provider("meta"), agentLogoFor("Muse 15"))
+        assertNull(agentLogoFor("Muse studio"))
+        assertNull(agentLogoFor("Museum"))
         assertEquals(AgentLogo.PortalAsset("claude.svg"), agentLogoFor("claude_desktop"))
         assertEquals(AgentLogo.Provider("openai"), agentLogoFor("codex-cli-rs"))
         assertEquals(AgentLogo.Provider("openai"), agentLogoFor("ChatGPT"))
@@ -304,6 +309,37 @@ class AuditTimelineTest {
         val portalAssets = listOf("Claude", "Antigravity", "OpenClaw", "Hermes")
             .map { (agentLogoFor(it) as AgentLogo.PortalAsset).file }
         assertTrue(dev.omnesis.android.transport.client.AGENT_LOGO_FILES.containsAll(portalAssets))
+    }
+
+    @Test
+    fun agent_menu_and_art_requests_include_direct_even_when_viewing_only_answers() {
+        val registered = maya.copy(displayName = "Garden planner", clientName = "Claude Code 19")
+        val unknown = jamie.copy(displayName = "Muse 15", connectionName = "Claude CLI 23")
+        val state = PrivacyUiState(
+            loading = false,
+            exchanges = listOf(answer("a", 3, agent = registered).exchange, answer("b", 2, agent = unknown).exchange),
+        )
+        val session = DirectAuditSession(id = "d", principalName = "Roadmap", clientName = "Muse 15")
+        val direct = DirectAuditUiState(loading = false, sessions = listOf(session))
+        val view = auditTimelineView(state, direct, AuditKind.ANSWERS, null, PrivacyFeedFilter.ALL)
+        val anthropic = AgentLogo.Provider("anthropic")
+        val meta = AgentLogo.Provider("meta")
+        assertEquals(setOf(anthropic, meta), auditLogos(state, direct))
+        assertEquals(setOf(meta), auditLogos(PrivacyUiState(), direct))
+        assertEquals(anthropic, view.agents.getValue("Garden planner").logo)
+        assertEquals(meta, view.agents.getValue("Roadmap").logo)
+        assertNull(view.agents.getValue("Muse 15").logo)
+        assertNull(auditCaller(unknown).logo)
+        val conflicting = direct.copy(sessions = listOf(session.copy(principalName = "Garden planner")))
+        val mixed = auditTimelineView(state, conflicting, AuditKind.ALL, null, PrivacyFeedFilter.ALL)
+        assertEquals(anthropic, mixed.agents.getValue("Garden planner").logo)
+        val device = answer("device", 4, agent = unknown.copy(deviceKind = "cli"))
+        val fallback = answer("fallback", 6, agent = unknown)
+        val branded = answer("branded", 1, agent = unknown.copy(clientName = "Muse"))
+        assertEquals("cli", auditTimelineAgents(listOf(fallback, device)).getValue("Muse 15").deviceKind)
+        assertEquals(meta, auditTimelineAgents(listOf(fallback, device, branded)).getValue("Muse 15").logo)
+        assertNull(auditCaller(fallback).logo)
+        assertEquals(meta, auditCaller(AuditTimelineEntry.Direct(session)).logo)
     }
 
     /* ── The screen's model ── */

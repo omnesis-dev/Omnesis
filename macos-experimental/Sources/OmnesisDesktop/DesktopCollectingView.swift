@@ -164,7 +164,7 @@ struct DesktopCollectingView: View {
                     Task { await model.start(store: store) }
                 } label: {
                     HStack(spacing: DesktopDesignTokens.Space.small) {
-                        if model.working { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+                        if model.working { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Working") }
                         Text("Collect from This Mac")
                     }
                 }
@@ -208,7 +208,7 @@ struct DesktopCollectingView: View {
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             Spacer()
-            if model.working { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+            if model.working { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Working") }
             Button("Cancel") { model.reviewing = false }
                 .buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction).disabled(model.working)
             Button(model.working ? "Stopping…" : deleting ? "Stop and Delete…" : "Stop Collecting", role: deleting ? .destructive : nil) {

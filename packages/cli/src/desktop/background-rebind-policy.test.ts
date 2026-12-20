@@ -263,3 +263,19 @@ test("origin retry preserves the candidate snapshot policy even after helper sco
   ).rejects.toThrow("backup was removed");
   expect(verifySnapshot).toHaveBeenCalledOnce();
 });
+
+test("the candidate can rebind after a versioned pause without a recovery file", async () => {
+  await writeDesktopUpdateState(profile, {
+    ...state,
+    handoffVersion: 2,
+    phase: "quiesced",
+    backup: null,
+  });
+  const verifySnapshot = vi.fn(async () => {});
+  expect(
+    await validateDesktopBackgroundHandoff(profile, candidate, binding(), signal(), {
+      verifySnapshot,
+    }),
+  ).toEqual({ kind: "candidate", mode: "home" });
+  expect(verifySnapshot).not.toHaveBeenCalled();
+});

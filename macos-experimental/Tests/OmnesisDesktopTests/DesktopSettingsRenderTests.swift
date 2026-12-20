@@ -42,6 +42,14 @@ final class DesktopSettingsRenderTests: XCTestCase {
         XCTAssertTrue(DesktopProviderMarkCache.cached("openai")?.isTemplate == true, "Logos are drawn in the page's ink colour")
     }
 
+    func testLibraryLocationDistinguishesRemoteStorageFromThisMac() {
+        XCTAssertNil(DesktopState(phase: .ready, mode: "home").remoteLibraryLabel)
+        XCTAssertNil(DesktopState(phase: .waiting).remoteLibraryLabel)
+        XCTAssertEqual(DesktopState(phase: .ready, mode: "joined").remoteLibraryLabel, "Library on another computer")
+        let remote = DesktopState(phase: .ready, mode: "joined", homeName: "Studio", collecting: true)
+        XCTAssertEqual(remote.remoteLibraryLabel, "Remote library · Studio")
+    }
+
     // MARK: Fixtures
 
     private static func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
@@ -486,7 +494,9 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-current-agent", in: view))
             XCTAssertTrue(try self.text("Using fictional-chat-5 · ChatGPT", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-agent-none", in: view))
-            // Models are grouped under their service; services not connected yet offer Connect.
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-backend-agent", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-group-agent-Private model", in: view))
+            XCTAssertFalse(try self.text("Sends information to", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-group-agent-ChatGPT", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-agent-codex/fictional-chat-5-mini", in: view))
             XCTAssertTrue(try self.text("Use another AI service", in: view))
@@ -508,6 +518,20 @@ final class DesktopSettingsRenderTests: XCTestCase {
     }
 
     // MARK: Other tabs
+
+    func testConnectedCollectorHidesNearbyDiscovery() async throws {
+        let store = try store(mode: "joined")
+        store.state = DesktopState(
+            phase: .ready, mode: "joined", connection: store.state.connection,
+            encrypted: true, nearby: "finding", collecting: true
+        )
+        XCTAssertTrue(store.state.canOpenLibrary)
+        try await render(DesktopGeneralSettingsView(), store: store, name: "joined-collector") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view))
+            XCTAssertFalse(try self.text("Nearby connection", in: view))
+            XCTAssertFalse(try self.text("Looking for your library", in: view))
+        }
+    }
 
     func testGeneralTabInsideTheSettingsPage() async throws {
         let store = try store()
@@ -620,17 +644,5 @@ final class DesktopSettingsRenderTests: XCTestCase {
          "catalog":[],"installed":[]}
         """)
         XCTAssertEqual(DesktopPrivacySettingsView.services(hidden).map { $0.detail }, ["Anthropic · Remote AI is off"])
-    }
-
-    func testLabTabListsExperimentalFeatures() async throws {
-        let store = try store()
-        let features = try Self.decode([DesktopLabFeature].self, """
-        [{"id":"brain","name":"Background notes","description":"Reads new information and keeps notes about it.","enabled":true},
-         {"id":"watches","name":"Watches","description":"Tells you when something you care about changes.","enabled":false}]
-        """)
-        try await render(DesktopLabSettingsView(context: nil, initialFeatures: features), store: store, name: "lab") { view in
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("lab-brain", in: view))
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("lab-watches", in: view))
-        }
     }
 }

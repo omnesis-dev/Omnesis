@@ -116,10 +116,17 @@ final class DesktopMergeCandidatesModel {
     var excluded: [String: Set<String>] = [:]
     var notice: String?
     private var nextCursor: String?
+    private var generation = UUID()
+    private var displayed: DesktopPeopleRequest?
+
+    func matches(_ request: DesktopPeopleRequest) -> Bool {
+        loaded && displayed == request
+    }
 
     init(clusters: [DesktopMergeCluster] = [], loaded: Bool = false) {
         self.clusters = clusters
         self.loaded = loaded
+        if loaded { displayed = DesktopPeopleRequest(contextID: nil, query: "", filter: DesktopMergeStatus.pending.rawValue) }
     }
 
     var hasMore: Bool { nextCursor != nil }
@@ -168,24 +175,36 @@ final class DesktopMergeCandidatesModel {
     }
 
     func load(status: DesktopMergeStatus, query: String, context: DesktopAPIContext) async {
+        let current = UUID()
+        generation = current
+        let request = DesktopPeopleRequest(contextID: context.id, query: query, filter: status.rawValue)
         do {
             let page = try await fetch(status: status, query: query, cursor: nil, context: context)
-            guard !Task.isCancelled else { return }
+            guard generation == current, !Task.isCancelled, context.isCurrent else { return }
             clusters = Self.clusters(page.items)
             counts = page.counts ?? counts
             nextCursor = page.pageInfo?.nextCursor
             excluded = [:]
             failure = nil
         } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
+            guard generation == current, !Task.isCancelled, context.isCurrent, !DesktopPlainFailure.isCancellation(error) else { return }
+            if displayed != request {
+                clusters = []
+                nextCursor = nil
+                excluded = [:]
+            }
             failure = DesktopPlainFailure.message(error, fallback: "Possible duplicates could not be loaded.")
         }
+        displayed = request
         loaded = true
     }
 
     func loadMore(status: DesktopMergeStatus, query: String, context: DesktopAPIContext) async throws {
-        guard let cursor = nextCursor else { return }
+        let request = DesktopPeopleRequest(contextID: context.id, query: query, filter: status.rawValue)
+        guard matches(request), let cursor = nextCursor else { return }
+        let current = generation
         let page = try await fetch(status: status, query: query, cursor: cursor, context: context)
+        guard current == generation, nextCursor == cursor, !Task.isCancelled, context.isCurrent else { return }
         let known = Set(clusters.map(\.id))
         clusters += Self.clusters(page.items).filter { !known.contains($0.id) }
         nextCursor = page.pageInfo?.nextCursor
@@ -201,6 +220,7 @@ final class DesktopMergeCandidatesModel {
 
     /// Merges the people still ticked in `cluster`, or dismisses the whole group as not the same.
     func decide(_ cluster: DesktopMergeCluster, same: Bool, context: DesktopAPIContext) async throws {
+        let current = generation
         let ids = included(cluster)
         if same, ids.count < 2 { throw DesktopAPIError.message("Tick at least two people to merge.") }
         do {
@@ -216,6 +236,7 @@ final class DesktopMergeCandidatesModel {
             if DesktopPlainFailure.isCancellation(error) { throw error }
             throw DesktopAPIError.message(DesktopPlainFailure.message(error, fallback: "That choice could not be saved. Try again."))
         }
+        guard current == generation, context.isCurrent else { return }
         clusters.removeAll { $0.id == cluster.id }
         notice = same ? "Merged \(ids.count) people. It shows everywhere within a few seconds."
             : "Dismissed. These \(cluster.people.count) won’t be suggested as one person again."

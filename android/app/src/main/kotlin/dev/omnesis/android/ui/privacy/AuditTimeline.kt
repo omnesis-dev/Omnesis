@@ -205,11 +205,16 @@ fun auditTimelineFeed(entries: List<AuditTimelineEntry>, filter: AuditTimelineFi
     }
 
 /** Every agent named by a loaded row the timeline can show, sorted, for the Agent menu. */
-fun auditTimelineAgents(entries: List<AuditTimelineEntry>): List<String> =
+fun auditTimelineAgents(entries: List<AuditTimelineEntry>): Map<String, AuditCaller> =
     entries.filter { it !is AuditTimelineEntry.Activity || auditWatchActivityVisible(it.item) }
-        .map { it.agent }
-        .distinct()
-        .sorted()
+        .groupBy({ it.agent }, { auditCaller(it) })
+        .toSortedMap()
+        .mapValues { (_, callers) ->
+            // Resolve a representative mark only for the menu. Rows keep their own identities.
+            callers.firstOrNull { it.logo != null }
+                ?: callers.firstOrNull { it.deviceKind != null }
+                ?: AuditCaller(null, null)
+        }
 
 /** A run of rows on one local day, in the order given. A null [date] is a row with no time. */
 data class AuditTimelineDay(val date: LocalDate?, val entries: List<AuditTimelineEntry>)
@@ -480,6 +485,8 @@ sealed class AgentLogo {
 }
 
 private val CLAUDE = AgentLogo.PortalAsset("claude.svg")
+private val ANTHROPIC = AgentLogo.Provider("anthropic")
+private val META = AgentLogo.Provider("meta")
 private val OPENAI = AgentLogo.Provider("openai")
 private val ANTIGRAVITY = AgentLogo.PortalAsset("antigravity.svg")
 private val OPENCLAW = AgentLogo.PortalAsset("openclaw.svg")
@@ -490,15 +497,13 @@ private val AGENT_APP_ALIASES = mapOf(
     "claude" to CLAUDE,
     "claude apps" to CLAUDE,
     "claude desktop" to CLAUDE,
-    "claude code" to CLAUDE,
-    "claude cli" to CLAUDE,
     "codex" to OPENAI,
     "codex cli" to OPENAI,
     "codex cli rs" to OPENAI,
     "grok" to AgentLogo.Provider("xai"),
     "grok bot" to AgentLogo.Provider("xai"),
     "grokbot" to AgentLogo.Provider("xai"),
-    "muse" to AgentLogo.Provider("meta"),
+    "muse" to META,
     "antigravity" to ANTIGRAVITY,
     "openclaw" to OPENCLAW,
     "hermes" to HERMES,
@@ -506,6 +511,8 @@ private val AGENT_APP_ALIASES = mapOf(
 )
 
 private val AGENT_APP_PATTERNS = listOf(
+    Regex("^claude (?:code|cli)\\b") to ANTHROPIC,
+    Regex("^muse [0-9]+$") to META,
     Regex("^(?:openai|chatgpt|codex)\\b") to OPENAI,
     Regex("^(?:anthropic|claude)\\b") to CLAUDE,
     Regex("^(?:google )?antigravity\\b") to ANTIGRAVITY,
@@ -524,7 +531,7 @@ fun agentLogoFor(clientName: String?): AgentLogo? {
 
 /** Who a row's mark is drawn for: the app its caller signed in from, else its device's kind. */
 data class AuditCaller(val clientName: String?, val deviceKind: String?) {
-    val logo: AgentLogo? get() = agentLogoFor(clientName)
+    val logo: AgentLogo? = agentLogoFor(clientName)
 }
 
 fun auditCaller(identity: PrivacyExternalAgentIdentity): AuditCaller =
@@ -567,7 +574,7 @@ data class AuditTimelineView(
     val ledgers: List<AuditLedger>,
     val window: AuditTimelineWindow,
     val feed: List<AuditTimelineEntry>,
-    val agents: List<String>,
+    val agents: Map<String, AuditCaller>,
     val pinnedAnswers: List<PrivacyExchangePresentation>,
     val pinnedWatches: List<PrivacySubscriptionApprovalSummary>,
     /** Watches whose agent asked to change their instructions, pinned beside [pinnedWatches]. */

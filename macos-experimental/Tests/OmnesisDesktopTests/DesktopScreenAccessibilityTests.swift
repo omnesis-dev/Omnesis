@@ -124,7 +124,7 @@ final class DesktopScreenAccessibilityTests: XCTestCase {
             DesktopRootView().environment(store), name: "search-many-sources", size: CGSize(width: 860, height: 600)
         ) { hosting in
             try self.assertVisibleSearch(in: hosting)
-            _ = try DesktopAccessibilityDriver.element("library-search-filters-scroll", in: hosting)
+            _ = try DesktopAccessibilityDriver.element("library-search-sources", in: hosting)
         }
     }
 

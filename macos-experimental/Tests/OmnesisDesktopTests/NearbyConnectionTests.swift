@@ -13,7 +13,7 @@ final class NearbyConnectionTests: XCTestCase {
         var rechecks = 0
         var settings = 0
         let view = DesktopRowGroup {
-            DesktopNearbyConnectionView(status: .denied, connected: false, busy: false, recheck: { rechecks += 1 }, navigate: {
+            DesktopNearbyConnectionView(status: .denied, busy: false, recheck: { rechecks += 1 }, navigate: {
                 settings += 1
                 return .unavailable
             })
@@ -41,7 +41,7 @@ final class NearbyConnectionTests: XCTestCase {
     func testEveryNearbyStateHasOneRowWithoutACheckAgainButton() async throws {
         for status in [DesktopNearbyGatewayHints.State.finding, .ready, .denied, .unavailable] {
             try await DesktopSnapshotRenderer.render(
-                DesktopRowGroup { DesktopNearbyConnectionView(status: status, connected: true, busy: false, recheck: {}) }.padding(),
+                DesktopRowGroup { DesktopNearbyConnectionView(status: status, busy: false, recheck: {}) }.padding(),
                 name: "nearby-connection-\(status.rawValue)", size: CGSize(width: 640, height: 200),
                 validate: { hosting in
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains("Nearby connection", in: hosting))

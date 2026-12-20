@@ -21,6 +21,9 @@ struct DesktopModelChoice: Identifiable, Equatable {
     /// Whether the service's probe says the model can do this work. A model it does not is offered
     /// only behind "Show other models", as the portal does, and is used anyway on request.
     var typical = true
+
+    /// Only the first slash separates a backend from its (possibly namespaced) model.
+    var backend: String { String(id.prefix { $0 != "/" }) }
 }
 
 /// The models one service offers for a kind of work, under that service's name: those it suggests
@@ -30,7 +33,18 @@ struct DesktopModelChoiceGroup: Identifiable, Equatable {
     let brandId: String
     let choices: [DesktopModelChoice]
     var others: [DesktopModelChoice] = []
-    var id: String { provider }
+    let id: String
+
+    func matching(_ query: String) -> Self {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return self }
+        func matches(_ choice: DesktopModelChoice) -> Bool {
+            choice.model.localizedCaseInsensitiveContains(term) ||
+                String(choice.id.dropFirst(id.count + 1)).localizedCaseInsensitiveContains(term)
+        }
+        return Self(provider: provider, brandId: brandId, choices: choices.filter(matches), others: others.filter(matches), id: id)
+    }
+
     var onHost: Bool { (choices + others).allSatisfy(\.onHost) }
     /// The model the service recommends, else its first.
     var recommended: DesktopModelChoice? { choices.first(where: \.recommended) ?? choices.first }
@@ -57,21 +71,51 @@ enum DesktopModelSelection {
         "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier", "ocr",
     ]
 
-    /// `choices` grouped under one heading per service, in the order the services first appear. A
-    /// choice the service does not suggest for the work goes to its group's `others`.
+    /// Two saved connections to the same provider remain separate, including in the consent dialog.
     static func groups(_ choices: [DesktopModelChoice]) -> [DesktopModelChoiceGroup] {
-        var order: [String] = []
-        var byProvider: [String: [DesktopModelChoice]] = [:]
-        for choice in choices {
-            if byProvider[choice.provider] == nil { order.append(choice.provider) }
-            byProvider[choice.provider, default: []].append(choice)
-        }
-        return order.map { provider in
-            let members = byProvider[provider] ?? []
+        let members = Dictionary(grouping: choices, by: \.backend)
+        let counts = Dictionary(grouping: members.values.compactMap { $0.first }, by: \.provider)
+        var seen = Set<String>()
+        return choices.compactMap { first in
+            let key = first.backend
+            guard seen.insert(key).inserted, var rows = members[key] else { return nil }
+            let duplicate = (counts[first.provider]?.count ?? 0) > 1
+            let name = duplicate ? "\(first.provider) · \(key)" : first.provider
+            if duplicate {
+                for index in rows.indices { rows[index].provider = name }
+            }
             return DesktopModelChoiceGroup(
-                provider: provider, brandId: members.first?.brandId ?? "",
-                choices: members.filter(\.typical), others: members.filter { !$0.typical }
+                provider: name, brandId: first.brandId,
+                choices: rows.filter(\.typical), others: rows.filter { !$0.typical }, id: key
             )
+        }
+    }
+
+    static func selectedGroup(
+        _ groups: [DesktopModelChoiceGroup], selected: String?, assignment: ResolvedAssignment?
+    ) -> DesktopModelChoiceGroup? {
+        if let selected, let group = groups.first(where: { $0.id == selected }) { return group }
+        if let assignment, let group = groups.first(where: { $0.id == (assignment.backendKey ?? assignment.kind) }) {
+            return group
+        }
+        return groups.first { !$0.choices.isEmpty } ?? groups.first
+    }
+
+    /// History supplies ordering only. The current role's live choices determine availability,
+    /// backend identity and whether choosing the shortcut requires off-host consent.
+    static func recent(_ entries: [RecentModelEntry], groups: [DesktopModelChoiceGroup]) -> [DesktopModelChoice] {
+        guard !entries.isEmpty else { return [] }
+        let choices = groups.flatMap { $0.choices + $0.others }
+        var seen = Set<String>()
+        return entries.compactMap { entry in
+            guard let choice = choices.first(where: { $0.id == entry.assignment }) else { return nil }
+            switch choice.apply {
+            case .assign(let value):
+                guard entry.apply.type == "assign", entry.apply.value == value else { return nil }
+            case .activate(let id, let role):
+                guard entry.apply.type == "activate", entry.apply.catalogId == id, entry.apply.catalogRole == role else { return nil }
+            }
+            return seen.insert(choice.id).inserted ? choice : nil
         }
     }
 

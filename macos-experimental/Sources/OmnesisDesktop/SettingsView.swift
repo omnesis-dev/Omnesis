@@ -8,7 +8,7 @@ import SwiftUI
 /// The Settings places. Each tab's id, title and symbol are defined once here, so two tabs can never
 /// share a label or an icon.
 enum DesktopSettingsTab: String, CaseIterable, Identifiable {
-    case general, ai, backups, storage, updates, memory, privacy, lab
+    case general, ai, backups, storage, updates, memory, privacy
 
     var id: String {
         rawValue
@@ -23,7 +23,6 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
         case .updates: "Updates"
         case .memory: "Performance"
         case .privacy: "Privacy"
-        case .lab: "Lab"
         }
     }
 
@@ -36,7 +35,6 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
         case .updates: "arrow.down.circle"
         case .memory: "gauge.with.dots.needle.33percent"
         case .privacy: "hand.raised"
-        case .lab: "flask"
         }
     }
 
@@ -44,24 +42,24 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
     init(storedId: String) {
         self = Self(rawValue: storedId) ?? .general
     }
-
-    /// The tabs shown: Lab only when the library offers experimental features.
-    static func shown(labAvailable: Bool) -> [Self] {
-        allCases.filter { $0 != .lab || labAvailable }
-    }
 }
 
 /// Settings as a page in the main window: a title, a tab bar, then the selected tab.
 struct DesktopSettingsView: View {
     @Environment(DesktopStore.self) private var store
-    @State private var labAvailable = false
 
     var body: some View {
         let tab = DesktopSettingsTab(storedId: store.settingsTab)
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-                Text("Settings").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
-                DesktopSettingsTabBar(tabs: DesktopSettingsTab.shown(labAvailable: labAvailable), selection: tab) {
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
+                    Text("Settings").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
+                    if let label = store.state.remoteLibraryLabel {
+                        Label(label, systemImage: "network").font(DesktopDesignTokens.Typography.secondary)
+                            .foregroundStyle(DesktopTheme.secondary).lineLimit(1).help(label)
+                    }
+                }
+                DesktopSettingsTabBar(tabs: DesktopSettingsTab.allCases, selection: tab) {
                     store.settingsTab = $0.rawValue
                 }
             }
@@ -76,7 +74,6 @@ struct DesktopSettingsView: View {
         .background(DesktopTheme.canvas)
         .navigationTitle("Settings")
         .omnesisTheme()
-        .task(id: store.apiContextEpoch) { labAvailable = await DesktopLabSettingsView.available(store.apiContext) }
     }
 
     @ViewBuilder
@@ -89,7 +86,6 @@ struct DesktopSettingsView: View {
         case .updates: DesktopUpdatesView()
         case .memory: DesktopMemoryView(context: store.apiContext).id("memory-\(store.apiContextEpoch)")
         case .privacy: DesktopPrivacySettingsView(context: store.apiContext).id("privacy-\(store.apiContextEpoch)")
-        case .lab: DesktopLabSettingsView(context: store.apiContext).id("lab-\(store.apiContextEpoch)")
         }
     }
 }

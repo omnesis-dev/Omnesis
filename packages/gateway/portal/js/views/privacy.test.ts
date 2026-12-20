@@ -667,15 +667,15 @@ describe("the activity feed", () => {
     );
   });
 
-  test("an OAuth caller is drawn with its app's logo, as the Access page draws it", () => {
+  test("the coding client uses the Anthropic mark in the feed, review and exchange", () => {
     const appAsked = {
       ...SHARED_EXCHANGE,
       externalAgent: { displayName: "Research helper", source: "principal", clientName: "claude code" },
     };
-    const logos = (nodes: { tag?: unknown; props?: Record<string, unknown> }[]) =>
-      nodes.filter((node) => node.tag === "img").map((node) => node.props?.src);
-    const claude = "/portal/img/agents/claude.svg";
-    expect(logos(expandToHostNodes(PrivacyFeedRow({ exchange: appAsked })))).toEqual([claude]);
+    const logos = (nodes: { class?: string; props?: Record<string, unknown> }[]) =>
+      nodes.filter((node) => node.class === "provider-icon").map((node) => node.props?.style);
+    const anthropic = expect.stringContaining("/model-logos/anthropic.svg");
+    expect(logos(expandToHostNodes(PrivacyFeedRow({ exchange: appAsked })))).toEqual([anthropic]);
     expect(
       logos(
         expandToHostNodes(
@@ -686,11 +686,11 @@ describe("the activity feed", () => {
           }),
         ),
       ),
-    ).toEqual([claude]);
+    ).toEqual([anthropic]);
     const spineNodes = expandToHostNodes(
       PrivacyExchangeSpine({ exchange: appAsked, events: AUDIT_EVENTS }),
     );
-    expect(logos(spineNodes)).toEqual([claude]);
+    expect(logos(spineNodes)).toEqual([anthropic]);
     expect(spineNodes.map((node) => String(node.class ?? ""))).not.toContain(
       "privacy-glyph privacy-glyph--external",
     );

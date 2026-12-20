@@ -62,7 +62,7 @@ struct DesktopFilterImpact: View {
             } else if let failure {
                 DesktopInlineFailure(message: failure, retryTitle: "Try Again") { attempt += 1 }
             } else {
-                Text("Counting records…").foregroundStyle(DesktopTheme.secondary)
+                DesktopActivityIndicator("Counting records…").foregroundStyle(DesktopTheme.secondary)
             }
         }
         .font(DesktopDesignTokens.Typography.secondary)
@@ -172,7 +172,7 @@ private struct DesktopFilterHiddenItems: View {
                             .textSelection(.enabled)
                     }
                     if loading {
-                        ProgressView().controlSize(.small)
+                        DesktopLoadingRows(count: 3, style: selected == nil ? .compact : .detail)
                     } else if let failure {
                         DesktopInlineFailure(message: failure, retryTitle: "Try Again") { request() }
                     } else if selected == nil, records?.nextCursor != nil {

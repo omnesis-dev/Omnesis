@@ -45,7 +45,7 @@ struct DesktopDocumentInspector: View {
                     DesktopDocumentConnections(content: content, attachmentInfos: facts.attachmentInfos, context: context, loadMore: loadMore)
                 }
             }
-            DesktopInspectorCard(title: "Identifiers", identifier: "document-identifiers", collapsed: true) {
+            DesktopInspectorCard(title: "Identifiers", identifier: "document-identifiers") {
                 identifiers
             }
         }
@@ -141,25 +141,17 @@ struct DesktopDocumentInspector: View {
 
 // MARK: - Inspector building blocks
 
-/// One inspector section on its own surface, with a small heading; `collapsed` sections open on demand.
+/// One inspector section on its own surface, with a small heading.
 struct DesktopInspectorCard<Content: View>: View {
     let title: String
     var symbol: String?
     let identifier: String
-    var collapsed = false
     @ViewBuilder let content: () -> Content
-    @State private var expanded: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            if collapsed {
-                DisclosureGroup(isExpanded: Binding(get: { expanded ?? false }, set: { expanded = $0 })) {
-                    content().padding(.top, DesktopDesignTokens.Space.small)
-                } label: { heading }
-            } else {
-                heading
-                content()
-            }
+            heading
+            content()
         }
         .padding(DesktopDesignTokens.Space.medium)
         .frame(maxWidth: .infinity, alignment: .leading)

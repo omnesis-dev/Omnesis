@@ -39,7 +39,10 @@ extension DesktopStore {
 enum DesktopFriendlyDate {
     static func parse(_ iso: String?) -> Date? {
         guard let iso, !iso.isEmpty else { return nil }
-        return NotesTime.date(fromISO: iso)
+        // List layout can ask for hundreds of dates in one pass. The value-style parser
+        // avoids allocating one or two ICU formatters for each visible timestamp.
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: iso.contains("."))
+        return (try? format.parse(iso)) ?? NotesTime.date(fromISO: iso)
     }
 
     static func date(milliseconds: Int64?) -> Date? {
@@ -225,6 +228,7 @@ struct DesktopFilterChip: View {
     var art: DesktopIdentityArt?
     var symbol: String?
     let selected: Bool
+    var removable = false
     let action: () -> Void
     @State private var hovered = false
 
@@ -234,11 +238,15 @@ struct DesktopFilterChip: View {
                 if let art { DesktopIdentityIcon(art: art, size: 16) }
                 else if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).accessibilityHidden(true) }
                 Text(title).font(DesktopDesignTokens.Typography.secondary.weight(.medium)).lineLimit(1)
+                if removable {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+                }
             }
-            .padding(.horizontal, 10).frame(height: 28)
+            .padding(.horizontal, 10).frame(height: removable ? 24 : 28)
             .foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.ink)
             .background(selected ? DesktopTheme.accent.opacity(0.14) : hovered ? DesktopTheme.hover : DesktopTheme.elevated, in: Capsule())
             .overlay(Capsule().strokeBorder(selected ? DesktopTheme.accent.opacity(0.55) : DesktopTheme.border))
+            .frame(height: 28)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -248,7 +256,7 @@ struct DesktopFilterChip: View {
     }
 }
 
-/// A large rounded search field that submits on Return.
+/// A rounded search field that submits on Return.
 struct DesktopSearchField: View {
     let prompt: String
     @Binding var text: String
@@ -260,7 +268,7 @@ struct DesktopSearchField: View {
         HStack(spacing: DesktopDesignTokens.Space.small) {
             Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(DesktopTheme.secondary)
                 .accessibilityHidden(true)
-            TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 16))
+            TextField(prompt, text: $text).textFieldStyle(.plain).font(DesktopDesignTokens.Typography.body)
                 .focused(focused).onSubmit(onSubmit)
                 .accessibilityLabel(prompt).accessibilityIdentifier(identifier)
             if !text.isEmpty {
@@ -269,11 +277,17 @@ struct DesktopSearchField: View {
                 }.buttonStyle(.plain).accessibilityLabel("Clear")
             }
         }
-        .padding(.horizontal, DesktopDesignTokens.Space.medium).frame(height: 40)
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).frame(height: DesktopDesignTokens.Control.height)
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(
             focused.wrappedValue ? DesktopTheme.accent.opacity(0.7) : DesktopTheme.border, lineWidth: focused.wrappedValue ? 2 : 1
         ))
+    }
+}
+
+struct DesktopMoreIcon: View {
+    var body: some View {
+        Image(systemName: "ellipsis").frame(minWidth: 22, minHeight: 22).contentShape(Rectangle())
     }
 }
 
@@ -284,7 +298,7 @@ struct DesktopRowMenu<Content: View>: View {
 
     var body: some View {
         Menu(content: content) {
-            Image(systemName: "ellipsis.circle").font(.system(size: 15)).foregroundStyle(DesktopTheme.secondary)
+            DesktopMoreIcon().font(.system(size: 15)).foregroundStyle(DesktopTheme.secondary)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .accessibilityLabel(label)

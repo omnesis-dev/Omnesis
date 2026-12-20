@@ -29,7 +29,7 @@ struct DesktopRestoreSelectionView: View {
             Button(selected == nil ? "Choose backup archive…" : "Choose another backup…") { chooseArchive() }
                 .disabled(reading)
             if reading {
-                ProgressView("Checking selected file…")
+                DesktopActivityIndicator("Checking selected file…")
                 Button("Cancel selection") { cancel() }
             }
             if let error { Text(error).foregroundStyle(DesktopTheme.danger) }
@@ -105,7 +105,7 @@ struct DesktopRestoreRecoveryInput: View {
             Text("A separate file is needed only if the backup does not contain its recovery file.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             if let filename { Text(filename).privacySensitive() }
-            if reading { ProgressView("Reading recovery file…") }
+            if reading { DesktopActivityIndicator("Reading recovery file…") }
             if let error { Text(error).foregroundStyle(DesktopTheme.danger) }
         }.onDisappear {
             generation = UUID()

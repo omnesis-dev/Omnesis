@@ -42,11 +42,19 @@ private struct DesktopSourceDetailKey: Hashable {
     let described: Bool
 }
 
+private struct DesktopRecentItemsKey: Equatable {
+    let sourceId: String
+    let count: Int?
+    let activity: Date?
+    let away: Bool
+}
+
 /// One source: what it is, whether it needs the person, what it holds, its settings, the
 /// computers collecting it and what can be done with it.
 struct DesktopSourceSettingsView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State var flow: DesktopSourceSettingsFlow
     var health: DesktopSourceHealthMonitor?
@@ -111,7 +119,9 @@ struct DesktopSourceSettingsView: View {
             }
             await keepLoaded()
         }
-        .task(id: flow.sourceId) { await loadRecent() }
+        .task(id: recentItemsKey) {
+            if !recentItemsKey.away { await loadRecent() }
+        }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
             if store.api !== flow.api { flow.cancelPresentation()
                 dismiss()
@@ -139,7 +149,12 @@ struct DesktopSourceSettingsView: View {
                 ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
                 : "What it already collected stays in your library. The other computers keep collecting.")
         }
-        .desktopPage(item: $movingHost, onDismiss: { Task { await flow.load() } }) { host in
+        .desktopPage(item: $movingHost, onDismiss: {
+            // Back can reveal the source before the ownership refresh finishes. Tie the
+            // refresh to the issuing library so switching libraries cancels and joins it.
+            guard let context = store.apiContext, context.api === flow.api else { return }
+            context.run { _ in await flow.load() }
+        }) { host in
             if let source = flow.snapshot?.source, let descriptor = flow.descriptor {
                 SourceSetupView(flow: DesktopSourceFlow(descriptor: descriptor, api: flow.api, hostId: host.id, movingSource: source))
                     .environment(store)
@@ -255,7 +270,11 @@ extension DesktopSourceSettingsView {
         case .some:
             // Omnesis retries a background failure itself; Collect now under Manage stays available. A
             // phone, or a computer the Mac can't reach, fixes it there: the steps say how.
-            problemCard(problem, attention: status?.kind == .attention, icon: icon)
+            DesktopSourceProblemCard(
+                problem: problem, device: problem?.deviceId.map(deviceName), name: name,
+                icon: icon, attention: status?.kind == .attention, overview: false
+            ) { EmptyView() }
+            .accessibilityIdentifier("source-settings-problem")
         case nil:
             if policy(source).historical {
                 DesktopStatusCard(
@@ -274,33 +293,6 @@ extension DesktopSourceSettingsView {
                 }
             }
         }
-    }
-
-    private func problemCard(_ problem: DesktopSourceProblem?, attention: Bool, icon: AnyView) -> some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            DesktopStatusCard(
-                kind: attention ? .attention : .failed,
-                title: attention ? "\(name) needs permission" : "\(name) stopped collecting",
-                message: problem.map { $0.summary(device: $0.deviceId.map(deviceName)) } ?? "Omnesis keeps trying on its own.",
-                icon: icon
-            )
-            if let problem, !problem.steps.isEmpty || problem.executable != nil {
-                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-                    ForEach(Array(problem.steps.enumerated()), id: \.offset) { index, step in
-                        Text("\(index + 1). \(step)").fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let executable = problem.executable {
-                        Text("Program to allow: \(executable)").font(DesktopDesignTokens.Typography.secondary.monospaced())
-                    }
-                }
-                .font(DesktopDesignTokens.Typography.secondary)
-                .textSelection(.enabled)
-                .padding(.horizontal, DesktopDesignTokens.Space.regular)
-                .accessibilityIdentifier("source-settings-steps")
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("source-settings-problem")
     }
 
     private func stats(_ source: DesktopSource) -> some View {
@@ -339,7 +331,9 @@ extension DesktopSourceSettingsView {
                     title: document.title.isEmpty ? "Untitled" : document.title,
                     detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt).map { DesktopSourceText.relative($0) },
                     action: { navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil))) }
-                ).accessibilityIdentifier("source-recent-\(document.id)")
+                ) {
+                    DesktopPreviewThumbnail(preview: document.preview, context: store.apiContext) { EmptyView() }
+                }.accessibilityIdentifier("source-recent-\(document.id)")
             }
         }
     }
@@ -500,11 +494,26 @@ extension DesktopSourceSettingsView {
         }
     }
 
+    /// A pushed item may arrive while this page stays open, without a collection pass.
+    private var recentItemsKey: DesktopRecentItemsKey {
+        let id = flow.sourceId
+        return DesktopRecentItemsKey(
+            sourceId: id,
+            count: live?.counts.items[id],
+            activity: live?.counts.latestActivity[id],
+            away: source?.pushBased == true && scenePhase != .active
+        )
+    }
+
     private func loadRecent() async {
         let api = flow.api
         let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
         guard let page = try? await client.recentItems(sourceId: flow.sourceId, limit: 5), !Task.isCancelled else { return }
-        if case .documents(let documents) = page.content { recent = Array(documents.prefix(5)) }
+        if case .documents(let documents) = page.content {
+            recent = Array(documents.prefix(5))
+        } else {
+            recent = []
+        }
     }
 
     /// Runs one of the flow's operations as an action: its error is the action's failure, shown where
@@ -585,7 +594,7 @@ struct DesktopSourceMoveConfirmation: View {
                 Button("Keep it where it is", role: .cancel) { flow.pendingMove = nil }.disabled(flow.busy)
                     .accessibilityIdentifier("source-move-keep")
                 Spacer()
-                if flow.busy { ProgressView().controlSize(.small).accessibilityLabel("Moving") }
+                if flow.busy { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Moving") }
                 Button("Move") { Task { await flow.confirmMove()
                     await store.refresh(reportFailure: false)
                 } }

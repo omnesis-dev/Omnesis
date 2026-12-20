@@ -43,10 +43,20 @@ describe("audit caller logos", () => {
   test.each([
     ["Muse", "muse"],
     ["ChatGPT", "chatgpt"],
-    ["Claude Code", "claude-code"],
+    ["Muse 4", "muse"],
     ["Claude", "claude-apps"],
   ])("draws the %s logo from the app that signed in", (clientName, id) => {
     expect(externalAgentAppIcon({ externalAgent: { clientName } })).toBe(AGENT_ICONS[id]);
+  });
+
+  test.each(["Claude Code", "Claude Code 4", "claude_cli_7"])("uses Anthropic for the coding client %s", (clientName) => {
+    expect(renderCaller({ externalAgent: { clientName } })).toContain("/model-logos/anthropic.svg");
+  });
+
+  test("never treats owner labels or loosely similar client names as app identities", () => {
+    expect(externalAgentAppIcon({ externalAgent: { displayName: "Claude Code 4", narrativeName: "Muse 2" } })).toBeNull();
+    expect(externalAgentAppIcon({ principalName: "Muse 2", connectionName: "Claude Code" })).toBeNull();
+    expect(externalAgentAppIcon({ clientName: "Muse helper 2" })).toBeNull();
   });
 
   test("draws the Muse logo for a Direct session carrying the app name", () => {

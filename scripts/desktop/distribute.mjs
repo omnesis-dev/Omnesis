@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashFile, inventoryBundle, refreshRuntimeInventory } from "./native-inventory.mjs";
+import { stageInstallerLayout } from "./dmg-layout.mjs";
 import { parseArguments } from "./arguments.mjs";
 import { assertReleaseApplication } from "./release-application.mjs";
 
@@ -164,8 +165,9 @@ export async function distribute({
       exec("spctl", ["--assess", "--type", "execute", "--verbose=2", app]);
     }
     const volume = join(temporary, "volume");
-    await cp(app, join(volume, basename(app)), { recursive: true, verbatimSymlinks: true });
+    await cp(app, join(volume, "Omnesis.app"), { recursive: true, verbatimSymlinks: true });
     await symlink("/Applications", join(volume, "Applications"));
+    await stageInstallerLayout(volume);
     // -ov is intentionally absent: no existing artifact is replaced.
     exec("hdiutil", [
       "create",

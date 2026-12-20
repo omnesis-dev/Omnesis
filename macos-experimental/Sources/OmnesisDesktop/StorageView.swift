@@ -12,6 +12,7 @@ struct DesktopStorageView: View {
     @State private var snapshot: DesktopStorageSnapshot?
     @State private var quota = ""
     @State private var noQuota = true
+    @State private var draft: RetentionChange?
     @State private var retentionChange: RetentionChange?
     @State private var target = "backups"
     @State private var before = Calendar.current.date(byAdding: .month, value: -3, to: Date()) ?? Date()
@@ -26,6 +27,8 @@ struct DesktopStorageView: View {
         let sourceId: String
         let name: String
         let days: Int?
+        let previous: Int?
+        let openedAt = Date()
         var id: String {
             sourceId
         }
@@ -49,6 +52,10 @@ struct DesktopStorageView: View {
     private func content(recordingReview: DesktopRecordingReviewContent) -> some View {
         DesktopSettingsPane {
             recordingReview
+            if store.state.mode == "joined" {
+                Text("Disk space is measured on the computer hosting your library. Size limits and history settings apply to all connected devices.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            }
             usageCard
             DesktopSection(
                 title: "Size limit",
@@ -88,6 +95,10 @@ struct DesktopStorageView: View {
             every: { snapshot?.cleanupJobs.contains(where: \.active) == true ? .seconds(3) : .seconds(60) },
             id: context?.id
         ) { if !working { await refresh() } }
+        .onChange(of: context?.id) {
+            draft = nil
+            retentionChange = nil
+        }
         .confirmationDialog(
             retentionChange?.days == nil ? "Keep all history from \(retentionChange?.name ?? "this source")?"
                 : "Remove history older than \(retentionChange.map { Self.label(days: $0.days) } ?? "")?",
@@ -96,6 +107,7 @@ struct DesktopStorageView: View {
         ) { change in
             Button(change.days == nil ? "Keep everything" : "Remove older history", role: change.days == nil ? nil : .destructive) {
                 retentionChange = nil
+                draft = nil
                 context?.run { _ in await saveRetention(change) }
             }
             .accessibilityIdentifier("storage-confirm-retention")
@@ -178,6 +190,9 @@ struct DesktopStorageView: View {
                     ForEach(Array(store.sources.enumerated()), id: \.element.id) { index, source in
                         if index > 0 { DesktopRowSeparator() }
                         retentionRow(source, sizes: sizes)
+                        if let draft, draft.sourceId == source.id {
+                            review(draft)
+                        }
                     }
                 }
             }
@@ -191,6 +206,7 @@ struct DesktopStorageView: View {
         let current = snapshot?.retention.first { $0.sourceId == source.id }?.maxAgeDays
         let size = sizes.map { ByteCountFormatter.string(fromByteCount: $0[source.id] ?? 0, countStyle: .file) }
         let detail = [account, size].compactMap(\.self).joined(separator: " · ")
+        let selected = draft?.sourceId == source.id ? draft?.days : current
         let choices = Self.retentionChoices.contains(current) ? Self.retentionChoices : Self.retentionChoices + [current]
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
             DesktopIdentityIcon(art: identity.art, size: 24)
@@ -202,8 +218,11 @@ struct DesktopStorageView: View {
             }
             Spacer()
             Picker("Keep history from \(name)", selection: Binding(
-                get: { current },
-                set: { days in if days != current { retentionChange = RetentionChange(sourceId: source.id, name: name, days: days) } }
+                get: { selected },
+                set: { days in
+                    let label = [name, account].compactMap { $0 }.joined(separator: " · ")
+                    draft = days == current ? nil : RetentionChange(sourceId: source.id, name: label, days: days, previous: current)
+                }
             )) {
                 ForEach(choices, id: \.self) { days in Text(Self.label(days: days)).tag(days) }
             }
@@ -212,6 +231,30 @@ struct DesktopStorageView: View {
             .accessibilityIdentifier("storage-retention-" + source.id)
         }
         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+    }
+
+    private func review(_ change: RetentionChange) -> some View {
+        let current = snapshot?.retention.first { $0.sourceId == change.sourceId }?.maxAgeDays
+        return VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            if current != change.previous {
+                DesktopInlineNotice(tone: .error, text: "This history limit changed elsewhere. Cancel and choose again.")
+            } else {
+                DesktopRetentionPreview(
+                    preview: readProblem == nil ? snapshot?.retentionPreview(sourceId: change.sourceId, days: change.days, now: change.openedAt) : nil,
+                    current: Self.label(days: current), days: change.days
+                )
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { draft = nil }.buttonStyle(DesktopButtonStyle())
+                Button("Review change…") { retentionChange = change }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
+                    .disabled(working || current != change.previous || readProblem != nil)
+                    .accessibilityIdentifier("storage-review-retention")
+            }
+        }
+        .padding(.horizontal, DesktopDesignTokens.Space.medium)
+        .padding(.bottom, DesktopDesignTokens.Space.medium)
     }
 
     static func label(days: Int?) -> String {
@@ -317,7 +360,12 @@ struct DesktopStorageView: View {
     }
 
     private func saveRetention(_ change: RetentionChange) async {
-        guard let context, context.isCurrent else { return }
+        guard let context, context.isCurrent, !working else { return }
+        guard let latest = snapshot, readProblem == nil, store.sources.contains(where: { $0.id == change.sourceId }),
+              latest.retention.first(where: { $0.sourceId == change.sourceId })?.maxAgeDays == change.previous else {
+            problem = "Storage settings changed. Check the current history limit and try again."
+            return
+        }
         working = true
         notice = nil
         problem = nil

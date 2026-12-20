@@ -1956,54 +1956,99 @@ a:hover { text-decoration: underline; }
   flex-wrap: wrap;
 }
 
-/* Source chips under the search box: one row that scrolls sideways rather
-   than wrapping, so a long list of sources never pushes the results down. */
+/* Only chosen sources take up space beside the picker. The full list scrolls
+   independently and stays anchored as the search results update. */
 .search-source-chips {
   display: flex;
-  gap: 6px;
-  margin-top: 10px;
-  /* The end padding lets the last chip scroll clear of the fade that hints
-     at chips beyond the edge. */
-  padding: 0 24px 4px 0;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-.search-source-chip {
-  flex: 0 0 auto;
-  display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-family: var(--font-sans);
+  min-width: 0;
+}
+.search-source-picker { position: relative; }
+.search-source-chips button,
+.search-source-find {
+  font: inherit;
   font-size: 13px;
-  line-height: 1.4;
-  white-space: nowrap;
+  color: var(--text-primary);
+  border: 0;
+  background: none;
+}
+.search-source-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 7px;
   cursor: pointer;
-  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
 }
-.search-source-chip:hover {
-  border-color: var(--accent);
-  color: var(--text-primary);
-}
-.search-source-chip:focus-visible {
+.search-source-chips button:hover { background: var(--bg-hover); }
+.search-source-chips button:focus-visible,
+.search-source-find:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
-.search-source-chip.selected {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, var(--bg-secondary));
-  color: var(--text-primary);
+.search-source-chips .search-source-trigger {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  font-weight: 500;
 }
-.search-source-chip .source-icon {
-  flex-shrink: 0;
+.search-source-trigger[aria-expanded="true"] { border-color: var(--accent); }
+.search-source-chips .search-source-chip {
+  padding: 3px 9px;
+  min-height: 24px;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-secondary));
+  border-radius: 999px;
+}
+.search-source-chip svg,
+.search-source-chips .search-source-clear { color: var(--text-secondary); }
+.search-source-label {
+  flex: 1;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.search-source-popup {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 20;
+  width: min(296px, 100vw - 48px);
+  box-sizing: border-box;
+  padding: 6px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+.search-source-find {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+}
+.search-source-options {
+  max-height: min(330px, 45dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 5px;
+}
+.search-source-chips .search-source-option {
+  width: 100%;
+  min-height: 36px;
+  gap: 10px;
+}
+.search-source-option[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.search-source-option svg { color: var(--accent); }
+.search-source-empty { color: var(--text-secondary); padding: 12px; font-size: 13px; }
+@media (pointer: coarse) {
+  .search-source-chips button { min-height: 44px; }
+  .search-source-find { font-size: 16px; }
 }
 
 /* Segmented control — a connected row of mutually exclusive options. */
@@ -9192,6 +9237,22 @@ p.privacy-diff-note {
   border: 1px solid rgba(210, 153, 34, 0.55);
   color: var(--text-primary);
 }
+.sources-banner-v2.needs-access > summary,
+.source-notice-diagnostics > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.sources-banner-v2.needs-access > summary .source-icon-wrap {
+  vertical-align: middle;
+  margin-inline-end: 6px;
+}
+.sources-banner-v2.needs-access > .reauth-banner-text { margin-top: 6px; }
+.source-notice-diagnostics {
+  margin: 6px 0 0 19px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.source-notice-diagnostics .source-notice-entry-detail { margin-left: 0; }
 .remediation-actions {
   display: flex;
   flex-wrap: wrap;

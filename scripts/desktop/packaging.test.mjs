@@ -17,7 +17,7 @@ import {
 } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { assertNodeRuntimeSupported } from "@omnesis/core/runtime-node";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { stagePinnedDuckDbExtensions } from "./pinned-extensions.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -906,7 +906,33 @@ test("isolated release Keychain is used for every signature and both notarizatio
           : "dev.omnesis.desktop",
         OmnesisBuildConfiguration: "Release",
       });
-    if (command === "hdiutil") writeFileSync(args.at(-1), "invented notarized installer");
+    if (command === "hdiutil") {
+      const volume = args[args.indexOf("-srcfolder") + 1];
+      expect(args[args.indexOf("-volname") + 1]).toBe("Omnesis");
+      expect(readlinkSync(join(volume, "Applications"))).toBe("/Applications");
+      const layout = readFileSync(join(volume, ".DS_Store"));
+      expect(layout.includes("{{180, 160}, {520, 286}}")).toBe(true);
+      expect(layout.includes("icvltypeicnv")).toBe(true);
+      for (const component of ["Red", "Green", "Blue"]) {
+        expect(layout.includes(`backgroundColor${component}`)).toBe(true);
+      }
+      expect(layout.includes("Omnesis:.install.tiff")).toBe(true);
+      expect(readFileSync(join(volume, ".install.tiff")).subarray(0, 4).toString("hex")).toBe(
+        "49492a00",
+      );
+      for (const [name, x] of [
+        ["Omnesis.app", 116],
+        ["Applications", 404],
+      ]) {
+        // Finder records icon positions after a UTF-16BE name and a 16-byte Iloc blob header.
+        const key = Buffer.concat([Buffer.from(name, "utf16le").swap16(), Buffer.from("Ilocblob")]);
+        const offset = layout.indexOf(key);
+        expect(offset).toBeGreaterThan(0);
+        expect(layout.readUInt32BE(offset + key.length + 4)).toBe(x);
+        expect(layout.readUInt32BE(offset + key.length + 8)).toBe(137);
+      }
+      writeFileSync(args.at(-1), "invented notarized installer");
+    }
   };
   await expect(
     distribute({

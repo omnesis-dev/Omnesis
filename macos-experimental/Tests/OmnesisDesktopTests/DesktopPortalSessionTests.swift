@@ -7,6 +7,24 @@ import Foundation
 import XCTest
 
 final class DesktopPortalSessionTests: XCTestCase {
+    func testJoinedEditsUseThePairedHTTPSOriginInsteadOfTheBearerProxy() async throws {
+        let fixture = try PortalFixture(joined: true) { request in
+            request.url?.path == "/portal/api/login" ? .login(cookie: "s1", csrf: "t1") : .json("{}")
+        }
+        defer { fixture.cleanup() }
+        try await fixture.api.ownerMutate("PATCH", "admin/access/levels/l1", body: ["expectedRevision": 1])
+        try await fixture.api.ownerMutate("PATCH", "admin/privacy/policies/p1", body: ["name": "Policy"])
+        let requests = fixture.requests
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertEqual(fixture.api.connection.url.host, "127.0.0.1")
+        for request in requests {
+            XCTAssertEqual(request.url?.host, fixture.api.connection.capture?.url.host)
+            XCTAssertEqual(request.url?.scheme, "https")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        }
+        XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "X-Omnesis-CSRF"), "t1")
+    }
+
     func testSignsInOnceThenSendsTheSessionAndItsTokenWithoutTheBearer() async throws {
         let fixture = try PortalFixture { request in
             switch request.url?.path {
@@ -155,15 +173,20 @@ final class PortalFixture: @unchecked Sendable {
     private var seen: [URLRequest] = []
     fileprivate let reply: (URLRequest) -> Reply
 
-    init(reply: @escaping (URLRequest) -> Reply) throws {
+    init(joined: Bool = false, reply: @escaping (URLRequest) -> Reply) throws {
         self.reply = reply
         host = "portal-\(UUID().uuidString.lowercased()).example.com"
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [PortalFixtureProtocol.self]
         session = URLSession(configuration: config)
+        let pin = String(repeating: "a", count: 64)
+        let remote = #"""
+        {"url":"http://127.0.0.1:17922","token":"invented-token","capture":{
+          "url":"https://\#(host)","fingerprint":"\#(pin)","spkiFingerprint":"\#(pin)"}}
+        """#
         let connection = try JSONDecoder().decode(
             DesktopConnection.self,
-            from: Data(#"{"url":"https://\#(host)","token":"invented-token"}"#.utf8)
+            from: Data((joined ? remote : #"{"url":"https://\#(host)","token":"invented-token"}"#).utf8)
         )
         api = try DesktopAPI(connection: connection, sessionOverride: session)
         PortalFixtureProtocol.fixtures.withLock { $0[host] = self }

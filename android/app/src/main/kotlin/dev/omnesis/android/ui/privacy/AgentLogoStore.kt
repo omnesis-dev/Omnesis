@@ -58,7 +58,11 @@ class AgentLogoStore @Inject constructor(private val session: SessionManager) {
                             .takeIf { it.trimStart().startsWith("<svg") }.orEmpty()
                     }
                 }.getOrDefault("")
-                if (session.session === current) _logos.value = _logos.value + (logo.key to art)
+                // Several downloads can finish together. Publish under the same lock as the
+                // gateway reset so a late completion cannot drop a sibling mark or cross sessions.
+                synchronized(requested) {
+                    if (gateway === current && session.session === current) _logos.value = _logos.value + (logo.key to art)
+                }
             }
         }
     }

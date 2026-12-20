@@ -251,8 +251,8 @@ struct DesktopNotesView: View {
                 }
                 .disabled(context == nil || model.refreshing || model.loadingMore)
             }
-            if !model.loaded {
-                DesktopLoadingRows(count: 3)
+            if !model.loaded || (model.refreshing && model.notes.isEmpty && model.failure != nil) {
+                DesktopLoadingRows(count: 3, style: .cards)
             } else if model.notes.isEmpty, model.failure == nil {
                 DesktopEmptyState(
                     symbol: "text.bubble",
@@ -267,6 +267,7 @@ struct DesktopNotesView: View {
                 }
             }
             if let failure = model.olderFailure { DesktopInlineFailure(message: failure) }
+            if model.loadingMore { DesktopLoadingRows(count: 1, style: .cards) }
             if model.canLoadMore {
                 Button(model.loadingMore ? "Loading older notes…" : "Show older notes") {
                     context?.run { scope in await model.loadMore(context: scope) }
@@ -337,7 +338,7 @@ struct DesktopNotesView: View {
                 } label: {
                     if model.saving {
                         HStack(spacing: DesktopDesignTokens.Space.small) {
-                            ProgressView().controlSize(.small)
+                            DesktopActivityIndicator().controlSize(.small)
                             Text("Saving…")
                         }
                     } else {
@@ -420,7 +421,7 @@ struct DesktopNotesView: View {
                         }
                     } label: {
                         HStack(spacing: DesktopDesignTokens.Space.small) {
-                            if saving { ProgressView().controlSize(.small) }
+                            if saving { DesktopActivityIndicator().controlSize(.small) }
                             Text(saving ? "Saving…" : "Save")
                         }
                     }
@@ -489,7 +490,7 @@ struct DesktopNoteRow: View {
             }
             Spacer(minLength: DesktopDesignTokens.Space.small)
             if deleting {
-                ProgressView().controlSize(.small).accessibilityLabel("Deleting")
+                DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Deleting")
             } else {
                 if let status { DesktopStatusBadge(kind: status.0, label: status.1, compact: true) }
                 DesktopRowMenu(label: "Note actions") {

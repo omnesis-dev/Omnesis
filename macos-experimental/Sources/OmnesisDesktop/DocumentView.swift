@@ -87,14 +87,9 @@ struct DesktopDocumentView: View {
                 header
                 if case let .failed(message) = actions.phase("delete") { DesktopInlineFailure(message: message) }
                 if loading, content == nil {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(0 ..< 6, id: \.self) { index in
-                            RoundedRectangle(cornerRadius: 3).fill(DesktopTheme.selected)
-                                .frame(maxWidth: index == 5 ? 260 : .infinity).frame(height: 10)
-                        }
-                    }
-                    .accessibilityElement().accessibilityLabel("Opening the source document…")
-                    .accessibilityIdentifier("chat-document-loading")
+                    DesktopLoadingRows(count: 6, style: .detail)
+                        .accessibilityLabel("Opening the source document…")
+                        .accessibilityIdentifier("chat-document-loading")
                 }
                 if let error {
                     DesktopStatusCard(kind: .attention, title: error).accessibilityIdentifier("chat-document-error")
@@ -150,7 +145,7 @@ struct DesktopDocumentView: View {
         if let document {
             ToolbarItem {
                 if actions.isWorking("delete") {
-                    ProgressView().controlSize(.small).help("Deleting…").accessibilityLabel("Deleting…")
+                    DesktopActivityIndicator().controlSize(.small).help("Deleting…").accessibilityLabel("Deleting…")
                 } else {
                     Menu {
                         Button("Copy Document ID", systemImage: "doc.on.doc") {
@@ -167,7 +162,8 @@ struct DesktopDocumentView: View {
                             Divider()
                             Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
                         }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { DesktopMoreIcon() }
+                        .menuIndicator(.hidden)
                         .help("More").accessibilityLabel("More actions")
                         .accessibilityIdentifier("document-more")
                 }

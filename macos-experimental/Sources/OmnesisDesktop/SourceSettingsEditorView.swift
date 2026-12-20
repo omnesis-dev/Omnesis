@@ -61,7 +61,7 @@ struct DesktopSourceSettingsEditorView: View {
                 Button(SourceSettingsCopy.discard) { editor.discard() }
                     .accessibilityIdentifier("source-settings-omnesis-discard")
                 Spacer()
-                if editor.saving { ProgressView().controlSize(.small).accessibilityLabel(SourceSettingsCopy.saving) }
+                if editor.saving { DesktopActivityIndicator().controlSize(.small).accessibilityLabel(SourceSettingsCopy.saving) }
                 if !labels.isEmpty {
                     Button(SourceSettingsCopy.saveAndResync) { save(resync: true) }
                         .disabled(!editor.canSave).accessibilityIdentifier("source-settings-omnesis-save-resync")

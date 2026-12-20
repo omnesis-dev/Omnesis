@@ -143,6 +143,8 @@ struct DesktopSourceStatus: Equatable {
         }
         switch health.state {
         case "synced", "completed": return Self(kind: .ready, label: "Up to date")
+        // A push source can stay idle between deliveries even after it has sent many items.
+        case "idle" where source.pushBased == true: return Self(kind: .ready, label: "Automatic")
         case "idle": return Self(kind: .working, label: "Awaiting sync")
         case "rate-limited": return Self(kind: .working, label: "Retrying soon")
         case "paused": return Self(kind: .paused, label: "Paused")
@@ -211,9 +213,7 @@ enum DesktopSourceText {
     }
 
     static func date(_ stamp: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+        DesktopFriendlyDate.parse(stamp)
     }
 
     /// One plain sentence for a failed request. Messages Omnesis wrote for people pass through;

@@ -17,9 +17,10 @@ import Foundation
 /// One renderable tool call of a stored attempt: the `{tool,args,result}`
 /// record the shared card reads, plus the part JSON itself behind the raw
 /// affordance.
-struct AgentTraceToolCall: Equatable, Sendable {
-    let tool: String
-    let record: JSONValue
+public struct AgentTraceToolCall: Equatable, Sendable {
+    public let toolCallId: String
+    public let tool: String
+    public let record: JSONValue
     let rawPart: JSONValue
 }
 
@@ -37,7 +38,7 @@ private let agentTraceSilentTools: Set<String> = ["annotate", "cite_record", "an
 /// thinking) are shown elsewhere; citation calls render nothing per the
 /// portal, pending or settled; malformed parts — no object, no kind, no tool
 /// call id — are skipped rather than rendered as anonymous cards.
-func agentTraceToolCalls(_ trace: PrivacyAgentTrace) -> [AgentTraceToolCall] {
+public func agentTraceToolCalls(_ trace: PrivacyAgentTrace) -> [AgentTraceToolCall] {
     agentTraceToolCalls(messages: trace.messages)
 }
 
@@ -78,13 +79,13 @@ func agentTraceToolCalls(messages: [PrivacyAgentTraceMessage]) -> [AgentTraceToo
         if let args = use.args { record["args"] = args }
         if let result = results[toolCallId] { record["result"] = result }
         let paired: JSONValue = .object(record)
-        return AgentTraceToolCall(tool: use.tool, record: paired, rawPart: paired)
+        return AgentTraceToolCall(toolCallId: toolCallId, tool: use.tool, record: paired, rawPart: paired)
     }
 }
 
 /// "Attempt N · provider / model", plus the terminal stop reason when the
 /// gateway recorded one — the portal's attempt summary line verbatim.
-func agentTraceAttemptTitle(_ trace: PrivacyAgentTrace) -> String {
+public func agentTraceAttemptTitle(_ trace: PrivacyAgentTrace) -> String {
     var title = "Attempt \(trace.attempt) · \(trace.provider) / \(trace.model)"
     if let reason = trace.terminalStopReason, !reason.isEmpty {
         title += " · \(reason)"
@@ -94,7 +95,7 @@ func agentTraceAttemptTitle(_ trace: PrivacyAgentTrace) -> String {
 
 /// The bounded-view note for attempts the projection omitted — the portal's
 /// wording verbatim.
-func agentTraceOmittedAttemptsNote(_ count: Int) -> String {
+public func agentTraceOmittedAttemptsNote(_ count: Int) -> String {
     count == 1
         ? "1 additional stored attempt could not be shown in this bounded view."
         : "\(count) additional stored attempts could not be shown in this bounded view."
@@ -102,7 +103,7 @@ func agentTraceOmittedAttemptsNote(_ count: Int) -> String {
 
 /// The per-attempt incompleteness note — the portal's wording verbatim. Nil
 /// when the attempt is complete.
-func agentTraceTruncatedNote(_ trace: PrivacyAgentTrace) -> String? {
+public func agentTraceTruncatedNote(_ trace: PrivacyAgentTrace) -> String? {
     guard trace.truncated else { return nil }
     if let omitted = trace.omittedParts, omitted > 0 {
         return omitted == 1

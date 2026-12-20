@@ -10,7 +10,7 @@
 
 import { html } from "htm/preact";
 import { useMemo } from "preact/hooks";
-import { sourceLabel } from "../lib/format.js";
+import { sourceIcon, sourceIconUrl, sourceLabel } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
 import { groupRemediationsByDevice } from "./remediation-grouping.js";
 
@@ -20,14 +20,26 @@ import { groupRemediationsByDevice } from "./remediation-grouping.js";
  */
 export function RemediationCard({ group, deviceName, device }) {
   const { remediation, affectedSourceIds } = group;
+  // Several accounts can share one remedy and the same artwork. Keep every
+  // source in the expanded list but show each distinct icon only once.
+  const icons = new Map();
+  for (const id of affectedSourceIds) {
+    const url = sourceIconUrl(id);
+    if (!icons.has(url)) icons.set(url, id);
+  }
   const needsPairing = device?.revokedAt && device?.needsPairing;
   const devicePath = `/portal/settings/devices?device=${encodeURIComponent(group.deviceId)}`;
   const steps = [...remediation.steps];
   if (remediation.restartRequired) steps.push(t("content.remediation.restartCollector"));
   return html`
-    <div class="sources-banner-v2 needs-access">
-      <div class="reauth-banner-text">
+    <details class="sources-banner-v2 needs-access">
+      <summary>
+        ${[...icons.values()].map((id) => html`
+          <span key=${id} class="source-icon-wrap" aria-hidden="true" title=${sourceLabel(id)}>${sourceIcon(id)}</span>
+        `)}
         <strong>${t("content.remediation.summaryOnDevice", { summary: remediation.summary, device: deviceName })}</strong>
+      </summary>
+      <div class="reauth-banner-text">
         <div class="reauth-banner-sources">
           ${t("content.remediation.sourcesWaiting", { count: affectedSourceIds.length, noun: t(affectedSourceIds.length === 1 ? "content.reauth.sourceSingular" : "content.reauth.sourcePlural") })}${" "}
           ${affectedSourceIds.map((id, i) => html`
@@ -52,7 +64,7 @@ export function RemediationCard({ group, deviceName, device }) {
           </div>
         `}
       </div>
-    </div>
+    </details>
   `;
 }
 

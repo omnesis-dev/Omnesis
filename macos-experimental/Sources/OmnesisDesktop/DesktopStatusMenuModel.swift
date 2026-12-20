@@ -19,6 +19,12 @@ struct DesktopStatusMenuModel: Equatable {
         /// Sources collecting right now, by name.
         var syncing: [String] = []
         var itemCount: Int?
+        var sourceCount: Int?
+        var enabledCount: Int?
+        var sourceMetadataFailed = false
+        var healthFailed = false
+        var synced = false
+        var pauseInProgress = false
         /// Sources this Mac collects, enabled or paused.
         var localSources = 0
         /// Includes shared sources even when this Mac cannot pause them on its own.
@@ -31,6 +37,10 @@ struct DesktopStatusMenuModel: Equatable {
 
     enum Target: Equatable { case setup, sources }
 
+    let location: String
+    let sourceSummary: String?
+    let pauseInProgress: Bool
+    let paused: Bool
     let status: String
     /// Where choosing the status line goes; nil when it is information only.
     let statusTarget: Target?
@@ -49,6 +59,17 @@ struct DesktopStatusMenuModel: Equatable {
     init(_ facts: Facts) {
         let open = facts.libraryOpen
         libraryOpen = open
+        location = open ? (facts.home ? "Running locally" : "Connected to remote library") : facts.library.label
+        pauseInProgress = facts.pauseInProgress
+        paused = facts.paused
+        if !open {
+            sourceSummary = nil
+        } else if let count = facts.sourceCount, let enabled = facts.enabledCount {
+            let sources = count == 1 ? "1 source" : "\(count.formatted()) sources"
+            sourceSummary = count == 0 ? "No sources added" : "\(sources) · \(enabled.formatted()) enabled"
+        } else {
+            sourceSummary = facts.sourceMetadataFailed ? "Source count unavailable" : "Checking sources…"
+        }
         if facts.library.needsPerson {
             status = "Needs you: \(facts.setupAttention ?? facts.library.label)"
             statusTarget = .setup
@@ -57,6 +78,10 @@ struct DesktopStatusMenuModel: Equatable {
             status = facts.sourcesNeedingYou.count == 1
                 ? "Needs you: \(first)"
                 : "Needs you: \(facts.sourcesNeedingYou.count) sources"
+            statusTarget = .sources
+            statusKind = .attention
+        } else if open, facts.healthFailed || facts.sourceMetadataFailed {
+            status = "Source status unavailable"
             statusTarget = .sources
             statusKind = .attention
         } else if open, facts.paused {
@@ -68,7 +93,8 @@ struct DesktopStatusMenuModel: Equatable {
             statusTarget = nil
             statusKind = .working
         } else if open, facts.library.kind == .ready {
-            status = facts.itemCount.map { "Up to date · \(Self.items($0))" } ?? "Up to date"
+            let summary = facts.synced ? "Last sync complete" : "Library ready"
+            status = facts.itemCount.map { "\(summary) · \(Self.items($0))" } ?? summary
             statusTarget = nil
             statusKind = .ready
         } else {
@@ -77,7 +103,7 @@ struct DesktopStatusMenuModel: Equatable {
             statusKind = facts.library.kind
         }
         needsYou = statusKind == .attention || statusKind == .failed
-        canSync = open && !facts.paused && facts.library.kind == .ready
+        canSync = open && !facts.paused && facts.library.kind == .ready && (facts.enabledCount ?? 0) > 0
         if !open {
             quitNote = "Quitting closes the app on this Mac."
         } else if facts.home {

@@ -438,6 +438,16 @@ final class DesktopAskStateTests: XCTestCase {
             let height = clip.bounds.height
             changes.reset(height)
             if naturalBottomOnly {
+                // A burst of small deltas must keep the same scroll hierarchy, viewport and
+                // follow state. The native frame observer alone follows the formatted text.
+                for token in [" A", " new", " **short", " line", "**", "."] {
+                    await stream(token)
+                    try await Task.sleep(for: .milliseconds(20))
+                    XCTAssertTrue(scroll.documentView === document)
+                    XCTAssertEqual(clip.bounds.height, height, accuracy: 1)
+                    XCTAssertNil(try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting))
+                }
+                try await wait("native-end-after-token-burst", isAtEnd)
                 for cycle in 0 ..< 2 {
                     await stream(
                         " Additional fictional draft text arrives while an earlier note is being read. It must not move the reader away from that note."

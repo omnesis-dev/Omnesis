@@ -7,9 +7,9 @@ import { BACKGROUND_RATE_LIMIT_PATIENCE } from "@omnesis/core";
 
 import { waitForAnswerSubmission } from "../mcp/answer-wait.js";
 import { directWriteGate } from "../write-gate.js";
-import { LiveAnswerTranscripts } from "./answer-live.js";
 import { AgentError } from "../agent/service.js";
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
+import { LiveAnswerTranscripts } from "./answer-live.js";
 import {
   AnswerCapacityError,
   AnswerCandidateLimitError,

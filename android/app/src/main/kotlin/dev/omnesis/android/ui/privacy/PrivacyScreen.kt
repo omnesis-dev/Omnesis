@@ -128,6 +128,9 @@ fun PrivacyScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val directState = directVm?.state?.collectAsStateWithLifecycle()?.value ?: DirectAuditUiState(loading = false, unavailable = true)
     val logos by vm.logos.collectAsStateWithLifecycle()
+    LaunchedEffect(vm, state.exchanges, state.subscriptionApprovals, state.watchActivity, directState.sessions) {
+        vm.ensureLogos(state, directState)
+    }
     CompositionLocalProvider(LocalAgentLogos provides logos) {
         PrivacyContent(
             state = state,
@@ -333,7 +336,7 @@ private fun AuditTimelinePane(
     var outcome by rememberSaveable { mutableStateOf(initialOutcome) }
     val view = auditTimelineView(state, directState, kind, agent, outcome)
     // An agent no loaded row names any longer (a refresh dropped it) stops narrowing the timeline.
-    LaunchedEffect(view.agents) { if (agent != null && agent !in view.agents) agent = null }
+    LaunchedEffect(view.agents) { if (agent?.let { it !in view.agents } == true) agent = null }
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
@@ -537,7 +540,7 @@ private fun AuditTimelineControls(
 
 /** "Agent: All agents ▾" — every agent named by a loaded row, the way the portal's menu offers them. */
 @Composable
-private fun AgentFilterMenu(agents: List<String>, selected: String?, onSelect: (String?) -> Unit) {
+private fun AgentFilterMenu(agents: Map<String, AuditCaller>, selected: String?, onSelect: (String?) -> Unit) {
     val c = OmTheme.colors
     var open by remember { mutableStateOf(false) }
     val current = selected?.takeIf { it in agents }
@@ -552,6 +555,7 @@ private fun AgentFilterMenu(agents: List<String>, selected: String?, onSelect: (
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Agent", fontSize = 13.sp, color = c.textMuted)
+            current?.let { AgentMark(agents.getValue(it)) }
             Text(
                 current ?: "All agents",
                 fontSize = 13.sp,
@@ -564,13 +568,16 @@ private fun AgentFilterMenu(agents: List<String>, selected: String?, onSelect: (
             Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(16.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            (listOf<String?>(null) + agents).forEach { name ->
+            (listOf<String?>(null) + agents.keys).forEach { name ->
                 DropdownMenuItem(
                     text = {
-                        Text(
-                            name ?: "All agents",
-                            fontWeight = if (name == current) FontWeight.SemiBold else FontWeight.Normal,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                            if (name != null) AgentMark(agents.getValue(name))
+                            Text(
+                                name ?: "All agents",
+                                fontWeight = if (name == current) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        }
                     },
                     onClick = {
                         open = false

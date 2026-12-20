@@ -241,8 +241,9 @@ final class DesktopPushedSourceTests: XCTestCase {
         XCTAssertEqual(problem.steps.count, 2)
         XCTAssertEqual(
             problem.summary(device: "Maya’s iPhone"),
-            "On Maya’s iPhone: Health access was turned off. Turn it back on in the Health app."
+            "On Maya’s iPhone: Health access was turned off."
         )
+        XCTAssertEqual(problem.detail, "Turn it back on in the Health app.")
     }
 
     func testProblemFromAStructuredRemedyListsItsStepsProgramAndRestart() throws {
@@ -253,9 +254,34 @@ final class DesktopPushedSourceTests: XCTestCase {
         let source = try decode(DesktopSource.self, #"{"id":"files:projects","type":"files","accountId":"Projects","enabled":true,"deviceId":"studio"}"#)
         let problem = try XCTUnwrap(DesktopSourceProblem.of(health, source: source))
         XCTAssertEqual(problem.title, "Allow Omnesis to read this folder.")
+        XCTAssertEqual(problem.detail, "Operation not permitted")
+        XCTAssertFalse(problem.summary(device: "Studio").contains("Operation not permitted"))
         XCTAssertEqual(problem.executable, "/usr/local/bin/node")
         XCTAssertEqual(problem.steps.last, "Then restart Omnesis on that computer.")
         XCTAssertEqual(problem.deviceId, "studio")
+    }
+
+    func testOneRemedyPerComputerKeepsEachSourceAndSeparateSignInActions() throws {
+        func row(_ id: String, _ device: String, signIn: Bool = false) throws -> DesktopSourceRow {
+            let source = try decode(
+                DesktopSource.self,
+                #"{"id":"\#(id)","type":"files","accountId":"work","enabled":true,"deviceId":"\#(device)"}"#
+            )
+            let health = try decode(
+                DesktopSourceHealth.self,
+                #"{"sourceId":"\#(id)","state":"error","errorMessage":"\#(id) failed","remediation":{"summary":"Grant access","steps":["Open Settings"]}}"#
+            )
+            return DesktopSourceRow(
+                source: source, account: nil, identity: DesktopSourceIdentity(type: "files", name: "Files", art: DesktopIdentityArt()),
+                status: DesktopSourceStatus(kind: .failed, label: "Error", problem: signIn ? .signIn(deviceId: device) : .failed),
+                health: health
+            )
+        }
+        let groups = try DesktopSourceProblemGroup.groups([
+            row("one", "desk"), row("two", "laptop"), row("three", "desk"), row("four", "desk", signIn: true),
+        ])
+        XCTAssertEqual(groups.map(\.id), ["one", "two", "four"])
+        XCTAssertEqual(groups.first?.others.map(\.id), ["three"])
     }
 
     func testHealthySourceHasNoProblem() throws {
@@ -317,19 +343,58 @@ final class DesktopPushedSourceTests: XCTestCase {
         XCTAssertEqual(store.sourceIdentity("apple-health:phone").name, "Apple Health")
         XCTAssertEqual(store.sourceIdentity("apple-health:phone").art.color, "#FF2D55")
         let statuses = try [decode(DesktopSourceHealth.self, Self.phoneHealth)]
-        try await DesktopSnapshotRenderer.render(
+        try await DesktopSnapshotRenderer.renderVisibleWindow(
             NavigationStack {
                 DesktopSourcesView(initialHealth: DesktopSourceHealthMonitor(initialStatuses: statuses), observeHealth: false)
-            }.environment(store),
+            }.environment(store).background(DesktopTheme.canvas),
             name: "sources-phone-problem",
-            size: CGSize(width: 1000, height: 720)
+            size: CGSize(width: 900, height: 600)
         ) { hosting in
-            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-problem-apple-health:phone", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Apple Health stopped collecting", in: hosting))
+            let card = try DesktopAccessibilityDriver.element("source-problem-apple-health:phone", in: hosting)
+            XCTAssertLessThanOrEqual(card.accessibilityFrame().height, 48)
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Open Settings on the iPhone", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("On Maya’s iPhone: Health access was turned off.", in: hosting))
-            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-details-apple-health:phone", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Turn it back on in the Health app.", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Apple-health", in: hosting), "No raw type is shown")
+            for expanded in [true, false] {
+                try DesktopAccessibilityDriver.press("source-problem-toggle", in: hosting)
+                try await Task.sleep(for: .milliseconds(100))
+                XCTAssertEqual(try DesktopAccessibilityDriver.contains("Open Settings on the iPhone", in: hosting), expanded)
+            }
         }
+    }
+
+    func testBrowserWithCatalogGuideDoesNotRequestCollectorSettingsOrWaitForSync() async throws {
+        let row = #"{"id":"web:local","type":"web","accountId":"local","enabled":true,"deviceId":"browser","pushBased":true,"config":{}}"#
+        let revision = String(repeating: "a", count: 64)
+        let library = try SourceRenderFixtures.library(
+            sources: "[\(row)]",
+            devices: #"[{"id":"browser","name":"Example browser","kind":"browser"}]"#,
+            routes: ["/admin/sources/web:local": #"{"source":\#(row),"revision":"\#(revision)"}"#]
+        )
+        defer { library.close() }
+        let host = try XCTUnwrap(library.api.connection.url.host)
+        let descriptors = try decode([DesktopDescriptor].self, SourceRenderFixtures.descriptorsJSON())
+        let descriptor = try XCTUnwrap(DesktopAddSourceCatalog.browserCapture(descriptors))
+        let source = try decode(DesktopSource.self, row)
+        let flow = DesktopSourceSettingsFlow(source: source, descriptor: descriptor, api: library.api)
+        await flow.load()
+        XCTAssertNil(flow.error)
+        XCTAssertNotNil(flow.snapshot)
+        XCTAssertFalse(flow.canEditSelectedHost)
+        XCTAssertFalse(SourceRenderLibrary.received(host).contains { $0.path == "/admin/sources/descriptors" })
+        let idle = try decode(DesktopSourceHealth.self, #"{"sourceId":"web:local","state":"idle"}"#)
+        let status = DesktopSourceStatus.make(source: source, health: idle, devices: flow.devices)
+        XCTAssertEqual(status?.label, "Automatic")
+        XCTAssertEqual(status?.kind, .ready)
+        let failed = try decode(DesktopSourceHealth.self, #"{"sourceId":"web:local","state":"error"}"#)
+        XCTAssertEqual(DesktopSourceStatus.make(source: source, health: failed, devices: flow.devices)?.kind, .failed)
+    }
+
+    func testAnIdleCollectorStillWaitsForItsFirstSync() throws {
+        let row = try source(#""members":["local"]"#)
+        let idle = try decode(DesktopSourceHealth.self, #"{"sourceId":"notes:shared","state":"idle"}"#)
+        XCTAssertEqual(DesktopSourceStatus.make(source: row, health: idle, devices: [])?.label, "Awaiting sync")
     }
 
     func testPhoneSourcePageOpensWithoutACollectorDescriptionAndEveryRequestCarriesCredentials() async throws {
@@ -359,6 +424,8 @@ final class DesktopPushedSourceTests: XCTestCase {
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-problem", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("On Maya’s iPhone: Health access was turned off.", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-steps", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Open Settings on the iPhone", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Turn it back on in the Health app.", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-remove", in: hosting))
             XCTAssertNil(
                 try DesktopAccessibilityDriver.elements(in: hosting).first { $0.accessibilityIdentifier() == "source-settings-collect" },

@@ -133,6 +133,7 @@ enum DesktopStatusKind: Equatable {
 
 /// Icon and colour together, never colour alone.
 struct DesktopStatusBadge: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let kind: DesktopStatusKind
     let label: String
     var compact = false
@@ -140,7 +141,7 @@ struct DesktopStatusBadge: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: kind.symbol).font(.system(size: compact ? 11 : 12, weight: .semibold))
-                .symbolEffect(.pulse, isActive: kind == .working)
+                .symbolEffect(.pulse, isActive: !reduceMotion && kind == .working)
             Text(label).font(compact ? DesktopDesignTokens.Typography.caption.weight(.medium) : DesktopDesignTokens.Typography.metadata.weight(.medium))
                 .lineLimit(1)
         }
@@ -179,7 +180,8 @@ struct DesktopStatusCard<Actions: View>: View {
             HStack(spacing: DesktopDesignTokens.Space.small) { actions() }
         }
         .padding(DesktopDesignTokens.Space.regular)
-        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .background(kind == .attention ? DesktopTheme.warningSurface : DesktopTheme.elevated,
+                    in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(
             kind == .ready || kind == .off || kind == .paused ? DesktopTheme.border : kind.color.opacity(0.45)
         ))
@@ -299,6 +301,7 @@ struct DesktopIconTile: View {
     var badge: String?
     /// Draws the icon as a ``DesktopIconBadge``, so tiles offered side by side share one treatment.
     var badgedIcon = false
+    var symbolTint: Color?
     let action: () -> Void
     @State private var hovered = false
 
@@ -306,7 +309,17 @@ struct DesktopIconTile: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 HStack(alignment: .top) {
-                    if badgedIcon { DesktopIconBadge(art: art, size: 32) } else { DesktopIdentityIcon(art: art, size: 32) }
+                    if let symbolTint {
+                        Image(systemName: art.symbol)
+                            .font(.system(size: 21, weight: .medium))
+                            .foregroundStyle(symbolTint)
+                            .frame(width: 32, height: 32)
+                            .accessibilityHidden(true)
+                    } else if badgedIcon {
+                        DesktopIconBadge(art: art, size: 32)
+                    } else {
+                        DesktopIdentityIcon(art: art, size: 32)
+                    }
                     Spacer()
                     if selected {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(DesktopTheme.success)
@@ -326,7 +339,7 @@ struct DesktopIconTile: View {
             }
             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
             .padding(DesktopDesignTokens.Space.medium)
-            .background(hovered ? DesktopTheme.hover : DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .background(hovered ? DesktopTheme.hover : DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
                 .strokeBorder(selected ? DesktopTheme.success.opacity(0.5) : DesktopTheme.border))
             .contentShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
@@ -426,7 +439,7 @@ struct DesktopRowGroup<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) { content() }
             .padding(DesktopDesignTokens.Space.xSmall)
-            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .background(DesktopTheme.grouped, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
             .accessibilityElement(children: .contain)
     }
@@ -484,27 +497,6 @@ extension DesktopEmptyState where Actions == EmptyView {
     }
 }
 
-/// Placeholder rows in the shape of the content while it loads.
-struct DesktopLoadingRows: View {
-    var count = 4
-    var body: some View {
-        DesktopRowGroup {
-            ForEach(0 ..< count, id: \.self) { index in
-                if index > 0 { DesktopRowSeparator() }
-                HStack(spacing: DesktopDesignTokens.Space.medium) {
-                    RoundedRectangle(cornerRadius: 6).fill(DesktopTheme.selected).frame(width: 24, height: 24)
-                    VStack(alignment: .leading, spacing: 6) {
-                        RoundedRectangle(cornerRadius: 3).fill(DesktopTheme.selected).frame(width: 180, height: 10)
-                        RoundedRectangle(cornerRadius: 3).fill(DesktopTheme.hover).frame(width: 120, height: 8)
-                    }
-                    Spacer()
-                }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 12)
-            }
-        }
-        .accessibilityLabel("Loading")
-    }
-}
-
 // MARK: - In-window pages
 
 extension View {
@@ -515,22 +507,10 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
-        modifier(DesktopPagePresenter(isPresented: isPresented, page: content))
+        modifier(DesktopPagePresenter(isPresented: isPresented, destination: content))
             .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
                 if wasShown, !isShown { onDismiss?() }
             }
-    }
-
-    /// A root that already has the navigator can register its destination directly. Stacking
-    /// environment-reading presenters on the store's flags can loop during split-view layout.
-    func desktopPage(
-        isPresented: Binding<Bool>,
-        navigator: DesktopLibraryNavigator?,
-        @ViewBuilder content: @escaping () -> some View
-    ) -> some View {
-        navigationDestination(isPresented: isPresented) {
-            DesktopFlagPage(navigator: navigator, close: { isPresented.wrappedValue = false }, page: content())
-        }
     }
 
     /// The look and Back keys every pushed page shares: Escape and Command-[ go back, beside the
@@ -553,36 +533,61 @@ extension View {
         // A key path keeps the derived binding equal to itself from one update to the next, so the
         // stack does not see a new destination each time the presenting page is drawn again.
         desktopPage(isPresented: item.desktopPagePresented, onDismiss: onDismiss) {
-            if let value = item.wrappedValue { content(value).id(value.id) }
+            DesktopItemPage(item: item, destination: content)
         }
     }
 }
 
-/// A page pushed by a flag. It carries the library navigator of the page that presents it: in the
-/// split view's detail column a pushed page does not inherit the environment set around the stack.
+/// Keep a single destination registration in the library stack. Onboarding and isolated
+/// windows have their own plain NavigationStack and can use the system presentation there.
 private struct DesktopPagePresenter<Page: View>: ViewModifier {
     @Environment(\.desktopLibraryNavigator) private var navigator
-    let isPresented: Binding<Bool>
-    let page: () -> Page
+    @Binding var isPresented: Bool
+    let destination: () -> Page
+    @State private var id = UUID()
+    @State private var requested = false
 
-    func body(content: Content) -> some View {
-        content.desktopPage(isPresented: isPresented, navigator: navigator, content: page)
+    @ViewBuilder func body(content: Content) -> some View {
+        if let navigator {
+            content.onChange(of: isPresented, initial: true) {
+                // Back can reveal the parent one frame before its binding is cleared.
+                guard requested != isPresented else { return }
+                requested = isPresented
+                navigator.present(id: id, binding: $isPresented) {
+                    AnyView(DesktopBoundDestination(id: id, isPresented: $isPresented, page: destination()))
+                }
+            }
+        } else {
+            content.navigationDestination(isPresented: $isPresented) {
+                destination().desktopPushedPage { isPresented = false }
+            }
+        }
     }
 }
 
-/// Tells the navigator while it shows, and reads whether it is in front in its own body, so
-/// opening a library page redraws this page alone and never the destination that presents it.
-private struct DesktopFlagPage<Page: View>: View {
-    let navigator: DesktopLibraryNavigator?
-    let close: () -> Void
+/// A task may clear its binding from inside the destination while the presenting
+/// view is offscreen and its change handlers are suspended.
+private struct DesktopBoundDestination<Page: View>: View {
+    let id: UUID
+    @Binding var isPresented: Bool
     let page: Page
-    @State private var id = UUID()
+    @Environment(\.desktopLibraryNavigator) private var navigator
 
     var body: some View {
-        page.desktopPushedPage(inFront: navigator?.isInFront(flagPage: id) ?? true, back: close)
-            .environment(\.desktopLibraryNavigator, navigator)
-            .onAppear { navigator?.flagPageShown(id) }
-            .onDisappear { navigator?.flagPageHidden(id) }
+        page.onChange(of: isPresented) { _, shown in
+            if !shown { navigator?.closePresented(id: id) }
+        }
+    }
+}
+
+/// Item-based presentations can replace an item without passing through nil, for example
+/// when another interaction arrives. Resolve the current item inside the pushed page.
+private struct DesktopItemPage<Item: Identifiable, Page: View>: View {
+    @Binding var item: Item?
+    let destination: (Item) -> Page
+
+    var body: some View {
+        if let item { destination(item).id(item.id) }
     }
 }
 
