@@ -162,7 +162,8 @@ struct DesktopDocumentView: View {
                             Divider()
                             Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
                         }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { DesktopMoreIcon() }
+                        .menuIndicator(.hidden)
                         .help("More").accessibilityLabel("More actions")
                         .accessibilityIdentifier("document-more")
                 }

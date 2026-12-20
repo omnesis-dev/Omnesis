@@ -213,15 +213,18 @@ private struct AskThinking: View {
 
 /// Three dots while the agent works with nothing else moving. Appears only after a short pause.
 struct AskWorkingIndicator: View {
-    @State private var shown = false
+    let version: Int
+    @State private var revealedVersion: Int?
 
     var body: some View {
         DesktopActivityIndicator().controlSize(.large)
-            .opacity(shown ? 1 : 0)
+            .opacity(revealedVersion == version ? 1 : 0)
+            .accessibilityHidden(revealedVersion != version)
             .accessibilityLabel("Omnesis is working")
-            .task {
+            .accessibilityIdentifier("chat-working")
+            .task(id: version) {
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-                shown = true
+                revealedVersion = version
             }
     }
 }

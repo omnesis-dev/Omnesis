@@ -113,6 +113,7 @@ final class DesktopAskRenderTests: XCTestCase {
         chat.busy = true
         try await render(chat, name: "ask-live-tools") { view in
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ask-tool-activity", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("chat-working", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("messages received this week", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-stop", in: view))
         }

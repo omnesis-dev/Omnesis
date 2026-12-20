@@ -162,7 +162,7 @@ struct DesktopUpdatesView: View {
         if update.canGoBack {
             Menu {
                 Button("Go back to the previous version…") { confirmGoBack(update) }
-            } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
+            } label: { DesktopMoreIcon().font(.system(size: 16)) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .disabled(store.busy)
                 .accessibilityLabel("More update actions")

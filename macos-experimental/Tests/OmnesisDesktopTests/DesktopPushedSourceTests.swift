@@ -343,18 +343,23 @@ final class DesktopPushedSourceTests: XCTestCase {
         XCTAssertEqual(store.sourceIdentity("apple-health:phone").name, "Apple Health")
         XCTAssertEqual(store.sourceIdentity("apple-health:phone").art.color, "#FF2D55")
         let statuses = try [decode(DesktopSourceHealth.self, Self.phoneHealth)]
-        try await DesktopSnapshotRenderer.render(
+        try await DesktopSnapshotRenderer.renderVisibleWindow(
             NavigationStack {
                 DesktopSourcesView(initialHealth: DesktopSourceHealthMonitor(initialStatuses: statuses), observeHealth: false)
-            }.environment(store),
+            }.environment(store).background(DesktopTheme.canvas),
             name: "sources-phone-problem",
-            size: CGSize(width: 1000, height: 720)
+            size: CGSize(width: 900, height: 600)
         ) { hosting in
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-problem-apple-health:phone", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Open Settings on the iPhone", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("On Maya’s iPhone: Health access was turned off.", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Turn it back on in the Health app.", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Apple-health", in: hosting), "No raw type is shown")
+            for expanded in [true, false] {
+                try DesktopAccessibilityDriver.press("source-problem-toggle", in: hosting)
+                try await Task.sleep(for: .milliseconds(100))
+                XCTAssertEqual(try DesktopAccessibilityDriver.contains("Open Settings on the iPhone", in: hosting), expanded)
+            }
         }
     }
 

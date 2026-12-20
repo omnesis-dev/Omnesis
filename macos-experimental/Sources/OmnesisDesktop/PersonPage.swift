@@ -172,9 +172,9 @@ struct DesktopPersonView: View {
                         Button("Flag for the Developer…") { flagging = true }
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    DesktopMoreIcon()
                 }
-                .menuStyle(.borderlessButton).fixedSize()
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help("More")
                 .accessibilityLabel("More")
                 .accessibilityIdentifier("person-more")

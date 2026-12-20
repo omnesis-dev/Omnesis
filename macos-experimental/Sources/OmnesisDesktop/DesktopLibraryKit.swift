@@ -280,6 +280,12 @@ struct DesktopSearchField: View {
     }
 }
 
+struct DesktopMoreIcon: View {
+    var body: some View {
+        Image(systemName: "ellipsis").frame(minWidth: 22, minHeight: 22).contentShape(Rectangle())
+    }
+}
+
 /// A trailing "⋯" menu for a row.
 struct DesktopRowMenu<Content: View>: View {
     let label: String
@@ -287,7 +293,7 @@ struct DesktopRowMenu<Content: View>: View {
 
     var body: some View {
         Menu(content: content) {
-            Image(systemName: "ellipsis.circle").font(.system(size: 15)).foregroundStyle(DesktopTheme.secondary)
+            DesktopMoreIcon().font(.system(size: 15)).foregroundStyle(DesktopTheme.secondary)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .accessibilityLabel(label)

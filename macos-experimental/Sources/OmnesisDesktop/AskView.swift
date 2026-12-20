@@ -75,6 +75,7 @@ private struct DesktopAskContent: View {
 
     @State private var navigation = AskNavigation()
     @FocusState private var composerFocused: Bool
+    @State private var activityVisible = false
     @State private var followingLatest = true
     @State private var scroller: AskTranscriptScroller
     @State private var transcriptRows = AskTranscriptRows()
@@ -203,7 +204,7 @@ private struct DesktopAskContent: View {
 
     private var reading: some View {
         VStack(spacing: 0) {
-            if chat.hasTranscript || chat.opening {
+            if chat.hasTranscript || chat.opening && (chat.sidebarRequest != nil || engine.transcriptLoading) {
                 transcript
             } else {
                 if landing, let model = chat.model, model.configured, model.available {
@@ -292,7 +293,9 @@ private struct DesktopAskContent: View {
                                 .background(AskTranscriptRowMarker(id: turn.id, rows: transcriptRows))
                                 .id(turn.id)
                         }
-                        if engine.workingIndicatorActive { AskWorkingIndicator().padding(.leading, 26) }
+                        if engine.workingIndicatorActive, !activityVisible {
+                            AskWorkingIndicator(version: engine.transcriptVersion).padding(.leading, 26)
+                        }
                         if !engine.planItems.isEmpty { AskPlanPanel(items: engine.planItems) }
                         if engine.isResearchWorkspaceActive { AskResearchWorkspace(panels: engine.researchPanels) }
                     }
@@ -304,6 +307,8 @@ private struct DesktopAskContent: View {
                     })
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
                 }
+                .onPreferenceChange(AskActivityVisible.self) { activityVisible = $0 }
+                .scrollBounceBehavior(.basedOnSize)
                 .accessibilityIdentifier("chat-transcript").coordinateSpace(name: "chat-scroll")
                 .onChange(of: prependRequest) { _, request in
                     guard let request else { return }
@@ -367,7 +372,9 @@ private struct DesktopAskContent: View {
     private var notices: some View {
         Group {
             if chat.opening {
-                if !engine.turns.isEmpty { DesktopActivityIndicator("Opening conversation…").controlSize(.small) }
+                if !engine.turns.isEmpty || (chat.sidebarRequest == nil && !engine.transcriptLoading) {
+                    DesktopActivityIndicator("Opening conversation…").controlSize(.small)
+                }
             } else if let failure = chat.terminalFailure {
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(failure).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)

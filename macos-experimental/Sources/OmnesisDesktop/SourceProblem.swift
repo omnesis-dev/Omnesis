@@ -98,6 +98,8 @@ struct DesktopSourceProblemCard<Actions: View>: View {
     let overview: Bool
     @ViewBuilder var actions: () -> Actions
 
+    @State private var expanded = false
+
     private var heading: String {
         let summary = problem?.summary(device: device) ?? "Omnesis will keep trying on its own."
         return overview ? "\(name) — \(summary)" : summary
@@ -109,11 +111,21 @@ struct DesktopSourceProblemCard<Actions: View>: View {
             icon.frame(width: 28, height: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 if overview {
-                    DisclosureGroup {
+                    Button { expanded.toggle() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 10, weight: .semibold)).frame(width: 12).accessibilityHidden(true)
+                            headline
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(heading)
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("source-problem-toggle")
+                    if expanded {
                         guidance
                         actions()
-                    } label: {
-                        headline
                     }
                 } else {
                     headline

@@ -462,7 +462,11 @@ final class AskLiveScrollView: NSView {
         guard let controller, controller.view === self, controller.followsEnd,
               let scroll = enclosingScrollView, let document = scroll.documentView else { return }
         let clip = scroll.contentView
-        let end = document.isFlipped ? max(document.bounds.minY, document.bounds.maxY - clip.bounds.height) : document.bounds.minY
+        // A short transcript rests at AppKit's natural top, which can be a negative origin
+        // below the title bar. Forcing it to zero clips the question on every activity resize.
+        let insets = scroll.contentInsets
+        guard document.bounds.height > clip.bounds.height - insets.top - insets.bottom + 0.5 else { return }
+        let end = document.isFlipped ? document.bounds.maxY - clip.bounds.height + insets.bottom : document.bounds.minY - insets.bottom
         guard abs(clip.bounds.origin.y - end) > 0.5 else { return }
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: end))
         scroll.reflectScrolledClipView(clip)

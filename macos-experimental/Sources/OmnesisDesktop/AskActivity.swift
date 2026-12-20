@@ -151,7 +151,7 @@ struct AskActivityCard: View {
 
     var body: some View {
         Group {
-            if !dismissed || frozen { content.transition(.opacity) }
+            if !dismissed || frozen { content.preference(key: AskActivityVisible.self, value: true).transition(.opacity) }
         }
         .task(id: key) { await run() }
     }
@@ -286,5 +286,13 @@ struct AskBatchActivity: View {
                 AskActivityCard(call: child, gateId: call.toolCallId)
             }
         }
+    }
+}
+
+/// A tool result can still be rolling past after the gateway has marked the call complete.
+struct AskActivityVisible: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = nextValue() || value
     }
 }

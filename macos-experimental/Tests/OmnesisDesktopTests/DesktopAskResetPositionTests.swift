@@ -12,6 +12,36 @@ private final class ResetPositionDocument: NSView {
 }
 
 extension DesktopAskNativePositionTests {
+    func testShortTranscriptKeepsTheNativeTopInsetAsActivityChangesHeight() async throws {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets = NSEdgeInsets(top: 52, left: 0, bottom: 0, right: 0)
+        let document = ResetPositionDocument(frame: NSRect(x: 0, y: 0, width: 800, height: 200))
+        let source = AskLiveScrollView(frame: document.bounds)
+        let controller = AskTranscriptScroller()
+        source.controller = controller
+        controller.attach(source, displayScale: 1, snapshotChanged: { _ in })
+        document.addSubview(source)
+        scroll.documentView = document
+        let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = scroll
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            controller.detach(source)
+            window.close()
+        }
+        let clip = scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
+        let top = clip.bounds.minY
+        for height: CGFloat in [160, 250, 180] {
+            document.setFrameSize(NSSize(width: 800, height: height))
+            source.scrollToDocumentEnd()
+            try await Task.sleep(for: .milliseconds(20))
+            XCTAssertEqual(clip.bounds.minY, top, accuracy: 0.5)
+        }
+    }
+
     func testConversationResetAtTheUnchangedNativeEndKeepsTheNextReaderMove() async throws {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
         let document = ResetPositionDocument(frame: NSRect(x: 0, y: 0, width: 800, height: 1600))

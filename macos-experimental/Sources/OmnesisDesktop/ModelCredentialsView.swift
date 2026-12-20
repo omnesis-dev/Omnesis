@@ -218,7 +218,7 @@ struct DesktopAIKeyPage: View {
                 .accessibilityIdentifier("ai-replace-key-" + identifierKey)
                 Button("Remove \(provider.name)…", role: .destructive) { confirmingRemoval = true }
             } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 16))
+                DesktopMoreIcon().font(.system(size: 16))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("More actions for \(provider.name)")

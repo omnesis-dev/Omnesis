@@ -106,7 +106,7 @@ private struct DesktopSourcesTableRow<Actions: View>: View {
                 alignment: column.trailing ? .trailing : .leading
             ) }
             Menu { actions() } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 15)).foregroundStyle(DesktopTheme.secondary)
+                DesktopMoreIcon().font(.system(size: 15)).foregroundStyle(DesktopTheme.secondary)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: Column.menuWidth)
             .accessibilityLabel("Actions for \(line.row.name)")
