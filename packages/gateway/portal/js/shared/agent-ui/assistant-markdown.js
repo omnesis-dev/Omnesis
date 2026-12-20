@@ -12,6 +12,7 @@ export function AssistantMarkdown({
   text,
   copyable = false,
   blockImages = false,
+  review = false,
   plainValueFences = true,
   linkCodeUrls = false,
   className = "agent-part-text",
@@ -20,9 +21,9 @@ export function AssistantMarkdown({
   const result = useMemo(
     () =>
       copyable || plainValueFences
-        ? renderCopyableMarkdown(text, { plainValueFences, blockImages, linkCodeUrls })
-        : { html: renderMarkdown(text, { blockImages }), targets: [] },
-    [text, copyable, plainValueFences, blockImages, linkCodeUrls],
+        ? renderCopyableMarkdown(text, { plainValueFences, blockImages, linkCodeUrls, review })
+        : { html: renderMarkdown(text, { blockImages, review }), targets: [] },
+    [text, copyable, plainValueFences, blockImages, linkCodeUrls, review],
   );
 
   useLayoutEffect(() => {

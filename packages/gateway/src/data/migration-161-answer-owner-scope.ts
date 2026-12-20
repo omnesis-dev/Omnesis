@@ -5,6 +5,7 @@ import {
   createCorpusAuthorization,
   externalAnswerOwnerId,
 } from "../access/corpus-authorization.js";
+import { DEFAULT_AGENT_APP_APPROVALS } from "../access/agent-app-approvals.js";
 import type { AccessGrantCapability } from "../access/types.js";
 import type { Db } from "./types.js";
 
@@ -102,7 +103,7 @@ export function migrateAnswerOwnersToStableScope(db: Db): void {
               policyFamilyId: capability.policy_family_id,
               policyRevision: policy.revision,
               watches: "off",
-              mcpElicitation: "form",
+              agentAppApprovals: DEFAULT_AGENT_APP_APPROVALS,
               privacyPolicy: policy.policy,
             },
           ],

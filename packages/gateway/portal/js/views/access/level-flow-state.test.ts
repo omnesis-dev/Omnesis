@@ -174,19 +174,22 @@ test("a level's decisions are listed in one order, with the ones either side of 
     "direct-data",
     "future",
     "release",
-    "elicitation",
+    "approvals",
   ]);
 });
 
 test("how approvals are offered in the agent's app is an Answer decision taken at the review", () => {
-  expect(levelDecisions([{ answer }])).toContain("elicitation");
-  expect(levelDecisions([{ direct }])).not.toContain("elicitation");
-  expect(levelDecisionPath({ answer })).not.toContain("elicitation");
-  expect(changedLevelDecisions({ answer }, { answer: { ...answer, mcpElicitation: "link" } }, sources)).toEqual([
-    "elicitation",
+  expect(levelDecisions([{ answer }])).toContain("approvals");
+  expect(levelDecisions([{ direct }])).not.toContain("approvals");
+  expect(levelDecisionPath({ answer })).not.toContain("approvals");
+  expect(changedLevelDecisions({ answer }, { answer: { ...answer, agentAppApprovals: { cards: true, terminal: false, show: "link" } } }, sources)).toEqual([
+    "approvals",
   ]);
+  // With both ways off there is nothing for "What to show" to change.
+  const off = (show: string) => ({ answer: { ...answer, agentAppApprovals: { cards: false, terminal: false, show } } });
+  expect(changedLevelDecisions(off("answer"), off("link"), sources)).toEqual([]);
   // A rule that never chose sends nothing and reads as the default.
-  expect(changedLevelDecisions({ answer }, { answer: { ...answer, mcpElicitation: "form" } }, sources)).toEqual([]);
+  expect(changedLevelDecisions({ answer }, { answer: { ...answer, agentAppApprovals: { cards: true, terminal: false, show: "answer" } } }, sources)).toEqual([]);
 });
 
 test("watches are a decision of their own after the release, while offered or kept", () => {
@@ -198,7 +201,7 @@ test("watches are a decision of their own after the release, while offered or ke
     "future",
     "release",
     "watches",
-    "elicitation",
+    "approvals",
   ]);
   // Kept watches stay a decision with the feature off, so they can be turned off.
   expect(levelDecisions([{ answer: watching }])).toContain("watches");

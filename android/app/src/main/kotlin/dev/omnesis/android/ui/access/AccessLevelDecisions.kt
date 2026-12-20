@@ -176,7 +176,7 @@ internal fun AccessLevelDecisionControls(
         AccessLevelPage.FUTURE -> AccessFutureQuestion(draft, overview, update)
         AccessLevelPage.RELEASE -> AccessReleaseQuestion(draft, overview, readPolicy = readPolicy, update = update)
         AccessLevelPage.WATCHES -> AccessWatchesChoice(draft, update)
-        AccessLevelPage.ELICITATION -> AccessMcpElicitationChoice(draft, update)
+        AccessLevelPage.AGENT_APP -> AccessAgentAppApprovalsChoice(draft, update)
         AccessLevelPage.OVERVIEW, AccessLevelPage.REVIEW -> Unit
     }
 }
@@ -240,13 +240,25 @@ private fun AccessWatchesChoice(draft: AccessLevelDraft, update: (AccessLevelDra
     }
 }
 
-/** How Answer's connections may ask for an approval inside the agent's own client. Choosing never changes what Answer reads. */
+/**
+ * Where Answer's connections may ask for an approval inside the agent's own app, and what they show there while
+ * anything asks at all. Choosing never changes what Answer reads.
+ */
 @Composable
-private fun AccessMcpElicitationChoice(draft: AccessLevelDraft, update: (AccessLevelDraft) -> Unit) {
+private fun AccessAgentAppApprovalsChoice(draft: AccessLevelDraft, update: (AccessLevelDraft) -> Unit) {
+    val approvals = draft.agentAppApprovals
+    fun set(changed: AccessAgentAppApprovals) = update(draft.withAgentAppApprovals(changed))
     AccessOptions {
-        MCP_ELICITATION_OPTIONS.forEach { option ->
-            AccessChoice(option.title, option.detail, draft.mcpElicitation == option.value) { update(draft.withMcpElicitation(option.value)) }
-        }
+        AccessSwitchChoice(stringResource(R.string.access_flow_agent_app_cards), stringResource(R.string.access_flow_agent_app_cards_detail), approvals.cards) { set(approvals.copy(cards = it)) }
+        AccessSwitchChoice(stringResource(R.string.access_flow_agent_app_terminal), stringResource(R.string.access_flow_agent_app_terminal_detail), approvals.terminal) { set(approvals.copy(terminal = it)) }
+    }
+    if (!approvals.asksInApp) return
+    AccessGap(AccessUi.SectionGap)
+    AccessSectionHeading(stringResource(R.string.access_flow_agent_app_show))
+    AccessGap(AccessUi.HeadingGap)
+    AccessOptions {
+        AccessChoice(stringResource(R.string.access_flow_agent_app_show_answer), null, approvals.show == AccessAgentAppShow.ANSWER) { set(approvals.copy(show = AccessAgentAppShow.ANSWER)) }
+        AccessChoice(stringResource(R.string.access_flow_agent_app_show_link), null, approvals.show == AccessAgentAppShow.LINK) { set(approvals.copy(show = AccessAgentAppShow.LINK)) }
     }
 }
 

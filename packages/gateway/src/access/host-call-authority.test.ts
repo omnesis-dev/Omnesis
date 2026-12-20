@@ -69,7 +69,7 @@ function rule(
     policyFamilyId: null,
     policyRevision: null,
     watches: "off",
-    mcpElicitation: "form",
+    agentAppApprovals: { cards: true, terminal: false, show: "answer" as const },
     privacyPolicy: null,
     ...release,
   };
@@ -146,18 +146,25 @@ describe("intersectCapabilities", () => {
     ).toEqual([rule("answer", "denylist", ["mail:alpha"])]);
   });
 
-  it("offers in-client approvals under the strictest mode every set allows", () => {
-    const link = { mcpElicitation: "link" as const };
-    const disabled = { mcpElicitation: "disabled" as const };
+  it("offers approvals in the agent's app only where every set allows, showing the least", () => {
+    const link = {
+      agentAppApprovals: { cards: true, terminal: false, show: "link" as const },
+    };
+    const terminal = {
+      agentAppApprovals: { cards: false, terminal: true, show: "answer" as const },
+    };
+    const off = {
+      agentAppApprovals: { cards: false, terminal: false, show: "answer" as const },
+    };
     expect(
       intersectCapabilities([[rule("answer", "all")], [rule("answer", "all", [], link)]]),
     ).toEqual([rule("answer", "all", [], link)]);
     expect(
       intersectCapabilities([
         [rule("answer", "all", [], link)],
-        [rule("answer", "all", [], disabled)],
+        [rule("answer", "all", [], terminal)],
       ]),
-    ).toEqual([rule("answer", "all", [], disabled)]);
+    ).toEqual([rule("answer", "all", [], off)]);
     expect(intersectCapabilities([[rule("answer", "all")], [rule("answer", "all")]])).toEqual([
       rule("answer", "all"),
     ]);

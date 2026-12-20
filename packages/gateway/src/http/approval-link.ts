@@ -45,7 +45,11 @@ import { scope } from "./scope.js";
 import { validateJson } from "./validate.js";
 import { clientIp } from "./routes/admin/internals.js";
 import type { Context } from "hono";
-import type { ChatApprovalOutcome, ChatApprovalService } from "../privacy/chat-approvals.js";
+import type {
+  ChatApproval,
+  ChatApprovalOutcome,
+  ChatApprovalService,
+} from "../privacy/chat-approvals.js";
 import type { AppEnv, RouteApp } from "./routes/types.js";
 
 const LINK_ID = /^[A-Za-z0-9_-]{22,64}$/;
@@ -167,6 +171,12 @@ export function mountApprovalLinkRoutes(app: RouteApp, deps: ApprovalLinkDeps): 
     if (!LINK_ID.test(id)) throw gone();
     return id;
   };
+  /** What approving shares, for the owner only. */
+  const held = ({ heldAnswer, heldSources }: ChatApproval) => ({
+    heldAnswer,
+    heldSources,
+    sourceIcons: deps.service.sourceIcons(heldSources),
+  });
   const passkeyAvailable = () => deps.enrollment()?.gatewayPasskey?.() !== undefined;
   /** A passkey prompt for `binding`, only for something still waiting on the owner. */
   const passkeyOptions = async (link: string, binding: string) => {
@@ -206,7 +216,7 @@ export function mountApprovalLinkRoutes(app: RouteApp, deps: ApprovalLinkDeps): 
       view: approval.view,
       passkey: passkeyAvailable(),
       signedIn,
-      heldAnswer: signedIn ? approval.heldAnswer : null,
+      ...(signedIn ? held(approval) : { heldAnswer: null, heldSources: [], sourceIcons: {} }),
     });
   });
 
@@ -252,7 +262,7 @@ export function mountApprovalLinkRoutes(app: RouteApp, deps: ApprovalLinkDeps): 
       if (!approval) throw gone();
       if (approval.heldAnswer === null) throw settled();
       if (approval.view.revision !== revision) throw changed();
-      return c.json({ heldAnswer: approval.heldAnswer });
+      return c.json(held(approval));
     },
   );
 

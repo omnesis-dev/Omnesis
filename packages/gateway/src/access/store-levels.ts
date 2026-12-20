@@ -10,6 +10,7 @@ import {
   conservativeSources,
   writeScopeState,
 } from "./scope-policy-store.js";
+import { encodeAgentAppApprovals } from "./agent-app-approvals.js";
 import { appendAudit, getActiveGrant } from "./store-helpers.js";
 import {
   getLiveLevelRow,
@@ -396,15 +397,15 @@ function applyLevelRules(
   const explicitWatchMode =
     input.rules?.find((rule) => rule.capability === "answer")?.watches !== undefined;
   const previous = getLevelCapabilities(db, level.id);
-  // Editors that predate in-chat approvals send the Answer rule without
-  // `mcpElicitation`; editing anything else keeps what the level holds.
-  const heldElicitation = previous.find((rule) => rule.capability === "answer")?.mcpElicitation;
+  // Editors that predate approvals in the agent's app send the Answer rule without
+  // `agentAppApprovals`; editing anything else keeps what the level holds.
+  const heldAgentApp = previous.find((rule) => rule.capability === "answer")?.agentAppApprovals;
   if (
-    heldElicitation !== undefined &&
-    input.rules?.find((rule) => rule.capability === "answer")?.mcpElicitation === undefined
+    heldAgentApp !== undefined &&
+    input.rules?.find((rule) => rule.capability === "answer")?.agentAppApprovals === undefined
   ) {
     rules = rules.map((rule) =>
-      rule.capability === "answer" ? { ...rule, mcpElicitation: heldElicitation } : rule,
+      rule.capability === "answer" ? { ...rule, agentAppApprovals: heldAgentApp } : rule,
     );
   }
   try {
@@ -558,7 +559,7 @@ function replaceGrantRules(
     const insert = db.prepare(
       `INSERT INTO access_grant_capabilities
        (grant_id, capability, source_mode, source_ids, release_mode, policy_family_id, watches,
-        mcp_elicitation)
+        agent_app_approvals)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const rule of rules) {
@@ -585,7 +586,7 @@ function replaceGrantRules(
         rule.releaseMode,
         rule.policyFamilyId,
         rule.watches,
-        rule.mcpElicitation,
+        encodeAgentAppApprovals(rule.agentAppApprovals),
       );
     }
     const updatedCapabilities = getGrantCapabilities(db, grant.id);

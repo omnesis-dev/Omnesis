@@ -19,6 +19,8 @@ const FRESHNESS_MS = 5 * 60_000;
 const DELIVERY_TIMEOUT_MS = 10_000;
 const POLL_MS = 5_000;
 const MAX_DELIVERIES_PER_POLL = 32;
+/** Deliveries of one settled notice before the service is left to learn the outcome from its callback. */
+const MAX_SETTLED_ATTEMPTS = 5;
 
 /** Opaque registry key; integrations echo it without knowing its meaning. */
 export type ApprovalHookKind = string;
@@ -98,6 +100,27 @@ export interface ApprovalHookEvent {
   disclosureDigest: string;
   receipt: string;
 }
+/**
+ * How a delivered approval stopped waiting: decided, expired, `replaced` by a
+ * changed request, or `closed` when its record is gone (withdrawn, or decided
+ * for a kind whose record a decision removes).
+ */
+export type ApprovalHookSettledStatus = "approved" | "denied" | "expired" | "replaced" | "closed";
+/** Tells the service to take an approval off its screen. It carries nothing the approval was about. */
+export interface ApprovalHookSettledEvent {
+  version: 1;
+  type: "approval.settled";
+  kind: ApprovalHookKind;
+  approvalId: string;
+  disclosureDigest: string;
+  receipt: string;
+  status: ApprovalHookSettledStatus;
+}
+/** One delivered approval, as its settled notice names it. */
+type DeliveredApproval = Pick<
+  ApprovalHookEvent,
+  "kind" | "approvalId" | "disclosureDigest" | "receipt"
+>;
 const storedSchema = z
   .object({
     url: z.string(),
@@ -152,6 +175,9 @@ function presentation(pending: ApprovalHookPending): {
  */
 export function approvalDisclosureDigest(pending: ApprovalHookPending): string {
   return presentation(pending).disclosureDigest;
+}
+function retryDelay(failures: number): number {
+  return Math.min(300_000, POLL_MS * 2 ** Math.min(failures - 1, 6));
 }
 function equal(a: string, b: string): boolean {
   const left = Buffer.from(a);
@@ -210,7 +236,12 @@ export class ApprovalHookService {
   private mutation: Promise<unknown> = Promise.resolve();
   private readonly attempts = new Map<
     string,
-    { acknowledged: boolean; failures: number; nextAt: number }
+    { acknowledged: DeliveredApproval | null; failures: number; nextAt: number }
+  >();
+  /** Delivered approvals no longer waiting, until the service has been told. */
+  private readonly settled = new Map<
+    string,
+    { approval: DeliveredApproval; failures: number; nextAt: number }
   >();
 
   constructor(
@@ -300,6 +331,7 @@ export class ApprovalHookService {
     this.delivery?.abort();
     this.config = config;
     this.attempts.clear();
+    this.settled.clear();
   }
   private mutate<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.mutation.then(operation);
@@ -390,13 +422,10 @@ export class ApprovalHookService {
         review,
         decisionContext,
       };
-      const controller = new AbortController();
-      this.delivery = controller;
-      const timeout = setTimeout(() => controller.abort(), DELIVERY_TIMEOUT_MS);
-      timeout.unref();
+      const { signal, release } = this.beginDelivery();
       delivered++;
       try {
-        if (config.publicKey) await this.verifyRecipient(config, controller.signal);
+        if (config.publicKey) await this.verifyRecipient(config, signal);
         if (this.config !== config || this.stopped) return;
         const current = await this.deps.adapters
           .find((adapter) => adapter.kind === pending.kind)
@@ -410,46 +439,138 @@ export class ApprovalHookService {
           presentation(current).disclosureDigest !== disclosureDigest
         )
           continue;
-        const body = JSON.stringify(event);
-        const headers = signApprovalHookEvent({
-          tokenHash: config.tokenHash,
-          url: config.url,
-          body,
-          receipt: event.receipt,
-          now: this.now(),
-          expiresAt: pending.expiresAt,
-        });
-        headers.set("Content-Type", "application/json");
-        const response = await this.send(config.url, {
-          method: "POST",
-          redirect: "error",
-          signal: controller.signal,
-          headers,
-          body,
-        });
-        await response.body?.cancel();
+        const response = await this.post(config, event, pending.expiresAt, signal);
         if (this.config !== config || this.stopped) return;
         if (!response.ok) throw new Error();
-        this.attempts.set(key, { acknowledged: true, failures: 0, nextAt: 0 });
+        this.attempts.set(key, {
+          acknowledged: {
+            kind: event.kind,
+            approvalId: event.approvalId,
+            disclosureDigest,
+            receipt: event.receipt,
+          },
+          failures: 0,
+          nextAt: 0,
+        });
       } catch {
         if (this.config !== config || this.stopped) return;
         const failures = (attempt?.failures ?? 0) + 1;
         this.attempts.set(key, {
-          acknowledged: false,
+          acknowledged: null,
           failures,
-          nextAt: this.now() + Math.min(300_000, POLL_MS * 2 ** Math.min(failures - 1, 6)),
+          nextAt: this.now() + retryDelay(failures),
         });
         failed++;
       } finally {
-        clearTimeout(timeout);
-        if (this.delivery === controller) this.delivery = null;
+        release();
       }
     }
-    for (const key of this.attempts.keys()) if (!live.has(key)) this.attempts.delete(key);
+    for (const [key, { acknowledged }] of this.attempts) {
+      if (live.has(key)) continue;
+      this.attempts.delete(key);
+      if (acknowledged) this.settled.set(key, { approval: acknowledged, failures: 0, nextAt: 0 });
+    }
     if (failed > 0)
       log.warn(
         `Approval hook delivery failed for ${failed} event(s); app approvals remain available`,
       );
+    await this.deliverSettled(config, MAX_DELIVERIES_PER_POLL - delivered);
+  }
+
+  /**
+   * Tells the service which of its approvals no longer wait, so it can take
+   * them off its screen. A courtesy with no bearing on any decision: it names
+   * the approval and its outcome alone, so it needs no recipient proof, and a
+   * service that answers at all, even to refuse an event type it does not
+   * know, is not asked again.
+   */
+  private async deliverSettled(config: StoredHook, budget: number): Promise<void> {
+    for (const [key, entry] of this.settled) {
+      if (budget <= 0 || this.config !== config || this.stopped) return;
+      if (entry.nextAt > this.now()) continue;
+      const status = await this.settledStatus(entry.approval);
+      if (this.config !== config || this.stopped) return;
+      if (!status) {
+        this.settled.delete(key);
+        continue;
+      }
+      budget--;
+      const event: ApprovalHookSettledEvent = {
+        version: 1,
+        type: "approval.settled",
+        ...entry.approval,
+        status,
+      };
+      const { signal, release } = this.beginDelivery();
+      try {
+        const response = await this.post(config, event, null, signal);
+        if (response.status >= 500) throw new Error();
+        this.settled.delete(key);
+      } catch {
+        if (this.config !== config || this.stopped) return;
+        entry.failures++;
+        entry.nextAt = this.now() + retryDelay(entry.failures);
+        if (entry.failures >= MAX_SETTLED_ATTEMPTS) this.settled.delete(key);
+      } finally {
+        release();
+      }
+    }
+  }
+
+  /** How a delivered approval stands now; null while exactly it still waits. */
+  private async settledStatus(
+    approval: DeliveredApproval,
+  ): Promise<ApprovalHookSettledStatus | null> {
+    const current = await this.deps.adapters
+      .find((adapter) => adapter.kind === approval.kind)
+      ?.get(approval.approvalId);
+    if (!current) return "closed";
+    if (current.status !== "pending") return current.status;
+    if (deadlinePassed(current.expiresAt, this.now())) return "expired";
+    return presentation(current).disclosureDigest === approval.disclosureDigest ? null : "replaced";
+  }
+
+  /** One bounded delivery; revoking, replacing or stopping the hook aborts it. */
+  private beginDelivery(): { signal: AbortSignal; release: () => void } {
+    const controller = new AbortController();
+    this.delivery = controller;
+    const timeout = setTimeout(() => controller.abort(), DELIVERY_TIMEOUT_MS);
+    timeout.unref();
+    return {
+      signal: controller.signal,
+      release: () => {
+        clearTimeout(timeout);
+        if (this.delivery === controller) this.delivery = null;
+      },
+    };
+  }
+
+  /** Sends one signed event; the response's body is never read. */
+  private async post(
+    config: StoredHook,
+    event: ApprovalHookEvent | ApprovalHookSettledEvent,
+    expiresAt: number | null,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    const body = JSON.stringify(event);
+    const headers = signApprovalHookEvent({
+      tokenHash: config.tokenHash,
+      url: config.url,
+      body,
+      receipt: event.receipt,
+      now: this.now(),
+      expiresAt,
+    });
+    headers.set("Content-Type", "application/json");
+    const response = await this.send(config.url, {
+      method: "POST",
+      redirect: "error",
+      signal,
+      headers,
+      body,
+    });
+    await response.body?.cancel();
+    return response;
   }
 
   /** A signed, content-free challenge proves possession before any disclosure. */

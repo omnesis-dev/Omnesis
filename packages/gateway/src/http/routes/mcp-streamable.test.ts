@@ -77,9 +77,9 @@ const mixedCompletionToken = "mixed-completion-token";
 const readToken = "read-token";
 const watchesToken = "watches-token";
 const watchesPolicyToken = "watches-policy-token";
-const elicitationFormToken = "elicitation-form-token";
-const elicitationLinkToken = "elicitation-link-token";
-const elicitationDisabledToken = "elicitation-disabled-token";
+const cardsToken = "cards-token";
+const cardLinkToken = "card-link-token";
+const onlyOmnesisToken = "only-omnesis-token";
 const DEVICE_IDS: Record<string, DeviceId> = {
   [agentAnswerToken]: "22222222-2222-4222-8222-222222222222" as DeviceId,
   [completionToken]: "33333333-3333-4333-8333-333333333333" as DeviceId,
@@ -129,14 +129,23 @@ function principalAuth(
 const PRINCIPAL_AUTH: Record<string, PrincipalOAuthAuthContext> = {
   [notesToken]: principalAuth(notesToken, [capability("notes")]),
   [answerToken]: principalAuth(answerToken, [capability("answer")]),
-  [elicitationFormToken]: principalAuth(elicitationFormToken, [
-    { ...capability("answer"), mcpElicitation: "form" },
+  [cardsToken]: principalAuth(cardsToken, [
+    {
+      ...capability("answer"),
+      agentAppApprovals: { cards: true, terminal: false, show: "answer" as const },
+    },
   ]),
-  [elicitationLinkToken]: principalAuth(elicitationLinkToken, [
-    { ...capability("answer"), mcpElicitation: "link" },
+  [cardLinkToken]: principalAuth(cardLinkToken, [
+    {
+      ...capability("answer"),
+      agentAppApprovals: { cards: true, terminal: false, show: "link" as const },
+    },
   ]),
-  [elicitationDisabledToken]: principalAuth(elicitationDisabledToken, [
-    { ...capability("answer"), mcpElicitation: "disabled" },
+  [onlyOmnesisToken]: principalAuth(onlyOmnesisToken, [
+    {
+      ...capability("answer"),
+      agentAppApprovals: { cards: false, terminal: false, show: "answer" as const },
+    },
   ]),
   [directToken]: principalAuth(directToken, [capability("direct")]),
   [scopedDirectToken]: principalAuth(scopedDirectToken, [
@@ -3041,22 +3050,22 @@ describe("approvals in the agent's client over /mcp", () => {
   }
 
   it("offers the approval card and its tools to a form-mode level", async () => {
-    const { tools, card } = await offered(elicitationFormToken);
+    const { tools, card } = await offered(cardsToken);
     expect(tools).toEqual(
       expect.arrayContaining(["ask_omnesis", "show_approval", "decide_approval", "approval_state"]),
     );
     expect(card).toBe(true);
   });
 
-  it("offers a link-mode level a card that cannot decide", async () => {
-    const { tools, card } = await offered(elicitationLinkToken);
+  it("offers a level that shows only a link a card that cannot decide", async () => {
+    const { tools, card } = await offered(cardLinkToken);
     expect(tools).toEqual(expect.arrayContaining(["show_approval", "approval_state"]));
     expect(tools).not.toContain("decide_approval");
     expect(card).toBe(true);
   });
 
-  it("offers neither card nor tools to a level with MCP elicitation disabled", async () => {
-    const { tools, card } = await offered(elicitationDisabledToken);
+  it("offers neither card nor tools to a level whose approvals are only in Omnesis", async () => {
+    const { tools, card } = await offered(onlyOmnesisToken);
     expect(tools).toContain("ask_omnesis");
     expect(tools).not.toContain("show_approval");
     expect(tools).not.toContain("decide_approval");
@@ -3064,7 +3073,7 @@ describe("approvals in the agent's client over /mcp", () => {
   });
 
   it("offers nothing on a gateway that does not run the service", async () => {
-    const { tools, card } = await offered(elicitationFormToken, false);
+    const { tools, card } = await offered(cardsToken, false);
     expect(tools).not.toContain("show_approval");
     expect(card).toBe(false);
   });

@@ -104,6 +104,10 @@ import {
   DirectMcpRateLimitError,
   type DirectMcpExecutionBoundary,
 } from "../../mcp/direct-execution-boundary.js";
+import {
+  decodeAgentAppApprovals,
+  encodeAgentAppApprovals,
+} from "../../access/agent-app-approvals.js";
 import { HOST_IDENTITY_HEADER } from "../../access/host-identity.js";
 import { AnswerTaskFailedError, type AnswerService } from "../../privacy/answer-service.js";
 import { clientIp } from "./admin/internals.js";
@@ -174,7 +178,7 @@ export interface McpStreamableRoutesDeps {
    * Approvals the owner decides in the agent's client. Absent, a connection's
    * approvals are decided in Omnesis only, whatever its access level says.
    */
-  chatApprovals?: () => Omit<ChatApprovalsBinding, "grantId" | "mode"> | undefined;
+  chatApprovals?: () => Omit<ChatApprovalsBinding, "grantId" | "asks"> | undefined;
 }
 
 /** The approval-scoped identity of a call: its grant, and the host agent it speaks for. */
@@ -575,18 +579,18 @@ function createUnifiedHandler(
         deps.mcpEvents !== undefined &&
         deps.mcpEvents.isEnabled();
       // How the access level lets this connection's approvals be decided in
-      // its client; a `disabled` level, or a gateway without the service,
-      // offers neither form nor card.
-      const elicitationMode = optionalStringExtra(auth, "mcpElicitation");
+      // its client; a level that turned both ways off, or a gateway without
+      // the service, offers neither.
+      const agentApp = decodeAgentAppApprovals(
+        optionalStringExtra(auth, "agentAppApprovals") ?? undefined,
+      );
       const chatApprovalDeps = deps.chatApprovals?.();
       const chatApprovals: ChatApprovalsBinding | undefined =
-        chatApprovalDeps &&
-        answerAvailable &&
-        (elicitationMode === "form" || elicitationMode === "link")
+        chatApprovalDeps && answerAvailable && (agentApp?.cards || agentApp?.terminal)
           ? {
               ...chatApprovalDeps,
               grantId: chatApprovalScope(stringExtra(auth, "grantId"), hostAnswerCallerExtra(auth)),
-              mode: elicitationMode,
+              asks: agentApp,
             }
           : undefined;
       const unavailable = [
@@ -604,7 +608,7 @@ function createUnifiedHandler(
         hasAnswer: answerAvailable,
         hasDirect: directAvailable,
         directInstructions: manifest?.instructions,
-        approvalsInChat: chatApprovals !== undefined,
+        approvalsInChat: chatApprovals?.asks.cards === true,
         unavailable,
       });
       const server = new McpServer(
@@ -612,7 +616,7 @@ function createUnifiedHandler(
         {
           capabilities: {
             tools: { listChanged: false },
-            ...(chatApprovals ? { resources: { listChanged: false } } : {}),
+            ...(chatApprovals?.asks.cards ? { resources: { listChanged: false } } : {}),
             ...(watchesAvailable ? eventsCapabilities() : {}),
           },
           maxToolInputElements: MCP_TOOL_INPUT_ELEMENTS_LIMIT,
@@ -917,7 +921,7 @@ function createUnifiedHandler(
           { firings: firingService !== undefined, approvals: chatApprovals },
         );
       }
-      if (chatApprovals) registerChatApprovalTools(server, chatApprovals);
+      if (chatApprovals?.asks.cards) registerChatApprovalTools(server, chatApprovals);
 
       if (directAvailable && manifest && deps.directBoundary) {
         registerDirectMcpTools(
@@ -1298,9 +1302,9 @@ function authInfo(
     const hasWatches = capabilities.some(
       (rule) => rule.capability === "answer" && rule.watches !== "off",
     );
-    const mcpElicitation = capabilities.find(
+    const agentAppApprovals = capabilities.find(
       (rule) => rule.capability === "answer",
-    )?.mcpElicitation;
+    )?.agentAppApprovals;
     return {
       token: auth.accessTokenId,
       clientId: auth.principalId,
@@ -1320,7 +1324,9 @@ function authInfo(
         ...(ticketResource ? { ticketResource } : {}),
         answer: String(answerAuthorization !== null),
         direct: String(directAuthorization !== null),
-        ...(mcpElicitation ? { mcpElicitation } : {}),
+        ...(agentAppApprovals
+          ? { agentAppApprovals: encodeAgentAppApprovals(agentAppApprovals) }
+          : {}),
         ...(answerAuthorization
           ? { answerAuthorization: serializeCorpusAuthorization(answerAuthorization) }
           : {}),

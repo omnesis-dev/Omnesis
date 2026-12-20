@@ -45,7 +45,7 @@ export function createWatchInstructionsApprovalHookAdapter(deps: {
       guard: snapshot,
       review: approvalHookReview(
         "Review proposed instructions",
-        `${snapshot.requester.principalName} (${snapshot.requester.grantName}) asks to change what its Watch tells the agent to do when it fires.\nPurpose: ${snapshot.record.workflowPurpose}\nWatch condition: ${snapshot.record.conditionJson}\nCurrent instructions: ${snapshot.current.instructions ?? "(none)"}\nCurrent conversation preference: ${snapshot.current.prefer ?? "(none)"}\nProposed instructions: ${snapshot.proposed.instructions ?? "(none)"}\nProposed conversation preference: ${snapshot.proposed.prefer ?? "(none)"}\nApprove replaces the current instructions and conversation preference with the proposed values. Deny keeps the current values. The complete current version, proposal, condition, requester and scope follow.`,
+        `${snapshot.requester.principalName} (${snapshot.requester.grantName}) asks to change what its Watch tells the agent to do when it fires.\nPurpose: ${snapshot.record.workflowPurpose}\nWatch condition: ${snapshot.record.conditionJson}\nCurrent instructions: ${snapshot.current.instructions ?? "(none)"}\nCurrent conversation preference: ${snapshot.current.prefer ?? "(none)"}\nProposed instructions: ${snapshot.proposed.instructions ?? "(none)"}\nProposed conversation preference: ${snapshot.proposed.prefer ?? "(none)"}\nApprove replaces the current instructions and conversation preference with the proposed values. Deny keeps the current values. The requester, condition and scope follow in full.`,
         disclosure,
       ),
     };

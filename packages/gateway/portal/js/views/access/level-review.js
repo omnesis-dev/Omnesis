@@ -28,7 +28,7 @@ import {
   sourceId,
   policyFamilyName,
   watchesApprovalPhrase,
-  ruleMcpElicitation,
+  ruleAgentAppApprovals,
 } from "../../components/grant-builder-state.js";
 import { scopePolicyIntent } from "../../components/grant-intent.js";
 import {
@@ -53,7 +53,7 @@ const DECISION_TITLE_KEYS = {
   future: "access.flow.decision.future",
   release: "access.flow.decision.release",
   watches: "access.flow.decision.watches",
-  elicitation: "access.flow.decision.elicitation",
+  approvals: "access.flow.decision.approvals",
 };
 
 /** A decision's title, as the overview and the review head its section. */
@@ -393,8 +393,11 @@ export function releaseSummary(answer, policies) {
 }
 
 /** How the level's approvals may be decided in the agent's client, in one phrase. */
-export function elicitationSummary(answer) {
-  return t(`access.flow.elicitation.${ruleMcpElicitation(answer)}`);
+export function agentAppApprovalsSummary(answer) {
+  const { cards, terminal, show } = ruleAgentAppApprovals(answer);
+  if (!cards && !terminal) return t("access.flow.approvals.summary.none");
+  const where = t(`access.flow.approvals.summary.${cards && terminal ? "both" : cards ? "cards" : "terminal"}`);
+  return show === "link" ? t("access.flow.approvals.summary.link", { where }) : where;
 }
 
 /** "Keeps watches you approve", or "No watches". */
@@ -418,9 +421,9 @@ export function LevelDecisionSummary({ decision, rules, sources, policies, overv
     if (!rules.answer) return html`<${NotGranted} />`;
     return html`<p class="compact-setting-value">${watchesSummary(rules.answer)}</p>`;
   }
-  if (decision === "elicitation") {
+  if (decision === "approvals") {
     if (!rules.answer) return html`<${NotGranted} />`;
-    return html`<p class="compact-setting-value">${elicitationSummary(rules.answer)}</p>`;
+    return html`<p class="compact-setting-value">${agentAppApprovalsSummary(rules.answer)}</p>`;
   }
   const rule = rules[dataDecisionCapability(decision)];
   if (!rule) return html`<${NotGranted} />`;

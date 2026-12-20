@@ -6,7 +6,7 @@ import {
   blocksNewSources,
   isSourceAllowed,
   keepsWatches,
-  ruleMcpElicitation,
+  sameAgentAppApprovals,
   ruleWatches,
   rulesShareSources,
   sharedScopePolicies,
@@ -40,7 +40,7 @@ export function levelDecisions(drafts, { offerWatches = false } = {}) {
     ...(held("answer") || held("direct") ? ["future"] : []),
     ...(held("answer") ? ["release"] : []),
     ...(watches ? ["watches"] : []),
-    ...(held("answer") ? ["elicitation"] : []),
+    ...(held("answer") ? ["approvals"] : []),
   ];
 }
 
@@ -55,7 +55,7 @@ export function directFollowsAnswer(rules, linkDirect) {
 }
 
 /** Decisions a new level takes at their default without a screen of their own; its review lists them. */
-const DECIDED_AT_REVIEW = new Set(["elicitation"]);
+const DECIDED_AT_REVIEW = new Set(["approvals"]);
 
 /**
  * Whether a new level with these rules settles `decision` at its review, so
@@ -173,7 +173,7 @@ export function changedLevelDecisions(before, after, sources) {
     changes.push("future");
   if (!sameDecision(before.answer?.release, after.answer?.release)) changes.push("release");
   if (ruleWatches(before.answer) !== ruleWatches(after.answer)) changes.push("watches");
-  if (before.answer && after.answer && ruleMcpElicitation(before.answer) !== ruleMcpElicitation(after.answer))
-    changes.push("elicitation");
+  if (before.answer && after.answer && !sameAgentAppApprovals(before.answer, after.answer))
+    changes.push("approvals");
   return changes;
 }

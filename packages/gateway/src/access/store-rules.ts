@@ -18,6 +18,13 @@ import {
   sourceFilterSchema,
 } from "./scope-policy.js";
 import { readScopeState } from "./scope-policy-store.js";
+import {
+  agentAppApprovalsSchema,
+  decodeAgentAppApprovals,
+  DEFAULT_STORED_AGENT_APP_APPROVALS,
+  encodeAgentAppApprovals,
+  ruleAgentAppApprovals,
+} from "./agent-app-approvals.js";
 import { conservativeSources } from "./scope-legacy-boundary.js";
 import type { Db } from "../data/types.js";
 import type {
@@ -25,7 +32,6 @@ import type {
   AccessGrantCapability,
   AccessGrantRule,
   AccessGrantRuleInput,
-  McpElicitationMode,
   WatchApprovalMode,
 } from "./types.js";
 
@@ -54,26 +60,6 @@ export const WATCH_APPROVAL_MODES = [
   "policy",
   "ask",
 ] as const satisfies readonly WatchApprovalMode[];
-
-/** The values an Answer rule's `mcpElicitation` option takes. */
-export const MCP_ELICITATION_MODES = [
-  "disabled",
-  "link",
-  "form",
-] as const satisfies readonly McpElicitationMode[];
-
-/** What an Answer rule asks with when nobody chose otherwise, and what every other rule carries. */
-export const DEFAULT_MCP_ELICITATION: McpElicitationMode = "form";
-
-/** A rule's in-chat approval option; absent, or any rule but Answer, is the default. */
-export function ruleMcpElicitation(rule: {
-  capability: string;
-  mcpElicitation?: McpElicitationMode;
-}): McpElicitationMode {
-  return rule.capability === "answer"
-    ? (rule.mcpElicitation ?? DEFAULT_MCP_ELICITATION)
-    : DEFAULT_MCP_ELICITATION;
-}
 
 /**
  * Why an Answer rule that keeps watches but does not read every source is
@@ -152,7 +138,7 @@ const grantRuleSchema = z.discriminatedUnion("capability", [
       z.strictObject({ mode: z.literal("unreviewed") }),
     ]),
     watches: z.enum(WATCH_APPROVAL_MODES).optional(),
-    mcpElicitation: z.enum(MCP_ELICITATION_MODES).optional(),
+    agentAppApprovals: agentAppApprovalsSchema.optional(),
   }),
 ]);
 export const grantRulesSchema = z
@@ -182,7 +168,7 @@ export function readLevelRuleInputs(db: Db, levelId: string): AccessGrantRuleInp
   const rows = db
     .prepare<[string], CapabilityRow>(
       `SELECT capability, source_mode, source_ids, release_mode, policy_family_id, watches,
-              mcp_elicitation
+              agent_app_approvals
          FROM access_level_capabilities WHERE level_id = ? ORDER BY capability`,
     )
     .all(levelId);
@@ -206,7 +192,7 @@ export function readLevelRuleInputs(db: Db, levelId: string): AccessGrantRuleInp
         row.release_mode,
         row.policy_family_id,
         row.watches,
-        row.mcp_elicitation,
+        row.agent_app_approvals,
       )
     ) {
       return [];
@@ -221,7 +207,7 @@ export function readLevelRuleInputs(db: Db, levelId: string): AccessGrantRuleInp
         policyFamilyId: row.policy_family_id,
         policyRevision: null,
         watches: row.watches,
-        mcpElicitation: row.mcp_elicitation,
+        agentAppApprovals: decodeAgentAppApprovals(row.agent_app_approvals)!,
         privacyPolicy: null,
       }),
     );
@@ -245,13 +231,13 @@ export function capabilityToRule(capability: AccessGrantCapability): AccessGrant
       : {};
   if (capability.capability !== "answer")
     return { capability: capability.capability, sources, ...scopes };
-  // `watches` is written only when on, and `mcpElicitation` only when not the
-  // default, so a rule without either reads back as it was written.
+  // `watches` is written only when on, and `agentAppApprovals` only when not
+  // the default, so a rule without either reads back as it was written.
   const watches = capability.watches === "off" ? {} : { watches: capability.watches };
-  const elicitation =
-    capability.mcpElicitation === DEFAULT_MCP_ELICITATION
+  const agentApp =
+    encodeAgentAppApprovals(capability.agentAppApprovals) === DEFAULT_STORED_AGENT_APP_APPROVALS
       ? {}
-      : { mcpElicitation: capability.mcpElicitation };
+      : { agentAppApprovals: capability.agentAppApprovals };
   return capability.releaseMode === "reviewed" && capability.policyFamilyId
     ? {
         capability: "answer",
@@ -259,7 +245,7 @@ export function capabilityToRule(capability: AccessGrantCapability): AccessGrant
         sources,
         release: { mode: "reviewed", policyFamilyId: capability.policyFamilyId },
         ...watches,
-        ...elicitation,
+        ...agentApp,
       }
     : {
         capability: "answer",
@@ -267,7 +253,7 @@ export function capabilityToRule(capability: AccessGrantCapability): AccessGrant
         sources,
         release: { mode: "unreviewed" },
         ...watches,
-        ...elicitation,
+        ...agentApp,
       };
 }
 
@@ -299,7 +285,7 @@ interface CapabilityRow {
   release_mode: "reviewed" | "unreviewed" | null;
   policy_family_id: string | null;
   watches: WatchApprovalMode;
-  mcp_elicitation: McpElicitationMode;
+  agent_app_approvals: string;
 }
 
 function readCapabilities(
@@ -311,7 +297,7 @@ function readCapabilities(
   const rows = db
     .prepare<[string], CapabilityRow & { policy_revision: string | null }>(
       `SELECT c.capability, c.source_mode, c.source_ids, c.release_mode, c.policy_family_id,
-              c.watches, c.mcp_elicitation, s.revision AS policy_revision
+              c.watches, c.agent_app_approvals, s.revision AS policy_revision
        FROM ${table} c
        LEFT JOIN privacy_policy_state s ON s.family_id = c.policy_family_id
        WHERE c.${keyColumn} = ? ORDER BY c.capability`,
@@ -349,7 +335,7 @@ function readCapabilities(
         row.release_mode,
         row.policy_family_id,
         row.watches,
-        row.mcp_elicitation,
+        row.agent_app_approvals,
       ) ||
       (row.release_mode === "reviewed" && row.policy_revision === null)
     ) {
@@ -364,7 +350,7 @@ function readCapabilities(
       policyFamilyId: row.policy_family_id,
       policyRevision: row.policy_revision,
       watches: row.watches,
-      mcpElicitation: row.mcp_elicitation,
+      agentAppApprovals: decodeAgentAppApprovals(row.agent_app_approvals)!,
       privacyPolicy:
         row.capability === "answer" && row.release_mode === "reviewed"
           ? row.policy_family_id === DEFAULT_PRIVACY_POLICY_FAMILY_ID
@@ -409,7 +395,7 @@ export function normalizeGrantRules(
           ? rule.release.policyFamilyId
           : null,
       watches: ruleWatches(rule),
-      mcpElicitation: ruleMcpElicitation(rule),
+      agentAppApprovals: ruleAgentAppApprovals(rule),
     };
   });
   if (
@@ -425,7 +411,7 @@ export function normalizeGrantRules(
           rule.releaseMode,
           rule.policyFamilyId,
           rule.watches,
-          rule.mcpElicitation,
+          encodeAgentAppApprovals(rule.agentAppApprovals),
         ),
     )
   ) {
@@ -546,13 +532,14 @@ function validStoredRule(
   releaseMode: "reviewed" | "unreviewed" | null,
   policyFamilyId: string | null,
   watches: WatchApprovalMode,
-  mcpElicitation: McpElicitationMode,
+  agentAppApprovals: string,
 ): boolean {
   if (sourceMode === "all" && sourceIds.length !== 0) return false;
   if (!(WATCH_APPROVAL_MODES as readonly string[]).includes(watches)) return false;
   if (capability !== "answer" && watches !== "off") return false;
-  if (!(MCP_ELICITATION_MODES as readonly string[]).includes(mcpElicitation)) return false;
-  if (capability !== "answer" && mcpElicitation !== DEFAULT_MCP_ELICITATION) return false;
+  if (decodeAgentAppApprovals(agentAppApprovals) === null) return false;
+  if (capability !== "answer" && agentAppApprovals !== DEFAULT_STORED_AGENT_APP_APPROVALS)
+    return false;
   if (capability === "notes")
     return (
       sourceMode === "all" &&

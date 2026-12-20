@@ -69,15 +69,25 @@ fun MarkdownText(
      * line is running text even when it opens like a heading or a list.
      */
     inlineStart: Boolean = false,
+    /**
+     * The text is somebody else's and the reader must see what it really
+     * carries: every link states its destination beside its label, only a web
+     * link is tappable, and characters that reorder text are dropped, so that
+     * neither a label nor a direction override can disguise a destination.
+     */
+    spellOutLinks: Boolean = false,
 ) {
-    val blocks = remember(markdown, inlineStart) { parseMarkdownBlocks(markdown, inlineStart) }
+    val blocks = remember(markdown, inlineStart, spellOutLinks) {
+        parseMarkdownBlocks(if (spellOutLinks) markdown.replace(BIDI_CONTROLS, "") else markdown, inlineStart)
+    }
     val linkColor = MaterialTheme.colorScheme.primary
+    fun inline(text: String) = parseInline(text, linkColor, spellOutLinks)
     Column(modifier) {
         blocks.forEachIndexed { i, block ->
             if (i > 0) Spacer(Modifier.padding(top = blockGap(block)))
             when (block) {
                 is MdBlock.Heading -> MarkdownInlineText(
-                    text = parseInline(block.text, linkColor),
+                    text = inline(block.text),
                     copyableCode = copyableCode,
                     style = headingStyle(block.level).let {
                         if (headingFontFamily == null) it else it.copy(fontFamily = headingFontFamily)
@@ -86,7 +96,7 @@ fun MarkdownText(
                 )
 
                 is MdBlock.Paragraph -> MarkdownInlineText(
-                    text = parseInline(block.text, linkColor),
+                    text = inline(block.text),
                     copyableCode = copyableCode,
                     style = style,
                     color = color,
@@ -96,7 +106,7 @@ fun MarkdownText(
                     Spacer(Modifier.width((12 * block.indent).dp))
                     Text(block.marker, style = style, color = OmTheme.colors.textMuted, modifier = Modifier.alignByBaseline())
                     Spacer(Modifier.width(6.dp))
-                    MarkdownInlineText(parseInline(block.text, linkColor), copyableCode = copyableCode, style = style, color = color, modifier = Modifier.alignByBaseline())
+                    MarkdownInlineText(inline(block.text), copyableCode = copyableCode, style = style, color = color, modifier = Modifier.alignByBaseline())
                 }
 
                 is MdBlock.Code -> if (plainValueFences && block.isPlainValue) {
@@ -126,14 +136,14 @@ fun MarkdownText(
                     ) { Spacer(Modifier.width(3.dp)) }
                     Spacer(Modifier.width(8.dp))
                     MarkdownInlineText(
-                        text = parseInline(block.text, linkColor),
+                        text = inline(block.text),
                         copyableCode = copyableCode,
                         style = style.copy(fontStyle = FontStyle.Italic),
                         color = OmTheme.colors.textSecondary,
                     )
                 }
 
-                is MdBlock.Table -> MarkdownTable(block, style, color, linkColor, copyableCode)
+                is MdBlock.Table -> MarkdownTable(block, style, color, ::inline, copyableCode)
 
                 MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 2.dp))
             }
@@ -147,7 +157,7 @@ fun MarkdownText(
  * SQL-card approach). The header row is emphasised; rows are separated by hairlines.
  */
 @Composable
-private fun MarkdownTable(table: MdBlock.Table, baseStyle: TextStyle, color: Color, linkColor: Color, copyableCode: Boolean) {
+private fun MarkdownTable(table: MdBlock.Table, baseStyle: TextStyle, color: Color, inline: (String) -> AnnotatedString, copyableCode: Boolean) {
     val cols = maxOf(table.headers.size, table.rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
     val border = MaterialTheme.colorScheme.outlineVariant
     Column(
@@ -156,20 +166,20 @@ private fun MarkdownTable(table: MdBlock.Table, baseStyle: TextStyle, color: Col
             .border(1.dp, border, RoundedCornerShape(8.dp))
             .horizontalScroll(rememberScrollState()),
     ) {
-        if (table.headers.isNotEmpty()) TableRowView(table.headers, cols, baseStyle.copy(fontWeight = FontWeight.SemiBold), color, linkColor, MaterialTheme.colorScheme.surfaceVariant, copyableCode, table.literalCells)
+        if (table.headers.isNotEmpty()) TableRowView(table.headers, cols, baseStyle.copy(fontWeight = FontWeight.SemiBold), color, inline, MaterialTheme.colorScheme.surfaceVariant, copyableCode, table.literalCells)
         table.rows.forEachIndexed { index, row ->
             if (index > 0 || table.headers.isNotEmpty()) HorizontalDivider(color = border)
-            TableRowView(row, cols, baseStyle, color, linkColor, Color.Transparent, copyableCode, table.literalCells)
+            TableRowView(row, cols, baseStyle, color, inline, Color.Transparent, copyableCode, table.literalCells)
         }
     }
 }
 
 @Composable
-private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color: Color, linkColor: Color, bg: Color, copyableCode: Boolean, literalCells: Boolean) {
+private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color: Color, inline: (String) -> AnnotatedString, bg: Color, copyableCode: Boolean, literalCells: Boolean) {
     Row(Modifier.background(bg)) {
         for (c in 0 until cols) {
             MarkdownInlineText(
-                text = markdownTableCell(cells.getOrElse(c) { "" }, literalCells, linkColor),
+                text = markdownTableCell(cells.getOrElse(c) { "" }, literalCells, inline),
                 copyableCode = copyableCode,
                 style = style,
                 color = color,
@@ -179,8 +189,8 @@ private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color
     }
 }
 
-internal fun markdownTableCell(text: String, literal: Boolean, linkColor: Color = Color.Unspecified): AnnotatedString =
-    if (literal) AnnotatedString(text) else parseInline(text, linkColor)
+internal fun markdownTableCell(text: String, literal: Boolean, inline: (String) -> AnnotatedString = { parseInline(it) }): AnnotatedString =
+    if (literal) AnnotatedString(text) else inline(text)
 
 private val TableCellWidth: Dp = 124.dp
 
@@ -379,14 +389,18 @@ private fun backtickRun(text: String, start: Int): Int {
     return end - start
 }
 
+/** The embeddings, overrides and isolates that change the order text is drawn in. */
+private val BIDI_CONTROLS = Regex("[\\u202A-\\u202E\\u2066-\\u2069]")
+private val WEB_LINK = Regex("""^https?://.+""", RegexOption.IGNORE_CASE)
 private val INLINE_LINK = Regex("""\[([^\]]+)]\(([^)\s]+)\)""")
 
 /**
  * Render inline Markdown spans (bold, italic, inline code, links) into an [AnnotatedString].
  * A single left-to-right pass; unmatched markers are emitted literally so partial streamed
- * tokens never throw.
+ * tokens never throw. With [spellOutLinks] a link is followed by its destination unless its label
+ * already is that destination, and one that is not a web link is only text.
  */
-fun parseInline(text: String, linkColor: Color = Color.Unspecified): AnnotatedString = buildAnnotatedString {
+fun parseInline(text: String, linkColor: Color = Color.Unspecified, spellOutLinks: Boolean = false): AnnotatedString = buildAnnotatedString {
     var i = 0
     val n = text.length
     while (i < n) {
@@ -423,7 +437,7 @@ fun parseInline(text: String, linkColor: Color = Color.Unspecified): AnnotatedSt
             c == '*' && i + 1 < n && text[i + 1] == '*' -> {
                 val end = text.indexOf("**", i + 2)
                 if (end > i) {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(parseInline(text.substring(i + 2, end), linkColor)) }
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(parseInline(text.substring(i + 2, end), linkColor, spellOutLinks)) }
                     i = end + 2
                 } else {
                     append(c); i++
@@ -433,7 +447,7 @@ fun parseInline(text: String, linkColor: Color = Color.Unspecified): AnnotatedSt
             (c == '*' || c == '_') -> {
                 val end = text.indexOf(c, i + 1)
                 if (end > i && end != i + 1) {
-                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(parseInline(text.substring(i + 1, end), linkColor)) }
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(parseInline(text.substring(i + 1, end), linkColor, spellOutLinks)) }
                     i = end + 1
                 } else {
                     append(c); i++
@@ -445,9 +459,15 @@ fun parseInline(text: String, linkColor: Color = Color.Unspecified): AnnotatedSt
                 if (m != null) {
                     val label = m.groupValues[1]
                     val url = m.groupValues[2]
-                    withLink(LinkAnnotation.Url(url)) {
-                        withStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)) { append(parseInline(label, linkColor)) }
+                    val labelText = parseInline(label, linkColor, spellOutLinks)
+                    if (!spellOutLinks || WEB_LINK.matches(url)) {
+                        withLink(LinkAnnotation.Url(url)) {
+                            withStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)) { append(labelText) }
+                        }
+                    } else {
+                        append(labelText)
                     }
+                    if (spellOutLinks && labelText.text != url) append(" ($url)")
                     i = m.range.last + 1
                 } else {
                     append(c); i++

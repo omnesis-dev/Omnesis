@@ -697,6 +697,54 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
     }
   }, 120_000);
 
+  test("never stops a terminal agent at a question once the owner approved in Omnesis", async () => {
+    const heldAnswer = "The Northstar Club member reference is NS-4827-ALPHA.";
+    // These are a terminal agent's capabilities: it can ask its user, and shows no cards. A question there
+    // holds the agent until someone answers it, so an access level nobody changed must ask none.
+    const authorized = await oauthClient({
+      principalName: "Fictional terminal agent",
+      grantName: "Reviewed answers in a terminal",
+      credentialLabel: "Fictional terminal client",
+      capabilities: ["answer"],
+      clientCapabilities: { elicitation: { form: {}, url: {} } },
+    });
+    const questions: unknown[] = [];
+    authorized.client.setRequestHandler("elicitation/create", async (request) => {
+      questions.push(request.params);
+      return { action: "cancel" };
+    });
+    try {
+      const held = await authorized.client.callTool({
+        name: "ask_omnesis",
+        arguments: {
+          question: "What is the Northstar Club member reference?",
+          requestId: `terminal_${randomUUID()}`,
+        },
+      });
+      expect(held.structuredContent).toMatchObject({ status: "approval_required" });
+      const { taskId, approvalId } = held.structuredContent as {
+        taskId: string;
+        approvalId: string;
+      };
+      // The agent waits on the status call while the owner approves somewhere else.
+      const waiting = authorized.client.callTool({
+        name: "get_answer_status",
+        arguments: { taskId, waitSeconds: 30 },
+      });
+      await harness.gatewayJson(
+        `/admin/privacy/approvals/${encodeURIComponent(approvalId)}/approve`,
+        { method: "POST" },
+      );
+      expect((await waiting).structuredContent).toMatchObject({
+        status: "released",
+        answer: heldAnswer,
+      });
+      expect(questions).toEqual([]);
+    } finally {
+      await closeAuthorized(authorized);
+    }
+  }, 120_000);
+
   test("shows a held answer in the approval card only, and releases it once approved there", async () => {
     const heldAnswer = "The Northstar Club member reference is NS-4827-ALPHA.";
     const authorized = await oauthClient({
@@ -731,6 +779,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
       });
       const card = shown._meta?.["dev.omnesis/approval"] as {
         heldAnswer: string | null;
+        heldSources: Array<{ title: string | null; url: string | null }>;
         decisionNonce: string | null;
         view: { revision: string };
       };
@@ -759,6 +808,16 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
         taskId,
         answer: heldAnswer,
       });
+      // The card named exactly the sources that went out with the answer.
+      const { citations = [] } = released.structuredContent as {
+        citations?: Array<{ title?: string; sourceUrl?: string }>;
+      };
+      expect(card.heldSources.map(({ title, url }) => ({ title, url }))).toEqual(
+        citations.map(({ title, sourceUrl }) => ({
+          title: title ?? null,
+          url: sourceUrl ?? null,
+        })),
+      );
     } finally {
       await closeAuthorized(authorized);
     }

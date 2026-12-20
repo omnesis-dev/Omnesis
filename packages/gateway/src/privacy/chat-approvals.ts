@@ -16,15 +16,17 @@
  * gateway restart drops them; the next tool call that sees the approval
  * hands out a fresh one, and the owner can always decide in Omnesis.
  *
- * Nothing here carries the held answer: an in-chat surface is drawn by the
- * agent's vendor, so it shows who asks, what for and why Omnesis held it, in
- * fixed words, and leaves reading the answer itself to Omnesis.
+ * The view carries who asks, what for and why Omnesis held it, in fixed
+ * words, and never the held answer. The answer and the sources released with
+ * it travel beside the view, for the surfaces that let the owner read what
+ * they would share; both or neither, so no surface offers to share a source
+ * it does not name.
  *
  * A form answer counts only for a form this service offered on exactly the
  * words the owner was shown, once; a card decides only with the nonce its
  * own result carried. Neither proves who answered inside the agent's
- * client: that trust is what the access level's MCP elicitation setting
- * grants the connection.
+ * client: that trust is what the access level's setting for approvals in
+ * the agent's app grants the connection.
  */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -34,7 +36,7 @@ import { firingEstimateReview } from "./approval-hook-adapters.js";
 import { DEFAULT_WORKFLOW_NAME } from "./store-types.js";
 import type { ApprovalHookAdapter, ApprovalHookPending } from "./approval-hook.js";
 import type { InChatApprovalAuthority } from "./approval-authority.js";
-import type { PrivacyApprovalDetail, PrivacyFinding } from "@omnesis/types/privacy";
+import type { AnswerCitation, PrivacyApprovalDetail, PrivacyFinding } from "@omnesis/types/privacy";
 import type { SubscriptionApprovalDetail } from "@omnesis/types";
 import type { WatchInstructionsHookSnapshot } from "../subscriptions/watch-instructions.js";
 
@@ -91,6 +93,19 @@ export interface ChatApprovalView {
   answerHeldInOmnesis: boolean;
 }
 
+/** A document whose title, date and links are shared along with the answer. */
+export interface ChatApprovalSource {
+  title: string | null;
+  sourceType: string;
+  /** The source's own name, e.g. "Google Calendar"; its type when it has none. */
+  source: string;
+  /** When the document happened, ISO 8601. */
+  timestamp: string | null;
+  /** The links that would be shared. */
+  url: string | null;
+  appUrl: string | null;
+}
+
 /** What a decision came to. */
 export type ChatApprovalOutcome =
   | { kind: "resolved"; status: "approved" | "denied" }
@@ -120,6 +135,8 @@ export interface ChatApproval {
    * anything the connection's model reads.
    */
   heldAnswer: string | null;
+  /** The sources released with `heldAnswer`, in the answer's order; empty whenever it is null. */
+  heldSources: ChatApprovalSource[];
 }
 
 interface Ticket {
@@ -146,6 +163,8 @@ export interface ChatApprovalServiceDeps {
    * actions that do not come from the owner's own device.
    */
   watchApprovalNeedsPasskey: () => boolean;
+  /** How the owner's sources are named and drawn, by source type. */
+  sourceMeta?: () => Readonly<Record<string, { label?: string; icon?: string }>>;
   /** Told after every decision this service applies. */
   onDecided?: () => void;
   now?: () => number;
@@ -199,10 +218,10 @@ function answerView(pending: ApprovalHookPending): KindView {
   return {
     kind: "answer",
     approvalId: pending.id,
-    title: "Share an answer from Omnesis?",
+    title: `Share this answer with ${detail.externalAgent.displayName}?`,
     requester: detail.externalAgent.displayName,
     summary:
-      "Omnesis held this answer for your approval. Approve to share it with this agent once, or deny to keep it.",
+      "Omnesis held this answer for your approval. Approve to share it and its sources with this agent once, or deny to keep them.",
     details: [
       { label: "Question", value: detail.question },
       { label: "Purpose", value: detail.workflowPurpose },
@@ -351,9 +370,13 @@ function kindView(kind: ChatApprovalKind, pending: ApprovalHookPending): KindVie
  * The form message an MCP elicitation shows: the view in plain text, since a
  * form has no layout of its own.
  */
-export function chatApprovalMessage(view: ChatApprovalView, heldAnswer: string | null): string {
+export function chatApprovalMessage(
+  view: ChatApprovalView,
+  heldAnswer: string | null,
+  heldSources: readonly ChatApprovalSource[] = [],
+): string {
   return [
-    `${view.title} (${view.requester})`,
+    view.kind === "answer" ? view.title : `${view.title} (${view.requester})`,
     view.summary,
     ...view.details.map((detail) => `${detail.label}: ${detail.value}`),
     ...(view.reasons.length ? [`Why Omnesis asks: ${view.reasons.join(" ")}`] : []),
@@ -362,7 +385,22 @@ export function chatApprovalMessage(view: ChatApprovalView, heldAnswer: string |
       : view.answerHeldInOmnesis
         ? ["To read the held answer before deciding, open Omnesis."]
         : []),
+    ...(heldSources.length
+      ? [
+          `Sources also shared:\n${heldSources
+            .map((source) =>
+              [`- ${sourceLine(source)}`, source.url, source.appUrl].filter(Boolean).join("\n  "),
+            )
+            .join("\n")}`,
+        ]
+      : []),
   ].join("\n\n");
+}
+
+/** A source as one line of plain text: its title, where it came from and its day. */
+function sourceLine(source: ChatApprovalSource): string {
+  const from = [source.source, source.timestamp?.slice(0, 10)].filter(Boolean).join(", ");
+  return source.title ? `${source.title} (${from})` : from;
 }
 
 /** What a narrow terminal shows of a message in the few rows a client may give it. */
@@ -377,6 +415,7 @@ const TERMINAL_MESSAGE_CHARS = 200;
 export function chatApprovalTerminalMessage(
   view: ChatApprovalView,
   heldAnswer: string | null,
+  heldSources: readonly ChatApprovalSource[],
   readAt: string | undefined,
 ): string {
   const oneLine = (text: string) =>
@@ -388,7 +427,10 @@ export function chatApprovalTerminalMessage(
   const details = view.details.map((detail) => `${detail.label}: ${detail.value}`).join("\n");
   const question =
     view.kind === "answer" ? `Share this answer with ${view.requester}?` : view.title;
-  const body = oneLine(heldAnswer ?? details);
+  const sources = heldSources.length
+    ? ` · ${oneLine(`Sources also shared: ${heldSources.map(sourceLine).join("; ")}`)}`
+    : "";
+  const body = `${oneLine(heldAnswer ?? details)}${sources}`;
   const whole = `${question} ${body}`;
   if (whole.length <= TERMINAL_MESSAGE_CHARS && (heldAnswer !== null || !view.answerHeldInOmnesis))
     return whole;
@@ -400,6 +442,15 @@ function heldAnswerOf(kind: ChatApprovalKind, pending: ApprovalHookPending): str
   if (kind !== "answer" || pending.status !== "pending") return null;
   const { candidateAnswer } = pending.disclosure as Pick<PrivacyApprovalDetail, "candidateAnswer">;
   return candidateAnswer?.trim() ? candidateAnswer : null;
+}
+
+/** The citations released with the answer a pending answer approval would share. */
+function heldCitationsOf(kind: ChatApprovalKind, pending: ApprovalHookPending) {
+  if (heldAnswerOf(kind, pending) === null) return [];
+  const { candidateCitations } = pending.disclosure as {
+    candidateCitations?: readonly AnswerCitation[];
+  };
+  return candidateCitations ?? [];
 }
 
 export class ChatApprovalService {
@@ -498,13 +549,44 @@ export class ChatApprovalService {
   private present(ticket: Ticket, pending: ApprovalHookPending): ChatApproval {
     const view = chatApprovalView(ticket.kind, pending, this.passkeyRequired(ticket.kind));
     ticket.lastView = view;
-    return this.presentView(ticket, view, heldAnswerOf(ticket.kind, pending));
+    return this.presentView(
+      ticket,
+      view,
+      heldAnswerOf(ticket.kind, pending),
+      this.sources(heldCitationsOf(ticket.kind, pending)),
+    );
+  }
+
+  private sources(citations: readonly AnswerCitation[]): ChatApprovalSource[] {
+    if (citations.length === 0) return [];
+    const meta = this.deps.sourceMeta?.() ?? {};
+    return citations.map((citation) => ({
+      title: citation.title ?? null,
+      sourceType: citation.sourceType,
+      source: meta[citation.sourceType]?.label ?? citation.sourceType,
+      timestamp: citation.timestamp ?? null,
+      url: citation.sourceUrl ?? null,
+      appUrl: citation.appUrl ?? null,
+    }));
+  }
+
+  /** The logos of `sources` by source type, as image data URIs; one without a logo is left out. */
+  sourceIcons(sources: readonly ChatApprovalSource[]): Record<string, string> {
+    const icons: Record<string, string> = {};
+    if (sources.length === 0) return icons;
+    const meta = this.deps.sourceMeta?.() ?? {};
+    for (const { sourceType } of sources) {
+      const icon = meta[sourceType]?.icon;
+      if (icon?.startsWith("data:image/")) icons[sourceType] = icon;
+    }
+    return icons;
   }
 
   private presentView(
     ticket: Ticket,
     view: ChatApprovalView,
     heldAnswer: string | null = null,
+    heldSources: ChatApprovalSource[] = [],
   ): ChatApproval {
     return {
       ticket: ticket.ticket,
@@ -512,6 +594,7 @@ export class ChatApprovalService {
       linkId: ticket.linkId,
       view,
       heldAnswer,
+      heldSources,
     };
   }
 

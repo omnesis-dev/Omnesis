@@ -203,6 +203,44 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
+.agent-app-approvals {
+  max-width: 680px;
+}
+.agent-app-approval-way {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 12px 0;
+}
+.agent-app-approval-way strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.agent-app-approval-way small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.agent-app-approval-way .lab-switch {
+  flex: none;
+}
+.agent-app-approval-show {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.agent-app-approval-show legend {
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
 .guided-choice-row > .guided-choice {
   width: auto;
   flex: 0 1 auto;

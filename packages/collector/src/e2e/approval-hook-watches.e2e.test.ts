@@ -37,7 +37,10 @@ import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import { verifiedLoopbackFetch } from "./verified-tls-fetch.js";
 import { untilCompiled } from "./watch-create-helpers.js";
-import type { ApprovalHookEvent } from "@omnesis/gateway/src/privacy/approval-hook.js";
+import type {
+  ApprovalHookEvent,
+  ApprovalHookSettledEvent,
+} from "@omnesis/gateway/src/privacy/approval-hook.js";
 import type { AddressInfo } from "node:net";
 
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
@@ -109,6 +112,7 @@ describe("a watch request that needs the owner, through the approval hook", () =
   let callbackFetch: typeof fetch;
   let hookToken = "";
   const events: ApprovalHookEvent[] = [];
+  const settled: ApprovalHookSettledEvent[] = [];
 
   async function callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     return (await connection.client.callTool({ name, arguments: args })) as ToolResult;
@@ -133,8 +137,10 @@ describe("a watch request that needs the owner, through the approval hook", () =
       void (async () => {
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(Buffer.from(chunk));
-        const payload = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ApprovalHookEvent;
+        const payload = JSON.parse(Buffer.concat(chunks).toString("utf8")) as
+          ApprovalHookEvent | ApprovalHookSettledEvent;
         if (payload.type === "approval.pending") events.push(payload);
+        if (payload.type === "approval.settled") settled.push(payload);
         res.writeHead(204).end();
       })().catch(() => res.writeHead(500).end());
     });
@@ -379,5 +385,25 @@ describe("a watch request that needs the owner, through the approval hook", () =
       return got.status === "active" ? got : undefined;
     });
     expect(view.deliverTo).toMatchObject({ confirmed: true });
+
+    // The service hears that neither request waits any more. The task's own
+    // record went with its decision, so only that it is closed is known.
+    await waitFor("both requests to be reported settled", () =>
+      settled.length >= 2 ? settled : undefined,
+    );
+    expect(settled).toHaveLength(2);
+    for (const [event, status] of [
+      [request, "approved"],
+      [task, "closed"],
+    ] as const)
+      expect(settled).toContainEqual({
+        version: 1,
+        type: "approval.settled",
+        kind: event.kind,
+        approvalId: event.approvalId,
+        disclosureDigest: event.disclosureDigest,
+        receipt: event.receipt,
+        status,
+      });
   }, 300_000);
 });

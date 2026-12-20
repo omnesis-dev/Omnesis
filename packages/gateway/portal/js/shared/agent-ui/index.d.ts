@@ -43,6 +43,8 @@ export function AssistantMarkdown(props: {
   text: string;
   copyable?: boolean;
   blockImages?: boolean;
+  /** Text the owner reads before sharing it: link destinations, images and HTML show as text. */
+  review?: boolean;
   plainValueFences?: boolean;
   className?: string;
 }): VNode;

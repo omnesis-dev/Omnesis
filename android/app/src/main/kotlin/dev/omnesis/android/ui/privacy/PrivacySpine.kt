@@ -674,11 +674,15 @@ private fun PrivacyDecisionCard(
             )
         }
         PrivacyReviewedUnderPolicyRow(exchange.review, onOpenPolicy)
-        // What "Share once" would release beside the held answer. When the draft
-        // card above already shows the held answer it lists these citations
-        // under it; otherwise it shows the draft, and the held set, measured
-        // against the draft's, belongs next to the buttons that release it.
-        if (pending && !exchange.draftAnswer.isNullOrBlank()) {
+        // What "Share once" would release. Without a recorded draft the card
+        // above shows the held answer and its citations; otherwise it shows the
+        // draft, so a held answer that differs from it, and the held citations
+        // measured against the draft's, belong next to the buttons that release
+        // them.
+        if (pending && exchange.draftAnswer != null) {
+            exchange.pendingCandidate
+                ?.takeIf { it.isNotBlank() && it != exchange.draftAnswer }
+                ?.let { PrivacyHeldAnswer(it) }
             PrivacyCitationList(
                 heading = PRIVACY_CITATIONS_PENDING_HEADING,
                 note = PRIVACY_CITATIONS_PENDING_NOTE,
@@ -756,7 +760,8 @@ internal fun PrivacyDecisionButtons(
 private fun PrivacyLedgerStep(event: PrivacyAuditEventSummary) {
     val c = OmTheme.colors
     val comparison = remember(event.id) { event.answerComparison }
-    val quoted = remember(event.kind) { privacyAuditQuotedParts(privacyAuditStepKind(event.kind)) }
+    val kind = privacyAuditStepKind(event.kind)
+    val quoted = privacyAuditQuotedParts(kind)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(
             Modifier.fillMaxWidth(),
@@ -775,7 +780,11 @@ private fun PrivacyLedgerStep(event: PrivacyAuditEventSummary) {
         // step's own copy of it would print the same words twice.
         if (!answerComparisonReplacesStepText(comparison)) {
             event.display.text?.takeIf { it.isNotBlank() }?.let {
-                PrivacyLedgerParagraph(it, quoted.text)
+                if (quoted.text != null && privacyAuditStepCarriesAnswer(kind)) {
+                    PrivacyAnswerBlock(it, role = quoted.text, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    PrivacyLedgerParagraph(it, quoted.text)
+                }
             }
         }
         event.display.detail?.takeIf { it.isNotBlank() }?.let {
@@ -854,34 +863,7 @@ internal fun PrivacyReviewCard(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
-            Text(
-                "Answer held inside Omnesis",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textMuted,
-            )
-            if (candidateAvailable) {
-                PrivacyAnswerBlock(
-                    candidate.orEmpty(),
-                    role = "held answer",
-                    style = MaterialTheme.typography.bodyMedium,
-                    tint = privacyHeldAnswerTint(),
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "The exact answer is unavailable.",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = c.textPrimary,
-                    )
-                    Text(
-                        "It cannot be shared from here. You can still choose not to share it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textSecondary,
-                    )
-                }
-            }
-        }
+        PrivacyHeldAnswer(candidate)
 
         // Every link "Share once" would release, written out, with anything
         // the check already withheld from a recorded draft marked withheld.
@@ -929,6 +911,40 @@ internal fun PrivacyReviewCard(
             onApprove = onApprove,
             onDeny = onDeny,
         )
+    }
+}
+
+/** The exact answer "Share once" would release, or that it cannot be shown and so cannot be shared. */
+@Composable
+private fun PrivacyHeldAnswer(answer: String?) {
+    val c = OmTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
+        Text(
+            "Answer held inside Omnesis",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.textMuted,
+        )
+        if (!answer.isNullOrBlank()) {
+            PrivacyAnswerBlock(
+                answer,
+                role = "held answer",
+                style = MaterialTheme.typography.bodyMedium,
+                tint = privacyHeldAnswerTint(),
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "The exact answer is unavailable.",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.textPrimary,
+                )
+                Text(
+                    "It cannot be shared from here. You can still choose not to share it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textSecondary,
+                )
+            }
+        }
     }
 }
 

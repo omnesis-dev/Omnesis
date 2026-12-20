@@ -197,14 +197,15 @@
     <string name="access_flow_watch_approval_policy_detail">Ogni Watch viene esaminato come una risposta: la policy lo consente, lo rifiuta o chiede a te.</string>
     <string name="access_flow_watch_approval_ask">Chiedimi per ogni Watch</string>
     <string name="access_flow_watch_approval_ask_detail">Nulla di ciò che crea un agente inizia a osservare finché non lo approvi.</string>
-    <string name="access_flow_question_elicitation">Vuoi poter approvare le richieste di questo livello nell\'app dell\'agente?</string>
-    <string name="access_flow_elicitation_detail">Le richieste degli agenti di questo livello che richiedono la tua approvazione, come una risposta trattenuta, si possono approvare dove parli con l\'agente. Le app che mostrano schede, come Claude e ChatGPT, mostrano una scheda di approvazione; le altre un modulo o un link. Puoi sempre decidere nell\'app o nel portale Omnesis, e vale la prima decisione.</string>
-    <string name="access_flow_elicitation_form">Mostra lì la risposta</string>
-    <string name="access_flow_elicitation_form_detail">L\'app dell\'agente mostra l\'intera richiesta, compresa la risposta che verrebbe condivisa, e la approvi o la rifiuti lì. È la più rapida, ma l\'app riceve la risposta prima che tu decida.</string>
-    <string name="access_flow_elicitation_link">Solo un link a Omnesis</string>
-    <string name="access_flow_elicitation_link_detail">L\'app dell\'agente mostra solo un link a una pagina Omnesis, dove leggi la risposta e decidi con l\'accesso al portale o con la passkey. L\'app riceve la risposta solo se la condividi.</string>
-    <string name="access_flow_elicitation_disabled">Disattivate</string>
-    <string name="access_flow_elicitation_disabled_detail">Le approvazioni si decidono solo nell\'app Omnesis, nel portale o con il tuo hook di approvazione.</string>
+    <string name="access_flow_question_agent_app">Approva dall\'app dell\'agente</string>
+    <string name="access_flow_agent_app_detail">Puoi sempre approvare nell\'app Omnesis, nel portale o con il tuo webhook.</string>
+    <string name="access_flow_agent_app_cards">Schede nelle app di chat</string>
+    <string name="access_flow_agent_app_cards_detail">Per le app che possono mostrare schede, come ChatGPT e Claude.</string>
+    <string name="access_flow_agent_app_terminal">Domande nel terminale</string>
+    <string name="access_flow_agent_app_terminal_detail">Per gli agenti da terminale che lo supportano, come Claude Code. L\'agente aspetta finché non rispondi lì.</string>
+    <string name="access_flow_agent_app_show">Cosa mostrare</string>
+    <string name="access_flow_agent_app_show_answer">La risposta, con i pulsanti per condividerla o no</string>
+    <string name="access_flow_agent_app_show_link">Un link per leggere e approvare la risposta in Omnesis</string>
     <!-- Access level flow: the name field -->
     <string name="access_flow_level_name_label">Nome del livello di accesso</string>
     <!-- Access level editor -->
