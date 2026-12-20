@@ -180,8 +180,9 @@ describe("Direct audit pane, mounted", () => {
       ],
     });
     await mountPane();
-    const logos = [...host.querySelectorAll(".privacy-direct-row img")].map((img) => img.getAttribute("src"));
-    expect(logos).toEqual(["/portal/img/agents/claude.svg"]);
+    const logos = host.querySelectorAll(".privacy-direct-row .privacy-caller-logo");
+    expect(logos).toHaveLength(1);
+    expect(logos[0].innerHTML).toContain("/model-logos/anthropic.svg");
   });
 
   test("opening a session renders each call as a timestamped card", async () => {
