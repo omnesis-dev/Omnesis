@@ -26,8 +26,8 @@ interface WithheldPartsFile {
  * part (see `legacyDocuments`). Once a gateway that stores parts is reached,
  * each source named here reads everything again in place — its cursor set
  * aside for one run, nothing deleted — so its whole documents are written,
- * and the record of that source is settled when that run completes. A part
- * withheld again during the run keeps the source named.
+ * and the first committed page replaces the old cursor. A part withheld
+ * again keeps the source named or starts a new record.
  */
 export class WithheldDocumentPartsLedger implements WithheldDocumentParts {
   private readonly path: string;
@@ -78,14 +78,14 @@ export class WithheldDocumentPartsLedger implements WithheldDocumentParts {
   }
 
   /**
-   * Forget what was withheld from `sourceId` once a re-read begun with
-   * `token` has written everything again, unless more was withheld since.
+   * Forget what was withheld from `sourceId` once the re-read begun with
+   * `token` commits its first page, unless more was withheld since.
    */
   settle(sourceId: string, token: number): void {
     if (!this.sources.has(sourceId) || this.generations.get(sourceId) !== token) return;
     this.sources.delete(sourceId);
     this.generations.delete(sourceId);
-    log.info(`Wrote the withheld later parts of ${sourceId} again in place`);
+    log.info(`Committed the first page of the in-place re-read of ${sourceId}`);
     this.persist();
   }
 

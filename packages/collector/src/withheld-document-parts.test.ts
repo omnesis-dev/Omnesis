@@ -41,7 +41,7 @@ describe("the record of withheld later parts", () => {
     });
   });
 
-  it("is settled by a completed re-read, and only for what preceded it", () => {
+  it("settles on the first committed page and keeps later withholding", () => {
     const ledger = new WithheldDocumentPartsLedger(dir);
     ledger.record("synth-chat:team", ["day#part-2"]);
     const first = ledger.beginReread("synth-chat:team")!;
@@ -59,6 +59,10 @@ describe("the record of withheld later parts", () => {
     ledger.settle("synth-chat:team", ledger.beginReread("synth-chat:team")!);
     expect(ledger.pendingSources()).toEqual([]);
     expect(new WithheldDocumentPartsLedger(dir).pendingSources()).toEqual([]);
+
+    // A later page reached an older gateway after the first page committed.
+    ledger.record("synth-chat:team", ["next#part-2"]);
+    expect(new WithheldDocumentPartsLedger(dir).pendingSources()).toEqual(["synth-chat:team"]);
   });
 
   it("starts empty from a record it cannot read", () => {

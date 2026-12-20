@@ -214,7 +214,7 @@ export type SyncOutcome = void | SyncDeferral;
 export interface InPlaceRereads {
   /** A token when `sourceId` is to be read again by the run starting now. */
   begin(sourceId: string): number | undefined;
-  /** The run begun with `token` read and wrote everything. */
+  /** The gateway committed the first page of the re-read begun with `token`. */
   settle(sourceId: string, token: number): void;
 }
 
@@ -1455,6 +1455,12 @@ export class SourceSyncRunner {
             await new Promise((r) => setTimeout(r, 2000));
           }
         }
+        // Once the first page is committed, the gateway's cursor owns the
+        // rest of the re-read. Otherwise a rate limit or timeout on a later
+        // page would start the same import from scratch on every retry.
+        if (pageCount === 1 && rereadToken !== undefined) {
+          this.rereads?.settle(source.id, rereadToken);
+        }
       }
 
       // Take the feed-process reading BEFORE the timeout guard below. It is an
@@ -1543,7 +1549,6 @@ export class SourceSyncRunner {
         sourceId: source.id,
         status: { ...status },
       });
-      if (rereadToken !== undefined) this.rereads?.settle(source.id, rereadToken);
 
       const unit = source.unitName ?? "docs";
       const durationSec = ((Date.now() - startTime) / 1000).toFixed(1);

@@ -668,6 +668,13 @@ describe("Slack sync", () => {
     expect(h.db.tables.get("slack_messages")).toHaveLength(450);
     expect((await cycle(h, first.cursor)).docs).toEqual([]);
 
+    // A gateway without document parts saved the day hash but only its first
+    // document. After upgrade the collector re-reads from a null cursor.
+    const reread = await cycle(h);
+    expect(reread.docs.map((d) => d.externalId)).toEqual(first.docs.map((d) => d.externalId));
+    expect(reread.deleted).toEqual([]);
+    expect((await cycle(h, reread.cursor)).docs).toEqual([]);
+
     h.server.messages = many(300);
     const two = await cycle(h, first.cursor);
     expect(two.docs.map((d) => [d.externalId, d.continuation?.parts])).toEqual([
