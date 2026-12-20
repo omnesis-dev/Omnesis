@@ -94,8 +94,16 @@ final class GatewayConnectionStatusTests: XCTestCase {
         for mode: PairingTlsMode in [.legacy, .pinnedLeaf, .pinnedLeafStrict, .pinnedKeyStrict] {
             XCTAssertTrue(GatewayRecoveryCopy(tlsMode: mode).offersAddressEdit, "\(mode)")
         }
-        for copy in [system.message, GatewayRecoveryCopy(tlsMode: .pinnedLeaf).message, GatewayRecoveryCopy.repairMessage] {
-            XCTAssertTrue(copy.contains(GatewayRecoveryCopy.keepsData))
+    }
+
+    func testEveryRepairWarningExplainsQueuedUploadsAndConditionalHealthRecovery() {
+        let modes: [PairingTlsMode] = [.system, .legacy, .pinnedLeaf, .pinnedLeafStrict, .pinnedKeyStrict]
+        let warnings = modes.map { GatewayRecoveryCopy(tlsMode: $0).message } + [GatewayRecoveryCopy.repairMessage]
+        for warning in warnings {
+            XCTAssertTrue(warning.contains("Re-pairing discards queued source uploads"))
+            XCTAssertTrue(warning.contains("if the gateway recognizes this device"))
+            XCTAssertTrue(warning.contains("For missing Apple Health data, use Resync → In place if available"))
+            XCTAssertFalse(warning.contains("reads Apple Health again from where the gateway last received it"))
         }
     }
 

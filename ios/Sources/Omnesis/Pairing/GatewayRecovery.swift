@@ -15,14 +15,11 @@ import Foundation
 struct GatewayRecoveryCopy: Equatable {
     static let title = "Gateway address changed?"
 
-    /// What re-pairing keeps and drops. Uploads still queued are scoped to the
-    /// old pairing and discarded (`AppStore.beginRepair()`); a source's read
-    /// position lives on the gateway and moves only when an upload lands
-    /// (`CursorStore`), so the same gateway reads that data from the phone
-    /// again. Phone settings stay with the device the gateway gives back
-    /// (`AppStore.claimLocalSources(for:)`).
-    static let keepsData = "Uploads still waiting on this phone are discarded. If you pair with the same gateway,"
-        + " this phone keeps its settings and reads Apple Health again from where the gateway last received it."
+    /// CollectorCore can save a Health anchor before the queued page arrives.
+    /// AppStore.beginRepair discards that queue even if the device ID survives.
+    private static let repairWarning = "Re-pairing discards queued source uploads. You keep your source settings"
+        + " if the gateway recognizes this device. For missing Apple Health data,"
+        + " use Resync → In place if available."
 
     let message: String
     /// Whether the dialog offers the inline address editor alongside pairing again.
@@ -32,18 +29,18 @@ struct GatewayRecoveryCopy: Equatable {
         if tlsMode == .system {
             message = "This pairing is protected by your gateway's HTTPS certificate, so Omnesis won't send this"
                 + " phone's credentials to a different address on its own. To use a new address, open your"
-                + " gateway's portal at that address, create a pairing code and scan it here.\n\n" + Self.keepsData
+                + " gateway's portal at that address, create a pairing code and scan it here.\n\n" + Self.repairWarning
             offersAddressEdit = false
         } else {
             message = "If only the address changed, edit it and this phone keeps its pairing. If the gateway was"
-                + " reinstalled or its certificate changed, re-pair with a new code.\n\n" + Self.keepsData
+                + " reinstalled or its certificate changed, re-pair with a new code.\n\n" + Self.repairWarning
             offersAddressEdit = true
         }
     }
 
     /// Body of the "Re-pair with gateway?" confirmation.
     static let repairMessage = "This phone stops using its current pairing and opens the scanner. Data already"
-        + " on your gateway is untouched.\n\n" + keepsData
+        + " on your gateway is untouched.\n\n" + repairWarning
 }
 
 /// The confirmation shown once a pairing made from "Re-pair" lands on home.
