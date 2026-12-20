@@ -242,10 +242,11 @@ struct DesktopFilterChip: View {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, 10).frame(height: 28)
+            .padding(.horizontal, 10).frame(height: removable ? 24 : 28)
             .foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.ink)
             .background(selected ? DesktopTheme.accent.opacity(0.14) : hovered ? DesktopTheme.hover : DesktopTheme.elevated, in: Capsule())
             .overlay(Capsule().strokeBorder(selected ? DesktopTheme.accent.opacity(0.55) : DesktopTheme.border))
+            .frame(height: 28)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

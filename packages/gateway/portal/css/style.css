@@ -1995,6 +1995,8 @@ a:hover { text-decoration: underline; }
 }
 .search-source-trigger[aria-expanded="true"] { border-color: var(--accent); }
 .search-source-chips .search-source-chip {
+  padding: 3px 9px;
+  min-height: 24px;
   max-width: 100%;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, var(--bg-secondary));
