@@ -49,6 +49,10 @@ struct DesktopStorageView: View {
     private func content(recordingReview: DesktopRecordingReviewContent) -> some View {
         DesktopSettingsPane {
             recordingReview
+            if store.state.mode == "joined" {
+                Text("Disk space, size limits and history settings apply to the computer that hosts your library. This Mac connects to it remotely.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            }
             usageCard
             DesktopSection(
                 title: "Size limit",
