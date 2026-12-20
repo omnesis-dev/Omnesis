@@ -156,7 +156,7 @@ wait is time-boxed.
 
 T1 and T2 get a real Let's Encrypt certificate through Tailscale, and that
 service sometimes refuses orders for longer than the installer keeps trying
-(three orders within about a minute). The installer then finishes with a
+(three orders within about 90 seconds). The installer then finishes with a
 self-signed certificate and says to run `omnesis tls provision`, so the gateway
 job does that, up to three times over at most 16 minutes, and takes the join
 URL and fingerprint from the CLI (`ts_recover_cert` in

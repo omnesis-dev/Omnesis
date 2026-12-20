@@ -149,7 +149,7 @@ ts_cert() {
 # there is nothing to recover: the installer got its certificate, or never
 # reported a failed order, which the caller's own checks judge.
 #
-# The installer's three orders end within about a minute, and the service can
+# The installer's three orders end within about 90 seconds, and the service can
 # answer inconsistently for longer. The defaults spread three more runs over
 # seven minutes of waiting. With each run bounded by
 # E2E_TS_PROVISION_TIMEOUT_SECONDS (default 180) the whole recovery ends within
