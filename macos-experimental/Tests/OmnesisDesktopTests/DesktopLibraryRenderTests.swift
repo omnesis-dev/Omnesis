@@ -63,6 +63,18 @@ final class DesktopLibraryRenderTests: XCTestCase {
         XCTAssertEqual(fixture.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer invented-token")
     }
 
+    func testSearchOverflowingFilters() async throws {
+        let store = DesktopStore.preview()
+        store.sources = try (0 ..< 56).map { index in
+            try decode(DesktopSource.self, """
+            {"id":"source-\(index)","type":"collection-\(index)","accountId":"a","enabled":true,"deviceId":"d"}
+            """)
+        }
+        try await render(DesktopSearchView(), "library-search-many-filters", store: store) { view in
+            _ = try DesktopAccessibilityDriver.element("library-search-filters-scroll", in: view)
+        }
+    }
+
     func testSearchPopulated() async throws {
         let header = #"# Q4 budget review\n\n**Category:** Plan\n**Folder:** Drafts\n\n---\n\n"#
         let results = try decode([SearchResultItem].self, """

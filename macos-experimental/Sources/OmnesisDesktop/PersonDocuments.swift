@@ -22,20 +22,30 @@ struct DesktopPersonDocumentFilter: Equatable {
 }
 
 /// A person's documents with what each is, their role on it and who else is on it, filtered by
-/// source and by role; more load as the list is read.
+/// source and by role. Fetch another page only when scrolling brings the footer into view.
 struct DesktopPersonDocumentsSection: View {
     @Environment(DesktopStore.self) private var store
     let person: PersonDetail
     let documents: [DesktopPersonDocument]
     let loaded: Bool
     let hasMore: Bool
+    var loadingMore = false
     let open: (DesktopPersonDocument) -> Void
     let openPerson: (String, String) -> Void
     let loadMore: () -> Void
     @State private var filter = DesktopPersonDocumentFilter()
 
+    enum FooterPosition: Equatable {
+        case unknown, below, visible
+
+        static func reachedBottom(from old: Self, to new: Self) -> Bool {
+            old == .below && new == .visible
+        }
+    }
+
     var body: some View {
-        DesktopSection(title: title) {
+        let shown = documents.filter { filter.matches($0, sourceType: sourceType) }
+        DesktopSection(title: title(shown.count)) {
             if documents.isEmpty {
                 if loaded {
                     Text(person.isSelf ? "No documents mention you yet." : "No documents mention \(person.canonicalName) yet.")
@@ -45,24 +55,46 @@ struct DesktopPersonDocumentsSection: View {
                 }
             } else {
                 filters
-                let shown = documents.filter { filter.matches($0, sourceType: sourceType) }
                 if shown.isEmpty {
                     Text("None of the documents loaded so far match.")
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 } else {
-                    DesktopRowList(items: shown) { document in row(document) }
+                    DesktopRowGroup {
+                        LazyVStack(spacing: 0) {
+                            ForEach(shown) { document in
+                                VStack(spacing: 0) {
+                                    row(document)
+                                    if document.id != shown.last?.id { DesktopRowSeparator() }
+                                }
+                            }
+                        }
+                    }
                 }
                 if hasMore {
-                    Button("Load More Documents", action: loadMore).buttonStyle(DesktopButtonStyle())
-                        .accessibilityIdentifier("person-documents-more")
+                    Group {
+                        if loadingMore {
+                            DesktopLoadingRows(count: 2)
+                        } else {
+                            Button("Load More Documents", action: loadMore).buttonStyle(DesktopButtonStyle())
+                                .accessibilityIdentifier("person-documents-more")
+                        }
+                    }
+                    .onGeometryChange(for: FooterPosition.self) { geometry in
+                        guard let viewport = geometry.bounds(of: .scrollView), viewport.height > 0 else { return .unknown }
+                        return viewport.maxY < 0 ? .below : .visible
+                    } action: { position in
+                        if FooterPosition.reachedBottom(from: footer, to: position), !loadingMore { loadMore() }
+                        footer = position
+                    }
                 }
             }
         }
         .accessibilityIdentifier("person-documents")
     }
 
-    private var title: String {
-        let shown = documents.filter { filter.matches($0, sourceType: sourceType) }.count
+    @State private var footer: FooterPosition = .unknown
+
+    private func title(_ shown: Int) -> String {
         guard !documents.isEmpty else { return "Documents" }
         if filter == DesktopPersonDocumentFilter() { return "Documents (\(documents.count.formatted())\(hasMore ? "+" : ""))" }
         return "Documents (\(shown.formatted()) of \(documents.count.formatted())\(hasMore ? "+" : ""))"
@@ -100,7 +132,8 @@ struct DesktopPersonDocumentsSection: View {
 
     static func sources(_ documents: [DesktopPersonDocument], source: (String) -> DesktopSourceIdentity) -> [DesktopSourceIdentity] {
         var seen = Set<String>()
-        return documents.compactMap(\.sourceId).map(source).filter { seen.insert($0.type).inserted }
+        var resolved = Set<String>()
+        return documents.compactMap(\.sourceId).filter { resolved.insert($0).inserted }.map(source).filter { seen.insert($0.type).inserted }
     }
 
     /// "Mail · Email · Sender, Recipient · 4 Mar 2026".
@@ -120,7 +153,6 @@ struct DesktopPersonDocumentsSection: View {
             DesktopPersonBubbles(people: document.others, total: document.peopleTotal, open: openPerson)
         }
         .accessibilityIdentifier("person-document-" + document.id)
-        .onAppear { if document.id == documents.last?.id, hasMore { loadMore() } }
     }
 }
 

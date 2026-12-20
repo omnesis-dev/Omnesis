@@ -398,7 +398,7 @@ final class DesktopLibraryNavigationTests: XCTestCase {
             try await wait("the Search page from \(place)") { mounted.window.title == "Search" }
             try await wait("the search field from \(place)") { has("library-search-input", mounted) }
             XCTAssertTrue(has("library-brand-title", mounted), "The sidebar stays after choosing Search from \(place)")
-            XCTAssertTrue(has("sidebar-status", mounted), "The sidebar stays after choosing Search from \(place)")
+            XCTAssertTrue(has("sidebar-place-sources", mounted), "The sidebar stays after choosing Search from \(place)")
             XCTAssertFalse(has("person-document-doc-review", mounted), "Pages pushed over \(place) close")
             XCTAssertNotNil(mounted.window.contentView?.window, "The window keeps its content")
             await capture(mounted, "library-search-from-\(place.replacingOccurrences(of: " ", with: "-"))")

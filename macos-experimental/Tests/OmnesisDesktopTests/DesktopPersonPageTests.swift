@@ -88,6 +88,23 @@ final class DesktopPersonPageTests: XCTestCase {
         XCTAssertEqual(DesktopPersonRuleList.detail(rules[1]), "Found by Omnesis")
     }
 
+    func testLargeProfileLoadsOnlyWhenTheFooterEntersView() {
+        typealias Footer = DesktopPersonDocumentsSection.FooterPosition
+        XCTAssertFalse(Footer.reachedBottom(from: .unknown, to: .visible))
+        XCTAssertFalse(Footer.reachedBottom(from: .unknown, to: .below))
+        XCTAssertTrue(Footer.reachedBottom(from: .below, to: .visible))
+        XCTAssertFalse(Footer.reachedBottom(from: .visible, to: .visible))
+        let rows = (0 ..< 600).map { DesktopPersonDocument(id: String($0), title: "Plan", sourceId: "s", roles: []) }
+        let store = DesktopStore.preview()
+        var lookups = 0
+        let sources = DesktopPersonDocumentsSection.sources(rows) { id in
+            lookups += 1
+            return store.sourceIdentity(id)
+        }
+        XCTAssertEqual(lookups, 1)
+        XCTAssertEqual(sources.count, 1)
+    }
+
     func testDocumentFiltersAndBubbles() {
         let documents = [
             DesktopPersonDocument(id: "d1", title: "Q4 budget review", sourceId: "mail-1", roles: ["from"]),

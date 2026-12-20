@@ -10,6 +10,9 @@ struct DesktopSearchView: View {
     let context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
     @Environment(\.desktopLibraryNavigator) private var navigator
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var moreFiltersBelow = true
+    private static let filterHeight: CGFloat = 112
     @State private var query = ""
     @State private var results: [SearchResultItem] = []
     @State private var searching = false
@@ -89,9 +92,23 @@ struct DesktopSearchView: View {
                     sourceFilters.fixedSize(horizontal: false, vertical: true)
                     ScrollView {
                         sourceFilters
-                    }.accessibilityIdentifier("library-search-filters-scroll")
+                            .onGeometryChange(for: Bool.self) { geometry in
+                                geometry.frame(in: .scrollView).maxY > Self.filterHeight + 1
+                            } action: { moreFiltersBelow = $0 }
+                    }
+                    .frame(height: Self.filterHeight)
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            if moreFiltersBelow && !reduceTransparency {
+                                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 18)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("library-search-filters-scroll")
                 }
-                .frame(maxHeight: 112, alignment: .top)
+                .frame(maxHeight: Self.filterHeight, alignment: .top)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }

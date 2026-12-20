@@ -117,6 +117,7 @@ struct DesktopPersonView: View {
         }
         DesktopPersonDocumentsSection(
             person: person, documents: model.documents, loaded: model.documentsLoaded, hasMore: model.hasMoreDocuments,
+            loadingMore: model.loadingMore,
             open: { document in
                 navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil)))
             },

@@ -39,11 +39,11 @@ extension DesktopLibraryNavigationTests {
     private func assertWholeWindow(_ mounted: Mounted, _ when: String) {
         XCTAssertTrue(has("library-brand-title", mounted), "The sidebar keeps its header \(when)")
         XCTAssertTrue(has("sidebar-place-sources", mounted), "The sidebar keeps its places \(when)")
-        XCTAssertTrue(has("sidebar-status", mounted), "The sidebar keeps its footer \(when)")
+        XCTAssertEqual(has("sidebar-status", mounted), DesktopLibraryStatus.of(mounted.store).kind != .ready, "Only show a non-ready status \(when)")
     }
 
     /// Choosing places in the sidebar quickly, several within one frame, back and forth between Search (holding a
-    /// query) and Sources, always leaves the whole window: the sidebar with its header, places and footer, and the
+    /// query) and Sources, always leaves the whole window: the sidebar with its header, places, and the
     /// page last chosen in front.
     func testRapidSidebarChoicesKeepTheSidebarAndThePageInFront() async throws {
         let watchdog = MainThreadWatchdog()

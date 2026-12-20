@@ -112,6 +112,28 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
         }
     }
 
+    func testStoragePreviewShowsBothSidesOfTheCutoffAndKeepsThePartialMonthSeparate() async throws {
+        let store = try store(phase: "ready")
+        let snapshot = try Self.decode(DesktopStorageSnapshot.self, """
+        {"pressure":{"state":"normal"},"policy":{},"cleanupJobs":[],"retention":[],
+         "logical":{"sources":[{"sourceId":"notes","payloadBytes":6000000,"months":[
+         {"month":"2026-01","payloadBytes":3000000},{"month":"2026-02","payloadBytes":1000000},
+         {"month":"2026-03","payloadBytes":2000000}]}]}}
+        """)
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-03-15T12:00:00Z"))
+        let preview = snapshot.retentionPreview(sourceId: "notes", days: 30, now: now)
+        let view = DesktopRetentionPreview(preview: preview, current: "Keep everything", days: 30)
+        try await render(view.padding(24), store: store, name: "storage-preview") { hosting in
+            for label in ["Keep the last 30 days", "Estimated removal", "Uncertain", "Storage by month"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(label, in: hosting), label)
+            }
+            for size: Int64 in [1_000_000, 2_000_000, 3_000_000] {
+                let text = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: hosting), text)
+            }
+        }
+    }
+
     func testStorageShowsTheDiskTheRuleItKeepsAndWhatEachSourceTakes() async throws {
         let store = try store(phase: "ready")
         store.sources = try Self.decode([DesktopSource].self, """

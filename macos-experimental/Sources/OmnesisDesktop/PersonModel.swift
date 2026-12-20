@@ -113,7 +113,7 @@ final class DesktopPersonModel {
     /// Said once a change was saved but has not shown yet.
     var notice: String?
     private var nextCursor: String?
-    private var loadingMore = false
+    private(set) var loadingMore = false
 
     init(person: PersonDetail? = nil, documents: [DesktopPersonDocument] = [], rules: [MergeRule] = [],
          annotations: [Annotation] = [], interaction: DesktopInteraction? = nil) {

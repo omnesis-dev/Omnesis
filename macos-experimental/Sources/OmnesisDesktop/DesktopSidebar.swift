@@ -290,6 +290,10 @@ struct DesktopSidebarStatus: View {
 
     var body: some View {
         let status = DesktopLibraryStatus.of(store)
+        if status.kind != .ready { indicator(status) }
+    }
+
+    private func indicator(_ status: DesktopLibraryStatus) -> some View {
         Button { if status.needsPerson { store.destination = .setup } } label: {
             HStack(spacing: DesktopDesignTokens.Space.small) {
                 Circle().fill(status.kind.color).frame(width: 8, height: 8).accessibilityHidden(true)
