@@ -505,7 +505,10 @@ after collection has restarted, so the UI refreshes evidence instead of reportin
 an assumed outcome. Pending lifecycle operations and uncertain ownership refuse
 the action.
 
-### Document previews
+### Search and document previews
+
+In Search, open **Sources** to filter the list and choose several sources.
+Click a selected chip to remove it or **Clear all** to remove every selection.
 
 Search results, recent items, the reader, attachment tiles and the Connections panel
 show available document previews. The app shares preview requests within the current
