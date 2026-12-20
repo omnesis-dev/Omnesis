@@ -8,12 +8,13 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   acquireGatewayLock,
   DEFAULT_PRE_UPDATE_BACKUP_COUNT,
+  GATEWAY_ANALYTICS_STORE_FILE,
   GATEWAY_STORE_FILE,
   GatewayLockHeldError,
   gatewayStoreFiles,
@@ -51,13 +52,6 @@ export async function takeOfflineGatewayBackup(opts: {
   env?: NodeJS.ProcessEnv;
   log: BackupLog;
 }): Promise<OfflineBackupOutcome> {
-  const stores = gatewayStoreFiles(opts.configDir, {
-    includeIndex: false,
-    ...(opts.env ? { env: opts.env } : {}),
-  }).filter((store) => existsSync(store.path));
-  if (!stores.some((store) => store.name === GATEWAY_STORE_FILE)) {
-    return { kind: "nothing-to-copy" };
-  }
   let lock: Awaited<ReturnType<typeof acquireGatewayLock>>;
   try {
     lock = await acquireGatewayLock(opts.configDir, { waitMs: 0 });
@@ -66,6 +60,29 @@ export async function takeOfflineGatewayBackup(opts: {
     throw err;
   }
   try {
+    const env = opts.env ?? process.env;
+    const stores = gatewayStoreFiles(opts.configDir, {
+      includeIndex: false,
+      env,
+    }).filter((store) => {
+      const entry = lstatSync(store.path, { throwIfNoEntry: false });
+      if (entry?.isFile()) return true;
+      // A missing external drive must not turn an existing library into a fresh install.
+      const configured =
+        (store.name === GATEWAY_STORE_FILE && env.OMNESIS_DB_PATH !== undefined) ||
+        (store.name === GATEWAY_ANALYTICS_STORE_FILE &&
+          env.OMNESIS_ANALYTICS_DB_PATH !== undefined);
+      if (entry || configured)
+        throw new Error(
+          `Cannot back up ${store.name}. Check the configured database path and that the drive is mounted.`,
+        );
+      return false;
+    });
+    if (!stores.some((store) => store.name === GATEWAY_STORE_FILE)) {
+      if (stores.length)
+        throw new Error("Cannot back up the other stores without the gateway database.");
+      return { kind: "nothing-to-copy" };
+    }
     const result = writeOfflineBackup({
       configDir: opts.configDir,
       stores,

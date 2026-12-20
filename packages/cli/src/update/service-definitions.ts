@@ -36,6 +36,7 @@ import {
   systemdUnitName,
 } from "../service/units.js";
 import {
+  captureOptionalRegularFile,
   captureRegularFile,
   replaceFileSnapshot,
   restoreFileSnapshot,
@@ -344,6 +345,34 @@ export function serviceStoreEnvironment(
     paths[key] = path;
   }
   return paths;
+}
+
+/** A stopped service can use different stores from the shell running the update. */
+export async function gatewayBackupEnvironment(
+  configDir: string,
+  supervisor: Pick<Supervisor, "platform" | "unitPath" | "inspectDefinition">,
+): Promise<NodeJS.ProcessEnv> {
+  const path = supervisor.unitPath("gateway");
+  const definition = await supervisor.inspectDefinition("gateway");
+  if (
+    definition.fragmentPath !== path ||
+    definition.overridePaths.length ||
+    definition.inheritedEnvironment.some(
+      (key) => key === "OMNESIS_DB_PATH" || key === "OMNESIS_ANALYTICS_DB_PATH",
+    )
+  ) {
+    throw new Error("Cannot verify gateway database paths with service manager overrides.");
+  }
+  const { content } = captureRegularFile(path);
+  const invocation = serviceInvocation(supervisor.platform, content);
+  if (!invocation?.configDir || posix.resolve(invocation.configDir) !== posix.resolve(configDir)) {
+    throw new Error("Cannot verify the gateway service for this configuration directory.");
+  }
+  return serviceStoreEnvironment(
+    supervisor.platform,
+    content,
+    captureOptionalRegularFile(join(configDir, ".env"))?.content ?? "",
+  );
 }
 
 /** Read the actual launch command and profile, not a path embedded in unrelated settings. */

@@ -3,7 +3,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -13,6 +13,8 @@ import {
   listBackups,
   writeOfflineBackup,
 } from "@omnesis/core";
+import { buildServiceSpec, generateLaunchdPlist, generateSystemdUnit } from "../service/units.js";
+import { gatewayBackupEnvironment } from "./service-definitions.js";
 import {
   completedSourceApplyState,
   serializeUpdateApplyState,
@@ -72,6 +74,99 @@ describe("takeOfflineGatewayBackup", () => {
     await expect(take(configDir)).resolves.toEqual({ kind: "nothing-to-copy" });
     expect(existsSync(join(configDir, "backups"))).toBe(false);
   });
+
+  test("refuses a partial backup when the shell points at an unmounted analytics store", async () => {
+    const configDir = stoppedGateway();
+    vi.stubEnv("OMNESIS_DB_PATH", join(configDir, "omnesis.db"));
+    vi.stubEnv("OMNESIS_ANALYTICS_DB_PATH", join(configDir, "absent", "analytics.db"));
+    try {
+      await expect(
+        takeOfflineGatewayBackup({
+          configDir,
+          note: "before updating",
+          purpose: "pre-update",
+          version: "9.9.0",
+          log: quiet,
+        }),
+      ).rejects.toThrow("Cannot back up");
+      expect(existsSync(join(configDir, "backups"))).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  for (const platform of ["linux", "darwin"] as const) {
+    test.skipIf(process.platform === "win32")(
+      `copies the ${platform} service's external stores instead of stale defaults`,
+      async () => {
+        const configDir = stoppedGateway();
+        const external = tmp();
+        const main = join(external, "active database");
+        const analytics = join(external, "active-analytics");
+        writeFileSync(main, "current documents");
+        writeFileSync(analytics, "current analytics");
+        writeFileSync(join(configDir, "analytics.db"), "old analytics");
+        writeFileSync(
+          join(configDir, ".env"),
+          `OMNESIS_DB_PATH=/stale.db\nOMNESIS_ANALYTICS_DB_PATH=${analytics}\n`,
+        );
+        const spec = buildServiceSpec({
+          platform,
+          component: "gateway",
+          configDir,
+          homeDir: configDir,
+          nodeBinDir: "/usr/bin",
+          exec: ["/usr/bin/omnesis", "gateway", "serve"],
+          extraEnv: { OMNESIS_DB_PATH: main },
+        });
+        const path = join(configDir, "gateway.service");
+        writeFileSync(
+          path,
+          platform === "linux" ? generateSystemdUnit(spec) : generateLaunchdPlist(spec),
+        );
+        const supervisor = {
+          platform,
+          unitPath: () => path,
+          inspectDefinition: async () => ({
+            fragmentPath: path,
+            overridePaths: [],
+            inheritedEnvironment: [],
+            inheritedEnvironmentText: "",
+          }),
+        };
+        await expect(gatewayBackupEnvironment(tmp(), supervisor)).rejects.toThrow(
+          /configuration directory/,
+        );
+        await expect(
+          gatewayBackupEnvironment(configDir, {
+            ...supervisor,
+            inspectDefinition: async () => ({
+              ...(await supervisor.inspectDefinition()),
+              overridePaths: ["extra.conf"],
+            }),
+          }),
+        ).rejects.toThrow(/overrides/);
+        const backup = async () =>
+          takeOfflineGatewayBackup({
+            configDir,
+            purpose: "pre-update",
+            version: "9.9.0",
+            note: "test",
+            log: quiet,
+            env: await gatewayBackupEnvironment(configDir, supervisor),
+          });
+        const result = await backup();
+        if (result.kind !== "copied") throw new Error("Missing backup");
+        expect(readFileSync(join(result.path, "omnesis.db"), "utf8")).toBe("current documents");
+        expect(readFileSync(join(result.path, "analytics.db"), "utf8")).toBe("current analytics");
+        rmSync(analytics);
+        await expect(backup()).rejects.toThrow(/analytics.db/);
+        rmSync(main);
+        await expect(backup()).rejects.toThrow(/omnesis.db/);
+        expect(listBackups(join(configDir, "backups"))).toHaveLength(1);
+      },
+    );
+  }
 
   test("copies a stopped gateway's stores and gives the gateway lock back", async () => {
     const configDir = stoppedGateway();

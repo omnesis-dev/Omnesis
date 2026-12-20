@@ -1021,6 +1021,20 @@ describe("detectHostRoles", () => {
     expect(roles.harnesses).toEqual([]);
   });
 
+  test("finds a stopped unsupervised gateway with only an external database", () => {
+    const gatewayDbPath = "/media/example/library.db";
+    const fs = fakeHostFs({}, [gatewayDbPath]);
+    expect(detectHostRoles(layout({ gatewayDbPath }), fakeHostFs({}, [])).gateway.present).toBe(
+      true,
+    );
+    expect(detectHostRoles(layout({ gatewayDbPath, gatewayRunning: false }), fs).gateway).toEqual({
+      present: true,
+      supervised: false,
+      manualRestart: null,
+      stopped: true,
+    });
+  });
+
   test("a corpus with no service unit is a role this command cannot restart", () => {
     const fs = fakeHostFs({}, [`${CONFIG}/omnesis.db`]);
     expect(detectHostRoles(layout(), fs).gateway).toEqual({

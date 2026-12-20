@@ -12,6 +12,7 @@ import { createSupervisor, type Supervisor } from "../service/supervisor.js";
 import { planServices, type HeadlessRole } from "../setup/plan.js";
 import { refuseManagedRuntime } from "../managed-refusal.js";
 import { CliError, EXIT_USER_ERROR } from "../utils.js";
+import { gatewayBackupEnvironment } from "./service-definitions.js";
 import { gatewayRunning, takeOfflineGatewayBackup } from "./host-state.js";
 import { updateInterruptionRouter, type UpdateSignal } from "./interruption.js";
 import { packageManager, type ManagedPackage } from "./package-manager.js";
@@ -90,13 +91,16 @@ export async function runManagedUpdate(
         const result = await takeOfflineGatewayBackup({
           configDir,
           version: current,
+          env: await gatewayBackupEnvironment(configDir, supervisor),
           purpose: "pre-update",
           note: "Before package manager upgrade",
           log: { info: print, warn: print },
         });
         if (result.kind === "gateway-running")
           refuse("Stop the gateway before taking an offline backup.");
-        if (result.kind === "copied") print("Backup saved to " + result.path);
+        if (result.kind === "nothing-to-copy")
+          refuse("Cannot find the configured gateway database for the requested backup.");
+        print("Backup saved to " + result.path);
       },
     });
   } finally {
