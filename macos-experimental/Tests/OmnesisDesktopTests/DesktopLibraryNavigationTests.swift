@@ -152,41 +152,59 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         XCTAssertEqual(navigator.path, [.person(maya)])
     }
 
-    func testRepeatedLayoutDoesNotRepublishTheFrontPage() {
+    func testRepeatedLayoutDoesNotRepublishTheFrontPage() throws {
         let navigator = DesktopLibraryNavigator()
         let editor = UUID(), page = UUID()
-        navigator.flagPageShown(editor)
-        navigator.flagPageShown(page)
+        let shown = Binding<Bool>.constant(true)
+        navigator.present(id: editor, binding: shown) { AnyView(Text("Editor")) }
+        navigator.present(id: page, binding: shown) { AnyView(Text("Review")) }
+        let front = try XCTUnwrap(navigator.path.last)
         let inFront = withObservationTracking {
-            navigator.isInFront(flagPage: page)
+            navigator.isInFront(front)
         } onChange: {
             XCTFail("An unchanged front page must not invalidate layout")
         }
         XCTAssertTrue(inFront)
-        navigator.flagPageShown(editor)
-        navigator.flagPageShown(page)
-        navigator.flagPageHidden(UUID())
+        navigator.present(id: editor, binding: shown) { XCTFail("The editor should be preserved"); return AnyView(EmptyView()) }
+        navigator.present(id: page, binding: shown) { XCTFail("The review should be preserved"); return AnyView(EmptyView()) }
+        navigator.present(id: UUID(), binding: .constant(false)) { AnyView(EmptyView()) }
+        XCTAssertEqual(navigator.path.count, 2)
     }
 
-    func testThePageInFrontIsTheLastShownOfEitherKind() {
+    func testBoundPagesAndDocumentsShareThePathAndRestoreBindingsOnBack() throws {
         let source = DesktopLibraryRoute.place(DesktopPlacePage(id: "a-source") { AnyView(EmptyView()) })
         let review = DesktopLibraryRoute.document(DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil))
         let navigator = DesktopLibraryNavigator()
-        let settings = UUID(), move = UUID()
-        navigator.flagPageShown(settings)
-        XCTAssertTrue(navigator.isInFront(flagPage: settings))
-        navigator.flagPageHidden(settings)
+        var moving = true
+        var confirming = true
+        var closed: [String] = []
+        let move = UUID()
+        let movingBinding = Binding(get: { moving }, set: { moving = $0; closed.append("move") })
+        let confirmingBinding = Binding(get: { confirming }, set: { confirming = $0; closed.append("confirm") })
         navigator.open(source)
-        XCTAssertTrue(navigator.isInFront(source))
-        navigator.flagPageShown(move)
-        XCTAssertFalse(navigator.isInFront(source), "A page pushed by the place's page covers it")
-        XCTAssertTrue(navigator.isInFront(flagPage: move))
-        navigator.flagPageHidden(move)
-        navigator.open(review)
-        XCTAssertTrue(navigator.isInFront(review))
+        navigator.present(id: move, binding: movingBinding) { AnyView(Text("Move")) }
+        let movePage = try XCTUnwrap(navigator.path.last)
         XCTAssertFalse(navigator.isInFront(source))
+        navigator.open(review)
+        let beforeBack = navigator.path
         navigator.back(from: review)
+        navigator.reconcilePoppedPages(from: beforeBack)
+        XCTAssertTrue(navigator.isInFront(movePage))
+        XCTAssertTrue(moving)
+        navigator.present(id: UUID(), binding: confirmingBinding) { AnyView(Text("Confirm")) }
+        let beforeClose = navigator.path
+        navigator.close(movePage)
+        navigator.reconcilePoppedPages(from: beforeClose)
         XCTAssertTrue(navigator.isInFront(source))
+        XCTAssertFalse(moving)
+        XCTAssertFalse(confirming)
+        XCTAssertEqual(closed, ["confirm", "move"])
+        moving = true
+        navigator.present(id: move, binding: movingBinding) { AnyView(Text("Move again")) }
+        XCTAssertEqual(navigator.path.count, 2)
+        moving = false
+        navigator.present(id: move, binding: movingBinding) { AnyView(EmptyView()) }
+        XCTAssertEqual(navigator.path, [source])
     }
 
     // MARK: - Person ↔ document
@@ -439,7 +457,7 @@ private struct PlacePage: View {
     }
 }
 
-/// Push the editor first so its own destination registers inside a live split-view destination.
+/// Open the editor first, then push from inside a live split-view destination.
 /// Rendering either page on its own misses layout loops when the second page is presented.
 private struct DesktopNestedPageFixture<Editor: View>: View {
     @State private var opened = false
@@ -462,7 +480,8 @@ extension XCTestCase {
         _ editor: some View,
         store: DesktopStore,
         action: String,
-        destination: String
+        destination: String,
+        childPages: [(control: String, content: String)] = []
     ) async throws {
         let watchdog = MainThreadWatchdog()
         defer { watchdog.stop() }
@@ -498,6 +517,15 @@ extension XCTestCase {
         watchdog.enter("opening \(action)")
         try DesktopAccessibilityDriver.press(action, in: hosting)
         try await wait(for: destination) { try DesktopAccessibilityDriver.contains(destination, in: hosting) }
+        for child in childPages {
+            try await wait(for: child.control) { try enabled(child.control) }
+            try DesktopAccessibilityDriver.press(child.control, in: hosting)
+            try await wait(for: child.content) { try DesktopAccessibilityDriver.contains(child.content, in: hosting) }
+            try goBack(in: window)
+            try await wait(for: "Back to \(destination)") {
+                try enabled(child.control) && !DesktopAccessibilityDriver.contains(child.content, in: hosting)
+            }
+        }
         try goBack(in: window)
         try await wait(for: "Back to \(action)") { try enabled(action) && !DesktopAccessibilityDriver.contains(destination, in: hosting) }
     }

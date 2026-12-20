@@ -495,14 +495,10 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
-        // Keep registration independent of the environment. Stacking environment-reading
-        // presenters on a pushed page can repeatedly invalidate split-view layout on macOS.
-        navigationDestination(isPresented: isPresented) {
-            DesktopFlagPage(close: { isPresented.wrappedValue = false }, page: content())
-        }
-        .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
-            if wasShown, !isShown { onDismiss?() }
-        }
+        modifier(DesktopPagePresenter(isPresented: isPresented, destination: content))
+            .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
+                if wasShown, !isShown { onDismiss?() }
+            }
     }
 
     /// The look and Back keys every pushed page shares: Escape and Command-[ go back, beside the
@@ -525,23 +521,61 @@ extension View {
         // A key path keeps the derived binding equal to itself from one update to the next, so the
         // stack does not see a new destination each time the presenting page is drawn again.
         desktopPage(isPresented: item.desktopPagePresented, onDismiss: onDismiss) {
-            if let value = item.wrappedValue { content(value).id(value.id) }
+            DesktopItemPage(item: item, destination: content)
         }
     }
 }
 
-/// Tells the navigator while it shows, and reads whether it is in front in its own body, so
-/// opening a library page redraws this page alone and never the destination that presents it.
-private struct DesktopFlagPage<Page: View>: View {
+/// Keep a single destination registration in the library stack. Onboarding and isolated
+/// windows have their own plain NavigationStack and can use the system presentation there.
+private struct DesktopPagePresenter<Page: View>: ViewModifier {
     @Environment(\.desktopLibraryNavigator) private var navigator
-    let close: () -> Void
-    let page: Page
+    @Binding var isPresented: Bool
+    let destination: () -> Page
     @State private var id = UUID()
+    @State private var requested = false
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let navigator {
+            content.onChange(of: isPresented, initial: true) {
+                // Back can reveal the parent one frame before its binding is cleared.
+                guard requested != isPresented else { return }
+                requested = isPresented
+                navigator.present(id: id, binding: $isPresented) {
+                    AnyView(DesktopBoundDestination(id: id, isPresented: $isPresented, page: destination()))
+                }
+            }
+        } else {
+            content.navigationDestination(isPresented: $isPresented) {
+                destination().desktopPushedPage { isPresented = false }
+            }
+        }
+    }
+}
+
+/// A task may clear its binding from inside the destination while the presenting
+/// view is offscreen and its change handlers are suspended.
+private struct DesktopBoundDestination<Page: View>: View {
+    let id: UUID
+    @Binding var isPresented: Bool
+    let page: Page
+    @Environment(\.desktopLibraryNavigator) private var navigator
 
     var body: some View {
-        page.desktopPushedPage(inFront: navigator?.isInFront(flagPage: id) ?? true, back: close)
-            .onAppear { navigator?.flagPageShown(id) }
-            .onDisappear { navigator?.flagPageHidden(id) }
+        page.onChange(of: isPresented) { _, shown in
+            if !shown { navigator?.closePresented(id: id) }
+        }
+    }
+}
+
+/// Item-based presentations can replace an item without passing through nil, for example
+/// when another interaction arrives. Resolve the current item inside the pushed page.
+private struct DesktopItemPage<Item: Identifiable, Page: View>: View {
+    @Binding var item: Item?
+    let destination: (Item) -> Page
+
+    var body: some View {
+        if let item { destination(item).id(item.id) }
     }
 }
 

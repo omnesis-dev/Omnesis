@@ -177,7 +177,7 @@ struct DesktopSearchView: View {
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                         .padding(.leading, DesktopDesignTokens.Space.xSmall)
                     DesktopRowList(items: results) { result in
-                        DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId)) {
+                        DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId), context: context) {
                             navigator?.open(.document(DesktopDocumentSelection(
                                 id: result.documentId,
                                 title: result.title,
@@ -245,6 +245,7 @@ struct DesktopSearchResultRow: View {
     let result: SearchResultItem
     let terms: [String]
     let source: DesktopSourceIdentity
+    var context: DesktopAPIContext?
     let open: () -> Void
     @State private var hovered = false
 
@@ -270,6 +271,7 @@ struct DesktopSearchResultRow: View {
                     Text(metadata).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary).lineLimit(1)
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.small)
+                DesktopPreviewThumbnail(preview: result.preview, context: context) { EmptyView() }
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
                     .padding(.top, 6).accessibilityHidden(true)
             }

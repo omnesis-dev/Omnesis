@@ -151,7 +151,9 @@ struct DesktopDocumentConnections: View {
         let detail = [info.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) },
                       info.status(hasDocument: child != nil)].compactMap { $0 }.joined(separator: " · ")
         let label = HStack(alignment: .top, spacing: 8) {
-            Image(systemName: DesktopAttachmentStrip.symbol(info.mimeType)).frame(width: 16).foregroundStyle(DesktopTheme.secondary)
+            DesktopPreviewThumbnail(preview: child?.preview, context: context, width: 32, height: 32) {
+                Image(systemName: DesktopAttachmentStrip.symbol(info.mimeType)).frame(width: 16).foregroundStyle(DesktopTheme.secondary)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(info.filename).font(DesktopDesignTokens.Typography.secondary).lineLimit(2)
                 Text(detail).font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)

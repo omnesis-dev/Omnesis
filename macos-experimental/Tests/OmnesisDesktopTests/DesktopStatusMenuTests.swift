@@ -172,6 +172,10 @@ final class DesktopStatusMenuTests: XCTestCase {
     }
 
     func testActualMenuActionsUseTheirCallbacksAndRecheckAvailabilityAtDispatch() async throws {
+        let router = DesktopActionRouter.shared
+        let previous = router.pending
+        defer { router.pending = previous }
+        router.pending = nil
         let probe = Probe()
         let (store, session) = try await readyStore(probe)
         defer { session.invalidateAndCancel() }
@@ -181,6 +185,14 @@ final class DesktopStatusMenuTests: XCTestCase {
         for (title, destination) in [("Ask Omnesis…", DesktopStore.Destination.ask), ("Tell Omnesis…", .notes)] {
             try press(title, in: controller)
             XCTAssertEqual(store.destination, destination)
+            if destination == .ask {
+                let request = try XCTUnwrap(router.pending)
+                XCTAssertNil(request.question)
+                XCTAssertFalse(request.sends)
+                XCTAssertTrue(router.consume(request))
+            } else {
+                XCTAssertNil(router.pending)
+            }
         }
         XCTAssertEqual(probe.main, 2)
         try press("Settings…", in: controller)
@@ -192,6 +204,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         try press("Ask Omnesis…", in: controller)
         XCTAssertEqual(probe.main, 2)
         XCTAssertEqual(store.destination, .notes)
+        XCTAssertNil(router.pending)
         try press("Open Omnesis", in: controller)
         XCTAssertEqual(probe.main, 3)
         let queuedItem = try XCTUnwrap(controller.menu.item(withTitle: "Open Omnesis"))

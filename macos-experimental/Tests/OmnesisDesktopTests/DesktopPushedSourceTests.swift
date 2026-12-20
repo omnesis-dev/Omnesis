@@ -358,6 +358,39 @@ final class DesktopPushedSourceTests: XCTestCase {
         }
     }
 
+    func testBrowserWithCatalogGuideDoesNotRequestCollectorSettingsOrWaitForSync() async throws {
+        let row = #"{"id":"web:local","type":"web","accountId":"local","enabled":true,"deviceId":"browser","pushBased":true,"config":{}}"#
+        let revision = String(repeating: "a", count: 64)
+        let library = try SourceRenderFixtures.library(
+            sources: "[\(row)]",
+            devices: #"[{"id":"browser","name":"Example browser","kind":"browser"}]"#,
+            routes: ["/admin/sources/web:local": #"{"source":\#(row),"revision":"\#(revision)"}"#]
+        )
+        defer { library.close() }
+        let host = try XCTUnwrap(library.api.connection.url.host)
+        let descriptors = try decode([DesktopDescriptor].self, SourceRenderFixtures.descriptorsJSON())
+        let descriptor = try XCTUnwrap(DesktopAddSourceCatalog.browserCapture(descriptors))
+        let source = try decode(DesktopSource.self, row)
+        let flow = DesktopSourceSettingsFlow(source: source, descriptor: descriptor, api: library.api)
+        await flow.load()
+        XCTAssertNil(flow.error)
+        XCTAssertNotNil(flow.snapshot)
+        XCTAssertFalse(flow.canEditSelectedHost)
+        XCTAssertFalse(SourceRenderLibrary.received(host).contains { $0.path == "/admin/sources/descriptors" })
+        let idle = try decode(DesktopSourceHealth.self, #"{"sourceId":"web:local","state":"idle"}"#)
+        let status = DesktopSourceStatus.make(source: source, health: idle, devices: flow.devices)
+        XCTAssertEqual(status?.label, "Automatic")
+        XCTAssertEqual(status?.kind, .ready)
+        let failed = try decode(DesktopSourceHealth.self, #"{"sourceId":"web:local","state":"error"}"#)
+        XCTAssertEqual(DesktopSourceStatus.make(source: source, health: failed, devices: flow.devices)?.kind, .failed)
+    }
+
+    func testAnIdleCollectorStillWaitsForItsFirstSync() throws {
+        let row = try source(#""members":["local"]"#)
+        let idle = try decode(DesktopSourceHealth.self, #"{"sourceId":"notes:shared","state":"idle"}"#)
+        XCTAssertEqual(DesktopSourceStatus.make(source: row, health: idle, devices: [])?.label, "Awaiting sync")
+    }
+
     func testPhoneSourcePageOpensWithoutACollectorDescriptionAndEveryRequestCarriesCredentials() async throws {
         let library = try phoneLibrary()
         defer { library.close() }

@@ -111,7 +111,7 @@ private let privacyAgentSlugSuffix = #"\s*\([a-z0-9][a-z0-9._\-]*\)$"#
 /// The name the narrative uses. Which integration a principal arrived through
 /// is implementation detail in a plain-language story — a reader needs "Atlas
 /// asked". `externalAgentFullName` retains the complete recorded name.
-func externalAgentNarrativeName(_ agent: PrivacyExternalAgent?) -> String {
+public func externalAgentNarrativeName(_ agent: PrivacyExternalAgent?) -> String {
     let serverName = agent?.narrativeName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     if !serverName.isEmpty { return serverName }
     let name = externalAgentFullName(agent)
@@ -139,15 +139,15 @@ func externalAgentConnectionName(_ agent: PrivacyExternalAgent?) -> String? {
     return name.isEmpty ? nil : name
 }
 
-struct PrivacyExternalAgentFacts: Equatable, Sendable {
-    let identityLabel: String
-    let principal: String
-    let connection: String?
+public struct PrivacyExternalAgentFacts: Equatable, Sendable {
+    public let identityLabel: String
+    public let principal: String
+    public let connection: String?
 }
 
 /// The identity rows shown with a concrete exchange. Kept here so identities
 /// with and without a connection stay testable without rendering SwiftUI.
-func privacyExternalAgentFacts(_ agent: PrivacyExternalAgent?) -> PrivacyExternalAgentFacts {
+public func privacyExternalAgentFacts(_ agent: PrivacyExternalAgent?) -> PrivacyExternalAgentFacts {
     PrivacyExternalAgentFacts(
         identityLabel: agent?.source == .principal ? "Principal" : "Caller",
         principal: externalAgentFullName(agent),
@@ -257,7 +257,7 @@ func privacyReviewFindings(
     privacyReviewUnavailable(fallbackCause) ? [] : findings
 }
 
-func privacyReviewFindings(_ review: PrivacyExchangeReview?) -> [PrivacyFinding] {
+public func privacyReviewFindings(_ review: PrivacyExchangeReview?) -> [PrivacyFinding] {
     guard let review else { return [] }
     return privacyReviewFindings(fallbackCause: review.fallbackCause, findings: review.findings)
 }
@@ -327,7 +327,7 @@ struct PrivacyExchangeLoadArbiter {
     }
 }
 
-func privacyDraftActorLabel(_ exchange: PrivacyExchangePresentation) -> String {
+public func privacyDraftActorLabel(_ exchange: PrivacyExchangePresentation) -> String {
     if privacyAnswerGenerationFailed(exchange) { return "Omnesis could not draft an answer" }
     return privacyExchangeNeedsPolling(exchange) && privacyDisplayedAnswer(exchange) == nil
         ? "Omnesis is drafting an answer"
@@ -363,7 +363,7 @@ func privacyFindingLabel(_ finding: PrivacyFinding) -> String {
 
 /// De-duplicated, order-preserving chips. Capped so one noisy review cannot
 /// turn a card into a wall of labels.
-func privacyFindingLabels(_ findings: [PrivacyFinding], limit: Int = 4) -> [String] {
+public func privacyFindingLabels(_ findings: [PrivacyFinding], limit: Int = 4) -> [String] {
     var seen = Set<String>()
     var labels: [String] = []
     for finding in findings {
@@ -390,7 +390,7 @@ private func privacyIsPostApprovalHardStop(_ exchange: PrivacyExchangePresentati
 /// The privacy decision phrased as a full sentence for the spine's third card.
 /// Every branch ends by saying whether anything left the machine, because that
 /// is the only fact a reader of this screen is actually here for.
-func privacyExchangeDecisionCopy(_ exchange: PrivacyExchangePresentation) -> String {
+public func privacyExchangeDecisionCopy(_ exchange: PrivacyExchangePresentation) -> String {
     if let explicitDecision = privacyExplicitDecisionCopy(exchange) {
         return explicitDecision
     }
@@ -448,7 +448,7 @@ private func privacyExplicitDecisionCopy(_ exchange: PrivacyExchangePresentation
 }
 
 /// The gateway's reviewed, safe failure explanation, or nil.
-func privacyFailureMessage(_ exchange: PrivacyExchangePresentation) -> String? {
+public func privacyFailureMessage(_ exchange: PrivacyExchangePresentation) -> String? {
     let message = exchange.failure?.message.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     return message.isEmpty ? nil : message
 }
@@ -457,7 +457,7 @@ func privacyFailureMessage(_ exchange: PrivacyExchangePresentation) -> String? {
 /// vetted one out of the provider's envelope, that disposition — e.g.
 /// `http_api_error · HTTP 404 · NOT_FOUND · param=model`. Nil when the
 /// exchange carries no failure at all, so a caller renders no empty line.
-func privacyFailureDetailLine(_ exchange: PrivacyExchangePresentation) -> String? {
+public func privacyFailureDetailLine(_ exchange: PrivacyExchangePresentation) -> String? {
     guard let failure = exchange.failure else { return nil }
     var parts: [String] = []
     let code = failure.code.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -467,7 +467,7 @@ func privacyFailureDetailLine(_ exchange: PrivacyExchangePresentation) -> String
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
 }
 
-func privacyAnswerGenerationFailed(_ exchange: PrivacyExchangePresentation) -> Bool {
+public func privacyAnswerGenerationFailed(_ exchange: PrivacyExchangePresentation) -> Bool {
     if exchange.outcome != .failed { return false }
     if let stage = exchange.failure?.stage, stage != .unknown { return stage == .answerGeneration }
     return privacyDisplayedAnswer(exchange) == nil && !privacyTechnicalReviewFailed(exchange)
@@ -594,12 +594,12 @@ private let privacyCrossingKinds: Set<PrivacyAuditEventKind> = [.released, .egre
 ///
 /// Three of an exchange's recorded steps are its landmarks and become cards;
 /// every other step becomes a quiet row in the place the ledger put it.
-enum PrivacySpineMoment: Equatable {
+public enum PrivacySpineMoment: Equatable {
     case draft(PrivacyAuditEventSummary?)
     case check(PrivacyAuditEventSummary?)
     case step(PrivacyAuditEventSummary)
 
-    var event: PrivacyAuditEventSummary? {
+    public var event: PrivacyAuditEventSummary? {
         switch self {
         case .draft(let event), .check(let event): event
         case .step(let event): event
@@ -619,17 +619,17 @@ enum PrivacySpineMoment: Equatable {
 
     /// Whether this is the decision card, which is the one moment with a second
     /// source for its instant when no step recorded it.
-    var isCheck: Bool {
+    public var isCheck: Bool {
         if case .check = self { return true }
         return false
     }
 }
 
-struct PrivacySpineOrder: Equatable {
-    let askedAt: Int64
-    let inside: [PrivacySpineMoment]
-    let released: PrivacyAuditEventSummary?
-    let afterRelease: [PrivacyAuditEventSummary]
+public struct PrivacySpineOrder: Equatable {
+    public let askedAt: Int64
+    public let inside: [PrivacySpineMoment]
+    public let released: PrivacyAuditEventSummary?
+    public let afterRelease: [PrivacyAuditEventSummary]
 }
 
 /// The spine's running order, taken from the ledger rather than invented here.
@@ -640,7 +640,7 @@ struct PrivacySpineOrder: Equatable {
 /// Omnesis is still drafting, and the decision card carries the buttons that
 /// resolve a pending exchange — neither may go missing because nothing wrote a
 /// step down.
-func privacySpineOrder(
+public func privacySpineOrder(
     exchange: PrivacyExchangePresentation,
     events: [PrivacyAuditEventSummary]
 )
@@ -696,7 +696,7 @@ func privacySpineOrder(
 /// so repeating the same date down twelve rows would bury the only number that
 /// moves; an exchange held overnight for approval spans two, and the reader has
 /// to see where.
-func privacyDayBreaks(_ moments: [(id: String, at: Int64?)]) -> Set<String> {
+public func privacyDayBreaks(_ moments: [(id: String, at: Int64?)]) -> Set<String> {
     var breaks: Set<String> = []
     var previous: String?
     for moment in moments {

@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Animate one highlight across the placeholder shapes. Never drive the parent page's layout
 /// or any live data with a timer. An inactive window or Reduce Motion gets the static shapes.
-private struct DesktopShimmer: ViewModifier {
+struct DesktopShimmer: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 

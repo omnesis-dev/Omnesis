@@ -34,6 +34,23 @@ final class DesktopLibraryRenderTests: XCTestCase {
 
     // MARK: Search
 
+    func testPreviewScopeAndRecapture() async throws {
+        typealias Preview = DesktopPreview<Image, EmptyView>
+        let path = "/documents/doc-1/preview"
+        XCTAssertTrue(Preview.validPath(path))
+        for unsafe in ["https://other.example.org" + path, "/documents/../preview", path + "?x", "/admin/devices"] {
+            XCTAssertFalse(Preview.validPath(unsafe))
+        }
+        let fixture = try PortalFixture { _ in .json("image bytes") }
+        defer { fixture.cleanup() }
+        for capture in ["revision-one", "revision-one", "revision-two"] {
+            let preview = DocumentPreview(url: path, contentType: "image/png", width: 96, height: 48, capturedAt: capture)
+            _ = try await fixture.api.previews.imageData(for: preview)
+        }
+        XCTAssertEqual(fixture.requests.map { $0.url?.path }, [path, path])
+        XCTAssertEqual(fixture.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer invented-token")
+    }
+
     func testSearchPopulated() async throws {
         let header = #"# Q4 budget review\n\n**Category:** Plan\n**Folder:** Drafts\n\n---\n\n"#
         let results = try decode([SearchResultItem].self, """
@@ -471,7 +488,9 @@ final class DesktopLibraryRenderTests: XCTestCase {
         )], connections: [AccessPendingRequest(id: "r1", clientName: "Claude", createdAt: now - 60000, expiresAt: now + 540_000)])
         try await render(DesktopAssistantsView(context: nil, connections: connections), "library-assistants", store: store) {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for you", in: $0))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your assistants", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Access levels", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Reviewed answers", in: $0))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your assistants", in: $0))
             try self.assertNoRawCopy($0)
         }
         let empty = DesktopConnections()

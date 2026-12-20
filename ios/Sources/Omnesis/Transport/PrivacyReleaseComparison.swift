@@ -147,43 +147,43 @@ enum PrivacyCitationField: Equatable, Sendable {
 /// One link printed in full. `openURLs` is the order to try when it is
 /// tapped, empty when it is not tappable: a withheld link never is, and
 /// neither is a link this app does not hand off.
-struct PrivacyCitationLink: Equatable, Sendable {
-    let label: String
-    let text: String
+public struct PrivacyCitationLink: Equatable, Sendable {
+    public let label: String
+    public let text: String
     /// This field alone was withheld from a citation the answer kept, so the
     /// link is printed from the draft and tagged.
-    let withheld: Bool
+    public let withheld: Bool
     /// Struck through: the field was withheld, or the whole citation was.
-    let struck: Bool
-    let openURLs: [URL]
+    public let struck: Bool
+    public let openURLs: [URL]
 }
 
-struct PrivacyCitationRow: Equatable, Sendable, Identifiable {
-    let id: String
+public struct PrivacyCitationRow: Equatable, Sendable, Identifiable {
+    public let id: String
     /// The title as recorded, or the draft's when the check withheld it; nil
     /// when neither carries one.
-    let title: String?
-    let titleWithheld: Bool
-    let sourceType: String
-    let date: String?
-    let dateWithheld: Bool
-    let links: [PrivacyCitationLink]
+    public let title: String?
+    public let titleWithheld: Bool
+    public let sourceType: String
+    public let date: String?
+    public let dateWithheld: Bool
+    public let links: [PrivacyCitationLink]
     /// In the draft and withheld whole by the privacy check.
-    let removed: Bool
+    public let removed: Bool
 
-    var marksWithheld: Bool {
+    public var marksWithheld: Bool {
         removed || titleWithheld || dateWithheld || links.contains(where: \.withheld)
     }
 }
 
-struct PrivacyCitationList: Equatable, Sendable {
-    let heading: String
-    let note: String?
-    let rows: [PrivacyCitationRow]
+public struct PrivacyCitationList: Equatable, Sendable {
+    public let heading: String
+    public let note: String?
+    public let rows: [PrivacyCitationRow]
 
     /// The sentence that explains the withheld marks, shown when any row
     /// carries one.
-    var withheldNote: String? {
+    public var withheldNote: String? {
         rows.contains(where: \.marksWithheld)
             ? "Marked withheld: in the draft, removed by the privacy check. It did not leave this machine."
             : nil
@@ -320,7 +320,7 @@ private let privacyPendingCitationsHeading = "Citations that would be shared"
 private let privacyPendingCitationsNote = "Share once releases these documents and every link printed here."
 
 /// The draft card's list: what the agent cited, on its own.
-func privacyDraftCitationList(
+public func privacyDraftCitationList(
     _ exchange: PrivacyExchangePresentation,
     timeZone: TimeZone = .current
 )
@@ -329,7 +329,7 @@ func privacyDraftCitationList(
 }
 
 /// The decision's list while an approval is pending: what Share once releases.
-func privacyPendingCitationList(
+public func privacyPendingCitationList(
     _ exchange: PrivacyExchangePresentation,
     timeZone: TimeZone = .current
 )
@@ -360,7 +360,7 @@ func privacyCitationsMatch(_ lhs: [AnswerCitation], _ rhs: [AnswerCitation]) -> 
 /// recorded and the release cited exactly what it did, there is no list: the
 /// draft card's list already shows those citations, as the released text is
 /// not repeated when it matches the draft.
-func privacySharedCitationList(
+public func privacySharedCitationList(
     _ exchange: PrivacyExchangePresentation,
     timeZone: TimeZone = .current
 )

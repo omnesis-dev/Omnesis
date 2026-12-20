@@ -42,11 +42,19 @@ private struct DesktopSourceDetailKey: Hashable {
     let described: Bool
 }
 
+private struct DesktopRecentItemsKey: Equatable {
+    let sourceId: String
+    let count: Int?
+    let activity: Date?
+    let away: Bool
+}
+
 /// One source: what it is, whether it needs the person, what it holds, its settings, the
 /// computers collecting it and what can be done with it.
 struct DesktopSourceSettingsView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State var flow: DesktopSourceSettingsFlow
     var health: DesktopSourceHealthMonitor?
@@ -111,7 +119,9 @@ struct DesktopSourceSettingsView: View {
             }
             await keepLoaded()
         }
-        .task(id: flow.sourceId) { await loadRecent() }
+        .task(id: recentItemsKey) {
+            if !recentItemsKey.away { await loadRecent() }
+        }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
             if store.api !== flow.api { flow.cancelPresentation()
                 dismiss()
@@ -316,7 +326,9 @@ extension DesktopSourceSettingsView {
                     title: document.title.isEmpty ? "Untitled" : document.title,
                     detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt).map { DesktopSourceText.relative($0) },
                     action: { navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil))) }
-                ).accessibilityIdentifier("source-recent-\(document.id)")
+                ) {
+                    DesktopPreviewThumbnail(preview: document.preview, context: store.apiContext) { EmptyView() }
+                }.accessibilityIdentifier("source-recent-\(document.id)")
             }
         }
     }
@@ -477,11 +489,26 @@ extension DesktopSourceSettingsView {
         }
     }
 
+    /// A pushed item may arrive while this page stays open, without a collection pass.
+    private var recentItemsKey: DesktopRecentItemsKey {
+        let id = flow.sourceId
+        return DesktopRecentItemsKey(
+            sourceId: id,
+            count: live?.counts.items[id],
+            activity: live?.counts.latestActivity[id],
+            away: source?.pushBased == true && scenePhase != .active
+        )
+    }
+
     private func loadRecent() async {
         let api = flow.api
         let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
         guard let page = try? await client.recentItems(sourceId: flow.sourceId, limit: 5), !Task.isCancelled else { return }
-        if case .documents(let documents) = page.content { recent = Array(documents.prefix(5)) }
+        if case .documents(let documents) = page.content {
+            recent = Array(documents.prefix(5))
+        } else {
+            recent = []
+        }
     }
 
     /// Runs one of the flow's operations as an action: its error is the action's failure, shown where

@@ -26,10 +26,12 @@ struct DesktopConnectionChoice: View {
 
 /// One assistant connection as the page lists it.
 struct DesktopAssistantEntry: Identifiable {
-    let id: String
+    let principalId: String
+    let grantId: String
+    var id: String { principalId + "/" + grantId }
     let name: String
     let clientName: String?
-    let level: String?
+    let levelId: String?
     let lastUsed: Date?
     let state: State
 
@@ -51,7 +53,7 @@ struct DesktopAssistantEntry: Identifiable {
         case .signedOut: "Connect it again from the assistant to keep using it"
         case .ended: "It can no longer use your library"
         }
-        return [use, level].compactMap { $0 }.joined(separator: " · ")
+        return "\(use) · \(grantId.prefix(8))"
     }
 
     static func entries(_ overview: AccessOverview, now: Date = Date()) -> [DesktopAssistantEntry] {
@@ -65,30 +67,27 @@ struct DesktopAssistantEntry: Identifiable {
                 else { .signedOut }
                 let used = signIns.compactMap(\.lastUsedAt).max()
                 return DesktopAssistantEntry(
-                    id: principal.id + "/" + grant.id,
+                    principalId: principal.id, grantId: grant.id,
                     name: principal.name,
                     clientName: signIns.compactMap(\.clientName).first ?? grant.credentials.compactMap(\.clientName).first,
-                    level: grant.levelId.flatMap { id in overview.levels.first { $0.id == id }?.name },
+                    levelId: grant.levelId,
                     lastUsed: used.map { Date(timeIntervalSince1970: Double($0) / 1000) },
                     state: state
                 )
             }
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
-
-    var principalId: String {
-        String(id.prefix { $0 != "/" })
-    }
 }
 
 // MARK: - Assistants page
 
-/// The assistant whose permissions page is open, and whether it opened to disconnect it.
+/// A connection action is pinned to the grant that was displayed when the menu opened.
 struct DesktopAssistantEditing: Identifiable, Equatable {
     let principalId: String
+    let grantId: String
     let disconnecting: Bool
     var id: String {
-        principalId + (disconnecting ? "/disconnect" : "")
+        principalId + "/" + grantId + (disconnecting ? "/disconnect" : "")
     }
 }
 
@@ -128,9 +127,6 @@ struct DesktopAssistantsView: View {
             DesktopApprovalsSection(openedAnswer: $openedAnswer, openedConnection: $openedConnection, openedWatch: $openedWatch)
             if let notice { DesktopStatusCard(kind: .ready, title: notice).accessibilityIdentifier("assistant-notice") }
             connected
-            if let overview = connections.overview {
-                DesktopAccessLevels(overview: overview) { editingLevel = DesktopLevelSelection(level: $0, overview: overview) }
-            }
             DesktopSection(title: entries.isEmpty ? "Connect an assistant" : "Connect another assistant") {
                 DesktopTileGrid(uniformText: true, columnCount: chatColumns) {
                     ForEach(DesktopAssistantKind.allCases.filter(\.isChatApp)) { kind in
@@ -183,7 +179,7 @@ struct DesktopAssistantsView: View {
         .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
         .desktopPage(item: $editing) { target in
             DesktopAssistantAccessView(
-                principalId: target.principalId,
+                principalId: target.principalId, grantId: target.grantId,
                 context: context,
                 startDisconnecting: target.disconnecting,
                 onDisconnected: { notice = $0 }
@@ -219,25 +215,29 @@ struct DesktopAssistantsView: View {
             DesktopInlineFailure(message: failure)
         } else if connections.overview == nil {
             DesktopLoadingRows(count: 2)
-        } else if !entries.isEmpty {
-            DesktopSection(title: "Your assistants") {
-                DesktopRowList(items: entries) { entry in
-                    DesktopListRow(
-                        title: entry.name,
-                        detail: rowDetail(entry),
-                        art: DesktopAssistantBrand.art(for: entry.clientName),
-                        status: runner.isWorking(entry.id) ? (.working, "Renaming…") : entry.status,
-                        action: { open(entry, disconnecting: false) }
-                    ) {
-                        DesktopRowMenu(label: "Actions for \(entry.name)") {
-                            Button("Change Access…") { open(entry, disconnecting: false) }
-                            Button("Rename…") {
-                                newName = entry.name
-                                renaming = entry
-                            }
-                            Divider()
-                            Button("Disconnect…", role: .destructive) { open(entry, disconnecting: true) }
+        } else if let overview = connections.overview {
+            DesktopAccessLevels(
+                overview: overview, entries: entries, context: context, reload: reload,
+                edit: { editingLevel = DesktopLevelSelection(level: $0, overview: overview) }
+            ) { entry in
+                DesktopListRow(
+                    title: entry.name,
+                    detail: rowDetail(entry),
+                    art: DesktopAssistantBrand.art(for: entry.clientName),
+                    status: runner.isWorking(entry.id) ? (.working, "Renaming…") : entry.status,
+                    action: { open(entry, disconnecting: false) }
+                ) {
+                    DesktopRowMenu(label: "Actions for connection \(entry.name)") {
+                        Button("Rename…") {
+                            newName = entry.name
+                            renaming = entry
                         }
+                        Button("Copy Connection ID") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(entry.grantId, forType: .string)
+                        }
+                        Divider()
+                        Button("Disconnect…", role: .destructive) { open(entry, disconnecting: true) }
                     }
                 }
             }
@@ -250,7 +250,7 @@ struct DesktopAssistantsView: View {
 
     private func open(_ entry: DesktopAssistantEntry, disconnecting: Bool) {
         notice = nil
-        editing = DesktopAssistantEditing(principalId: entry.principalId, disconnecting: disconnecting)
+        editing = DesktopAssistantEditing(principalId: entry.principalId, grantId: entry.grantId, disconnecting: disconnecting)
     }
 
     /// The row's detail, or why its last rename failed.
@@ -280,7 +280,9 @@ struct DesktopAssistantsView: View {
         guard let context else { return }
         runner.run(entry.id) {
             do {
-                try await context.mutate("PATCH", "admin/access/principals/\(pathPart(entry.principalId))", body: ["name": name])
+                try await context.perform { (api: DesktopAPI) async throws in
+                    try await api.ownerMutate("PATCH", "admin/access/principals/\(pathPart(entry.principalId))", body: ["name": name])
+                }
             } catch {
                 throw DesktopAPIError.message(DesktopPlainFailure.message(
                     error,

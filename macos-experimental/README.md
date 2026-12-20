@@ -16,12 +16,19 @@ and background syncing separately. Setup counts sources across the library.
 A paired phone stays checked while offline. Expand a source warning for steps
 on the affected computer and open technical details for diagnostics.
 
-In **Assistants → Access levels**, create a level or open an existing one.
+In **Assistants → Access levels**, each level lists the connections that use it.
+Choose **Edit Level** to change permissions for everyone on that level. To change
+one connection, open its row and choose **Move Access Level**. Select another
+level or create a copy of its current permissions and edit the copy.
 Choose a source account and use the filter button beside it to share only
 selected items or hide them. The available choices depend on the source.
 Preview matches and review unchecked records before saving the level.
-Answer and Direct can use the same filters or separate ones. Changes to a
-shared level apply to every connection using it.
+Answer and Direct can use the same filters or separate ones.
+
+In **Audit**, open an answer to follow the request from the caller through the
+local draft and privacy check to any recorded release. Expand an agent attempt
+to inspect the stored transcript. The receipt shows the answer the caller
+actually received. A held draft or an approval alone does not establish receipt.
 
 The supported full-feature distribution is a Developer ID signed, notarized app
 inside a DMG. Mac App Store distribution additionally requires App Sandbox and a
@@ -309,7 +316,10 @@ The app starts `desktop bridge` over a private JSON-lines pipe. Lifecycle replie
 and interaction prompts determine the real onboarding state. Gateway tokens stay
 in memory, never in URLs or Preferences. A home library only becomes available
 when the runtime confirms encrypted storage. Local certificates are pinned via
-the shared Apple transport client.
+the shared Apple transport client. For owner edits on a joined Mac, the app
+uses the paired gateway’s pinned HTTPS origin and keeps the owner session in
+memory. The local proxy accepts only the paired bearer credential and never
+receives the owner cookie. Owner edits refuse redirects.
 
 The embedded `OmnesisBackground.app` observes the application's lifecycle and runs
 `desktop daemon`. Opening the app starts this observer independently of login
@@ -355,7 +365,7 @@ measured byte counts; a failed model download offers an explicit retry.
 In **Devices → Connect a device → Computer**, follow the instructions to sign in
 on the other Mac. Only choose **Connect without the app** for a command-line
 installation. Viewing the Mac instructions never creates a pairing code.
-Setup counts enabled sources on this Mac, including shared sources. A phone
+Setup counts library sources across all devices. A phone
 needing reconnection stays visible even when another phone is online.
 
 Phone pairing and assistant connections use the ready Omnesis relay address
@@ -472,3 +482,10 @@ collector readiness is not permission authorization. Cancellation can arrive
 after collection has restarted, so the UI refreshes evidence instead of reporting
 an assumed outcome. Pending lifecycle operations and uncertain ownership refuse
 the action.
+
+### Document previews
+
+Search results, recent items, the reader, attachment tiles and the Connections panel
+show available document previews. The app shares preview requests within the current
+library session and keeps the images in memory. Select an attachment to read its
+document in Omnesis. Open Original opens the source when available.

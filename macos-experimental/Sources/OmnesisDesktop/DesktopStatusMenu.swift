@@ -240,6 +240,7 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
     private func show(_ destination: DesktopStore.Destination) {
         guard store.state.canOpenLibrary else { return }
         store.destination = destination
+        if destination == .ask { DesktopActionRouter.shared.enqueue(question: nil) }
         actions.openMain()
     }
 

@@ -33,52 +33,127 @@ enum DesktopAuditOutcome {
     }
 }
 
-/// One exchange: the question, how it ended and, when something left, exactly what.
-struct DesktopAuditExchangeView: View {
-    @Environment(DesktopStore.self) private var store
+/// Detail requests are scoped to the selected task. Each conversation page arrives oldest first,
+/// and a page cursor points further into the past. A long timeline may straddle two pages.
+struct DesktopAuditRecord {
     let exchange: PrivacyExchangePresentation
-    @State private var reviewing: PrivacyApprovalSummary?
+    let events: [PrivacyAuditEventSummary]
 
-    private var waitingApproval: PrivacyApprovalSummary? {
-        guard exchange.outcome == .needsReview, let id = exchange.approval?.id else { return nil }
-        return store.approvals.answers.first { $0.id == id }
+    init(exchange: PrivacyExchangePresentation, events: [PrivacyAuditEventSummary]) {
+        self.exchange = exchange
+        self.events = events.filter { $0.taskId == exchange.taskId }
     }
 
+    static func load(client: PrivacyClient, exchange: PrivacyExchangePresentation) async throws -> DesktopAuditRecord {
+        async let detail = findExchange(client, exchange)
+        async let events = findEvents(client, exchange)
+        return try await DesktopAuditRecord(exchange: detail, events: events)
+    }
+
+    private static func findExchange(_ client: PrivacyClient, _ selected: PrivacyExchangePresentation) async throws
+        -> PrivacyExchangePresentation {
+        var cursor: String?
+        for _ in 0 ..< 20 {
+            try Task.checkCancellation()
+            let page = try await client.listExchanges(
+                conversationId: selected.conversationId, limit: 50, cursor: cursor, includeAgentTracesTaskId: selected.taskId
+            )
+            if let match = page.exchanges.first(where: {
+                $0.taskId == selected.taskId && $0.conversationId == selected.conversationId
+            }) { return match }
+            guard let previous = page.previousCursor, previous != cursor else { break }
+            cursor = previous
+        }
+        throw DesktopAPIError.message("This exchange could not be found in the conversation.")
+    }
+
+    private static func findEvents(_ client: PrivacyClient, _ selected: PrivacyExchangePresentation) async throws
+        -> [PrivacyAuditEventSummary] {
+        var cursor: String?
+        var result: [PrivacyAuditEventSummary] = []
+        for _ in 0 ..< 20 {
+            try Task.checkCancellation()
+            let page = try await client.listEvents(conversationId: selected.conversationId, limit: 100, cursor: cursor)
+            let matched = page.events.filter { $0.taskId == selected.taskId }
+            if matched.isEmpty, !result.isEmpty { break }
+            result.insert(contentsOf: matched, at: 0)
+            guard !matched.contains(where: { $0.kind == .externalRequest }),
+                  let previous = page.previousCursor, previous != cursor else { break }
+            cursor = previous
+        }
+        return result
+    }
+}
+
+struct DesktopAuditExchangeView: View {
+    @Environment(DesktopStore.self) private var store
+    @Environment(\.scenePhase) private var phase
+    let exchange: PrivacyExchangePresentation
+    var context: DesktopAPIContext?
+    /// Already recorded events for previews and render tests without a connection.
+    var events: [PrivacyAuditEventSummary] = []
+    @State private var record: DesktopAuditRecord?
+    @State private var reviewing: PrivacyApprovalSummary?
+    @State private var reload = 0
+    @State private var failed = false
+
     var body: some View {
-        let status = DesktopAuditOutcome.status(exchange.outcome)
-        DesktopPage(title: exchange.externalAgent.displayName + " asked", width: DesktopDesignTokens.Layout.readingWidth) {
-            Text(exchange.question).font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("audit-question")
-            DesktopStatusCard(
-                kind: status.0,
-                title: status.1,
-                message: DesktopAuditOutcome.reason(exchange.denialReason)
-                    ?? Date(timeIntervalSince1970: Double(exchange.sharedAt ?? exchange.createdAt) / 1000).formatted(date: .long, time: .shortened)
-            ) {
-                if let waitingApproval {
-                    Button("Review") { reviewing = waitingApproval }.buttonStyle(DesktopButtonStyle(primary: true))
+        if let context, context !== store.apiContext {
+            DesktopInlineFailure(message: "The library connection changed. Reopen this request from Audit.")
+        } else {
+            page
+                .task(id: reload) { await refresh() }
+                .onChange(of: phase) { if phase == .active { reload += 1 } }
+                .desktopPage(item: $reviewing, onDismiss: { reload += 1 }) { approval in
+                    DesktopHeldAnswerView(approval: approval).environment(store)
+                }
+        }
+    }
+
+    private var page: some View {
+        let shown = record?.exchange ?? exchange
+        let status = DesktopAuditOutcome.status(shown.outcome)
+        return DesktopPage(title: status.1, subtitle: externalAgentNarrativeName(shown.externalAgent)) {
+            if let firing = privacyFeedFiringDetail(shown) {
+                Label(firing, systemImage: "eye").foregroundStyle(DesktopTheme.secondary)
+            }
+            if failed {
+                HStack {
+                    DesktopInlineFailure(message: "The full history could not be refreshed. Showing the last available record.")
+                    Button("Retry") { reload += 1 }.buttonStyle(DesktopButtonStyle())
                 }
             }
-            if let answer = exchange.externallyVisibleAnswer {
-                DesktopSection(title: "What it received") {
-                    DesktopAnswerText(text: answer, showsDestinations: true).font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
-                        .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
-                        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
-                        .accessibilityIdentifier("audit-shared-answer")
-                }
-            }
-            DesktopReviewedUnderRow(familyId: exchange.review?.policyFamilyId, name: exchange.review?.policyFamilyName)
-            if !exchange.reductions.isEmpty {
-                DesktopSection(title: "Details removed") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(exchange.reductions, id: \.self) { reduction in
-                            Label(reduction, systemImage: "eye.slash").font(DesktopDesignTokens.Typography.body)
-                        }
+            if context != nil, record == nil, !failed {
+                DesktopLoadingRows(count: 3, style: .cards).accessibilityIdentifier("audit-detail-loading")
+            } else {
+                DesktopAuditStory(record: record ?? DesktopAuditRecord(exchange: exchange, events: events)) {
+                    if DesktopAuditFeed.isWaiting(shown), let id = shown.approval?.id,
+                       let approval = store.approvals.answers.first(where: { $0.id == id }) {
+                        Button("Review") { reviewing = approval }.buttonStyle(DesktopButtonStyle(primary: true))
                     }
                 }
             }
         }
-        .desktopPage(item: $reviewing) { approval in DesktopHeldAnswerView(approval: approval).environment(store) }
+    }
+
+    @MainActor private func refresh() async {
+        guard let context else { return }
+        failed = false
+        let selected = exchange
+        repeat {
+            do {
+                let current = try await context.perform { api in
+                    try await DesktopAuditRecord.load(client: DesktopApprovalCenter.privacy(api), exchange: selected)
+                }
+                guard store.apiContext === context else { return }
+                record = current
+                let outcome = current.exchange.outcome
+                guard phase == .active, current.exchange.status == .running || outcome == .needsReview || outcome == .ready else { return }
+                try await Task.sleep(for: .seconds(outcome == .checking ? 2 : 5))
+            } catch {
+                if !Task.isCancelled, context.isCurrent { failed = true }
+                return
+            }
+        } while !Task.isCancelled
     }
 }

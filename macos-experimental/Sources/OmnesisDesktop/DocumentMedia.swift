@@ -5,14 +5,78 @@ import AppKit
 import Omnesis
 import SwiftUI
 
-/// Loads a document's preview image from the library, with the Mac's own sign-in.
-@MainActor
-private func desktopPreviewImage(_ preview: DocumentPreview, context: DesktopAPIContext) async throws -> NSImage? {
-    let data = try await context.perform { api in
-        try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-            .previews.imageData(for: preview)
+/// Keep row images and pending work scoped to one library and one capture revision.
+struct DesktopPreview<Content: View, Fallback: View>: View {
+    let preview: DocumentPreview?
+    let context: DesktopAPIContext?
+    let size: CGSize?
+    @ViewBuilder var content: (Image) -> Content
+    @ViewBuilder var fallback: () -> Fallback
+
+    var body: some View {
+        if let preview, let context, context.isCurrent, Self.validPath(preview.url) {
+            Loaded(preview: preview, context: context, size: size, content: content, fallback: fallback)
+                .id(preview).id(ObjectIdentifier(context))
+        } else {
+            fallback()
+        }
     }
-    return NSImage(data: data)
+
+    static func validPath(_ path: String) -> Bool {
+        path.wholeMatch(of: #/\/documents\/[a-zA-Z0-9_-]+\/preview/#) != nil
+    }
+
+    private struct Loaded: View {
+        let preview: DocumentPreview
+        let context: DesktopAPIContext
+        let size: CGSize?
+        let content: (Image) -> Content
+        let fallback: () -> Fallback
+        @State private var image: NSImage?
+        @State private var failed = false
+
+        var body: some View {
+            Group {
+                if let image {
+                    content(Image(nsImage: image))
+                } else if failed {
+                    fallback()
+                } else if let size {
+                    DesktopTheme.elevated.frame(width: size.width, height: size.height).modifier(DesktopShimmer())
+                } else {
+                    DesktopTheme.elevated.aspectRatio(CGFloat(preview.aspectRatio ?? 1.5), contentMode: .fit)
+                        .frame(maxWidth: CGFloat(max(1, preview.width))).modifier(DesktopShimmer())
+                }
+            }
+            .task {
+                guard image == nil, !failed else { return }
+                do {
+                    let data = try await context.perform { api in try await api.previews.imageData(for: preview) }
+                    guard context.isCurrent, !Task.isCancelled else { return }
+                    image = NSImage(data: data)
+                    failed = image == nil
+                } catch {
+                    if !Task.isCancelled { failed = true }
+                }
+            }
+        }
+    }
+}
+
+struct DesktopPreviewThumbnail<Fallback: View>: View {
+    let preview: DocumentPreview?
+    let context: DesktopAPIContext?
+    var width: CGFloat = 76
+    var height: CGFloat = 48
+    @ViewBuilder var fallback: () -> Fallback
+
+    var body: some View {
+        DesktopPreview(preview: preview, context: context, size: CGSize(width: width, height: height)) { image in
+            image.resizable().scaledToFill().frame(width: width, height: height)
+        } fallback: { fallback() }
+        .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.control))
+        .accessibilityHidden(true)
+    }
 }
 
 /// A document's preview image above its text, at its own aspect ratio, never wider than the text.
@@ -21,13 +85,10 @@ struct DesktopDocumentPreviewImage: View {
     let preview: DocumentPreview
     let title: String
     var context: DesktopAPIContext?
-    @State private var image: NSImage?
-
     var body: some View {
-        Group {
-            if let image {
+        DesktopPreview(preview: preview, context: context, size: nil) { image in
                 VStack(alignment: .leading, spacing: 4) {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                    image.resizable().aspectRatio(contentMode: .fit)
                         .frame(maxWidth: CGFloat(max(preview.width, 1)))
                         .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
                         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
@@ -38,24 +99,13 @@ struct DesktopDocumentPreviewImage: View {
                     }
                 }
                 .accessibilityIdentifier("document-preview")
-            }
-        }
-        .task(id: preview.url) {
-            guard let context else { return }
-            do {
-                image = try await desktopPreviewImage(preview, context: context)
-            } catch {
-                if !DesktopPlainFailure.isCancellation(error) {
-                    desktopLibraryLog.info("A document preview could not be loaded: \(String(describing: error), privacy: .private)")
-                }
-            }
-        }
+        } fallback: { EmptyView() }
     }
 }
 
 /// The files a document carries, as tiles above its text: each file's preview, or its kind, and
-/// its name. A tile opens the original where its source keeps it and the file's own page otherwise;
-/// when it opens the original, a small button under it opens the file's page.
+/// its name. A tile opens the indexed document.
+/// The original, when available, has a separate action.
 struct DesktopAttachmentStrip: View {
     let attachments: [DocumentAttachment]
     var context: DesktopAPIContext?
@@ -75,10 +125,13 @@ struct DesktopAttachmentStrip: View {
         let original = DesktopOpenInSourceIcon.url(appUrl: attachment.appUrl, sourceUrl: attachment.sourceUrl)
         return VStack(alignment: .leading, spacing: 4) {
             Button {
-                if let original { NSWorkspace.shared.open(original) } else { openPage(attachment) }
+                openPage(attachment)
             } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    DesktopAttachmentThumbnail(attachment: attachment, context: context)
+                    DesktopPreviewThumbnail(preview: attachment.preview, context: context, width: 112, height: 80) {
+                        Image(systemName: Self.symbol(attachment.mimeType)).font(.system(size: 24))
+                            .foregroundStyle(DesktopTheme.secondary).frame(width: 112, height: 80).background(DesktopTheme.surface)
+                    }
                     Text(name).font(DesktopDesignTokens.Typography.caption).lineLimit(2).frame(width: 112, alignment: .leading)
                     if let detail = Self.detail(attachment) {
                         Text(detail).font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.tertiary).lineLimit(1)
@@ -87,14 +140,14 @@ struct DesktopAttachmentStrip: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(DesktopTheme.ink)
-            .help(original == nil ? "Open \(name)" : "Open the original of \(name)")
-            .accessibilityLabel(original == nil ? "Open \(name)" : "Open the original of \(name)")
+            .help("Open \(name)")
+            .accessibilityLabel("Open \(name)")
             .accessibilityIdentifier("document-attachment-" + attachment.id)
-            if original != nil {
-                Button("Read Here", systemImage: "doc.text") { openPage(attachment) }
+            if let original {
+                Button("Open Original", systemImage: "arrow.up.right") { NSWorkspace.shared.open(original) }
                     .buttonStyle(.plain).font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.accent)
-                    .help("Open this attachment’s page in Omnesis")
-                    .accessibilityLabel("Read \(name) in Omnesis")
+                    .help("Open this attachment in its source")
+                    .accessibilityLabel("Open the original of \(name)")
             }
         }
         .padding(DesktopDesignTokens.Space.small)
@@ -122,31 +175,5 @@ struct DesktopAttachmentStrip: View {
         if mime.hasPrefix("video/") { return "film" }
         if mime.contains("sheet") || mime.contains("csv") || mime.contains("excel") { return "tablecells" }
         return "doc.text"
-    }
-}
-
-/// An attachment's preview image cropped into its tile, or the mark of its kind.
-private struct DesktopAttachmentThumbnail: View {
-    let attachment: DocumentAttachment
-    var context: DesktopAPIContext?
-    @State private var image: NSImage?
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.control).fill(DesktopTheme.surface)
-            if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: DesktopAttachmentStrip.symbol(attachment.mimeType))
-                    .font(.system(size: 24)).foregroundStyle(DesktopTheme.secondary)
-            }
-        }
-        .frame(width: 112, height: 80)
-        .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.control))
-        .accessibilityHidden(true)
-        .task(id: attachment.preview?.url) {
-            guard let preview = attachment.preview, let context else { return }
-            image = try? await desktopPreviewImage(preview, context: context)
-        }
     }
 }
