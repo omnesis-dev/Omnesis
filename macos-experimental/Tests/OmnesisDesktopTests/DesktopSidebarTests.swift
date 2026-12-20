@@ -7,11 +7,11 @@ import SwiftUI
 import XCTest
 
 /// The sidebar: how its selection follows the route, and that choosing in it never empties the window.
-extension DesktopLibraryNavigationTests {
+@MainActor enum DesktopSidebarDriver {
     // MARK: - Choosing in the sidebar
 
     /// The sidebar's own table: the leftmost table in the window.
-    private func sidebarTable(_ hosting: NSView) throws -> NSTableView {
+    static func sidebarTable(_ hosting: NSView) throws -> NSTableView {
         func all(_ view: NSView) -> [NSView] {
             [view] + view.subviews.flatMap(all)
         }
@@ -20,7 +20,7 @@ extension DesktopLibraryNavigationTests {
     }
 
     /// The sidebar row that shows `identifier`.
-    private func sidebarRow(_ identifier: String, in hosting: NSView) throws -> Int {
+    static func sidebarRow(_ identifier: String, in hosting: NSView) throws -> Int {
         let table = try sidebarTable(hosting)
         for row in 0 ..< table.numberOfRows {
             guard let view = table.rowView(atRow: row, makeIfNecessary: true) else { continue }
@@ -32,10 +32,12 @@ extension DesktopLibraryNavigationTests {
     }
 
     /// Chooses a sidebar row the way a click does: through the table's own selection.
-    private func choose(_ row: Int, in hosting: NSView) throws {
+    static func choose(_ row: Int, in hosting: NSView) throws {
         try sidebarTable(hosting).selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
     }
+}
 
+extension DesktopLibraryNavigationTests {
     private func assertWholeWindow(_ mounted: Mounted, _ when: String) {
         XCTAssertTrue(has("library-brand-title", mounted), "The sidebar keeps its header \(when)")
         XCTAssertTrue(has("sidebar-place-sources", mounted), "The sidebar keeps its places \(when)")
@@ -56,21 +58,21 @@ extension DesktopLibraryNavigationTests {
         try await wait("the search field") { has("library-search-input", mounted) }
         try DesktopAccessibilityDriver.type("fictional plan", into: "library-search-input", in: mounted.hosting)
         let rows = try [
-            ("Sources", sidebarRow("sidebar-place-sources", in: mounted.hosting)),
-            ("Search", sidebarRow("sidebar-place-search", in: mounted.hosting)),
-            ("People", sidebarRow("sidebar-place-people", in: mounted.hosting)),
-            ("Ask Omnesis", sidebarRow("sidebar-place-ask", in: mounted.hosting)),
+            ("Sources", DesktopSidebarDriver.sidebarRow("sidebar-place-sources", in: mounted.hosting)),
+            ("Search", DesktopSidebarDriver.sidebarRow("sidebar-place-search", in: mounted.hosting)),
+            ("People", DesktopSidebarDriver.sidebarRow("sidebar-place-people", in: mounted.hosting)),
+            ("Ask Omnesis", DesktopSidebarDriver.sidebarRow("sidebar-place-ask", in: mounted.hosting)),
         ]
         for round in 0 ..< 4 {
             watchdog.enter("choosing several places within one frame, round \(round)")
             for (_, row) in rows + rows.reversed() {
-                try choose(row, in: mounted.hosting)
+                try DesktopSidebarDriver.choose(row, in: mounted.hosting)
             }
             try await wait("Sources in front after a burst") { mounted.window.title == "Sources" }
             assertWholeWindow(mounted, "after a burst of choices")
             watchdog.enter("choosing places one frame apart, round \(round)")
             for (title, row) in rows + [rows[1], rows[0], rows[1]] {
-                try choose(row, in: mounted.hosting)
+                try DesktopSidebarDriver.choose(row, in: mounted.hosting)
                 try await Task.sleep(for: .milliseconds(16))
                 try await wait("\(title) in front") { mounted.window.title == title }
                 assertWholeWindow(mounted, "showing \(title)")
@@ -79,7 +81,7 @@ extension DesktopLibraryNavigationTests {
         await capture(mounted, "library-sidebar-rapid-choices")
 
         watchdog.enter("clicking between rows")
-        try sidebarTable(mounted.hosting).deselectAll(nil)
+        try DesktopSidebarDriver.sidebarTable(mounted.hosting).deselectAll(nil)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(mounted.store.destination, .search, "Choosing nothing keeps the page in front")
         XCTAssertEqual(mounted.window.title, "Search")

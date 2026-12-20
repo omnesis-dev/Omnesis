@@ -151,6 +151,10 @@ private struct DesktopAskContent: View {
                 id: ref.documentId, title: ref.title ?? "Document", originalURL: ref.url.flatMap(URL.init(string:))
             )))
         }
+        .task(id: chat.sidebarRequest) { [request = chat.sidebarRequest] in
+            guard let request, let context, store.apiContext === context else { return }
+            chat.resumeSelection(request, in: context)
+        }
         .task(id: DesktopModelObservation(
             api: context.map { ObjectIdentifier($0.api) }, revision: store.modelConfigurationRevision,
             context: context.map(ObjectIdentifier.init)
@@ -199,7 +203,7 @@ private struct DesktopAskContent: View {
 
     private var reading: some View {
         VStack(spacing: 0) {
-            if chat.hasTranscript || chat.opening && engine.transcriptLoading {
+            if chat.hasTranscript || chat.opening {
                 transcript
             } else {
                 if landing, let model = chat.model, model.configured, model.available {
@@ -363,7 +367,7 @@ private struct DesktopAskContent: View {
     private var notices: some View {
         Group {
             if chat.opening {
-                if !engine.transcriptLoading || !engine.turns.isEmpty { DesktopActivityIndicator("Opening conversation…").controlSize(.small) }
+                if !engine.turns.isEmpty { DesktopActivityIndicator("Opening conversation…").controlSize(.small) }
             } else if let failure = chat.terminalFailure {
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(failure).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
