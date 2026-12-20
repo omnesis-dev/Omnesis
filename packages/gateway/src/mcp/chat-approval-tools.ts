@@ -393,7 +393,8 @@ export function registerChatApprovalTools(server: McpServer, binding: ChatApprov
     title: "Omnesis approval",
     description: "The card on which the user decides an Omnesis approval in this conversation.",
     mimeType: APPROVAL_APP_MIME_TYPE,
-    _meta: { ui: { prefersBorder: true } },
+    // The card draws its own border; a host's would be a second one around it.
+    _meta: { ui: { prefersBorder: false } },
   };
   const read = async (uri: URL) => ({
     contents: [
@@ -401,7 +402,7 @@ export function registerChatApprovalTools(server: McpServer, binding: ChatApprov
         uri: uri.href,
         mimeType: APPROVAL_APP_MIME_TYPE,
         text: APPROVAL_APP_HTML,
-        _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } },
+        _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } },
       },
     ],
   });
