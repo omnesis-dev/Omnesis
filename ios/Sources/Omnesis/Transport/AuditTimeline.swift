@@ -219,7 +219,9 @@ struct AuditAgentChoice: Identifiable, Hashable, Sendable {
     let clientName: String?
     let deviceKind: String?
 
-    var id: String { name }
+    var id: String {
+        name
+    }
 }
 
 private func auditAgentChoice(_ entry: AuditTimelineEntry) -> AuditAgentChoice {
