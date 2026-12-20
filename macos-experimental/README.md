@@ -291,6 +291,11 @@ model, choose **Use for answers** and confirm the switch. The ChatGPT page
 shows which model answers and tells you when your plan has no available
 answer model.
 
+In Settings → AI, open a role to switch back to a recently used model or
+choose an AI service and browse its models. Longer lists have a search field.
+Choosing a service only filters the list. Choosing a remote model still asks
+for confirmation.
+
 Settings → Privacy shows the installation reporting preference for the library.
 A Mac that displays the first notice waits for a choice before recording
 acknowledgement. Opening Setup does not by itself activate reporting. A choice

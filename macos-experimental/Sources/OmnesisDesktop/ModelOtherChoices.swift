@@ -12,10 +12,11 @@ struct DesktopModelOtherChoices: View {
     let applying: String?
     let isCurrent: (DesktopModelChoice) -> Bool
     let choose: (DesktopModelChoice) -> Void
+    var filtering = false
     @State private var shown = false
 
     private var expanded: Bool {
-        shown || others.contains(where: isCurrent)
+        filtering || shown || others.contains(where: isCurrent)
     }
 
     var body: some View {
@@ -28,7 +29,7 @@ struct DesktopModelOtherChoices: View {
                     }
                 }
             }
-            if !others.contains(where: isCurrent) {
+            if !filtering, !others.contains(where: isCurrent) {
                 Button {
                     shown.toggle()
                 } label: {
@@ -49,7 +50,7 @@ struct DesktopModelOtherChoices: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(choice.model.isEmpty ? choice.title : choice.model)
                     .font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
-                Text(Self.detail(choice))
+                Text("Not typically used for this")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
             }
             Spacer(minLength: DesktopDesignTokens.Space.medium)
@@ -73,11 +74,5 @@ struct DesktopModelOtherChoices: View {
     /// "Show 1 other model", "Show 12 other models".
     static func showTitle(_ count: Int) -> String {
         count == 1 ? "Show 1 other model" : "Show \(count) other models"
-    }
-
-    /// What a model the service does not suggest says under its name.
-    static func detail(_ choice: DesktopModelChoice) -> String {
-        let place = choice.onHost ? "Stays on your library’s computer" : "Sends information to \(choice.provider)"
-        return "Not typically used for this · " + place
     }
 }

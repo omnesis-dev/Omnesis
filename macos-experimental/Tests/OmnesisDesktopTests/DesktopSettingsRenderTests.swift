@@ -494,7 +494,9 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-current-agent", in: view))
             XCTAssertTrue(try self.text("Using fictional-chat-5 · ChatGPT", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-agent-none", in: view))
-            // Models are grouped under their service; services not connected yet offer Connect.
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-backend-agent", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-group-agent-Private model", in: view))
+            XCTAssertFalse(try self.text("Sends information to", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-group-agent-ChatGPT", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-agent-codex/fictional-chat-5-mini", in: view))
             XCTAssertTrue(try self.text("Use another AI service", in: view))

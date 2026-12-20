@@ -4,9 +4,8 @@
 import Omnesis
 import SwiftUI
 
-/// The page for one kind of AI work: what it uses now, the models of every connected service that
-/// can do it, grouped by service, and the services not connected yet that could. Choosing a model
-/// uses it at once; a model outside the library's computer asks first.
+/// Browse one connected service at a time. Browsing never changes the assignment. Both the
+/// recent shortcuts and the full model list ask first before using an off-host model.
 struct DesktopModelCapabilityPage: View {
     let role: String
     let model: DesktopAISettingsModel
@@ -19,6 +18,16 @@ struct DesktopModelCapabilityPage: View {
     /// The heading of the service connected from this page, whose recommended model is offered first.
     @State private var connected: String?
     @State private var opened: DesktopAIProvider?
+    @State private var selectedBackend: String?
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
+    @State private var recent: [RecentModelEntry] = []
+
+    private struct RecentRequest: Equatable {
+        let context: UInt64?
+        let role: String
+        let assignment: ResolvedAssignment?
+    }
 
     private var capability: CapabilityMeta? {
         model.overview?.capabilities.first { $0.role == role }
@@ -43,6 +52,10 @@ struct DesktopModelCapabilityPage: View {
     var body: some View {
         let presentation = capability.map(DesktopAIRolePresentation.presentation(for:))
             ?? .init(title: "AI model", detail: "", symbol: "sparkles")
+        let groups = self.groups
+        let assignment = model.overview?.inference.assignments[role]
+        let selected = DesktopModelSelection.selectedGroup(groups, selected: selectedBackend, assignment: assignment)
+        let shortcuts = DesktopModelSelection.recent(recent, groups: groups).filter { !isCurrent($0) }
         DesktopSettingsSubpage(
             title: presentation.title,
             subtitle: presentation.detail,
@@ -53,7 +66,12 @@ struct DesktopModelCapabilityPage: View {
             current
             if let notice { DesktopInlineNotice(tone: .success, text: notice) }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
-            DesktopSection(title: "Choose a model", footnote: footnote) {
+            if !shortcuts.isEmpty {
+                DesktopSection(title: "Recently used") {
+                    DesktopRowList(items: shortcuts) { choice in row(choice, shortcut: true) }
+                }
+            }
+            DesktopSection(title: "Choose a model", footnote: footnote(groups)) {
                 if groups.isEmpty, model.overview?.assignmentDisplays[role]?.configured != true, !settingUp {
                     Text(services.isEmpty
                         ? "No model can do this yet, and no service Omnesis offers can."
@@ -62,7 +80,9 @@ struct DesktopModelCapabilityPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("model-choices-empty-" + role)
                 }
-                ForEach(groups) { group in serviceGroup(group) }
+                if let selected {
+                    serviceGroup(selected, groups: groups).id(selected.id)
+                }
                 if !groups.isEmpty || model.overview?.assignmentDisplays[role]?.configured == true || settingUp {
                     DesktopRowGroup { offRow }
                 }
@@ -78,6 +98,14 @@ struct DesktopModelCapabilityPage: View {
                 }
             }
         }
+        .task(id: RecentRequest(context: model.context?.id, role: role, assignment: assignment)) {
+            recent = []
+            guard let context = model.context,
+                  let response = try? await context.perform({ try await $0.admin.recentModels(capability: role) }),
+                  !Task.isCancelled, response.capability == role else { return }
+            recent = response.entries
+        }
+        .onChange(of: selected?.id) { query = "" }
         .desktopPage(item: $connecting, onDismiss: noteConnection) { DesktopAIProviderPage(provider: $0, model: model) }
         .confirmationDialog(
             "Send information to \(pending?.provider ?? "this service")?",
@@ -96,7 +124,7 @@ struct DesktopModelCapabilityPage: View {
         }
     }
 
-    private var footnote: String? {
+    private func footnote(_ groups: [DesktopModelChoiceGroup]) -> String? {
         groups.contains { !$0.onHost }
             ? "Models from an AI service receive the information each task needs. Private models keep it on your library’s computer."
             : nil
@@ -133,16 +161,31 @@ struct DesktopModelCapabilityPage: View {
 
     /// One service's models under its name. A service just connected from this page offers its
     /// recommended model first, ready to use.
-    private func serviceGroup(_ group: DesktopModelChoiceGroup) -> some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+    private func serviceGroup(_ service: DesktopModelChoiceGroup, groups: [DesktopModelChoiceGroup]) -> some View {
+        let group = service.matching(query)
+        let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             HStack(spacing: DesktopDesignTokens.Space.small) {
                 DesktopProviderMark(
-                    brandId: group.brandId, symbol: group.onHost ? "desktopcomputer" : "sparkles", size: 18, context: model.context
+                    brandId: service.brandId, symbol: service.onHost ? "desktopcomputer" : "sparkles", size: 18, context: model.context
                 )
-                Text(group.provider).font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
+                Picker("AI service", selection: Binding(
+                    get: { service.id },
+                    set: {
+                        selectedBackend = $0
+                        connected = nil
+                        query = ""
+                    }
+                )) {
+                    ForEach(groups) { option in Text(option.provider).tag(option.id) }
+                }
+                .disabled(applying != nil)
+                .accessibilityIdentifier("model-backend-" + role)
             }
-            if connected == group.provider, let recommended = group.recommended, !isCurrent(recommended) {
+            if service.choices.count + service.others.count >= 8 || filtering {
+                DesktopSearchField(prompt: "Filter models", text: $query, focused: $searchFocused, identifier: "model-search-" + role) {}
+            }
+            if !filtering, connected == group.id, let recommended = group.recommended, !isCurrent(recommended) {
                 DesktopStatusCard(
                     kind: .ready,
                     title: "\(group.provider) is connected",
@@ -153,22 +196,21 @@ struct DesktopModelCapabilityPage: View {
                         .accessibilityIdentifier("model-use-recommended-" + role)
                 }
             }
-            if group.choices.isEmpty {
+            if filtering, group.choices.isEmpty, group.others.isEmpty {
+                Text("No matching models in \(service.provider).")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .accessibilityIdentifier("model-search-empty-" + role)
+            } else if group.choices.isEmpty, !filtering {
                 Text("\(group.provider) suggests none of its models for this. Show its other models to use one anyway.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("model-group-none-suggested-\(role)-\(group.provider)")
-            } else {
-                DesktopRowGroup {
-                    ForEach(Array(group.choices.enumerated()), id: \.element.id) { index, choice in
-                        if index > 0 { DesktopRowSeparator() }
-                        row(choice)
-                    }
-                }
+            } else if !group.choices.isEmpty {
+                DesktopRowList(items: group.choices) { choice in row(choice) }
             }
             if !group.others.isEmpty {
                 DesktopModelOtherChoices(
-                    role: role, others: group.others, applying: applying, isCurrent: isCurrent, choose: choose
+                    role: role, others: group.others, applying: applying, isCurrent: isCurrent, choose: choose, filtering: filtering
                 )
             }
         }
@@ -200,7 +242,11 @@ struct DesktopModelCapabilityPage: View {
     /// its recommended one is offered first.
     private func noteConnection() {
         guard let overview = model.overview, let service = opened else { return }
-        connected = DesktopAIProviderCatalog.groupName(for: service, overview: overview)
+        let name = DesktopAIProviderCatalog.groupName(for: service, overview: overview)
+        guard let group = groups.first(where: { $0.provider == name }) else { return }
+        connected = group.id
+        selectedBackend = group.id
+        query = ""
     }
 
     private func isCurrent(_ choice: DesktopModelChoice) -> Bool {
@@ -209,24 +255,35 @@ struct DesktopModelCapabilityPage: View {
         case .assign(let value):
             let assigned = model.overview?.inference.assignments[role]
             if let key = assigned?.backendKey, let used = assigned?.model { return value == key + "/" + used }
-            return value.hasSuffix("/" + display.modelName)
+            if let assigned, assigned.kind == "codex" { return value == "codex/" + (assigned.model ?? display.modelName) }
+            return value == display.providerId + "/" + display.modelName
         case .activate(let id, _):
             return model.overview?.inference.assignments[role]?.model == id || choice.model == display.modelName
                 || display.modelName.hasPrefix(choice.model)
         }
     }
 
-    private func row(_ choice: DesktopModelChoice) -> some View {
+    private func row(_ choice: DesktopModelChoice, shortcut: Bool = false) -> some View {
         let selected = isCurrent(choice)
         return Button { if !selected { choose(choice) } } label: {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
+                if shortcut {
+                    DesktopProviderMark(brandId: choice.brandId, symbol: choice.onHost ? "desktopcomputer" : "sparkles", size: 22, context: model.context)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(choice.model.isEmpty ? choice.title : choice.model)
                         .font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
-                    Text(Self.detail(choice))
-                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                    if shortcut {
+                        Text(choice.provider).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    }
+                    if !choice.typical {
+                        Text("Not typically used for this").font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    }
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.medium)
+                if !shortcut, choice.recommended {
+                    Text("Recommended").font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.accent)
+                }
                 if applying == choice.id { DesktopActivityIndicator().controlSize(.small) }
                 else if selected {
                     Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(DesktopTheme.accent)
@@ -242,12 +299,7 @@ struct DesktopModelCapabilityPage: View {
         .buttonStyle(.plain)
         .disabled(applying != nil)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("model-choice-\(role)-\(choice.id)")
-    }
-
-    static func detail(_ choice: DesktopModelChoice) -> String {
-        let place = choice.onHost ? "Stays on your library’s computer" : "Sends information to \(choice.provider)"
-        return choice.recommended ? "Recommended · " + place : place
+        .accessibilityIdentifier((shortcut ? "model-recent-" : "model-choice-") + role + "-" + choice.id)
     }
 
     private var offRow: some View {
@@ -274,6 +326,10 @@ struct DesktopModelCapabilityPage: View {
         defer { applying = nil }
         do {
             try await model.apply(choice, for: role)
+            if let choice {
+                selectedBackend = choice.backend
+                query = ""
+            }
             notice = choice.map { "Now using \($0.model.isEmpty ? $0.title : $0.model)." } ?? "Turned off."
         } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t change this model. Try again.")

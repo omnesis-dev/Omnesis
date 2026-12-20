@@ -118,7 +118,46 @@ final class DesktopModelSelectionTests: XCTestCase {
         XCTAssertEqual(groups.map(\.provider), ["Example Cloud", "ChatGPT"])
         XCTAssertEqual(groups.map { $0.choices.map(\.model) }, [["cloud-small", "cloud-large"], ["Chat 5", "Chat 5 mini"]])
         XCTAssertEqual(groups.map { $0.recommended?.model }, ["cloud-large", "Chat 5 mini"], "The preset's first known model, the plan's pick")
-        XCTAssertEqual(DesktopModelCapabilityPage.detail(try XCTUnwrap(groups[1].recommended)), "Recommended · Sends information to ChatGPT")
+        XCTAssertTrue(try XCTUnwrap(groups[1].recommended).recommended)
+    }
+
+    func testBackendSelectionDefaultsToTheAssignmentAndSeparatesConnectionsWithTheSameName() throws {
+        let rows = ["first", "second"].map { backend in
+            DesktopModelChoice(
+                id: backend + "/family/chat", title: "Chat", onHost: false,
+                apply: .assign(backend + "/family/chat"), provider: "Cloud", model: "Chat"
+            )
+        }
+        let groups = DesktopModelSelection.groups(rows)
+        let assignment = ResolvedAssignment(kind: "http", model: "family/chat", backendKey: "second")
+        XCTAssertEqual(groups.map(\.provider), ["Cloud · first", "Cloud · second"])
+        let active = try XCTUnwrap(DesktopModelSelection.selectedGroup(groups, selected: nil, assignment: assignment))
+        XCTAssertEqual(active.id, "second")
+        XCTAssertEqual(active.matching("FAMILY/").choices.map(\.id), ["second/family/chat"])
+        XCTAssertEqual(DesktopModelSelection.selectedGroup(groups, selected: "first", assignment: assignment)?.id, "first")
+        XCTAssertEqual(DesktopModelSelection.selectedGroup(groups, selected: "gone", assignment: assignment)?.id, "second")
+    }
+
+    func testRecentShortcutsUseCurrentBackendConsentAndSkipRemovedMismatchedOrDuplicateEntries() throws {
+        let overview = try Self.overview(chatGPTSignedIn: true)
+        let choices = DesktopModelSelection.allChoices(for: "agent", overview: overview)
+        let local = DesktopModelChoice(id: "local/demo", title: "Demo", onHost: true, apply: .activate("demo", "agent"))
+        let groups = DesktopModelSelection.groups(choices + [local])
+        let entries = try JSONDecoder().decode([RecentModelEntry].self, from: Data("""
+        [
+          {"assignment":"gone/model","providerId":"old","providerLabel":"Old","modelName":"Old","apply":{"type":"assign","value":"gone/model"}},
+          {"assignment":"codex/chat-5","providerId":"local","providerLabel":"Old","modelName":"Old","apply":{"type":"assign","value":"codex/chat-5"}},
+          {"assignment":"saved/cloud-large","providerId":"saved","providerLabel":"Cloud","modelName":"Large","apply":{"type":"assign","value":"other/id"}},
+          {"assignment":"local/demo","providerId":"local","providerLabel":"Local","modelName":"Demo",
+           "apply":{"type":"activate","catalogId":"demo","catalogRole":"agent"}}
+        ]
+        """.utf8))
+        let recent = DesktopModelSelection.recent(entries + entries, groups: groups)
+        XCTAssertEqual(recent.map(\.id), ["codex/chat-5", "local/demo"])
+        XCTAssertEqual(recent.first?.provider, "ChatGPT")
+        XCTAssertEqual(recent.map(\.onHost), [false, true])
+        XCTAssertEqual(recent.last?.apply, .activate("demo", "agent"))
+        XCTAssertEqual(DesktopModelSelection.recent(entries, groups: []), [])
     }
 
     func testAnotherServiceListsOnlyUnconnectedServicesThatCanDoTheWork() throws {
@@ -172,10 +211,8 @@ final class DesktopModelSelectionTests: XCTestCase {
         XCTAssertEqual(groups[0].choices.map(\.model), ["chat"])
         XCTAssertEqual(groups[0].others.map(\.model), ["embed", "Vision"])
         XCTAssertEqual(groups[0].recommended?.model, "chat", "Only a suggested model is recommended")
-        XCTAssertEqual(
-            DesktopModelOtherChoices.detail(groups[0].others[0]),
-            "Not typically used for this · Sends information to saved-api"
-        )
+        XCTAssertEqual(groups[0].matching(" visiON ").others.map(\.model), ["Vision"])
+        XCTAssertTrue(groups[0].matching("embed").choices.isEmpty)
         XCTAssertEqual(DesktopModelOtherChoices.showTitle(1), "Show 1 other model")
         XCTAssertEqual(DesktopModelOtherChoices.showTitle(2), "Show 2 other models")
         XCTAssertEqual(DesktopModelSelection.allChoices(for: "speech-to-speech", overview: overview), [], "No other model can hold a call")
