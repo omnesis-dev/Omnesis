@@ -148,6 +148,7 @@ case "$1" in
         refused) echo "500 Internal Server Error: CreateOrder: 403 urn:ietf:params:acme:error:unauthorized: Error finalizing order :: authorizations for these identifiers not valid: \${!#}" >&2; exit 1 ;;
         hung) exit 124 ;;
         denied) echo "Access denied: cert access denied" >&2; exit 1 ;;
+        limited) echo "500 Internal Server Error: CreateOrder: 429 urn:ietf:params:acme:error:rateLimited: too many certificates already issued" >&2; exit 1 ;;
       esac
     fi
     shift
@@ -314,8 +315,8 @@ describe("ts_cert", () => {
     expect(r.stderr).toMatch(/::error::tailscale cert failed 3 times \(.*acme:error:unauthorized/);
   });
 
-  it("does not retry an error that names a cause to fix", () => {
-    const r = cert("denied", 99);
+  it.each(["denied", "limited"])("does not retry a %s order", (error) => {
+    const r = cert(error, 99);
     expect(r.status).toBe(1);
     expect(r.orders).toBe(1);
     expect(r.stderr).toContain("::error::tailscale cert failed with an error a retry does not fix");
@@ -325,5 +326,210 @@ describe("ts_cert", () => {
     const script = readFileSync(join(here, "docker-tailnet-gateway.sh"), "utf8");
     expect(script).toContain('ts_cert "$E2E_WORK/tls/cert.pem" "$E2E_WORK/tls/key.pem" "$FQDN"');
     expect(script).not.toMatch(/sudo tailscale cert/);
+  });
+});
+
+// tailnet-gateway.sh itself, from the install to its first wait on the
+// collector, which the stand-in mailbox never answers: a lane that gets there
+// ends with "the collector never came up". The network, the mailbox and the
+// probe are stand-ins; the installed release is a script that prints what the
+// real installer does and leaves a stand-in `omnesis` in charge.
+const laneBin = join(work, "lane-bin");
+mkdirSync(laneBin);
+const executable = (file, body) => {
+  writeFileSync(file, `#!/usr/bin/env bash\n${body}`);
+  chmodSync(file, 0o755);
+};
+const GATEWAY_FQDN = "omnesis-ci-gw-t2-1234-1.example-tailnet.ts.net";
+const GATEWAY_URL = `https://${GATEWAY_FQDN}:7600`;
+const SELF_SIGNED = "a".repeat(64);
+const ISSUED = "b".repeat(64);
+executable(
+  join(laneBin, "node"),
+  `case "$1 \${2:-}" in
+  *mailbox.mjs" wait") exit 3 ;;
+  *mailbox.mjs*) exit 0 ;;
+  *probe.mjs*) echo '{}'; exit 0 ;;
+  *node:dns*) exit 0 ;;
+esac
+exec "${process.execPath}" "$@"
+`,
+);
+executable(
+  join(laneBin, "tailscale"),
+  `case "$1" in
+  status) echo '{"MagicDNSSuffix":"example-tailnet.ts.net","Self":{"DNSName":"${GATEWAY_FQDN}."}}' ;;
+  ip) echo 192.0.2.10 ;;
+  *) exit 2 ;;
+esac
+`,
+);
+// Verifies the gateway's certificate only once one was issued.
+executable(join(laneBin, "curl"), `case "\${!#}" in */health) [ -f "$FAKE/issued" ] ;; esac\n`);
+
+const REFUSED =
+  "500 Internal Server Error: CreateOrder: 404 urn:ietf:params:acme:error:malformed: Certificate not found";
+const LIMITED =
+  "500 Internal Server Error: CreateOrder: 429 urn:ietf:params:acme:error:rateLimited: too many certificates already issued";
+const RETRIED = [
+  `[omnesis] tailscale cert failed: ${REFUSED} — trying again in 10s...`,
+  `[omnesis] tailscale cert failed: ${REFUSED} — trying again in 30s...`,
+];
+const gaveUp = (reason) =>
+  `[omnesis] tailscale cert failed: ${reason}. Continuing with the self-signed cert.`;
+const joinLines = (url, fingerprint) => [
+  "    curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector \\",
+  `      --gateway-url ${url} \\`,
+  `      --trust-fingerprint sha256:${fingerprint}`,
+];
+
+// Run the lane after an installer that printed `output`. The first
+// `provisionFails` runs of `omnesis tls provision` fail with `error`.
+function lane({ output = [], issued = false, provisionFails = 0, error = REFUSED }) {
+  const state = mkdtempSync(join(work, "lane-"));
+  const fixture = join(state, "fixture");
+  const bin = join(state, "home", ".local", "bin");
+  mkdirSync(fixture);
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(fixture, "fixture.json"),
+    JSON.stringify({ startRelease: "v0.1.0", next: { version: "0.1.1" } }),
+  );
+  if (issued) writeFileSync(join(state, "issued"), "");
+  writeFileSync(
+    join(state, "installer-output"),
+    [
+      ...output,
+      ...joinLines(
+        ...(issued ? [GATEWAY_URL, ISSUED] : ["https://omnesis.local:7600", SELF_SIGNED]),
+      ),
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(join(fixture, "release-install.sh"), 'cat "$FAKE/installer-output"\n');
+  writeFileSync(
+    join(state, "error"),
+    `tailscale cert failed: Command failed: tailscale cert\n${error}\n`,
+  );
+  executable(
+    join(bin, "omnesis"),
+    `echo "$*" >>"$FAKE/omnesis-calls"
+case "$1 $2" in
+  "tls provision")
+    if [ "$(grep -c '^tls provision' "$FAKE/omnesis-calls")" -le ${provisionFails} ]; then
+      cat "$FAKE/error"; exit 1
+    fi
+    touch "$FAKE/issued" ;;
+  "tls status") echo '{"ownership":"tailscale","served":{"fingerprintSha256":"${ISSUED}"}}' ;;
+  "devices pair")
+    echo "Pairing code: 0123456789"
+    echo "  omnesis pair 0123456789 --gateway-url ${GATEWAY_URL} --save ~/.config/omnesis/collector-token" ;;
+  "whoami --json") echo '{"deviceId":"device-1"}' ;;
+  "tokens create") echo "Token: stand-in-token" ;;
+  *) exit 2 ;;
+esac
+`,
+  );
+  const env = { ...process.env };
+  delete env.OMNESIS_CONFIG_DIR;
+  const r = spawnSync("bash", [join(here, "tailnet-gateway.sh")], {
+    encoding: "utf8",
+    timeout: 30_000,
+    env: {
+      ...env,
+      CI: "true",
+      HOME: join(state, "home"),
+      PATH: `${laneBin}:${certBin}:${process.env.PATH}`,
+      FAKE: state,
+      E2E_WORK: join(state, "work"),
+      E2E_MODE: "upgrade",
+      E2E_FIXTURE_DIR: fixture,
+      E2E_TS_PROVISION_WAIT_SECONDS: "0 0 0",
+    },
+  });
+  let calls = "";
+  try {
+    calls = readFileSync(join(state, "omnesis-calls"), "utf8");
+  } catch {
+    // The lane ended before it ran the CLI.
+  }
+  return { ...r, provisions: calls.match(/^tls provision$/gm)?.length ?? 0, calls };
+}
+
+describe("the tailnet gateway's certificate", () => {
+  const ARRIVED = "::error::the collector never came up";
+
+  it("runs no recovery after an install that got its certificate", () => {
+    const r = lane({ issued: true });
+    expect(r.stderr).toContain(ARRIVED);
+    expect(r.calls).not.toMatch(/^(tls|devices)/m);
+    expect(r.stdout).toContain(`--trust-fingerprint sha256:${ISSUED}`);
+  });
+
+  it("runs no recovery when the installer's own retry got the certificate", () => {
+    const r = lane({ issued: true, output: RETRIED.slice(0, 1) });
+    expect(r.stderr).toContain(ARRIVED);
+    expect(r.provisions).toBe(0);
+  });
+
+  it("recovers the way the installer says when every order was refused", () => {
+    const r = lane({ output: [...RETRIED, gaveUp(REFUSED)], provisionFails: 2 });
+    expect(r.stderr).toContain(ARRIVED);
+    expect(r.provisions).toBe(3);
+    expect(r.stdout).toContain("no Tailscale certificate yet (500 Internal Server Error");
+    expect(r.stdout).toContain("omnesis tls provision succeeded on attempt 3");
+    // The join line comes from the CLI, not from the installer's output,
+    // which named the self-signed address.
+    expect(r.stdout).toMatch(
+      new RegExp(`join line: --gateway-url https://\\S+:7600 --trust-fingerprint sha256:${ISSUED}`),
+    );
+    expect(r.stdout).not.toContain("0123456789");
+  });
+
+  it("fails within its bound, with the reason, when the orders stay refused", () => {
+    const r = lane({ output: [...RETRIED, gaveUp(REFUSED)], provisionFails: 99 });
+    expect(r.status).toBe(1);
+    expect(r.provisions).toBe(3);
+    expect(r.stderr).toMatch(
+      /::error::the gateway got no Tailscale certificate: .*failed 3 times \(500 Internal Server Error: .*Certificate not found\)/,
+    );
+  });
+
+  it("does not retry an error a retry does not fix", () => {
+    const r = lane({ output: [...RETRIED, gaveUp(LIMITED)] });
+    expect(r.status).toBe(1);
+    expect(r.provisions).toBe(0);
+    expect(r.stderr).toMatch(/for a reason a retry does not fix \(.*rateLimited/);
+  });
+
+  it("stops recovering once the error becomes one a retry does not fix", () => {
+    const r = lane({ output: [...RETRIED, gaveUp(REFUSED)], provisionFails: 99, error: LIMITED });
+    expect(r.status).toBe(1);
+    expect(r.provisions).toBe(1);
+    expect(r.stderr).toMatch(/a retry does not fix \(.*rateLimited/);
+  });
+
+  it("fails an installer that gave up on a transient error without trying again", () => {
+    const r = lane({ output: [gaveUp(REFUSED)] });
+    expect(r.status).toBe(1);
+    expect(r.provisions).toBe(0);
+    expect(r.stderr).toContain("without trying again");
+  });
+
+  it("fails an installer that never tried Tailscale", () => {
+    const r = lane({ output: ["[omnesis] No Tailscale detected"] });
+    expect(r.status).toBe(1);
+    expect(r.provisions).toBe(0);
+    expect(r.stderr).toContain("the gateway does not serve a trusted certificate");
+  });
+
+  it("reads the messages the installer prints", () => {
+    const installer = readFileSync(join(root, "scripts/install.sh"), "utf8");
+    expect(installer).toContain(
+      'warn "tailscale cert failed: $(tailscale_cert_reason). Continuing with the self-signed cert."',
+    );
+    expect(installer).toContain(
+      'info "tailscale cert failed: $(tailscale_cert_reason) — trying again in ${TS_CERT_WAIT}s..."',
+    );
   });
 });

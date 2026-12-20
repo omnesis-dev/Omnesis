@@ -92,18 +92,28 @@ OMNESIS_REPO_URL="file://$REMOTE" sh "$INSTALL_SH" "$@" 2>&1 | tee "$E2E_WORK/in
 status=${PIPESTATUS[0]}
 set -e
 [ "$status" -eq 0 ] || die "the gateway install failed (exit $status)"
+# The installer settles for a self-signed certificate when the service refuses
+# all its orders; that outage is not this lane's to judge.
+CERT_RECOVERED=0
+if ts_recover_cert "$E2E_WORK/install.log"; then CERT_RECOVERED=1; fi
 # A Tailscale certificate is publicly trusted: no -k, no CA override.
 curl -fsS --max-time 20 "$GATEWAY_URL/health" >/dev/null ||
   die "the gateway does not serve a trusted certificate for its MagicDNS name"
 probe health --url "$GATEWAY_URL" --expect-version "$START_VERSION" --timeout 120 >/dev/null
 endgroup
 
-group "The join line the installer printed"
-# The first --gateway-url / --trust-fingerprint pair belongs to the collector
-# line of the "Add another machine" section.
-JOIN_URL="$(sed -n 's/^ *--gateway-url \([^ ]*\).*/\1/p' "$E2E_WORK/install.log" | head -1)"
-FINGERPRINT="$(sed -n 's/^ *--trust-fingerprint \(sha256:[0-9a-f]*\).*/\1/p' "$E2E_WORK/install.log" | head -1)"
-[ -n "$JOIN_URL" ] || die "the installer printed no --collector join line"
+group "The join line for another machine"
+if [ "$CERT_RECOVERED" = 1 ]; then
+  # The installer printed its line while the gateway still served the
+  # self-signed certificate. The CLI's own line names the address it has now.
+  ts_cli_join_line
+else
+  # The first --gateway-url / --trust-fingerprint pair belongs to the collector
+  # line of the "Add another machine" section.
+  JOIN_URL="$(sed -n 's/^ *--gateway-url \([^ ]*\).*/\1/p' "$E2E_WORK/install.log" | head -1)"
+  FINGERPRINT="$(sed -n 's/^ *--trust-fingerprint \(sha256:[0-9a-f]*\).*/\1/p' "$E2E_WORK/install.log" | head -1)"
+fi
+[ -n "$JOIN_URL" ] || die "no --collector join line was printed"
 [ "$JOIN_URL" = "$GATEWAY_URL" ] ||
   die "the join line names $JOIN_URL, not this gateway's MagicDNS name; the Tailscale certificate branch was not taken"
 log "join line: --gateway-url $JOIN_URL${FINGERPRINT:+ --trust-fingerprint $FINGERPRINT}"
