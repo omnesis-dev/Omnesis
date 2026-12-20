@@ -22,7 +22,7 @@ final class DesktopDesignSystemTests: XCTestCase {
             DesktopNativeColorReference.expectedCanvas(light), appearance: dark
         ))
         try assertColor(DesktopTheme.ink, equals: [32, 36, 43], appearance: light)
-        try assertColor(DesktopTheme.ink, equals: [240, 242, 245], appearance: dark)
+        try assertColor(DesktopTheme.ink, equals: [230, 237, 243], appearance: dark)
     }
 
     func testWindowCanvasValidationRejectsOppositeStaticBackgroundDespiteAmbientAppearance() throws {
