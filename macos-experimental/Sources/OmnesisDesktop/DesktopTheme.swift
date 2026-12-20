@@ -35,8 +35,8 @@ enum DesktopTheme {
 
     enum Landing {
         static let base = adaptive(0xFFFFFF, 0x070B12)
-        static let lift = adaptive(0xF4F7FC, 0x0C1220)
-        static let halo = adaptive(0x4B9BFF, 0x3F7DFF)
+        static let lift = adaptive(0xF4F7FC, 0x0A142B)
+        static let halo = adaptive(0x4B9BFF, 0x246BFF)
         static let edge = adaptive(0x93A6BC, 0x00030A)
         static let composer = adaptive(0xFFFFFF, 0x0F1726)
     }
@@ -45,7 +45,12 @@ enum DesktopTheme {
     static let canvas = Color(nsColor: nativeCanvas)
     static let sidebar = adaptive(0xEBF0F6, 0x1C232D)
     static let surface = adaptive(0xF0F4F9, 0x161B22)
-    static let elevated = adaptive(0xFFFFFF, 0x1C2430)
+    static let elevated = adaptive(0xFFFFFF, 0x171E28)
+    static let grouped = adaptive(0xFFFFFF, 0x11171F)
+    static let warningSurface = adaptive(0xFFF8E9, 0x2C2822)
+    static let violet = adaptive(0x6642AA, 0xBFA6F5)
+    static let mint = adaptive(0x19734B, 0x86D9AB)
+    static let rose = adaptive(0xAC395D, 0xF49BAD)
     static let hover = adaptive(0xE8EBEF, 0x253143)
     static let selected = adaptive(0xE0E5ED, 0x1D3552)
     static let pressed = adaptive(0xD7DDE7, 0x253950)

@@ -180,7 +180,8 @@ struct DesktopStatusCard<Actions: View>: View {
             HStack(spacing: DesktopDesignTokens.Space.small) { actions() }
         }
         .padding(DesktopDesignTokens.Space.regular)
-        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .background(kind == .attention ? DesktopTheme.warningSurface : DesktopTheme.elevated,
+                    in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(
             kind == .ready || kind == .off || kind == .paused ? DesktopTheme.border : kind.color.opacity(0.45)
         ))
@@ -300,6 +301,7 @@ struct DesktopIconTile: View {
     var badge: String?
     /// Draws the icon as a ``DesktopIconBadge``, so tiles offered side by side share one treatment.
     var badgedIcon = false
+    var symbolTint: Color?
     let action: () -> Void
     @State private var hovered = false
 
@@ -307,7 +309,17 @@ struct DesktopIconTile: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 HStack(alignment: .top) {
-                    if badgedIcon { DesktopIconBadge(art: art, size: 32) } else { DesktopIdentityIcon(art: art, size: 32) }
+                    if let symbolTint {
+                        Image(systemName: art.symbol)
+                            .font(.system(size: 21, weight: .medium))
+                            .foregroundStyle(symbolTint)
+                            .frame(width: 32, height: 32)
+                            .accessibilityHidden(true)
+                    } else if badgedIcon {
+                        DesktopIconBadge(art: art, size: 32)
+                    } else {
+                        DesktopIdentityIcon(art: art, size: 32)
+                    }
                     Spacer()
                     if selected {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(DesktopTheme.success)
@@ -327,7 +339,7 @@ struct DesktopIconTile: View {
             }
             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
             .padding(DesktopDesignTokens.Space.medium)
-            .background(hovered ? DesktopTheme.hover : DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .background(hovered ? DesktopTheme.hover : DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
                 .strokeBorder(selected ? DesktopTheme.success.opacity(0.5) : DesktopTheme.border))
             .contentShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
@@ -427,7 +439,7 @@ struct DesktopRowGroup<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) { content() }
             .padding(DesktopDesignTokens.Space.xSmall)
-            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .background(DesktopTheme.grouped, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
             .accessibilityElement(children: .contain)
     }

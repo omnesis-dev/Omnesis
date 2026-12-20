@@ -65,7 +65,7 @@ struct DesktopStatusPopover: View {
         .fixedSize(horizontal: false, vertical: true)
         .font(Typography.body)
         .foregroundStyle(DesktopTheme.ink)
-        .background(DesktopTheme.elevated.opacity(0.94))
+        .background(DesktopTheme.sidebar)
         .preferredColorScheme((previewAppearance ?? DesktopAppearance(rawValue: appearance))?.colorScheme)
     }
 

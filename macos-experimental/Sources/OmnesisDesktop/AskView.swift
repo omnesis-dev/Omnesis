@@ -560,9 +560,9 @@ private struct AskLandingBackground: View {
                     .init(color: base, location: 0), .init(color: lift, location: 0.4), .init(color: base, location: 0.92),
                 ], startPoint: .top, endPoint: .bottom)
                 RadialGradient(stops: [
-                    .init(color: halo.opacity(0.17), location: 0), .init(color: halo.opacity(0.06), location: 0.34),
+                    .init(color: halo.opacity(0.34), location: 0), .init(color: halo.opacity(0.10), location: 0.34),
                     .init(color: halo.opacity(0.018), location: 0.62), .init(color: halo.opacity(0), location: 1),
-                ], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 560)
+                ], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 470)
                 EllipticalGradient(colors: [edge.opacity(0), edge.opacity(0.55)], startRadiusFraction: 0.3744, endRadiusFraction: 0.78)
             }
         }

@@ -39,8 +39,10 @@ and [Dark Mode](https://developer.apple.com/design/human-interface-guidelines/da
 | ------------------ | --------- | --------- |
 | Window canvas      | `#F4F6F8` | `#0D1117` |
 | Sidebar            | `#EBF0F6` | `#1C232D` |
+| Grouped rows       | `#FFFFFF` | `#11171F` |
+| Warning surface    | `#FFF8E9` | `#2C2822` |
 | Secondary surface  | `#F0F4F9` | `#161B22` |
-| Elevated component | `#FFFFFF` | `#1C2430` |
+| Elevated component | `#FFFFFF` | `#171E28` |
 | Hover              | `#E8EBEF` | `#253143` |
 | Selected           | `#E0E5ED` | `#1D3552` |
 | Pressed            | `#D7DDE7` | `#253950` |

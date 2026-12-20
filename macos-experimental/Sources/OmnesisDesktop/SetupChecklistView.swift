@@ -53,7 +53,7 @@ struct DesktopSetupChecklist: View {
                             title: "Add your sources",
                             detail: libraryDetail,
                             art: DesktopIdentityArt(symbol: "square.stack.3d.up"),
-                            selected: libraryCount > 0
+                            selected: libraryCount > 0, symbolTint: DesktopTheme.accent
                         ) { store.destination = .sources }
                             .accessibilityValue(libraryDetail)
                             .accessibilityIdentifier("setup-sources")
@@ -64,7 +64,7 @@ struct DesktopSetupChecklist: View {
                             detail: modelDetail,
                             art: DesktopIdentityArt(symbol: "sparkles"),
                             selected: model?.configured == true && model?.available == true,
-                            action: openAISettings
+                            symbolTint: DesktopTheme.violet, action: openAISettings
                         )
                         .accessibilityIdentifier("setup-models")
                     }
@@ -72,7 +72,7 @@ struct DesktopSetupChecklist: View {
                         title: "Connect your phone",
                         detail: phone.detail,
                         art: DesktopIdentityArt(symbol: "iphone"),
-                        selected: phone.paired
+                        selected: phone.paired, symbolTint: DesktopTheme.mint
                     ) { store.destination = .devices }
                         .accessibilityValue(phone.detail)
                         .accessibilityIdentifier("setup-iphone")
@@ -82,7 +82,7 @@ struct DesktopSetupChecklist: View {
                         art: DesktopIdentityArt(symbol: "link"),
                         selected: { if case .reached = assistantStatus.progress { return true }
                             return false
-                        }()
+                        }(), symbolTint: DesktopTheme.rose
                     ) { store.destination = .assistants }
                         .accessibilityIdentifier("setup-link")
                     // Optional, like the phone and assistants: never part of "You're all set".
