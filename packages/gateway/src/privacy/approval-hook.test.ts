@@ -15,6 +15,7 @@ import {
   type ApprovalHookEvent,
   type ApprovalHookPending,
   type ApprovalHookRequest,
+  type ApprovalHookSettledEvent,
 } from "./approval-hook.js";
 
 const directories: string[] = [];
@@ -61,9 +62,14 @@ async function harness(
     resolve,
   };
   const events: ApprovalHookEvent[] = [];
+  const settled: ApprovalHookSettledEvent[] = [];
+  /** What the service answers a settled notice with; null fails the connection. */
+  let settledReply: number | null = 204;
   const send = vi.fn<typeof fetch>(async (_url, init) => {
     const payload = JSON.parse(init!.body as string) as
-      ApprovalHookEvent | { type: "approval-hook.challenge"; challenge: string; expiresAt: number };
+      | ApprovalHookEvent
+      | ApprovalHookSettledEvent
+      | { type: "approval-hook.challenge"; challenge: string; expiresAt: number };
     if (payload.type === "approval-hook.challenge") {
       const created = Math.floor(now / 1000);
       const parameters = `("@status" "@method";req "@target-uri";req);created=${created};expires=${created + 60};nonce="${payload.challenge}";alg="ed25519";tag="omnesis-approval-recipient"`;
@@ -75,6 +81,11 @@ async function harness(
           signature: `omnesis=:${sign(null, Buffer.from(base), privateKey).toString("base64")}:`,
         },
       });
+    }
+    if (payload.type === "approval.settled") {
+      settled.push(payload);
+      if (settledReply === null) throw new Error("sensitive network detail");
+      return new Response(null, { status: settledReply });
     }
     events.push(payload);
     if (options.fail) throw new Error("sensitive network detail");
@@ -126,6 +137,10 @@ async function harness(
     pending,
     resolve,
     events,
+    settled,
+    answerSettledWith: (status: number | null) => {
+      settledReply = status;
+    },
     send,
     configured,
     callback,
@@ -692,6 +707,105 @@ describe("approval hook", () => {
     await h.service.poll();
     expect(h.send).toHaveBeenCalledTimes(2);
     expect(h.resolve).not.toHaveBeenCalled();
+  });
+
+  describe("an approval that stopped waiting", () => {
+    it.each(["approved", "denied", "expired"] as const)(
+      "is named with its outcome, %s, and nothing it was about",
+      async (status) => {
+        const h = await harness({ signed: true });
+        await h.service.poll();
+        expect(h.settled).toEqual([]);
+        h.pending.status = status;
+        await h.service.poll();
+        const { kind, approvalId, disclosureDigest, receipt } = h.events[0]!;
+        expect(h.settled).toEqual([
+          {
+            version: 1,
+            type: "approval.settled",
+            kind,
+            approvalId,
+            disclosureDigest,
+            receipt,
+            status,
+          },
+        ]);
+        const sent = h.send.mock.calls.at(-1)![1]!;
+        expect(String(sent.body)).not.toContain("fictional");
+        expect(new Headers(sent.headers).get("Signature-Input")).toContain(
+          'tag="omnesis-approval-event"',
+        );
+        await h.service.poll();
+        expect(h.settled).toHaveLength(1);
+      },
+    );
+
+    it("expires at its deadline, before the record says so", async () => {
+      const h = await harness();
+      await h.service.poll();
+      h.advance(600_001);
+      await h.service.poll();
+      expect(h.settled).toMatchObject([{ status: "expired" }]);
+    });
+
+    it("is closed when its record is gone", async () => {
+      const h = await harness({ removeAfterResolve: true });
+      await h.service.poll();
+      h.pending.status = "denied";
+      await h.service.poll();
+      expect(h.settled).toMatchObject([{ status: "closed" }]);
+    });
+
+    it("is replaced when the request changed, which is delivered again", async () => {
+      const h = await harness();
+      await h.service.poll();
+      h.pending.disclosure = { candidateAnswer: "Another fictional disclosure." };
+      await h.service.poll();
+      expect(h.events).toHaveLength(2);
+      expect(h.settled).toMatchObject([
+        { status: "replaced", disclosureDigest: h.events[0]!.disclosureDigest },
+      ]);
+    });
+
+    it("is not announced to a service that never received it", async () => {
+      const h = await harness({ fail: true });
+      await h.service.poll();
+      h.pending.status = "approved";
+      await h.service.poll();
+      expect(h.settled).toEqual([]);
+    });
+
+    it("is announced once to a service that refuses event types it does not know", async () => {
+      const h = await harness();
+      h.answerSettledWith(400);
+      await h.service.poll();
+      h.pending.status = "approved";
+      await h.service.poll();
+      h.advance(60_000);
+      await h.service.poll();
+      expect(h.settled).toHaveLength(1);
+    });
+
+    it("is retried a few times while the service is unreachable, then left", async () => {
+      const h = await harness();
+      h.answerSettledWith(null);
+      await h.service.poll();
+      h.pending.status = "approved";
+      for (let i = 0; i < 12; i += 1) {
+        await h.service.poll();
+        h.advance(300_000);
+      }
+      expect(h.settled).toHaveLength(5);
+    });
+
+    it("is not announced under a credential that replaced the one it was sent with", async () => {
+      const h = await harness();
+      await h.service.poll();
+      await h.service.rotate();
+      h.pending.status = "approved";
+      await h.service.poll();
+      expect(h.settled).toEqual([]);
+    });
   });
 
   it("redelivers pending approvals after restart", async () => {

@@ -121,7 +121,7 @@ final class AccessLevelChangeReviewTests: XCTestCase {
             after: side("Not granted"),
             merged: []
         ))
-        XCTAssertEqual(review.unchangedLines.map(\.title), ["Name", "Answer data", "Answer release", "Approvals in the agent's app"])
+        XCTAssertEqual(review.unchangedLines.map(\.title), ["Name", "Answer data", "Answer release", "Approve from the agent's app"])
     }
 
     func testAnAccountReadableOnNeitherSideIsNotAChange() {
@@ -146,7 +146,7 @@ final class AccessLevelChangeReviewTests: XCTestCase {
             merged: []
         ))
         XCTAssertEqual(review.accountChange("direct", sourceId: chat.id).after.items, [workshop, maya])
-        XCTAssertEqual(review.unchangedLines.map(\.title), ["Name", "Answer data", "Answer release", "Approvals in the agent's app"])
+        XCTAssertEqual(review.unchangedLines.map(\.title), ["Name", "Answer data", "Answer release", "Approve from the agent's app"])
     }
 
     func testAFilterAddedToAnAccountSharingEverythingIsListedUnderAfter() {
@@ -319,7 +319,7 @@ extension AccessLevelChangeReviewTests {
             if let rule = draft.rule("answer") { draft.setRule(rule.replacing(release: .unreviewed)) }
         }
         XCTAssertEqual(review.changedTitles, ["Name", "Permissions", "Answer data", "Answer release"])
-        XCTAssertEqual(review.unchangedLines.map(\.title), ["Direct data", "New sources", "Approvals in the agent's app"])
+        XCTAssertEqual(review.unchangedLines.map(\.title), ["Direct data", "New sources", "Approve from the agent's app"])
     }
 
     func testAFilterThisEditorCannotExpressListsItsOwnItemsUnderEachSide() {
@@ -378,7 +378,7 @@ extension AccessLevelChangeReviewTests {
         XCTAssertEqual(review.changedTitles, ["Name"])
         XCTAssertEqual(
             review.unchangedLines.map(\.title),
-            ["Permissions", "Answer data", "Direct data", "New sources", "Answer release", "Approvals in the agent's app"]
+            ["Permissions", "Answer data", "Direct data", "New sources", "Answer release", "Approve from the agent's app"]
         )
     }
 }

@@ -609,6 +609,25 @@ class PrivacyScreenshotTest {
         approvalDetail.copy(candidateCitations = listOf(budgetCitation, meetingCitation))
     }
 
+    /** An answer written in Markdown, with a link whose label does not say where it goes. */
+    private val markdownApprovalDetail by lazy {
+        citedApprovalDetail.copy(
+            candidateAnswer = """
+                ## Northstar review
+
+                The next review is on **14 September at 10:00**.
+
+                | Item | Owner |
+                | --- | --- |
+                | Budget | Maya Reeves |
+                | Launch plan | David Lin |
+
+                1. Read [the planning notes](https://notes.example.com/page/northstar-planning)
+                2. Confirm the *revised* timeline
+            """.trimIndent(),
+        )
+    }
+
     private val approvalDetail = PrivacyApprovalDetail(
         id = "approval-example",
         taskId = "task-pending-example",
@@ -908,14 +927,14 @@ class PrivacyScreenshotTest {
      * answer keeps two, one of them without its app link.
      */
     @Test
-    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     fun privacy_citations_spine_pending_light() =
         capture("privacy_citations_spine_pending_light", false) {
             spine(citedPendingExchange, events.take(3), catalog = citationCatalog)
         }
 
     @Test
-    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     fun privacy_citations_spine_pending_dark() =
         capture("privacy_citations_spine_pending_dark", true) {
             spine(citedPendingExchange, events.take(3), catalog = citationCatalog)
@@ -994,6 +1013,16 @@ class PrivacyScreenshotTest {
     }
 
     /* ── One approval, opened by id ── */
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h1300dp-xxhdpi")
+    fun privacy_approval_markdown_light() =
+        capture("privacy_approval_markdown_light", false) { approvalContent(markdownApprovalDetail) }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h1300dp-xxhdpi")
+    fun privacy_approval_markdown_dark() =
+        capture("privacy_approval_markdown_dark", true) { approvalContent(markdownApprovalDetail) }
 
     @Test
     fun privacy_approval_review_light() = capture("privacy_approval_review_light", false) { approvalContent() }

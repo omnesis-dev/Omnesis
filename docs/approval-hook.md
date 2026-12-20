@@ -167,7 +167,7 @@ The gateway POSTs JSON to the same configured URL:
   "approvalId": "approval-example",
   "expiresAt": 1800000600000,
   "review": {
-    "title": "Share proposed answer",
+    "title": "Share this answer with Research agent?",
     "text": "<complete plain-text review supplied by Omnesis>"
   },
   "disclosure": {},
@@ -197,6 +197,9 @@ not need to understand them to present and decide an approval. The gateway's
 digest binds both the complete review text and its structured disclosure. For `answer`
 it includes the requesting `externalAgent`, `workflowName`, `workflowPurpose`,
 `question`, exact `candidateAnswer`, `candidateCitations`, and privacy `review`.
+Its review text reads in the order a person decides: the question, why Omnesis
+holds the answer, the answer, then every source whose title, date and links are
+shared with it. Other reviews end with every field of the disclosure by name.
 For `subscription`, it includes the requesting integration and workflow,
 condition, reaction, expiry and revision, plus disclosure categories, privacy
 review and a snapshot binding the approval to its grant material. A Watch
@@ -265,6 +268,45 @@ than looking up the latest context by approval ID when a button is pressed.
 Authenticated redelivery after credential rotation may have the same review
 digest but a new receipt: refresh the saved context without treating the event
 as a new human decision.
+
+## Learning that an approval was settled
+
+When an approval the service acknowledged stops waiting, the gateway POSTs one
+more event, so the service can take it off its screen:
+
+```json
+{
+  "version": 1,
+  "type": "approval.settled",
+  "kind": "answer",
+  "approvalId": "approval-example",
+  "disclosureDigest": "<sha256-hex>",
+  "receipt": "<receipt-of-the-delivered-event>",
+  "status": "approved"
+}
+```
+
+`status` is one of:
+
+- `approved` or `denied`: decided, by this service, in an Omnesis app or in the
+  agent's app;
+- `expired`: its deadline passed;
+- `replaced`: the request changed. The changed request has its own
+  `approval.pending` event;
+- `closed`: its record is gone, because it was withdrawn or because a decision
+  removes it (Watch instructions and Claude tasks).
+
+Match it to a saved event by `kind`, `approvalId` and `disclosureDigest`, and
+ignore one that matches nothing. It names no agent, question or content, so in
+signed mode no recipient challenge precedes it. It carries the same HTTP message
+signature as an approval event; authenticate it the same way before acting on it.
+
+The notice is a courtesy: no decision depends on it, and a later callback still
+returns the authoritative outcome. It arrives within seconds of the change. It is
+retried a few times if the service cannot be reached or answers with a 5xx
+status; any other response ends it, so a service that does not handle this event
+type can refuse it. A gateway restart, or replacing or rotating the hook, can drop
+a pending notice.
 
 ## Submitting a decision
 

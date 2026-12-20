@@ -169,20 +169,25 @@ final class DesktopGrantDraftTests: XCTestCase {
         XCTAssertNil(legacy["expectedFilterRevisions"])
     }
 
-    func testApprovalLocationKeepsLegacyDefaultsAndCanExplicitlyRestoreTheForm() throws {
+    func testApprovalsFromTheAgentsAppAreSentOnlyOnceChosen() throws {
         let saved = DesktopGrantDraft(rules: [
             .answer(sources: AccessSourceBoundary(mode: .all, sourceIds: []), release: .unreviewed),
         ], fallbackPolicyFamilyId: "")
         var draft = saved
-        let choices: [AccessMcpElicitation?] = [nil, .link, .disabled, .form]
+        let choices: [AccessAgentAppApprovals?] = [
+            nil, .init(show: .link), .init(cards: false), .init(cards: false, terminal: true), .init(terminal: true, show: .link), .init(),
+        ]
         for choice in choices {
-            draft.answer?.mcpElicitation = choice
+            draft.answer?.agentAppApprovals = choice
             let body = try draft.updateBody(levelId: "level-1", revision: 3, saved: saved)
             let rule = try XCTUnwrap((body["rules"] as? [[String: Any]])?.first)
-            XCTAssertEqual(rule["mcpElicitation"] as? String, choice?.rawValue)
+            XCTAssertEqual(
+                rule["agentAppApprovals"] as? NSDictionary,
+                choice.map { ["cards": $0.cards, "terminal": $0.terminal, "show": $0.show.rawValue] }
+            )
             let response = try JSONDecoder().decode(AccessGrantRule.self, from: JSONSerialization.data(withJSONObject: rule))
             let reloaded = DesktopGrantDraft(rules: [response], fallbackPolicyFamilyId: "")
-            XCTAssertEqual(reloaded.answer?.mcpElicitation, choice)
+            XCTAssertEqual(reloaded.answer?.agentAppApprovals, choice)
         }
     }
 
@@ -490,7 +495,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
     func testCreatingStandaloneLevelSendsSelectedFilterWithoutAnAssistant() async throws {
         let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
         let model = DesktopAssistantPermissions(level: nil, overview: overview)
-        model.draft.answer?.mcpElicitation = .disabled
+        model.draft.answer?.agentAppApprovals = .init(cards: false)
         model.updateSources(answer: true) { $0.allowing("mail:a", true) }
         var policy = ScopePolicy.empty(sourceId: "mail:a", levelId: "new", capability: "answer")
         policy.rules[0].match = [.membership(field: "group", id: "project")]
@@ -509,10 +514,26 @@ final class DesktopAssistantAccessTests: XCTestCase {
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(PortalFixture.body(post))) as? [String: Any])
         XCTAssertEqual(body["name"] as? String, "Private projects")
         let rule = try XCTUnwrap((body["rules"] as? [[String: Any]])?.first)
-        XCTAssertEqual(rule["mcpElicitation"] as? String, "disabled")
+        XCTAssertEqual(rule["agentAppApprovals"] as? NSDictionary, ["cards": false, "terminal": false, "show": "answer"])
         XCTAssertEqual(rule["filterRevision"] as? Int, 0)
         let policies = try JSONSerialization.data(withJSONObject: XCTUnwrap(rule["scopePolicies"]))
         XCTAssertEqual(try JSONDecoder().decode([ScopePolicy].self, from: policies), [policy])
+    }
+
+    func testWhatToShowIsOfferedOnlyWhileTheAgentsAppMayAsk() async throws {
+        let states: [(String, AccessAgentAppApprovals?, Bool)] = [
+            ("default", nil, true), ("off", .init(cards: false), false), ("both-link", .init(terminal: true, show: .link), true),
+        ]
+        for (name, choice, offered) in states {
+            try await DesktopSnapshotRenderer.render(
+                DesktopRowGroup { DesktopAssistantApprovalPicker(choice: .constant(choice)) }.padding(24),
+                name: "assistant-approvals-\(name)", size: CGSize(width: 640, height: 360)
+            ) { hosting in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Cards in chat apps", in: hosting))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Questions in the terminal", in: hosting))
+                XCTAssertEqual(try DesktopAccessibilityDriver.contains("What to show", in: hosting), offered)
+            }
+        }
     }
 
     func testDefaultPolicyLabelOnlyAddsInformationToNamedPolicies() {
@@ -580,7 +601,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
             NavigationStack { DesktopLevelEditor(selection: selection, context: nil, reload: {}) }.environment(store),
             name: "access-level-filters", size: CGSize(width: 900, height: 900)
         ) { hosting in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("before you decide whether to share", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("You can always approve in the Omnesis app", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Hide matching content", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Used by 2 connections", in: hosting))
         }

@@ -194,13 +194,14 @@ struct DesktopHeldAnswerView: View {
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("held-answer-question")
                 }
                 DesktopSection(title: "It would receive") {
-                    DesktopAnswerText(text: detail.candidateAnswer ?? "Nothing yet.")
+                    DesktopAnswerText(text: detail.candidateAnswer ?? "Nothing yet.", showsDestinations: true)
                         .font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
                         .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)
                         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
                         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
                         .accessibilityIdentifier("held-answer-candidate")
                 }
+                if !detail.candidateCitations.isEmpty { DesktopHeldAnswerSources(citations: detail.candidateCitations) }
                 DesktopReviewedUnderRow(familyId: detail.review.policyFamilyId, name: detail.review.policyFamilyName)
                 if model.answerable() {
                     Text(DesktopApprovalsSection.expiry(detail.expiresAt).prefix(1).uppercased() + DesktopApprovalsSection.expiry(detail.expiresAt).dropFirst())

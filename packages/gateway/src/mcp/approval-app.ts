@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { APPROVAL_APP_MARKDOWN } from "./approval-app-markdown.js";
+
 /**
  * The Omnesis approval card: an MCP App (`text/html;profile=mcp-app`) that a
  * client renders in a sandboxed frame beside `show_approval`'s result. It
  * draws the same review the portal and the apps show for a held answer, a
  * watch, a watch's task or a change of a watch's instructions, and lets the
- * owner approve or deny there.
+ * owner approve or deny there. A held answer shows beside the sources released
+ * with it, so the owner sees everything approving would share.
  *
  * It is one self-contained document: no network access of its own, no
  * external scripts or fonts. It speaks to the host only through the MCP Apps
@@ -17,8 +20,10 @@
  * owner's phone or in the portal shows on the card too. Once decided, the
  * card folds into one line saying what was decided.
  *
- * Every string it shows comes from the gateway's view and is inserted as
- * text, never as markup.
+ * Every string it shows comes from the gateway and is inserted as text, never
+ * as markup; the answer's Markdown is drawn from elements the card creates
+ * (`approval-app-markdown.ts`). The only images are the sources' logos, which
+ * come with the result as data URIs.
  */
 
 const STYLE = `
@@ -29,10 +34,11 @@ const STYLE = `
   --fg: var(--color-text-primary, #1a1d21);
   --fg-2: var(--color-text-secondary, #545b66);
   --line: var(--color-border-primary, #dfe2e7);
-  --accent: #2f6fd6;
+  --hover: rgba(0, 0, 0, .05);
+  --accent: #2563c9;
   --on-accent: #ffffff;
   --ok: #1f8a4c;
-  --radius: var(--border-radius-lg, 12px);
+  --radius: var(--border-radius-lg, 16px);
   --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
 :root[data-theme="dark"] {
@@ -41,50 +47,86 @@ const STYLE = `
   --fg: var(--color-text-primary, #e6edf3);
   --fg-2: var(--color-text-secondary, #aab6c5);
   --line: var(--color-border-primary, #30363d);
-  --accent: #75b5ff;
-  --on-accent: #0d1117;
+  --hover: rgba(255, 255, 255, .07);
+  --accent: #85b4ff;
+  --on-accent: #0b1220;
   --ok: #65d98b;
 }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; min-width: 0; }
 html, body { margin: 0; background: transparent; }
-body { font-family: var(--font); color: var(--fg); font-size: 14px; line-height: 1.45; }
-.card {
-  margin: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;
-  background: var(--bg); border: 1px solid var(--line); border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-}
-.head { display: flex; align-items: center; gap: 10px; }
-.mark { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); flex: none;
-  display: grid; place-items: center; color: var(--on-accent); font-weight: 700; font-size: 13px; }
-.brand { font-size: 12px; color: var(--fg-2); }
-h1 { margin: 0; font-size: 16px; line-height: 1.35; font-weight: 600; }
-.requester { margin: 0; color: var(--fg-2); font-size: 13px; }
-.summary { margin: 0; color: var(--fg-2); }
-dl { margin: 0; display: flex; flex-direction: column; gap: 8px; }
-.row { padding: 10px 12px; background: var(--bg-2); border-radius: 8px; }
-dt, .label { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--fg-2); }
-dd { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.reasons { margin: 0; padding-left: 18px; color: var(--fg-2); }
-.reasons li + li { margin-top: 4px; }
-.note { margin: 0; font-size: 13px; color: var(--fg-2); }
-.answer { margin: 6px 0 0; max-height: 280px; overflow-y: auto; padding: 12px 14px; background: var(--bg-2); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; scrollbar-width: thin; scrollbar-color: var(--fg-2) transparent; }
-.answer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body { font-family: var(--font); color: var(--fg); font-size: 14px; line-height: 1.5; }
+p { margin: 0; }
+.card { container-type: inline-size; overflow: hidden; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+.top { display: flex; gap: 12px; padding: 18px 20px 16px; }
+.mark { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--on-accent);
+  display: grid; place-items: center; font-weight: 750; font-size: 16px; }
+h1 { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 620; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.asked, .about { margin-top: 3px; color: var(--fg-2); overflow-wrap: anywhere; }
+.about { font-size: 12.5px; }
+.body { display: grid; grid-template-columns: minmax(0, 1fr); border-block: 1px solid var(--line); }
+.body.sourced { grid-template-columns: minmax(0, 1fr) 272px; }
+.answer, .rail { max-height: 300px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.answer { padding: 16px 20px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.answer > * { margin: 0 0 10px; }
+.answer > :last-child { margin-bottom: 0; }
+.answer ul, .answer ol { padding-left: 20px; }
+.answer li > ul, .answer li > ol { margin: 4px 0 0; }
+.answer li + li { margin-top: 4px; }
+.answer a { color: var(--accent); text-underline-offset: 2px; }
+.answer .dest { color: var(--fg-2); font-size: 12.5px; }
+.answer code { font: 13px/1.5 var(--font-mono, ui-monospace, Menlo, Consolas, monospace); background: var(--bg-2); border-radius: 4px; padding: 1px 4px; }
+.answer pre { padding: 10px 12px; background: var(--bg-2); border-radius: 8px; overflow-x: auto; }
+.answer pre code { padding: 0; background: none; white-space: pre; }
+.answer blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--fg-2); }
+.answer blockquote > * + * { margin-top: 8px; }
+.answer hr { border: 0; border-top: 1px solid var(--line); }
+.answer .table { overflow-x: auto; }
+.answer table { border-collapse: collapse; font-size: 14px; }
+.answer th, .answer td { padding: 5px 10px 5px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal; }
+.rail { padding: 0 8px 10px; background: var(--bg-2); border-left: 1px solid var(--line); }
+h2 { position: sticky; top: 0; z-index: 1; margin: 0 -8px; padding: 14px 18px 8px; display: flex; justify-content: space-between;
+  background: var(--bg-2); font-size: 13px; font-weight: 600; color: var(--fg-2); }
+.rail ul { list-style: none; margin: 0; padding: 0; }
+.src { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; width: 100%; padding: 8px 10px; min-height: 0;
+  border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-weight: 400; text-align: left; }
+button.src:hover { background: var(--hover); }
+button.src:hover .name { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.tile { width: 30px; height: 30px; border-radius: 8px; background: var(--bg); box-shadow: 0 0 0 1px var(--line);
+  display: grid; place-items: center; color: var(--fg-2); font-size: 13px; font-weight: 650; }
+.tile img { display: block; width: 20px; height: 20px; object-fit: contain; }
+.name { display: block; font-size: 13.5px; line-height: 1.35; font-weight: 550; overflow-wrap: anywhere; }
+.from { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.35; color: var(--fg-2); }
+.day { white-space: nowrap; }
+.fade { position: sticky; bottom: -10px; height: 24px; margin: -6px -8px -10px; pointer-events: none; background: linear-gradient(transparent, var(--bg-2)); }
+dl { margin: 0; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+dt { font-size: 12.5px; color: var(--fg-2); }
+dd { margin: 1px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 20px; }
+.foot .note { flex: 1 1 100%; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-button, .linkish {
-  font: inherit; font-weight: 600; min-height: 36px; padding: 0 14px; border-radius: 8px; cursor: pointer;
-  border: 1px solid var(--line); background: var(--bg); color: var(--fg);
-}
+button { font: inherit; font-weight: 600; min-height: 40px; padding: 0 18px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: none; color: var(--fg); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.linkish { border: none; background: none; color: var(--accent); padding: 0; min-height: 0; text-decoration: underline; }
-.outcome { margin: 0; font-weight: 600; }
+button:focus-visible, .answer:focus-visible, .answer a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.actions button:focus-visible { outline-offset: 2px; }
+button.linkish { min-height: 0; padding: 0; border: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.note { font-size: 13px; color: var(--fg-2); }
+.held { padding: 16px 20px; }
+.fine { flex: 1 1 180px; text-align: right; font-size: 12.5px; color: var(--fg-2); }
+.settled, .loading { padding: 14px 20px; }
+.outcome { font-weight: 600; }
 .outcome.approved { color: var(--ok); }
 .outcome.denied, .outcome.expired { color: var(--fg-2); }
-.settled { gap: 4px; padding: 12px 18px; }
-.settled.approved { border-left-color: var(--ok); }
-.settled.denied, .settled.expired { border-left-color: var(--line); }
-.settled .note { overflow-wrap: anywhere; }
-.expires { font-size: 12px; color: var(--fg-2); }
+.settled .note { margin-top: 3px; overflow-wrap: anywhere; }
+@container (max-width: 559px) {
+  .body.sourced { grid-template-columns: minmax(0, 1fr); }
+  .rail { max-height: 232px; border-left: 0; border-top: 1px solid var(--line); }
+  .top, .answer, dl, .foot, .held { padding-inline: 16px; }
+  h2 { padding-inline: 16px; }
+  .actions { flex: 1 1 100%; }
+  .actions button { flex: 1; }
+  .fine { flex-basis: 100%; text-align: center; }
+}
 `;
 
 const SCRIPT = `
@@ -102,6 +144,8 @@ const SCRIPT = `
   let pollDelay = POLL_MS;
   let failures = 0;
   let outcomeText = null;
+  // Logos come with the first result only.
+  let icons = {};
 
   const root = document.getElementById("root");
   const post = (message) => window.parent.postMessage(message, "*");
@@ -139,7 +183,7 @@ const SCRIPT = `
     if (!at) return null;
     const minutes = Math.round((at - Date.now()) / 60000);
     if (minutes <= 0) return null;
-    return minutes < 90 ? "Expires in " + minutes + " min" : "Expires in " + Math.round(minutes / 60) + " h";
+    return minutes < 90 ? minutes + " min left" : Math.round(minutes / 60) + " h left";
   }
 
   const settled = () => Boolean(state) && state.view.status !== "pending";
@@ -163,7 +207,7 @@ const SCRIPT = `
   function render() {
     root.textContent = "";
     if (!state) {
-      root.appendChild(el("section", { class: "card", "aria-busy": "true" }, [el("p", { class: "note", text: "Loading the approval…" })]));
+      root.appendChild(el("section", { class: "card loading", "aria-busy": "true" }, [el("p", { class: "note", text: "Loading the approval…" })]));
       return;
     }
     const view = state.view;
@@ -174,47 +218,96 @@ const SCRIPT = `
     }
     const decides = Boolean(state.decisionNonce);
     const linkOnly = !decides || view.passkeyRequired;
+    const isAnswer = view.kind === "answer";
+    const question = isAnswer ? view.details.find((detail) => detail.label === "Question") : null;
     const card = el("section", { class: "card", "aria-labelledby": "title" });
-    card.appendChild(el("div", { class: "head" }, [el("div", { class: "mark", "aria-hidden": "true", text: "O" }), el("span", { class: "brand", text: "Omnesis approval" })]));
-    card.appendChild(el("h1", { id: "title", text: view.title }));
-    card.appendChild(el("p", { class: "requester", text: "Asked by " + view.requester }));
-    card.appendChild(el("p", { class: "summary", text: view.summary }));
-    const list = el("dl");
-    for (const detail of view.details) list.appendChild(el("div", { class: "row" }, [el("dt", { text: detail.label }), el("dd", { text: detail.value })]));
-    card.appendChild(list);
-    if (view.reasons.length) {
-      card.appendChild(el("div", {}, [el("span", { class: "label", text: "Why Omnesis asks" }), el("ul", { class: "reasons" }, view.reasons.map((reason) => el("li", { text: reason })))]));
-    }
-    if (state.heldAnswer) {
-      card.appendChild(el("div", {}, [
-        el("span", { class: "label", id: "answer-label", text: "The answer Omnesis would share" }),
-        // Focusable so a keyboard can scroll a long answer.
-        el("div", { class: "answer", tabindex: "0", role: "region", "aria-labelledby": "answer-label", text: state.heldAnswer }),
-      ]));
-    } else if (view.answerHeldInOmnesis) {
-      const read = state.omnesisUrl ? el("button", { class: "linkish", type: "button", text: "Read the held answer in Omnesis", onclick: () => openLink(state.omnesisUrl) }) : null;
-      card.appendChild(el("p", { class: "note" }, [document.createTextNode("The answer itself stays in Omnesis until you share it. "), read]));
-    }
-    if (busy) {
-      card.appendChild(el("p", { class: "note", role: "status", text: "Sending your decision…" }));
-    } else {
-      if (linkOnly) {
-        card.appendChild(el("p", { class: "note", text: view.passkeyRequired ? "Approving this needs your passkey, on the Omnesis approval page." : state.linkUrl ? "Decide on the Omnesis approval page." : "Decide in the Omnesis app or the portal." }));
-        const actions = el("div", { class: "actions" });
-        if (state.linkUrl) actions.appendChild(el("button", { class: "primary", type: "button", text: "Open approval page", onclick: () => openLink(state.linkUrl) }));
-        if (view.passkeyRequired && decides) actions.appendChild(el("button", { type: "button", text: view.denyLabel, onclick: () => decide("deny") }));
-        card.appendChild(actions);
-      } else {
-        const approve = el("button", { class: "primary", type: "button", text: view.approveLabel, onclick: () => decide("approve") });
-        const deny = el("button", { type: "button", text: view.denyLabel, onclick: () => decide("deny") });
-        card.appendChild(el("div", { class: "actions" }, [approve, deny]));
-      }
-      const expires = expiresText(view.expiresAt);
-      if (expires) card.appendChild(el("span", { class: "expires", text: expires }));
-    }
-    if (outcomeText) card.appendChild(el("p", { class: "note", role: "status", text: outcomeText }));
+    card.appendChild(el("div", { class: "top" }, [
+      el("div", { class: "mark", "aria-hidden": "true", text: "O" }),
+      el("div", {}, [
+        el("h1", { id: "title", text: view.title }),
+        el("p", { class: "asked", text: question ? "“" + question.value + "”" : "Asked by " + view.requester }),
+        ...(isAnswer ? view.details.filter((detail) => detail !== question).map((detail) => el("p", { class: "about", text: detail.label + ": " + detail.value })) : [el("p", { class: "about", text: view.summary })]),
+      ]),
+    ]));
+    card.appendChild(body(view, isAnswer));
+    card.appendChild(foot(view, decides, linkOnly));
     root.appendChild(card);
     resize();
+  }
+
+  function body(view, isAnswer) {
+    if (!isAnswer) return el("div", { class: "body" }, [el("dl", {}, view.details.map((detail) => el("div", {}, [el("dt", { text: detail.label }), el("dd", { text: detail.value })])))]);
+    if (state.heldAnswer) {
+      const sources = state.heldSources || [];
+      return el("div", { class: sources.length ? "body sourced" : "body" }, [
+        // Focusable so a keyboard can scroll a long answer.
+        el("div", { class: "answer", tabindex: "0", role: "region", "aria-label": "The answer Omnesis would share" }, markdown(state.heldAnswer, openLink)),
+        sources.length ? rail(sources) : null,
+      ]);
+    }
+    const read = state.omnesisUrl ? el("button", { class: "linkish", type: "button", text: "Read it in Omnesis", onclick: () => openLink(state.omnesisUrl) }) : null;
+    return el("div", { class: "body" }, [el("p", { class: "note held" }, [document.createTextNode("The answer and its sources stay in Omnesis until you share them. "), read])]);
+  }
+
+  function day(timestamp) {
+    const at = new Date(timestamp);
+    return Number.isNaN(at.getTime()) ? timestamp : at.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  // Every document whose title, date and links go out with the answer.
+  function rail(sources) {
+    return el("aside", { class: "rail", "aria-label": "Sources shared with the answer" }, [
+      el("h2", {}, [el("span", { text: "Sources also shared" }), el("span", { text: String(sources.length) })]),
+      el("ul", {}, sources.map((source) => el("li", {}, [sourceRow(source)]))),
+      el("div", { class: "fade", "aria-hidden": "true" }),
+    ]);
+  }
+
+  function sourceRow(source) {
+    const web = /^https?:\\/\\//i.test(source.url || "");
+    const link = source.url || source.appUrl;
+    const letter = (source.source || "?").slice(0, 1).toUpperCase();
+    const tile = el("span", { class: "tile", "aria-hidden": "true" });
+    if (icons[source.sourceType]) {
+      const logo = el("img", { alt: "", src: icons[source.sourceType] });
+      logo.addEventListener("error", () => { tile.textContent = letter; });
+      tile.appendChild(logo);
+    } else tile.textContent = letter;
+    const from = el("span", { class: "from" }, [
+      document.createTextNode(source.source),
+      source.timestamp ? document.createTextNode(" · ") : null,
+      source.timestamp ? el("span", { class: "day", text: day(source.timestamp) }) : null,
+      link && !web ? document.createTextNode(" · app link") : null,
+    ]);
+    return el(web ? "button" : "div", {
+      class: "src",
+      ...(web ? { type: "button", onclick: () => openLink(source.url) } : {}),
+      ...(link ? { title: link } : {}),
+    }, [tile, el("span", {}, [el("span", { class: "name", text: source.title || "Untitled" }), from])]);
+  }
+
+  function foot(view, decides, linkOnly) {
+    const node = el("div", { class: "foot" });
+    if (busy) {
+      node.appendChild(el("p", { class: "note", role: "status", text: "Sending your decision…" }));
+      return node;
+    }
+    const actions = el("div", { class: "actions" });
+    if (linkOnly) {
+      node.appendChild(el("p", { class: "note", text: view.passkeyRequired ? "Approving this needs your passkey, on the Omnesis approval page." : state.linkUrl ? "Review and decide on the Omnesis approval page." : "Decide in the Omnesis app or the portal." }));
+      if (state.linkUrl) actions.appendChild(el("button", { class: "primary", type: "button", text: "Open approval page", onclick: () => openLink(state.linkUrl) }));
+      if (view.passkeyRequired && decides) actions.appendChild(el("button", { type: "button", text: view.denyLabel, onclick: () => decide("deny") }));
+    } else {
+      actions.appendChild(el("button", { class: "primary", type: "button", text: view.approveLabel, onclick: () => decide("approve") }));
+      actions.appendChild(el("button", { type: "button", text: view.denyLabel, onclick: () => decide("deny") }));
+    }
+    node.appendChild(actions);
+    const why = view.reasons.length ? view.reasons.join(" ") : view.kind === "answer" ? "Your policy asks you first" : null;
+    const left = expiresText(view.expiresAt);
+    const fine = why && left ? why.replace(/[.]$/, "") + " · " + left : why || left;
+    if (fine) node.appendChild(el("p", { class: "fine", text: fine }));
+    if (outcomeText) node.appendChild(el("p", { class: "note", role: "status", text: outcomeText }));
+    return node;
   }
 
   // A decision is final: a host that hands the card its first result again
@@ -222,6 +315,7 @@ const SCRIPT = `
   function adopt(result) {
     const next = result && result._meta && result._meta[STATE_KEY];
     if (next) {
+      if (next.sourceIcons) icons = next.sourceIcons;
       if (settled() && next.ticket === state.ticket && next.view.status === "pending") return true;
       const first = !state;
       state = next;
@@ -237,7 +331,7 @@ const SCRIPT = `
   }
 
   function settle(status) {
-    state = { ...state, heldAnswer: null, decisionNonce: null, view: { ...state.view, status } };
+    state = { ...state, heldAnswer: null, heldSources: [], decisionNonce: null, view: { ...state.view, status } };
     stopPolling();
     render();
   }
@@ -344,7 +438,7 @@ export const APPROVAL_APP_HTML = `<!DOCTYPE html>
 </head>
 <body>
 <main id="root"></main>
-<script>${SCRIPT}</script>
+<script>${APPROVAL_APP_MARKDOWN}${SCRIPT}</script>
 </body>
 </html>
 `;

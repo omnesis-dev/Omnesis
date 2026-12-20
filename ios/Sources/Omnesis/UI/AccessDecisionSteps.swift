@@ -16,7 +16,7 @@ enum AccessStepCopy {
         case .future: String(localized: "What about new sources?")
         case .release: String(localized: "How should answers be released?")
         case .watches: String(localized: "Can agents keep watches?")
-        case .elicitation: accessMcpElicitationQuestion
+        case .agentApp: AccessAgentAppCopy.title
         case .review: String(localized: "Review your changes")
         }
     }
@@ -24,7 +24,7 @@ enum AccessStepCopy {
     static func subtitle(_ step: AccessFlowStep) -> String? {
         switch step {
         case .watches: accessWatchesDetail
-        case .elicitation: accessMcpElicitationDetail
+        case .agentApp: AccessAgentAppCopy.intro
         case .directData, .directChoice:
             String(localized: "Direct allows the agent to read allowed original records directly without Answer’s privacy review.")
         default: nil
@@ -212,7 +212,7 @@ struct AccessDecisionControls: View {
         case .future: AccessNewSourcesStep(decisions: $decisions)
         case .release: AccessReleaseStep(decisions: $decisions, readPolicy: readPolicy)
         case .watches: AccessWatchesChoice(decisions: $decisions, changeAccess: changeAccess)
-        case .elicitation: AccessMcpElicitationChoice(decisions: $decisions)
+        case .agentApp: AccessAgentAppChoice(decisions: $decisions)
         case .overview, .name, .review: EmptyView()
         }
     }
@@ -377,21 +377,44 @@ struct AccessWatchesChoice: View {
     }
 }
 
-/// How Answer's connections may ask for an approval inside the agent's own client. Choosing never changes what
-/// Answer reads.
-struct AccessMcpElicitationChoice: View {
+/// Where in the agent's own app Answer's connections may ask for an approval, and what they show there. Choosing
+/// never changes what Answer reads.
+struct AccessAgentAppChoice: View {
     @Binding var decisions: AccessDraftDecisions
 
     var body: some View {
         VStack(alignment: .leading, spacing: AccessUI.cardGap) {
-            ForEach(accessMcpElicitationOptions, id: \.value) { option in
-                Button { decisions.setMcpElicitation(option.value) } label: {
-                    AccessOptionCard(title: option.title, detail: option.detail, selected: decisions.mcpElicitation == option.value)
+            AccessSwitchCard(title: AccessAgentAppCopy.cards, detail: AccessAgentAppCopy.cardsDetail, isOn: setting(\.cards))
+                .accessibilityIdentifier("access-agent-app-cards")
+            AccessSwitchCard(title: AccessAgentAppCopy.terminal, detail: AccessAgentAppCopy.terminalDetail, isOn: setting(\.terminal))
+                .accessibilityIdentifier("access-agent-app-terminal")
+        }
+        if decisions.agentAppApprovals.asksInAgentApp {
+            AccessSectionHeading(AccessAgentAppCopy.show)
+            VStack(alignment: .leading, spacing: AccessUI.cardGap) {
+                ForEach(AccessAgentAppApprovals.Show.allCases, id: \.self) { show in
+                    Button { setting(\.show).wrappedValue = show } label: {
+                        AccessOptionCard(
+                            title: AccessAgentAppCopy.showTitle(show),
+                            selected: decisions.agentAppApprovals.show == show
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("access-agent-app-show-\(show.rawValue)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("access-answer-elicitation-\(option.value.rawValue)")
             }
         }
+    }
+
+    private func setting<Value>(_ field: WritableKeyPath<AccessAgentAppApprovals, Value>) -> Binding<Value> {
+        Binding(
+            get: { decisions.agentAppApprovals[keyPath: field] },
+            set: { value in
+                var approvals = decisions.agentAppApprovals
+                approvals[keyPath: field] = value
+                decisions.setAgentAppApprovals(approvals)
+            }
+        )
     }
 }
 
@@ -472,6 +495,7 @@ private struct AccessDecisionStepsPreview: View {
         original: AccessLevelDraft(level: PreviewMocks.accessCanonicalOverview.levels[0], overview: PreviewMocks.accessCanonicalOverview)
     )
     let step: AccessFlowStep
+    var change: (inout AccessLevelDraft) -> Void = { _ in }
 
     var body: some View {
         AccessScroll {
@@ -484,6 +508,7 @@ private struct AccessDecisionStepsPreview: View {
         }
         .background(Theme.bgPrimary)
         .environment(AppStore.preview())
+        .onAppear { change(&decisions.draft) }
     }
 }
 
@@ -506,7 +531,17 @@ private struct AccessDecisionStepsPreview: View {
 #Preview("Release") { AccessDecisionStepsPreview(step: .release) }
 
 @available(iOS 17.0, *)
-#Preview("Approvals in the agent's app") { AccessDecisionStepsPreview(step: .elicitation) }
+#Preview("Approve from the agent's app") { AccessDecisionStepsPreview(step: .agentApp) }
+
+@available(iOS 17.0, *)
+#Preview("Approve from the agent's app — off") {
+    AccessDecisionStepsPreview(step: .agentApp, change: PreviewMocks.accessAgentAppOff)
+}
+
+@available(iOS 17.0, *)
+#Preview("Approve from the agent's app — both, with a link") {
+    AccessDecisionStepsPreview(step: .agentApp, change: PreviewMocks.accessAgentAppLink)
+}
 
 @available(iOS 17.0, *)
 #Preview("Decision rows") { AccessDecisionStepsPreview(step: .overview) }

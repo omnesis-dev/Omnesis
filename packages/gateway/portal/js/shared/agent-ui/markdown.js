@@ -45,10 +45,12 @@ marked.setOptions({
   gfm: true,
 });
 
-export function renderMarkdown(content, { blockImages = false } = {}) {
+export function renderMarkdown(content, { blockImages = false, review = false } = {}) {
   if (!content) return "";
-  const rawHtml = marked.parse(markdownSource(content));
-  return sanitizeMarkdown(rawHtml, blockImages);
+  const rawHtml = review
+    ? marked.parse(sourceFor(content, review), { renderer: forReview(new Renderer()) })
+    : marked.parse(markdownSource(content));
+  return sanitizeMarkdown(rawHtml, blockImages || review);
 }
 
 function sanitizeMarkdown(rawHtml, blockImages = false) {
@@ -62,15 +64,48 @@ function sanitizeMarkdown(rawHtml, blockImages = false) {
   });
 }
 
+function escapeHtml(text) {
+  return String(text ?? "").replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
+}
+
+/** Characters that reorder the text around them, so an address could read as another one. */
+const DIRECTION_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g;
+
+/** The Markdown to draw; text under review loses the characters that could disguise it. */
+function sourceFor(content, review) {
+  const source = markdownSource(content);
+  return review ? source.replace(DIRECTION_CONTROLS, "") : source;
+}
+
+/**
+ * Draws text the owner reads to decide whether to share it, so nothing in it
+ * stays out of sight: a link shows where it leads beside its words, an image
+ * is named with its address instead of loaded, and HTML shows as written.
+ */
+function forReview(renderer) {
+  renderer.code = jsonRenderer.code;
+  const { link } = Renderer.prototype;
+  renderer.link = function (token) {
+    const drawn = link.call(this, token);
+    return token.text === token.href
+      ? drawn
+      : `${drawn} <span class="markdown-destination">(${escapeHtml(token.href)})</span>`;
+  };
+  renderer.image = ({ href, text }) => escapeHtml(`[${text || "image"}] (${href})`);
+  renderer.html = ({ text }) => escapeHtml(text);
+  return renderer;
+}
+
 /** Copy targets originate only in parsed Markdown, never in raw HTML. */
 export function renderCopyableMarkdown(
   content,
-  { plainValueFences = false, blockImages = false, linkCodeUrls = false } = {},
+  { plainValueFences = false, blockImages = false, linkCodeUrls = false, review = false } = {},
 ) {
   if (!content) return { html: "", targets: [] };
   const targets = [];
   const renderer = new Renderer();
   renderer.code = jsonRenderer.code;
+  if (review) forReview(renderer);
   for (const kind of ["codespan", "code"]) {
     const render = renderer[kind];
     renderer[kind] = function (token) {
@@ -110,7 +145,7 @@ export function renderCopyableMarkdown(
     };
   }
   return {
-    html: sanitizeMarkdown(marked.parse(markdownSource(content ?? ""), { renderer }), blockImages),
+    html: sanitizeMarkdown(marked.parse(sourceFor(content, review), { renderer }), blockImages || review),
     targets,
   };
 }

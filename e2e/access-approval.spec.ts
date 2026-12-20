@@ -209,7 +209,7 @@ test("approving a request onto a new access level uses the access-level page's d
     "Direct data",
     "New sources",
     "Answer release",
-    "Approvals in the agent's app",
+    "Approve from the agent's app",
   ]);
   await page
     .locator(".access-review-decisions .guided-review-decision")

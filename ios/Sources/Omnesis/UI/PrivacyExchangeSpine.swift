@@ -346,6 +346,9 @@ struct PrivacyExchangeSpine: View {
             if let policy = exchange.review?.reviewedPolicy {
                 PrivacyReviewedUnderRow(policy: policy)
             }
+            if let held = privacyHeldAnswerBesideDraft(exchange) {
+                PrivacyHeldAnswer(answer: held)
+            }
             if pending, let citations = privacyPendingCitationList(exchange) {
                 PrivacyCitationListView(list: citations)
             }

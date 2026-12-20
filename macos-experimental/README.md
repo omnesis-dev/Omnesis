@@ -280,8 +280,10 @@ A Mac that displays the first notice waits for a choice before recording
 acknowledgement. Opening Setup does not by itself activate reporting. A choice
 on another device applies to the same library.
 
-In Assistants, choose whether a connected app can show an answer for approval,
-link to Omnesis for review, or leave approvals in Omnesis. When Watches are
+In Assistants, **Approve from the agent's app** chooses whether an assistant can
+ask for an approval with a card in a chat app, with a question in the terminal,
+both or neither, and whether it shows the answer or a link to Omnesis. A held
+answer lists the sources that would be shared with it. When Watches are
 available, granting access to them still requires unrestricted answer sources.
 A filtered account shows how many records are shared and how many are hidden.
 Use **Who can read this?** in the document inspector to check answers and

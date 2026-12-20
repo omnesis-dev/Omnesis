@@ -61,7 +61,7 @@ struct DesktopAuditExchangeView: View {
             }
             if let answer = exchange.externallyVisibleAnswer {
                 DesktopSection(title: "What it received") {
-                    DesktopAnswerText(text: answer).font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
+                    DesktopAnswerText(text: answer, showsDestinations: true).font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
                         .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)
                         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
                         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))

@@ -670,7 +670,7 @@ export function registerWatchMcpTools(
     if (pending.length === 0) return result(note);
     return (
       offerChatApproval(approvals, context, pending, view.watchId) ??
-      result(`${note}${chatApprovalCardText(context, pending)}`)
+      result(`${note}${chatApprovalCardText(approvals, context, pending)}`)
     );
   }
   /**

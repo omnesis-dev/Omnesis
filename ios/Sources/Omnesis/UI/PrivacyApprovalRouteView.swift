@@ -229,6 +229,14 @@ struct PrivacyApprovalRoute: View {
     .omnesisColorScheme()
 }
 
+#Preview("Privacy approval — Markdown answer") {
+    NavigationStack {
+        PrivacyApprovalRoute(previewDetail: PreviewMocks.privacyMarkdownApproval)
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
 #Preview("Privacy approval — long answer, controls visible") {
     NavigationStack {
         PrivacyApprovalRoute(previewDetail: PreviewMocks.privacyLongApprovalDetail)

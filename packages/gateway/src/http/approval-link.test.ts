@@ -57,6 +57,17 @@ function watchTask(): ApprovalHookPending {
 
 const HELD_ANSWER = "The fictional Q4 budget review is on 12 March.";
 
+const HELD_SOURCES = [
+  {
+    title: "Invented outing",
+    sourceType: "invented-calendar",
+    source: "invented-calendar",
+    timestamp: null,
+    url: "https://calendar.example.com/e/1",
+    appUrl: null,
+  },
+];
+
 function heldAnswerRequest(candidateAnswer = HELD_ANSWER): ApprovalHookPending {
   return {
     kind: "answer",
@@ -69,6 +80,14 @@ function heldAnswerRequest(candidateAnswer = HELD_ANSWER): ApprovalHookPending {
       workflowPurpose: "Prepare the weekly planning note",
       workflowName: "Weekly planning",
       candidateAnswer,
+      candidateCitations: [
+        {
+          documentId: "invented-calendar:1",
+          sourceType: "invented-calendar",
+          title: "Invented outing",
+          sourceUrl: "https://calendar.example.com/e/1",
+        },
+      ],
       review: { findings: [{ category: "calendar", description: "Mentions a date." }] },
     },
   } as ApprovalHookPending;
@@ -321,7 +340,12 @@ describe("the approval page's routes", () => {
       const { call, link, revision } = await setup({ answer: true });
       const page = await call(`/devices/approval-link/${link}`);
       const body = await page.text();
-      expect(JSON.parse(body)).toMatchObject({ signedIn: false, heldAnswer: null });
+      expect(JSON.parse(body)).toMatchObject({
+        signedIn: false,
+        heldAnswer: null,
+        heldSources: [],
+      });
+      expect(body).not.toContain("Invented outing");
       const options = await call(`/devices/approval-link/${link}/answer/options`, { revision });
       const refused = await call(`/devices/approval-link/${link}/answer`, {
         revision,
@@ -338,6 +362,7 @@ describe("the approval page's routes", () => {
       expect(await (await page()).json()).toMatchObject({
         signedIn: true,
         heldAnswer: HELD_ANSWER,
+        heldSources: HELD_SOURCES,
       });
       built.setRecord({ ...built.record(), status: "denied" });
       expect(await (await page()).json()).toMatchObject({ heldAnswer: null });
@@ -351,7 +376,11 @@ describe("the approval page's routes", () => {
       );
       const shown = await call(`/devices/approval-link/${link}/answer`, { revision, proof: PROOF });
       expect(shown.headers.get("Cache-Control")).toBe("no-store");
-      expect(await shown.json()).toEqual({ heldAnswer: HELD_ANSWER });
+      expect(await shown.json()).toEqual({
+        heldAnswer: HELD_ANSWER,
+        heldSources: HELD_SOURCES,
+        sourceIcons: {},
+      });
       // The passkey that read the answer shares nothing.
       const approve = await call(`/devices/approval-link/${link}`, {
         decision: "approve",

@@ -51,6 +51,31 @@ class MarkdownTest {
     }
 
     @Test
+    fun a_spelled_out_link_states_its_destination_unless_its_label_already_is_it() {
+        fun text(md: String) = parseInline(md, spellOutLinks = true).text
+        assertEquals("the plan (https://example.com/plan)", text("[the plan](https://example.com/plan)"))
+        assertEquals(
+            "https://example.com (https://evil.example.org/a_b_c)",
+            text("[https://example.com](https://evil.example.org/a_b_c)"),
+        )
+        assertEquals("https://example.com", text("[https://example.com](https://example.com)"))
+        assertEquals("see a (https://example.org/x)", text("**see [a](https://example.org/x)**"))
+        assertEquals("!chart (https://example.org/pixel.png)", text("![chart](https://example.org/pixel.png)"))
+        assertEquals("<img src=x onerror=alert(1)>", text("<img src=x onerror=alert(1)>"))
+    }
+
+    @Test
+    fun a_spelled_out_link_is_tappable_only_when_it_is_a_web_link() {
+        val web = parseInline("[a](https://example.com)", spellOutLinks = true)
+        assertEquals(1, web.getLinkAnnotations(0, web.length).size)
+        for (url in listOf("javascript:alert", "intent://open", "file:///etc/hosts", "/relative")) {
+            val other = parseInline("[a]($url)", spellOutLinks = true)
+            assertEquals("a ($url)", other.text)
+            assertTrue(other.getLinkAnnotations(0, other.length).isEmpty())
+        }
+    }
+
+    @Test
     fun inline_values_keep_monospace_without_a_background_in_nested_styles() {
         val parsed = parseInline("Reference: `0012` and **`A12`**.")
         for (text in listOf(parsed, inlineCopyText(parsed, true))) {

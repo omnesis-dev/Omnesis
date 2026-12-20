@@ -125,7 +125,8 @@ struct PrivacyQuote: View {
 
 /// An answer, on the surfaces allowed to show one: the draft still inside the
 /// machine, the answer held pending a decision, the text that left. Rendered as
-/// markdown, because that is what an agent writes an answer in.
+/// markdown, because that is what an agent writes an answer in. The agent's words are not Omnesis's, so every link
+/// and image prints its address; no image is fetched and HTML stays text.
 @available(iOS 17.0, *)
 struct PrivacyAnswerBlock: View {
     let answer: String
@@ -142,7 +143,8 @@ struct PrivacyAnswerBlock: View {
         MarkdownView(
             text: answer,
             bodyFont: PrivacyQuoteStyle.font(size),
-            headingDesign: .monospaced
+            headingDesign: .monospaced,
+            showsDestinations: true
         )
         .textSelection(.enabled)
         .privacyQuoteSurface(tint: tinted ? Theme.warning.opacity(0.08) : nil)
@@ -151,6 +153,25 @@ struct PrivacyAnswerBlock: View {
         // the container's label is what marks the whole of it quoted.
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quoted \(role)")
+    }
+}
+
+/// The answer waiting for the owner's decision: exactly what sharing it once releases.
+@available(iOS 17.0, *)
+struct PrivacyHeldAnswer: View {
+    let answer: String
+
+    static var heading: some View {
+        Text(String(localized: "Answer held inside Omnesis"))
+            .scaledFont(size: 11, weight: .semibold)
+            .foregroundStyle(Theme.textSecondary)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Self.heading
+            PrivacyAnswerBlock(answer: answer, role: "held answer", tinted: true)
+        }
     }
 }
 

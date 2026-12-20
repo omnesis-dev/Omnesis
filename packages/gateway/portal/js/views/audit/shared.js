@@ -597,7 +597,7 @@ export function exchangeDecisionCopy(exchange) {
 }
 
 export function PrivacyAnswerContent({ answer, className }) {
-  return html`<${AssistantMarkdown} text=${answer || ""} copyable=${true}
+  return html`<${AssistantMarkdown} text=${answer || ""} copyable=${true} review=${true}
     className=${`${className} doc-content`} />`;
 }
 

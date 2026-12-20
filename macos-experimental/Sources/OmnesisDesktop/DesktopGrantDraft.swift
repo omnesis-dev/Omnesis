@@ -127,7 +127,7 @@ struct DesktopGrantDraft: Equatable {
         var policyFamilyId: String
         var watches: AccessWatchApproval
         /// A missing choice shows the default but stays absent on the wire until explicitly changed.
-        var mcpElicitation: AccessMcpElicitation?
+        var agentAppApprovals: AccessAgentAppApprovals?
         var filters = Filters()
     }
 
@@ -150,7 +150,7 @@ struct DesktopGrantDraft: Equatable {
                 guard direct == nil else { continue }
                 direct = sources
                 directFilters = Filters(revision: revision, policies: policies)
-            case .answer(let sources, let release, let watches, let mcpElicitation, let revision, let policies):
+            case .answer(let sources, let release, let watches, let agentAppApprovals, let revision, let policies):
                 guard answer == nil else { continue }
                 let reviewed: Bool, policy: String
                 switch release {
@@ -162,7 +162,7 @@ struct DesktopGrantDraft: Equatable {
                     reviewed: reviewed,
                     policyFamilyId: policy,
                     watches: watches,
-                    mcpElicitation: mcpElicitation,
+                    agentAppApprovals: agentAppApprovals,
                     filters: Filters(revision: revision, policies: policies)
                 )
             }
@@ -177,7 +177,7 @@ struct DesktopGrantDraft: Equatable {
                 sources: answer.sources,
                 release: answer.reviewed ? .reviewed(policyFamilyId: answer.policyFamilyId) : .unreviewed,
                 watches: answer.watches,
-                mcpElicitation: answer.mcpElicitation,
+                agentAppApprovals: answer.agentAppApprovals,
                 filterRevision: answer.filters.revision,
                 scopePolicies: answer.filters.shared(by: answer.sources)
             ))

@@ -13,7 +13,7 @@ import { addCredentialApprovedAudience } from "../data/migration-183-credential-
 import { createHostAgentGrantTables } from "../data/migration-223-host-agent-grants.js";
 import { allowHostAgentDenials } from "../data/migration-225-host-agent-denials.js";
 import { addAnswerWatchesColumn } from "../data/migration-mcp-watch-events.js";
-import { addAnswerMcpElicitationColumn } from "../data/migration-mcp-elicitation.js";
+import { addAnswerAgentAppApprovalsColumn } from "../data/migration-agent-app-approvals.js";
 import { createScopePolicyStore } from "./scope-policy-store.js";
 import type { Db } from "../data/types.js";
 
@@ -40,7 +40,7 @@ export function createAccessTables(db: Db): void {
     createHostAgentGrantTables(db);
     allowHostAgentDenials(db);
     addAnswerWatchesColumn(db);
-    addAnswerMcpElicitationColumn(db);
+    addAnswerAgentAppApprovalsColumn(db);
     createScopePolicyStore(db);
   }
 }

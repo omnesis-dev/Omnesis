@@ -197,14 +197,15 @@
     <string name="access_flow_watch_approval_policy_detail">Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</string>
     <string name="access_flow_watch_approval_ask">Ask me for every watch</string>
     <string name="access_flow_watch_approval_ask_detail">Nothing an agent creates starts watching until you approve it.</string>
-    <string name="access_flow_question_elicitation">Can you approve this level\'s requests in the agent\'s app?</string>
-    <string name="access_flow_elicitation_detail">Requests this level\'s agents make that need your approval, such as a held answer, can be approved where you\'re talking to the agent. Apps that show cards, like Claude and ChatGPT, show an approval card; others show a form or a link. You can always decide in the Omnesis app or portal instead, and whichever decision comes first counts.</string>
-    <string name="access_flow_elicitation_form">Show the answer there</string>
-    <string name="access_flow_elicitation_form_detail">The agent\'s app shows the whole request, including the answer it would share, and you approve or deny it there. Quickest, but the app receives the answer before you decide.</string>
-    <string name="access_flow_elicitation_link">Link to Omnesis only</string>
-    <string name="access_flow_elicitation_link_detail">The agent\'s app shows only a link to an Omnesis page, where you read the answer and decide with your portal sign-in or your passkey. The app gets the answer only if you share it.</string>
-    <string name="access_flow_elicitation_disabled">Off</string>
-    <string name="access_flow_elicitation_disabled_detail">Approvals are decided only in the Omnesis app, the portal or your approval hook.</string>
+    <string name="access_flow_question_agent_app">Approve from the agent\'s app</string>
+    <string name="access_flow_agent_app_detail">You can always approve in the Omnesis app, the portal or your webhook.</string>
+    <string name="access_flow_agent_app_cards">Cards in chat apps</string>
+    <string name="access_flow_agent_app_cards_detail">For apps that can show cards, such as ChatGPT and Claude.</string>
+    <string name="access_flow_agent_app_terminal">Questions in the terminal</string>
+    <string name="access_flow_agent_app_terminal_detail">For terminal agents that support it, such as Claude Code. The agent waits until you answer there.</string>
+    <string name="access_flow_agent_app_show">What to show</string>
+    <string name="access_flow_agent_app_show_answer">The answer, with buttons to share it or not</string>
+    <string name="access_flow_agent_app_show_link">A link to review and approve the answer in Omnesis</string>
     <!-- Access level flow: the name field -->
     <string name="access_flow_level_name_label">Access level name</string>
     <!-- Access level editor -->

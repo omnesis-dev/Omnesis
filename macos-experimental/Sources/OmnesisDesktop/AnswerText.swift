@@ -3,18 +3,21 @@
 
 import AppKit
 import DesktopCore
+import Omnesis
 import SwiftUI
 
 /// An answer's Markdown: headings, nested lists, quotes, tables and code with a copy button.
 struct DesktopAnswerText: View {
     let text: String
+    /// Prints the address of every link and image after its text, for text nobody has vouched for.
+    var showsDestinations = false
     @State private var parse = DesktopAnswerParse()
     @Environment(\.askTranscriptTextRegistration) private var transcriptRow
 
     var body: some View {
         // Asks for the text on every render. Several deltas can land in one frame, and a change handler
         // keyed on the text may see only some of them, which would leave the end of an answer unparsed.
-        let _ = parse.want(text)
+        let _ = parse.want(text, showsDestinations: showsDestinations)
         let _ = transcriptRow.map { $0.rows.register(parse, text: text, for: $0.rowID) }
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             ForEach(Array(parse.blocks.enumerated()), id: \.offset) { _, block in
@@ -154,11 +157,13 @@ final class DesktopAnswerParse {
     /// The text `blocks` and `inline` were parsed from.
     private(set) var parsed: String?
     @ObservationIgnored private var wanted: String?
+    @ObservationIgnored private var showsDestinations = false
     @ObservationIgnored private var worker: Task<Void, Never>?
 
     /// Asks for `text` to be shown; a parse already running is followed by one for the newest text.
-    func want(_ text: String) {
+    func want(_ text: String, showsDestinations: Bool = false) {
         guard wanted != text else { return }
+        self.showsDestinations = showsDestinations
         wanted = text
         guard worker == nil, parsed != text else { return }
         worker = Task { [weak self] in await self?.catchUp() }
@@ -177,7 +182,10 @@ final class DesktopAnswerParse {
 
     private func catchUp() async {
         while let value = wanted, value != parsed, !Task.isCancelled {
-            let prepared = await Task.detached(priority: .userInitiated) { DesktopPreparedAnswer(value) }.value
+            let showsDestinations = showsDestinations
+            let prepared = await Task.detached(priority: .userInitiated) {
+                DesktopPreparedAnswer(value, showsDestinations: showsDestinations)
+            }.value
             guard !Task.isCancelled else { break }
             blocks = prepared.blocks
             inline = prepared.inline
@@ -190,12 +198,13 @@ final class DesktopAnswerParse {
 struct DesktopPreparedAnswer: Sendable {
     let blocks: [DesktopAnswerBlock]
     var inline: [String: AttributedString] = [:]
-    init(_ text: String) {
-        blocks = DesktopAnswerBlock.parse(text)
+    init(_ text: String, showsDestinations: Bool = false) {
+        blocks = DesktopAnswerBlock.parse(showsDestinations ? withoutDirectionControls(text) : text)
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         func prepare(_ raw: String) {
             guard inline[raw] == nil else { return }
             var value = (try? AttributedString(markdown: raw, options: options)) ?? AttributedString(raw)
+            if showsDestinations { value = markdownShowingDestinations(value) }
             let links = value.runs.compactMap { run in run.link.map { (run.range, $0) } }
             for (range, url) in links {
                 if DesktopAnswerBlock.allowsLink(url) {

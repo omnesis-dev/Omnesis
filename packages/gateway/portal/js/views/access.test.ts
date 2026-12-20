@@ -2986,7 +2986,7 @@ describe("AccessView", () => {
         [...host.querySelectorAll(".access-review-decisions .guided-review-decision h4")].map(
           (heading) => heading.textContent,
         ),
-      ).toEqual(["Permissions", "Answer data", "New sources", "Answer release", "Approvals in the agent's app"]);
+      ).toEqual(["Permissions", "Answer data", "New sources", "Answer release", "Approve from the agent's app"]);
       expect(host.querySelector(".access-review-decisions .compact-release-summary")?.textContent).toBe(
         "Privacy review · Household",
       );
@@ -3055,7 +3055,7 @@ describe("AccessView", () => {
         "Answer data",
         "New sources",
         "Answer release",
-        "Approvals in the agent's app",
+        "Approve from the agent's app",
       ]);
       expect(host.querySelector(".access-review-decisions .compact-release-summary")?.textContent).toBe(
         "Privacy review · Household",
@@ -3355,7 +3355,7 @@ describe("AccessView", () => {
         "Direct data",
         "New sources",
         "Answer release",
-        "Approvals in the agent's app",
+        "Approve from the agent's app",
       ]);
 
       // A decision opened from the review goes straight back to it.

@@ -372,19 +372,29 @@ test("correcting release or source data from create review returns immediately w
     "No privacy review",
   );
 });
-test("changing approvals in the agent's app from create review opens its choice and returns to the review", async () => {
+test("approvals in the agent's app: cards are on, terminal questions off, and each is its own switch", async () => {
   await createReview();
-  expect(host.querySelector(".compact-review-elicitation")?.textContent).toContain(
-    "Show the answer there",
-  );
-  await changeReview("Approvals in the agent's app");
-  expect(host.textContent).toContain("Can you approve this level's requests in the agent's app?");
-  await change(host.querySelector<HTMLInputElement>('input[name="level-elicitation"][value="link"]')!);
+  const summary = () => host.querySelector(".compact-review-approvals")?.textContent;
+  expect(summary()).toContain("Cards in chat apps");
+  expect(summary()).not.toContain("terminal");
+  await changeReview("Approve from the agent's app");
+  const way = (name: string) => host.querySelector<HTMLButtonElement>(`button[role="switch"][data-way="${name}"]`)!;
+  const toggle = async (name: string) => {
+    await act(async () => {
+      way(name).dispatchEvent(new window.Event("click", { bubbles: true }));
+    });
+  };
+  expect(way("cards").getAttribute("aria-checked")).toBe("true");
+  expect(way("terminal").getAttribute("aria-checked")).toBe("false");
+  expect(host.textContent).toContain("The agent waits until you answer there.");
+  await toggle("cards");
+  expect(host.querySelector('input[name="level-approvals-show"]')).toBeNull();
+  await toggle("terminal");
+  await change(host.querySelector<HTMLInputElement>('input[name="level-approvals-show"][value="link"]')!);
+  await toggle("cards");
   await click("Continue");
   expect(host.textContent).toContain("Ready to create this access level?");
-  expect(host.querySelector(".compact-review-elicitation")?.textContent).toContain(
-    "Link to Omnesis only",
-  );
+  expect(summary()).toContain("Cards in chat apps and questions in the terminal, with a link");
 });
 test("adding Direct from create review visits only newly required decisions and retains earlier answers", async () => {
   await createReview();

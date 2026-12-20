@@ -184,7 +184,7 @@ class AccessLevelReviewTest {
         val changed = several.changes(state).map { it.title }
         assertEquals(listOf("Name", "Permissions", "Answer data", "Direct data"), changed)
         assertTrue(several.unchangedDecisions(state).none { it.title in changed })
-        assertEquals(listOf("New sources", "Answer release", "Approvals in the agent's app"), several.unchangedDecisions(state).map { it.title })
+        assertEquals(listOf("New sources", "Answer release", "Approve from the agent's app"), several.unchangedDecisions(state).map { it.title })
     }
 
     private companion object { const val LEVEL = "level-example" }

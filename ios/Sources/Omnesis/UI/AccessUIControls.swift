@@ -72,6 +72,27 @@ struct AccessOptionCard: View {
     }
 }
 
+/// A setting on the surface colour that is on or off by itself: its title, what it covers, and its switch.
+struct AccessSwitchCard: View {
+    let title: String
+    let detail: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).accessText(.cardTitle)
+                Text(detail).accessText(.rowSecondary, color: AccessUI.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .tint(Theme.accent)
+        .padding(AccessUI.cardPadding)
+        .background(AccessUI.surface, in: .rect(cornerRadius: AccessUI.cardRadius))
+    }
+}
+
 /// A short pill, toned by what it says.
 struct AccessPill: View {
     enum Tone { case neutral, accent, danger, success, outlined }

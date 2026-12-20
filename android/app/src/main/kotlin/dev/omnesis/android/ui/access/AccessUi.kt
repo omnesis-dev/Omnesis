@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -302,6 +304,24 @@ internal fun AccessToggleChoice(title: String, detail: String, checked: Boolean,
     val editable = !locked && LocalAccessEditingEnabled.current
     AccessOptionCard(checked, true, Modifier.toggleable(enabled = editable, value = checked, role = Role.Checkbox, onValueChange = change), title, detail, warning) {
         AccessCheckMark(checked, editable)
+    }
+}
+
+/** A setting that is on or off, with a trailing switch; the whole card toggles it. */
+@Composable
+internal fun AccessSwitchChoice(title: String, detail: String, checked: Boolean, change: (Boolean) -> Unit) {
+    val colors = AccessUi.colors
+    val editable = LocalAccessEditingEnabled.current
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.surface)
+        .toggleable(enabled = editable, value = checked, role = Role.Switch, onValueChange = change).padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = AccessType.CardTitle, color = if (editable) colors.primary else colors.muted)
+            AccessDetailText(detail, editable)
+        }
+        // An outline as dark as the card reads as a disabled switch, so off is drawn like an unticked box.
+        Switch(checked = checked, onCheckedChange = null, enabled = editable,
+            colors = SwitchDefaults.colors(uncheckedThumbColor = colors.secondary, uncheckedBorderColor = colors.secondary, uncheckedTrackColor = colors.surface))
     }
 }
 

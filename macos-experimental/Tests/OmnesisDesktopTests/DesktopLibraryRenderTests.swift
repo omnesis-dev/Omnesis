@@ -484,12 +484,23 @@ final class DesktopLibraryRenderTests: XCTestCase {
         let detail = PrivacyApprovalDetail(
             id: "ap1", taskId: "t1", workflowId: "w1", conversationId: "c1", workflowName: "Answer", externalAgent: agent, status: .pending,
             createdAt: now - 120_000, expiresAt: now + 3_000_000, resolvedAt: nil, workflowPurpose: "Answer",
-            question: "When is my next dentist appointment?", candidateAnswer: "Your next appointment is on 14 January at 9:30 at Riverside Dental.",
+            question: "When is my next dentist appointment?",
+            candidateAnswer: "Your next appointment is on **14 January at 9:30**. [Directions](https://maps.example.com/riverside).",
+            candidateCitations: [
+                AnswerCitation(documentId: "d1", sourceType: "calendar", title: "Dentist appointment", timestamp: "2026-12-01T10:00:00Z",
+                               sourceUrl: "https://calendar.example.com/event/d1"),
+                AnswerCitation(documentId: "d2", sourceType: "mail"),
+            ],
             review: PrivacyReviewRecord(recipeVersion: "1", provider: nil, model: nil, confidence: nil, policyRevision: "1", findings: [],
                                         rationale: "Mentions a health appointment.")
         )
         try await render(DesktopHeldAnswerView(approval: store.approvals.answers[0], model: DesktopHeldAnswerModel(detail: detail)),
-                         "library-held-answer", store: store)
+                         "library-held-answer", store: store) { view in
+            for shown in ["https://maps.example.com/riverside", "Sources it would receive", "Dentist appointment",
+                          "https://calendar.example.com/event/d1", "Untitled"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(shown, in: view), shown)
+            }
+        }
         try await render(DesktopPrivacyPoliciesView(model: DesktopPrivacyPoliciesModel(loaded: true)), "library-policies-empty")
     }
 

@@ -192,7 +192,7 @@ struct PrivacyCitationList: Equatable, Sendable {
 
 /// The citation's date as a calendar day. A value that is not ISO 8601 is left
 /// out rather than shown raw.
-func privacyCitationDate(_ timestamp: String?, timeZone: TimeZone = .current) -> String? {
+public func privacyCitationDate(_ timestamp: String?, timeZone: TimeZone = .current) -> String? {
     guard let timestamp else { return nil }
     let parser = ISO8601DateFormatter()
     parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

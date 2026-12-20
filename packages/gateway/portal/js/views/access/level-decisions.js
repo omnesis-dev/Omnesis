@@ -28,11 +28,11 @@ import {
   sourceBoundaryError,
   answerReadsEverySource,
   keepsWatches,
-  ruleMcpElicitation,
+  ruleAgentAppApprovals,
   ruleWatches,
   sharedScopePolicies,
   watchesError,
-  withMcpElicitation,
+  withAgentAppApprovals,
   withWatches,
 } from "../../components/grant-builder-state.js";
 import { copyRuleFilters } from "../../components/source-filter-state.js";
@@ -63,8 +63,8 @@ function levelDecisionQuestion(step) {
       return [t("access.flow.question.release"), ""];
     case "watches":
       return [t("access.flow.question.watches"), t("access.grant.watchesHelp")];
-    case "elicitation":
-      return [t("access.flow.question.elicitation"), t("access.flow.elicitation.help")];
+    case "approvals":
+      return [t("access.flow.question.approvals"), t("access.flow.approvals.help")];
   }
 }
 function InfoTip({ id, label, children }) {
@@ -234,30 +234,56 @@ function WatchesDecision({ rules, disabled, onChange, onOpenDecision }) {
 }
 
 /**
- * How this level's connections may ask the owner to decide an approval inside
- * the agent's own client: a form there, a link to the Omnesis approval page,
- * or not at all. Clients that render MCP Apps show the approval card instead
- * of a form, unless this is off.
+ * Where, besides Omnesis, the owner can decide this level's approvals: a card
+ * in chat apps, a question in terminal agents, both or neither, and what
+ * either shows.
  */
-function ElicitationDecision({ rules, disabled, onChange }) {
-  const mode = ruleMcpElicitation(rules.answer);
-  return html`<div class="guided-choices" role="radiogroup" aria-label=${t("access.flow.question.elicitation")}>
-    ${[
-      ["form", t("access.flow.elicitation.form"), t("access.flow.elicitation.formHelp")],
-      ["link", t("access.flow.elicitation.link"), t("access.flow.elicitation.linkHelp")],
-      ["disabled", t("access.flow.elicitation.disabled"), t("access.flow.elicitation.disabledHelp")],
-    ].map(
-      ([value, label, detail]) => html`<label class=${`guided-choice${mode === value ? " is-selected" : ""}`}
-        ><input
-          type="radio"
-          name="level-elicitation"
-          value=${value}
-          checked=${mode === value}
+function AgentAppApprovalsDecision({ rules, disabled, onChange }) {
+  const chosen = ruleAgentAppApprovals(rules.answer);
+  const set = (change) => onChange(withAgentAppApprovals(rules.answer, { ...chosen, ...change }));
+  return html`<div class="agent-app-approvals">
+    ${["cards", "terminal"].map(
+      (way) => html`<div class="agent-app-approval-way" key=${way}>
+        <div id=${`agent-app-approvals-${way}`}>
+          <strong>${t(`access.flow.approvals.${way}`)}</strong>
+          <small>${t(`access.flow.approvals.${way}Help`)}</small>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          class="lab-switch"
+          data-way=${way}
+          aria-label=${t(`access.flow.approvals.${way}`)}
+          aria-describedby=${`agent-app-approvals-${way}`}
+          aria-checked=${chosen[way] ? "true" : "false"}
           disabled=${disabled}
-          onChange=${() => onChange(withMcpElicitation(rules.answer, value))}
-        /><span><strong>${label}</strong><small>${detail}</small></span></label
-      >`,
+          onClick=${() => set({ [way]: !chosen[way] })}
+        ><span></span></button>
+      </div>`,
     )}
+    ${
+      (chosen.cards || chosen.terminal) &&
+      html`<fieldset class="agent-app-approval-show">
+        <legend>${t("access.flow.approvals.show")}</legend>
+        <div class="guided-choices">
+          ${[
+            ["answer", t("access.flow.approvals.showAnswer")],
+            ["link", t("access.flow.approvals.showLink")],
+          ].map(
+            ([value, label]) => html`<label class=${`guided-choice${chosen.show === value ? " is-selected" : ""}`}
+              ><input
+                type="radio"
+                name="level-approvals-show"
+                value=${value}
+                checked=${chosen.show === value}
+                disabled=${disabled}
+                onChange=${() => set({ show: value })}
+              /><span><strong>${label}</strong></span></label
+            >`,
+          )}
+        </div>
+      </fieldset>`
+    }
   </div>`;
 }
 
@@ -561,8 +587,8 @@ export function LevelDecision({
           : null
       }
       ${step === "release" ? html`<${AnswerRelease} rule=${rules.answer} policies=${policies} disabled=${disabled} onChange=${(value) => update("answer", value)} />` : null}
-      ${step === "elicitation" && rules.answer
-        ? html`<${ElicitationDecision}
+      ${step === "approvals" && rules.answer
+        ? html`<${AgentAppApprovalsDecision}
             rules=${rules}
             disabled=${disabled}
             onChange=${(value) => update("answer", value)}

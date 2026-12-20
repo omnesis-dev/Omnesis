@@ -16,6 +16,7 @@ struct MarkdownTable: View {
     let rows: [[String]]
     var bodyFont: Font = .system(size: 13)
     let cache: MarkdownCache
+    var showsDestinations = false
     var copyValues: Bool = false
     var copyFont: UIFont = .systemFont(ofSize: 13)
 
@@ -100,7 +101,7 @@ struct MarkdownTable: View {
                 color: header ? Theme.textSecondary : Theme.textPrimary
             )
         } else {
-            Text(cache.inline(raw))
+            Text(cache.inline(raw, showsDestinations: showsDestinations))
         }
     }
 
@@ -119,7 +120,7 @@ struct MarkdownTable: View {
     }
 
     private func plain(_ raw: String) -> String {
-        String(cache.inline(raw).characters)
+        String(cache.inline(raw, showsDestinations: showsDestinations).characters)
     }
 }
 

@@ -310,7 +310,7 @@ export function registerAnswerMcpTools(
     if (!approval) return build(note);
     return (
       offerChatApproval(approvals, context, [approval], response.taskId) ??
-      build(`${note}${chatApprovalCardText(context, [approval])}`)
+      build(`${note}${chatApprovalCardText(approvals, context, [approval])}`)
     );
   }
 

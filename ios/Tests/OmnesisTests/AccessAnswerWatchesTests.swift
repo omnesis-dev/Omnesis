@@ -149,7 +149,7 @@ final class AccessAnswerWatchesTests: XCTestCase {
         let flow = accessAuthorizationFlow(choice: nil, draft: level.draft)
         XCTAssertEqual(flow.suffix(3), [.release, .watches, .review])
         XCTAssertEqual(accessAuthorizationIndicatorSteps(flow), [.permissions, .data, .review])
-        XCTAssertEqual(level.decisionLines.map(\.step).suffix(2), [.watches, .elicitation])
+        XCTAssertEqual(level.decisionLines.map(\.step).suffix(2), [.watches, .agentApp])
         XCTAssertEqual(level.decisionLines.first { $0.step == .watches }?.value, "No watches")
         var navigation = AccessFlowNavigation(step: .release, started: true)
         navigation.advance(draft: level.draft, isEditing: false)
@@ -168,7 +168,7 @@ final class AccessAnswerWatchesTests: XCTestCase {
         level.setWatches(.off)
         let review = AccessLevelChangeReview(original: draft, draft: level.draft, overview: overview)
         XCTAssertEqual(review.changedTitles, [AccessDecisionTitle.watches])
-        XCTAssertEqual(level.decisionLines.map(\.step).suffix(2), [.watches, .elicitation])
+        XCTAssertEqual(level.decisionLines.map(\.step).suffix(2), [.watches, .agentApp])
         XCTAssertEqual(level.decisionLines.first { $0.step == .watches }?.value, "No watches")
         XCTAssertNil(try sentAnswer(level)["watches"])
     }
