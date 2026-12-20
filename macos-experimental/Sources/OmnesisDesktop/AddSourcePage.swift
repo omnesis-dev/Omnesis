@@ -57,7 +57,7 @@ enum DesktopAddSourceCatalog {
     }
 }
 
-/// A searchable grid of every source type with its icon; types already added carry a check.
+/// A searchable grid of every source type with its icon; each tile includes its setup status.
 struct DesktopAddSourcePage: View {
     @Environment(DesktopStore.self) private var store
     @State private var query = ""
@@ -88,7 +88,7 @@ struct DesktopAddSourcePage: View {
                     let members = visible.filter { DesktopAddSourceCatalog.group($0) == group }
                     if !members.isEmpty {
                         DesktopSection(title: group.rawValue) {
-                            DesktopTileGrid(minimum: 180) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
                                 ForEach(members) { descriptor in tile(descriptor) }
                             }
                         }
@@ -124,11 +124,44 @@ struct DesktopAddSourcePage: View {
 
     private func tile(_ descriptor: DesktopDescriptor) -> some View {
         let added = store.sources.filter { $0.type == descriptor.id && $0.archived != true }.count
-        let detail = added > 1 ? "\(added) accounts added" : added == 1 ? "Added" : descriptor.provider?.name ?? descriptor.description
-        return DesktopIconTile(title: descriptor.name, detail: detail, art: descriptor.art, selected: added > 0) {
-            chosen = descriptor
+        return DesktopSourceTile(descriptor: descriptor, added: added) { chosen = descriptor }
+    }
+}
+
+private struct DesktopSourceTile: View {
+    let descriptor: DesktopDescriptor
+    let added: Int
+    let choose: () -> Void
+    @State private var hovered = false
+
+    private var status: String {
+        switch added {
+        case 0: "Add"
+        case 1: "Added"
+        default: "\(added.formatted()) accounts added"
         }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6)
+        Button(action: choose) {
+            VStack(spacing: 6) {
+                DesktopIdentityIcon(art: descriptor.art, size: 28).frame(height: 32)
+                Text(descriptor.name).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                Text(status).font(.system(size: 10)).foregroundStyle(DesktopTheme.secondary)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 10)
+            .frame(maxWidth: .infinity, minHeight: 108, alignment: .top)
+            .background(hovered ? DesktopTheme.hover : DesktopTheme.surface, in: shape)
+            .overlay(shape.strokeBorder(hovered ? DesktopTheme.accent : DesktopTheme.border))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(descriptor.name + " — " + descriptor.description)
         .accessibilityIdentifier("add-source-\(descriptor.id)")
         .accessibilityLabel(added > 0 ? "\(descriptor.name), added" : descriptor.name)
+        .accessibilityValue(status)
     }
 }
