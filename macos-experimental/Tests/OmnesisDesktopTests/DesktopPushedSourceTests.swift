@@ -350,7 +350,8 @@ final class DesktopPushedSourceTests: XCTestCase {
             name: "sources-phone-problem",
             size: CGSize(width: 900, height: 600)
         ) { hosting in
-            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-problem-apple-health:phone", in: hosting))
+            let card = try DesktopAccessibilityDriver.element("source-problem-apple-health:phone", in: hosting)
+            XCTAssertLessThanOrEqual(card.accessibilityFrame().height, 48)
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Open Settings on the iPhone", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("On Maya’s iPhone: Health access was turned off.", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Turn it back on in the Health app.", in: hosting))

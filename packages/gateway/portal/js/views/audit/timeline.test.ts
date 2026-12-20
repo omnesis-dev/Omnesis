@@ -144,6 +144,24 @@ test("pending decisions stay pinned across filters and do not reappear as timeli
   expect(host.querySelectorAll('[aria-label="Watches waiting for your decision"] .privacy-feed-row')).toHaveLength(1);
 });
 
+test("the feed and filter show registered app logos despite earlier unrecognized callers", async () => {
+  const agent = (clientName: string) => ({ externalAgent: { displayName: "Editor", clientName } });
+  vi.mocked(listPrivacyExchangeFeed).mockResolvedValue({
+    exchanges: [answer("a", 10, agent("Unknown")), answer("b", 9, agent("claude-code-37"))], nextCursor: null,
+  });
+  vi.mocked(listDirectAuditSessions).mockResolvedValue({
+    sessions: [{ ...direct("d", 8), principalName: "Notebook", clientName: "Muse 26" }],
+  });
+  await mount({ watchesAvailable: false });
+  await act(async () => host.querySelector<HTMLButtonElement>(".audit-filter-trigger")!.click());
+  for (const selector of [".audit-timeline-feed", ".audit-filter-popover"]) {
+    const logos = host.querySelectorAll(selector + " .privacy-caller-logo");
+    expect(logos).toHaveLength(2);
+    expect(logos[0].innerHTML).toContain("/model-logos/anthropic.svg");
+    expect(logos[1].innerHTML).toContain("/model-logos/meta.svg");
+  }
+});
+
 test("agent name filtering applies to the shared chronology", async () => {
   await mount();
   const trigger = host.querySelector('button[aria-label^="Filter audit by agent"]') as HTMLButtonElement;

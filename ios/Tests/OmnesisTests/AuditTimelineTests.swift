@@ -29,6 +29,7 @@ final class AuditTimelineTests: XCTestCase {
         XCTAssertEqual(page.items.map(\.id), ["c1", "d1", "o1"])
         XCTAssertEqual(page.nextCursor, "next-1")
         XCTAssertEqual(page.items[0].connection.externalAgent?.clientName, "Claude Code")
+        XCTAssertEqual(auditAgentChoices(page.items.map(AuditTimelineEntry.activity)).first?.clientName, "Claude Code")
         XCTAssertEqual(page.items[1].watchId, "w1")
         XCTAssertEqual(page.items[1].firing?.firingId, "f1")
         let scope = WatchAuditScope(watchId: "w1", subscriptionId: nil, title: "Invoices")
@@ -237,12 +238,50 @@ final class AuditTimelineTests: XCTestCase {
     // MARK: Logos
 
     func testAgentBrandMatchesRegisteredAppNamesOnly() {
-        XCTAssertEqual(agentBrandMark(clientName: "Claude Code"), .portalImage(path: "portal/img/agents/claude.svg"))
+        XCTAssertEqual(agentBrandMark(clientName: "Claude Code"), .provider(id: "anthropic"))
+        XCTAssertEqual(agentBrandMark(clientName: "Claude Code 14"), .provider(id: "anthropic"))
+        XCTAssertEqual(agentBrandMark(clientName: "claude_cli_8"), .provider(id: "anthropic"))
+        XCTAssertEqual(agentBrandMark(clientName: "Claude Apps 8"), .portalImage(path: "portal/img/agents/claude.svg"))
+        XCTAssertEqual(agentBrandMark(clientName: "Muse 14"), .provider(id: "meta"))
+        XCTAssertNil(agentBrandMark(clientName: "Muse Tools"))
         XCTAssertEqual(agentBrandMark(clientName: "codex_cli_rs"), .provider(id: "openai"))
         XCTAssertEqual(agentBrandMark(clientName: "Anthropic Workbench"), .portalImage(path: "portal/img/agents/claude.svg"))
         XCTAssertEqual(agentBrandMark(clientName: "Hermes Agent"), .portalImage(path: "portal/img/agents/hermes.png"))
         XCTAssertNil(agentBrandMark(clientName: "Studio Northstar"))
         XCTAssertNil(agentBrandMark(clientName: nil))
+    }
+
+    func testFilterIncludesDirectAndUsesFirstRecognisedRegisteredClientOnly() {
+        func direct(_ name: String, _ client: String?) -> AuditTimelineEntry {
+            .direct(DirectAuditSessionSummary(
+                id: "session-\(name)-\(client ?? "legacy")",
+                ownerId: "owner",
+                principalId: "principal",
+                principalName: name,
+                credentialId: "credential",
+                grantId: "grant",
+                explicitKey: nil,
+                heuristicKey: "group",
+                createdAt: 1,
+                lastEventAt: 2,
+                eventCount: 1,
+                clientName: client
+            ))
+        }
+
+        let entries = [
+            direct("Terminal", nil),
+            direct("Terminal", "Claude CLI 8"),
+            direct("Terminal", "Muse 8"),
+            direct("Muse 14", nil),
+            direct("Notebook", "Muse 14"),
+        ]
+        XCTAssertEqual(auditAgentChoices(entries), [
+            AuditAgentChoice(name: "Muse 14", clientName: nil, deviceKind: nil),
+            AuditAgentChoice(name: "Notebook", clientName: "Muse 14", deviceKind: nil),
+            AuditAgentChoice(name: "Terminal", clientName: "Claude CLI 8", deviceKind: nil),
+        ])
+        XCTAssertNil(auditAgentChoices([entries[0]]).first?.clientName)
     }
 
     // MARK: The model

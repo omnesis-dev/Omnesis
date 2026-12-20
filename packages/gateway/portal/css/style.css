@@ -9186,6 +9186,10 @@ p.privacy-diff-note {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+.sources-banner-v2.needs-access > summary .source-icon-wrap {
+  vertical-align: middle;
+  margin-inline-end: 6px;
+}
 .sources-banner-v2.needs-access > .reauth-banner-text { margin-top: 6px; }
 .source-notice-diagnostics {
   margin: 6px 0 0 19px;

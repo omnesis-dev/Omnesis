@@ -41,7 +41,9 @@ const APP_ALIASES = new Map([
 export function agentIconForApp(name) {
   if (typeof name !== "string") return null;
   const alias = name.trim().toLowerCase().replace(/[\s_-]+/gu, " ");
-  const id = APP_ALIASES.get(alias)
+  // A numbered installation still names the same registered app. Keep this
+  // match exact so, for instance, an unrelated "Muse helper" stays unbranded.
+  const id = APP_ALIASES.get(alias.replace(/ [0-9]+$/u, ""))
     ?? (/^(?:openai|chatgpt|codex)\b/u.test(alias) ? "chatgpt"
       : /^(?:anthropic|claude)\b/u.test(alias) ? "claude-apps"
         : /^(?:google )?antigravity\b/u.test(alias) ? "antigravity"

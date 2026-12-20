@@ -20,6 +20,7 @@ enum AgentBrandMark: Equatable, Sendable {
 
 private let agentBrandMarks: [String: AgentBrandMark] = [
     "claude": .portalImage(path: "portal/img/agents/claude.svg"),
+    "anthropic": .provider(id: "anthropic"),
     "openai": .provider(id: "openai"),
     "xai": .provider(id: "xai"),
     "meta": .provider(id: "meta"),
@@ -33,8 +34,8 @@ private let agentBrandAliases: [String: String] = [
     "claude": "claude",
     "claude apps": "claude",
     "claude desktop": "claude",
-    "claude code": "claude",
-    "claude cli": "claude",
+    "claude code": "anthropic",
+    "claude cli": "anthropic",
     "codex": "openai",
     "codex cli": "openai",
     "codex cli rs": "openai",
@@ -63,6 +64,7 @@ func agentBrandMark(clientName: String?) -> AgentBrandMark? {
         .trimmingCharacters(in: .whitespacesAndNewlines)
         .lowercased()
         .replacingOccurrences(of: #"[\s_-]+"#, with: " ", options: .regularExpression)
+        .replacingOccurrences(of: #" [0-9]+$"#, with: "", options: .regularExpression)
     guard !alias.isEmpty else { return nil }
     let brand = agentBrandAliases[alias] ?? agentBrandPrefixes.first {
         alias.range(of: $0.pattern, options: .regularExpression) != nil

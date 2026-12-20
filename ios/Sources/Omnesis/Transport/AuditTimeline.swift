@@ -212,6 +212,43 @@ public func auditTimelineAgents(_ entries: [AuditTimelineEntry]) -> [String] {
     Array(Set(entries.map(\.agent))).sorted()
 }
 
+/// A display name groups the filter only. Each timeline row keeps its own
+/// caller identity even when another row with the same name has a logo.
+struct AuditAgentChoice: Identifiable, Hashable, Sendable {
+    let name: String
+    let clientName: String?
+    let deviceKind: String?
+
+    var id: String { name }
+}
+
+private func auditAgentChoice(_ entry: AuditTimelineEntry) -> AuditAgentChoice {
+    let caller: PrivacyExternalAgent?
+    switch entry.value {
+    case .answer(let exchange): caller = exchange.externalAgent
+    case .review(let approval): caller = approval.integration
+    case .activity(let item): caller = item.connection.externalAgent
+    case .direct(let session):
+        return AuditAgentChoice(name: entry.agent, clientName: session.clientName, deviceKind: nil)
+    }
+    return AuditAgentChoice(name: entry.agent, clientName: caller?.clientName, deviceKind: caller?.deviceKind)
+}
+
+func auditAgentChoices(_ entries: [AuditTimelineEntry]) -> [AuditAgentChoice] {
+    var choices: [String: AuditAgentChoice] = [:]
+    var branded = Set<String>()
+    for entry in entries where !branded.contains(entry.agent) {
+        let choice = auditAgentChoice(entry)
+        if agentBrandMark(clientName: choice.clientName) != nil {
+            branded.insert(choice.name)
+            choices[choice.name] = choice
+        } else if choices[choice.name] == nil {
+            choices[choice.name] = choice
+        }
+    }
+    return choices.values.sorted { $0.name < $1.name }
+}
+
 /// The runtime watch and its disclosure ledger can be named separately on older gateways.
 public struct WatchAuditScope: Equatable, Sendable {
     let watchId: String

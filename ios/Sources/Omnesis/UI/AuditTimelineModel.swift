@@ -138,7 +138,11 @@ public final class AuditTimelineModel {
 
     /// Every agent named anywhere in what is loaded.
     public var agents: [String] {
-        auditTimelineAgents(sources.flatMap { stream($0).entries }.filter { scope?.matches($0) ?? true })
+        agentChoices.map(\.name)
+    }
+
+    var agentChoices: [AuditAgentChoice] {
+        auditAgentChoices(sources.flatMap { stream($0).entries }.filter { scope?.matches($0) ?? true })
     }
 
     public func isLoaded(_ kind: AuditTimelineKind) -> Bool {

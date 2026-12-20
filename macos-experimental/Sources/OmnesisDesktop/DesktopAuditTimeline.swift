@@ -290,7 +290,8 @@ struct DesktopAuditTimelineContent: View {
                 switch entry.value {
                 case .answer(let exchange): art = DesktopAssistantBrand.art(for: exchange.externalAgent)
                 case .direct(let session): art = DesktopAssistantBrand.art(for: session.clientName)
-                case .review, .activity: continue
+                case .review(let approval): art = DesktopAssistantBrand.art(for: approval.integration)
+                case .activity(let item): art = DesktopAssistantBrand.art(for: item.connection.externalAgent)
                 }
                 if art.image != nil { marks[entry.agent] = art }
             }

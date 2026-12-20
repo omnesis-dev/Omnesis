@@ -107,8 +107,8 @@ struct DesktopSourceProblemCard<Actions: View>: View {
 
     var body: some View {
         let kind: DesktopStatusKind = attention ? .attention : .failed
-        HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-            icon.frame(width: 28, height: 28).accessibilityHidden(true)
+        HStack(alignment: overview && !expanded ? .center : .top, spacing: overview ? 8 : DesktopDesignTokens.Space.medium) {
+            icon.frame(width: overview ? 20 : 28, height: overview ? 20 : 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 if overview {
                     Button { expanded.toggle() } label: {
@@ -133,7 +133,8 @@ struct DesktopSourceProblemCard<Actions: View>: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(DesktopDesignTokens.Space.regular)
+        .padding(.horizontal, overview ? 12 : DesktopDesignTokens.Space.regular)
+        .padding(.vertical, overview ? 8 : DesktopDesignTokens.Space.regular)
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(kind.color.opacity(0.45)))
         .accessibilityElement(children: .contain)
@@ -142,7 +143,7 @@ struct DesktopSourceProblemCard<Actions: View>: View {
     private var headline: some View {
         Text(heading).font(DesktopDesignTokens.Typography.body.weight(.semibold))
             .fixedSize(horizontal: false, vertical: true)
-            .frame(minHeight: 28)
+            .frame(minHeight: overview ? 24 : 28)
     }
 
     @ViewBuilder private var guidance: some View {

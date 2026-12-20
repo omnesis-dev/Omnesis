@@ -288,7 +288,7 @@ struct DesktopSourcesView: View {
                 problem: problem,
                 device: deviceName(problem?.deviceId),
                 name: group.others.isEmpty ? name : "\(group.others.count + 1) sources",
-                icon: art,
+                icon: AnyView(DesktopIdentityIcon(art: row.art, size: 20)),
                 attention: row.status?.kind == .attention,
                 overview: true
             ) {

@@ -28,7 +28,7 @@ import { policyEditorPath } from "../../lib/policy-path.js";
 import { withReturnPath } from "../../lib/return-path.js";
 import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
-import { AgentIcon, agentIconForApp } from "../access/agent-brand.js";
+import { AGENT_ICONS, AgentIcon, agentIconForApp } from "../access/agent-brand.js";
 
 /**
  * The surface every verbatim quote in this section is drawn on: the request as
@@ -378,9 +378,13 @@ export function externalAgentDeviceKind(value) {
   return typeof kind === "string" && kind ? kind : null;
 }
 
-/** The bundled logo of the app an OAuth caller signed in from, when Omnesis recognizes it. */
+const ANTHROPIC_MARK = { providerId: "anthropic" };
+
+/** Use the provider mark for the coding client and the app mark for Claude apps.
+ * Only OAuth client metadata identifies an app here, never an owner-assigned label. */
 export function externalAgentAppIcon(value) {
-  return agentIconForApp(value?.externalAgent?.clientName ?? value?.clientName);
+  const icon = agentIconForApp(value?.externalAgent?.clientName ?? value?.clientName);
+  return icon === AGENT_ICONS["claude-code"] ? ANTHROPIC_MARK : icon;
 }
 
 /* ── Review copy ──────────────────────────────────────────────────────────── */

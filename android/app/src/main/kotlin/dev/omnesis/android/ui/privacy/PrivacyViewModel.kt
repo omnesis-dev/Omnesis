@@ -265,6 +265,14 @@ internal fun approvalAsExchange(detail: PrivacyApprovalDetail): PrivacyExchangeP
         ),
     )
 
+/** Direct has its own view model but shares the timeline and filter with all other ledgers. */
+internal fun auditLogos(state: PrivacyUiState, direct: DirectAuditUiState): Set<AgentLogo> = buildSet {
+    state.exchanges.mapNotNullTo(this) { agentLogoFor(it.externalAgent.clientName) }
+    state.subscriptionApprovals.mapNotNullTo(this) { agentLogoFor(it.integration.clientName) }
+    state.watchActivity.mapNotNullTo(this) { agentLogoFor(it.connection.externalAgent.clientName) }
+    direct.sessions.mapNotNullTo(this) { agentLogoFor(it.clientName) }
+}
+
 @HiltViewModel
 class PrivacyViewModel @Inject constructor(
     savedState: androidx.lifecycle.SavedStateHandle,
@@ -286,6 +294,10 @@ class PrivacyViewModel @Inject constructor(
     /** Agent logos fetched from the paired gateway, by [AgentLogo.key]. */
     val logos = agentLogos.logos
 
+    internal fun ensureLogos(state: PrivacyUiState, direct: DirectAuditUiState) {
+        agentLogos.ensure(auditLogos(state, direct))
+    }
+
     init {
         load()
         viewModelScope.launch {
@@ -294,14 +306,6 @@ class PrivacyViewModel @Inject constructor(
                 _state.value = _state.value.copy(watchesEnabled = lab.watches)
                 refreshWatchActivity()
                 refreshInstructionChanges()
-            }
-        }
-        viewModelScope.launch {
-            _state.collect { current ->
-                val clients = current.exchanges.map { it.externalAgent.clientName } +
-                    current.subscriptionApprovals.map { it.integration.clientName } +
-                    current.watchActivity.map { it.connection.externalAgent.clientName }
-                agentLogos.ensure(clients.mapNotNullTo(hashSetOf()) { agentLogoFor(it) })
             }
         }
         viewModelScope.launch {

@@ -7,6 +7,15 @@ import XCTest
 
 /// The screens an owner decides a held answer on, with an answer written in Markdown.
 extension PreviewSnapshotTests {
+    func testAuditAgentFilter() {
+        snapshot(
+            AuditAgentPicker.preview,
+            name: "audit-agent-filter",
+            size: CGSize(width: 284, height: 192),
+            ignoresSafeArea: true
+        )
+    }
+
     func testPrivacyHeldAnswerMarkdown() {
         snapshot(
             NavigationStack { PrivacyApprovalRoute(previewDetail: PreviewMocks.privacyMarkdownApproval) }
