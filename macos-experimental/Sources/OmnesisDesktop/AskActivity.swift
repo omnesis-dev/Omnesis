@@ -173,7 +173,7 @@ struct AskActivityCard: View {
                     Text(argument).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)
                         .lineLimit(1).truncationMode(.tail)
                 }
-                if call.result == nil { ProgressView().controlSize(.mini) }
+                if call.result == nil { DesktopActivityIndicator().controlSize(.mini) }
             }
             if call.result != nil, !lines.isEmpty {
                 AskRollingSlot(lines: lines, index: frozen ? (currentIndex ?? 0) : currentIndex)

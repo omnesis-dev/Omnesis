@@ -222,8 +222,9 @@ private struct DesktopGroupBoxStyle: GroupBoxStyle {
 
 struct DesktopBrandMark: View {
     var size: CGFloat = 48
+    var color: Color = DesktopTheme.ink
     var body: some View {
-        Image("OmnesisMark").resizable().renderingMode(.template).scaledToFit().foregroundStyle(DesktopTheme.ink)
+        Image("OmnesisMark").resizable().renderingMode(.template).scaledToFit().foregroundStyle(color)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

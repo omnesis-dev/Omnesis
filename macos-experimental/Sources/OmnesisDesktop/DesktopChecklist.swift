@@ -18,7 +18,7 @@ struct DesktopChecklistRow<Action: View>: View {
         HStack(alignment: .center, spacing: DesktopDesignTokens.Space.medium) {
             Group {
                 if kind == .working {
-                    ProgressView().controlSize(.small)
+                    DesktopActivityIndicator().controlSize(.small)
                 } else {
                     Image(systemName: kind.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(kind.color)
                 }

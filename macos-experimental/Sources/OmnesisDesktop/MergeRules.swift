@@ -59,10 +59,17 @@ final class DesktopMergeRulesModel {
     var failure: String?
     var selected: Set<String> = []
     private var nextCursor: String?
+    private var generation = UUID()
+    private var displayed: DesktopPeopleRequest?
+
+    func matches(_ request: DesktopPeopleRequest) -> Bool {
+        loaded && displayed == request
+    }
 
     init(cards: [DesktopMergeRuleCard] = [], loaded: Bool = false) {
         self.cards = cards
         self.loaded = loaded
+        if loaded { displayed = DesktopPeopleRequest(contextID: nil, query: "", filter: DesktopMergeRuleKind.all.rawValue) }
     }
 
     var hasMore: Bool { nextCursor != nil }
@@ -73,23 +80,35 @@ final class DesktopMergeRulesModel {
     }
 
     func load(kind: DesktopMergeRuleKind, query: String, context: DesktopAPIContext) async {
+        let current = UUID()
+        generation = current
+        let request = DesktopPeopleRequest(contextID: context.id, query: query, filter: kind.rawValue)
         do {
             let page = try await fetch(kind: kind, query: query, cursor: nil, context: context)
-            guard !Task.isCancelled else { return }
+            guard generation == current, !Task.isCancelled, context.isCurrent else { return }
             cards = page.items
             nextCursor = page.pageInfo?.nextCursor
             selected = []
             failure = nil
         } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
+            guard generation == current, !Task.isCancelled, context.isCurrent, !DesktopPlainFailure.isCancellation(error) else { return }
+            if displayed != request {
+                cards = []
+                nextCursor = nil
+                selected = []
+            }
             failure = DesktopPlainFailure.message(error, fallback: "Merge decisions could not be loaded.")
         }
+        displayed = request
         loaded = true
     }
 
     func loadMore(kind: DesktopMergeRuleKind, query: String, context: DesktopAPIContext) async throws {
-        guard let cursor = nextCursor else { return }
+        let request = DesktopPeopleRequest(contextID: context.id, query: query, filter: kind.rawValue)
+        guard matches(request), let cursor = nextCursor else { return }
+        let current = generation
         let page = try await fetch(kind: kind, query: query, cursor: cursor, context: context)
+        guard current == generation, nextCursor == cursor, !Task.isCancelled, context.isCurrent else { return }
         let known = Set(cards.map(\.id))
         cards += page.items.filter { !known.contains($0.id) }
         nextCursor = page.pageInfo?.nextCursor
@@ -139,6 +158,10 @@ struct DesktopMergeRulesView: View {
         _model = State(initialValue: model ?? DesktopMergeRulesModel())
     }
 
+    private var request: DesktopPeopleRequest {
+        DesktopPeopleRequest(contextID: context?.id, query: query, filter: kind.rawValue)
+    }
+
     var body: some View {
         DesktopPage(title: "Merge decisions", subtitle: "People made of several identities, and who decided each merge.") {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -148,24 +171,32 @@ struct DesktopMergeRulesView: View {
                 Picker("Made", selection: $kind) {
                     ForEach(DesktopMergeRuleKind.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .pickerStyle(.segmented).controlSize(.large).labelsHidden().fixedSize()
+                .frame(height: DesktopDesignTokens.Control.height)
                 .accessibilityIdentifier("merge-rules-kind")
                 Spacer()
-                if !model.selected.isEmpty {
+                if model.matches(request), !model.selected.isEmpty {
                     Button("Undo \(model.selected.count) Selected…") { confirming = model.selected }
                         .accessibilityIdentifier("merge-rules-undo-selected")
                 }
             }
             if case let .failed(message) = actions.phase("undo") { DesktopInlineFailure(message: message) }
             if actions.isWorking("undo") { DesktopStatusCard(kind: .working, title: "Undoing…") }
-            if let failure = model.failure { DesktopInlineFailure(message: failure) }
-            if !model.loaded {
-                DesktopLoadingRows(count: 4)
+            if !model.matches(request) {
+                DesktopLoadingRows(count: 4, style: .cards)
+                    .accessibilityIdentifier("merge-cards-loading")
+            } else if let failure = model.failure, model.cards.isEmpty {
+                DesktopInlineFailure(message: failure)
             } else if model.cards.isEmpty {
                 DesktopEmptyState(symbol: "person.2", title: query.isEmpty ? "No merges yet" : "No merge matches “\(query)”",
                                   message: "Merges you or Omnesis make are listed here, each with an undo.")
             } else {
-                ForEach(model.cards) { card in DesktopMergeRuleCardView(card: card, model: model, undo: { confirming = [card.id] }) }
+                if let failure = model.failure { DesktopInlineFailure(message: failure) }
+                LazyVStack(spacing: DesktopDesignTokens.Space.section) {
+                    ForEach(model.cards) { card in
+                        DesktopMergeRuleCardView(card: card, model: model, undo: { confirming = [card.id] })
+                    }
+                }
                 if model.hasMore {
                     DesktopActionButton(title: "Load More", workingTitle: "Loading…") {
                         guard let context else { return }
@@ -175,7 +206,7 @@ struct DesktopMergeRulesView: View {
             }
         }
         .disabled(actions.isWorking("undo"))
-        .task(id: "\(store.apiContextEpoch):\(kind.rawValue):\(query)") {
+        .task(id: request) {
             guard let context else { return }
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
             guard !Task.isCancelled else { return }
@@ -224,12 +255,17 @@ private struct DesktopMergeRuleCardView: View {
                     .accessibilityIdentifier("merge-rule-undo-" + card.id)
                 Button { expanded.toggle() } label: {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .frame(width: DesktopDesignTokens.Control.iconTarget, height: DesktopDesignTokens.Control.iconTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(DesktopTheme.secondary)
+                .accessibilityIdentifier("merge-rule-expand-" + card.id)
                 .accessibilityLabel(expanded ? "Hide the merged identities" : "Show the merged identities")
             }
             if expanded {
-                ForEach(group.sources) { source in sourceRow(source) }
+                LazyVStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                    ForEach(group.sources) { source in sourceRow(source) }
+                }
             }
         }
         .padding(DesktopDesignTokens.Space.regular)

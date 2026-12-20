@@ -211,9 +211,7 @@ enum DesktopSourceText {
     }
 
     static func date(_ stamp: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+        DesktopFriendlyDate.parse(stamp)
     }
 
     /// One plain sentence for a failed request. Messages Omnesis wrote for people pass through;

@@ -4,6 +4,7 @@
 import AppKit
 import DesktopCore
 import Foundation
+import Observation
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
@@ -123,15 +124,6 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         (try? DesktopAccessibilityDriver.element(identifier, in: mounted.hosting)) != nil
     }
 
-    private func goBack(in window: NSWindow) throws {
-        let event = try XCTUnwrap(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: "[", charactersIgnoringModifiers: "[",
-            isARepeat: false, keyCode: 33
-        ))
-        XCTAssertTrue(window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true)
-    }
-
     /// Evidence only: a locked build host refuses screen capture, which is not this test's subject.
     func capture(_ mounted: Mounted, _ name: String) async {
         let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
@@ -158,6 +150,22 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         XCTAssertEqual(navigator.path, [.person(maya), .document(review)], "Closing a page closes the pages over it and nothing under it")
         navigator.back(from: .document(review))
         XCTAssertEqual(navigator.path, [.person(maya)])
+    }
+
+    func testRepeatedLayoutDoesNotRepublishTheFrontPage() {
+        let navigator = DesktopLibraryNavigator()
+        let editor = UUID(), page = UUID()
+        navigator.flagPageShown(editor)
+        navigator.flagPageShown(page)
+        let inFront = withObservationTracking {
+            navigator.isInFront(flagPage: page)
+        } onChange: {
+            XCTFail("An unchanged front page must not invalidate layout")
+        }
+        XCTAssertTrue(inFront)
+        navigator.flagPageShown(editor)
+        navigator.flagPageShown(page)
+        navigator.flagPageHidden(UUID())
     }
 
     func testThePageInFrontIsTheLastShownOfEitherKind() {
@@ -428,5 +436,78 @@ private struct PlacePage: View {
             Button("Move") { moving = true }.accessibilityIdentifier("open-move")
         }
         .desktopPage(isPresented: $moving) { DesktopPage(title: "Move") { Text("Where to") } }
+    }
+}
+
+/// Push the editor first so its own destination registers inside a live split-view destination.
+/// Rendering either page on its own misses layout loops when the second page is presented.
+private struct DesktopNestedPageFixture<Editor: View>: View {
+    @State private var opened = false
+    let editor: Editor
+
+    var body: some View {
+        DesktopLibrarySplit(place: "fixture") {
+            Text("Library")
+        } detail: {
+            Button("Open editor") { opened = true }
+                .accessibilityIdentifier("open-editor")
+                .desktopPage(isPresented: $opened) { editor }
+        }
+    }
+}
+
+@MainActor
+extension XCTestCase {
+    func checkDesktopNestedPage(
+        _ editor: some View,
+        store: DesktopStore,
+        action: String,
+        destination: String
+    ) async throws {
+        let watchdog = MainThreadWatchdog()
+        defer { watchdog.stop() }
+        let hosting = NSHostingView(rootView: DesktopNestedPageFixture(editor: editor).environment(store).omnesisTheme())
+        hosting.frame = NSRect(x: 0, y: 0, width: 1180, height: 900)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+
+        @MainActor func wait(for description: String, _ ready: () throws -> Bool) async throws {
+            watchdog.enter(description)
+            let deadline = ContinuousClock.now + .seconds(8)
+            while ContinuousClock.now < deadline {
+                if (try? ready()) == true { return }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTFail("Timed out waiting for \(description)")
+            throw URLError(.timedOut)
+        }
+
+        @MainActor func enabled(_ id: String) throws -> Bool {
+            try DesktopAccessibilityDriver.elements(in: hosting).contains {
+                $0.accessibilityIdentifier() == id && $0.isAccessibilityEnabled()
+            }
+        }
+        try await wait(for: "editor launcher") { try enabled("open-editor") }
+        try DesktopAccessibilityDriver.press("open-editor", in: hosting)
+        try await wait(for: action) { try enabled(action) }
+        watchdog.enter("opening \(action)")
+        try DesktopAccessibilityDriver.press(action, in: hosting)
+        try await wait(for: destination) { try DesktopAccessibilityDriver.contains(destination, in: hosting) }
+        try goBack(in: window)
+        try await wait(for: "Back to \(action)") { try enabled(action) && !DesktopAccessibilityDriver.contains(destination, in: hosting) }
+    }
+
+    fileprivate func goBack(in window: NSWindow) throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "[", charactersIgnoringModifiers: "[",
+            isARepeat: false, keyCode: 33
+        ))
+        XCTAssertTrue(window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true)
     }
 }

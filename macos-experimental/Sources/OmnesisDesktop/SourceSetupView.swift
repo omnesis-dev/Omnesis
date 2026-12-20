@@ -23,44 +23,15 @@ struct SourceSetupView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
-                DesktopPageHeader(
-                    title: title,
-                    subtitle: flow.complete ? nil : flow.descriptor.description,
-                    icon: AnyView(DesktopIdentityIcon(art: flow.descriptor.art, size: 40)),
-                    accessory: { EmptyView() }
-                )
-                if flow.complete {
-                    completed
-                } else {
-                    if flow.advertisedHosts.count > 1, flow.canChooseHost, flow.auth == nil, !flow.descriptor.hasCompanionGuide {
-                        hostPicker
-                    }
-                    step
-                }
-                ForEach(Array(flow.notices.enumerated()), id: \.offset) { _, notice in
-                    DesktopStatusCard(kind: .off, title: notice.title, message: notice.detail)
-                }
-                if flow.error != nil, !flow.complete { failure }
-                if flow.needsDescriptorReview {
-                    Button("Review the updated settings") { Task { await flow.reviewUpdatedSettings() } }
-                        .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-review-updated-settings")
-                }
-                if flow.busy, flow.error == nil {
-                    HStack(spacing: DesktopDesignTokens.Space.small) {
-                        ProgressView().controlSize(.small)
-                        Text("Connecting…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    }.accessibilityElement(children: .combine).accessibilityIdentifier("source-setup-progress")
-                }
+        // Moving is a step of this setup. Pushing a child page would make the setup disappear
+        // and run its cancellation cleanup, discarding the pending confirmation.
+        VStack(spacing: 0) {
+            if let pending = flow.pendingMove {
+                DesktopSourceMoveConfirmation(flow: flow, pending: pending)
+            } else {
+                setup
             }
-            .frame(maxWidth: DesktopDesignTokens.Layout.formWidth, alignment: .leading)
-            .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
-            .padding(.vertical, DesktopDesignTokens.Space.section)
-            .frame(maxWidth: .infinity, alignment: .top)
         }
-        .background(DesktopTheme.canvas)
-        .navigationTitle(flow.descriptor.name)
         .disabled(store.api !== flow.api)
         .onAppear {
             let context = store.apiContext
@@ -87,9 +58,47 @@ struct SourceSetupView: View {
         })
         .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh(reportFailure: false) } } }
         .onDisappear { Task { await flow.cancel() } }
-        .desktopPage(item: Binding(get: { flow.pendingMove }, set: { flow.pendingMove = $0 })) { pending in
-            DesktopSourceMoveConfirmation(flow: flow, pending: pending).environment(store)
+    }
+
+    private var setup: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                DesktopPageHeader(
+                    title: title,
+                    subtitle: flow.complete ? nil : flow.descriptor.description,
+                    icon: AnyView(DesktopIdentityIcon(art: flow.descriptor.art, size: 40)),
+                    accessory: { EmptyView() }
+                )
+                if flow.complete {
+                    completed
+                } else {
+                    if flow.advertisedHosts.count > 1, flow.canChooseHost, flow.auth == nil, !flow.descriptor.hasCompanionGuide {
+                        hostPicker
+                    }
+                    step
+                }
+                ForEach(Array(flow.notices.enumerated()), id: \.offset) { _, notice in
+                    DesktopStatusCard(kind: .off, title: notice.title, message: notice.detail)
+                }
+                if flow.error != nil, !flow.complete { failure }
+                if flow.needsDescriptorReview {
+                    Button("Review the updated settings") { Task { await flow.reviewUpdatedSettings() } }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-review-updated-settings")
+                }
+                if flow.busy, flow.error == nil {
+                    HStack(spacing: DesktopDesignTokens.Space.small) {
+                        DesktopActivityIndicator().controlSize(.small)
+                        Text("Connecting…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    }.accessibilityElement(children: .combine).accessibilityIdentifier("source-setup-progress")
+                }
+            }
+            .frame(maxWidth: DesktopDesignTokens.Layout.formWidth, alignment: .leading)
+            .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+            .padding(.vertical, DesktopDesignTokens.Space.section)
+            .frame(maxWidth: .infinity, alignment: .top)
         }
+        .background(DesktopTheme.canvas)
+        .navigationTitle(flow.descriptor.name)
     }
 
     private var title: String {
@@ -503,7 +512,7 @@ struct SourceSignInStep: View {
 
     private func waiting(_ text: String) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.small) {
-            ProgressView().controlSize(.small)
+            DesktopActivityIndicator().controlSize(.small)
             Text(flow.connectionStatus ?? text).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
         }.accessibilityElement(children: .combine).accessibilityIdentifier("source-auth-waiting")
     }

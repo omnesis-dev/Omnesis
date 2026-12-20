@@ -100,7 +100,7 @@ struct DesktopPersonRuleList: View {
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.medium)
                 if actions.isWorking(rule.id) {
-                    ProgressView().controlSize(.small).accessibilityLabel("Working")
+                    DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Working")
                 } else {
                     Button(DesktopMergeRuleText.action(rule)) { confirming = rule }
                         .buttonStyle(DesktopButtonStyle())

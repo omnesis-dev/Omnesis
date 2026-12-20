@@ -78,16 +78,17 @@ struct DesktopSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                DesktopBrandMark(size: 24)
-                Text("Omnesis").font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                DesktopBrandMark(size: 26, color: DesktopTheme.accent)
+                Text("OMNESIS").tracking(1.2).font(DesktopDesignTokens.Typography.body.weight(.semibold))
                     .accessibilityIdentifier("library-brand-title")
                 Spacer()
             }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.top, DesktopDesignTokens.Space.regular)
+            Divider()
             List(selection: selection) {
                 Section {
                     ForEach(DesktopStore.Destination.allCases.filter { $0 != .settings }) { item in placeRow(item) }
                 }
-                Section { placeRow(.settings) }
+                placeRow(.settings)
                 conversations
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
                 .accessibilityIdentifier("library-sidebar")
@@ -128,7 +129,7 @@ struct DesktopSidebar: View {
         DesktopSidebarLabel(title: item.rawValue, symbol: item.symbol)
             .badge(item == .assistants ? store.approvals.assistantCount : item == .devices ? store.approvals.deviceCount : 0)
             .frame(minHeight: 34).tag(DesktopSidebarItem.place(item))
-            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .listRowInsets(EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5))
             .listRowSeparator(.hidden)
             .accessibilityIdentifier("sidebar-place-" + item.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))
     }
@@ -137,6 +138,7 @@ struct DesktopSidebar: View {
 
     private var conversations: some View {
         Section {
+            Divider().selectionDisabled().accessibilityHidden(true)
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(DesktopTheme.tertiary)
                     .accessibilityHidden(true)
@@ -151,7 +153,8 @@ struct DesktopSidebar: View {
                     }.buttonStyle(.plain).accessibilityLabel("Clear search")
                 }
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
+            .padding(.horizontal, 9).frame(minHeight: DesktopDesignTokens.Control.height)
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
             .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
             .selectionDisabled()
@@ -161,7 +164,9 @@ struct DesktopSidebar: View {
                     .foregroundStyle(DesktopTheme.danger).selectionDisabled()
                     .accessibilityIdentifier("sidebar-conversations-failure")
             }
-            if engine.conversations.isEmpty {
+            if engine.conversations.isEmpty && engine.conversationsLoading {
+                DesktopLoadingRows(count: 3, style: .compact).selectionDisabled()
+            } else if engine.conversations.isEmpty {
                 Text(emptyText).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     .selectionDisabled().listRowSeparator(.hidden)
@@ -171,13 +176,10 @@ struct DesktopSidebar: View {
                 conversationRow(conversation)
             }
             pager
-        } header: {
-            Text("Conversations").accessibilityIdentifier("sidebar-conversations-header")
         }
     }
 
     private var emptyText: String {
-        if engine.conversationsLoading { return engine.conversationQuery == nil ? "Loading…" : "Searching…" }
         if engine.conversationsError != nil { return "History unavailable" }
         return engine.conversationQuery == nil ? "No conversations yet" : "No matches"
     }
@@ -187,7 +189,7 @@ struct DesktopSidebar: View {
             Button("Load older conversations") { Task { await engine.loadMoreConversations() } }
                 .buttonStyle(.borderless).font(DesktopDesignTokens.Typography.metadata).selectionDisabled()
         } else if engine.conversationsNextCursor != nil {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity).selectionDisabled()
+            DesktopActivityIndicator().controlSize(.small).frame(maxWidth: .infinity).selectionDisabled()
                 .onAppear { Task { await engine.loadMoreConversations() } }
                 .accessibilityLabel("Loading older conversations")
         }
@@ -210,15 +212,16 @@ struct DesktopSidebar: View {
                     .accessibilityLabel("Pinned")
             }
             Text(Self.title(conversation))
-                .font(unread ? DesktopDesignTokens.Typography.navigation.weight(.semibold) : DesktopDesignTokens.Typography.navigation)
+                .font(unread ? DesktopDesignTokens.Typography.metadata.weight(.semibold) : DesktopDesignTokens.Typography.metadata)
+                .foregroundStyle(unread || chat.selectedConversationId == conversation.sessionId ? DesktopTheme.ink : DesktopTheme.secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            if working { ProgressView().controlSize(.mini).accessibilityLabel("Saving") }
+            if working { DesktopActivityIndicator().controlSize(.mini).accessibilityLabel("Saving") }
         }
         .help(Self.title(conversation))
-        .frame(minHeight: 28)
+        .frame(minHeight: 26)
         .tag(DesktopSidebarItem.conversation(conversation.sessionId))
-        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+        .listRowInsets(EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5))
         .listRowSeparator(.hidden)
         .accessibilityIdentifier("sidebar-conversation-" + conversation.sessionId)
         .contextMenu {

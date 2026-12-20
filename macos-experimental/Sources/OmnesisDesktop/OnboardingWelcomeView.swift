@@ -139,7 +139,7 @@ struct DesktopHomeChoiceStep: View {
                         store.prepareHome(in: pinned ? nil : parent)
                     } label: {
                         HStack(spacing: DesktopDesignTokens.Space.small) {
-                            if store.busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+                            if store.busy { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Working") }
                             Text(separate ? "Create a separate library on this Mac" : "Create library on this Mac")
                         }
                     }
@@ -253,7 +253,7 @@ struct DesktopJoinStep: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             Text(collect
-                ? "You may be asked to approve this Mac twice, once to use your library and once to collect from this Mac."
+                ? "Two steps in your browser. First, approve library access. Then approve background collection so this Mac can sync without administrator access."
                 : "You can turn on collection later in Settings.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -263,7 +263,7 @@ struct DesktopJoinStep: View {
                 Spacer()
                 Button { join() } label: {
                     HStack(spacing: DesktopDesignTokens.Space.small) {
-                        if store.busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+                        if store.busy { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Working") }
                         Text("Sign In to Find Your Library")
                     }
                 }

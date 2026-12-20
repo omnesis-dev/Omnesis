@@ -46,6 +46,7 @@ extension DesktopStore {
 
 /// What a launch after setup shows: the mark and one line saying what Omnesis is doing.
 struct DesktopStartingView: View {
+    @State private var delayed = false
     var helpDelay: Duration = .seconds(30)
     @Environment(DesktopStore.self) private var store
 
@@ -61,12 +62,19 @@ struct DesktopStartingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) {
             // The same way out as the setup screens while the runtime is still being prepared.
-            if store.launchingRuntime {
+            if store.launchingRuntime && delayed {
                 Button(store.cancellingStartup ? "Cancelling…" : "Cancel") {
                     Task { await store.cancelStartup() }
                 }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent).disabled(store.cancellingStartup)
+                    .accessibilityIdentifier("starting-cancel")
                     .padding(.bottom, DesktopDesignTokens.Space.section)
             }
+        }
+        .task(id: store.launchingRuntime) {
+            delayed = false
+            guard store.launchingRuntime else { return }
+            do { try await Task.sleep(for: helpDelay) } catch { return }
+            delayed = true
         }
         .background(DesktopTheme.canvas)
         .omnesisTheme()
@@ -84,7 +92,7 @@ struct DesktopStartingView: View {
 
     private func spinner(_ title: String) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.small) {
-            ProgressView().controlSize(.small)
+            DesktopActivityIndicator()
             Text(title).foregroundStyle(DesktopTheme.secondary)
         }.accessibilityElement(children: .combine).accessibilityIdentifier("onboarding-startup-progress")
     }

@@ -178,6 +178,7 @@ private struct AskPartView: View {
 
 /// The agent reasoning before it answers. Shown only while it is the latest thing happening.
 private struct AskThinking: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
     let active: Bool
     @State private var visible: Bool
@@ -193,7 +194,7 @@ private struct AskThinking: View {
             if visible {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Thinking", systemImage: "sparkles").font(DesktopDesignTokens.Typography.metadata.weight(.semibold))
-                        .foregroundStyle(DesktopTheme.secondary).symbolEffect(.pulse, isActive: active)
+                        .foregroundStyle(DesktopTheme.secondary).symbolEffect(.pulse, isActive: active && !reduceMotion)
                     if let line = text.split(separator: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
                         Text(String(line)).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)
                             .lineLimit(2).truncationMode(.head)
@@ -204,7 +205,8 @@ private struct AskThinking: View {
         .task(id: active) {
             guard !active, visible else { return }
             try? await Task.sleep(nanoseconds: agentEphemeralHoldNs)
-            withAnimation(.easeOut(duration: agentEphemeralFadeSeconds)) { visible = false }
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: agentEphemeralFadeSeconds)) { visible = false }
         }
     }
 }
@@ -212,25 +214,15 @@ private struct AskThinking: View {
 /// Three dots while the agent works with nothing else moving. Appears only after a short pause.
 struct AskWorkingIndicator: View {
     @State private var shown = false
-    @State private var phase = 0
 
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0 ..< 3, id: \.self) { dot in
-                Circle().fill(DesktopTheme.secondary).frame(width: 6, height: 6)
-                    .opacity(phase == dot ? 1 : 0.3)
+        DesktopActivityIndicator().controlSize(.large)
+            .opacity(shown ? 1 : 0)
+            .accessibilityLabel("Omnesis is working")
+            .task {
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                shown = true
             }
-        }
-        .opacity(shown ? 1 : 0)
-        .accessibilityElement().accessibilityLabel("Omnesis is working")
-        .task {
-            try? await Task.sleep(for: .milliseconds(350))
-            withAnimation(.easeOut(duration: 0.2)) { shown = true }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(320))
-                withAnimation(.easeInOut(duration: 0.25)) { phase = (phase + 1) % 3 }
-            }
-        }
     }
 }
 
@@ -240,8 +232,7 @@ private struct AskCitingPill: View {
     var body: some View {
         let label = "Citing \(max(1, count)) document\(count == 1 ? "" : "s")"
         HStack(spacing: 6) {
-            Circle().fill(DesktopTheme.accent).frame(width: 5, height: 5)
-                .phaseAnimator([0.35, 1.0]) { dot, value in dot.opacity(value) } animation: { _ in .easeInOut(duration: 0.7) }
+            DesktopActivityIndicator().controlSize(.mini)
             Text(label).font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
@@ -262,7 +253,7 @@ private struct AskToolStep: View {
                 Text(call.argsSummary).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)
                     .lineLimit(1)
             }
-            if call.result == nil { ProgressView().controlSize(.mini) }
+            if call.result == nil { DesktopActivityIndicator().controlSize(.mini) }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(DesktopTheme.panel, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))

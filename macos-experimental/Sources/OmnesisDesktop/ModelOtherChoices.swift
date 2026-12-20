@@ -54,7 +54,7 @@ struct DesktopModelOtherChoices: View {
             }
             Spacer(minLength: DesktopDesignTokens.Space.medium)
             if applying == choice.id {
-                ProgressView().controlSize(.small)
+                DesktopActivityIndicator().controlSize(.small)
             } else if isCurrent(choice) {
                 DesktopStatusBadge(kind: .ready, label: "In use", compact: true)
             } else {

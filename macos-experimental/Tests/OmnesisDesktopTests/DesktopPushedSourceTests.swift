@@ -241,8 +241,9 @@ final class DesktopPushedSourceTests: XCTestCase {
         XCTAssertEqual(problem.steps.count, 2)
         XCTAssertEqual(
             problem.summary(device: "Maya’s iPhone"),
-            "On Maya’s iPhone: Health access was turned off. Turn it back on in the Health app."
+            "On Maya’s iPhone: Health access was turned off."
         )
+        XCTAssertEqual(problem.detail, "Turn it back on in the Health app.")
     }
 
     func testProblemFromAStructuredRemedyListsItsStepsProgramAndRestart() throws {
@@ -253,9 +254,34 @@ final class DesktopPushedSourceTests: XCTestCase {
         let source = try decode(DesktopSource.self, #"{"id":"files:projects","type":"files","accountId":"Projects","enabled":true,"deviceId":"studio"}"#)
         let problem = try XCTUnwrap(DesktopSourceProblem.of(health, source: source))
         XCTAssertEqual(problem.title, "Allow Omnesis to read this folder.")
+        XCTAssertEqual(problem.detail, "Operation not permitted")
+        XCTAssertFalse(problem.summary(device: "Studio").contains("Operation not permitted"))
         XCTAssertEqual(problem.executable, "/usr/local/bin/node")
         XCTAssertEqual(problem.steps.last, "Then restart Omnesis on that computer.")
         XCTAssertEqual(problem.deviceId, "studio")
+    }
+
+    func testOneRemedyPerComputerKeepsEachSourceAndSeparateSignInActions() throws {
+        func row(_ id: String, _ device: String, signIn: Bool = false) throws -> DesktopSourceRow {
+            let source = try decode(
+                DesktopSource.self,
+                #"{"id":"\#(id)","type":"files","accountId":"work","enabled":true,"deviceId":"\#(device)"}"#
+            )
+            let health = try decode(
+                DesktopSourceHealth.self,
+                #"{"sourceId":"\#(id)","state":"error","errorMessage":"\#(id) failed","remediation":{"summary":"Grant access","steps":["Open Settings"]}}"#
+            )
+            return DesktopSourceRow(
+                source: source, account: nil, identity: DesktopSourceIdentity(type: "files", name: "Files", art: DesktopIdentityArt()),
+                status: DesktopSourceStatus(kind: .failed, label: "Error", problem: signIn ? .signIn(deviceId: device) : .failed),
+                health: health
+            )
+        }
+        let groups = try DesktopSourceProblemGroup.groups([
+            row("one", "desk"), row("two", "laptop"), row("three", "desk"), row("four", "desk", signIn: true),
+        ])
+        XCTAssertEqual(groups.map(\.id), ["one", "two", "four"])
+        XCTAssertEqual(groups.first?.others.map(\.id), ["three"])
     }
 
     func testHealthySourceHasNoProblem() throws {
@@ -325,9 +351,9 @@ final class DesktopPushedSourceTests: XCTestCase {
             size: CGSize(width: 1000, height: 720)
         ) { hosting in
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-problem-apple-health:phone", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Apple Health stopped collecting", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Open Settings on the iPhone", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("On Maya’s iPhone: Health access was turned off.", in: hosting))
-            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-details-apple-health:phone", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Turn it back on in the Health app.", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Apple-health", in: hosting), "No raw type is shown")
         }
     }
@@ -359,6 +385,8 @@ final class DesktopPushedSourceTests: XCTestCase {
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-problem", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("On Maya’s iPhone: Health access was turned off.", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-steps", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Open Settings on the iPhone", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Turn it back on in the Health app.", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-remove", in: hosting))
             XCTAssertNil(
                 try DesktopAccessibilityDriver.elements(in: hosting).first { $0.accessibilityIdentifier() == "source-settings-collect" },

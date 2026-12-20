@@ -20,8 +20,7 @@ struct DesktopPreparingStep: View {
                     Text("\(Self.size(downloaded)) of \(Self.size(total))").monospacedDigit()
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 } else {
-                    ProgressView().progressViewStyle(.linear)
-                    Text("Getting ready…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    DesktopActivityIndicator("Getting ready…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
             }
             .padding(DesktopDesignTokens.Space.regular)

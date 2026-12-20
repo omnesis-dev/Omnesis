@@ -11,6 +11,11 @@ The existing library must be encrypted and linked to the same Omnesis account.
 collector on this Mac. You can still choose to collect. Creating a separate
 library starts empty and keeps the command-line installation independent.
 
+If you choose background collection, the two approvals cover library access
+and background syncing separately. Setup counts sources across the library.
+A paired phone stays checked while offline. Expand a source warning for steps
+on the affected computer and open technical details for diagnostics.
+
 In **Assistants → Access levels**, create a level or open an existing one.
 Choose a source account and use the filter button beside it to share only
 selected items or hide them. The available choices depend on the source.

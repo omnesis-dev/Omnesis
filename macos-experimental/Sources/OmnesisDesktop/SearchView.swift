@@ -129,7 +129,7 @@ struct DesktopSearchView: View {
                 .padding(.bottom, DesktopDesignTokens.Layout.pageMargin)
                 .frame(maxWidth: .infinity)
             }.accessibilityIdentifier("library-search-error-scroll")
-        } else if searching, results.isEmpty {
+        } else if searching {
             DesktopLoadingRows(count: 5)
                 .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth)
                 .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
@@ -213,7 +213,7 @@ struct DesktopSearchView: View {
     }
 
     private func search() async {
-        guard let context, context.isCurrent else { return }
+        guard !Task.isCancelled, let context, context.isCurrent else { return }
         let searched = trimmedQuery
         guard !searched.isEmpty else { return }
         let attempt = UUID()

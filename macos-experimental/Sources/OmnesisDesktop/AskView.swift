@@ -266,8 +266,11 @@ private struct DesktopAskContent: View {
                     // Loaded cursor pages remain materialized so native row anchors survive a prepend.
                     // Further pages are requested only when their header enters the viewport.
                     VStack(alignment: .leading, spacing: 28) {
+                        if chat.opening, engine.turns.isEmpty {
+                            DesktopLoadingRows(count: 4, style: .chat).accessibilityLabel("Opening conversation")
+                        }
                         if engine.hasOlderMessages {
-                            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
+                            DesktopActivityIndicator().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
                                 .onGeometryChange(for: Bool.self) { geometry in
                                     guard let height = geometry.bounds(of: .named("chat-scroll"))?.height, height > 0 else { return false }
                                     let frame = geometry.frame(in: .named("chat-scroll"))
@@ -359,7 +362,7 @@ private struct DesktopAskContent: View {
     private var notices: some View {
         Group {
             if chat.opening {
-                ProgressView("Opening conversation…").controlSize(.small)
+                if !engine.transcriptLoading || !engine.turns.isEmpty { DesktopActivityIndicator("Opening conversation…").controlSize(.small) }
             } else if let failure = chat.terminalFailure {
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(failure).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)

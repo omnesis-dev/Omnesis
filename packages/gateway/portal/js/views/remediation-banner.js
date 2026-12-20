@@ -25,9 +25,9 @@ export function RemediationCard({ group, deviceName, device }) {
   const steps = [...remediation.steps];
   if (remediation.restartRequired) steps.push(t("content.remediation.restartCollector"));
   return html`
-    <div class="sources-banner-v2 needs-access">
+    <details class="sources-banner-v2 needs-access">
+      <summary><strong>${t("content.remediation.summaryOnDevice", { summary: remediation.summary, device: deviceName })}</strong></summary>
       <div class="reauth-banner-text">
-        <strong>${t("content.remediation.summaryOnDevice", { summary: remediation.summary, device: deviceName })}</strong>
         <div class="reauth-banner-sources">
           ${t("content.remediation.sourcesWaiting", { count: affectedSourceIds.length, noun: t(affectedSourceIds.length === 1 ? "content.reauth.sourceSingular" : "content.reauth.sourcePlural") })}${" "}
           ${affectedSourceIds.map((id, i) => html`
@@ -52,7 +52,7 @@ export function RemediationCard({ group, deviceName, device }) {
           </div>
         `}
       </div>
-    </div>
+    </details>
   `;
 }
 

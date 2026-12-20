@@ -50,7 +50,6 @@ struct OmnesisDesktopApp: App {
 
 struct DesktopRootView: View {
     @Environment(DesktopStore.self) private var store
-    @State private var columns = NavigationSplitViewVisibility.all
     /// The person asked not to be reminded on every page that this Mac sleeps; Setup still says so.
     @AppStorage(DesktopSetupRepair.powerReminderKey) private var powerReminderOff = false
     private var accessHealth: DesktopSourceHealthMonitor {
@@ -159,32 +158,30 @@ struct DesktopRootView: View {
     }
 
     private var libraryNavigation: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        DesktopLibrarySplit(place: store.destination ?? DesktopStore.Destination.ask) {
             DesktopSidebar()
                 .navigationSplitViewColumnWidth(min: 180, ideal: 216, max: 276)
                 .background(DesktopTheme.sidebar)
         } detail: {
-            DesktopLibraryStack(place: store.destination ?? .ask) {
+            VStack(spacing: 0) {
+                // The strips have a row of their own above the page, so no column of a page ever starts or
+                // scrolls under them.
                 VStack(spacing: 0) {
-                    // The strips have a row of their own above the page, so no column of a page ever starts or
-                    // scrolls under them.
-                    VStack(spacing: 0) {
-                        prerequisiteBanners
-                        DesktopApprovalStrip()
-                        failureBanner
-                    }
-                    .padding(.bottom, showsStrips ? DesktopDesignTokens.Space.medium : 0)
-                    .zIndex(1)
-                    page.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(DesktopTheme.canvas)
-                    .modifier(DesktopRootPages())
-                    // Choosing another sidebar place starts that place fresh: its root is a new page,
-                    // and the pages pushed over the previous place go with it. The stack itself, the
-                    // split view's detail column, stays the same.
-                    .id(store.destination ?? .ask)
-            }
-        }.navigationSplitViewStyle(.balanced).navigationTitle("Omnesis")
+                    prerequisiteBanners
+                    DesktopApprovalStrip()
+                    failureBanner
+                }
+                .padding(.bottom, showsStrips ? DesktopDesignTokens.Space.medium : 0)
+                .zIndex(1)
+                page.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(DesktopTheme.canvas)
+                .modifier(DesktopRootPages())
+                // Choosing another sidebar place starts that place fresh: its root is a new page,
+                // and the pages pushed over the previous place go with it. The stack itself, the
+                // split view's detail column, stays the same.
+                .id(store.destination ?? .ask)
+        }.navigationTitle("Omnesis")
     }
 
     /// Whether any strip shows above the page.
@@ -237,28 +234,27 @@ struct DesktopSidebarLabel: View {
     var body: some View {
         let selected = prominence == .increased
         Label {
-            Text(title).foregroundStyle(selected ? Color.white : Color(nsColor: .labelColor))
+            Text(title).foregroundStyle(selected ? Color.white : DesktopTheme.secondary)
         } icon: {
-            Image(systemName: symbol).foregroundStyle(selected ? Color.white : Color(nsColor: .secondaryLabelColor))
+            Image(systemName: symbol).foregroundStyle(selected ? Color.white : DesktopTheme.tertiary)
         }
-        .font(DesktopDesignTokens.Typography.navigation)
+        .font(DesktopDesignTokens.Typography.secondary)
     }
 }
 
 /// Pages any place in the app can open: access, recovery protection, removal and runtime questions.
 private struct DesktopRootPages: ViewModifier {
-    @Environment(\.desktopLibraryNavigator) private var navigator
     @Environment(DesktopStore.self) private var store
 
     func body(content: Content) -> some View {
         @Bindable var store = store
         content
-            .desktopPage(isPresented: $store.presentAccess, navigator: navigator) {
+            .desktopPage(isPresented: $store.presentAccess) {
                 DesktopAccessCoach().environment(store)
             }
             .onChange(of: store.presentAccess) { if !store.presentAccess { store.accessFocus = nil } }
-            .desktopPage(isPresented: $store.presentRecovery, navigator: navigator) { DesktopRecoveryView().environment(store) }
-            .desktopPage(isPresented: $store.presentRemoval, navigator: navigator) { DesktopRemovalView().environment(store) }
+            .desktopPage(isPresented: $store.presentRecovery) { DesktopRecoveryView().environment(store) }
+            .desktopPage(isPresented: $store.presentRemoval) { DesktopRemovalView().environment(store) }
             // Setup shows its questions on the page; only an open library asks on a page of its own.
             .desktopPage(item: store.state.canOpenLibrary ? $store.interaction : .constant(nil)) { interaction in
                 RuntimeInteractionView(interaction: interaction).environment(store)

@@ -237,7 +237,7 @@ struct DesktopBackupsView: View {
 
     private func downloadProgress(_ artifact: DesktopArtifact) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
-            ProgressView().controlSize(.small)
+            DesktopActivityIndicator().controlSize(.small)
             Text("Saving a copy… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file))")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             Spacer()

@@ -154,7 +154,7 @@ struct DesktopDirectSessionView: View {
     private var deleteButton: some View {
         Button(role: .destructive) { confirmingDelete = true } label: {
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                if runner.isWorking("delete") { ProgressView().controlSize(.small) }
+                if runner.isWorking("delete") { DesktopActivityIndicator().controlSize(.small) }
                 Text(runner.isWorking("delete") ? "Deleting…" : "Delete Transcript…")
             }
         }
@@ -195,7 +195,7 @@ struct DesktopDirectSessionView: View {
     private func record(_ event: DirectAuditEventSummary) -> some View {
         switch model.payloads[event.id] {
         case nil:
-            ProgressView().controlSize(.small)
+            DesktopLoadingRows(count: 3, style: .detail)
         case .failure(let error)?:
             DesktopInlineFailure(message: error.errorDescription ?? "This call’s record could not be read.")
         case .success(let detail)?:

@@ -30,8 +30,8 @@ struct DesktopSetupChecklist: View {
     }
 
     var body: some View {
-        let localCount = store.localCollectionSources.count
-        let localDetail = sourceDetail(localCount)
+        let libraryCount = store.sources.count
+        let libraryDetail = sourceDetail(libraryCount)
         let phone = phoneStatus
         DesktopPage(title: "Setup", width: DesktopDesignTokens.Layout.readingWidth) {
             hero
@@ -51,11 +51,11 @@ struct DesktopSetupChecklist: View {
                     if !store.state.usesLibraryOnly {
                         DesktopIconTile(
                             title: "Add your sources",
-                            detail: localDetail,
+                            detail: libraryDetail,
                             art: DesktopIdentityArt(symbol: "square.stack.3d.up"),
-                            selected: localCount > 0
+                            selected: libraryCount > 0
                         ) { store.destination = .sources }
-                            .accessibilityValue(localDetail)
+                            .accessibilityValue(libraryDetail)
                             .accessibilityIdentifier("setup-sources")
                     }
                     if !offerChatGPT {
@@ -72,7 +72,7 @@ struct DesktopSetupChecklist: View {
                         title: "Connect your phone",
                         detail: phone.detail,
                         art: DesktopIdentityArt(symbol: "iphone"),
-                        selected: phone.connected
+                        selected: phone.paired
                     ) { store.destination = .devices }
                         .accessibilityValue(phone.detail)
                         .accessibilityIdentifier("setup-iphone")
@@ -144,7 +144,7 @@ struct DesktopSetupChecklist: View {
 
     private func sourceDetail(_ count: Int) -> String {
         if count == 0 { return "Mail, messages, notes and more" }
-        return count == 1 ? "1 source on this Mac" : "\(count) sources on this Mac"
+        return count == 1 ? "1 source in your library" : "\(count) sources in your library"
     }
 
     @ViewBuilder private var invitation: some View {
@@ -174,13 +174,14 @@ struct DesktopSetupChecklist: View {
         return "Choose a model for Ask"
     }
 
-    private var phoneStatus: (detail: String, connected: Bool) {
+    private var phoneStatus: (detail: String, paired: Bool) {
         let devices = phones
+        let paired = devices.contains { $0.needsPairing != true && $0.revokedAt == nil }
         if devices.contains(where: { $0.needsPairing == true }) {
-            return (devices.count == 1 ? "Your phone needs to reconnect" : "A phone needs to reconnect", false)
+            return (devices.count == 1 ? "Your phone needs to reconnect" : "A phone needs to reconnect", paired)
         }
         if devices.contains(where: { $0.online == true }) { return ("Connected", true) }
-        if !devices.isEmpty { return ("Paired, not online now", false) }
+        if !devices.isEmpty { return ("Paired, currently offline", true) }
         return ("Take your library with you", false)
     }
 

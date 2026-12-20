@@ -52,7 +52,7 @@ struct DesktopSetupProgressView: View {
     @ViewBuilder private func mark(_ state: DesktopSetupProgress.StepState) -> some View {
         switch state {
         case .done: Image(systemName: "checkmark.circle.fill").font(.system(size: 16)).foregroundStyle(DesktopTheme.success)
-        case .current: ProgressView().controlSize(.small)
+        case .current: DesktopActivityIndicator().controlSize(.small)
         case .upcoming: Image(systemName: "circle").font(.system(size: 16)).foregroundStyle(DesktopTheme.decorative)
         }
     }

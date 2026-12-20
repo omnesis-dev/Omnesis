@@ -255,7 +255,11 @@ extension DesktopSourceSettingsView {
         case .some:
             // Omnesis retries a background failure itself; Collect now under Manage stays available. A
             // phone, or a computer the Mac can't reach, fixes it there: the steps say how.
-            problemCard(problem, attention: status?.kind == .attention, icon: icon)
+            DesktopSourceProblemCard(
+                problem: problem, device: problem?.deviceId.map(deviceName), name: name,
+                icon: icon, attention: status?.kind == .attention, overview: false
+            ) { EmptyView() }
+            .accessibilityIdentifier("source-settings-problem")
         case nil:
             if policy(source).historical {
                 DesktopStatusCard(
@@ -274,33 +278,6 @@ extension DesktopSourceSettingsView {
                 }
             }
         }
-    }
-
-    private func problemCard(_ problem: DesktopSourceProblem?, attention: Bool, icon: AnyView) -> some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            DesktopStatusCard(
-                kind: attention ? .attention : .failed,
-                title: attention ? "\(name) needs permission" : "\(name) stopped collecting",
-                message: problem.map { $0.summary(device: $0.deviceId.map(deviceName)) } ?? "Omnesis keeps trying on its own.",
-                icon: icon
-            )
-            if let problem, !problem.steps.isEmpty || problem.executable != nil {
-                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-                    ForEach(Array(problem.steps.enumerated()), id: \.offset) { index, step in
-                        Text("\(index + 1). \(step)").fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let executable = problem.executable {
-                        Text("Program to allow: \(executable)").font(DesktopDesignTokens.Typography.secondary.monospaced())
-                    }
-                }
-                .font(DesktopDesignTokens.Typography.secondary)
-                .textSelection(.enabled)
-                .padding(.horizontal, DesktopDesignTokens.Space.regular)
-                .accessibilityIdentifier("source-settings-steps")
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("source-settings-problem")
     }
 
     private func stats(_ source: DesktopSource) -> some View {
@@ -585,7 +562,7 @@ struct DesktopSourceMoveConfirmation: View {
                 Button("Keep it where it is", role: .cancel) { flow.pendingMove = nil }.disabled(flow.busy)
                     .accessibilityIdentifier("source-move-keep")
                 Spacer()
-                if flow.busy { ProgressView().controlSize(.small).accessibilityLabel("Moving") }
+                if flow.busy { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Moving") }
                 Button("Move") { Task { await flow.confirmMove()
                     await store.refresh(reportFailure: false)
                 } }

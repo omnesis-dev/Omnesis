@@ -102,7 +102,7 @@ struct DesktopRemovalView: View {
                     Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.buttonStyle(DesktopButtonStyle())
                 }
                 Spacer()
-                if store.busy || awaitingPlan { ProgressView().controlSize(.small) }
+                if store.busy || awaitingPlan { DesktopActivityIndicator().controlSize(.small) }
                 Button("Cancel") { dismiss() }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
                 Button(eraseData ? "Erase and Remove…" : "Remove Omnesis…", role: .destructive) { review() }
                     .buttonStyle(DesktopButtonStyle(primary: true))
@@ -151,7 +151,7 @@ struct DesktopRemovalView: View {
                 DesktopStatusCard(kind: .failed, title: localFailure).accessibilityIdentifier("removal-error")
             }
             HStack(spacing: DesktopDesignTokens.Space.medium) {
-                if movingApplication { ProgressView().controlSize(.small) }
+                if movingApplication { DesktopActivityIndicator().controlSize(.small) }
                 Spacer()
                 Button("Keep the App") { dismiss() }.buttonStyle(DesktopButtonStyle())
                 if outcome.finished {

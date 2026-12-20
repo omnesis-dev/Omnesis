@@ -264,8 +264,10 @@ struct DesktopOwnerChooserView: View {
                 DesktopSearchField(prompt: "Search people", text: $query, focused: $focused, identifier: "owner-search") {}
                     .frame(maxWidth: 420)
                 let candidates = people.people.filter { $0.id != current }
-                if !people.loaded {
-                    DesktopLoadingRows(count: 5)
+                if !people.matches(query: query, context: context) {
+                    DesktopLoadingRows(count: 5, style: .people)
+                } else if let failure = people.failure {
+                    DesktopInlineFailure(message: failure)
                 } else if candidates.isEmpty {
                     DesktopEmptyState(symbol: "person.crop.circle.badge.questionmark", title: "No one matches",
                                       message: "Try part of a name, an email address or a phone number, or enter yours above.")

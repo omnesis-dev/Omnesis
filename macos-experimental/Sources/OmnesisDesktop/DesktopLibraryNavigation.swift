@@ -57,12 +57,16 @@ final class DesktopLibraryNavigator {
     private(set) var flagPages: [(id: UUID, depth: Int)] = []
 
     func flagPageShown(_ id: UUID) {
-        flagPages.removeAll { $0.id == id }
-        flagPages.append((id, path.count))
+        // A layout pass can deliver another appearance for the current page. Publishing
+        // a new front page during that pass would invalidate its Back controls again.
+        let depth = path.count
+        guard !flagPages.contains(where: { $0.id == id && $0.depth == depth }) else { return }
+        flagPages = flagPages.filter { $0.id != id } + [(id: id, depth: depth)]
     }
 
     func flagPageHidden(_ id: UUID) {
-        flagPages.removeAll { $0.id == id }
+        guard let index = flagPages.firstIndex(where: { $0.id == id }) else { return }
+        flagPages.remove(at: index)
     }
 
     /// Whether the library page for `route` is the page in front.
@@ -85,6 +89,27 @@ extension EnvironmentValues {
     var desktopLibraryNavigator: DesktopLibraryNavigator? {
         get { self[DesktopLibraryNavigatorKey.self] }
         set { self[DesktopLibraryNavigatorKey.self] = newValue }
+    }
+}
+
+/// Place the navigator above the split view. A destination in its detail column can be
+/// hosted outside the stack's own environment. All pages must share this window's navigator,
+/// including the pages pushed by a flag from another pushed page.
+struct DesktopLibrarySplit<Sidebar: View, Detail: View>: View {
+    @State private var navigator = DesktopLibraryNavigator()
+    @State private var columns = NavigationSplitViewVisibility.all
+    let place: AnyHashable
+    @ViewBuilder var sidebar: () -> Sidebar
+    @ViewBuilder var detail: () -> Detail
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            sidebar()
+        } detail: {
+            DesktopLibraryStack(place: place, navigator: navigator, root: detail)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .environment(\.desktopLibraryNavigator, navigator)
     }
 }
 

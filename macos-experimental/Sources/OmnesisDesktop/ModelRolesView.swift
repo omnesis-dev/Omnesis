@@ -227,7 +227,7 @@ struct DesktopModelCapabilityPage: View {
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.medium)
-                if applying == choice.id { ProgressView().controlSize(.small) }
+                if applying == choice.id { DesktopActivityIndicator().controlSize(.small) }
                 else if selected {
                     Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(DesktopTheme.accent)
                         .accessibilityLabel("In use")
@@ -257,7 +257,7 @@ struct DesktopModelCapabilityPage: View {
             detail: role == "agent" ? "Search keeps working; Omnesis won’t write answers." : "This work is skipped.",
             action: off || applying != nil ? nil : { model.context?.run { _ in await apply(nil) } }
         ) {
-            if applying == "none" { ProgressView().controlSize(.small) }
+            if applying == "none" { DesktopActivityIndicator().controlSize(.small) }
             else if off { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(DesktopTheme.accent) }
         }
         .accessibilityIdentifier("model-choice-\(role)-none")

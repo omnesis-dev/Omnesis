@@ -1033,6 +1033,53 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertNil(flow.error)
     }
 
+    func testMoveOpensFromSourceSettingsAndBackDoesNotTransferOwnership() async throws {
+        let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"other","multiDeviceMode":"exclusive","config":{}}"#
+        let fixture = try fixture { request in
+            XCTAssertEqual(request.httpMethod, "GET", "Opening and leaving setup must never change ownership")
+            if request.url?.path == "/admin/sources/fixture-source" {
+                return #"{"source":\#(source),"revision":"\#(String(repeating: "a", count: 64))"}"#
+            }
+            if request.url?.path == "/admin/sources" { return #"{"items":[\#(source)]}"# }
+            return #"{"items":[]}"#
+        }
+        defer { fixture.close() }
+        let store = DesktopStore.preview()
+        store.api = fixture.api
+        let flow = try DesktopSourceSettingsFlow(
+            source: decode(DesktopSource.self, source), descriptor: basicDescriptor(), api: fixture.api
+        )
+        try await checkDesktopNestedPage(
+            DesktopSourceSettingsView(flow: flow), store: store,
+            action: "source-settings-move-local", destination: "Move Invented"
+        )
+    }
+
+    func testSetupShowsMoveConfirmationWithoutCancellingThePendingAccount() async throws {
+        let fixture = try fixture { request in
+            XCTFail("Showing the move confirmation must not send \(request.httpMethod ?? "a request")")
+            return "{}"
+        }
+        defer { fixture.close() }
+        let store = DesktopStore.preview()
+        store.api = fixture.api
+        let flow = try DesktopSourceFlow(descriptor: basicDescriptor(), api: fixture.api)
+        await flow.prepareSelectedDevice()
+        XCTAssertEqual(flow.descriptorDeviceId, "local")
+        flow.pendingMove = try decode(
+            DesktopSourceSettingsSnapshot.self,
+            #"{"source":{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"other","multiDeviceMode":"exclusive","config":{}},"revision":"\#(String(repeating: "a", count: 64))"}"#
+        )
+        try await DesktopSnapshotRenderer.render(
+            SourceSetupView(flow: flow).environment(store),
+            name: "source-setup-confirm-move", size: CGSize(width: 760, height: 460)
+        ) { hosting in
+            XCTAssertNotNil(flow.pendingMove)
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("source-move-keep", in: hosting).isAccessibilityEnabled())
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("source-move-confirm", in: hosting).isAccessibilityEnabled())
+        }
+    }
+
     func testExclusiveMoveRequiresConfirmationAndLostReplyCannotResumeAPausedSource() async throws {
         let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":false,"deviceId":"other","multiDeviceMode":"exclusive","config":{"opaque":"keep"}}"#
         var moved = false

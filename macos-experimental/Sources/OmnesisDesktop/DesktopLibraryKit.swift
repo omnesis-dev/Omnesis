@@ -39,7 +39,10 @@ extension DesktopStore {
 enum DesktopFriendlyDate {
     static func parse(_ iso: String?) -> Date? {
         guard let iso, !iso.isEmpty else { return nil }
-        return NotesTime.date(fromISO: iso)
+        // List layout can ask for hundreds of dates in one pass. The value-style parser
+        // avoids allocating one or two ICU formatters for each visible timestamp.
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: iso.contains("."))
+        return (try? format.parse(iso)) ?? NotesTime.date(fromISO: iso)
     }
 
     static func date(milliseconds: Int64?) -> Date? {
@@ -248,7 +251,7 @@ struct DesktopFilterChip: View {
     }
 }
 
-/// A large rounded search field that submits on Return.
+/// A rounded search field that submits on Return.
 struct DesktopSearchField: View {
     let prompt: String
     @Binding var text: String
@@ -260,7 +263,7 @@ struct DesktopSearchField: View {
         HStack(spacing: DesktopDesignTokens.Space.small) {
             Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(DesktopTheme.secondary)
                 .accessibilityHidden(true)
-            TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 16))
+            TextField(prompt, text: $text).textFieldStyle(.plain).font(DesktopDesignTokens.Typography.body)
                 .focused(focused).onSubmit(onSubmit)
                 .accessibilityLabel(prompt).accessibilityIdentifier(identifier)
             if !text.isEmpty {
@@ -269,7 +272,7 @@ struct DesktopSearchField: View {
                 }.buttonStyle(.plain).accessibilityLabel("Clear")
             }
         }
-        .padding(.horizontal, DesktopDesignTokens.Space.medium).frame(height: 40)
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).frame(height: DesktopDesignTokens.Control.height)
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(
             focused.wrappedValue ? DesktopTheme.accent.opacity(0.7) : DesktopTheme.border, lineWidth: focused.wrappedValue ? 2 : 1

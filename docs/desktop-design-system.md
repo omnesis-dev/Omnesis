@@ -93,8 +93,8 @@ available width. Page margins are normally 24, compact margins 16 and generous
 margins 32. Do not apply one maximum width to every screen or scale the whole
 interface to fit. Native scrolling, wrapping and window resizing handle space.
 
-The sidebar stays compact and resizable. It uses neutral selection and the
-existing modest template brand mark. Keep native `NavigationSplitView` and
+The sidebar stays compact and resizable. It uses native selection, an accent-coloured mark and quieter, smaller
+conversation titles. Preserve strong contrast for unread and selected rows. Keep native `NavigationSplitView` and
 `List` selection, keyboard behavior and collapse affordances. Window traffic
 lights, dragging, toolbars, full-screen and resizing remain system-owned.
 

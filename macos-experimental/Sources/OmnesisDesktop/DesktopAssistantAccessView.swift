@@ -151,7 +151,7 @@ struct DesktopAssistantAccessView: View {
                 VStack(alignment: .trailing, spacing: DesktopDesignTokens.Space.xSmall) {
                     Button(role: .destructive) { confirmingDisconnect = true } label: {
                         HStack(spacing: DesktopDesignTokens.Space.small) {
-                            if runner.isWorking("disconnect") { ProgressView().controlSize(.small) }
+                            if runner.isWorking("disconnect") { DesktopActivityIndicator() }
                             Text(runner.isWorking("disconnect") ? "Disconnecting…" : "Disconnect…")
                         }
                     }
@@ -196,14 +196,20 @@ struct DesktopAssistantApprovalPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-            Picker("Approvals in the assistant’s app", selection: Binding(
-                get: { choice ?? .form }, set: { choice = $0 }
-            )) {
-                Text("Show the answer there").tag(AccessMcpElicitation.form)
-                Text("Link to Omnesis only").tag(AccessMcpElicitation.link)
-                Text("Off").tag(AccessMcpElicitation.disabled)
+            LabeledContent {
+                Picker("Approvals in the assistant’s app", selection: Binding(
+                    get: { choice ?? .form }, set: { choice = $0 }
+                )) {
+                    Text("Show the answer there").tag(AccessMcpElicitation.form)
+                    Text("Link to Omnesis only").tag(AccessMcpElicitation.link)
+                    Text("Off").tag(AccessMcpElicitation.disabled)
+                }
+                .accessibilityIdentifier("assistant-access-approvals")
+                .labelsHidden()
+            } label: {
+                Text("Approvals in the assistant’s app").font(DesktopDesignTokens.Typography.body.weight(.medium))
             }
-            .accessibilityIdentifier("assistant-access-approvals")
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text(detail)
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -216,13 +222,19 @@ struct DesktopAssistantWatchPicker: View {
     @Binding var choice: AccessWatchApproval
 
     var body: some View {
-        Picker("Watches", selection: $choice) {
-            Text("Keeps no watches").tag(AccessWatchApproval.off)
-            Text("Keeps watches you approve").tag(AccessWatchApproval.ask)
-            Text("Keeps watches your privacy policy allows").tag(AccessWatchApproval.policy)
+        LabeledContent {
+            Picker("Watches", selection: $choice) {
+                Text("Keeps no watches").tag(AccessWatchApproval.off)
+                Text("Keeps watches you approve").tag(AccessWatchApproval.ask)
+                Text("Keeps watches your privacy policy allows").tag(AccessWatchApproval.policy)
+            }
+            .accessibilityIdentifier("assistant-access-watches")
+            .labelsHidden()
+        } label: {
+            Text("Watches").font(DesktopDesignTokens.Typography.body.weight(.medium))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(DesktopDesignTokens.Space.medium)
-        .accessibilityIdentifier("assistant-access-watches")
     }
 }
 

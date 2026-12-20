@@ -47,7 +47,7 @@ struct DesktopPersonView: View {
             if let person = model.person {
                 sections(person)
             } else if !model.loaded {
-                DesktopLoadingRows(count: 4)
+                DesktopLoadingRows(count: 4, style: .people)
             }
         }
         .task(id: "\(selection.id):\(store.apiContextEpoch)") {

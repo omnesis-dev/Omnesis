@@ -110,7 +110,7 @@ final class DesktopHostedChatFlowTests: XCTestCase {
             (try? DesktopAccessibilityDriver.element("sidebar-conversation-fixture-conversation", in: hosting)) != nil
         }
         XCTAssertTrue(try DesktopAccessibilityDriver.contains("Fictional conversation", in: hosting))
-        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Conversations", in: hosting))
+        XCTAssertNotNil(try DesktopAccessibilityDriver.element("sidebar-conversations-search", in: hosting))
         XCTAssertNil(try? DesktopAccessibilityDriver.element("chat-history", in: hosting), "The sidebar replaces the history button")
         stage = "checking setup banner reserves space above the brand and the conversation list"
         DesktopSnapshotRenderer.assertOwnedWindowChrome(window)

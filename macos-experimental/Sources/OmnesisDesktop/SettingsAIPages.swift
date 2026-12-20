@@ -144,7 +144,7 @@ struct DesktopChatGPTSignInPage: View {
             }
             if actions.isWorking("sign-out") {
                 HStack(spacing: DesktopDesignTokens.Space.small) {
-                    ProgressView().controlSize(.small)
+                    DesktopActivityIndicator().controlSize(.small)
                     Text("Signing out…").font(DesktopDesignTokens.Typography.secondary)
                 }
                 .accessibilityIdentifier("chatgpt-signing-out")

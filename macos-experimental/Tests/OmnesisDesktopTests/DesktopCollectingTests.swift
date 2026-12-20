@@ -31,6 +31,7 @@ final class DesktopCollectingTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Just use Omnesis here", in: view))
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("join-sign-in", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("same Omnesis account", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Two steps in your browser", in: view))
             for jargon in ["collector", "client", "gateway"] {
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains(jargon, in: view), "No jargon: \(jargon)")
             }

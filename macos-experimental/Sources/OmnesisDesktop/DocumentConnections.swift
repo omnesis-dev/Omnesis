@@ -230,10 +230,7 @@ struct DesktopDocumentTimeline: View {
                     events(trail.events)
                 }
             } else {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("Building the timeline…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
+                DesktopLoadingRows(count: 3, style: .compact).accessibilityLabel("Building the timeline…")
             }
         }
         .accessibilityIdentifier("document-timeline")

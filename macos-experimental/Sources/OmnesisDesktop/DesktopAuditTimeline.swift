@@ -173,10 +173,10 @@ struct DesktopAuditTimelineContent: View {
         let window = timeline.window(for: kind)
         let rows = DesktopAuditFeed.entries(window, filter: narrowing)
         let waiting = DesktopAuditFeed.waiting(timeline)
+        controls
         if !timeline.isLoaded(kind) {
             DesktopLoadingRows(count: 5)
         } else {
-            controls
             failures
             if !waiting.isEmpty {
                 DesktopSection(title: "Waiting for you") {
@@ -274,7 +274,7 @@ struct DesktopAuditTimelineContent: View {
         let loading = window.next.contains { timeline.stream($0).loadingMore }
         return Button { loadOlder(kind) } label: {
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                if loading { ProgressView().controlSize(.small) }
+                if loading { DesktopActivityIndicator().controlSize(.small) }
                 Text(loading ? "Loading older activity…" : "Load Older Activity")
             }
         }

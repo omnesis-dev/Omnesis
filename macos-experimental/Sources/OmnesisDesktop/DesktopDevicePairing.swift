@@ -698,7 +698,7 @@ struct DesktopPhonePairingView: View {
             } else {
                 // The code's own place holds its progress until it appears.
                 VStack(spacing: DesktopDesignTokens.Space.medium) {
-                    ProgressView().controlSize(.large)
+                    DesktopActivityIndicator().controlSize(.large)
                     Text(waitingMessage).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("phone-pairing-waiting")

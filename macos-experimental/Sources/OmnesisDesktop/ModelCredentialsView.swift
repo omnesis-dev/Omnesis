@@ -174,7 +174,7 @@ struct DesktopAIKeyPage: View {
                         .keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("model-credential-cancel-" + identifierKey)
                     }
-                    if working { ProgressView().controlSize(.small) }
+                    if working { DesktopActivityIndicator().controlSize(.small) }
                 }
             }
         }

@@ -133,6 +133,7 @@ enum DesktopStatusKind: Equatable {
 
 /// Icon and colour together, never colour alone.
 struct DesktopStatusBadge: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let kind: DesktopStatusKind
     let label: String
     var compact = false
@@ -140,7 +141,7 @@ struct DesktopStatusBadge: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: kind.symbol).font(.system(size: compact ? 11 : 12, weight: .semibold))
-                .symbolEffect(.pulse, isActive: kind == .working)
+                .symbolEffect(.pulse, isActive: !reduceMotion && kind == .working)
             Text(label).font(compact ? DesktopDesignTokens.Typography.caption.weight(.medium) : DesktopDesignTokens.Typography.metadata.weight(.medium))
                 .lineLimit(1)
         }
@@ -484,27 +485,6 @@ extension DesktopEmptyState where Actions == EmptyView {
     }
 }
 
-/// Placeholder rows in the shape of the content while it loads.
-struct DesktopLoadingRows: View {
-    var count = 4
-    var body: some View {
-        DesktopRowGroup {
-            ForEach(0 ..< count, id: \.self) { index in
-                if index > 0 { DesktopRowSeparator() }
-                HStack(spacing: DesktopDesignTokens.Space.medium) {
-                    RoundedRectangle(cornerRadius: 6).fill(DesktopTheme.selected).frame(width: 24, height: 24)
-                    VStack(alignment: .leading, spacing: 6) {
-                        RoundedRectangle(cornerRadius: 3).fill(DesktopTheme.selected).frame(width: 180, height: 10)
-                        RoundedRectangle(cornerRadius: 3).fill(DesktopTheme.hover).frame(width: 120, height: 8)
-                    }
-                    Spacer()
-                }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 12)
-            }
-        }
-        .accessibilityLabel("Loading")
-    }
-}
-
 // MARK: - In-window pages
 
 extension View {
@@ -515,21 +495,13 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
-        modifier(DesktopPagePresenter(isPresented: isPresented, page: content))
-            .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
-                if wasShown, !isShown { onDismiss?() }
-            }
-    }
-
-    /// A root that already has the navigator can register its destination directly. Stacking
-    /// environment-reading presenters on the store's flags can loop during split-view layout.
-    func desktopPage(
-        isPresented: Binding<Bool>,
-        navigator: DesktopLibraryNavigator?,
-        @ViewBuilder content: @escaping () -> some View
-    ) -> some View {
+        // Keep registration independent of the environment. Stacking environment-reading
+        // presenters on a pushed page can repeatedly invalidate split-view layout on macOS.
         navigationDestination(isPresented: isPresented) {
-            DesktopFlagPage(navigator: navigator, close: { isPresented.wrappedValue = false }, page: content())
+            DesktopFlagPage(close: { isPresented.wrappedValue = false }, page: content())
+        }
+        .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
+            if wasShown, !isShown { onDismiss?() }
         }
     }
 
@@ -558,29 +530,16 @@ extension View {
     }
 }
 
-/// A page pushed by a flag. It carries the library navigator of the page that presents it: in the
-/// split view's detail column a pushed page does not inherit the environment set around the stack.
-private struct DesktopPagePresenter<Page: View>: ViewModifier {
-    @Environment(\.desktopLibraryNavigator) private var navigator
-    let isPresented: Binding<Bool>
-    let page: () -> Page
-
-    func body(content: Content) -> some View {
-        content.desktopPage(isPresented: isPresented, navigator: navigator, content: page)
-    }
-}
-
 /// Tells the navigator while it shows, and reads whether it is in front in its own body, so
 /// opening a library page redraws this page alone and never the destination that presents it.
 private struct DesktopFlagPage<Page: View>: View {
-    let navigator: DesktopLibraryNavigator?
+    @Environment(\.desktopLibraryNavigator) private var navigator
     let close: () -> Void
     let page: Page
     @State private var id = UUID()
 
     var body: some View {
         page.desktopPushedPage(inFront: navigator?.isInFront(flagPage: id) ?? true, back: close)
-            .environment(\.desktopLibraryNavigator, navigator)
             .onAppear { navigator?.flagPageShown(id) }
             .onDisappear { navigator?.flagPageHidden(id) }
     }

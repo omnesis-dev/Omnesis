@@ -42,6 +42,23 @@ describe("RemediationCard", () => {
     expect(text).toContain("/opt/example/bin/node");
   });
 
+  test("keeps only the required action and target device visible until expanded", () => {
+    const card = RemediationCard({
+      group: {
+        deviceId: "desk",
+        affectedSourceIds: ["files:work"],
+        remediation: { summary: "Grant access", steps: ["Open Settings."] },
+      },
+      deviceName: "Studio",
+    });
+    expect(card.type).toBe("details");
+    expect(card.props.open).toBeFalsy();
+    const [heading, explanation] = card.props.children;
+    expect(heading.type).toBe("summary");
+    expect(collectText(heading)).toBe("Grant access on Studio");
+    expect(collectText(explanation)).toContain("Open Settings.");
+  });
+
   test("omits the executable and the restart when the remedy has neither", () => {
     const text = collectText(
       RemediationCard({

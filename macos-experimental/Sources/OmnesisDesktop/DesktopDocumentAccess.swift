@@ -23,6 +23,7 @@ struct DesktopDocumentAccessLink: View {
 }
 
 struct DesktopDocumentAccessPage: View {
+    @Environment(DesktopStore.self) private var store
     let client: DesktopFilterClient
     let documentId: String
     let sourceId: String
@@ -38,7 +39,10 @@ struct DesktopDocumentAccessPage: View {
                     Text(audit.title.isEmpty ? "Untitled document" : audit.title)
                         .font(DesktopDesignTokens.Typography.section)
                         .foregroundStyle(DesktopTheme.ink)
-                    Text(audit.sourceLine)
+                    HStack {
+                        DesktopIdentityIcon(art: store.sourceIdentity(sourceId).art, size: 20)
+                        Text(audit.sourceLine)
+                    }
                     Text(audit.notes.answer)
                     Text(audit.notes.owner)
                 }
@@ -48,17 +52,26 @@ struct DesktopDocumentAccessPage: View {
                     Text("There are no access levels, so no assistant can read this document.")
                 }
                 ForEach(audit.levels) { level in
-                    DesktopSection(title: level.name) {
-                        Text(level.agents.isEmpty ? "No connections" : level.agents.map {
-                            $0.kind == "device" ? "\($0.name) (integration)" : $0.name
-                        }.joined(separator: ", "))
-                        .font(DesktopDesignTokens.Typography.secondary)
-                        .foregroundStyle(DesktopTheme.secondary)
-                        DesktopRowGroup {
-                            verdict("Use for answers", level.answer)
-                            DesktopRowSeparator()
-                            verdict("Read the original", level.direct)
+                    DesktopRowGroup {
+                        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                            Text(level.name).font(DesktopDesignTokens.Typography.section)
+                            if level.agents.isEmpty { Text("No connections").foregroundStyle(DesktopTheme.secondary) }
+                            DesktopFlowLayout(spacing: 12) {
+                                ForEach(level.agents, id: \.id) { agent in
+                                    HStack(spacing: 5) {
+                                        DesktopIdentityIcon(art: DesktopAssistantBrand.art(for: agent.app), size: 17)
+                                        Text(agent.kind == "device" ? "\(agent.name) (integration)" : agent.name)
+                                            .font(DesktopDesignTokens.Typography.secondary)
+                                    }
+                                }
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(DesktopDesignTokens.Space.medium)
+                        DesktopRowSeparator()
+                        verdict("ANSWER", "Use for answers", level.answer)
+                        DesktopRowSeparator()
+                        verdict("DIRECT", "Read the original", level.direct)
                     }
                 }
                 DisclosureGroup("Filter details", isExpanded: $showingDetails) {
@@ -67,8 +80,11 @@ struct DesktopDocumentAccessPage: View {
             } else if let failure {
                 DesktopInlineFailure(message: failure, retryTitle: "Try Again") { attempt += 1 }
             } else {
-                Text("Checking each access level…").foregroundStyle(DesktopTheme.secondary)
+                DesktopLoadingRows(count: 3, style: .cards)
             }
+        }
+        .task(id: store.apiContext?.id) {
+            if let context = store.apiContext { await DesktopAssistantMarks.shared.load(context) }
         }
         .task(id: attempt) {
             failure = nil
@@ -85,14 +101,22 @@ struct DesktopDocumentAccessPage: View {
         }
     }
 
-    private func verdict(_ action: String, _ value: DocumentAccessVerdict) -> some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-            Label(action + (value.readable ? " · Allowed" : " · Blocked"),
-                  systemImage: value.readable ? "checkmark.circle" : "lock")
-                .font(DesktopDesignTokens.Typography.body.weight(.medium))
-            Text(value.text)
-                .font(DesktopDesignTokens.Typography.secondary)
-                .foregroundStyle(DesktopTheme.secondary)
+    private func verdict(_ badge: String, _ action: String, _ value: DocumentAccessVerdict) -> some View {
+        let tint = value.readable ? DesktopTheme.success : DesktopTheme.secondary
+        return HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
+            Text(badge).font(DesktopDesignTokens.Typography.caption.weight(.semibold))
+                .frame(width: 66, height: 22)
+                .foregroundStyle(tint)
+                .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                Label(action + (value.readable ? " · Allowed" : " · Blocked"),
+                      systemImage: value.readable ? "checkmark.circle" : "lock")
+                    .font(DesktopDesignTokens.Typography.body.weight(.medium))
+                    .foregroundStyle(tint)
+                Text(value.text)
+                    .font(DesktopDesignTokens.Typography.secondary)
+                    .foregroundStyle(DesktopTheme.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(DesktopDesignTokens.Space.medium)
@@ -117,7 +141,7 @@ private struct DesktopDocumentFilterDetails: View {
             } else if failed {
                 DesktopInlineFailure(message: "Couldn’t load filter details.", retryTitle: "Try Again") { attempt += 1 }
             } else {
-                Text("Loading filter details…")
+                DesktopLoadingRows(count: 2, style: .compact)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

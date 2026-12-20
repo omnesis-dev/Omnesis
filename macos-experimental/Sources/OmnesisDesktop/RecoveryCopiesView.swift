@@ -36,7 +36,7 @@ struct DesktopRecoveryCopiesSection: View {
             if let flow {
                 if flow.busy {
                     HStack {
-                        ProgressView(flow.stopping ? "Waiting for Omnesis to stop safely…" : flow.progress)
+                        DesktopActivityIndicator(flow.stopping ? "Waiting for Omnesis to stop safely…" : flow.progress)
                         Spacer()
                         if flow.canStop {
                             Button("Stop") { flow.cancelActive() }.buttonStyle(DesktopButtonStyle()).disabled(flow.stopping)

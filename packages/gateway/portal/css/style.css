@@ -9181,6 +9181,18 @@ p.privacy-diff-note {
   border: 1px solid rgba(210, 153, 34, 0.55);
   color: var(--text-primary);
 }
+.sources-banner-v2.needs-access > summary,
+.source-notice-diagnostics > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.sources-banner-v2.needs-access > .reauth-banner-text { margin-top: 6px; }
+.source-notice-diagnostics {
+  margin: 6px 0 0 19px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.source-notice-diagnostics .source-notice-entry-detail { margin-left: 0; }
 .remediation-actions {
   display: flex;
   flex-wrap: wrap;
