@@ -113,7 +113,7 @@ private struct PrivacyLiveAgentTranscriptView: View {
         DisclosureGroup(isExpanded: $isOpen) {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 if calls.isEmpty {
-                    Text("Waiting for the first step…")
+                    Text(String(localized: "Waiting for the first step…"))
                         .scaledFont(size: 12)
                         .foregroundStyle(Theme.textMuted)
                 } else {

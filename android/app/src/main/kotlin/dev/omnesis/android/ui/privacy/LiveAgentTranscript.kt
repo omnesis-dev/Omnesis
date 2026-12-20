@@ -22,9 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
@@ -76,7 +78,7 @@ internal fun PrivacyLiveAgentTranscript(
         if (expanded) {
             if (calls.isEmpty()) {
                 Text(
-                    "Waiting for the first step…",
+                    stringResource(R.string.privacy_live_transcript_waiting),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted,
                 )
