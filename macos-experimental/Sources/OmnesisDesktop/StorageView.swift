@@ -50,7 +50,7 @@ struct DesktopStorageView: View {
         DesktopSettingsPane {
             recordingReview
             if store.state.mode == "joined" {
-                Text("Disk space, size limits and history settings apply to the computer that hosts your library. This Mac connects to it remotely.")
+                Text("Disk space is measured on the computer hosting your library. Size limits and history settings apply to all connected devices.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             }
             usageCard

@@ -42,6 +42,14 @@ final class DesktopSettingsRenderTests: XCTestCase {
         XCTAssertTrue(DesktopProviderMarkCache.cached("openai")?.isTemplate == true, "Logos are drawn in the page's ink colour")
     }
 
+    func testLibraryLocationDistinguishesRemoteStorageFromThisMac() {
+        XCTAssertNil(DesktopState(phase: .ready, mode: "home").remoteLibraryLabel)
+        XCTAssertNil(DesktopState(phase: .waiting).remoteLibraryLabel)
+        XCTAssertEqual(DesktopState(phase: .ready, mode: "joined").remoteLibraryLabel, "Library on another computer")
+        let remote = DesktopState(phase: .ready, mode: "joined", homeName: "Studio", collecting: true)
+        XCTAssertEqual(remote.remoteLibraryLabel, "Remote library · Studio")
+    }
+
     // MARK: Fixtures
 
     private static func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {

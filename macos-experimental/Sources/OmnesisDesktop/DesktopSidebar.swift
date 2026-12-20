@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
+
+extension DesktopState {
+    var remoteLibraryLabel: String? {
+        guard mode == "joined" else { return nil }
+        let name = homeName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "Library on another computer" : "Remote library · \(name)"
+    }
+}
 
 /// One selectable row of the sidebar: a place, or a saved conversation under Ask.
 enum DesktopSidebarItem: Hashable {
@@ -79,8 +88,15 @@ struct DesktopSidebar: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             HStack(spacing: DesktopDesignTokens.Space.small) {
                 DesktopBrandMark(size: 26, color: DesktopTheme.accent)
-                Text("OMNESIS").tracking(1.2).font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                    .accessibilityIdentifier("library-brand-title")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("OMNESIS").tracking(1.2).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                        .accessibilityIdentifier("library-brand-title")
+                    if let label = store.state.remoteLibraryLabel {
+                        Label("Remote library", systemImage: "network")
+                            .font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
+                            .accessibilityLabel(label).help(label)
+                    }
+                }
                 Spacer()
             }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.top, DesktopDesignTokens.Space.regular)
             Divider()

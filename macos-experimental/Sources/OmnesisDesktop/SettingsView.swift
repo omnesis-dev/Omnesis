@@ -60,7 +60,13 @@ struct DesktopSettingsView: View {
         let tab = DesktopSettingsTab(storedId: store.settingsTab)
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-                Text("Settings").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
+                    Text("Settings").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
+                    if let label = store.state.remoteLibraryLabel {
+                        Label(label, systemImage: "network").font(DesktopDesignTokens.Typography.secondary)
+                            .foregroundStyle(DesktopTheme.secondary).lineLimit(1).help(label)
+                    }
+                }
                 DesktopSettingsTabBar(tabs: DesktopSettingsTab.shown(labAvailable: labAvailable), selection: tab) {
                     store.settingsTab = $0.rawValue
                 }
