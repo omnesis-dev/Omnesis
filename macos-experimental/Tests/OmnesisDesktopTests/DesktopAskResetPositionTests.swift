@@ -36,6 +36,7 @@ extension DesktopAskNativePositionTests {
         let top = clip.bounds.minY
         for height: CGFloat in [160, 250, 180] {
             document.setFrameSize(NSSize(width: 800, height: height))
+            XCTAssertTrue(source.transcriptFits)
             source.scrollToDocumentEnd()
             try await Task.sleep(for: .milliseconds(20))
             XCTAssertEqual(clip.bounds.minY, top, accuracy: 0.5)

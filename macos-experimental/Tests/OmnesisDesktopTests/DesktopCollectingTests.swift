@@ -168,7 +168,7 @@ final class DesktopCollectingTests: XCTestCase {
         }
     }
 
-    func testAMacThatKeepsTheLibraryOffersItsWebPageQuietly() async throws {
+    func testConnectedMacsOfferTheWebPortal() async throws {
         let store = DesktopStore.preview()
         store.state = try state(
             #"{"phase":"ready","mode":"home","encrypted":true,"installationId":"desktop-0000000000000001","connection":{"url":"https://localhost:18601","token":"fixture-only"}}"#
@@ -180,12 +180,15 @@ final class DesktopCollectingTests: XCTestCase {
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-open-portal", in: view))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view), "A Mac that keeps its library always collects")
         }
-        let joined = try usingOnlyStore()
-        joined.settingsTab = "general"
-        try await DesktopSnapshotRenderer.render(
-            DesktopSettingsView().environment(joined), name: "settings-general-joined-no-portal", size: CGSize(width: 720, height: 760)
-        ) { view in
-            XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-open-portal", in: view))
+        for collecting in [true, false] {
+            let joined = try joinedStore(collecting: collecting)
+            joined.settingsTab = "general"
+            try await DesktopSnapshotRenderer.render(
+                DesktopSettingsView().environment(joined), name: "settings-general-joined-portal-\(collecting)", size: CGSize(width: 720, height: 960)
+            ) { view in
+                XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-open-portal", in: view))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("You may need to sign in", in: view))
+            }
         }
     }
 

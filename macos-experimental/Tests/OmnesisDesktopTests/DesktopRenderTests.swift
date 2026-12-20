@@ -17,8 +17,7 @@ final class DesktopRenderTests: XCTestCase {
         XCTAssertEqual(DesktopSettingsTab(storedId: "backups"), .backups)
         XCTAssertEqual(DesktopSettingsTab(storedId: "storage"), .storage)
         XCTAssertEqual(DesktopSettingsTab(storedId: "no-such-tab"), .general)
-        XCTAssertFalse(DesktopSettingsTab.shown(labAvailable: false).contains(.lab))
-        XCTAssertTrue(DesktopSettingsTab.shown(labAvailable: true).contains(.lab))
+        XCTAssertEqual(DesktopSettingsTab(storedId: "lab"), .general)
     }
 
     func testSettingsGeneralShowsFullStorageAndOpensStorage() async throws {

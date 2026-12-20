@@ -341,6 +341,7 @@ final class DesktopChat {
     func show(conversation id: String, in context: DesktopAPIContext?) {
         guard !id.isEmpty, context === boundContext, context?.isCurrent != false, id != selectedConversationId else { return }
         openGeneration = UUID()
+        failure = nil
         sidebarRequest = SidebarRequest(id: id)
         opening = true
     }
@@ -448,7 +449,6 @@ final class DesktopChat {
                 if leaving != session.sessionId { saveDraft() }
                 sessionId = session.sessionId
                 conversationId = session.conversationId ?? session.sessionId
-                if sidebarRequest?.id == id { sidebarRequest = nil }
                 terminalFailure = session.terminalFailure.map { Self.terminalSentence($0.code) }
                 lastAnswerStopped = !session.busy && session.lastTurnFailure?.code == "canceled"
                 busy = session.busy
@@ -456,6 +456,7 @@ final class DesktopChat {
                 await engine.applyHostedSession(session)
                 guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
                 if id != nil, leaving != session.sessionId, input.isEmpty { input = engine.draft(for: engine.composerDraftKey) }
+                if sidebarRequest?.id == id { sidebarRequest = nil }
                 historyRevision += 1
                 if failure == Self.openFailure { failure = nil }
                 return AcceptedSession(
@@ -515,11 +516,11 @@ final class DesktopChat {
                 saveDraft()
                 sessionId = nil
                 conversationId = id
-                if sidebarRequest?.id == id { sidebarRequest = nil }
                 busy = false
                 snapshotCursor = nil
                 lastAnswerStopped = false
                 engine.applyHostedStoredTranscript(page, conversationId: id)
+                if sidebarRequest?.id == id { sidebarRequest = nil }
                 if failure == Self.openFailure { failure = nil }
                 return
             } catch {

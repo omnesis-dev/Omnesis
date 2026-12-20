@@ -89,6 +89,18 @@ final class DesktopAskRenderTests: XCTestCase {
         )
     }
 
+    func testSelectingAnotherConversationReplacesThePreviousTranscriptImmediately() async throws {
+        let chat = try await conversation(messages(#"[{"role":"user","parts":[{"kind":"text","text":"Previous question"}]}]"#))
+        chat.show(conversation: "another-thread", in: nil)
+        try await render(chat, name: "ask-history-loading") { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("chat-history-loading", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Previous question", in: view))
+            for id in ["chat-input", "chat-transcript", "chat-empty-title", "chat-evidence"] {
+                XCTAssertNil(try? DesktopAccessibilityDriver.element(id, in: view))
+            }
+        }
+    }
+
     func testLiveToolRowsMidAnswer() async throws {
         let chat =
             try await conversation(

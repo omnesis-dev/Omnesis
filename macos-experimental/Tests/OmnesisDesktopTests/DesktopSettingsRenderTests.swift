@@ -645,16 +645,4 @@ final class DesktopSettingsRenderTests: XCTestCase {
         """)
         XCTAssertEqual(DesktopPrivacySettingsView.services(hidden).map { $0.detail }, ["Anthropic · Remote AI is off"])
     }
-
-    func testLabTabListsExperimentalFeatures() async throws {
-        let store = try store()
-        let features = try Self.decode([DesktopLabFeature].self, """
-        [{"id":"brain","name":"Background notes","description":"Reads new information and keeps notes about it.","enabled":true},
-         {"id":"watches","name":"Watches","description":"Tells you when something you care about changes.","enabled":false}]
-        """)
-        try await render(DesktopLabSettingsView(context: nil, initialFeatures: features), store: store, name: "lab") { view in
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("lab-brain", in: view))
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("lab-watches", in: view))
-        }
-    }
 }

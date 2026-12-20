@@ -58,6 +58,9 @@ final class DesktopSearchDocumentTests: XCTestCase {
         }
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
         try await wait { (try? DesktopAccessibilityDriver.element("library-search-input", in: hosting)) != nil }
+        try DesktopAccessibilityDriver.press("search-guide-toggle", in: hosting)
+        try await wait { try DesktopAccessibilityDriver.contains("from:Maya", in: hosting) }
+        try DesktopAccessibilityDriver.press("search-guide-toggle", in: hosting)
         try DesktopAccessibilityDriver.type("Fictional outline", into: "library-search-input", in: hosting)
         try await wait { try DesktopAccessibilityDriver.element("library-search-submit", in: hosting).isAccessibilityEnabled() }
         try DesktopAccessibilityDriver.press("library-search-submit", in: hosting)

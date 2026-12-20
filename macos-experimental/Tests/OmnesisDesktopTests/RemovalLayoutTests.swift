@@ -49,18 +49,21 @@ final class RemovalLayoutTests: XCTestCase {
     func testRemovalPageShowsOneChoiceOnePrimaryAndPlainOutcomes() async throws {
         var completed = 0
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            for scenario in ["choice", "error", "finished", "pending"] {
+            for scenario in ["choice", "joined", "error", "finished", "pending"] {
                 try await exercise(scenario, appearance: appearance)
                 completed += 1
             }
         }
-        XCTAssertEqual(completed, 8)
+        XCTAssertEqual(completed, 10)
     }
 
     private func exercise(_ scenario: String, appearance: NSAppearance.Name) async throws {
         let bridge = RuntimeBridge()
         let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
         store.state = try JSONDecoder().decode(DesktopState.self, from: Data(#"{"phase":"ready","mode":"home"}"#.utf8))
+        if scenario == "joined" {
+            store.state = try JSONDecoder().decode(DesktopState.self, from: Data(#"{"phase":"ready","mode":"joined"}"#.utf8))
+        }
         if scenario == "finished" || scenario == "pending" {
             let wire = scenario == "finished" ? #"{"status":"retired","data":"retained","keyring":"retained"}"# :
                 #"{"status":"key-cleanup-pending","data":"erased","keyring":"pending"}"#
@@ -98,7 +101,11 @@ final class RemovalLayoutTests: XCTestCase {
                 XCTAssertTrue(viewport.contains(action.accessibilityFrame()))
             }
         default:
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Keep my library", in: hosting))
+            XCTAssertEqual(try DesktopAccessibilityDriver.contains("Keep my library", in: hosting), scenario != "joined")
+            if scenario == "joined" {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Keep local data and connections", in: hosting))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Erase local data and connections", in: hosting))
+            }
             let primary = try DesktopAccessibilityDriver.element("removal-confirm", in: hosting)
             XCTAssertEqual(primary.accessibilityLabel(), "Remove Omnesis…")
             XCTAssertTrue(viewport.contains(primary.accessibilityFrame()))

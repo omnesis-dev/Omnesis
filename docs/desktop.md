@@ -351,6 +351,13 @@ assessment, and downloaded installers keep their unconditional distribution
 checks in both configurations. CI retains distinct unsigned Release and Debug
 build inputs; neither is a signed or notarized release.
 
+On Mac, Settings → General → Maintenance opens the web portal for both local
+and remote libraries. The local gateway issues a single-use sign-in code.
+A joined Mac opens the portal without a code and leaves sign-in to the browser.
+Manage experimental features in the portal. Removing a joined installation
+offers to keep or erase only local data and saved connections. Both choices
+leave the remote library intact.
+
 Removal follows explicit ownership rather than process names. Stop and
 unregister only owned services, await drain and process exit, then remove
 app-owned runtime/cache artifacts. Keep library data by default. A separate

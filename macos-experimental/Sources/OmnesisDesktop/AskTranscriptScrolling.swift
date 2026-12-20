@@ -458,6 +458,13 @@ final class AskLiveScrollView: NSView {
         }
     }
 
+    var transcriptFits: Bool {
+        guard let scroll = enclosingScrollView, let document = scroll.documentView else { return false }
+        let insets = scroll.contentInsets
+        let available = scroll.contentView.bounds.height - insets.top - insets.bottom
+        return document.bounds.height > 0 && document.bounds.height <= available + 0.5
+    }
+
     func scrollToDocumentEnd() {
         guard let controller, controller.view === self, controller.followsEnd,
               let scroll = enclosingScrollView, let document = scroll.documentView else { return }
@@ -465,7 +472,7 @@ final class AskLiveScrollView: NSView {
         // A short transcript rests at AppKit's natural top, which can be a negative origin
         // below the title bar. Forcing it to zero clips the question on every activity resize.
         let insets = scroll.contentInsets
-        guard document.bounds.height > clip.bounds.height - insets.top - insets.bottom + 0.5 else { return }
+        guard !transcriptFits else { return }
         let end = document.isFlipped ? document.bounds.maxY - clip.bounds.height + insets.bottom : document.bounds.minY - insets.bottom
         guard abs(clip.bounds.origin.y - end) > 0.5 else { return }
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: end))

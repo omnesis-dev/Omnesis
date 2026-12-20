@@ -20,6 +20,14 @@ struct DesktopGeneralSettingsView: View {
         store.state.mode == "home"
     }
 
+    private var portalDetail: String {
+        guard store.state.canOpenLibrary else {
+            return home ? "Available once your library is running." : "Available when your library is connected."
+        }
+        return home ? "Opens your library in your browser, already signed in." :
+            "Opens your remote library in your browser. You may need to sign in."
+    }
+
     var body: some View {
         DesktopSettingsPane {
             libraryCard
@@ -125,15 +133,14 @@ struct DesktopGeneralSettingsView: View {
             }
             DesktopSection(title: "Maintenance") {
                 DesktopRowGroup {
-                    if home {
+                    if home || store.state.mode == "joined" {
                         DesktopSettingsRow(
-                            title: "Advanced settings in your browser",
-                            detail: store.state.canOpenLibrary ? "Opens your library’s web page, already signed in." :
-                                "Available once your library is running.",
+                            title: "Web portal",
+                            detail: portalDetail,
                             symbol: "safari"
                         ) {
                             if store.state.canOpenLibrary {
-                                Button("Open") { store.openPortal() }.disabled(store.busy)
+                                Button("Open web portal") { store.openPortal() }.disabled(store.busy)
                                     .accessibilityIdentifier("settings-open-portal")
                             }
                         }

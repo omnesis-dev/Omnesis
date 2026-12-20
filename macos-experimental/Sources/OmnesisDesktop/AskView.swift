@@ -102,16 +102,30 @@ private struct DesktopAskContent: View {
                 cited: !engine.trailAnnotations.byDoc.isEmpty || !engine.recordCitations.isEmpty
             )
             HStack(spacing: 0) {
-                reading.frame(width: layout.readingWidth).frame(maxHeight: .infinity)
-                    .background { if landing { AskLandingBackground() } }
-                    .clipped().opacity(layout.showsReading ? 1 : 0)
-                    .accessibilityHidden(!layout.showsReading).allowsHitTesting(layout.showsReading).disabled(!layout.showsReading)
-                if layout.showsSources {
-                    if layout.showsReading {
-                        Rectangle().fill(DesktopTheme.border).frame(width: DesktopChatLayout.separatorWidth)
+                if chat.sidebarRequest != nil {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let failure = chat.failure {
+                            Label(failure, systemImage: "wifi.exclamationmark").foregroundStyle(DesktopTheme.secondary)
+                        }
+                        DesktopLoadingRows(count: 4, style: .chat)
+                            .accessibilityLabel("Opening conversation")
+                            .accessibilityIdentifier("chat-history-loading")
                     }
-                    DesktopChatSourcesView(close: layout.docked ? nil : { navigation.showsSources = false })
-                        .frame(width: layout.sourcesWidth).frame(maxHeight: .infinity).clipped()
+                    .padding(.horizontal, 32).padding(.vertical, 24)
+                    .frame(maxWidth: 760, maxHeight: .infinity, alignment: .top)
+                    .clipped()
+                } else {
+                    reading.frame(width: layout.readingWidth).frame(maxHeight: .infinity)
+                        .background { if landing { AskLandingBackground() } }
+                        .clipped().opacity(layout.showsReading ? 1 : 0)
+                        .accessibilityHidden(!layout.showsReading).allowsHitTesting(layout.showsReading).disabled(!layout.showsReading)
+                    if layout.showsSources {
+                        if layout.showsReading {
+                            Rectangle().fill(DesktopTheme.border).frame(width: DesktopChatLayout.separatorWidth)
+                        }
+                        DesktopChatSourcesView(close: layout.docked ? nil : { navigation.showsSources = false })
+                            .frame(width: layout.sourcesWidth).frame(maxHeight: .infinity).clipped()
+                    }
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -119,7 +133,7 @@ private struct DesktopAskContent: View {
             .onChange(of: layout.docked, initial: true) { navigation.sourcesDocked = layout.docked }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if !layout.docked, !engine.citations.isEmpty || !engine.recordCitations.isEmpty {
+                    if chat.sidebarRequest == nil, !layout.docked, !engine.citations.isEmpty || !engine.recordCitations.isEmpty {
                         Button("Sources", systemImage: "doc.text.magnifyingglass") { navigation.showsSources.toggle() }
                             .accessibilityIdentifier("chat-evidence").help("Read the documents this conversation cites")
                             .disabled(chat.opening)
@@ -204,7 +218,7 @@ private struct DesktopAskContent: View {
 
     private var reading: some View {
         VStack(spacing: 0) {
-            if chat.hasTranscript || chat.opening && (chat.sidebarRequest != nil || engine.transcriptLoading) {
+            if chat.hasTranscript || chat.opening && engine.transcriptLoading {
                 transcript
             } else {
                 if landing, let model = chat.model, model.configured, model.available {
@@ -319,6 +333,7 @@ private struct DesktopAskContent: View {
                     // A reopened conversation starts at the top of the reply not yet read; a turn
                     // already in flight follows the bottom instead.
                     guard engine.pendingReadingAnchor != nil, let anchor = engine.takeReadingAnchor(), !engine.busy else { return }
+                    if scroller.view?.transcriptFits == true { return }
                     scroller.beginReadingEarlier()
                     proxy.scrollTo(anchor, anchor: .top)
                 }
@@ -372,7 +387,7 @@ private struct DesktopAskContent: View {
     private var notices: some View {
         Group {
             if chat.opening {
-                if !engine.turns.isEmpty || (chat.sidebarRequest == nil && !engine.transcriptLoading) {
+                if !engine.turns.isEmpty || !engine.transcriptLoading {
                     DesktopActivityIndicator("Opening conversation…").controlSize(.small)
                 }
             } else if let failure = chat.terminalFailure {

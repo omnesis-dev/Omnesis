@@ -41,7 +41,16 @@ enum DesktopTheme {
         static let composer = adaptive(0xFFFFFF, 0x0F1726)
     }
 
-    static let nativeCanvas = Palette.native(0xF4F6F8, 0x0D1117)
+    static let lightCanvas: UInt32 = 0xF4F6F8
+    static let darkCanvas: UInt32 = 0x0D1117
+    static let nativeCanvas = Palette.native(lightCanvas, darkCanvas)
+
+    // Window toolbar preferences are resolved outside the content's appearance environment.
+    static func toolbarCanvas(_ scheme: ColorScheme) -> Color {
+        let hex = scheme == .dark ? darkCanvas : lightCanvas
+        return Color(.sRGB, red: Double(hex >> 16) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+
     static let canvas = Color(nsColor: nativeCanvas)
     static let sidebar = adaptive(0xEBF0F6, 0x1C232D)
     static let surface = adaptive(0xF0F4F9, 0x161B22)
@@ -100,6 +109,7 @@ extension EnvironmentValues {
 }
 
 private struct DesktopThemeModifier: ViewModifier {
+    @Environment(\.colorScheme) private var systemScheme
     @Environment(\.desktopThemeApplied) private var applied
     @Environment(\.desktopAppearanceOverride) private var appearanceOverride
     @AppStorage(DesktopAppearance.storageKey) private var storedAppearance = DesktopAppearance.system.rawValue
@@ -113,7 +123,10 @@ private struct DesktopThemeModifier: ViewModifier {
         else {
             content
                 .environment(\.desktopThemeApplied, true)
+                .preferredColorScheme(appearance.colorScheme)
                 .toolbarColorScheme(appearance.colorScheme, for: .windowToolbar)
+                .toolbarBackground(DesktopTheme.toolbarCanvas(appearance.colorScheme ?? systemScheme), for: .windowToolbar)
+                .toolbarBackground(.visible, for: .windowToolbar)
                 .tint(DesktopTheme.accent)
                 .foregroundStyle(DesktopTheme.ink)
                 .font(DesktopDesignTokens.Typography.body)
@@ -202,8 +215,6 @@ extension View {
         background(GeometryReader { geometry in
             DesktopOwnedWindowChrome(swiftUIReportedTop: geometry.safeAreaInsets.top)
         })
-        .toolbarBackground(DesktopTheme.canvas, for: .windowToolbar)
-        .toolbarBackground(.visible, for: .windowToolbar)
     }
 
     func omnesisTheme() -> some View {
