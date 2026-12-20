@@ -92,6 +92,19 @@ without_addresses() {
   sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]+)?/<addr>/g; s/\[?[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{0,4}){2,7}\]?(:[0-9]+)?/<addr>/g' | redact
 }
 
+# Whether the output of a failed `tailscale cert` describes a bad moment at
+# Tailscale's control plane or Let's Encrypt, which a later order can get past.
+# tailscaled wraps every failure of an order in a 500, so the causes no new
+# order fixes are named first: a rate limit (each order counts against it) and
+# a tailnet without HTTPS certificates.
+ts_cert_transient() {
+  case "$1" in
+    *rateLimited* | *"does not support getting TLS certs"* | *"access denied"*) return 1 ;;
+    *"Internal Server Error"* | *"Bad Gateway"* | *"Service Unavailable"* | *"Gateway Timeout"* | *"status: invalid"* | *"timed out"* | *timeout*) return 0 ;;
+  esac
+  return 1
+}
+
 # Order this node's certificate from tailscaled into $1 (certificate) and $2
 # (key) for the MagicDNS name $3, each attempt bounded by
 # E2E_TS_CERT_TIMEOUT_SECONDS (default 120).
@@ -109,10 +122,8 @@ ts_cert() {
   local limit="${E2E_TS_CERT_TIMEOUT_SECONDS:-120}" out="$E2E_WORK/tailscale-cert.log"
   for wait in "" ${E2E_TS_CERT_RETRY_SECONDS-10 30}; do
     if [ -n "$wait" ]; then
-      case "$(cat "$out")" in
-        *"Internal Server Error"* | *"Bad Gateway"* | *"Service Unavailable"* | *"Gateway Timeout"* | *"status: invalid"* | *"timed out"*) ;;
-        *) die "tailscale cert failed with an error a retry does not fix (${detail:-no output})" ;;
-      esac
+      ts_cert_transient "$(cat "$out")" ||
+        die "tailscale cert failed with an error a retry does not fix (${detail:-no output})"
       log "tailscale cert failed on attempt $attempt (${detail:-no output}); trying again in ${wait}s"
       sleep "$wait"
     fi
@@ -129,6 +140,71 @@ ts_cert() {
     detail="$(redact <"$out" | tail -n 1)"
   done
   die "tailscale cert failed $attempt times (${detail:-no output})"
+}
+
+# After a native gateway install whose output is in $1: when the installer gave
+# up on the Tailscale certificate because the service kept refusing the order,
+# run the recovery it prints for that, `omnesis tls provision`, after each wait
+# in E2E_TS_PROVISION_WAIT_SECONDS. Returns 0 once a run succeeded, and 1 when
+# there is nothing to recover: the installer got its certificate, or never
+# reported a failed order, which the caller's own checks judge.
+#
+# The installer's three orders end within about 90 seconds, and the service can
+# answer inconsistently for longer. The defaults spread three more runs over
+# seven minutes of waiting. With each run bounded by
+# E2E_TS_PROVISION_TIMEOUT_SECONDS (default 180) the whole recovery ends within
+# 16 minutes, inside the collector's 30-minute wait for its pairing code and
+# the step's limit. Three is also few: every certificate issued counts against
+# Let's Encrypt's weekly limit for the tailnet's domain.
+#
+# An error no retry fixes ends the lane, and so does an installer that gave up
+# on a transient one without trying again itself.
+ts_recover_cert() {
+  local reason wait status attempt=0 detail
+  local limit="${E2E_TS_PROVISION_TIMEOUT_SECONDS:-180}" out="$E2E_WORK/tls-provision.log"
+  reason="$(sed -n 's/.*tailscale cert failed: \(.*\)\. Continuing with the self-signed cert\..*/\1/p' "$1" | tail -n 1)"
+  [ -n "$reason" ] || return 1
+  detail="$(printf '%s\n' "$reason" | redact)"
+  ts_cert_transient "$reason" ||
+    die "the installer got no Tailscale certificate, for a reason a retry does not fix ($detail)"
+  grep -q 'tailscale cert failed: .*trying again in' "$1" ||
+    die "the installer gave up on a transient certificate failure without trying again ($detail)"
+  for wait in ${E2E_TS_PROVISION_WAIT_SECONDS-60 120 240}; do
+    attempt=$((attempt + 1))
+    log "no Tailscale certificate yet ($detail); running omnesis tls provision in ${wait}s (attempt $attempt)"
+    sleep "$wait"
+    status=0
+    timeout "$limit" "$OMNESIS" tls provision </dev/null >"$out" 2>&1 || status=$?
+    [ "$status" != 124 ] || printf 'omnesis tls provision timed out after %ss\n' "$limit" >>"$out"
+    redact <"$out"
+    if [ "$status" = 0 ]; then
+      log "omnesis tls provision succeeded on attempt $attempt, after the installer's own orders were refused"
+      return 0
+    fi
+    # The line tailscaled answered with, without the advice printed after it.
+    detail="$(redact <"$out" | grep -E 'Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout|timed out|denied|acme:error' | tail -n 1)" || detail=""
+    ts_cert_transient "$(cat "$out")" ||
+      die "omnesis tls provision failed with an error a retry does not fix (${detail:-see its output above})"
+  done
+  die "the gateway got no Tailscale certificate: the installer's orders were refused, then omnesis tls provision failed $attempt times (${detail:-see its output above})"
+}
+
+# The address and certificate fingerprint another machine joins this gateway
+# with, as the installed CLI states them: JOIN_URL from the line
+# `omnesis devices pair --kind collector` prints, FINGERPRINT from the
+# certificate the gateway reports serving. For a gateway whose certificate
+# arrived after its installer printed the join line. The pairing code in that
+# output is never shown or used, and expires on its own.
+ts_cli_join_line() {
+  local status="$E2E_WORK/tls-status.json"
+  "$OMNESIS" tls status --json >"$status" || die "omnesis tls status failed after the certificate was provisioned"
+  [ "$(json_get "$status" 'j.ownership')" = tailscale ] ||
+    die "the gateway does not report serving a Tailscale certificate"
+  FINGERPRINT="sha256:$(json_get "$status" 'j.served.fingerprintSha256')" ||
+    die "the gateway reports no certificate fingerprint"
+  JOIN_URL="$(NO_COLOR=1 "$OMNESIS" devices pair --kind collector 2>/dev/null |
+    sed -n 's/^ *omnesis pair .*--gateway-url \([^ ]*\).*/\1/p')" ||
+    die "omnesis devices pair failed after the certificate was provisioned"
 }
 
 # Make sure a MagicDNS name resolves through the system resolver, which is
