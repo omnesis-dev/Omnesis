@@ -1128,6 +1128,8 @@ export interface HostRoles {
 
 /** Where to look. Resolved by the caller so the scan itself stays pure. */
 export interface HostLayout {
+  /** An unsupervised gateway can keep its only database outside configDir. */
+  gatewayDbPath?: string | undefined;
   platform: NodeJS.Platform;
   homeDir: string;
   /** `OMNESIS_CONFIG_DIR` or its default — where daemon state lives. */
@@ -1321,7 +1323,10 @@ export function detectHostRoles(layout: HostLayout, fs: HostScanFs = nodeHostSca
   // install, which reads the old unit's port and passphrase.
   const adminInstalled = hardenedGateway && fs.exists(HARDENED_ADMIN_PATH);
 
-  const detectedGateway = role("gateway", fs.exists(paths.join(configDir, GATEWAY_STORE_FILE)));
+  const detectedGateway = role(
+    "gateway",
+    layout.gatewayDbPath !== undefined || fs.exists(paths.join(configDir, GATEWAY_STORE_FILE)),
+  );
   // The lock only speaks for a gateway using this config directory: a named
   // instance keeps its own, and a dedicated gateway keeps its under root's.
   const gateway =

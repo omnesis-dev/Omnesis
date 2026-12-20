@@ -226,9 +226,15 @@
         <p>
           Changing installation methods includes an offline gateway backup. For an ordinary
           <code>omnesis update</code>, add <code>--backup</code> to request a pre-update backup on
-          the gateway host. After each successful backup, Omnesis keeps the newest two such
-          pre-update backups and deletes older ones; backups you took yourself are never deleted.
-          Set <code>backupRetention.preUpdateCount</code> to keep a different number, or
+          the gateway host. For a stopped systemd or launchd gateway, Omnesis reads the database
+          paths from the service and the configuration directory's <code>.env</code>. If a
+          configured database is missing, the update stops. Check that any external drive is mounted
+          before trying again.
+        </p>
+        <p>
+          After each successful backup, Omnesis keeps the newest two such pre-update backups and
+          deletes older ones; backups you took yourself are never deleted. Set
+          <code>backupRetention.preUpdateCount</code> to keep a different number, or
           <code>0</code> to keep them all.
         </p>
 

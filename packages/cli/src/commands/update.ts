@@ -131,6 +131,7 @@ import {
 import { createSupervisor } from "../service/supervisor.js";
 import { stableNodeBinDir } from "../service/node-bin-dir.js";
 import {
+  gatewayBackupEnvironment,
   serviceDefinitionUpdater,
   type ServiceDefinitionOutcome,
   type ServiceDefinitionUpdater,
@@ -3759,8 +3760,11 @@ function hostUpdateDeps(ctx: HostUpdateContext): {
     offlineBackup:
       plan.kind === "docker"
         ? undefined
-        : (note, purpose) =>
+        : async (note, purpose) =>
             takeOfflineGatewayBackup({
+              ...(roles.gateway.supervised
+                ? { env: await gatewayBackupEnvironment(configDir, createSupervisor()) }
+                : {}),
               configDir,
               note,
               purpose,
@@ -4028,6 +4032,7 @@ export const continueAfterApplyCommand = defineCommand({
                 homeDir: homedir(),
                 configDir,
                 harnessHomes: await resolveHarnessHomes(),
+                gatewayDbPath: process.env.OMNESIS_DB_PATH,
                 gatewayRunning: gatewayRunning(configDir),
               });
         const { deps } = hostUpdateDeps({
@@ -4306,6 +4311,7 @@ export const updateCommand = defineCommand({
             homeDir: homedir(),
             configDir,
             harnessHomes: await resolveHarnessHomes(),
+            gatewayDbPath: process.env.OMNESIS_DB_PATH,
             gatewayRunning: gatewayRunning(configDir),
           });
 
