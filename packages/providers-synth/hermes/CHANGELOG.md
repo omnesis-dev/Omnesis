@@ -1,5 +1,15 @@
 # @omnesis/provider-hermes-synth
 
+## 0.10.0
+
+### Patch Changes
+
+- @omnesis/core@0.10.0
+  - @omnesis/providers-synth-common@0.10.0
+  - @omnesis/provider-hermes@0.10.0
+  - @omnesis/source-sdk@0.10.0
+  - @omnesis/types@0.10.0
+
 ## 0.9.0
 
 ### Patch Changes
