@@ -18,9 +18,9 @@ final class DesktopStore {
 
         var symbol: String {
             switch self {
-            case .ask: "bubble.left.and.bubble.right"
+            case .ask: "square.and.pencil"
             case .search: "magnifyingglass"
-            case .sources: "square.stack.3d.up"
+            case .sources: "square.grid.2x2"
             case .devices: "laptopcomputer.and.iphone"
             case .assistants: "link"
             case .people: "person.2"

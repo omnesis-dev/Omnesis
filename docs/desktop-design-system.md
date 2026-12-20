@@ -1,6 +1,6 @@
 # Desktop design system
 
-Omnesis uses a quiet native macOS interface: neutral structural surfaces,
+Omnesis uses a quiet native macOS interface: cool blue-grey structural surfaces,
 readable system typography and blue reserved for actions, focus and limited
 emphasis. Navigation, content and floating presentations have distinct purposes;
 they do not each need an outlined card. Required setup and permission repair
@@ -37,22 +37,22 @@ and [Dark Mode](https://developer.apple.com/design/human-interface-guidelines/da
 
 | Purpose            | Light     | Dark      |
 | ------------------ | --------- | --------- |
-| Window canvas      | `#FAFAFB` | `#13161B` |
-| Sidebar            | `#F0F1F3` | `#1B1E24` |
-| Secondary surface  | `#F5F6F8` | `#191D23` |
-| Elevated component | `#FFFFFF` | `#22262D` |
-| Hover              | `#E8EBEF` | `#282D35` |
-| Selected           | `#E0E5ED` | `#303640` |
-| Pressed            | `#D7DDE7` | `#343B46` |
-| Primary text       | `#20242B` | `#F0F2F5` |
-| Secondary text     | `#505864` | `#B0B6C0` |
+| Window canvas      | `#F4F6F8` | `#0D1117` |
+| Sidebar            | `#EBF0F6` | `#1C232D` |
+| Secondary surface  | `#F0F4F9` | `#161B22` |
+| Elevated component | `#FFFFFF` | `#1C2430` |
+| Hover              | `#E8EBEF` | `#253143` |
+| Selected           | `#E0E5ED` | `#1D3552` |
+| Pressed            | `#D7DDE7` | `#253950` |
+| Primary text       | `#20242B` | `#E6EDF3` |
+| Secondary text     | `#505864` | `#AAB6C5` |
 | Tertiary text      | `#58616D` | `#A0A7B2` |
 | Decorative only    | `#969DA8` | `#626A77` |
-| Subtle border      | `#DEE1E6` | `#2B3039` |
+| Subtle border      | `#DEE1E6` | `#303B49` |
 | Strong boundary    | `#7B8594` | `#818C9C` |
-| Separator          | `#E2E5E9` | `#272C34` |
-| Accent             | `#346CC5` | `#8DB8F4` |
-| Accent hover       | `#285CAD` | `#A1C5F7` |
+| Separator          | `#E2E5E9` | `#242E3B` |
+| Accent             | `#075FC4` | `#75B5FF` |
+| Accent hover       | `#285CAD` | `#A1CEFF` |
 | Accent pressed     | `#204D96` | `#75A3E4` |
 | Accent foreground  | `#FFFFFF` | `#101B2C` |
 | Success            | `#297D62` | `#72B9A1` |
@@ -69,8 +69,9 @@ custom boundaries. Opaque content works with Reduce Transparency.
 
 Canvas is the main reading surface; sidebar is structural. Use `elevated` for a
 composer or an actual raised component. Native sheets, menus and popovers retain
-their native presentation. Avoid nested cards, tinted page backgrounds, glows,
-decorative gradients and arbitrary shadows. `GroupBox` presents a flat section;
+their native presentation. The new conversation screen uses the portal’s
+blue halo and gradient mark. Reduce Transparency and Increase Contrast remove
+the halo. Keep reading and settings pages flat, with no decorative shadows. `GroupBox` presents a flat section;
 `omnesisCard()` is reserved for content that genuinely benefits from a separate
 surface. Use native separators for ordinary rows.
 
@@ -93,7 +94,7 @@ available width. Page margins are normally 24, compact margins 16 and generous
 margins 32. Do not apply one maximum width to every screen or scale the whole
 interface to fit. Native scrolling, wrapping and window resizing handle space.
 
-The sidebar stays compact and resizable. It uses native selection, an accent-coloured mark and quieter, smaller
+The sidebar stays compact and resizable. It uses native selection, a blue gradient mark and quieter, smaller
 conversation titles. Preserve strong contrast for unread and selected rows. Keep native `NavigationSplitView` and
 `List` selection, keyboard behavior and collapse affordances. Window traffic
 lights, dragging, toolbars, full-screen and resizing remain system-owned.

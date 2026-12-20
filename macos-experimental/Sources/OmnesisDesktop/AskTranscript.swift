@@ -18,7 +18,7 @@ final class AskNavigation {
 }
 
 /// One question or one answer.
-struct AskTurnView: View {
+struct AskTurnView: View, Equatable {
     let turn: AgentTurn
 
     var body: some View {
@@ -142,7 +142,7 @@ private struct AskPartView: View {
     var body: some View {
         switch part {
         case .text(let text):
-            DesktopAnswerText(text: text)
+            DesktopAnswerText(text: text, streaming: !answerComplete)
         case .thinking(let text):
             AskThinking(text: text, active: thinkingActive)
         case .tool(let call):

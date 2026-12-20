@@ -1046,9 +1046,12 @@ final class DesktopSourceSetupTests: XCTestCase {
             case "/documents/outline/refs/outbound":
                 return #"{"items":[{"linkType":"reference","rawTarget":"plan","normalizedTarget":"plan","targetDocId":"plan","targetTitle":"Plan"}],"pageInfo":{"hasMore":false,"limit":25}}"#
             case "/documents/outline/refs/inbound":
-                return #"{"items":[{"linkType":"reference","sourceDocId":"draft","sourceTitle":"Draft"}],"pageInfo":{"hasMore":false,"limit":25}}"#
+                return #"{"items":[{"linkType":"reference","sourceDocId":"draft","sourceTitle":"Draft","sourceSourceId":"fixture-source"}],"pageInfo":{"hasMore":false,"limit":25}}"#
             case "/documents/outline/attachments":
                 return #"{"attachments":[{"id":"diagram","title":"Diagram","externalId":"chart","attachmentId":"chart","mimeType":"application/pdf"}]}"#
+            case "/people/person-a/merge-rules": return #"{"rules":[]}"#
+            case "/people/person-a/documents": return #"{"items":[],"pageInfo":{"hasMore":false,"limit":30}}"#
+            case "/people/person-a/annotations": return #"{"annotations":[],"pageInfo":{"hasMore":false,"limit":20}}"#
             case "/people/person-a":
                 return #"{"id":"person-a","canonicalName":"Maya Reeves","source":"auto","isSelf":false,"firstSeen":"2025-03-01T09:00:00Z","lastSeen":"2026-11-05T10:00:00Z","aliases":[]}"#
             case "/documents/outline":
@@ -1061,6 +1064,16 @@ final class DesktopSourceSetupTests: XCTestCase {
             case "/documents/plan", "/documents/draft", "/documents/diagram":
                 let id = try XCTUnwrap(request.url?.lastPathComponent)
                 return #"{"id":"\#(id)","provider_id":"example","source_id":"fixture-source","external_id":"\#(id)","title":"\#(id.capitalized)","content":"Unique text for \#(id)","content_hash":"h","metadata":{},"source_created_at":"2026-01-01T12:00:00Z"}"#
+            case let path? where path.hasPrefix("/documents/"):
+                switch request.url?.lastPathComponent {
+                case "people": return #"{"people":[]}"#
+                case "dates": return #"{"dates":[]}"#
+                case "attachments": return #"{"attachments":[]}"#
+                case "near-dupes": return #"{"edges":[]}"#
+                case "graph": return #"{"vertices":[]}"#
+                case "annotations": return #"{"annotations":[],"pageInfo":{"hasMore":false,"limit":20}}"#
+                default: return #"{"items":[],"pageInfo":{"hasMore":false,"limit":25}}"#
+                }
             default: return #"{"items":[]}"#
             }
         }
@@ -1100,10 +1113,20 @@ final class DesktopSourceSetupTests: XCTestCase {
         let flow = try DesktopSourceSettingsFlow(
             source: decode(DesktopSource.self, source), descriptor: basicDescriptor(), api: fixture.api
         )
-        try await checkDesktopNestedPage(
-            DesktopSourceSettingsView(flow: flow), store: store,
-            action: "source-settings-move-local", destination: "Move Invented"
-        )
+        let context = try XCTUnwrap(store.apiContext)
+        var failure: Error?
+        do {
+            try await checkDesktopNestedPage(
+                DesktopSourceSettingsView(flow: flow), store: store,
+                action: "source-settings-move-local", destination: "Move Invented"
+            )
+        } catch { failure = error }
+        // Returning from Move refreshes ownership. Retire that work before invalidating
+        // the fixture session, including when the navigation assertion fails.
+        store.api = nil
+        await context.drain()
+        if let failure { throw failure }
+        XCTAssertTrue(fixture.script.requests.allSatisfy { $0.httpMethod == "GET" })
     }
 
     func testSetupShowsMoveConfirmationWithoutCancellingThePendingAccount() async throws {

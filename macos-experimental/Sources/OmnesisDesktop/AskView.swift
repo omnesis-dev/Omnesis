@@ -75,7 +75,7 @@ private struct DesktopAskContent: View {
 
     @State private var navigation = AskNavigation()
     @FocusState private var composerFocused: Bool
-    @State private var scrollSnapshot = AskTranscriptSnapshot()
+    @State private var followingLatest = true
     @State private var scroller: AskTranscriptScroller
     @State private var transcriptRows = AskTranscriptRows()
     @State private var prependRequest: UUID?
@@ -102,6 +102,7 @@ private struct DesktopAskContent: View {
             )
             HStack(spacing: 0) {
                 reading.frame(width: layout.readingWidth).frame(maxHeight: .infinity)
+                    .background { if landing { AskLandingBackground() } }
                     .clipped().opacity(layout.showsReading ? 1 : 0)
                     .accessibilityHidden(!layout.showsReading).allowsHitTesting(layout.showsReading).disabled(!layout.showsReading)
                 if layout.showsSources {
@@ -194,11 +195,16 @@ private struct DesktopAskContent: View {
 
     // MARK: - Reading column
 
+    private var landing: Bool { !chat.hasTranscript && !chat.opening && !chat.needsModel }
+
     private var reading: some View {
         VStack(spacing: 0) {
             if chat.hasTranscript || chat.opening && engine.transcriptLoading {
                 transcript
             } else {
+                if landing, let model = chat.model, model.configured, model.available {
+                    AskModelHeader(model: model, centered: true).padding(.top, DesktopDesignTokens.Space.regular)
+                }
                 Spacer(minLength: DesktopDesignTokens.Space.regular)
                 emptyState
             }
@@ -233,30 +239,22 @@ private struct DesktopAskContent: View {
             AskChooseModelCard().padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
                 .padding(.bottom, DesktopDesignTokens.Space.section)
         } else {
-            VStack(spacing: DesktopDesignTokens.Space.regular) {
-                DesktopBrandMark(size: 40)
-                Text("Ask your library")
-                    .font(DesktopDesignTokens.Typography.emptyTitle).multilineTextAlignment(.center)
+            VStack(spacing: 26) {
+                DesktopBlueMark(size: 100)
+                Text("Ask Omnesis about your library")
+                    .font(.system(size: 21, weight: .semibold)).multilineTextAlignment(.center)
                     .accessibilityIdentifier("chat-empty-title").accessibilityAddTraits(.isHeader)
-                Text(emptyDescription)
-                    .font(DesktopDesignTokens.Typography.body).lineSpacing(4)
-                    .foregroundStyle(DesktopTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
-                if let model = chat.model, model.configured, model.available { AskModelHeader(model: model, centered: true) }
                 if store.sourcesLoaded, store.sources.isEmpty {
+                    Text(store.state.usesLibraryOnly ? DesktopSourceSetupAction.useOnlyMessage :
+                        "Add your first source to give Omnesis information to search. Your originals stay where they are.")
+                        .font(DesktopDesignTokens.Typography.body).lineSpacing(4)
+                        .foregroundStyle(DesktopTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
                     DesktopSourceSetupAction()
                 }
             }
             .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
             .padding(.bottom, DesktopDesignTokens.Space.section).frame(maxWidth: .infinity)
         }
-    }
-
-    private var emptyDescription: String {
-        if store.sourcesLoaded, store.sources.isEmpty {
-            if store.state.usesLibraryOnly { return DesktopSourceSetupAction.useOnlyMessage }
-            return "Add your first source to give Omnesis information to search. Your originals stay where they are."
-        }
-        return "Try “What did I agree to last week?” You can open the sources behind each answer."
     }
 
     private var transcript: some View {
@@ -282,7 +280,7 @@ private struct DesktopAskContent: View {
                         }
                         if let origin = engine.conversationOrigin { AskOriginCard(origin: origin) }
                         ForEach(engine.turns) { turn in
-                            AskTurnView(turn: turn)
+                            AskTurnView(turn: turn).equatable()
                                 .environment(
                                     \.askTranscriptTextRegistration,
                                     AskTranscriptTextRegistration(rowID: turn.id, rows: transcriptRows)
@@ -295,11 +293,14 @@ private struct DesktopAskContent: View {
                         if engine.isResearchWorkspaceActive { AskResearchWorkspace(panels: engine.researchPanels) }
                     }
                     .padding(.horizontal, 32).padding(.vertical, 24)
-                    .background(AskLiveScroll(scroller: scroller, displayScale: displayScale) { scrollSnapshot = $0 })
+                    // Only the visibility of Jump belongs in SwiftUI. Publishing every pixel of
+                    // growth back into the page invalidates the entire layout as each line wraps.
+                    .background(AskLiveScroll(scroller: scroller, displayScale: displayScale) { snapshot in
+                        if followingLatest != snapshot.followsLatest { followingLatest = snapshot.followsLatest }
+                    })
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
                 }
                 .accessibilityIdentifier("chat-transcript").coordinateSpace(name: "chat-scroll")
-                .onChange(of: engine.transcriptVersion) { scroller.transcriptChanged() }
                 .onChange(of: prependRequest) { _, request in
                     guard let request else { return }
                     prependRequest = nil
@@ -315,7 +316,7 @@ private struct DesktopAskContent: View {
             }
             HStack {
                 Spacer()
-                if !scroller.followsLatest(.footerEvaluation, using: scrollSnapshot) {
+                if !followingLatest {
                     Button("Jump to latest", systemImage: "arrow.down") { scroller.jumpToLatest()
                     }.buttonStyle(DesktopButtonStyle())
                         .background(DesktopTheme.panel, in: RoundedRectangle(cornerRadius: 8))
@@ -540,4 +541,31 @@ private struct AskOriginCard: View {
 #Preview("Ask empty · Dark") {
     DesktopAskView().environment(DesktopStore.preview()).environment(\.desktopAppearanceOverride, .dark)
         .frame(width: 1080, height: 740)
+}
+
+/// Same three layers as the portal's new conversation page, confined to the reading pane.
+private struct AskLandingBackground: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.desktopContrast) private var contrast
+
+    var body: some View {
+        let base = DesktopTheme.Landing.base
+        let lift = DesktopTheme.Landing.lift
+        let halo = DesktopTheme.Landing.halo
+        let edge = DesktopTheme.Landing.edge
+        ZStack {
+            base
+            if !reduceTransparency && contrast != .increased {
+                LinearGradient(stops: [
+                    .init(color: base, location: 0), .init(color: lift, location: 0.4), .init(color: base, location: 0.92),
+                ], startPoint: .top, endPoint: .bottom)
+                RadialGradient(stops: [
+                    .init(color: halo.opacity(0.17), location: 0), .init(color: halo.opacity(0.06), location: 0.34),
+                    .init(color: halo.opacity(0.018), location: 0.62), .init(color: halo.opacity(0), location: 1),
+                ], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 560)
+                EllipticalGradient(colors: [edge.opacity(0), edge.opacity(0.55)], startRadiusFraction: 0.3744, endRadiusFraction: 0.78)
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
 }

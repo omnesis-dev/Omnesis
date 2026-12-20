@@ -223,22 +223,23 @@ struct DesktopRootView: View {
     }
 }
 
-/// A sidebar place in neutral colours, like Finder's and Mail's: the label in the primary text colour and
-/// the symbol in the secondary one. Selection is the list's own highlight, which turns both white when it
-/// is emphasised.
+/// Keep native list selection and keyboard navigation, drawing the same highlight with or without focus.
 struct DesktopSidebarLabel: View {
-    @Environment(\.backgroundProminence) private var prominence
     let title: String
     let symbol: String
+    let selected: Bool
 
     var body: some View {
-        let selected = prominence == .increased
-        Label {
-            Text(title).foregroundStyle(selected ? Color.white : DesktopTheme.secondary)
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(selected ? Color.white : DesktopTheme.tertiary)
+        HStack(spacing: 12) {
+            Image(systemName: symbol).frame(width: 18)
+                .foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.tertiary)
+                .accessibilityHidden(true)
+            Text(title).fontWeight(selected ? .semibold : .regular)
+                .foregroundStyle(selected ? DesktopTheme.ink : DesktopTheme.secondary)
+            Spacer(minLength: 0)
         }
-        .font(DesktopDesignTokens.Typography.secondary)
+        .font(DesktopDesignTokens.Typography.body)
+        .padding(.horizontal, 11)
     }
 }
 

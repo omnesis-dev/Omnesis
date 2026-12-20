@@ -33,24 +33,32 @@ enum DesktopTheme {
         }
     }
 
-    static let nativeCanvas = Palette.native(0xFAFAFB, 0x13161B)
+    enum Landing {
+        static let base = adaptive(0xFFFFFF, 0x070B12)
+        static let lift = adaptive(0xF4F7FC, 0x0C1220)
+        static let halo = adaptive(0x4B9BFF, 0x3F7DFF)
+        static let edge = adaptive(0x93A6BC, 0x00030A)
+        static let composer = adaptive(0xFFFFFF, 0x0F1726)
+    }
+
+    static let nativeCanvas = Palette.native(0xF4F6F8, 0x0D1117)
     static let canvas = Color(nsColor: nativeCanvas)
-    static let sidebar = adaptive(0xF0F1F3, 0x1B1E24)
-    static let surface = adaptive(0xF5F6F8, 0x191D23)
-    static let elevated = adaptive(0xFFFFFF, 0x22262D)
-    static let hover = adaptive(0xE8EBEF, 0x282D35)
-    static let selected = adaptive(0xE0E5ED, 0x303640)
-    static let pressed = adaptive(0xD7DDE7, 0x343B46)
-    static let ink = adaptive(0x20242B, 0xF0F2F5)
-    static let secondary = adaptive(0x505864, 0xB0B6C0)
+    static let sidebar = adaptive(0xEBF0F6, 0x1C232D)
+    static let surface = adaptive(0xF0F4F9, 0x161B22)
+    static let elevated = adaptive(0xFFFFFF, 0x1C2430)
+    static let hover = adaptive(0xE8EBEF, 0x253143)
+    static let selected = adaptive(0xE0E5ED, 0x1D3552)
+    static let pressed = adaptive(0xD7DDE7, 0x253950)
+    static let ink = adaptive(0x20242B, 0xE6EDF3)
+    static let secondary = adaptive(0x505864, 0xAAB6C5)
     // Remains normal-text readable on pressed and selected surfaces as well as the canvas.
     static let tertiary = adaptive(0x58616D, 0xA0A7B2)
     static let decorative = adaptive(0x969DA8, 0x626A77)
-    static let border = adaptive(0xDEE1E6, 0x2B3039)
+    static let border = adaptive(0xDEE1E6, 0x303B49)
     static let strongBorder = adaptive(0x7B8594, 0x818C9C)
-    static let separator = adaptive(0xE2E5E9, 0x272C34)
-    static let accent = adaptive(0x346CC5, 0x8DB8F4)
-    static let accentHover = adaptive(0x285CAD, 0xA1C5F7)
+    static let separator = adaptive(0xE2E5E9, 0x242E3B)
+    static let accent = adaptive(0x075FC4, 0x75B5FF)
+    static let accentHover = adaptive(0x285CAD, 0xA1CEFF)
     static let accentPressed = adaptive(0x204D96, 0x75A3E4)
     static let accentForeground = adaptive(0xFFFFFF, 0x101B2C)
     static let success = adaptive(0x297D62, 0x72B9A1)
@@ -125,8 +133,11 @@ private struct DesktopWindowAppearance: NSViewRepresentable {
         }
 
         func applyAppearance() {
-            window?.appearance = preferredAppearance.flatMap { NSAppearance(named: $0) }
-            window?.backgroundColor = DesktopTheme.nativeCanvas
+            guard let window else { return }
+            if window.appearance?.name != preferredAppearance {
+                window.appearance = preferredAppearance.flatMap { NSAppearance(named: $0) }
+            }
+            if window.backgroundColor != DesktopTheme.nativeCanvas { window.backgroundColor = DesktopTheme.nativeCanvas }
         }
     }
 
@@ -163,7 +174,7 @@ struct DesktopOwnedWindowChrome: NSViewRepresentable {
         }
 
         func applyChrome() {
-            guard let window else { return }
+            guard let window, window.backgroundColor != DesktopTheme.nativeCanvas else { return }
             window.backgroundColor = DesktopTheme.nativeCanvas
         }
     }
@@ -217,6 +228,22 @@ private struct DesktopGroupBoxStyle: GroupBoxStyle {
             configuration.label.font(DesktopDesignTokens.Typography.section).accessibilityAddTraits(.isHeader)
             configuration.content
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct DesktopBlueMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        LinearGradient(
+            stops: [.init(color: Color(red: 0.447, green: 0.78, blue: 1), location: 0),
+                    .init(color: Color(red: 0.294, green: 0.608, blue: 1), location: 0.52),
+                    .init(color: Color(red: 0.22, green: 0.435, blue: 1), location: 1)],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+        .frame(width: size, height: size)
+        .mask(DesktopBrandMark(size: size))
+        .accessibilityHidden(true)
     }
 }
 

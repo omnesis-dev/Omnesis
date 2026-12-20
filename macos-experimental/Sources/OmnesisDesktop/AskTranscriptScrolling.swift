@@ -193,7 +193,7 @@ final class AskTranscriptScroller {
         observation?(DesktopChatScrollObservation(
             kind: .geometry, raw: raw, prior: prior, candidate: candidate,
             decision: candidate == nil ? .invalid : candidate == prior ? .unchanged : .assignmentRequested,
-            displayScale: scale, target: .some(.none)
+            displayScale: scale, followsLatest: snapshot.followsLatest, target: .some(.none)
         ))
         guard let candidate else { return false }
         if prepend != nil {
@@ -238,22 +238,6 @@ final class AskTranscriptScroller {
             if let geometry = source.geometry?.normalized(displayScale: scale) { snapshot.geometry = geometry }
             snapshot.following = snapshot.geometry?.nearLatest ?? snapshot.following
         }
-        publishSnapshot()
-    }
-
-    func followsLatest(_ kind: DesktopChatScrollObservation.Kind, using projection: AskTranscriptSnapshot? = nil) -> Bool {
-        let selected = projection ?? snapshot
-        observation?(DesktopChatScrollObservation(
-            kind: kind, prior: selected.geometry, followsLatest: selected.followsLatest, target: .some(.none)
-        ))
-        return selected.followsLatest
-    }
-
-    func transcriptChanged() {
-        guard !snapshot.liveScrolling, followsLatest(.streamEvaluation) else { return }
-        snapshot.following = true
-        observation?(DesktopChatScrollObservation(kind: .streamRequest, target: .some(.none), requestedTarget: .bottom))
-        requestEnd()
         publishSnapshot()
     }
 
@@ -312,6 +296,8 @@ final class AskTranscriptScroller {
         publishedSnapshot = nil
     }
 
+    // Follow the rendered document's frame, not incoming tokens. A token often leaves the
+    // layout unchanged, and Markdown finishes asynchronously after the token has arrived.
     private func requestEnd() {
         guard followsEnd, let source = view, let window = source.window,
               let scroll = source.enclosingScrollView, let document = scroll.documentView else { return }
@@ -490,10 +476,7 @@ final class AskLiveScrollView: NSView {
 }
 
 struct DesktopChatScrollObservation: Sendable {
-    enum Kind: String,
-        Sendable { case geometry, footerEvaluation, streamEvaluation, conversationReset, apiReset, streamRequest,
-                    jumpRequest
-    }
+    enum Kind: String, Sendable { case geometry, conversationReset, apiReset, jumpRequest }
 
     enum Target: String, Sendable { case none, bottom }
 

@@ -87,7 +87,7 @@ struct DesktopSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                DesktopBrandMark(size: 26, color: DesktopTheme.accent)
+                DesktopBlueMark(size: 35)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("OMNESIS").tracking(1.2).font(DesktopDesignTokens.Typography.body.weight(.semibold))
                         .accessibilityIdentifier("library-brand-title")
@@ -95,18 +95,19 @@ struct DesktopSidebar: View {
                         Label("Remote library", systemImage: "network")
                             .font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
                             .accessibilityLabel(label).help(label)
+                    } else {
+                        Text("PERSONAL INDEX").tracking(0.8).font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(DesktopTheme.tertiary)
                     }
                 }
-                Spacer()
-            }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.top, DesktopDesignTokens.Space.regular)
-            Divider()
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 19).padding(.top, 18).padding(.bottom, 10)
             List(selection: selection) {
-                Section {
-                    ForEach(DesktopStore.Destination.allCases.filter { $0 != .settings }) { item in placeRow(item) }
-                }
-                placeRow(.settings)
+                ForEach(DesktopStore.Destination.allCases) { item in placeRow(item) }
                 conversations
-            }.listStyle(.sidebar).scrollContentBackground(.hidden)
+            }.listStyle(.plain).scrollContentBackground(.hidden)
+                .padding(.horizontal, 9)
                 .accessibilityIdentifier("library-sidebar")
             DesktopSidebarStatus()
         }
@@ -142,12 +143,20 @@ struct DesktopSidebar: View {
     }
 
     private func placeRow(_ item: DesktopStore.Destination) -> some View {
-        DesktopSidebarLabel(title: item.rawValue, symbol: item.symbol)
+        let selected = selection.wrappedValue == .place(item)
+        return DesktopSidebarLabel(title: item.rawValue, symbol: item.symbol, selected: selected)
             .badge(item == .assistants ? store.approvals.assistantCount : item == .devices ? store.approvals.deviceCount : 0)
-            .frame(minHeight: 34).tag(DesktopSidebarItem.place(item))
-            .listRowInsets(EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5))
+            .frame(minHeight: 36).tag(DesktopSidebarItem.place(item))
+            .background { highlight(selected) }
+            .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
             .listRowSeparator(.hidden)
             .accessibilityIdentifier("sidebar-place-" + item.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))
+    }
+
+    private func highlight(_ selected: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 7)
+            .fill(selected ? DesktopTheme.selected : Color.clear)
+            .background(SidebarSelectionStyle())
     }
 
     // MARK: Conversations
@@ -235,7 +244,9 @@ struct DesktopSidebar: View {
             if working { DesktopActivityIndicator().controlSize(.mini).accessibilityLabel("Saving") }
         }
         .help(Self.title(conversation))
-        .frame(minHeight: 26)
+        .padding(.horizontal, 8)
+        .frame(minHeight: 28)
+        .background { highlight(chat.selectedConversationId == conversation.sessionId && store.destination == .ask) }
         .tag(DesktopSidebarItem.conversation(conversation.sessionId))
         .listRowInsets(EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5))
         .listRowSeparator(.hidden)
@@ -314,4 +325,17 @@ struct DesktopSidebarStatus: View {
         .accessibilityLabel(Text("Status: \(status.label)"))
         .accessibilityIdentifier("sidebar-status")
     }
+}
+
+/// Only the highlight is custom. The table still owns selection, focus and accessibility.
+private struct SidebarSelectionStyle: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            (enclosingScrollView?.documentView as? NSTableView)?.selectionHighlightStyle = .none
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
 }

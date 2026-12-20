@@ -3,12 +3,12 @@
 
 import AppKit
 import os
+import SwiftUI
 
-/// Owns the status item independently of the lifetime of any library window. A short menu in the
-/// manner of Tailscale's: the Omnesis mark (with a dot when something needs the person), one status
-/// line, then Tell Omnesis, Ask, Sync Now, pausing this Mac's collecting, Open, Settings and Quit.
+/// Primary click shows the anchored panel. Secondary click keeps the standard macOS menu.
+/// Both routes dispatch through the same live availability checks.
 @MainActor
-final class DesktopStatusMenu: NSObject, NSMenuDelegate {
+final class DesktopStatusMenu: NSObject, NSMenuDelegate, NSPopoverDelegate {
     struct Actions {
         let openMain: @MainActor () -> Void
         let openSettings: @MainActor () -> Void
@@ -19,7 +19,9 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
     /// A name of its own, so a visibility AppKit remembered under the default "Item-0" never hides it.
     static let autosaveName = "dev.omnesis.desktop.status"
 
-    private enum Command: Int { case status, tell, ask, sync, pause, open, settings, note, quit }
+    enum Command: Int { case status, tell, ask, search, sync, pause, open, settings, note, quit, sources }
+    let popover = NSPopover()
+    private var content: NSHostingController<DesktopStatusPopover>?
     let menu = NSMenu(title: "Omnesis")
     private(set) var statusItem: NSStatusItem?
     private let store: DesktopStore
@@ -28,6 +30,7 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
     private var commands: [Command: NSMenuItem] = [:]
     private var invalidated = false
     /// The library's item count from the last time the menu opened; shown until a newer one arrives.
+    private var countEpoch: UInt64?
     private var itemCount: Int?
     private var countTask: Task<Void, Never>?
     private var watchTask: Task<Void, Never>?
@@ -38,12 +41,15 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         self.actions = actions
         self.pause = pause ?? DesktopCollectionPause()
         super.init()
+        popover.behavior = .transient
+        popover.delegate = self
         menu.autoenablesItems = false
         menu.delegate = self
         add("", .status)
         menu.addItem(.separator())
-        add("Tell Omnesis…", .tell)
         add("Ask Omnesis…", .ask)
+        add("Search anything…", .search)
+        add("Tell Omnesis…", .tell)
         menu.addItem(.separator())
         add("Sync Now", .sync)
         add("Pause Collecting on This Mac", .pause)
@@ -63,6 +69,9 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         item.isVisible = true
         statusItem = item
         if let button = item.button {
+            button.target = self
+            button.action = #selector(toggle(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.title = ""
             button.image = DesktopMenuBarImage.make(dot: false)
             button.imagePosition = .imageOnly
@@ -72,7 +81,6 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         } else {
             Self.log.error("The menu bar gave Omnesis no button for its item")
         }
-        item.menu = menu
         refresh()
         // The mark's dot follows the library while the menu is closed too.
         watchTask = Task { [weak self] in
@@ -89,6 +97,10 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         invalidated = true
         watchTask?.cancel()
         countTask?.cancel()
+        popover.close()
+        popover.delegate = nil
+        popover.contentViewController = nil
+        content = nil
         menu.cancelTracking()
         menu.delegate = nil
         for item in menu.items {
@@ -97,10 +109,50 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
             item.target = nil
         }
         if let item = statusItem {
-            item.menu = nil
+            item.button?.contentTintColor = nil
+            item.button?.action = nil
+            item.button?.target = nil
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
         }
+    }
+
+    @objc private func toggle(_ sender: NSStatusBarButton) {
+        guard !invalidated, sender === statusItem?.button else { return }
+        if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
+            popover.close()
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+            return
+        }
+        if popover.isShown {
+            popover.close()
+            return
+        }
+        refresh()
+        guard let model else { return }
+        display(model)
+        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        if popover.isShown { sender.contentTintColor = .systemBlue }
+        loadItemCount()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        statusItem?.button?.contentTintColor = nil
+    }
+
+    private func display(_ model: DesktopStatusMenuModel) {
+        let view = DesktopStatusPopover(model: model) { [weak self] command in
+            self?.popover.close()
+            self?.perform(command)
+        }
+        let host = content ?? NSHostingController(rootView: view)
+        if content == nil {
+            content = host
+            popover.contentViewController = host
+        } else {
+            host.rootView = view
+        }
+        popover.contentSize = host.view.fittingSize
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -118,6 +170,11 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         let library = DesktopLibraryStatus.of(store)
         let collector = store.api?.connection.collectorDeviceId
         let health = store.collectionHealth.statuses.values
+        let enabled = store.sources.filter(\.enabled)
+        let synced = store.collectionHealth.loaded && !enabled.isEmpty && enabled.allSatisfy { source in
+            guard let report = store.collectionHealth.statuses[source.id] else { return false }
+            return report.state == "synced" || report.state == "completed"
+        }
         let name = { (sourceId: String) -> String? in
             guard let source = self.store.sources.first(where: { $0.id == sourceId }) else { return nil }
             return self.store.sourceIdentity(source.id, sourceType: source.type).name
@@ -128,7 +185,13 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
             setupAttention: library.needsPerson ? DesktopSetupRepair.attentionTitle(in: store) : nil,
             sourcesNeedingYou: Array(Set(health.filter(\.needsAttention).compactMap { name($0.sourceId) })).sorted(),
             syncing: Array(Set(health.filter { $0.state == "syncing" }.compactMap { name($0.sourceId) })).sorted(),
-            itemCount: itemCount,
+            itemCount: countEpoch == store.apiContextEpoch ? itemCount : nil,
+            sourceCount: store.sourcesLoaded ? store.sources.count : nil,
+            enabledCount: store.sourcesLoaded ? enabled.count : nil,
+            sourceMetadataFailed: store.sourceMetadataFailure != nil,
+            healthFailed: store.collectionHealth.failure != nil,
+            synced: synced,
+            pauseInProgress: pause.working,
             localSources: DesktopCollectionPause.local(store.sources, collector: collector).count,
             hasEnabledLocalSources: !store.state.usesLibraryOnly && !store.localCollectionSources.isEmpty,
             paused: pause.isPaused(installation: store.state.installationId, sources: store.sources),
@@ -148,6 +211,7 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
     private func apply(_ model: DesktopStatusMenuModel) {
         statusItem?.button?.image = DesktopMenuBarImage.make(dot: model.needsYou)
         statusItem?.button?.setAccessibilityValue(model.needsYou ? "Needs you" : nil)
+        if popover.isShown { display(model) }
         if let status = commands[.status] {
             status.title = model.status
             status.setAccessibilityLabel(model.status)
@@ -156,6 +220,7 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         }
         commands[.tell]?.isEnabled = model.libraryOpen
         commands[.ask]?.isEnabled = model.libraryOpen
+        commands[.search]?.isEnabled = model.libraryOpen
         commands[.sync]?.isEnabled = model.canSync
         if let item = commands[.pause] {
             item.isHidden = model.pauseTitle == nil
@@ -177,14 +242,22 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func loadItemCount() {
-        guard let context = store.apiContext, store.state.canOpenLibrary, countTask == nil else { return }
+        guard let context = store.apiContext, store.state.canOpenLibrary else { return }
+        if countEpoch != context.id {
+            countTask?.cancel()
+            countTask = nil
+            countEpoch = context.id
+            itemCount = nil
+        }
+        guard countTask == nil else { return }
         struct Status: Decodable {
             struct Documents: Decodable { let total: Int? }
             let documents: Documents?
         }
         countTask = context.run { [weak self] scope in
-            defer { self?.countTask = nil }
+            defer { if self?.countEpoch == scope.id { self?.countTask = nil } }
             guard let status: Status = try? await scope.request("GET", "status") else { return }
+            guard self?.store.apiContext === scope, !Task.isCancelled else { return }
             self?.itemCount = status.documents?.total
             self?.refresh()
         }
@@ -218,6 +291,11 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func invoke(_ sender: NSMenuItem) {
         guard !invalidated, statusItem != nil, let command = Command(rawValue: sender.tag), commands[command] === sender else { return }
+        perform(command)
+    }
+
+    func perform(_ command: Command) {
+        guard !invalidated, statusItem != nil else { return }
         let model = DesktopStatusMenuModel(facts())
         switch command {
         case .status:
@@ -226,6 +304,8 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
             case .sources?: show(.sources)
             case nil: break
             }
+        case .sources: show(.sources)
+        case .search: show(.search)
         case .tell: show(.notes)
         case .ask: show(.ask)
         case .sync: syncNow(model)

@@ -106,7 +106,7 @@ final class UpdatePresentationTests: XCTestCase {
         let json = #"{"kind":"desktopUpdate","phase":"application-replaced","currentVersion":"1.0.0","targetVersion":"1.0.0","message":"m"}"#
         let update = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
         XCTAssertEqual(update.heldTitle, "Switch to this copy of Omnesis 1.0.0")
-        XCTAssertTrue(update.heldDetail?.contains("backs up") == true)
+        XCTAssertTrue(update.heldDetail?.contains("Updates don’t create a backup") == true)
         XCTAssertEqual(DesktopUpdateAction(update)?.command, "updateApplyCurrent")
         XCTAssertNil(DesktopUpdateAutomation.finishConfirmation(update, libraryReady: true, attempted: nil))
     }

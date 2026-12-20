@@ -410,7 +410,7 @@ final class DesktopRenderTests: XCTestCase {
         ) { hosting in
             let window = try XCTUnwrap(hosting.window)
             let content = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("What did I agree to last week?", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Ask Omnesis about your library", in: hosting))
             let title = try DesktopAccessibilityDriver.element("chat-empty-title", in: hosting).accessibilityFrame()
             let input = try DesktopAccessibilityDriver.element("chat-input", in: hosting).accessibilityFrame()
             for frame in [title, input] {

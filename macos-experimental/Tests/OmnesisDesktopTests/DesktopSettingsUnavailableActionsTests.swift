@@ -53,17 +53,24 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
     func testAnUpdateWithoutTheRuntimesConfirmationOffersNoStepAndNoEmptyMenu() async throws {
         let store = try store(phase: "ready")
         let valid = String(repeating: "a", count: 64)
-        let cases: [(String?, String, Bool)] = [(valid, "valid", true), ("not-a-confirmation", "invalid", false), (nil, "missing", false)]
-        for (confirmation, label, offered) in cases {
+        let cases: [(String?, String?, String, Bool, Bool)] = [
+            (valid, "snapshot", "legacy", true, true),
+            (valid, "none", "forward-only", true, false),
+            (valid, nil, "unknown-recovery", true, false),
+            ("not-a-confirmation", "snapshot", "invalid", false, false),
+            (nil, "snapshot", "missing", false, false),
+        ]
+        for (confirmation, recovery, label, canFinish, canGoBack) in cases {
             let field = confirmation.map { #","confirmationId":"\#($0)""# } ?? ""
+            let policy = recovery.map { #","recovery":"\#($0)""# } ?? ""
             store.update = try Self.decode(DesktopUpdatePresentation.self, """
             {"kind":"desktopUpdate","phase":"candidate-started","currentVersion":"1.0.0","targetVersion":"1.1.0",
-             "message":"Check the new version."\(field)}
+             "message":"Check the new version."\(field)\(policy)}
             """)
             try await render(DesktopUpdatesView(loadStatus: false), store: store, name: "updates-\(label)") { view in
                 let shown = try self.identifiers(in: view)
-                XCTAssertEqual(shown.contains("update-primary"), offered)
-                XCTAssertEqual(shown.contains("update-actions"), offered, "The go-back menu exists only when its one entry can act")
+                XCTAssertEqual(shown.contains("update-primary"), canFinish)
+                XCTAssertEqual(shown.contains("update-actions"), canGoBack, "The go-back menu exists only when its one entry can act")
             }
         }
     }

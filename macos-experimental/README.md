@@ -16,6 +16,12 @@ and background syncing separately. Setup counts sources across the library.
 A paired phone stays checked while offline. Expand a source warning for steps
 on the affected computer and open technical details for diagnostics.
 
+Click the menu bar mark to see where the library runs, check source status,
+start a new question or open Search. Secondary-click for a standard menu.
+Both Quit commands close the app. Background collection, when enabled,
+continues. The sidebar shows a status only while setting up or when the
+library needs attention.
+
 In **Assistants → Access levels**, each level lists the connections that use it.
 Choose **Edit Level** to change permissions for everyone on that level. To change
 one connection, open its row and choose **Move Access Level**. Select another
@@ -42,7 +48,7 @@ from a release installer. Use the genuine Debug input for development-signed
 in-place update QA; a development signature does not satisfy the Release
 updater's distribution assessment.
 
-The native visual system uses adaptive neutral surfaces and a restrained blue
+The native visual system uses adaptive blue-grey surfaces and a blue
 accent. Appearance follows macOS by default; Settings → General offers System,
 Light and Dark, with changes applied to open windows. The existing brand vector
 uses light ink in dark appearance and dark ink in light appearance, without an

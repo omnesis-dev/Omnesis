@@ -149,7 +149,12 @@ struct DesktopSourceSettingsView: View {
                 ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
                 : "What it already collected stays in your library. The other computers keep collecting.")
         }
-        .desktopPage(item: $movingHost, onDismiss: { Task { await flow.load() } }) { host in
+        .desktopPage(item: $movingHost, onDismiss: {
+            // Back can reveal the source before the ownership refresh finishes. Tie the
+            // refresh to the issuing library so switching libraries cancels and joins it.
+            guard let context = store.apiContext, context.api === flow.api else { return }
+            context.run { _ in await flow.load() }
+        }) { host in
             if let source = flow.snapshot?.source, let descriptor = flow.descriptor {
                 SourceSetupView(flow: DesktopSourceFlow(descriptor: descriptor, api: flow.api, hostId: host.id, movingSource: source))
                     .environment(store)
