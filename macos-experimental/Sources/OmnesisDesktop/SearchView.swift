@@ -10,9 +10,7 @@ struct DesktopSearchView: View {
     let context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
     @Environment(\.desktopLibraryNavigator) private var navigator
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var moreFiltersBelow = true
-    private static let filterHeight: CGFloat = 112
+    @State private var choosingSources = false
     @State private var query = ""
     @State private var results: [SearchResultItem] = []
     @State private var searching = false
@@ -99,38 +97,17 @@ struct DesktopSearchView: View {
                     .disabled(searching || trimmedQuery.isEmpty)
                     .accessibilityIdentifier("library-search-submit")
             }
-            if !sourceTypes.isEmpty {
-                // Keep the field and results reachable when many source families wrap.
-                ViewThatFits(in: .vertical) {
-                    sourceFilters.fixedSize(horizontal: false, vertical: true)
-                    ScrollView {
-                        sourceFilters
-                            .onGeometryChange(for: Bool.self) { geometry in
-                                geometry.frame(in: .scrollView).maxY > Self.filterHeight + 1
-                            } action: { moreFiltersBelow = $0 }
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                if !sourceTypes.isEmpty || !selectedTypes.isEmpty { sourceFilters }
+                Spacer(minLength: 0)
+                Toggle("Show search diagnostics", isOn: $verbose)
+                    .toggleStyle(.checkbox).font(DesktopDesignTokens.Typography.metadata)
+                    .accessibilityIdentifier("library-search-diagnostics")
+                    .onChange(of: verbose) {
+                        diagnostics = nil
+                        if completedQuery == trimmedQuery || searching { submit() }
                     }
-                    .frame(height: Self.filterHeight)
-                    .mask {
-                        VStack(spacing: 0) {
-                            Color.black
-                            if moreFiltersBelow && !reduceTransparency {
-                                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 18)
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("library-search-filters-scroll")
-                }
-                .frame(maxHeight: Self.filterHeight, alignment: .top)
-                .fixedSize(horizontal: false, vertical: true)
             }
-            Toggle("Show search diagnostics", isOn: $verbose)
-                .toggleStyle(.checkbox).font(DesktopDesignTokens.Typography.metadata)
-                .accessibilityIdentifier("library-search-diagnostics")
-                .onChange(of: verbose) {
-                    diagnostics = nil
-                    if completedQuery == trimmedQuery || searching { submit() }
-                }
             if let diagnostics, verbose, !searching, error == nil {
                 Text(diagnostics).font(DesktopDesignTokens.Typography.metadata)
                     .foregroundStyle(DesktopTheme.secondary).textSelection(.enabled)
@@ -139,13 +116,30 @@ struct DesktopSearchView: View {
     }
 
     private var sourceFilters: some View {
-        DesktopFlowLayout(spacing: 6) {
-            ForEach(sourceTypes, id: \.type) { source in
-                DesktopFilterChip(title: source.name, art: source.art, selected: selectedTypes.contains(source.type)) {
-                    toggle(source.type)
+        HStack(spacing: 8) {
+            Button("Sources", systemImage: "line.3.horizontal.decrease") { choosingSources = true }
+                .buttonStyle(DesktopButtonStyle())
+                .accessibilityIdentifier("library-search-sources")
+                .popover(isPresented: $choosingSources, arrowEdge: .bottom) {
+                    DesktopSearchSourcePicker(sources: sourceTypes, selected: selectedTypes, toggle: toggle)
+                }
+            if !selectedTypes.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(selectedTypes.sorted(), id: \.self) { type in
+                            let source = store.sourceIdentity(type: type)
+                            DesktopFilterChip(title: source.name, art: source.art, selected: true, removable: true) {
+                                toggle(type)
+                            }.accessibilityLabel("Remove \(source.name)")
+                        }
+                    }
+                }.frame(height: 32)
+                if selectedTypes.count > 1 {
+                    Button("Clear all") { select([]) }.buttonStyle(.link)
+                        .accessibilityLabel("Clear all source filters")
                 }
             }
-        }.accessibilityElement(children: .contain).accessibilityLabel("Only search in")
+        }
     }
 
     @ViewBuilder
@@ -187,8 +181,7 @@ struct DesktopSearchView: View {
                 ) {
                     if !selectedTypes.isEmpty {
                         Button("Search every source") {
-                            selectedTypes = []
-                            submit()
+                            select([])
                         }.buttonStyle(DesktopButtonStyle())
                     }
                 }
@@ -235,7 +228,11 @@ struct DesktopSearchView: View {
     }
 
     private func toggle(_ type: String) {
-        if selectedTypes.contains(type) { selectedTypes.remove(type) } else { selectedTypes.insert(type) }
+        select(selectedTypes.symmetricDifference([type]))
+    }
+
+    private func select(_ types: Set<String>) {
+        selectedTypes = types
         // A search already shown or still running is repeated with the new choice of sources.
         if completedQuery != nil || searching, !trimmedQuery.isEmpty { submit() }
     }

@@ -36,12 +36,12 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
-const chipLabels = (host) => [...host.querySelectorAll(".search-source-chip")].map((c) => c.textContent.trim());
-const chip = (host, label) => [...host.querySelectorAll(".search-source-chip")].find((c) => c.textContent.trim() === label);
-const selectedLabels = (host) =>
-  [...host.querySelectorAll(".search-source-chip")]
-    .filter((c) => c.getAttribute("aria-pressed") === "true")
-    .map((c) => c.textContent.trim());
+const labelOf = (button) => button.querySelector(".search-source-label").textContent;
+const options = (host) => [...host.querySelectorAll(".search-source-option")];
+const chipLabels = (host) => options(host).map(labelOf);
+const chip = (host, label) => options(host).find((button) => labelOf(button) === label);
+const selectedLabels = (host) => [...host.querySelectorAll(".search-source-chip")].map(labelOf);
+const openPicker = (host) => click(host.querySelector(".search-source-trigger"));
 
 async function mount(host, props = {}) {
   await act(async () => {
@@ -118,6 +118,9 @@ afterEach(async () => {
 describe("search source chips", () => {
   it("offers one chip per registered type, most documents first, without internal or experimental sources", async () => {
     await mount(host);
+    expect(chipLabels(host)).toEqual([]);
+    expect(host.querySelector(".search-source-trigger").textContent.trim()).toBe("Sources");
+    await openPicker(host);
     expect(chipLabels(host)).toEqual(["Beta", "Alpha"]);
     expect(selectedLabels(host)).toEqual([]);
   });
@@ -128,6 +131,7 @@ describe("search source chips", () => {
       documents: { bySource: { "beta-pages": 12, "gamma-trial:one": 30 } },
     });
     await mount(host);
+    await openPicker(host);
     expect(chipLabels(host)).toEqual(["Gamma", "Beta"]);
   });
 
@@ -140,6 +144,7 @@ describe("search source chips", () => {
 
   it("with a blank query, a chip only sets its token", async () => {
     await mount(host);
+    await openPicker(host);
     await click(chip(host, "Beta"));
     expect(host.querySelector(".search-input").value).toBe("source:beta-pages");
     expect(selectedLabels(host)).toEqual(["Beta"]);
@@ -149,6 +154,7 @@ describe("search source chips", () => {
   it("with a query, a chip adds its token and searches, and pressing it again removes the token", async () => {
     await mount(host);
     await type(host, "quarterly budget");
+    await openPicker(host);
     await click(chip(host, "Alpha"));
     expect(api.search).toHaveBeenLastCalledWith("quarterly budget source:alpha-mail", { verbose: false });
     expect(selectedLabels(host)).toEqual(["Alpha"]);
@@ -161,6 +167,45 @@ describe("search source chips", () => {
     expect(api.search).toHaveBeenLastCalledWith("quarterly budget source:beta-pages", { verbose: false });
     expect(host.querySelector(".search-input").value).toBe("quarterly budget source:beta-pages");
     expect(selectedLabels(host)).toEqual(["Beta"]);
+  });
+
+  it("filters locally, keeps selections visible and dismisses on Escape or an outside click", async () => {
+    await mount(host);
+    await openPicker(host);
+    const input = host.querySelector(".search-source-find");
+    async function filter(value) {
+      input.value = value;
+      await act(() => input.dispatchEvent(new window.Event("input", { bubbles: true })));
+    }
+    await filter(" MAIL ");
+    expect(chipLabels(host)).toEqual(["Alpha"]);
+    await click(chip(host, "Alpha"));
+    expect(chip(host, "Alpha").getAttribute("aria-checked")).toBe("true");
+    expect(selectedLabels(host)).toEqual(["Alpha"]);
+    await filter("missing");
+    expect(host.querySelector(".search-source-empty")).not.toBeNull();
+    expect(api.search).not.toHaveBeenCalled();
+    await act(() => input.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true }), { key: "Escape" })));
+    expect(host.querySelector(".search-source-popup")).toBeNull();
+    await openPicker(host);
+    expect(chipLabels(host)).toEqual(["Beta", "Alpha"]);
+    await act(() => host.dispatchEvent(new window.Event("pointerdown", { bubbles: true })));
+    expect(host.querySelector(".search-source-popup")).toBeNull();
+    await click(host.querySelector(".search-source-chip"));
+    expect(selectedLabels(host)).toEqual([]);
+    expect(host.querySelector(".search-input").value).toBe("");
+  });
+
+  it("clears only selected type tokens with one search and leaves phrases and account tokens intact", async () => {
+    await mount(host);
+    const rest = 'quarterly "source:beta-pages" source:alpha-mail:team';
+    await type(host, rest + " source:alpha-mail");
+    expect(host.querySelector(".search-source-clear")).toBeNull();
+    await type(host, rest + " source:alpha-mail source:beta-pages");
+    await click(host.querySelector(".search-source-clear"));
+    expect(selectedLabels(host)).toEqual([]);
+    expect(api.search).toHaveBeenCalledTimes(1);
+    expect(api.search).toHaveBeenCalledWith(rest, { verbose: false });
   });
 
   it("a token typed by hand selects its chip, in any case", async () => {

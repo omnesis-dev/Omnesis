@@ -228,6 +228,7 @@ struct DesktopFilterChip: View {
     var art: DesktopIdentityArt?
     var symbol: String?
     let selected: Bool
+    var removable = false
     let action: () -> Void
     @State private var hovered = false
 
@@ -237,6 +238,9 @@ struct DesktopFilterChip: View {
                 if let art { DesktopIdentityIcon(art: art, size: 16) }
                 else if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).accessibilityHidden(true) }
                 Text(title).font(DesktopDesignTokens.Typography.secondary.weight(.medium)).lineLimit(1)
+                if removable {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 10).frame(height: 28)
             .foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.ink)
