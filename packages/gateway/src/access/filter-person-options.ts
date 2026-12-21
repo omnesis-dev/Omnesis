@@ -158,7 +158,15 @@ function sourceMentionReader(db: Db, sourceId: string): MentionReader {
  * names are mostly missing, or a text most of them hold, costs a read no more
  * than this many lookups.
  */
-const NAME_LOOKUP_CREDIT = 64;
+const NAME_LOOKUP_CREDIT = 8;
+
+/** Whether a directory label is only a number or an address, which a record's name can replace. */
+function isBareIdentifier(label: string): boolean {
+  return (
+    canonicalFilterIdentifier("phone", label) !== null ||
+    canonicalFilterIdentifier("email", label) !== null
+  );
+}
 
 /** Prefer a source's named mention when the directory knows only a number. */
 function sourcePersonLabel(
@@ -168,8 +176,7 @@ function sourcePersonLabel(
   label: string,
   identifiers: FilterIdentifier[],
 ): string {
-  if (!canonicalFilterIdentifier("phone", label) && !canonicalFilterIdentifier("email", label))
-    return label;
+  if (!isBareIdentifier(label)) return label;
   const keys = new Set(
     identifiers.map((identifier) => filterPersonKey(identifier.type, identifier.value)),
   );
@@ -273,23 +280,23 @@ export function personOptions(
   const wanted = query.toLowerCase();
   let credit = NAME_LOOKUP_CREDIT;
   for (const row of statement.iterate(params)) {
-    // Listed only under a name their records give them, so the stored names
-    // settle most of these without opening a record.
-    let picked =
-      row.matches || credit === 0 || row.label.toLowerCase().includes(wanted)
-        ? null
-        : mentions.names(row.id);
-    if (picked) {
-      if (namesRuleOut(picked, wanted)) {
-        credit++;
-        continue;
-      }
-      credit--;
-      // Without every name there is no telling where one is: read them together.
-      if (picked.some(({ names }) => names === null)) picked = null;
-    }
+    // What needs no records comes first: some of these people are on very many.
     const identifiers = readIdentifiers(row.id);
     if (!identifiers || identifiers.length === 0) continue;
+    // Listed only under a name their records give them, so the stored names
+    // settle most of these without opening a record.
+    let picked: NamedRecord[] | null = null;
+    if (!row.matches && !row.label.toLowerCase().includes(wanted)) {
+      if (!isBareIdentifier(row.label)) continue;
+      if (credit > 0) {
+        picked = mentions.names(row.id);
+        if (namesRuleOut(picked, wanted)) {
+          credit++;
+          continue;
+        }
+        credit--;
+      }
+    }
     const label = sourcePersonLabel(mentions, row.id, picked, row.label, identifiers);
     if (!row.matches && !label.toLowerCase().includes(wanted)) continue;
     accepted.push({
