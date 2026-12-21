@@ -183,7 +183,12 @@ struct DesktopRootView: View {
                 // and the pages pushed over the previous place go with it. The stack itself, the
                 // split view's detail column, stays the same.
                 .id(store.destination ?? .ask)
-        }.navigationTitle("Omnesis")
+        }
+        .navigationTitle("Omnesis")
+        // Ask before the first approval arrives, even when the strip has no content.
+        .task {
+            if store.approvals.pollsAutomatically { store.approvals.notifier.requestAuthorizationIfNeeded() }
+        }
     }
 
     /// Whether any strip shows above the page.

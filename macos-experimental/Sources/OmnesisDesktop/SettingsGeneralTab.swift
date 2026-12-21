@@ -20,6 +20,8 @@ struct DesktopGeneralSettingsView: View {
         store.state.mode == "home"
     }
 
+    static let accountPage = URL(string: "https://relay.omnesis.app/_relay/account")!
+
     private var portalDetail: String {
         guard store.state.canOpenLibrary else {
             return home ? "Available once your library is running." : "Available when your library is connected."
@@ -33,6 +35,14 @@ struct DesktopGeneralSettingsView: View {
             libraryCard
             DesktopSection(title: "This Mac") {
                 DesktopRowGroup {
+                    if home || store.state.mode == "joined" {
+                        DesktopSettingsRow(title: "Omnesis account", symbol: "person.crop.circle") {
+                            Link("Manage my account", destination: Self.accountPage)
+                                .desktopTextLink()
+                                .accessibilityIdentifier("settings-manage-account")
+                        }
+                        DesktopRowSeparator()
+                    }
                     startupRow
                     if home {
                         DesktopRowSeparator()
@@ -156,8 +166,8 @@ struct DesktopGeneralSettingsView: View {
                         Button("Stop…") { confirmingStop = true }.disabled(store.busy).accessibilityIdentifier("settings-stop")
                     }
                     DesktopRowSeparator()
-                    if store.state.mode == "joined" {
-                        DesktopResetRow()
+                    if let role = DesktopResetRole(state: store.state) {
+                        DesktopResetRow(role: role)
                         DesktopRowSeparator()
                     }
                     DesktopSettingsRow(

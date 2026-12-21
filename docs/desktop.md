@@ -73,8 +73,9 @@ Presentation and lifecycle authority have separate responsibilities:
 | Existing collector       | Provider authentication and synchronization using existing scoped credentials                                                                |
 
 A desktop process must never adopt or stop an unrelated headless instance.
-The first library computer remains its home; moving that library between
-computers requires a separate migration design. A second app joins the same
+Backup restore can move data to a different computer while retaining the
+destination's identity. A transparent handoff of the original gateway identity
+and client grants would require a separate design. A second app joins the same
 library while retaining its own local collection and interactive authorities.
 
 Before creating a managed installation, the bridge looks only at file metadata

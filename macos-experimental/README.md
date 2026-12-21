@@ -11,6 +11,10 @@ The existing library must be encrypted and linked to the same Omnesis account.
 collector on this Mac. You can still choose to collect. Creating a separate
 library starts empty and keeps the command-line installation independent.
 
+Open **Settings → General → Manage my account** to manage your hosted
+Omnesis account in a browser. This opens the account page without sending
+library credentials. The Web portal button opens the library itself.
+
 If you choose background collection, the two approvals cover library access
 and background syncing separately. Setup counts sources across the library.
 A paired phone stays checked while offline. Expand a source warning for steps
@@ -24,6 +28,15 @@ library needs attention.
 
 Open **Assistants → Connect an assistant** to choose a chat app or developer tool.
 **Privacy policies** is beside it. Pending approvals appear above the access levels.
+
+Allow notifications when the library opens. When an assistant needs permission
+to receive an answer or connect, Omnesis shows the request in the app and sends
+a macOS alert, even when the window is in front. The alert omits the assistant,
+question and answer. Click it to review the request. Requests already waiting
+at startup appear in the app quietly. Access granted automatically appears in
+**Audit**. Alerts work with a local or remote library while Omnesis runs,
+including with only the menu bar item open. Quitting stops alerts on this Mac
+even when background collection continues.
 
 In **Assistants → Access levels**, each level lists the connections that use it.
 Choose **Edit Level** to change permissions for everyone on that level. To change
@@ -403,13 +416,20 @@ The native process clears inherited headless configuration, Node loader/trust
 settings and inference API keys before launching Node. Its runtime environment
 keeps the real user home for Keychain and prefixes the cached runtime directory.
 
-On a Mac connected to a remote library, choose **Settings → General → Maintenance →
-Reset this Mac → Reset…** to stop collecting and erase the app’s local data, keys
-and saved connections. The remote library and original source files stay intact.
-Once the reset finishes, choose **Set Up Omnesis Again**. The app reopens at
-setup. Choose **Create my first library → This Mac** for a new, empty library.
-If this Mac also has a command-line installation, choose **Create a separate
-library** instead. The new library needs its own sources.
+Choose **Settings → General → Maintenance → Reset this Mac → Reset…** to
+change how you use the app. Reset erases the app’s local data, encryption key
+and saved connections. Original source files and separate command-line
+installations stay intact. A remote library stays on its host.
+
+**If this Mac hosts your library, reset permanently erases the library and its
+built-in backups.** Other devices lose access. Save a backup and your recovery
+file and code elsewhere before choosing **Erase Library and Reset**.
+
+After reset, choose **Set Up Omnesis Again**. To connect to another computer’s
+library, choose **Sign in to Omnesis** and select **Also collect from this Mac**
+or **Just use Omnesis here**. To start a new, empty library, choose **Create my
+first library → This Mac**. If this Mac also has a command-line installation,
+the choices are **Sign in to find my library** and **Create a separate library**.
 
 To remove the managed installation, choose **Settings → General → Remove Omnesis
 from this Mac**. Keeping the local data and encryption key is the default. Erasing
@@ -456,6 +476,13 @@ and verifies both required-encryption Keychain mirrors before reporting recovery
 A locked Keychain, foreign file or incomplete marker restoration stays a visible
 failure. File contents and the entered code remain in memory and the private
 runtime pipe; importing never creates a replacement root key.
+
+**Settings → Backups → Move a library to another Mac** explains how to
+transfer a backup to a new, empty library. Save the recovery file and code
+before making the encrypted backup. Stop the original installation after
+saving a copy. Keep it stopped and retain it until you have checked the data
+on the destination. Reconnect clients to the new library and review sources
+before resuming them. This procedure does not transfer the old server identity.
 
 General backup restore uses the selected original archive through a private file
 selection descriptor. The sidecar copies it directly into encrypted staging,

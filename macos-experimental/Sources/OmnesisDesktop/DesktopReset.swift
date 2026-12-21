@@ -5,27 +5,29 @@ import AppKit
 import DesktopCore
 import SwiftUI
 
-/// Only a joined Mac can disconnect without deleting the library itself.
 struct DesktopResetRow: View {
+    let role: DesktopResetRole
     @Environment(DesktopStore.self) private var store
     @State private var confirming = false
-    @State private var reviewed: (installation: String, confirmation: String)?
+    @State private var reviewed: (installation: String, role: DesktopResetRole, confirmation: String)?
     @State private var failure: String?
 
     var body: some View {
         DesktopSettingsRow(
             title: "Reset this Mac",
-            detail: "Disconnect from your remote library and set up Omnesis again.",
+            detail: role == .home
+                ? "Erase this Mac’s library and set up Omnesis again. Save a backup elsewhere first."
+                : "Disconnect from your remote library and set up Omnesis again.",
             symbol: "arrow.counterclockwise"
         ) {
             Button("Reset…") { review() }
                 .disabled(store.busy)
                 .accessibilityIdentifier("settings-reset")
                 .confirmationDialog("Reset Omnesis on this Mac?", isPresented: $confirming, titleVisibility: .visible) {
-                    Button("Reset this Mac", role: .destructive) { reset() }
+                    Button(reviewed?.role == .home ? "Erase Library and Reset" : "Reset this Mac", role: .destructive) { reset() }
                     Button("Cancel", role: .cancel) { reviewed = nil }
                 } message: {
-                    Text("This stops collection and permanently erases local Omnesis data, saved connections and the encryption key from this Mac. Your remote library and original files stay intact.")
+                    Text((reviewed?.role ?? role).warning)
                 }
         }
         if let failure { DesktopInlineNotice(tone: .error, text: failure) }
@@ -36,7 +38,7 @@ struct DesktopResetRow: View {
         reviewed = nil
         store.removalPlan = nil
         store.removalOutcome = nil
-        guard let identity = store.state.installationId, store.state.mode == "joined" else {
+        guard let identity = store.state.installationId, role.matches(store.state, installation: identity) else {
             failure = "Reopen Omnesis to check which library is connected."
             return
         }
@@ -46,19 +48,20 @@ struct DesktopResetRow: View {
                 guard case let .object(result) = reply, case let .string(id)? = result["confirmationId"],
                       store.removalPlan?.confirmationId == id else { throw DesktopFreshSetup.Failure.unavailable }
                 defer { store.removalPlan = nil }
-                guard store.state.installationId == identity, store.state.mode == "joined",
+                guard role.matches(store.state, installation: identity),
                       store.removalPlan?.canConfirm == true, store.removalPlan?.mode == .eraseData else {
                     throw DesktopFreshSetup.Failure.unavailable
                 }
-                reviewed = (identity, id)
+                reviewed = (identity, role, id)
                 confirming = true
             } catch { failure = "Omnesis couldn’t prepare the reset. Reopen the app and try again." }
         }
     }
 
     private func reset() {
-        guard !store.busy, let reviewed, store.state.installationId == reviewed.installation,
-              store.state.mode == "joined", store.removalPlan == nil, !store.presentRemoval else {
+        guard !store.busy, let reviewed, reviewed.role == role,
+              reviewed.role.matches(store.state, installation: reviewed.installation),
+              store.removalPlan == nil, !store.presentRemoval else {
             failure = "Your setup changed. Review the reset again."
             return
         }

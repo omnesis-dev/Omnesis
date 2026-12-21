@@ -549,7 +549,8 @@ final class DesktopSettingsRenderTests: XCTestCase {
         let store = try store()
         store.settingsTab = DesktopSettingsTab.general.rawValue
         try await render(DesktopSettingsView(), store: store, name: "general") { view in
-            XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-reset", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-reset", in: view))
+            XCTAssertTrue(try self.text("Save a backup elsewhere first", in: view))
             XCTAssertTrue(try self.text("Settings", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-tab-general", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-library-status", in: view))
@@ -586,6 +587,16 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("backup-create", in: view))
             XCTAssertTrue(try self.text("Recovery copies", in: view))
             XCTAssertTrue(try self.text("Restore from a backup", in: view))
+            XCTAssertTrue(try self.text("Move a library to another Mac", in: view))
+        }
+    }
+
+    func testMovingALibraryExplainsReplacementAndKeepingTheOriginal() async throws {
+        try await render(DesktopLibraryMoveGuide(), store: store(), name: "library-move") { view in
+            XCTAssertTrue(try self.text("Save your recovery file and code", in: view))
+            XCTAssertTrue(try self.text("keep the original library", in: view))
+            XCTAssertTrue(try self.text("replaces the destination library", in: view))
+            XCTAssertTrue(try self.text("Reconnect devices and assistants", in: view))
         }
     }
 

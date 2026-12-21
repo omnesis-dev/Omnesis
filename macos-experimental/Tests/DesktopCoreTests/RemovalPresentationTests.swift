@@ -58,6 +58,19 @@ final class RemovalPresentationTests: XCTestCase {
         XCTAssertEqual(reply.removalPlan?.canConfirm, true)
     }
 
+    func testResetConsentDependsOnWhoHostsTheLibraryAndTheReviewedInstallation() throws {
+        let home = DesktopState(phase: .ready, mode: "home", installationId: "first")
+        let joined = DesktopState(phase: .ready, mode: "joined", installationId: "first")
+        XCTAssertTrue(DesktopResetRole.home.matches(home, installation: "first"))
+        XCTAssertTrue(DesktopResetRole.joined.matches(joined, installation: "first"))
+        XCTAssertTrue(DesktopResetRole.home.warning.contains("Other devices will lose access"))
+        XCTAssertTrue(DesktopResetRole.joined.warning.contains("remote library and original files stay intact"))
+        XCTAssertFalse(DesktopResetRole.joined.matches(home, installation: "first"))
+        XCTAssertFalse(DesktopResetRole.home.matches(home, installation: "second"))
+        XCTAssertNil(DesktopResetRole(state: DesktopState(phase: .waiting, mode: "home", retired: true)))
+        XCTAssertNil(DesktopResetRole(state: DesktopState(phase: .waiting)))
+    }
+
     func testFreshSetupNeedsProofOfErasureAndKeyCleanup() throws {
         let decoder = JSONDecoder()
         let waiting = DesktopState(phase: .waiting, retired: true)

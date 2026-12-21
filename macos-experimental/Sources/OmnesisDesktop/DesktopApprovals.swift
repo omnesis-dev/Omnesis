@@ -289,8 +289,6 @@ struct DesktopApprovalStrip: View {
                 ) { store.approvals.open(first) }
             }
         }
-        // The library is open in front of the person: the moment to ask whether Omnesis may notify.
-        .task { if store.approvals.pollsAutomatically { DesktopApprovalNotifications.shared.requestAuthorizationIfNeeded() } }
     }
 }
 
