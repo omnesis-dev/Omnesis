@@ -104,7 +104,7 @@ for (const automatic of [false, true]) {
     await page.setContent(
       landing.replace(
         'data-packages=""',
-        `data-packages="apt,brew,npm" data-package-setup="${automatic ? "automatic" : "manual"}"`,
+        `data-packages="apt,brew,npm" ${automatic ? "data-source-flag" : ""} data-package-setup="${automatic ? "automatic" : "manual"}"`,
       ),
       { waitUntil: "domcontentloaded" },
     );
@@ -118,9 +118,11 @@ for (const automatic of [false, true]) {
         await expect(steps).toContainText("sudo apt update");
       } else await expect(steps).toBeHidden();
       const expected =
-        automatic && key !== "source" && key !== "docker"
-          ? source + " -s -- --method " + key
-          : commands[key][0];
+        automatic && key === "source"
+          ? source + " -s -- --source"
+          : automatic && key !== "docker"
+            ? source + " -s -- --method " + key
+            : commands[key][0];
       await expect(page.locator("#install-pane-manual .install-text")).toHaveText(expected);
     }
   });

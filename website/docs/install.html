@@ -268,7 +268,9 @@
           </li>
         </ul>
         <p>
-          To see which options match your computer, run
+          On a new computer, run <code>curl -fsSL https://omnesis.dev/install.sh | sh</code>
+          in a terminal to choose an installation method. Enter a number or a name from the menu.
+          Press Enter without a choice to cancel. To see suggestions without installing, run
           <code>curl -fsSL https://omnesis.dev/install.sh | sh -s -- --recommend</code>. This checks
           the local environment without contacting package registries or making changes. It cannot
           tell you whether the package has been published.
@@ -519,16 +521,18 @@ Help me install Omnesis across the devices I choose. Read https://omnesis.dev/in
           <div class="term-body">
             <p>
               <span class="t-prompt">❯</span>
-              <span class="t-cmd">curl -fsSL https://omnesis.dev/install.sh | sh</span>
+              <span class="t-cmd"
+                >curl -fsSL https://omnesis.dev/install.sh | sh -s -- --source</span
+              >
             </p>
           </div>
         </div>
         <p>
-          The default source installation runs as your user. It uses sudo only for Linux
-          prerequisites (Node, git and build tools) when they are missing, and on Linux to make you
-          the machine's Tailscale operator when <code>tailscale cert</code> refuses your user.
-          Before it changes anything, it prints the role, delivery method and release it is about to
-          install; <code>--dry-run</code> stops there. Then it:
+          The source installation runs as your user. It uses sudo only for Linux prerequisites
+          (Node, git and build tools) when they are missing, and on Linux to make you the machine's
+          Tailscale operator when <code>tailscale cert</code> refuses your user. Before it changes
+          anything, it prints the role, delivery method and release it is about to install;
+          <code>--dry-run</code> stops there. Then it:
         </p>
         <ol>
           <li>Checks the platform: macOS or Linux, amd64 or arm64. Anything else is refused.</li>
@@ -706,8 +710,11 @@ Help me install Omnesis across the devices I choose. Read https://omnesis.dev/in
                 <td>Run this flag by itself to see local installation options.</td>
               </tr>
               <tr>
-                <td><code>--method source</code></td>
-                <td>Build from a source release. This is the default.</td>
+                <td><code>--source</code> or <code>--method source</code></td>
+                <td>
+                  Build from a source release without the method menu. Existing unattended commands
+                  that omit a method continue to use source.
+                </td>
               </tr>
               <tr>
                 <td><code>--method brew|apt|npm</code></td>
