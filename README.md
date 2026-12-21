@@ -78,7 +78,9 @@ The installer supports **macOS** and **Linux**. The **Windows x64** runtime runs
 curl -fsSL https://omnesis.dev/install.sh | sh
 ```
 
-The installer requires Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, and tries to install Node 24 if needed. Homebrew availability on macOS varies; Intel Macs may need a manual Node installation from [nodejs.org](https://nodejs.org).
+With installer 0.10.1 or newer, a fresh interactive install offers the methods your machine supports. Append `-s -- --source` after `sh` to build from source. Homebrew and APT include Node.
+
+The source installer requires Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, and tries to install Node 24 if needed. Homebrew availability on macOS varies; Intel Macs may need a manual Node installation from [nodejs.org](https://nodejs.org).
 
 For releases with [prebuilt packages](https://omnesis.dev/docs/install#packages), install one package per computer and run `omnesis setup`. Choose `both` on a single computer, or `gateway` on the server and `collector` on each computer that sends data to it. The computers can use different installation methods. Run `omnesis update` locally to upgrade services installed through Homebrew, APT or global npm.
 
