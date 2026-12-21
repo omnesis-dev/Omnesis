@@ -109,6 +109,7 @@ extension EnvironmentValues {
 }
 
 private struct DesktopThemeModifier: ViewModifier {
+    let sceneManaged: Bool
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.desktopThemeApplied) private var applied
     @Environment(\.desktopAppearanceOverride) private var appearanceOverride
@@ -124,7 +125,7 @@ private struct DesktopThemeModifier: ViewModifier {
             let scheme = appearance.colorScheme ?? systemScheme
             content
                 .environment(\.desktopThemeApplied, true)
-                .toolbarColorScheme(scheme, for: .windowToolbar)
+                .toolbarColorScheme(appearance.colorScheme, for: .windowToolbar)
                 .toolbarBackground(DesktopTheme.toolbarCanvas(scheme), for: .windowToolbar)
                 .toolbarBackground(.visible, for: .windowToolbar)
                 .tint(DesktopTheme.accent)
@@ -134,7 +135,13 @@ private struct DesktopThemeModifier: ViewModifier {
                 .groupBoxStyle(DesktopGroupBoxStyle())
                 .background(DesktopTheme.canvas.ignoresSafeArea())
                 .environment(\.colorScheme, scheme)
-                .background(DesktopWindowAppearance(appearance: appearance))
+                // Scene chrome lives above the content environment. Let SwiftUI own its
+                // window, including title and toolbar items, across toolbar rebuilds.
+                .preferredColorScheme(appearance.colorScheme)
+                .background {
+                    // Standalone NSHostingViews have no Window scene to apply the preference.
+                    if !sceneManaged { DesktopWindowAppearance(appearance: appearance) }
+                }
         }
     }
 }
@@ -229,8 +236,8 @@ extension View {
         })
     }
 
-    func omnesisTheme() -> some View {
-        modifier(DesktopThemeModifier())
+    func omnesisTheme(sceneManaged: Bool = false) -> some View {
+        modifier(DesktopThemeModifier(sceneManaged: sceneManaged))
     }
 
     func omnesisCard() -> some View {

@@ -111,6 +111,37 @@ final class DesktopDesignSystemTests: XCTestCase {
         }
     }
 
+    func testSceneReceivesTheToolbarPreferenceWithoutCompetingWindowWrites() async throws {
+        let suite = "dev.omnesis.scene-tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let observation = Observation()
+        let host = NSHostingView(rootView: Probe(observation: observation)
+            .navigationTitle("Library")
+            .toolbar { Button("New conversation", systemImage: "square.and.pencil") {} }
+            .omnesisTheme(sceneManaged: true)
+            .defaultAppStorage(defaults)
+            .onPreferenceChange(PreferredColorSchemeKey.self) { value in
+                Task { @MainActor in observation.preference = value }
+            })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 240),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            window.close()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        window.makeKeyAndOrderFront(nil)
+        for mode in [DesktopAppearance.light, .dark, .light, .system] {
+            defaults.set(mode.rawValue, forKey: DesktopAppearance.storageKey)
+            try await wait {
+                observation.preference == mode.colorScheme &&
+                    observation.scheme == (mode.colorScheme ?? (window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light))
+            }
+        }
+    }
+
     func testPrivateStoredPreferenceUpdatesTheSameMountedWindowWithoutRestart() async throws {
         try await withMountedProbe(.storedPreference) { mounted in
             XCTAssertNil(mounted.defaults.object(forKey: DesktopAppearance.storageKey), "A fresh private store follows System")
@@ -390,7 +421,8 @@ final class DesktopDesignSystemTests: XCTestCase {
         case explicitPreference, explicitHeldAcrossAmbientChange, returnToSystem
     }
 
-    private final class Observation {
+    @MainActor private final class Observation {
+        var preference: ColorScheme?
         var scheme: ColorScheme?
         var phase = ProbePhase.mounted
         var requested = DesktopAppearance.system
