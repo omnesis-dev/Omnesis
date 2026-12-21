@@ -25,6 +25,11 @@ import {
 import type { SourceFilterFields } from "./filter-fields.js";
 import type { Db } from "../data/types.js";
 
+interface AliasRow {
+  alias_type: string;
+  alias: string;
+}
+
 /**
  * The identifiers a filter can name a known person by: every address and
  * number of the person and of the people merged into them, of the kinds the
@@ -36,17 +41,32 @@ export function filterPersonIdentifiers(
   personId: string,
   kinds: readonly string[],
 ): FilterIdentifier[] | null {
-  const rows = db
-    .prepare<[string, string], { alias_type: string; alias: string }>(
-      `WITH RECURSIVE members(id) AS (
-         SELECT id FROM people WHERE id = ?
-         UNION SELECT p.id FROM people p JOIN members m ON p.merged_into = m.id
-       )
-       SELECT DISTINCT a.alias_type, a.alias FROM person_aliases a JOIN members m ON m.id = a.person_id
-        WHERE a.alias_type IN (SELECT value FROM json_each(?))
-        ORDER BY a.alias_type, a.alias LIMIT ${SOURCE_FILTER_MAX_ENTRIES + 1}`,
-    )
-    .all(personId, JSON.stringify(kinds.filter((kind) => kind === "email" || kind === "phone")));
+  return personIdentifierReader(db, kinds)(personId);
+}
+
+/** {@link filterPersonIdentifiers} for many people, on one prepared statement. */
+function personIdentifierReader(
+  db: Db,
+  kinds: readonly string[],
+): (personId: string) => FilterIdentifier[] | null {
+  // Walk from the person to their aliases. Left to choose, SQLite starts from
+  // every alias of the declared kinds, which reads the whole directory once
+  // for each person listed.
+  const statement = db.prepare<[string, string], AliasRow>(
+    `WITH RECURSIVE members(id) AS (
+       SELECT id FROM people WHERE id = ?
+       UNION SELECT p.id FROM people p JOIN members m ON p.merged_into = m.id
+     )
+     SELECT DISTINCT a.alias_type, a.alias FROM members m
+       CROSS JOIN person_aliases a INDEXED BY idx_person_aliases_person ON a.person_id = m.id
+      WHERE a.alias_type IN (SELECT value FROM json_each(?))
+      ORDER BY a.alias_type, a.alias LIMIT ${SOURCE_FILTER_MAX_ENTRIES + 1}`,
+  );
+  const declared = JSON.stringify(kinds.filter((kind) => kind === "email" || kind === "phone"));
+  return (personId) => canonicalIdentifiers(statement.all(personId, declared));
+}
+
+function canonicalIdentifiers(rows: readonly AliasRow[]): FilterIdentifier[] | null {
   if (rows.length > SOURCE_FILTER_MAX_ENTRIES) return null;
   const found = new Map<string, FilterIdentifier>();
   for (const row of rows) {
@@ -64,25 +84,16 @@ export function filterPersonIdentifiers(
   );
 }
 
-/** Prefer a source's named mention when the directory knows only a number. */
-function sourcePersonLabel(
+/** Reads the stored mentions a person's display name can come from, on one prepared statement. */
+function sourceMentionReader(
   db: Db,
   sourceId: string,
-  personId: string,
-  label: string,
-  identifiers: FilterIdentifier[],
-): string {
-  if (!canonicalFilterIdentifier("phone", label) && !canonicalFilterIdentifier("email", label))
-    return label;
-  const keys = new Set(
-    identifiers.map((identifier) => filterPersonKey(identifier.type, identifier.value)),
-  );
+): (personId: string) => Array<{ metadata: string }> {
   // Seek this identity's memberships, then sample the first eight stored rows.
   // Pick their ids before reading metadata so neither a sort nor a different
   // join order turns one label lookup into a scan of the account's documents.
-  const rows = db
-    .prepare<[string, string], { metadata: string }>(
-      `WITH RECURSIVE identities(id) AS (
+  const statement = db.prepare<[string, string], { metadata: string }>(
+    `WITH RECURSIVE identities(id) AS (
        SELECT ? UNION SELECT child.id FROM people child JOIN identities parent ON child.merged_into = parent.id
      ), source_documents AS MATERIALIZED (
        SELECT dp.document_id, dp.rowid AS ordinal FROM identities identity
@@ -93,9 +104,23 @@ function sourcePersonLabel(
      )
      SELECT d.metadata FROM source_documents picked
        CROSS JOIN documents d ON d.id = picked.document_id ORDER BY picked.ordinal`,
-    )
-    .all(personId, sourceId);
-  for (const row of rows) {
+  );
+  return (personId) => statement.all(personId, sourceId);
+}
+
+/** Prefer a source's named mention when the directory knows only a number. */
+function sourcePersonLabel(
+  readMentions: (personId: string) => Array<{ metadata: string }>,
+  personId: string,
+  label: string,
+  identifiers: FilterIdentifier[],
+): string {
+  if (!canonicalFilterIdentifier("phone", label) && !canonicalFilterIdentifier("email", label))
+    return label;
+  const keys = new Set(
+    identifiers.map((identifier) => filterPersonKey(identifier.type, identifier.value)),
+  );
+  for (const row of readMentions(personId)) {
     let metadata: { people?: unknown };
     try {
       metadata = JSON.parse(row.metadata) as { people?: unknown };
@@ -187,13 +212,15 @@ export function personOptions(
                OR (p.canonical_name COLLATE NOCASE = @afterLabel AND p.id > @afterId))
         ORDER BY p.canonical_name COLLATE NOCASE, p.id`,
   );
+  const readIdentifiers = personIdentifierReader(db, kinds);
+  const readMentions = sourceMentionReader(db, request.sourceId);
   const accepted: Array<{ item: FilterOption; cursor: Cursor }> = [];
   // Bare-address directory entries may acquire their display name from the
   // source. Apply the query to that name before deciding the page boundary.
   for (const row of statement.iterate(params)) {
-    const identifiers = filterPersonIdentifiers(db, row.id, kinds);
+    const identifiers = readIdentifiers(row.id);
     if (!identifiers || identifiers.length === 0) continue;
-    const label = sourcePersonLabel(db, request.sourceId, row.id, row.label, identifiers);
+    const label = sourcePersonLabel(readMentions, row.id, row.label, identifiers);
     if (!row.matches && !label.toLowerCase().includes(query.toLowerCase())) continue;
     accepted.push({
       item: {
