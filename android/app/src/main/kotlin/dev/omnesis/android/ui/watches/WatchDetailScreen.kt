@@ -34,6 +34,9 @@ import androidx.compose.material3.Button
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.stringResource
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
+import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmRadius
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiring
@@ -143,7 +145,7 @@ fun WatchDetailContent(
     val c = OmTheme.colors
     val surface = modifier.fillMaxSize().background(c.bgPrimary)
     if (state.loading) {
-        LoadingView(surface)
+        LoadingView(surface, style = LoadingStyle.Detail)
         return
     }
     if (state.error != null) {
@@ -454,11 +456,7 @@ private fun WatchDefinitionSection(state: WatchDetailUiState, onShow: () -> Unit
         }
         if (!expanded) return@Column
         when {
-            state.definitionLoading -> Text(
-                text = "Reading the definition…",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textSecondary,
-            )
+            state.definitionLoading -> LoadingRows(style = LoadingStyle.Detail, label = "Reading the definition…")
             state.definitionError != null -> Text(
                 text = "The definition could not be read.",
                 style = MaterialTheme.typography.bodySmall,

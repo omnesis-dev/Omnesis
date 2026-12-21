@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
@@ -259,7 +260,7 @@ fun CloudAccountContent(
     ) { padding ->
         val status = state.status
         if (status == null && state.loading) {
-            LoadingView(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary))
+            LoadingView(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary), style = LoadingStyle.Cards)
             return@Scaffold
         }
         if (status == null) {

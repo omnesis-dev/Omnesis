@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -57,7 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.omnesis.android.designsystem.components.OmSpinner
+import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -162,11 +165,7 @@ fun PersonDetailContent(
     }
 }
 
-/**
- * Loading skeleton mirroring the iOS `headerLoading`: a bgSecondary placeholder circle (56dp)
- * where the avatar will land, the preset name beside it (20sp bold) when known, then an inline
- * left-aligned ProgressView + "Loading person…" row — all inside the 16dp content padding.
- */
+/** Preserve a name already shown in the list while the rest of the profile loads. */
 @Composable
 private fun HeaderLoading(presetName: String?, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
@@ -190,13 +189,7 @@ private fun HeaderLoading(presetName: String?, modifier: Modifier = Modifier) {
                 )
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.textSecondary)
-            Text("Loading person…", fontSize = 13.sp, color = c.textSecondary)
-        }
+        LoadingRows(style = LoadingStyle.Detail, label = "Loading person…")
     }
 }
 
@@ -456,8 +449,10 @@ private fun DocRow(doc: PersonDetailViewModel.DocRow, onClick: () -> Unit) {
     ) {
         SourceIcon(doc.icon, size = 22.dp, modifier = Modifier.padding(top = 2.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                doc.title,
+            if (!doc.loaded) {
+                LoadingRows(count = 1, label = stringResource(R.string.document_preview_loading))
+            } else Text(
+                doc.title ?: stringResource(R.string.document_preview_unavailable),
                 fontSize = 13.sp,
                 // Without this the wrapped second line falls back to the device font's own
                 // metrics, which run looser than the 13pt/16pt the iPhone app sets.

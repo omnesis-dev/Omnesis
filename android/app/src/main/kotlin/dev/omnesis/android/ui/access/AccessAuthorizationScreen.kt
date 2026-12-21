@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.MarkdownText
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.SourceIconModel
@@ -244,7 +246,7 @@ internal fun AccessPolicySheet(preview: AccessPolicyPreview, onDismiss: () -> Un
     }
 }
 
-/** The sheet's content: the family's name, then its text, a spinner, or why it could not load. */
+/** The sheet's content: the family's name, then its text, a placeholder, or why it could not load. */
 @Composable
 internal fun AccessPolicySheetBody(preview: AccessPolicyPreview, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
@@ -258,7 +260,7 @@ internal fun AccessPolicySheetBody(preview: AccessPolicyPreview, modifier: Modif
     ) {
         Text(preview.name ?: stringResource(R.string.access_auth_policy_sheet_untitled), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
         when {
-            preview.loading -> OmSpinner(Modifier.size(24.dp))
+            preview.loading -> LoadingRows(style = LoadingStyle.Detail)
             preview.error != null -> Text(
                 preview.error,
                 color = c.danger,

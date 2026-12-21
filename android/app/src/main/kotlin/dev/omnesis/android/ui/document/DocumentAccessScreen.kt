@@ -37,6 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
@@ -50,7 +52,6 @@ import dev.omnesis.android.ui.access.AccessAccountName
 import dev.omnesis.android.ui.access.AccessCapabilityPill
 import dev.omnesis.android.ui.access.AccessConnectionName
 import dev.omnesis.android.ui.access.AccessGap
-import dev.omnesis.android.ui.access.AccessProgressLine
 import dev.omnesis.android.ui.access.AccessQuestionHeader
 import dev.omnesis.android.ui.access.AccessRow
 import dev.omnesis.android.ui.access.AccessSectionHeading
@@ -131,7 +132,7 @@ fun DocumentAccessContent(
             )
             AccessGap(AccessUi.ContentGap)
             when (state) {
-                Loadable.Loading -> AccessProgressLine(stringResource(R.string.document_access_checking))
+                Loadable.Loading -> LoadingRows(style = LoadingStyle.Cards, label = stringResource(R.string.document_access_checking))
                 is Loadable.Error -> {
                     // A gateway refusal says what to do; anything else is a page that could not be read.
                     val failure = state.throwable

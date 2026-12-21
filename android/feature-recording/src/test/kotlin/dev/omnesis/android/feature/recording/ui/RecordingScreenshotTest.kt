@@ -70,6 +70,13 @@ class RecordingScreenshotTest {
         )
     }
 
+    @Test fun gateway_loading_light() = capture(
+        "recording_gateway_loading_light", false, withGateway.copy(gatewayRecent = GatewayRecent.Loading),
+    )
+    @Test fun gateway_loading_dark() = capture(
+        "recording_gateway_loading_dark", true, withGateway.copy(gatewayRecent = GatewayRecent.Loading),
+    )
+
     @Test fun gateway_recent_light() = capture("recording_gateway_recent_light", false, withGateway)
     @Test fun gateway_recent_dark() = capture("recording_gateway_recent_dark", true, withGateway)
 

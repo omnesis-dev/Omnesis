@@ -3,7 +3,10 @@
 
 package dev.omnesis.android.ui.people
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -22,6 +25,30 @@ import org.robolectric.annotation.Config
 class PersonDetailPagingUiTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun aFailedPreviewStopsLoadingAndTheRowStillOpensTheDocument() {
+        val row = mutableStateOf(doc(1).copy(title = null, loaded = false))
+        var opened: String? = null
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                PersonDetailContent(
+                    state = Loadable.Content(
+                        PersonDetailViewModel.Content(
+                            person = PersonDetail(id = "person-example", canonicalName = "Maya Reeves"),
+                            docs = listOf(row.value),
+                        ),
+                    ),
+                    onBack = {}, onRetry = {}, onOpenDocument = { opened = it }, onLoadMore = {},
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Loading document…").assertExists()
+        compose.runOnIdle { row.value = row.value.copy(loaded = true) }
+        compose.onNodeWithContentDescription("Loading document…").assertDoesNotExist()
+        compose.onNodeWithText("Preview unavailable").performClick()
+        assertEquals("document-1", opened)
+    }
 
     @Test
     fun initial_composition_does_not_request_every_document_page() {

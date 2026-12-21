@@ -52,6 +52,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.outlined.WarningAmber
+import dev.omnesis.android.designsystem.components.LoadingStyle
+import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.transport.dto.ModelHealthWarning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,7 +65,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,7 +72,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.designsystem.components.MiddleEllipsisText
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.BackendBrandIcon
 import dev.omnesis.android.designsystem.components.ProviderIcon
 import dev.omnesis.android.designsystem.components.ProviderLogos
@@ -236,7 +236,7 @@ fun ModelsContent(
                 .background(c.bgPrimary),
         ) {
             when (state) {
-                Loadable.Loading -> ModelsLoading()
+                Loadable.Loading -> LoadingView(style = LoadingStyle.Cards, label = "Loading models…")
                 is Loadable.Error -> GatewayErrorView(
                     context = "load models",
                     error = state.throwable,
@@ -1241,26 +1241,6 @@ private fun NoticeBanner(notice: ModelsViewModel.Notice, onDismiss: () -> Unit) 
             .background(color.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
             .padding(OmSpacing.sm),
     )
-}
-
-/** Centered spinner + caption shown while the overview loads. Mirrors iOS. */
-@Composable
-private fun ModelsLoading() {
-    val c = OmTheme.colors
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        OmSpinner(color = c.accent)
-        Text(
-            "Loading models…",
-            style = MaterialTheme.typography.bodySmall,
-            color = c.textSecondary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = OmSpacing.sm),
-        )
-    }
 }
 
 /**

@@ -6,12 +6,8 @@ package dev.omnesis.android.ui.common
 /**
  * Loading / content / error wrapper. Error keeps the [Throwable] so the UI can classify it.
  *
- * [Content.refreshing] is what lets a reload keep what is already on screen. The three arms are
- * otherwise exclusive, so a screen with rows had only one way to say "fetching" — go back to
- * [Loading] — and that discards the very rows the reader is holding. Pull to refresh a list and
- * it would vanish behind a full-screen spinner for the duration. The iPhone app keeps the same
- * two facts apart, as a `loading` flag beside the array, and shows its spinner only when
- * loading *and* there is nothing to show.
+ * [Content.refreshing] keeps the existing rows visible during a refresh. Only a request
+ * without content needs the initial [Loading] placeholder.
  */
 sealed interface Loadable<out T> {
     data object Loading : Loadable<Nothing>

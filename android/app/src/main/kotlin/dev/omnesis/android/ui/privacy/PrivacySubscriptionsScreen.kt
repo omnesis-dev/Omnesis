@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmRadius
@@ -455,7 +456,7 @@ fun PrivacySubscriptionApprovalContent(
         // reconnect, or when the gateway says it changed. Only the first read shows a spinner.
         when {
             state.detail == null && state.loading ->
-                LoadingView(Modifier.padding(padding).background(OmTheme.colors.bgPrimary))
+                LoadingView(Modifier.padding(padding).background(OmTheme.colors.bgPrimary), style = LoadingStyle.Detail)
             state.error != null && state.detail == null -> GatewayErrorView(
                 context = "load the watch request",
                 error = state.error,

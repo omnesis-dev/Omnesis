@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.omnesis.android.designsystem.components.EmptyView
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -150,7 +151,7 @@ fun WatchesContent(
     val sections = remember(state.watches, state.pendingApprovals, state.requests) { state.sections }
     val clock = now ?: compilingClock(sections.compiling.isNotEmpty())
     when {
-        state.loading -> LoadingView(surface)
+        state.loading -> LoadingView(surface, style = LoadingStyle.Cards)
         state.error != null -> GatewayErrorView(
             context = "watches",
             error = state.error,

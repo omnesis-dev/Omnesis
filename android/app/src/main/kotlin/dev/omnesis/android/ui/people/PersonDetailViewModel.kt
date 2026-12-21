@@ -50,7 +50,7 @@ class PersonDetailViewModel @Inject constructor(
     /** A document linked to the person, enriched with its title/source for display. */
     data class DocRow(
         val id: String,
-        val title: String,
+        val title: String?,
         val sourceLabel: String,
         val icon: SourceIconModel,
         val roles: List<String>,
@@ -98,9 +98,7 @@ class PersonDetailViewModel @Inject constructor(
                     val person = personDeferred.await()
                     val entries = entriesDeferred.await()
                     val annotationPage = annotationsDeferred.await()
-                    // Emit placeholder rows immediately (title "Loading…", neutral fallback glyph),
-                    // then patch each as its document detail resolves — the iOS progressive-fill
-                    // pattern, so rows appear instantly instead of after the whole batch awaits.
+                    // Show rows immediately and patch each when its document detail resolves.
                     val placeholders = entries.map { placeholderRow(it) }
                     Content(
                         person,
@@ -328,10 +326,10 @@ class PersonDetailViewModel @Inject constructor(
         }
     }
 
-    /** A not-yet-resolved row: "Loading…" title, neutral fallback icon. Mirrors iOS displayTitle. */
+    /** Keep the target and roles available while the preview loads. */
     private fun placeholderRow(entry: PersonDocumentEntry): DocRow = DocRow(
         id = entry.id,
-        title = "Loading…",
+        title = null,
         sourceLabel = "",
         icon = SourceIconModel(fallbackInitial = "?"),
         roles = entry.roles,
@@ -348,12 +346,25 @@ class PersonDetailViewModel @Inject constructor(
         val s = session.requireSession()
         for (id in ids) {
             viewModelScope.launch {
-                val doc = runCatching { s.search.document(id) }.getOrNull() ?: return@launch
+                val doc = try {
+                    s.search.document(id)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
                 if (requestGeneration != generation) return@launch
-                val sourceId = doc.sourceId
-                val type = (doc.metadata as? JsonObject)?.get("documentType")?.jsonPrimitive?.contentOrNull
                 val idx = loaded.indexOfFirst { it.id == id }
                 if (idx < 0) return@launch
+                val current = (_state.value as? Loadable.Content)?.value ?: return@launch
+                if (doc == null) {
+                    // A failed preview must stop animating. Keep the document itself reachable.
+                    loaded[idx] = loaded[idx].copy(loaded = true)
+                    _state.value = Loadable.Content(current.copy(docs = loaded.toList()))
+                    return@launch
+                }
+                val sourceId = doc.sourceId
+                val type = (doc.metadata as? JsonObject)?.get("documentType")?.jsonPrimitive?.contentOrNull
                 val roles = loaded[idx].roles
                 loaded[idx] = DocRow(
                     id = id,
@@ -367,7 +378,6 @@ class PersonDetailViewModel @Inject constructor(
                     whenLabel = personRelativeTime(doc.sourceCreatedAt),
                     loaded = true,
                 )
-                val current = (_state.value as? Loadable.Content)?.value ?: return@launch
                 _state.value = Loadable.Content(current.copy(docs = loaded.toList()))
             }
         }

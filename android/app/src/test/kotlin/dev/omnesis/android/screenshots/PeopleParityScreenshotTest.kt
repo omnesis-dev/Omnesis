@@ -165,7 +165,13 @@ class PeopleParityScreenshotTest {
     }
 
     @Test
-    fun people_loading_dark() = capture("people_parity_loading_dark", dark = true) {
+    fun people_loading_dark() = capture("people_parity_loading_dark", dark = true) { loadingContent() }
+
+    @Test
+    fun people_loading_light() = capture("people_parity_loading_light", dark = false) { loadingContent() }
+
+    @androidx.compose.runtime.Composable
+    private fun loadingContent() {
         PeopleContent(
             state = PeopleViewModel.State(people = Loadable.Loading),
             onOpenMenu = {}, onQueryChange = {}, onRetry = {}, onOpenPerson = { _, _ -> }, iconFor = iconFor,
@@ -344,7 +350,7 @@ class PeopleParityScreenshotTest {
         )
     }
 
-    // Loading skeleton: avatar placeholder circle + preset name + "Loading person…" row.
+    // Loading skeleton: avatar placeholder, preset name and detail lines.
     // Parity targets: iOS 23-person-detail-loading / 24-...-no-name.
     @Test
     fun person_detail_loading_dark() = capture("people_parity_detail_loading_dark", dark = true) {
@@ -362,13 +368,13 @@ class PeopleParityScreenshotTest {
         )
     }
 
-    // Progressive doc-row fill: a row still resolving shows "Loading…" + neutral fallback glyph.
+    // Progressive doc-row fill: a row still resolving keeps its role and uses a placeholder line for the title.
     @Test
     fun person_detail_docs_loading_dark() = capture("people_parity_detail_docs_loading_dark", dark = true) {
         val pending = listOf(
             PersonDetailViewModel.DocRow("d1", "Q4 budget review", "Gmail", previewIcon("G"), listOf("sender"), "Email", "1h ago"),
             PersonDetailViewModel.DocRow(
-                "d2", title = "Loading…", sourceLabel = "", icon = previewIcon("?"),
+                "d2", title = null, sourceLabel = "", icon = previewIcon("?"),
                 roles = listOf("recipient"), loaded = false,
             ),
         )

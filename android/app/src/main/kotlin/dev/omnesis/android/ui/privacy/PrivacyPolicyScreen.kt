@@ -31,6 +31,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.MarkdownText
 import dev.omnesis.android.designsystem.theme.OmRadius
@@ -153,7 +154,7 @@ fun PrivacyPolicyContent(
         },
     ) { padding ->
         when {
-            state.loading -> LoadingView(Modifier.padding(padding))
+            state.loading -> LoadingView(Modifier.padding(padding), style = LoadingStyle.Detail)
             state.error != null && state.policy == null -> GatewayErrorView(
                 context = "load the privacy policy",
                 error = state.error,

@@ -66,9 +66,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.ErrorView
 import dev.omnesis.android.designsystem.components.FileTypePill
+import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -156,7 +156,7 @@ fun SearchContent(
                     onPick = { onQueryChange(it); onSearch(); keyboard?.hide() },
                 )
 
-                SearchViewModel.Status.Loading -> LoadingState()
+                SearchViewModel.Status.Loading -> LoadingView(label = "Searching…")
 
                 is SearchViewModel.Status.Failed -> ErrorView(status.message, onRetry = onSearch)
 
@@ -259,18 +259,6 @@ private fun SearchField(
                     .clickable(onClick = onClear),
             )
         }
-    }
-}
-
-@Composable
-private fun LoadingState() {
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        OmSpinner(color = OmTheme.colors.accent)
-        Text("Searching…", style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
     }
 }
 
