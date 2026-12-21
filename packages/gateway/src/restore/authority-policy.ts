@@ -201,6 +201,7 @@ const groups: Record<
     // off for this library's own saved filters, cutting every record again when it turns on.
     "document_filter_index_queue",
     "document_filter_levels",
+    "document_filter_names",
     "document_filter_postings",
     "document_filter_record_counts",
     "document_filter_records",
