@@ -98,6 +98,11 @@ class RecordingSpeakersScreenshotTest {
         saving = setOf(4),
     )
 
+    private val loading = RecordingSpeakersUiState(load = RecordingSpeakersUiState.Load.Loading)
+
+    @Test fun loading_light() = capture("recording_speakers_loading_light", false) { content(loading) }
+    @Test fun loading_dark() = capture("recording_speakers_loading_dark", true) { content(loading) }
+
     @Test fun content_light() = capture("recording_speakers_light", false) { content(loaded) }
     @Test fun content_dark() = capture("recording_speakers_dark", true) { content(loaded) }
 
@@ -153,6 +158,13 @@ class RecordingSpeakersScreenshotTest {
                 PersonPickerContent(picker = state, onQueryChange = {}, onPick = {})
             }
         }
+    }
+
+    @Test fun searching_light() = capture("recording_speakers_searching_light", false) {
+        sheet(picker.copy(results = emptyList(), searching = true))
+    }
+    @Test fun searching_dark() = capture("recording_speakers_searching_dark", true) {
+        sheet(picker.copy(results = emptyList(), searching = true))
     }
 
     @Test fun picker_light() = capture("recording_speakers_picker_light", false) { sheet(picker) }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "./loading.js";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { checkFilterIdentifier } from "../api.js";
 import { t } from "../lib/i18n.js";
@@ -347,7 +348,7 @@ export function SourceFilterPicker({
           : null
       }
       ${field.capability === "person" ? html`<p class="filter-option-hint">${t("filters.picker.personScope")}</p>` : null}
-      ${visible.pending ? html`<p role="status">${t("filters.common.loading")}</p>` : null}
+      ${visible.pending ? html`<${Loading} variant="compact" label=${t("filters.common.loading")} />` : null}
       ${
         visible.error
           ? html`<div role="status" class="source-filter-count-error">

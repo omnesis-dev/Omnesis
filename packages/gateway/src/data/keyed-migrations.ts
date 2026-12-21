@@ -29,6 +29,7 @@ import {
   initializeLabFlags,
 } from "../lab/store.js";
 import { createScopePolicyStore } from "../access/scope-policy-store.js";
+import { createDocumentFilterNamesTable } from "../access/filter-names.js";
 import {
   createDocumentFilterValueTables,
   createFilterValueQueueTriggers,
@@ -395,6 +396,13 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       "store where each Answer rule's connections may ask for an approval inside the agent's app",
     invalidatesSourceCursors: false,
     up: addAnswerAgentAppApprovalsColumn,
+  },
+  {
+    key: "2026-12-21-document-filter-names",
+    description:
+      "store the names each record's mentions carry, for searches of the filter people picker",
+    invalidatesSourceCursors: false,
+    up: createDocumentFilterNamesTable,
   },
 ];
 

@@ -367,7 +367,7 @@ export function SubscriptionApprovalRoute({
       event.preventDefault();
       navigate(back.href);
     }}>← ${back.label}</a>
-    ${loading ? html`<${Loading} label=${t("content.watches.approval.loadingRequest")} />` : null}
+    ${loading ? html`<${Loading} variant="detail" label=${t("content.watches.approval.loadingRequest")} />` : null}
     ${!loading && approval
       ? html`<${SubscriptionApprovalDetail}
           approval=${approval}

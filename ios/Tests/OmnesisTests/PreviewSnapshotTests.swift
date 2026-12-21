@@ -73,6 +73,22 @@ private actor ScopePickerRetrySession: URLSessionLike {
 @MainActor
 // swiftlint:disable:next type_body_length
 final class PreviewSnapshotTests: XCTestCase {
+    func testLoadingSkeletons() {
+        snapshot(LoadingSkeletonPreview().preferredColorScheme(.light), name: "loading-rows-light")
+        snapshot(
+            LoadingSkeletonPreview().preferredColorScheme(.dark),
+            name: "loading-rows-dark",
+            size: CGSize(width: 320, height: 720)
+        )
+        snapshot(
+            NavigationStack { LabView(preview: true) }.environment(AppStore.preview()),
+            name: "loading-lab"
+        )
+        let controller = UIHostingController(rootView: LoadingSkeleton(style: .compact, count: 1))
+        let size = controller.sizeThatFits(in: CGSize(width: 320, height: 640))
+        XCTAssertEqual(size.height, 10, accuracy: 1, "Paging uses a single line without reserving a whole page")
+    }
+
     func testOmnesisLab() {
         snapshot(
             SettingsView(initialDestination: .lab, previewData: true)

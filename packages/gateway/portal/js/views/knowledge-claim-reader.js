@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { internalKnowledgeHref, renderKnowledgeMarkdown } from "./knowledge-claim-markdown.js";
 import { claimUsageGroups, useClaimUsage } from "./knowledge-claim-usage.js";
@@ -163,7 +164,7 @@ export function KnowledgeClaimReader({ node, references = EMPTY_REFERENCES, onCl
       })}</ul>`
         : html`<p class="kn-caption">${t("content.knowledge.claimNoRefs")}</p>`}
       <div class="kn-claim-usage">
-        ${usage.loading && html`<p class="kn-caption">${t("content.knowledge.claimUsageLoading")}</p>`}
+        ${usage.loading && html`<${Loading} variant="compact" count=${2} label=${t("content.knowledge.claimUsageLoading")} />`}
         ${usage.error && html`<p class="kn-caption">${t("content.knowledge.claimUsageError")}</p>`}
         ${[[t("content.knowledge.claimRefsToClaim"), usedBy.claim], [t("content.knowledge.claimRefsToPage"), usedBy.page]].map(([title, edges]) => edges.length > 0 && html`
           <strong>${title}</strong>

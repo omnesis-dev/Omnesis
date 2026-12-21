@@ -4,12 +4,10 @@
 package dev.omnesis.android.ui.common
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -25,7 +23,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.omnesis.android.designsystem.components.OmSpinner
+import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 
@@ -366,13 +364,7 @@ fun AutomaticPagingBoundary(
             ) {
                 Text(retryLabel)
             }
-            isLoading -> {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OmSpinner(Modifier.size(16.dp))
-                    Spacer(Modifier.width(OmSpacing.sm))
-                    Text(loadingLabel)
-                }
-            }
+            isLoading -> LoadingRows(count = 1, label = loadingLabel)
             else -> Spacer(Modifier.size(1.dp))
         }
     }

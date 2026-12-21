@@ -316,7 +316,7 @@ export function PrivacyApprovalRoute({ approvalId }) {
         onClick=${(event) => { event.preventDefault(); navigate("/portal/audit"); }}
       >${t("access.audit.activity.backToActivity")}</a>
 
-      ${loading ? html`<${Loading} label=${t("access.audit.activity.loadingReview")} />` : null}
+      ${loading ? html`<${Loading} variant="detail" label=${t("access.audit.activity.loadingReview")} />` : null}
       ${!loading && resolution
         ? html`<div class="privacy-resolution" role="status">
             <h1>${resolution.title}</h1>

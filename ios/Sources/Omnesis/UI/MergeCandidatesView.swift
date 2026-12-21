@@ -59,8 +59,7 @@ struct MergeCandidatesView: View {
     @ViewBuilder
     private var content: some View {
         if loading, page == nil {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingSkeleton(style: .people).page
         } else if let loadError, page == nil {
             GatewayErrorView(
                 context: "load merge candidates",

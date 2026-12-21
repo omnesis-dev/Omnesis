@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.SourceIconModel
@@ -171,7 +172,7 @@ fun MergeCandidatesContent(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary)) {
             when (state) {
-                Loadable.Loading -> LoadingView()
+                Loadable.Loading -> LoadingView(style = LoadingStyle.People)
                 is Loadable.Error -> GatewayErrorView(
                     context = "load merge candidates",
                     error = state.throwable,

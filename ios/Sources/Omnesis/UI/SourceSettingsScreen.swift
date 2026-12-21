@@ -69,11 +69,7 @@ struct SourceSettingsScreen: View {
                         .scaledFont(size: 13)
                         .foregroundStyle(Theme.danger)
                 } else {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        ProgressView()
-                        Text(SourceSettingsCopy.loading)
-                    }
-                    .foregroundStyle(Theme.textSecondary)
+                    LoadingSkeleton(style: .cards, label: SourceSettingsCopy.loading)
                 }
             }
             .padding(Theme.Spacing.lg)

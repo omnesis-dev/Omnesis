@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useState, useEffect } from "preact/hooks";
 import { t } from "./i18n.js";
 
@@ -50,7 +51,7 @@ export function lazy(loader) {
       </div>`;
     }
     if (!Comp) {
-      return html`<div class="lazy-view-loading">${t("content.lazy.loading")}</div>`;
+      return html`<div class="lazy-view-loading"><${Loading} variant="detail" label=${t("content.lazy.loading")} /></div>`;
     }
     return html`<${Comp} ...${props} />`;
   };

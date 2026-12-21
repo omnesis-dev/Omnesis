@@ -87,7 +87,7 @@ struct PrivacyWatchRequestsSection: View {
     private var section: some View {
         FlatSection("Watch requests", trailing: countLabel) {
             if loading, approvals.isEmpty, instructionChanges.isEmpty {
-                PrivacyLoadingRow(label: "Loading watch requests…")
+                LoadingSkeleton(style: .list, label: "Loading watch requests…")
             } else if let loadError, approvals.isEmpty, instructionChanges.isEmpty {
                 GatewayErrorView(
                     context: "load watch requests",

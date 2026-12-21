@@ -4,6 +4,7 @@
 package dev.omnesis.android.ui.document
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -89,6 +90,21 @@ class DocumentOwnerDetailsTest {
         } } }
         compose.onNodeWithText(WHO_CAN_READ).assertDoesNotExist()
         compose.onNodeWithText("Filter details", substring = true, ignoreCase = true).assertDoesNotExist()
+    }
+
+    @Test fun theLoadingAnnouncementGivesWayToTheAccessList() {
+        val loading = mutableStateOf(true)
+        compose.setContent { OmnesisTheme {
+            DocumentAccessContent(
+                if (loading.value) Loadable.Loading else Loadable.Content(DocumentFixtures.audit),
+                iconFor = { SourceIconModel() }, onBack = {}, onRetry = {},
+            )
+        } }
+        compose.onNodeWithContentDescription("Checking each access level…").assertExists()
+        compose.onNodeWithText("Checking each access level…").assertDoesNotExist()
+        compose.runOnIdle { loading.value = false }
+        compose.onNodeWithContentDescription("Checking each access level…").assertDoesNotExist()
+        compose.onNodeWithText("Family helper").performScrollTo().assertExists()
     }
 
     @Test fun theAccessPageListsEveryLevelWithAReadableMarkThatIsNotOnlyAColour() {

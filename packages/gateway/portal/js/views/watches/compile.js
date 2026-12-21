@@ -51,7 +51,7 @@ export function WatchCompileRoute({ runId }) {
   const outcome = compile ? watchCompileOutcome(compile) : null;
   return html`<div class="privacy-view">
     <${WatchBreadcrumbs} trail=${[{ label: state.loading ? null : t("content.watches.compile.crumb") }]} />
-    ${state.loading ? html`<${Loading} label=${t("content.watches.compile.loading")} />` : null}
+    ${state.loading ? html`<${Loading} variant="detail" label=${t("content.watches.compile.loading")} />` : null}
     ${state.error
       ? html`<div class="privacy-banner error" role="alert">${t("content.watches.compile.loadFailed", { error: state.error })}</div>`
       : null}

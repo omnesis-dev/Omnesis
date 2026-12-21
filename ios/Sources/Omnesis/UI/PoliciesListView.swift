@@ -76,7 +76,7 @@ struct PoliciesListView: View {
     @ViewBuilder
     private var content: some View {
         if loading, families == nil {
-            PrivacyLoadingRow(label: "Loading policies…")
+            LoadingSkeleton(style: .list, label: "Loading policies…")
         } else if let loadError, families == nil {
             GatewayErrorView(
                 context: "load the privacy policies",

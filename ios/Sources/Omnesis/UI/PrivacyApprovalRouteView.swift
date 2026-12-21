@@ -75,7 +75,7 @@ struct PrivacyApprovalRoute: View {
     @ViewBuilder
     private var content: some View {
         if loading, detail == nil {
-            ProgressView().tint(Theme.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingSkeleton(style: .detail).page
         } else if let loadError, detail == nil {
             GatewayErrorView(
                 context: "load the review",

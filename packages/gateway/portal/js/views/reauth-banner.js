@@ -18,6 +18,7 @@
 //      with the fresh credentials.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import {
   finalizeReauth,
@@ -373,7 +374,7 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
                   ${t("content.reauth.collectorOffline")}
                 </div>`
               : !descriptor
-                ? html`<div class="add-source-loading">${t("content.reauth.loading")}</div>`
+                ? html`<${Loading} variant="detail" count=${2} label=${t("content.reauth.loading")} />`
               : phase === "auth"
                 ? html`<${AuthStep} descriptor=${descriptor} state=${authState} onCancel=${handleClose} />`
                 : phase === "finalizing"

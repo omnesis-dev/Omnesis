@@ -8,6 +8,7 @@
 // note and may add or change tasks; its receipt shows under the note.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { readCaptureDraft, writeCaptureDraft, clearCaptureDraft } from "../lib/capture-draft.js";
 import { t } from "../lib/i18n.js";
@@ -586,7 +587,7 @@ function NoteHistory({ seedDay, lastCapture, experimental }) {
           onClick=${(e) => { e.preventDefault(); navigate("/portal/capture"); }}
         >${t("content.capture.showLatest")}</a>
       </div>`}
-      ${page.loading && !page.loaded && html`<div class="loading"><span class="spinner"></span> ${t("content.capture.loadingNotes")}</div>`}
+      ${page.loading && !page.loaded && html`<${Loading} label=${t("content.capture.loadingNotes")} />`}
       ${page.error && !page.loaded && html`<div class="sources-banner-v2 error" role="alert">
         <span>${t("content.capture.loadError", { message: page.error?.message ?? String(page.error) })}</span>
         ${" "}

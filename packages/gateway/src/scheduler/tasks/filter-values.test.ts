@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { createFilterValuesTask } from "./filter-values.js";
+import type { FilterNameWork } from "../../access/filter-names.js";
 import type { FilterValueWork } from "../../access/filter-values.js";
 
 const log = createLogger("test");
@@ -20,13 +21,17 @@ const work = (documentId: string): FilterValueWork => ({
   document: null,
   declaration: "",
   cut: null,
+  names: null,
 });
+
+const named = (seq: number): FilterNameWork => ({ seq, documentId: `d-${seq}`, names: "" });
 
 /** A task over scripted answers, recording each call it makes in order. */
 function taskOver(answers: {
   levels: Array<number | null>;
   work: FilterValueWork[][];
   passes: boolean[];
+  names?: Array<{ work: FilterNameWork[]; next: number | null } | Error>;
 }) {
   const calls: string[] = [];
   const task = createFilterValuesTask({
@@ -42,6 +47,12 @@ function taskOver(answers: {
         calls.push(`work(${limit})`);
         return answers.work.shift() ?? [];
       },
+      filterNameWork: async (after, limit) => {
+        calls.push(`names(${after},${limit})`);
+        const answer = answers.names?.shift() ?? { work: [], next: null };
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
     },
     writeGate: {
       mergeFilterPostings: async (level) => {
@@ -49,6 +60,10 @@ function taskOver(answers: {
       },
       applyFilterValueWork: async (items) => {
         calls.push(`apply(${items.length})`);
+        return { applied: items.length };
+      },
+      applyFilterNameWork: async (items) => {
+        calls.push(`applyNames(${items.length})`);
         return { applied: items.length };
       },
       advanceFilterValuePasses: async (limit) => {
@@ -101,6 +116,47 @@ describe("the filter values task", () => {
       "level?",
       "work(10)",
       "pass(10)",
+      "names(0,10)",
+    ]);
+  });
+
+  it("stores missing names only when nothing else is waiting, once per start", async () => {
+    const { calls, tick } = taskOver({
+      levels: [],
+      work: [[], [work("d-9")]],
+      passes: [],
+      names: [{ work: [named(1), named(2)], next: 2 }],
+    });
+    expect(await tick()).toBe(false);
+    // A record queued meanwhile goes first; the names pass goes on after it.
+    expect(await tick()).toBe(false);
+    expect(await tick()).toBe(true);
+    expect(await tick()).toBe(true);
+    expect(calls.filter((call) => call !== "level?" && call !== "work(10)")).toEqual([
+      "pass(10)",
+      "names(0,10)",
+      "applyNames(2)",
+      "apply(1)",
+      "pass(10)",
+      "names(2,10)",
+      "pass(10)",
+    ]);
+  });
+
+  it("goes on from the same record after a step that failed", async () => {
+    const { calls, tick } = taskOver({
+      levels: [],
+      work: [],
+      passes: [],
+      names: [{ work: [named(4)], next: 4 }, new Error("reader restarted")],
+    });
+    await tick();
+    await tick().catch(() => undefined);
+    await tick();
+    expect(calls.filter((call) => call.startsWith("names"))).toEqual([
+      "names(0,10)",
+      "names(4,10)",
+      "names(4,10)",
     ]);
   });
 });

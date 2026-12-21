@@ -860,7 +860,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
     <div class="privacy-view">
       <${ExchangeBackNav} />
 
-      ${loading ? html`<${Loading} label=${t("access.audit.detail.loadingExchange")} />` : null}
+      ${loading ? html`<${Loading} variant="detail" label=${t("access.audit.detail.loadingExchange")} />` : null}
       ${!loading && error
         ? html`<div class="privacy-banner error" role="alert">${t("access.audit.detail.loadExchangeFailed", { error })}</div>`
         : null}

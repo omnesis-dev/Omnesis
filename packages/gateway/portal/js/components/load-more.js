@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "./loading.js";
 import { useEffect, useRef } from "preact/hooks";
 import { t } from "../lib/i18n.js";
 
@@ -68,9 +69,7 @@ export function LoadMore({
   if (loading) {
     return html`
       <div class=${footerClass}>
-        <div class="cursor-page-loading" role="status" aria-live="polite">
-          ${loadingLabel}
-        </div>
+        <${Loading} variant="compact" count=${1} label=${loadingLabel} />
       </div>
     `;
   }

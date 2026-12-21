@@ -32,6 +32,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
+import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.ui.watches.BackButton
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -83,8 +86,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.components.LoadingView
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -420,16 +421,7 @@ private fun AuditTimelinePane(
         }
 
         if (!view.loaded && view.errors.isEmpty()) {
-            item("loading") {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = OmSpacing.lg),
-                    horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text("Loading audit activity…", fontSize = 13.sp, color = OmTheme.colors.textSecondary)
-                }
-            }
+            item("loading") { LoadingRows(style = LoadingStyle.List, label = "Loading audit activity…") }
         } else if (view.feed.isEmpty()) {
             item("feed-empty") {
                 val (title, hint) = auditTimelineEmptyCopy(

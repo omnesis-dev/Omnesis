@@ -8,6 +8,7 @@
 // client holds too, does neither.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { apiFetch } from "../api.js";
 import { AssistantMarkdown } from "../shared/agent-ui/assistant-markdown.js";
@@ -209,7 +210,7 @@ export function ApprovalLinkView({
               <p class="login-subtitle">${t("content.approvalLink.missing")}</p>`
           : state === "loading"
             ? html`<h1 class="login-title">${t("content.approvalLink.title")}</h1>
-                <p class="login-subtitle" role="status">${t("content.approvalLink.loading")}</p>`
+                <${Loading} variant="detail" label=${t("content.approvalLink.loading")} />`
             : html`
                 <h1 class="login-title">${view.title}</h1>
                 <p class="login-subtitle">${question ? `“${question.value}”` : t("content.approvalLink.askedBy", { requester: view.requester })}</p>

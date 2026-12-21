@@ -479,6 +479,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // in bounded sub-batches that give the writer back between them, as is the
   // move of fresh postings into the term-ordered run.
   { name: "filterValues.apply", priority: "background" },
+  { name: "filterValues.applyNames", priority: "background" },
   { name: "filterValues.advancePasses", priority: "background" },
   { name: "filterValues.mergePostings", priority: "background" },
 

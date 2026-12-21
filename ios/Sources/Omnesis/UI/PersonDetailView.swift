@@ -20,6 +20,7 @@ struct PersonDetailView: View {
 
     @State private var person: PersonDetail?
     @State private var docs: [PersonDocumentEntry] = []
+    @State private var missingPreviews = Set<String>()
     @State private var docPreviews: [String: DocumentDetail] = [:]
     /// The agent's durable, evidence-grounded annotations about this person.
     @State private var annotations: [Annotation] = []
@@ -127,9 +128,8 @@ struct PersonDetailView: View {
                         .foregroundStyle(Theme.textPrimary)
                 }
             }
-            HStack { ProgressView()
-                Text("Loading person…").foregroundStyle(Theme.textSecondary)
-            }
+            LoadingSkeleton(style: .detail, label: "Loading person…")
+                .padding(.vertical, Theme.Spacing.sm)
         }
     }
 
@@ -297,10 +297,15 @@ struct PersonDetailView: View {
                     .frame(width: 22, height: 22)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(displayTitle(doc: doc))
-                    .scaledFont(size: 13, weight: .medium)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(2)
+                let waitingForPreview = doc == nil && !missingPreviews.contains(entry.id)
+                if waitingForPreview {
+                    LoadingSkeleton(style: .compact, count: 1)
+                } else {
+                    Text(displayTitle(doc: doc))
+                        .scaledFont(size: 13, weight: .medium)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(2)
+                }
                 metaRow(doc: doc, roles: entry.roles)
             }
             Spacer(minLength: 8)
@@ -314,7 +319,7 @@ struct PersonDetailView: View {
     }
 
     private func displayTitle(doc: DocumentDetail?) -> String {
-        guard let doc else { return "Loading…" }
+        guard let doc else { return "Document" }
         return doc.title.isEmpty ? "(untitled)" : doc.title
     }
 
@@ -334,9 +339,7 @@ struct PersonDetailView: View {
             if let label = docTypeLabel(doc.documentType) { parts.append(label) }
             if let when = formatTimeAgo(doc.sourceCreatedAt) { parts.append(when) }
         }
-        if !roles.isEmpty {
-            parts.append(roles.map(\.capitalized).joined(separator: ", "))
-        }
+        if !roles.isEmpty { parts.append(roles.map(\.capitalized).joined(separator: ", ")) }
         return parts
     }
 
@@ -349,6 +352,7 @@ struct PersonDetailView: View {
         loadError = nil
         person = nil
         docs = []
+        missingPreviews = []
         docPreviews = [:]
         let docsRequest = docsPaging.beginRefresh()
         guard let client = store.search else {
@@ -369,10 +373,7 @@ struct PersonDetailView: View {
             guard generation == loadGeneration, docsPaging.owns(docsRequest) else { return }
             person = loadedPerson
             docs = loadedPage.items
-            docsPaging.finishRefresh(
-                docsRequest,
-                nextCursor: loadedPage.pageInfo.nextCursor
-            )
+            docsPaging.finishRefresh(docsRequest, nextCursor: loadedPage.pageInfo.nextCursor)
             loadError = nil
             let request = annotationsPaging.beginRefresh()
             if let page = try? await client.getPersonAnnotations(id: personId) {
@@ -413,11 +414,7 @@ struct PersonDetailView: View {
                 nextCursor: page.pageInfo.nextCursor,
                 madeProgress: !fresh.isEmpty
             )
-            await loadDocPreviews(
-                client: client,
-                ids: fresh.map(\.id),
-                generation: generation
-            )
+            await loadDocPreviews(client: client, ids: fresh.map(\.id), generation: generation)
         } catch {
             docsPaging.failLoadMore(request, error: error)
         }
@@ -436,8 +433,11 @@ struct PersonDetailView: View {
                 }
             }
             for await (id, doc) in group {
-                if generation == loadGeneration, let doc {
+                guard generation == loadGeneration else { return }
+                if let doc {
                     docPreviews[id] = doc
+                } else {
+                    missingPreviews.insert(id)
                 }
             }
         }
@@ -566,9 +566,8 @@ struct PersonDetailLoadingPreview: View {
                             .foregroundStyle(Theme.textPrimary)
                     }
                 }
-                HStack { ProgressView()
-                    Text("Loading person…").foregroundStyle(Theme.textSecondary)
-                }
+                LoadingSkeleton(style: .detail, label: "Loading person…")
+                    .padding(.vertical, Theme.Spacing.sm)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.Spacing.lg)

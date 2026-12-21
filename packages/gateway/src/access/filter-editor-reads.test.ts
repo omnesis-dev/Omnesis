@@ -478,6 +478,83 @@ describe("people", () => {
     );
   });
 
+  it("seeks each person's own aliases on statements prepared once a page, with or without statistics", () => {
+    for (let index = 0; index < 60; index++) {
+      const address = `contact${index}@example.org`;
+      knownPerson(`bare-${index}`, address, [["email", address]]);
+      entry(`bare-record-${index}`, {}, { people: [{ role: "sender", emails: [address] }] });
+      db.prepare(
+        "INSERT INTO document_people (document_id, person_id, role, source_id) VALUES (?, ?, 'sender', ?)",
+      ).run(`bare-record-${index}`, `bare-${index}`, LEDGER);
+    }
+    for (const analyzed of [false, true]) {
+      if (analyzed) db.exec("ANALYZE");
+      const prepare = vi.spyOn(db, "prepare");
+      let statements: string[];
+      try {
+        // Nobody matches, so the page examines every address-only person.
+        expect(options({ field: "$people", q: "nobody by this name" })).toMatchObject({
+          items: [],
+        });
+        statements = prepare.mock.calls.map(([query]) => query);
+      } finally {
+        prepare.mockRestore();
+      }
+      const reads = statements.filter((query) => query.includes("SELECT DISTINCT a.alias_type"));
+      expect(reads).toHaveLength(1);
+      for (const read of ["AS id, n.names", "SELECT d.metadata"])
+        expect(statements.filter((query) => query.includes(read))).toHaveLength(1);
+      const aliases = db
+        .prepare<[string, string], { detail: string }>(`EXPLAIN QUERY PLAN ${reads[0]!}`)
+        .all("bare-0", JSON.stringify(["email", "phone"]))
+        .map((row) => row.detail)
+        .filter((detail) => /^(SCAN|SEARCH) a\b/.test(detail));
+      expect(aliases).toEqual(["SEARCH a USING INDEX idx_person_aliases_person (person_id=?)"]);
+    }
+  });
+
+  it("collects identifiers through every level of merging, once each and up to the most a filter holds", () => {
+    knownPerson("root", "Jamie Lopez", [
+      ["phone", "+15550100200"],
+      ["name", "Jamie"],
+    ]);
+    knownPerson("middle", "J. Lopez", [["email", "jamie@example.org"]], "root");
+    knownPerson(
+      "leaf",
+      "jamie",
+      [
+        ["email", "Jamie@Example.org"],
+        ["email", "j.lopez@example.io"],
+      ],
+      "middle",
+    );
+    knownPerson("sibling", "jamie", [["phone", "+1 555 010 0200"]], "root");
+    knownPerson("unrelated", "Jamie Lopez", [["email", "other@example.org"]]);
+    const everything = [
+      { type: "email", value: "j.lopez@example.io" },
+      { type: "email", value: "jamie@example.org" },
+      { type: "phone", value: "+15550100200" },
+    ];
+    expect(filterPersonIdentifiers(db, "root", ["email", "phone", "domain"])).toEqual(everything);
+    expect(filterPersonIdentifiers(db, "root", ["phone"])).toEqual(everything.slice(2));
+    expect(filterPersonIdentifiers(db, "middle", ["email", "phone"])).toEqual(
+      everything.slice(0, 2),
+    );
+    expect(filterPersonIdentifiers(db, "root", ["domain"])).toEqual([]);
+
+    // The bound counts the merged identities together, exactly at its edge.
+    const alias = db.prepare(
+      "INSERT INTO person_aliases (id, person_id, alias, alias_type, created_at) VALUES (?, ?, ?, 'email', 'now')",
+    );
+    knownPerson("full", "Riverside Estate", []);
+    knownPerson("full-second", "Riverside Estate", [], "full");
+    for (let index = 0; index < SOURCE_FILTER_MAX_ENTRIES; index++)
+      alias.run(`full-${index}`, index % 2 ? "full" : "full-second", `full${index}@example.org`);
+    expect(filterPersonIdentifiers(db, "full", ["email"])).toHaveLength(SOURCE_FILTER_MAX_ENTRIES);
+    alias.run("full-over", "full-second", "full-over@example.org");
+    expect(filterPersonIdentifiers(db, "full", ["email"])).toBeNull();
+  });
+
   it("keeps the first eight source mentions ordered across merged identities and aliases", () => {
     const phone = "+15550100987";
     const second = "+15550100986";

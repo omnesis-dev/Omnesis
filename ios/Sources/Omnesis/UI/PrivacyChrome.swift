@@ -468,20 +468,6 @@ struct PrivacyEmptyState: View {
     }
 }
 
-@available(iOS 17.0, *)
-struct PrivacyLoadingRow: View {
-    let label: String
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            ProgressView().controlSize(.small).tint(Theme.accent)
-            Text(label).scaledFont(size: 13).foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, Theme.Spacing.md)
-    }
-}
-
 #if DEBUG
 #Preview("Privacy chrome — chips and actors") {
     ScrollView {

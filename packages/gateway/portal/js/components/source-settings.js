@@ -11,6 +11,7 @@
 // capture settings every paired browser shares.
 
 import { html } from "htm/preact";
+import { Loading } from "./loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getSourceSettings, patchSourceSettings } from "../api.js";
 import { Modal } from "./modal.js";
@@ -210,7 +211,7 @@ function SourceSettingsEditor({ sourceId, canResync, unsavedRef }) {
   if (loadError) {
     return html`<p class="source-setting-banner error" role="alert">${t("sources.settings.loadFailed", { error: loadError })}</p>`;
   }
-  if (!view) return html`<p class="source-setting-hint">${t("sources.settings.loading")}</p>`;
+  if (!view) return html`<${Loading} variant="detail" label=${t("sources.settings.loading")} />`;
 
   // An advanced setting with an unsaved edit stays in view, so nothing is
   // saved that the owner cannot see.

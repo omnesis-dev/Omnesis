@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -249,7 +250,7 @@ fun PoliciesListContent(
         },
     ) { padding ->
         when {
-            state.loading && state.policies.isEmpty() -> LoadingView(Modifier.padding(padding))
+            state.loading && state.policies.isEmpty() -> LoadingView(Modifier.padding(padding), style = LoadingStyle.Cards)
             state.error != null && state.policies.isEmpty() -> GatewayErrorView(
                 context = "load the privacy policies",
                 error = state.error,

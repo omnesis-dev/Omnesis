@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.dto.*
 
@@ -73,7 +75,14 @@ internal fun AccessHomeContent(
     Column(Modifier.fillMaxSize().background(colors.background)) {
         AccessTopBar(stringResource(R.string.access_home_title), stringResource(R.string.access_action_back), onClose) { AccessHomeMenu(menuOpen, enabled = overview != null && !state.loading, onNewLevel = { onEdit(null) }, onConnect = onConnect) }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = AccessUi.Inset).padding(top = 12.dp, bottom = 24.dp)) {
-            if (state.loading || state.refreshing) { AccessProgressLine(stringResource(if (state.deleting) R.string.access_state_deleting else R.string.access_state_loading)); AccessGap(16.dp) }
+            if (state.loading || state.refreshing) {
+                if (overview == null && !state.deleting) {
+                    LoadingRows(style = LoadingStyle.Cards, label = stringResource(R.string.access_state_loading))
+                } else {
+                    AccessProgressLine(stringResource(if (state.deleting) R.string.access_state_deleting else R.string.access_state_loading))
+                }
+                AccessGap(16.dp)
+            }
             state.error?.let { message ->
                 AccessNotice(message, error = true)
                 AccessTextAction(stringResource(R.string.access_action_try_again), onClick = onReload)

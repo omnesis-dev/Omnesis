@@ -80,9 +80,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
+import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
-import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -251,7 +253,7 @@ fun DevicesContent(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary)) {
             when (devices) {
-                Loadable.Loading -> LoadingView()
+                Loadable.Loading -> LoadingView(style = LoadingStyle.Cards)
                 is Loadable.Error -> GatewayErrorView(
                     context = "load devices",
                     error = devices.throwable,
@@ -975,13 +977,7 @@ private fun MetaPair(label: String, value: String) {
 private fun TokenSection(tokens: Loadable<List<TokenRecord>>?, now: Long, onRevokeToken: (String) -> Unit = {}) {
     val c = OmTheme.colors
     when (tokens) {
-        null, Loadable.Loading -> Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OmSpinner(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = c.textMuted)
-            Text("Loading tokens…", fontSize = 12.sp, color = c.textMuted)
-        }
+        null, Loadable.Loading -> LoadingRows(count = 2, label = "Loading tokens…")
         is Loadable.Error -> Text(
             "Couldn't load tokens",
             fontSize = 12.sp,

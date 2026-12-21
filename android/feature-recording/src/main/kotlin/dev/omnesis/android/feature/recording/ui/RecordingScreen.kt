@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.ui.draw.clip
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.theme.OmRadius
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -189,7 +190,7 @@ fun RecordingContent(
                 )
             }
             when (gateway) {
-                GatewayRecent.Loading -> item { QuietLine("Loading recent recordings…") }
+                GatewayRecent.Loading -> item { LoadingRows(label = "Loading recent recordings…") }
                 GatewayRecent.Failed -> item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         QuietLine("Recent recordings could not be loaded.", Modifier.weight(1f))

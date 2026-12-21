@@ -166,6 +166,7 @@ export function scheduleReplayGapReconcile(
 }
 import { DevAnnotateButton } from "../components/dev-annotate-button.js";
 import { LoadMore } from "../components/load-more.js";
+import { Loading } from "../components/loading.js";
 import { anchorScrollTop, readingAnchor, replyEnded } from "../lib/reading-anchor.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 
@@ -1179,6 +1180,10 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
         <p class="agent-error-detail">${state.fatalError}</p>
       </div>
     `;
+  }
+
+  if (convoId && !state.sessionId && !state.notFoundConvoId && !state.turns.length) {
+    return html`<div class="agent-page"><${Loading} variant="chat" label=${t("shell.convos.loading")} /></div>`;
   }
 
   const cloudRecovery = cloudInferenceRecovery(state);

@@ -11,6 +11,7 @@
 // wait are still decided on Settings → Devices.
 
 import { html } from "htm/preact";
+import { Loading } from "../../components/loading.js";
 import { t } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
 import { updateNewDevices } from "../../lib/remote-access-api.js";
@@ -70,7 +71,7 @@ export function DevicesChoice({ relay, tailscale, disabled: held = false, name =
       setSaving("");
     }
   };
-  if (policies.loading) return html`<p class="remote-access-muted" role="status">${t("access.remote.loading")}</p>`;
+  if (policies.loading) return html`<${Loading} variant="cards" label=${t("access.remote.loading")} />`;
   const value = saving || policies.value;
   const disabled = Boolean(saving) || held || policies.held;
   const choices = [...policyChoices(policies), ...(value === "split" ? ["split"] : [])];

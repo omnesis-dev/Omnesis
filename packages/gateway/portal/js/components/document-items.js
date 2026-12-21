@@ -9,6 +9,7 @@
 // the markdown it is.
 
 import { html } from "htm/preact";
+import { Loading } from "./loading.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { t } from "../lib/i18n.js";
 import { formatDate, formatTime } from "../lib/locale-format.js";
@@ -386,6 +387,6 @@ export function DocumentItems({ documentId, content, segments, itemId, itemNoun 
             )}
           </ol>`,
     )}
-    ${shown < chunks.length && html`<div class="doc-items-pending" role="status">${t("content.document.item.loadingMore")}</div>`}
+    ${shown < chunks.length && html`<${Loading} variant="detail" label=${t("content.document.item.loadingMore")} />`}
   </div>`;
 }

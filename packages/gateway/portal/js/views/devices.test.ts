@@ -2862,13 +2862,13 @@ describe("device roster read lifecycle", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
     expect(apiMocks.listDevices).toHaveBeenCalledTimes(1);
-    expect(host.querySelector(".devices-empty")?.textContent).toContain("Loading");
+    expect(host.querySelector(".skeleton-cards .sr-only")?.textContent).toContain("Loading");
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(signal?.aborted).toBe(true);
     expect(apiMocks.listTokens.mock.calls[0]).toEqual([undefined, signal]);
     expect(apiMocks.getFleetDoctor.mock.calls[0]).toEqual([signal]);
     expect(host.textContent).toContain("The gateway didn't answer in time");
-    expect(host.querySelector(".devices-empty")?.textContent).not.toContain("Loading");
+    expect(host.querySelector(".skeleton-cards")).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(apiMocks.listDevices).toHaveBeenCalledTimes(2);
     expect(host.textContent).not.toContain("The gateway didn't answer in time");

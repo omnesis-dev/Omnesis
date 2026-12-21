@@ -183,6 +183,17 @@ class DocumentInspectorParityScreenshotTest {
     )
 
     // --- Document detail screen ---
+    private val loadingDocument: Loadable<DocumentBundle> = Loadable.Loading
+
+    @Test
+    fun document_loading_dark() = capture("document_loading_dark", dark = true) {
+        DocumentDetailContent(state = loadingDocument, onBack = {}, onRetry = {})
+    }
+
+    @Test
+    fun document_loading_light() = capture("document_loading_light", dark = false) {
+        DocumentDetailContent(state = loadingDocument, onBack = {}, onRetry = {})
+    }
 
     @Test
     fun document_detail_dark() = capture("document_detail_dark", dark = true) {

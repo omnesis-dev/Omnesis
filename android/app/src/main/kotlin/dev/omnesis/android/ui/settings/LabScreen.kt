@@ -44,8 +44,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.caverock.androidsvg.SVG
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.OmnesisCard
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -131,7 +132,7 @@ fun LabContent(state: LabUiState, onBack: () -> Unit, onRetry: () -> Unit, onTog
             verticalArrangement = Arrangement.spacedBy(OmSpacing.lg),
         ) {
             Text("Try features still taking shape. Enable only what you want to explore; you can turn them off at any time.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-            if (state.loading) OmSpinner(Modifier.size(24.dp))
+            if (state.loading && state.snapshot == null) LoadingRows(style = LoadingStyle.Cards)
             state.error?.let {
                 Text(it, color = c.textSecondary)
                 TextButton(onClick = onRetry) { Text("Retry") }

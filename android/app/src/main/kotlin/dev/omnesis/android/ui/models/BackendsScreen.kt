@@ -57,13 +57,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.designsystem.components.LoadingStyle
+import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.MiddleEllipsisText
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.BackendBrandIcon
 import dev.omnesis.android.designsystem.components.ProviderIcon
 import dev.omnesis.android.designsystem.components.ProviderLogos
@@ -200,7 +200,7 @@ fun BackendsContent(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary)) {
             when (state) {
-                Loadable.Loading -> BackendsLoading()
+                Loadable.Loading -> LoadingView(style = LoadingStyle.Cards, label = "Loading backends…")
                 is Loadable.Error -> GatewayErrorView(
                     context = "load backends",
                     error = state.throwable,
@@ -789,25 +789,6 @@ private fun NoticeBanner(notice: BackendsViewModel.Notice, onDismiss: () -> Unit
             .background(color.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
             .padding(OmSpacing.sm),
     )
-}
-
-@Composable
-private fun BackendsLoading() {
-    val c = OmTheme.colors
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        OmSpinner(color = c.accent)
-        Text(
-            "Loading backends…",
-            style = MaterialTheme.typography.bodySmall,
-            color = c.textSecondary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = OmSpacing.sm),
-        )
-    }
 }
 
 // --- Backend detail (verify capabilities) ---

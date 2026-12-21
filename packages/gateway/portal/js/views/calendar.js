@@ -6,6 +6,7 @@
 // calendar-detail render the agenda and evidence without changing the index.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { getCalendarItem, getCalendarWindow, getDocumentSummariesBulk } from "../api.js";
 import { navigate, replaceRoute } from "../lib/router.js";
@@ -395,9 +396,9 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
     </div>
     <${CalendarFilters} preferences=${preferences} onChange=${setPreferences} />
     <h2 class="calendar-period-title">${periodTitle(zoom, anchor, days)}</h2>
-    ${loading && html`<div class="debug-loading">${t("content.calendar.loadingCalendar")}</div>`}
+    ${loading && html`<${Loading} label=${t("content.calendar.loadingCalendar")} />`}
     ${queryError && html`<div class="debug-error">⚠️ ${queryError}</div>`}
-    ${detailLoading && html`<div class="debug-loading">${t("content.calendar.loadingEntry")}</div>`}
+    ${detailLoading && html`<${Loading} variant="detail" label=${t("content.calendar.loadingEntry")} />`}
     ${detailError && html`<div class="debug-error">⚠️ ${detailError}</div>`}
     ${!loading &&
     !queryError &&
