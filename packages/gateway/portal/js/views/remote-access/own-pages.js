@@ -8,6 +8,7 @@
 // without walking the setup.
 
 import { html } from "htm/preact";
+import { Loading } from "../../components/loading.js";
 import { t } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
 import { useRemoteAccess } from "../remote-access.js";
@@ -26,7 +27,7 @@ function Page({ title, blurb, children }) {
       <span>${error}</span>
       <button type="button" class="btn-secondary" onClick=${load}>${t("access.remote.tryAgain")}</button>
     </div>`}
-    ${!remote && !error && html`<p class="remote-access-loading" role="status">${t("access.remote.loading")}</p>`}
+    ${!remote && !error && html`<${Loading} variant="cards" label=${t("access.remote.loading")} />`}
     ${remote && html`<div class="remote-access-page-body">${children(remote, setRemote)}</div>`}
   </section>`;
 }

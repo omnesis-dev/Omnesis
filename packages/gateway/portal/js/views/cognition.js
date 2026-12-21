@@ -5,6 +5,7 @@
 // synthesis and evidence; operational views expose runs, lifecycle and controls.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { formatDate, formatTime, formatNumber } from "../lib/locale-format.js";
 import { Fragment } from "preact";
@@ -434,7 +435,7 @@ export function LoadState({ loading, error, suppressed, onRetry }) {
     const detail = error instanceof Error ? error.message : String(error);
     return html`<div class="debug-error" role="alert"><p>${detail}</p>${onRetry && html`<button class="kn-button" onClick=${onRetry}>${t("brain.activity.retry")}</button>`}</div>`;
   }
-  if (loading) return html`<div class="debug-loading" role="status">${t("brain.activity.loading")}</div>`;
+  if (loading) return html`<${Loading} label=${t("brain.activity.loading")} />`;
   return null;
 }
 

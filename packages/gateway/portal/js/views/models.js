@@ -19,6 +19,7 @@
 // or backend probe is in flight.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   getModelsOverview,
@@ -1635,7 +1636,7 @@ export function ModelsView({ section, onModelsRefresh }) {
     return html`<div class="config-view"><div class="config-banner error">${t("settings.models.loadError", { error })}</div></div>`;
   }
   if (!overview) {
-    return html`<div class="config-view"><p class="config-empty">${t("settings.models.loading")}</p></div>`;
+    return html`<div class="config-view"><${Loading} variant="cards" label=${t("settings.models.loading")} /></div>`;
   }
 
   return html`

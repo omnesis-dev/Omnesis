@@ -21,6 +21,7 @@
 // one click away from the summary and from each step.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useStepFocus } from "../components/step-nav.js";
@@ -193,13 +194,13 @@ export function RemoteAccessView({ tailscaleEmbed = false }) {
       <span>${error}</span>
       <button type="button" class="btn-secondary" onClick=${load}>${t("access.remote.tryAgain")}</button>
     </div>`}
-    ${!remote && !error && html`<p class="remote-access-loading" role="status">${t("access.remote.loading")}</p>`}
+    ${!remote && !error && html`<${Loading} variant="cards" label=${t("access.remote.loading")} />`}
     ${remote &&
     html`<${Feeds} tailscaleEmbed=${tailscaleEmbed}>
       ${(relay, tailscale) =>
         // Where the page opens depends on what is already on, so it waits for each feature's first answer.
         (relay && !relay.status && !relay.error) || (tailscale && !tailscale.state && !tailscale.error)
-          ? html`<p class="remote-access-loading" role="status">${t("access.remote.loading")}</p>`
+          ? html`<${Loading} variant="cards" label=${t("access.remote.loading")} />`
           : html`<${Flow}
               remote=${remote}
               setRemote=${setRemote}

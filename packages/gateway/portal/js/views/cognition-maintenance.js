@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 import { PendingWorkDetails } from "./knowledge-pending-details.js";
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { formatDate, formatTime, formatNumber } from "../lib/locale-format.js";
 import { KnowledgeDecisionAudit } from "./knowledge-decision-audit.js";
@@ -94,7 +95,7 @@ export function BatchDetail({ id, summary, closeHref }) {
     }).catch((error) => { if (alive) setState({ error: error.message }); });
     return () => { alive = false; };
   }, [id, retry]);
-  if (state.loading) return html`<div class="km-detail-state" role="status">${closeHref && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${closeHref} /></div>`}${t("brain.activity.maintenance.loadingBatch")}</div>`;
+  if (state.loading) return html`<div class="km-detail-state">${closeHref && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${closeHref} /></div>`}<${Loading} variant="detail" label=${t("brain.activity.maintenance.loadingBatch")} /></div>`;
   if (state.error) return html`<div class="km-detail-state" role="alert">${closeHref && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${closeHref} /></div>`}<p>${t("brain.activity.maintenance.batchError", {error:state.error})}</p><button class="kn-button" onClick=${() => setRetry((value) => value + 1)}>${t("brain.activity.retry")}</button></div>`;
   const result = state.data;
   const frontier = result.frontier ?? [];
@@ -180,7 +181,7 @@ export function KnowledgeMaintenanceTab({ selectedId } = {}) {
       <label class="debug-operations-kind">${t("brain.activity.maintenance.reason")} <select aria-label=${t("brain.activity.maintenance.reasonFilter")} value=${reason} onChange=${(event) => changeFilter(setReason, event.target.value)}><option value="">${t("brain.activity.maintenance.allReasons")}</option>${["change", "discovery", "review", "root", "upgrade"].map((value) => html`<option value=${value}>${reasonLabel(value)}</option>`)}</select></label>
       <label class="debug-operations-kind">${t("brain.activity.maintenance.tier")} <select aria-label=${t("brain.activity.maintenance.tierFilter")} value=${tier} onChange=${(event) => changeFilter(setTier, event.target.value)}><option value="">${t("brain.activity.maintenance.allTiers")}</option>${["immediate", "soon", "routine"].map((value) => html`<option value=${value}>${tierLabel(value)}</option>`)}</select></label>
     </div>`}
-    ${activeView === "pending" && (state.loading ? html`<p role="status">${t("brain.activity.maintenance.loadingPending")}</p>` : state.status.status === "fulfilled"
+    ${activeView === "pending" && (state.loading ? html`<${Loading} variant="compact" label=${t("brain.activity.maintenance.loadingPending")} />` : state.status.status === "fulfilled"
       ? html`<${WaitingWork} status=${state.status.value} reason=${reason} tier=${tier} />`
       : html`<div role="alert"><p>${t("brain.activity.maintenance.pendingError")}</p><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.activity.retry")}</button></div>`)}
     ${activeView === "batches" && html`<section class="km-batches" aria-label=${t("brain.activity.maintenance.batchSection")}>
@@ -189,7 +190,7 @@ export function KnowledgeMaintenanceTab({ selectedId } = {}) {
         <nav class="km-batch-list" aria-label=${t("brain.activity.maintenance.batchList")} ref=${listRef} tabindex="-1">
           <div class="km-batch-columns" aria-hidden="true"><span>${t("brain.activity.maintenance.batch")}</span><span>${t("brain.activity.state")}</span><span>${t("brain.activity.maintenance.priorityReasons")}</span><span>${t("brain.activity.created")}</span></div>
           ${page.error && html`<div class="km-list-empty" role="alert"><p>${t("brain.activity.maintenance.batchesError")}</p><button class="kn-button" onClick=${page.reload}>${t("brain.activity.retry")}</button></div>`}
-          ${page.loading && html`<p class="km-list-empty" role="status">${t("brain.activity.maintenance.loadingBatches")}</p>`}
+          ${page.loading && html`<${Loading} label=${t("brain.activity.maintenance.loadingBatches")} />`}
           ${batches.map((item) => html`<${MaintenanceBatchRow} key=${item.id} item=${item} selectedId=${selectedId} />`)}
           ${!batches.length && !page.loading && !page.error && html`<div class="km-list-empty"><p>${t("brain.activity.maintenance.noMatches")}</p>${(filter !== "all" || reason || tier) && html`<button class="kn-button" onClick=${() => { setFilter("all"); setReason(""); setTier(""); if (selectedId) navigate(maintenancePath()); }}>${t("brain.activity.resetFilters")}</button>`}</div>`}
           <${LoadMore} hasMore=${page.hasMore} loading=${page.loadingMore} error=${page.loadMoreError} onLoadMore=${page.loadMore} label=${t("brain.activity.maintenance.loadBatches")} />

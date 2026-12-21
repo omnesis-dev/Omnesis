@@ -271,7 +271,7 @@ export function WatchesDashboard() {
         ? html`<div class="privacy-banner error" role="alert">${t("content.watches.loadWatchesFailed", { error: installed.error })}</div>`
         : null}
       ${approvalPage.loading || installed.loading
-        ? html`<${Loading} label=${t("content.watches.loadingWatches")} />`
+        ? html`<${Loading} variant="cards" label=${t("content.watches.loadingWatches")} />`
         : html`<div class="watch-list">
             ${installed.error
               ? null
@@ -370,7 +370,7 @@ function WatchDetailRoute({ watchId, tab = "activity", seq = null }) {
   if (resolved === null) {
     return html`<div class="privacy-view">
       <${WatchBreadcrumbs} trail=${[{ label: null }]} />
-      <${Loading} label=${t("content.watches.loadingWatch")} />
+      <${Loading} variant="detail" label=${t("content.watches.loadingWatch")} />
     </div>`;
   }
   if (resolved.kind === "installed") {

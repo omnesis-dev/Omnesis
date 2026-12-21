@@ -45,6 +45,7 @@
 // New Access work belongs in one of those modules, not here.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t, tRich } from "../lib/i18n.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
@@ -579,7 +580,7 @@ export function AccessView({
     return html`<div class="access-view access-detail-state">
       <${BackButton} onClick=${backToAccess} />
       ${detailLoading || loading
-        ? html`<p class="loading">${t("access.view.loadingDetails")}</p>`
+        ? html`<${Loading} variant="detail" label=${t("access.view.loadingDetails")} />`
         : html`<p class="access-error" role="alert">${error || t("access.view.detailUnavailable")}</p>`}
     </div>`;
   }
@@ -727,7 +728,7 @@ export function AccessView({
       ${error && html`<p class="access-error" role="alert">${error}</p>`}
 
       ${loading
-        ? html`<div class="loading"><div class="spinner"></div><span>${t("access.view.loading")}</span></div>`
+        ? html`<${Loading} variant="cards" label=${t("access.view.loading")} />`
         : html`<${AccessList}
             entries=${entries}
             levels=${levels}

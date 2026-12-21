@@ -8,6 +8,7 @@
 // way an access level does on the Access tab.
 
 import { html } from "htm/preact";
+import { Loading } from "../../components/loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { createPrivacyPolicy, deleteNamedPrivacyPolicy, getPrivacyPolicyTemplates, renameNamedPrivacyPolicy } from "../../api.js";
@@ -176,7 +177,7 @@ export function PolicyLibrary({ overview, overviewReady, loading, headingRef = n
         <button type="button" class="btn-secondary" disabled=${!overviewReady} onClick=${open}>${t("access.policies.newPolicyBtn")}</button>
       </div>
       ${loading
-        ? html`<p class="loading">${t("access.policies.loadingPolicies")}</p>`
+        ? html`<${Loading} variant="cards" label=${t("access.policies.loadingPolicies")} />`
         : !overviewReady
           // The page-level error above already says the overview did not
           // load. Claiming here that no policy exists would be a falsehood

@@ -204,7 +204,7 @@ export function OmnesisMdView() {
     }
   }
 
-  if (loading) return html`<${Loading} label=${t("settings.omnesisMd.loading")} />`;
+  if (loading) return html`<${Loading} variant="detail" label=${t("settings.omnesisMd.loading")} />`;
 
   return html`<div class="omnesis-md-view">
     <header class="omnesis-md-header">

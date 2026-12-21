@@ -40,6 +40,7 @@
 //     canvas. Used by the WhatsApp pairing flow.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t, tRich } from "../lib/i18n.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
@@ -1412,7 +1413,7 @@ export function AddSourceFlow({
       />
       <div class="add-source-body">
         ${loading
-          ? html`<div class="add-source-loading">${t("sources.add.loading")}</div>`
+          ? html`<${Loading} variant="cards" label=${t("sources.add.loading")} />`
           : loadError
             ? html`<div class="sources-banner-v2 error">${loadError}</div>`
             : renderStep()}

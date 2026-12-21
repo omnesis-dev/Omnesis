@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { formatDate, formatTime } from "../lib/locale-format.js";
 import { useState } from "preact/hooks";
@@ -18,7 +19,7 @@ function PendingGroupContents({ group, flat = false }) {
     loadPage: (paging) => getKnowledgePendingWork(pendingWorkQuery(group, paging)) });
   const Container = flat ? "section" : "details";
   const Heading = flat ? "h4" : "summary";
-  return html`${page.loading && html`<p role="status">${t("brain.activity.maintenance.loadingPending")}</p>`}
+  return html`${page.loading && html`<${Loading} variant="compact" label=${t("brain.activity.maintenance.loadingPending")} />`}
     ${page.error && html`<p role="alert">${t("brain.activity.pending.error")}</p><button class="kn-button" onClick=${page.reload}>${t("brain.activity.retry")}</button>`}
     ${!page.loading && !page.error && !page.items.length && html`<p class="cognition-dim">${t("brain.activity.pending.empty")}</p>`}
     ${page.items.map((work) => html`<${Container} class=${flat ? "km-flat-work-item" : "cognition-decision-details"} key=${work.id}>

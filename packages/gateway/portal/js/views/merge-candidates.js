@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useState, useEffect, useMemo } from "preact/hooks";
 import { listMergeCandidates, denyMergeCandidate, mergeCluster, getMergeJudgeDecision } from "../api.js";
 import { DecisionCard } from "../components/decision-card.js";
@@ -399,7 +400,7 @@ export function MergeCandidatesView() {
         <div class=${`mc-notice ${notice.kind === "ok" ? "ok" : "err"}`}>${notice.text}</div>
       `}
 
-      ${page.loading && html`<div class="loading"><span class="spinner"></span> ${t("content.mergeCand.loadingCandidates")}</div>`}
+      ${page.loading && html`<${Loading} variant="people" label=${t("content.mergeCand.loadingCandidates")} />`}
       ${page.error && html`<div class="sql-error">${page.error.message}</div>`}
 
       ${page.loaded && clusters.length === 0 && html`

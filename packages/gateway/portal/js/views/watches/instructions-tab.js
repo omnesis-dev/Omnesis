@@ -13,6 +13,7 @@
  */
 
 import { html } from "htm/preact";
+import { Loading } from "../../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 
 import { listWatchAgentActivity } from "../../api.js";
@@ -238,7 +239,7 @@ export function WatchInstructionsTab({ watch, disclosure = null, instructions = 
           <${DecisionTime} at=${entry.at} />
         </li>`)}
       </ol>
-      ${activity.loading ? html`<p class="watch-setting-detail">${t("content.watches.instructionsTab.loadingHistory")}</p>` : null}
+      ${activity.loading ? html`<${Loading} variant="compact" label=${t("content.watches.instructionsTab.loadingHistory")} />` : null}
       ${activity.error ? html`<p class="watch-setting-detail" role="alert">${t("content.watches.instructionsTab.historyFailed")}</p>` : null}
       ${disclosure
         ? html`<p class="watch-setting-detail watch-decision-log-audit">

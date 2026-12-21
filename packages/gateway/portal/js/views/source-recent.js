@@ -9,6 +9,7 @@
 // and we render it with the shared DataTable.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { navigate } from "../lib/router.js";
 import { getSourceRecent, getDocumentsPeopleBulk, deleteDocument } from "../api.js";
@@ -143,7 +144,7 @@ export function SourceRecentView({ sourceId }) {
         </div>
       </div>
 
-      ${page.loading && html`<div class="loading"><span class="spinner"></span> ${t("sources.recent.loading")}</div>`}
+      ${page.loading && html`<${Loading} label=${t("sources.recent.loading")} />`}
       ${page.error && html`<div class="sources-banner-v2 error">${page.error.message ?? String(page.error)}</div>`}
       ${deleteError && html`<div class="sources-banner-v2 error">${deleteError}</div>`}
 

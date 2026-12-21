@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { Modal } from "../components/modal.js";
 import { TimeIndexPills } from "../components/time-index-pills.js";
 import { CALENDAR_KINDS, ORIGIN_LABELS } from "../lib/time-index-labels.js";
@@ -129,7 +130,7 @@ export function CalendarEntryDetail({
                 )}
               </div>
               ${evidenceLoading &&
-              html`<p class="debug-sub" role="status">${t("content.calendarDetail.loadingPassages")}</p>`}
+              html`<${Loading} variant="compact" count=${2} label=${t("content.calendarDetail.loadingPassages")} />`}
               ${evidenceError &&
               html`<p class="debug-sub" role="status">${t("content.calendarDetail.passagesLoadError")}</p>`}
             </section>`

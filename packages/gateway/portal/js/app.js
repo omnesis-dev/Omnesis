@@ -9,6 +9,7 @@ import {
   takePortalHandoff,
 } from "./lib/cloud-pairing-handoff.js";
 import { html, render } from "htm/preact";
+import { Loading } from "./components/loading.js";
 import { Component } from "preact";
 import { useState, useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { parseRoute, onRouteChange, navigate, replaceUrl } from "./lib/router.js";
@@ -801,7 +802,7 @@ function App() {
             ${conversations.length === 0 && !conversationPage.error
               ? html`<div class="sidebar-convos-empty">
                   ${conversationPage.loading
-                    ? conversationQuery ? t("shell.convos.searching") : t("shell.convos.loading")
+                    ? html`<${Loading} variant="compact" label=${conversationQuery ? t("shell.convos.searching") : t("shell.convos.loading")} />`
                     : conversationQuery ? t("shell.convos.noMatch") : t("shell.convos.empty")}
                 </div>`
               : orderSidebarConversations(conversations, conversationQuery).map((c) => {

@@ -14,6 +14,7 @@
 // bookmarkable, survives a refresh, and moves with Back / Forward.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useState, useEffect, useMemo } from "preact/hooks";
 import { navigate } from "../lib/router.js";
 import {
@@ -117,7 +118,7 @@ function TableList({ tables, selected, onSelect, loading }) {
   if (loading) {
     return html`
       <${SchemaRail}>
-        <div class="loading"><span class="spinner"></span> ${t("content.data.loadingTables")}</div>
+        <${Loading} variant="compact" label=${t("content.data.loadingTables")} />
       </${SchemaRail}>
     `;
   }
@@ -205,7 +206,7 @@ function DetailPanel({ store, table }) {
   }
 
   if (error) return html`<div class="data-detail error">${error}</div>`;
-  if (!info) return html`<div class="data-detail loading">${t("content.data.loading")}</div>`;
+  if (!info) return html`<div class="data-detail"><${Loading} variant="detail" label=${t("content.data.loading")} /></div>`;
 
   const cat = info.catalog;
 
@@ -326,7 +327,7 @@ export function DataView({ store, table }) {
         ${selected
           ? html`<${DetailPanel} store=${selected.store} table=${selected.table} />`
           : loading
-            ? html`<section class="data-detail loading"><span class="spinner"></span> ${t("content.data.loading")}</section>`
+            ? html`<section class="data-detail"><${Loading} variant="detail" label=${t("content.data.loading")} /></section>`
             : html`<section class="data-detail empty"><p class="muted">${t("content.data.pickTablePrompt")}</p></section>`
         }
       </div>

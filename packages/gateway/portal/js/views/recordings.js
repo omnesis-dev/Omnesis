@@ -1272,7 +1272,7 @@ function RecordingDetail({ id }) {
   }, [id]);
 
   if (loaded === null) {
-    return html`<div class="privacy-view"><${BackLink} /><${Loading} label=${t("content.recordings.loadingRecording")} /></div>`;
+    return html`<div class="privacy-view"><${BackLink} /><${Loading} variant="detail" label=${t("content.recordings.loadingRecording")} /></div>`;
   }
   if (loaded.kind === "missing") {
     return html`<div class="privacy-view">

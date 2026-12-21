@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "./loading.js";
 import { useState } from "preact/hooks";
 import { timeAgo } from "../lib/format.js";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
@@ -79,7 +80,7 @@ function AnnotationDependents({ annotation, store }) {
       <summary title=${t("content.annotations.dependentsTitle")}>
         ${label}
       </summary>
-      ${page.loading && html`<div class="debug-loading">${t("content.annotations.loading")}</div>`}
+      ${page.loading && html`<${Loading} variant="compact" label=${t("content.annotations.loading")} />`}
       ${page.error && html`<div class="debug-error">${page.error.message}</div>`}
       ${open && !page.loading && dependents.length === 0 &&
       html`<div class="debug-empty">${t("content.annotations.noDependentOutputs")}</div>`}

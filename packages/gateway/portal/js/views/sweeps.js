@@ -20,6 +20,7 @@
 // eventually disagree with the scheduler.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { Modal } from "../components/modal.js";
 import { t, tRich, getLocale } from "../lib/i18n.js";
@@ -366,7 +367,7 @@ export function SweepsView() {
     `;
   }
   if (error && !data) return html`<div class="sweep-error">${t("settings.sweeps.loadError", { error })}</div>`;
-  if (!data) return html`<div class="muted">${t("settings.sweeps.loading")}</div>`;
+  if (!data) return html`<${Loading} variant="cards" label=${t("settings.sweeps.loading")} />`;
 
   const open = editing?.creating ? null : (data.items.find((s) => s.id === editing?.id) ?? null);
   const modalOpen = editing !== null;

@@ -25,6 +25,7 @@
 // these tabs answer to (see DEBUG_TAB_ALIASES in lib/router.js).
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState, useRef } from "preact/hooks";
 import { DebugNavigation } from "./debug-navigation.js";
 import {
@@ -356,7 +357,7 @@ function MetricsTab() {
       </div>
 
       ${error && html`<div class="debug-error">⚠️ ${error}</div>`}
-      ${!data && !loadedOnce && html`<div class="debug-loading">${t("debug.metrics.loading")}</div>`}
+      ${!data && !loadedOnce && html`<${Loading} variant="cards" label=${t("debug.metrics.loading")} />`}
       ${vitals && html`<${ProcessHealthSection} vitals=${vitals} />`}
 
       ${data && html`
@@ -766,7 +767,7 @@ function BackgroundJobsTab() {
         </div>
       </div>
       ${error && html`<div class="debug-error">⚠️ ${error}</div>`}
-      ${!snapshot && !loadedOnce && html`<div class="debug-loading">${t("debug.metrics.loading")}</div>`}
+      ${!snapshot && !loadedOnce && html`<${Loading} variant="cards" label=${t("debug.metrics.loading")} />`}
       ${snapshot && grouped.length === 0 && html`
         <div class="debug-empty">${t("debug.jobs.noJobs")}</div>
       `}

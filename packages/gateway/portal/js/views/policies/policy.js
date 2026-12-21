@@ -269,7 +269,7 @@ export function PrivacyPolicyHistory({
     </header>
     ${error ? html`<div class="privacy-banner error" role="alert">${errorMessage(error)}</div>` : null}
     ${loading
-      ? html`<${Loading} label=${t("access.policy.loadingHistory")} />`
+      ? html`<${Loading} variant="compact" label=${t("access.policy.loadingHistory")} />`
       : !versions.length
         // A header row over an empty body would assert a structure with no
         // data under it — which is what a failed load leaves behind.
@@ -560,7 +560,7 @@ export function PrivacyPolicyPane({ policyId }) {
     }
   }
 
-  if (loading) return html`<${Loading} label=${t("access.policy.loadingPolicy")} />`;
+  if (loading) return html`<${Loading} variant="detail" label=${t("access.policy.loadingPolicy")} />`;
   if (!policy) return html`<div class="privacy-banner error" role="alert">${notice?.message ?? t("access.policy.policyUnavailable")}</div>`;
 
   const invalidDraft = !draft.trim() || draft.length > MAX_POLICY_CHARS;

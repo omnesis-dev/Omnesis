@@ -4032,7 +4032,7 @@ kbd {
   min-width: 0;
   overflow: hidden;
 }
-.data-detail.empty, .data-detail.loading { color: var(--text-muted); }
+.data-detail.empty { color: var(--text-muted); }
 .data-detail.error { color: var(--danger); }
 
 .data-detail-header { padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
@@ -6604,24 +6604,81 @@ p.devices-pair-expiry {
   font-size: 13px;
 }
 
-/* A route that is still reading. The moving mark is the whole point: a
-   stationary line of muted text is indistinguishable from a page that failed
-   silently, which is how a slow read comes to look like a broken one. */
-.privacy-loading {
+/* One sweep across the reading area, clipped to the placeholder shapes.
+   Container units keep the speed independent of each line's length. */
+.skeleton {
+  width: 100%;
+  min-width: 0;
+  pointer-events: none;
+  container-type: inline-size;
+}
+.skeleton-body {
+  display: grid;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+.skeleton-row, .skeleton-lines {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 24px 0;
-  color: var(--text-muted);
-  font-size: 13px;
+  gap: var(--space-3);
+  min-width: 0;
 }
+.skeleton-lines {
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.skeleton-bar, .skeleton-mark, .skeleton-action {
+  background-color: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  border-radius: var(--radius-md);
+}
+.skeleton-bar { height: 10px; width: min(72%, 180px); }
+.skeleton-row:nth-child(even) .skeleton-bar:first-child { width: min(60%, 136px); }
+.skeleton-lines .skeleton-bar:last-child { width: min(90%, 270px); height: 8px; opacity: .75; }
+.skeleton-row:nth-child(even) .skeleton-bar:last-child { width: min(100%, 340px); }
+.skeleton-mark { width: 28px; height: 28px; flex: none; }
+.skeleton-people .skeleton-mark { border-radius: 50%; }
+.skeleton-list .skeleton-body, .skeleton-people .skeleton-body {
+  gap: 0;
+  padding: 0;
+  margin-block: var(--space-3);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+}
+.skeleton-list .skeleton-row, .skeleton-people .skeleton-row { padding: var(--space-3); }
+.skeleton-row + .skeleton-row { border-top: 1px solid var(--border-light); }
+.skeleton-cards .skeleton-row {
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-dialog);
+}
+.skeleton-action { width: min(24%, 100px); height: 30px; }
+.skeleton-compact .skeleton-bar { width: min(70%, 160px); }
+.skeleton-compact .skeleton-bar:nth-child(even) { width: min(90%, 210px); }
+.skeleton-detail .skeleton-bar { width: min(100%, 650px); }
+.skeleton-detail .skeleton-bar:nth-child(3n) { width: min(60%, 280px); }
+.skeleton-chat .skeleton-body { gap: var(--space-5); }
+.skeleton-chat .skeleton-body > .skeleton-bar {
+  justify-self: end;
+  width: min(65%, 220px);
+  height: 34px;
+  border-radius: var(--radius-dialog);
+}
+.skeleton-chat .skeleton-row .skeleton-bar:first-child { width: min(88%, 510px); }
 
-.privacy-loading .spinner {
-  width: 14px;
-  height: 14px;
-  margin-right: 0;
-  flex: none;
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-bar, .skeleton-mark, .skeleton-action {
+    background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-primary) 10%, transparent), transparent);
+    background-repeat: no-repeat;
+    background-size: 60cqw 100%;
+    animation: skeleton-sweep 1.45s linear infinite;
+  }
+}
+@keyframes skeleton-sweep {
+  from { background-position: -60cqw 0; }
+  to { background-position: 100cqw 0; }
 }
 
 .privacy-approval-list,
@@ -11972,9 +12029,7 @@ div.source-activity-popover-link:hover {
   border-radius: 4px;
   font-size: 13px;
 }
-/* Same reasoning as `.privacy-loading`: the mark that moves is what separates
-   "still reading" from "gave up". Drawn here rather than in each of the eleven
-   call sites, so every debug route that waits gets it for free. */
+/* Indeterminate operations such as running diagnostics. */
 .debug-loading {
   display: flex;
   align-items: center;
@@ -14042,7 +14097,6 @@ div.source-activity-popover-link:hover {
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
-.merge-picker-loading-inline { margin: 8px 0; }
 .merge-picker-rule-preview {
   margin: 8px 0;
   padding: 8px;
@@ -15016,12 +15070,6 @@ div.source-activity-popover-link:hover {
 
 .cursor-page-error {
   color: var(--danger);
-  font-size: 12px;
-  text-align: center;
-}
-
-.cursor-page-loading {
-  color: var(--text-muted);
   font-size: 12px;
   text-align: center;
 }
@@ -20307,7 +20355,6 @@ summary.decision-card-head {
 .settings-view { min-width: 0; }
 .settings-view > .config-tabs { overflow-x: auto; min-width: 0; }
 .settings-view > .config-tabs .config-tab { flex-shrink: 0; white-space: nowrap; }
-.remote-access-loading,
 .remote-access-muted { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
 .remote-access-ports { display: grid; gap: 2px; margin: 0; padding-left: 22px; font-size: 13px; line-height: 1.55; color: var(--text-secondary); overflow-wrap: anywhere; }
 .remote-access-load-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 12px; border: 1px solid var(--danger); border-radius: var(--radius-lg); color: var(--danger); font-size: 13px; line-height: 1.5; }
