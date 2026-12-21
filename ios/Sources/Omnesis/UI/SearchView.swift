@@ -166,13 +166,7 @@ struct SearchView: View {
     @ViewBuilder
     private var content: some View {
         if loading {
-            VStack(spacing: 12) {
-                ProgressView()
-                Text("Searching…")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingSkeleton(style: .list, label: "Searching…").page
         } else if let loadError {
             GatewayErrorView(
                 context: "run the search",

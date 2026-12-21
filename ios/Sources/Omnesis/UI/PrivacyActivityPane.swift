@@ -180,7 +180,7 @@ struct PrivacyActivityPane: View {
             )
             .frame(minHeight: GatewayErrorView.minScrollHeight)
         } else {
-            PrivacyLoadingRow(label: "Loading audit activity…")
+            LoadingSkeleton(style: .list, label: "Loading audit activity…")
         }
     }
 

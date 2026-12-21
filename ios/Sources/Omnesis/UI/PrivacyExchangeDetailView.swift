@@ -131,9 +131,7 @@ struct PrivacyExchangeDetailView: View {
     @ViewBuilder
     private var content: some View {
         if loading, exchange == nil {
-            ProgressView()
-                .tint(Theme.accent)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingSkeleton(style: .detail).page
         } else if let loadError, exchange == nil {
             GatewayErrorView(
                 context: "load the exchange",

@@ -68,7 +68,7 @@ struct PrivacyPolicyPane: View {
     @ViewBuilder
     private var content: some View {
         if loading, policy == nil {
-            PrivacyLoadingRow(label: "Loading policy…")
+            LoadingSkeleton(style: .detail, label: "Loading policy…")
         } else if let loadError, policy == nil {
             GatewayErrorView(
                 context: "load the privacy policy",

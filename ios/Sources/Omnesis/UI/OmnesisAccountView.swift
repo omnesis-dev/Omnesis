@@ -73,9 +73,7 @@ struct OmnesisAccountView: View {
                 Task { await model.load(client: client, signup: true) }
             }
         } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityLabel("Loading your Omnesis account")
+            LoadingSkeleton(style: .cards, label: "Loading your Omnesis account").page
         }
     }
 

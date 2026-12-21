@@ -328,7 +328,7 @@ struct WatchDetailContent: View {
             if let loadError, firings.isEmpty, waitingTask == nil {
                 GatewayErrorView(context: "load firings", error: loadError, onRetry: onRetry)
             } else if loading, firings.isEmpty {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingSkeleton(style: .list).page
             } else {
                 ScrollViewReader { proxy in
                     List {
@@ -409,8 +409,7 @@ struct WatchDetailContent: View {
                                 .foregroundStyle(Theme.textSecondary)
                                 .listRowBackground(Theme.bgPrimary)
                             } else if egressLoading, rows.isEmpty {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity)
+                                LoadingSkeleton(style: .compact, count: 2)
                                     .listRowBackground(Theme.bgPrimary)
                             } else if rows.isEmpty {
                                 // Said plainly, because for most watches this
@@ -503,7 +502,7 @@ private struct WatchDefinitionDisclosure: View {
     var body: some View {
         DisclosureGroup("Definition", isExpanded: $expanded) {
             if loading {
-                ProgressView().padding(.vertical, 4)
+                LoadingSkeleton(style: .detail).padding(.vertical, 4)
             } else if let error {
                 Text(GatewayErrorView.classify(error).detail(for: "load the definition"))
                     .font(.caption)

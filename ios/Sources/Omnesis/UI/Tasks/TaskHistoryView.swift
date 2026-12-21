@@ -32,9 +32,7 @@ struct TaskHistoryView: View {
             } else if let loadError {
                 GatewayErrorView(context: "load this task", error: loadError, onRetry: { Task { await load() } })
             } else {
-                ProgressView()
-                    .tint(Theme.accent)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingSkeleton(style: .detail).page
             }
         }
         .background(Theme.bgPrimary.ignoresSafeArea())

@@ -51,8 +51,7 @@ struct SourceRecentDocumentsView: View {
     var body: some View {
         Group {
             if loading, response == nil {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingSkeleton(style: .list).page
             } else if let loadError, response == nil {
                 GatewayErrorView(
                     context: "load recent items",

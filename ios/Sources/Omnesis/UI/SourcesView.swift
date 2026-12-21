@@ -128,8 +128,11 @@ struct SourcesView: View {
                         .padding(.horizontal, Theme.Spacing.lg)
                     }
 
-                    sourcesList
-                        .padding(.horizontal, Theme.Spacing.lg)
+                    if store.sourcesLoading, store.sources.isEmpty, store.internalSources.isEmpty {
+                        LoadingSkeleton(style: .list).padding(.horizontal, Theme.Spacing.lg)
+                    } else {
+                        sourcesList.padding(.horizontal, Theme.Spacing.lg)
+                    }
 
                     Color.clear.frame(height: Theme.Spacing.lg)
                 }
@@ -958,10 +961,7 @@ struct SourceDebugSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     if loading {
-                        HStack { ProgressView()
-                            Text("Fetching debug info…")
-                        }
-                        .foregroundStyle(Theme.textSecondary)
+                        LoadingSkeleton(style: .detail, count: 8, label: "Fetching debug info…")
                     } else if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(Theme.danger)

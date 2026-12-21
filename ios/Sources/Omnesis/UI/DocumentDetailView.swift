@@ -337,12 +337,7 @@ struct DocumentDetailView: View {
                     .font(.title2.bold())
                     .foregroundStyle(Theme.textPrimary)
             }
-            HStack(spacing: 8) {
-                ProgressView()
-                Text("Loading document…")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textSecondary)
-            }
+            LoadingSkeleton(style: .detail, count: 8, label: "Loading document…")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

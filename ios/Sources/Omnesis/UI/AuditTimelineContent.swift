@@ -28,7 +28,7 @@ struct AuditTimelineContent<Pinned: View, Requests: View>: View {
             controls(kind)
             errorBanners(kind)
             if !model.isLoaded(kind), failedSources(kind).isEmpty {
-                PrivacyLoadingRow(label: "Loading audit activity…")
+                LoadingSkeleton(style: .list, label: "Loading audit activity…")
             } else if failedSources(kind).count < model.activeSources(for: kind).count {
                 timeline(kind)
             }

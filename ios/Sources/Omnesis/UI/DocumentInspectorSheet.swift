@@ -209,15 +209,15 @@ private struct TimelinePane: View {
     }
 
     private var loadingState: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-                .tint(Theme.accent)
-            Text("Building timeline…")
-                .scaledFont(size: 13)
-                .foregroundStyle(Theme.textSecondary)
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            LoadingSkeleton(style: .compact, count: 1).accessibilityHidden(true)
+            LoadingSkeleton(
+                style: .list,
+                count: 5,
+                label: "Building timeline…"
+            )
         }
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.top, Theme.Spacing.xl)
+        .padding(.top, Theme.Spacing.md)
     }
 
     private var emptyState: some View {
