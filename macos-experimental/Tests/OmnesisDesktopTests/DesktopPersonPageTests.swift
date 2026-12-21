@@ -210,6 +210,26 @@ final class DesktopPersonPageTests: XCTestCase {
         }
     }
 
+    func testWrappedAliasesReserveTheirFullHeightBeforeTheNextRow() async throws {
+        let json = personJSON
+            .replacingOccurrences(of: "maya@example.com", with: "maya.reeves.product.planning.archive.notifications@example.org")
+            .replacingOccurrences(of: "U0EXAMPLE", with: String(repeating: "sample-id-", count: 7))
+        let model = DesktopPersonModel(person: try decode(PersonDetail.self, json))
+        let page = DesktopPersonView(selection: DesktopPersonSelection(id: "p1", name: "Maya Reeves"), model: model)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { page }.environment(DesktopStore.preview()),
+            name: "person-wrapped-aliases", size: CGSize(width: 620, height: 780)
+        ) { root in
+            let first = try DesktopAccessibilityDriver.element("person-alias-a1", in: root).accessibilityFrame()
+            let short = try DesktopAccessibilityDriver.element("person-alias-a2", in: root).accessibilityFrame()
+            let next = try DesktopAccessibilityDriver.element("person-alias-a3", in: root).accessibilityFrame()
+            XCTAssertGreaterThan(short.height, 0)
+            XCTAssertGreaterThan(first.height, short.height)
+            XCTAssertGreaterThan(next.height, short.height)
+            XCTAssertLessThan(next.maxY, first.minY, "The next row sits below the full multiline chip in screen coordinates")
+        }
+    }
+
     func testAMergedIdentityPointsToItsPersonAndTheDecisionsBehindIt() async throws {
         let person = PersonDetail(id: "p9", canonicalName: "M. Reeves", source: "extracted", isSelf: false, firstSeen: nil, lastSeen: nil,
                                   aliases: [], aliasesOwn: nil, inboundCount: 3, outboundCount: 1, interactionScore: nil,

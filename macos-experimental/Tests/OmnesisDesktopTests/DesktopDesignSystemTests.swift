@@ -166,6 +166,33 @@ final class DesktopDesignSystemTests: XCTestCase {
         }
     }
 
+    func testExplicitLightSurvivesWindowAppearanceResetOnDarkSystem() async throws {
+        let previous = NSApp.appearance
+        defer { NSApp.appearance = previous }
+        NSApp.appearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+        try await withMountedProbe(.systemInheritance) { mounted in
+            mounted.defaults.set(DesktopAppearance.light.rawValue, forKey: DesktopAppearance.storageKey)
+            try await wait(mounted, phase: .explicitPreference, mode: .light) {
+                mounted.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua &&
+                    mounted.observation.scheme == .light
+            }
+
+            // Reproduce a native scene refresh without changing the user's selection.
+            mounted.window.appearance = nil
+            try await wait(mounted, phase: .explicitHeldAcrossAmbientChange, mode: .light) {
+                mounted.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua &&
+                    mounted.observation.scheme == .light
+            }
+            XCTAssertEqual(mounted.defaults.string(forKey: DesktopAppearance.storageKey), "light")
+            XCTAssertEqual(NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+
+            mounted.defaults.set(DesktopAppearance.system.rawValue, forKey: DesktopAppearance.storageKey)
+            try await wait(mounted, phase: .returnToSystem, mode: .system) {
+                mounted.window.appearance == nil && mounted.observation.scheme == .dark
+            }
+        }
+    }
+
     func testRenderedControlRolesKeepDisabledActionsUnavailableAndOwnTextFocus() async throws {
         let actions = ControlActions()
         var expectedPresses = 0

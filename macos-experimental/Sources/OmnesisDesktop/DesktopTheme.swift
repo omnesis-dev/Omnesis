@@ -121,10 +121,11 @@ private struct DesktopThemeModifier: ViewModifier {
     func body(content: Content) -> some View {
         if applied { content }
         else {
+            let scheme = appearance.colorScheme ?? systemScheme
             content
                 .environment(\.desktopThemeApplied, true)
-                .toolbarColorScheme(appearance.colorScheme, for: .windowToolbar)
-                .toolbarBackground(DesktopTheme.toolbarCanvas(appearance.colorScheme ?? systemScheme), for: .windowToolbar)
+                .toolbarColorScheme(scheme, for: .windowToolbar)
+                .toolbarBackground(DesktopTheme.toolbarCanvas(scheme), for: .windowToolbar)
                 .toolbarBackground(.visible, for: .windowToolbar)
                 .tint(DesktopTheme.accent)
                 .foregroundStyle(DesktopTheme.ink)
@@ -132,6 +133,7 @@ private struct DesktopThemeModifier: ViewModifier {
                 .scrollContentBackground(.hidden)
                 .groupBoxStyle(DesktopGroupBoxStyle())
                 .background(DesktopTheme.canvas.ignoresSafeArea())
+                .environment(\.colorScheme, scheme)
                 .background(DesktopWindowAppearance(appearance: appearance))
         }
     }
@@ -147,6 +149,18 @@ private struct DesktopWindowAppearance: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             applyAppearance()
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            // The scene can clear the native window override without changing the stored
+            // preference. Reconcile after AppKit finishes propagating the change, using
+            // the latest selection and only while still attached to the same window.
+            guard let window, let preferredAppearance, window.appearance?.name != preferredAppearance else { return }
+            Task { @MainActor [weak self, weak window] in
+                guard let self, self.window === window else { return }
+                applyAppearance()
+            }
         }
 
         func applyAppearance() {
