@@ -166,7 +166,12 @@ export function buildSite({ repo, out, tag = null, env = process.env, log = () =
     : html.replace(/ *\/\/ packages-start[\s\S]*?\/\/ packages-end/gu, "");
   if (!enabled && /@omnesis\/omnesis|omnesis-dev\/tap\/omnesis|apt install omnesis/u.test(rendered))
     throw new Error("Unreleased package commands in the homepage");
-  writeFileSync(landing, rendered);
+  writeFileSync(
+    landing,
+    installer.includes("choose_install_method() {")
+      ? rendered.replace('id="install-method"', 'id="install-method" data-source-flag')
+      : rendered,
+  );
 
   const stamp = (tree, fields) =>
     writeFileSync(join(outDir, tree, "release.json"), `${JSON.stringify(fields)}\n`);

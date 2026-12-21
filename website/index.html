@@ -994,6 +994,7 @@
         flex: none;
       }
       .install-text {
+        text-wrap: balance;
         flex: 1;
         min-width: 0;
         color: var(--text-primary);
@@ -6704,7 +6705,15 @@
         const source = command.textContent.trim();
         const automatic = method.dataset.packageSetup === "automatic";
         const choices = new Map([
-          ["source", ["Source", source, "Build on macOS or Linux.", "/docs/install"]],
+          [
+            "source",
+            [
+              "Source",
+              method.hasAttribute("data-source-flag") ? source + " -s -- --source" : source,
+              "Build on macOS or Linux.",
+              "/docs/install",
+            ],
+          ],
           [
             "docker",
             [
