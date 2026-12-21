@@ -5,6 +5,7 @@ import AppIntents
 import AppKit
 import DesktopCore
 import Foundation
+import Omnesis
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
@@ -302,6 +303,37 @@ final class DesktopIntentsTests: XCTestCase {
         }
     }
 
+    func testFirstSendShowsOneBubbleBeforeOpeningAndRestoresTheDraftForRetry() async throws {
+        try await withHarness { harness in
+            let fixture = try await harness.startFixture(controlled: true)
+            let question = "Which draft reports need proofreading?"
+            try await harness.configure(fixture, session: "fresh-session", held: true, sessionStatus: 503)
+            try harness.bind(fixture)
+            try await Self.prepare(question)
+            try await harness.mount()
+            try await harness.waitForQuestion(question)
+            let context = try XCTUnwrap(harness.store.apiContext)
+            let chat = harness.store.askChat(for: context)
+            try DesktopAccessibilityDriver.press("chat-send", in: harness.host)
+            try await harness.wait { try await harness.sessionRequests(fixture).count == 1 }
+            try await harness.wait { chat.sendingFirst && harness.composerValue == "" }
+            XCTAssertNil(chat.sessionId)
+            XCTAssertEqual(chat.visibleTurns.count, 1)
+            guard case .user(_, let prompt) = chat.visibleTurns.first else { return XCTFail("Expected a pending question") }
+            XCTAssertEqual(prompt, question)
+            try await harness.capture("ask-first-send-creating-session")
+            try await harness.assertMessages(fixture, session: "fresh-session", texts: [])
+            try await harness.release(fixture)
+            try await harness.wait { !chat.sendingFirst && chat.failure != nil && harness.composerValue == question }
+            XCTAssertFalse(chat.hasTranscript)
+            try await harness.configure(fixture, session: "fresh-session", held: false)
+            try DesktopAccessibilityDriver.press("chat-send", in: harness.host)
+            try await harness.wait { !chat.sendingFirst && chat.sessionId == "fresh-session" && chat.input.isEmpty }
+            XCTAssertEqual(chat.visibleTurns.count, 1)
+            try await harness.assertMessages(fixture, session: "fresh-session", texts: [question])
+        }
+    }
+
     func testHeldSendCannotPostItsQuestionIntoASuccessorHistorySession() async throws {
         try await withHarness { harness in
             let fixture = try await harness.startFixture(controlled: true)
@@ -319,6 +351,8 @@ final class DesktopIntentsTests: XCTestCase {
                 try await harness.configure(fixture, session: "history-session", held: false)
                 let question = "Keep the successor draft while reviewing existing history."
                 chat.prepareLocalDraft(question: question)
+                XCTAssertFalse(chat.hasTranscript)
+                XCTAssertFalse(chat.sendingFirst)
                 let accepted = await chat.open("fictional-existing-history")
                 XCTAssertEqual(accepted?.sessionId, "history-session")
                 XCTAssertEqual(chat.sessionId, "history-session")
@@ -833,7 +867,9 @@ private final class IntentHarness {
         XCTAssertTrue(window.firstResponder is NSTextView, "The real composer must receive focus")
     }
 
-    func configure(_ fixture: ScriptedAgentFixture, session: String, held: Bool, configured: Bool = true) async throws {
+    func configure(
+        _ fixture: ScriptedAgentFixture, session: String, held: Bool, configured: Bool = true, sessionStatus: Int = 200
+    ) async throws {
         let model: [String: Any] = [
             "providerId": "fixture", "providerLabel": "Scripted provider", "modelName": "Fictional model",
             "configured": configured, "available": configured,
@@ -843,7 +879,7 @@ private final class IntentHarness {
             "GET /agent/conversations": ["body": ["conversations": [], "nextCursor": NSNull()]],
             "POST /agent/sessions/\(session)/messages": ["body": ["messageId": "fictional-answer"]],
             "POST /agent/sessions/\(session)/cancel": ["body": [:]],
-            "POST /agent/sessions": ["hold": held, "body": [
+            "POST /agent/sessions": ["hold": held, "status": sessionStatus, "body": [
                 "sessionId": session, "conversationId": session, "model": "fictional-scripted", "backend": "fixture",
                 "title": "Fictional conversation", "busy": false, "eventCursor": 0, "messages": [],
             ]],

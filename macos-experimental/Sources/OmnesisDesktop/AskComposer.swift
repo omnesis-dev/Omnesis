@@ -33,7 +33,8 @@ struct AskComposer: View {
     }
 
     private var canSend: Bool {
-        !question.isEmpty && !chat.needsModel && !chat.checkingModel && !chat.opening && chat.terminalFailure == nil &&
+        !question.isEmpty && !chat.needsModel && !chat.checkingModel && !chat.opening && !chat.sendingFirst &&
+            chat.terminalFailure == nil &&
             chat.modelCheckFailure == nil && (!chat.busy || chat.acceptsFollowUp)
     }
 
@@ -43,11 +44,12 @@ struct AskComposer: View {
             if let clarification = controls?.pendingClarification { AskClarification(question: clarification, context: context) }
             if let controls, !controls.queuedBubbleTexts.isEmpty { AskQueuedMessages(controls: controls, context: context) }
             if chat.editingRestore != nil { editBanner }
-            if slashMenu.isOpen, !slashMenu.matches.isEmpty { commandMenu(slashMenu.matches) }
+            if !chat.sendingFirst, slashMenu.isOpen, !slashMenu.matches.isEmpty { commandMenu(slashMenu.matches) }
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                if chat.deepResearchArmed { deepResearchPill }
+                if chat.deepResearchArmed, !chat.sendingFirst { deepResearchPill }
                 HStack(alignment: .bottom, spacing: DesktopDesignTokens.Space.medium) {
-                    TextField(placeholder, text: $chat.input, axis: .vertical).lineLimit(1 ... 8)
+                    TextField(placeholder, text: chat.sendingFirst ? .constant("") : $chat.input, axis: .vertical)
+                        .lineLimit(1 ... 8).disabled(chat.sendingFirst)
                         .textFieldStyle(.plain).font(DesktopDesignTokens.Typography.body)
                         .onSubmit { submit() }
                         .focused(focus)
@@ -55,7 +57,7 @@ struct AskComposer: View {
                         .frame(minHeight: landing ? 52 : 32, alignment: landing ? .topLeading : .leading)
                         .accessibilityIdentifier("chat-input")
                     if chat.busy {
-                        if chat.acceptsFollowUp, !question.isEmpty {
+                        if !chat.sendingFirst, chat.acceptsFollowUp, !question.isEmpty {
                             Button { chat.requestSend(in: context, interrupt: true) } label: {
                                 Image(systemName: "arrow.uturn.up").font(.system(
                                     size: DesktopDesignTokens.Icon.standard,
@@ -72,7 +74,7 @@ struct AskComposer: View {
                         .keyboardShortcut(".", modifiers: .command)
                         .accessibilityIdentifier("chat-stop").help("Stop response (⌘.)")
                     }
-                    if !chat.busy || (chat.acceptsFollowUp && !question.isEmpty) {
+                    if !chat.busy || (!chat.sendingFirst && chat.acceptsFollowUp && !question.isEmpty) {
                         Button { submit() } label: {
                             Image(systemName: "arrow.up").font(.system(size: DesktopDesignTokens.Icon.standard, weight: .semibold))
                         }

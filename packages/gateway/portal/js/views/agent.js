@@ -280,6 +280,9 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
   // activation, resuming the stored id when present before posting a message.
   const pendingSessionRef = useRef(null);
   const pendingActivationRef = useRef(null);
+  const sendGenerationRef = useRef(0);
+  const [firstSendGeneration, setFirstSendGeneration] = useState(null);
+  const sendingFirst = firstSendGeneration !== null && firstSendGeneration === sendGenerationRef.current;
   // If we had to resume a still-busy session, its in-flight history snapshot
   // may be thinner than the SSE state (or may have missed an unreplayable
   // EventSource gap). Reload once more after the terminal event so the UI
@@ -350,7 +353,6 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
   // mid-session model reassignment is reflected on the next conversation.
   const [agentModel, setAgentModel] = useState(null);
   const replayGapSessionsRef = useRef(new Set());
-  const sendGenerationRef = useRef(0);
   const cancelGenerationRef = useRef(0);
 
   function reconcileAfterReplayGap(sessionId) {
@@ -967,6 +969,15 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
     setActionFailure(null);
     let sessionId = state.sessionId;
     const pending = pendingSessionRef.current;
+    // While the first session is being created, the transcript replaces the landing
+    // composer. Keep its draft recoverable until submission is acknowledged.
+    const firstId = pending && !pending.resumeFromId ? `u-pending-${sendGeneration}` : null;
+    if (firstId) {
+      setFirstSendGeneration(sendGeneration);
+      // A retry replaces the previous attempt, including any activation error.
+      dispatch({ kind: "reset-conversation", sessionId: null, model: "", backend: state.backend });
+      dispatch({ kind: "user-send", text, optimisticId: firstId, deepResearch: options.deepResearch === true });
+    }
     if (pending) {
       const loadSeq = sessionLoadSeqRef.current;
       const activation = activatePendingSession(clientRef.current, pending);
@@ -987,7 +998,8 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
           dispatchSessionReplay(dispatchConversationEvent, session.replayEvents);
         } else {
           dispatch({
-            kind: "reset-conversation",
+            kind: "session-ready",
+            client: clientRef.current,
             sessionId,
             model: session.model,
             backend: session.backend,
@@ -1001,16 +1013,16 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
         ) {
           return false;
         }
-        const failedId =
-          typeof crypto !== "undefined" && crypto.randomUUID
-            ? `u-pending-${crypto.randomUUID()}`
-            : `u-pending-${Date.now()}-${Math.random()}`;
-        dispatch({
-          kind: "user-send",
-          text,
-          optimisticId: failedId,
-          deepResearch: options.deepResearch === true,
-        });
+        if (firstId) {
+          setFirstSendGeneration(null);
+        } else {
+          dispatch({
+            kind: "user-send",
+            text,
+            optimisticId: `u-pending-${sendGeneration}`,
+            deepResearch: options.deepResearch === true,
+          });
+        }
         dispatch({
           kind: "agent.error",
           payload: { code: err?.code === "remote_inference_disabled" ? err.code : "send_failed", message: err.message ?? String(err) },
@@ -1058,7 +1070,11 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
       setUnconfirmed((prev) => prev?.sessionId === sessionId ? null : prev);
       if (!state.busy || submission.mode === "interrupt") {
         optimistic = "turn";
-        dispatch({
+        dispatch(firstId ? {
+          kind: "stamp-user-message",
+          optimisticId: firstId,
+          userMessageId: submission.clientMessageId,
+        } : {
           kind: "user-send",
           text,
           optimisticId: submission.clientMessageId,
@@ -1088,7 +1104,9 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
     } catch (err) {
       if (submission && err.status >= 400 && err.status < 500) clearPendingSubmission(sessionId, submission.clientMessageId);
       if (agentRequestIsCurrent(sendGeneration, sendGenerationRef.current, sessionId, activeSessionIdRef.current)) {
-        if (optimistic === "turn") {
+        if (firstId && !submission) {
+          dispatch({ kind: "user-send-rejected", optimisticId: firstId });
+        } else if (optimistic === "turn") {
           dispatch({ kind: "user-send-rejected", optimisticId: submission.clientMessageId });
         } else if (optimistic === "queue") {
           setControls((prev) => withoutOptimisticQueuedMessage(prev, sessionId, submission.clientMessageId));
@@ -1102,6 +1120,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
       }
       return false;
     } finally {
+      if (firstId && sendGeneration === sendGenerationRef.current) setFirstSendGeneration(null);
       if (activeSubmissionsRef.current.get(sessionId) === submission?.clientMessageId) {
         activeSubmissionsRef.current.delete(sessionId);
       }
@@ -1284,7 +1303,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
                       canEdit=${!state.terminalFailure}
                       onEdit=${(text) => { writeConversationDraft(`${composerDraftKey}:edit`, text); setEditPrompt({ text }); }} />`
                   : state.turns.map((turn) => html`
-                      <${MessageBubble} key=${turn.id} turn=${turn} citations=${state.citations} dispatch=${dispatch} canEdit=${!state.terminalFailure} onEdit=${(text) => { writeConversationDraft(`${composerDraftKey}:edit`, text); setEditPrompt({ text }); }} />
+                      <${MessageBubble} key=${turn.id} turn=${turn} citations=${state.citations} dispatch=${dispatch} canEdit=${!sendingFirst && !state.terminalFailure} onEdit=${(text) => { writeConversationDraft(`${composerDraftKey}:edit`, text); setEditPrompt({ text }); }} />
                     `)}
 
                 <${WorkingIndicator}
@@ -1308,6 +1327,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
                     onNewConversation=${newConversation}
                   />`
                 : html`<${Composer}
+                    sendingFirst=${sendingFirst}
                     disabled=${agentComposerDisabled(state.sessionId, state.agentConfig, pendingSessionRef.current !== null)}
                     busy=${state.busy || (controls?.sessionId === state.sessionId && controls.busy)}
                     controlsSupported=${!(controls?.sessionId === state.sessionId && controls.unsupported)}
@@ -1319,7 +1339,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
                       if (accepted && activeSessionIdRef.current === state.sessionId) setEditPrompt(null);
                       return accepted;
                     }}
-                    onCancel=${cancel}
+                    onCancel=${state.sessionId ? cancel : null}
                     experimental=${experimental}
                     autoFocus=${isTaskThread && state.turns.length === 0}
                     placeholder=${isBriefThread ? t("agent.view.briefPlaceholder") : isTaskThread ? t("agent.view.taskPlaceholder") : null}
