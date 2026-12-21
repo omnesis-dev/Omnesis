@@ -135,7 +135,8 @@ describe("site build", () => {
     expect(html()).not.toMatch(/cask|Mac app/u);
     expect(html()).toContain('data-package-setup="manual"');
     write(repo, {
-      "website/install.sh": "#!/bin/sh\n#   --method npm|brew|apt\nconfigure_omnesis_apt() ( : )\n",
+      "website/install.sh":
+        "#!/bin/sh\n#   --method npm|brew|apt\nconfigure_omnesis_apt() ( : )\nchoose_install_method() { :; }\n",
     });
     git(repo, "commit", "-qam", "Configure package repositories");
     build({ repo, out, env });
@@ -143,6 +144,7 @@ describe("site build", () => {
     git(repo, "tag", "v0.10.1");
     build({ repo, out, env });
     expect(html()).toContain('data-package-setup="automatic"');
+    expect(html()).toContain('id="install-method" data-source-flag');
     build({ repo, out, env: { ...GIT_ENV, OMNESIS_SITE_PACKAGES: "cask" } });
     expect(html()).toContain('data-packages=""');
     expect(html()).not.toMatch(/Homebrew|@omnesis\/omnesis|apt install omnesis/u);
