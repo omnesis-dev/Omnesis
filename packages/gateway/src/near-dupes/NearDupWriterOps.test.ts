@@ -461,7 +461,8 @@ describe("applyNearDupBatch — bounded holds", () => {
     setActiveAlgoVersion(db, "v1");
     const ids = Array.from({ length: n }, (_, i) => `${prefix}${String(i).padStart(3, "0")}`);
     const corpus = Array.from({ length: edgesPerDoc }, (_, i) => `corpus-${i}`);
-    for (const id of [...ids, ...corpus]) seedDoc(id);
+    const known = db.prepare("SELECT 1 FROM documents WHERE id = ?");
+    for (const id of [...ids, ...corpus]) if (!known.get(id)) seedDoc(id);
     enqueueNearDupInbox(db, ids, "insert");
     return {
       algoVersion: "v1",
@@ -496,6 +497,58 @@ describe("applyNearDupBatch — bounded holds", () => {
       edgeDeletes: [],
     };
   }
+
+  test.each([
+    ["without planner statistics", false],
+    ["with planner statistics", true],
+  ])("every statement an apply runs seeks the rows it names, %s", (_, analyze) => {
+    // What one document costs must not grow with the signed corpus. A search
+    // on the algo version alone reads every live row, so it counts as a scan.
+    applyNearDupBatch(db, heavyBatch("seed", 200, 3));
+    const batch = heavyBatch("n", APPLY_CHUNK_SIZE, 4);
+    batch.edgeDeletes = [{ docA: "n000", docB: "n001", algoVersion: "v1" }];
+    // Other documents still queued, so the inbox is not just this batch.
+    enqueueNearDupInbox(
+      db,
+      Array.from({ length: 200 }, (_, i) => `seed${String(i).padStart(3, "0")}`),
+      "update",
+    );
+    if (analyze) db.exec("ANALYZE");
+
+    const statements = new Set<string>();
+    const conn = new Database(join(dir, "omnesis.db"), {
+      verbose: (sql) => statements.add(String(sql)),
+    });
+    try {
+      conn.pragma("foreign_keys = ON");
+      expect(applyNearDupBatch(conn as unknown as Db, batch).remaining).toBeNull();
+    } finally {
+      conn.close();
+    }
+
+    const audited = new Set<string>();
+    for (const sql of statements) {
+      const verb = /^\s*(SELECT|DELETE|INSERT)\b[\s\S]*?\b(near_dup_\w+|documents)\b/.exec(sql);
+      if (!verb) continue;
+      audited.add(`${verb[1]} ${verb[2]}`);
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>;
+      for (const { detail } of plan) {
+        expect(detail, sql).not.toMatch(/^SCAN/);
+        expect(detail, sql).not.toMatch(/\(algo_version=\?\)$/);
+      }
+    }
+    // The run took every kind of write, so the audit saw each one's statement.
+    expect([...audited].sort()).toEqual([
+      "DELETE near_dup_edges",
+      "DELETE near_dup_inbox",
+      "DELETE near_dup_lsh_buckets",
+      "DELETE near_dup_signatures",
+      "INSERT near_dup_edges",
+      "INSERT near_dup_lsh_buckets",
+      "INSERT near_dup_signatures",
+      "SELECT documents",
+    ]);
+  });
 
   test("a chunk closes on its row budget, not only on its doc count", () => {
     // Each doc plans 1 signature + 16 buckets + 200 edges = 217 rows, so the
