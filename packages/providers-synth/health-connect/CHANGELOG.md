@@ -1,5 +1,12 @@
 # @omnesis/provider-health-connect-synth
 
+## 0.10.1
+
+### Patch Changes
+
+- @omnesis/providers-synth-common@0.10.1
+  - @omnesis/source-sdk@0.10.1
+
 ## 0.10.0
 
 ### Patch Changes

@@ -786,6 +786,10 @@
         "POST /sync-state/:sourceId/pending-page": {"scope":"writeAny","body":{"id":"string","writeEpoch":"number","result":"object","meta":"unknown","documentTemporalProjections":"unknown","sourceVersion":"unknown"}},
         "PUT /admin/self": {"scope":"admin","response":["ok","personId","self"]}
       }
+    },
+    "v0.10.1": {
+      "parent": "v0.10.0",
+      "changes": {}
     }
   }
 }
