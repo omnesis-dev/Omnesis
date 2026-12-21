@@ -111,7 +111,7 @@ final class DesktopDesignSystemTests: XCTestCase {
         }
     }
 
-    func testSceneReceivesTheToolbarPreferenceWithoutCompetingWindowWrites() async throws {
+    func testSceneReceivesTheToolbarPreferenceAndClearsItForSystem() async throws {
         let suite = "dev.omnesis.scene-tests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let observation = Observation()
@@ -135,10 +135,9 @@ final class DesktopDesignSystemTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         for mode in [DesktopAppearance.light, .dark, .light, .system] {
             defaults.set(mode.rawValue, forKey: DesktopAppearance.storageKey)
-            try await wait {
-                observation.preference == mode.colorScheme &&
-                    observation.scheme == (mode.colorScheme ?? (window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light))
-            }
+            // This host reads the preference at the scene boundary. The Window scene
+            // consumes it in the app, where it also owns the toolbar and native title.
+            try await wait { observation.preference == mode.colorScheme }
         }
     }
 

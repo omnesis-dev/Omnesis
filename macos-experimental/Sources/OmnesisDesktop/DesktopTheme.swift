@@ -123,9 +123,9 @@ private struct DesktopThemeModifier: ViewModifier {
         if applied { content }
         else {
             let scheme = appearance.colorScheme ?? systemScheme
-            content
+            let themed = content
                 .environment(\.desktopThemeApplied, true)
-                .toolbarColorScheme(appearance.colorScheme, for: .windowToolbar)
+                .toolbarColorScheme(sceneManaged ? appearance.colorScheme : scheme, for: .windowToolbar)
                 .toolbarBackground(DesktopTheme.toolbarCanvas(scheme), for: .windowToolbar)
                 .toolbarBackground(.visible, for: .windowToolbar)
                 .tint(DesktopTheme.accent)
@@ -134,14 +134,16 @@ private struct DesktopThemeModifier: ViewModifier {
                 .scrollContentBackground(.hidden)
                 .groupBoxStyle(DesktopGroupBoxStyle())
                 .background(DesktopTheme.canvas.ignoresSafeArea())
-                .environment(\.colorScheme, scheme)
-                // Scene chrome lives above the content environment. Let SwiftUI own its
-                // window, including title and toolbar items, across toolbar rebuilds.
-                .preferredColorScheme(appearance.colorScheme)
-                .background {
-                    // Standalone NSHostingViews have no Window scene to apply the preference.
-                    if !sceneManaged { DesktopWindowAppearance(appearance: appearance) }
-                }
+
+            if sceneManaged {
+                // The scene owns the title and toolbar as well as the content. Leave
+                // System unmodified so a previous explicit scheme cannot feed back.
+                themed.preferredColorScheme(appearance.colorScheme)
+            } else {
+                // Standalone NSHostingViews have no Window scene to apply the preference.
+                themed.environment(\.colorScheme, scheme)
+                    .background(DesktopWindowAppearance(appearance: appearance))
+            }
         }
     }
 }
