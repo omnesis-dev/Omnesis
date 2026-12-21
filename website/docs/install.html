@@ -255,10 +255,11 @@
             checks its size and SHA-256 digest. For offline setup, set
             <code>OMNESIS_RUNTIME_ARCHIVE</code> to the absolute path of that same release archive
             before that first run. The launcher stores the runtime in
-            <code>~/.local/share/omnesis/npm</code>. Each directory from <code>~/.local</code>
-            down must belong to you and prevent other users from writing. If the launcher names an
-            unsafe directory, review its permissions before retrying. Avoid changing permissions
-            recursively on a shared directory.
+            <code>~/.local/share/omnesis/npm</code>. If your <code>~/.local</code> or
+            <code>~/.local/share</code> allows group writes, the launcher creates and keeps using
+            <code>~/.omnesis-npm</code> instead. The launcher leaves existing permissions alone. If
+            it reports an unsafe directory, check that you own it and only you can write to it.
+            Avoid changing permissions recursively on a shared directory.
           </li>
           <li>
             <strong>Archive.</strong> Extract the matching macOS or Linux archive into a permanent
@@ -273,13 +274,31 @@
           tell you whether the package has been published.
         </p>
         <p>
-          On a fresh computer the installer can run a configured package manager and then set up the
-          services. For example, add the tap with <code>brew tap omnesis-dev/tap</code>, then run
-          <code>curl -fsSL https://omnesis.dev/install.sh | sh -s -- --method brew</code>.
-          Substitute <code>apt</code> or <code>npm</code> for the other packages. APT uses
-          administrator privileges only to install the package. You must configure the signed
-          repository and refresh its package lists first. The script never adds a tap or imports
-          signing keys for you.
+          On a fresh computer, choose one command. The installer runs the package manager and starts
+          setup as your regular user. To run the package manager yourself, use the direct commands
+          above instead.
+        </p>
+        <ul>
+          <li>
+            <strong>Debian or Ubuntu.</strong>
+            <code>curl -fsSL https://omnesis.dev/install.sh | sh -s -- --method apt</code>
+            verifies the signing key, adds the <a href="#apt">signed repository</a>, refreshes
+            package lists and installs Omnesis. These system changes require administrator access.
+          </li>
+          <li>
+            <strong>Homebrew.</strong>
+            <code>curl -fsSL https://omnesis.dev/install.sh | sh -s -- --method brew</code>
+            installs the formula from the official tap. Install Homebrew first.
+          </li>
+          <li>
+            <strong>npm.</strong>
+            <code>curl -fsSL https://omnesis.dev/install.sh | sh -s -- --method npm</code>
+            requires a supported Node version and a writable global prefix.
+          </li>
+        </ul>
+        <p>
+          On a server without a keyring or interactive terminal, use
+          <code>--keyring-passphrase-file</code> with an absolute path to a private passphrase file.
         </p>
         <p>
           The default role runs both services. Add <code>--gateway-only</code> or
@@ -309,7 +328,8 @@
         </p>
         <h3 id="apt">Add the signed APT repository</h3>
         <p>
-          On Debian or Ubuntu (amd64 or arm64), add this repository once per computer. You need
+          For a manual APT install on Debian or Ubuntu (amd64 or arm64), add this repository once
+          per computer. Skip this step if you used <code>--method apt</code>. You need
           <code>curl</code>, <code>gpg</code> and <code>sudo</code>. If you already run Omnesis,
           read <a href="updating#switch-method">how to switch methods</a> before installing.
         </p>
