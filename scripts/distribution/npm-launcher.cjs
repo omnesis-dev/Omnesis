@@ -24,18 +24,31 @@ const { isAbsolute, join } = require("node:path");
 const { pipeline } = require("node:stream/promises");
 
 /* eslint-enable @typescript-eslint/no-require-imports */
+function cacheDirectory(root, fallback) {
+  if (!lstatSync(root, { throwIfNoEntry: false }))
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+  const info = lstatSync(root);
+  if (info.isDirectory() && info.uid === process.getuid() && !(info.mode & 0o002)) {
+    if (!(info.mode & 0o020)) return root;
+    if (fallback) return cacheDirectory(fallback);
+  }
+  throw new Error(
+    `Cannot use ${root} for the npm runtime cache. Check that it is a real directory owned by you and writable only by you.`,
+  );
+}
+
 function privateCache() {
-  let root = homedir();
+  const home = homedir();
+  // With umask 002, even a user's own .local or share can be group-writable.
+  // Never trust that path for executable code or change shared permissions.
+  // Keep the private copy usable offline if the parent permissions change.
+  const fallback = join(home, ".omnesis-npm");
+  if (lstatSync(fallback, { throwIfNoEntry: false })) return cacheDirectory(fallback);
+  let root = home;
   for (const part of [".local", "share", "omnesis", "npm"]) {
-    root = join(root, part);
-    if (!lstatSync(root, { throwIfNoEntry: false }))
-      mkdirSync(root, { recursive: true, mode: 0o700 });
-    const info = lstatSync(root);
-    if (!info.isDirectory() || info.uid !== process.getuid() || info.mode & 0o022) {
-      throw new Error(
-        `Cannot use ${root} for the npm runtime cache. Check that it is a real directory owned by you and writable only by you.`,
-      );
-    }
+    const sharedParent = part === ".local" || part === "share";
+    root = cacheDirectory(join(root, part), sharedParent ? fallback : undefined);
+    if (root === fallback) break;
   }
   return root;
 }
@@ -155,7 +168,7 @@ async function start() {
     info.mode & 0o022 ||
     readFileSync(join(runtime, marker), "utf8") !== receipt
   ) {
-    throw new Error("Unexpected Omnesis npm runtime ownership. Check ~/.local/share/omnesis/npm.");
+    throw new Error(`Unexpected Omnesis npm runtime ownership. Check ${base}.`);
   }
   const launcher = join(runtime, "bin/omnesis");
   delete process.env.OMNESIS_RUNTIME_ARCHIVE;
