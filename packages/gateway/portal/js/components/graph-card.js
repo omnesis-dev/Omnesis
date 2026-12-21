@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "./loading.js";
 import { useState, useEffect } from "preact/hooks";
 import { navigate } from "../lib/router.js";
 import { getDocumentGraph } from "../api.js";
@@ -317,7 +318,7 @@ function TimelineTabBody({ documentId }) {
   }, [documentId]);
 
   if (state.status === "loading") {
-    return html`<div class="graph-card-tab-body graph-card-timeline-msg">${t("content.graphCard.loadingTimeline")}</div>`;
+    return html`<div class="graph-card-tab-body"><${Loading} label=${t("content.graphCard.loadingTimeline")} /></div>`;
   }
   if (state.status === "error") {
     return html`<div class="graph-card-tab-body graph-card-timeline-msg">${t("content.graphCard.errorTimeline", { error: state.error })}</div>`;

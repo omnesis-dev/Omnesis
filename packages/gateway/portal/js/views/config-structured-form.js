@@ -13,6 +13,7 @@
  */
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { isDirtyPath } from "./config-draft.js";
 import { t } from "../lib/i18n.js";
@@ -338,7 +339,7 @@ export function StructuredForm({ schema, config, onPatch, busy, lastError, pushB
   const [visibility, setVisibility] = useState("all");
 
   if (!schema) {
-    return html`<div class="config-structured"><p class="config-empty">${t("settings.config.loadingSchema")}</p></div>`;
+    return html`<div class="config-structured"><${Loading} variant="cards" label=${t("settings.config.loadingSchema")} /></div>`;
   }
 
   const query = queryText.trim().toLowerCase();

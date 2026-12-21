@@ -15,6 +15,7 @@
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { getCognitionCalibration } from "../api.js";
 
@@ -140,7 +141,7 @@ export function CalibrationTab() {
         onClick=${() => setRefresh((value) => value + 1)}
       >${t("brain.diagnostics.retry")}</button>
     </div>`;
-  if (loading) return html`<div class="debug-loading" role="status">${t("brain.diagnostics.confidence.loading")}</div>`;
+  if (loading) return html`<${Loading} label=${t("brain.diagnostics.confidence.loading")} />`;
 
   const families = report?.families ?? [];
   const selected = families.find((family) => family.family === selectedFamily) ?? families[0];

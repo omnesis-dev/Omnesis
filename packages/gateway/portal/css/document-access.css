@@ -166,7 +166,6 @@
     gap: 6px;
   }
 }
-.doc-access-loading,
 .doc-access-error {
   display: flex;
   align-items: center;

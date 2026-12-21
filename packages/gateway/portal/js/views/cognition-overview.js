@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { getCognitionBudget, getKnowledgeStatus, getCognitionBootstrap } from "../api.js";
@@ -41,7 +42,7 @@ export function OverviewRunList({ runs, empty, scheduled = false }) {
 
 function Snapshot({ title, state, children, href, link }) {
   return html`<section class="brain-snapshot"><div class="brain-panel-heading"><h2>${title}</h2><a href=${href}>${link}</a></div>
-    ${state.error ? html`<div class="brain-read-error" role="alert"><p>${t("brain.library.snapshotError", { section: title.toLowerCase(), error: state.error })}</p><button class="kn-button" onClick=${state.reload}>${t("brain.library.retry")}</button></div>` : state.loading ? html`<p class="brain-empty" role="status">${t("brain.library.snapshotLoading", { section: title.toLowerCase() })}</p>` : children}
+    ${state.error ? html`<div class="brain-read-error" role="alert"><p>${t("brain.library.snapshotError", { section: title.toLowerCase(), error: state.error })}</p><button class="kn-button" onClick=${state.reload}>${t("brain.library.retry")}</button></div>` : state.loading ? html`<${Loading} variant="compact" label=${t("brain.library.snapshotLoading", { section: title.toLowerCase() })} />` : children}
   </section>`;
 }
 
@@ -60,7 +61,7 @@ export function BrainOverview({ pulse }) {
       <section class="brain-panel"><div class="brain-panel-heading"><div><h2>${t("brain.library.activityNow")}</h2><p>${t("brain.library.activityDescription")}</p></div><a href=${cognitionPath("runs")}>${t("brain.library.inspectRuns")}</a></div>
         <dl class="brain-work-counts"><div><dt>${t("brain.library.running")}</dt><dd>${liveKnown ? formatNumber(pulse.running.length) : "—"}</dd></div><div><dt>${t("brain.library.readyToRun")}</dt><dd>${liveKnown ? formatNumber(pulse.queuedCount) : "—"}</dd></div><div><dt>${t("brain.library.scheduled")}</dt><dd>${liveKnown ? formatNumber(pulse.upcomingCount) : "—"}</dd></div><div><dt>${t("brain.library.failed24h")}</dt><dd class=${liveKnown && pulse.failed24hCount ? "brain-warning" : ""}>${liveKnown ? formatNumber(pulse.failed24hCount) : "—"}</dd></div></dl>
         ${liveKnown && pulse.bufferedWakeCount > 0 && html`<p class="brain-panel-note">${t("brain.library.wakesWaiting", { count: pulse.bufferedWakeCount, value: formatNumber(pulse.bufferedWakeCount) })}</p>`}
-        ${liveKnown ? html`<${OverviewRunList} runs=${pulse.running} empty=${t("brain.library.noExecutingRuns")} />` : html`<p class="brain-empty">${pulse.error ? t("brain.library.activityUnavailable") : t("brain.library.activityLoading")}</p>`}
+        ${liveKnown ? html`<${OverviewRunList} runs=${pulse.running} empty=${t("brain.library.noExecutingRuns")} />` : pulse.error ? html`<p class="brain-empty">${t("brain.library.activityUnavailable")}</p>` : html`<${Loading} variant="compact" label=${t("brain.library.activityLoading")} />`}
       </section>
       <section class="brain-panel"><div class="brain-panel-heading"><div><h2>${t("brain.library.comingUp")}</h2><p>${t("brain.library.comingUpDescription")}</p></div><a href=${cognitionPath("runs")}>${t("brain.library.browseRuns")}</a></div>
         ${liveKnown ? html`<${OverviewRunList} runs=${pulse.upcoming} scheduled=${true} empty=${t("brain.library.noUpcoming")} />` : html`<p class="brain-empty">${t("brain.library.upcomingUnavailable")}</p>`}

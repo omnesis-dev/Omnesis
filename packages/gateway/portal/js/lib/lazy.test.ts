@@ -47,6 +47,9 @@ describe("lazy view loader", () => {
       render(h(View, { name: "Maya" }), host);
     });
     expect(host.querySelector(".lazy-view-loading")?.textContent).toBe("Loading…");
+    expect(host.querySelectorAll(".skeleton-detail [aria-hidden=true] .skeleton-bar")).toHaveLength(4);
+    expect(host.querySelector("[role=status] .sr-only")?.textContent).toBe("Loading…");
+    expect(host.querySelector("button, input, [tabindex]")).toBeNull();
     expect(host.querySelector(".greeting")).toBeNull();
 
     await act(async () => {

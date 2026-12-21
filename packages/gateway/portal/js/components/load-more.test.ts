@@ -91,6 +91,7 @@ describe("LoadMore viewport sentinel", () => {
     });
     expect(first.disconnect).toHaveBeenCalled();
     expect(host.textContent).toContain("Loading…");
+    expect(host.querySelectorAll("[role=status] .skeleton-bar")).toHaveLength(1);
 
     await act(async () => {
       render(h(LoadMore, { hasMore: true, loading: false, onLoadMore }), host);

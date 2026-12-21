@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-/**
- * What a route shows while it is still reading.
- *
- * A line of grey text on a dark page is indistinguishable from a page that has
- * given up — the reader has no way to tell "still working" from "nothing came
- * back", and a slow read looks like a broken one. A moving thing says the
- * difference without a word, so every route that waits on the gateway shows
- * this rather than a sentence.
- *
- * The label is still written out beside it: the spinner says something is
- * happening, the label says what.
- */
-
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 
-export function Loading({ label = "Loading…" }) {
-  return html`<p class="privacy-loading" role="status">
-    <span class="spinner" aria-hidden="true"></span>${label}
-  </p>`;
+/** Match the desktop placeholders without mounting fake controls or content.
+ * Pass a null label when a persistent live region already announces the read. */
+export function Loading({ label = t("content.pageState.loading"), variant = "list", count = 4 }) {
+  const simple = variant === "compact" || variant === "detail";
+  return html`<div class=${`skeleton skeleton-${variant}`} role=${label ? "status" : undefined}>
+    ${label && html`<span class="sr-only">${label}</span>`}
+    <div class="skeleton-body" aria-hidden="true">
+      ${Array.from({ length: count }, (_, index) => {
+        if (simple || (variant === "chat" && index % 2 === 0)) {
+          return html`<div class="skeleton-bar"></div>`;
+        }
+        return html`<div class="skeleton-row">
+          ${variant !== "chat" && html`<div class="skeleton-mark"></div>`}
+          <div class="skeleton-lines">
+            <div class="skeleton-bar"></div>
+            <div class="skeleton-bar"></div>
+          </div>
+          ${variant === "cards" && html`<div class="skeleton-action"></div>`}
+        </div>`;
+      })}
+    </div>
+  </div>`;
 }

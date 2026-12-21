@@ -38,6 +38,7 @@
  */
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t, tRich } from "../lib/i18n.js";
 
 /**
@@ -218,7 +219,7 @@ export function TimelineHero({ timeline, status, loading, error }) {
     return html`<section class="cognition-card">
       <div class="debug-card-label">${t("debug.timeline.historyLabel")}</div>
       <div class="debug-sub" style="margin-top:6px;">
-        ${loading ? t("debug.timeline.readingCorpus") : t("debug.timeline.notMeasuredYet")}
+        ${loading ? html`<${Loading} variant="compact" label=${t("debug.timeline.readingCorpus")} />` : t("debug.timeline.notMeasuredYet")}
       </div>
     </section>`;
   }

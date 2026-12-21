@@ -7,6 +7,7 @@
 // an agent's read runs; this page only lays the answer out.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { getDocumentAccess } from "../api.js";
 import { t } from "../lib/i18n.js";
@@ -140,7 +141,7 @@ export function DocumentAccessView({ id }) {
     <div class="doc-access-page">
       <h1 class="doc-access-title">${t("filters.docAccess.title")}</h1>
       ${state.loading
-        ? html`<p class="doc-access-loading" role="status"><span class="spinner"></span>${t("filters.docAccess.checking")}</p>`
+        ? html`<${Loading} variant="compact" count=${2} label=${t("filters.docAccess.checking")} />`
         : state.missing
           ? html`<p class="doc-access-empty" role="alert">${t("filters.docAccess.gone")}</p>`
           : state.error

@@ -23,6 +23,7 @@
  */
 
 import { html } from "htm/preact";
+import { Loading } from "../../components/loading.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { getWatchV2History, getWatchV2JudgeExchanges } from "../../api.js";
@@ -158,7 +159,7 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
  * trace has forgotten kept among them rather than dropped.
  */
 export function WatchHistoryList({ lens, names = null, onSelect = () => {} }) {
-  if (lens.loading) return html`<div class="debug-loading">${t("debug.watchHistory.loading")}</div>`;
+  if (lens.loading) return html`<${Loading} variant="compact" label=${t("debug.watchHistory.loading")} />`;
   if (lens.error) {
     return html`<div class="debug-error" role="alert">${lens.error}</div>`;
   }
@@ -372,7 +373,7 @@ export function WatchEventTrace({
  */
 export function WatchFiringTrace({ watchId, seq }) {
   const lens = useWatchHistoryLens(watchId, seq);
-  if (lens.loading) return html`<p class="watch-pane-note">${t("debug.watchHistory.loading")}</p>`;
+  if (lens.loading) return html`<${Loading} variant="compact" label=${t("debug.watchHistory.loading")} />`;
   if (lens.error) return html`<div class="debug-error" role="alert">${lens.error}</div>`;
   if (!lens.path) return html`<p class="watch-pane-note">${t("debug.watchHistory.firingNotOnPage")}</p>`;
   return html`<div class="watch-firing-trace">

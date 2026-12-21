@@ -9,6 +9,7 @@
 import { t } from "../lib/i18n.js";
 import { formatDate, formatTime, formatNumber } from "../lib/locale-format.js";
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import {
   getCognitionBootstrap,
@@ -817,7 +818,7 @@ export function BootstrapTab() {
         ? html`<div class="debug-error">⚠️ ${statusError}</div>`
         : blockedGate
           ? html`<p role="status">${t("brain.diagnostics.discovery.unavailableInactive")}</p>`
-          : html`<div class="debug-loading" role="status">${t("brain.diagnostics.discovery.loading")}</div>`}
+          : html`<${Loading} label=${t("brain.diagnostics.discovery.loading")} />`}
     </div>`;
   }
 

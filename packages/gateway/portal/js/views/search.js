@@ -387,7 +387,7 @@ export function SearchView({ initialQuery = "" } = {}) {
         </div>
       `}
 
-      ${loading && html`<${Loading} label=${t("content.search.searchingStatus")} />`}
+      ${loading && html`<${Loading} label=${null} />`}
 
       ${!loading && !error && hasSearched && results.length === 0 && html`
         <div class="empty-state">

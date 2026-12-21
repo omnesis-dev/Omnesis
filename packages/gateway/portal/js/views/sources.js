@@ -1101,7 +1101,7 @@ export function SourcesView({ demo = false } = {}) {
 
 
       ${loading
-        ? html`<${Loading} label=${t("sources.page.loading")} />`
+        ? html`<${Loading} variant="cards" label=${t("sources.page.loading")} />`
         : sources.length === 0
           ? html`<div class="sources-empty-v2">
               <p>${t("sources.page.empty")}</p>
@@ -1729,7 +1729,7 @@ function DebugDrawer({ drawer, onClose }) {
         </div>
         <div class="sources-drawer-body">
           ${drawer.loading
-            ? html`<div class="dim">${t("sources.debug.loading")}</div>`
+            ? html`<${Loading} variant="compact" label=${t("sources.debug.loading")} />`
             : drawer.error
               ? html`<div class="sources-banner-v2 error">${drawer.error}</div>`
               : html`

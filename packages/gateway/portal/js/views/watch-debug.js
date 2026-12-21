@@ -30,6 +30,7 @@
  */
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { getWatchV2Report, getWatchV2Watch, getWatchV2WatchState, listWatchV2Watches } from "../api.js";
@@ -125,7 +126,7 @@ function WatchEngineReport() {
     };
   }, [refresh]);
 
-  if (loading) return html`<div class="debug-loading">${t("debug.watch.loadingEngine")}</div>`;
+  if (loading) return html`<${Loading} label=${t("debug.watch.loadingEngine")} />`;
   if (error) return html`<div class="debug-error" role="alert">${error}</div>`;
 
   const health = report?.health ?? null;
@@ -427,7 +428,7 @@ export function WatchTechnicalView({ watchId, seq = null, compileRunId = null })
   // printing ids beside the selector's names.
   const names = useMemo(() => watchStateNames(state), [state]);
 
-  if (loading) return html`<div class="debug-loading">${t("debug.watch.loadingDef")}</div>`;
+  if (loading) return html`<${Loading} variant="detail" label=${t("debug.watch.loadingDef")} />`;
   if (error || !watch) {
     return html`<div class="debug-section">
       <div class="debug-error" role="alert">${error ?? t("debug.watch.couldNotRead")}</div>

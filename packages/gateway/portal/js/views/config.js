@@ -13,6 +13,7 @@
  */
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   getAdminConfig,
@@ -511,7 +512,7 @@ export function ConfigView() {
   }
 
   if (config === null) {
-    return html`<div class="config-view"><p class="config-empty">${t("settings.config.loadingConfig")}</p></div>`;
+    return html`<div class="config-view"><${Loading} variant="cards" label=${t("settings.config.loadingConfig")} /></div>`;
   }
 
   return html`

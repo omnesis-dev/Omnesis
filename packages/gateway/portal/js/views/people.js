@@ -220,7 +220,7 @@ function PersonList({ initialQuery = "" }) {
         </div>
       `}
 
-      ${peoplePage.loading && html`<${Loading} label=${t("content.people.loadingPeople")} />`}
+      ${peoplePage.loading && html`<${Loading} variant="people" label=${t("content.people.loadingPeople")} />`}
       ${peoplePage.error && html`<${PageState} title=${t("content.people.loadErrorTitle")} message=${t("content.people.loadErrorMessage")} error=${peoplePage.error} onRetry=${peoplePage.reload} />`}
 
       ${!peoplePage.loading && !peoplePage.error && filtered.length === 0 && html`
@@ -467,7 +467,7 @@ function PersonDetail({ id }) {
     }
   }
 
-  if (loading) return html`<${Loading} label=${t("content.people.loadingPerson")} />`;
+  if (loading) return html`<${Loading} variant="detail" label=${t("content.people.loadingPerson")} />`;
   if (error) return html`<${PageState} title=${error.status === 404 ? t("content.people.personNotFound") : t("content.people.personLoadError")} message=${error.status === 404 ? t("content.people.personNotFoundMsg") : t("content.people.personLoadErrorMsg")} error=${error} onRetry=${() => setReloadNonce((n) => n + 1)} action=${html`<a class="btn-secondary" href="/portal/people">${t("content.people.backToPeopleBtn")}</a>`} />`;
   if (!person) return html`<${PageState} title=${t("content.people.personNotFound")} message=${t("content.people.returnToPeopleMsg")} action=${html`<a class="btn-secondary" href="/portal/people">${t("content.people.backToPeopleBtn")}</a>`} />`;
 
@@ -773,9 +773,7 @@ function PersonDetail({ id }) {
           `}
 
           ${documents.length === 0 && documentPage.loading && html`
-            <div class="loading" style="padding: 20px;">
-              <span class="spinner"></span> ${t("content.people.loadingDocuments")}
-            </div>
+            <${Loading} label=${t("content.people.loadingDocuments")} />
           `}
 
           ${documents.length === 0 && documentPage.loaded && html`
@@ -1057,7 +1055,7 @@ function MergePicker({ person, onClose, onMerged }) {
         onInput=${(e) => handleSearch(e.target.value)}
         autofocus
       />
-      ${searching && html`<div class="loading"><span class="spinner"></span> ${t("content.people.searching")}</div>`}
+      ${searching && html`<${Loading} variant="people" label=${t("content.people.searching")} />`}
       ${results.length > 0 && html`
         <div class="merge-picker-results">
           ${results.map((r) => html`
@@ -1090,7 +1088,7 @@ function MergePicker({ person, onClose, onMerged }) {
 
           ${selectedDetailError && html`<div class="sql-error">${selectedDetailError}</div>`}
           ${!selectedDetail && !selectedDetailError && html`
-            <div class="loading merge-picker-loading-inline"><span class="spinner"></span> ${t("content.people.resolvingAliases")}</div>
+            <${Loading} variant="compact" count=${2} label=${t("content.people.resolvingAliases")} />
           `}
           ${selectedDetail && html`
             <div class="merge-picker-rule-preview">
