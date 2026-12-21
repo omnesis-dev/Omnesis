@@ -68,6 +68,9 @@ it returns to the foreground. These monitors belong to the store, so they also
 run with every main window closed or during a menu-only launch. A role, API or
 installation change cancels and joins the old checks before their replacements
 start; a view cannot stop prerequisite monitoring by disappearing.
+If the first source list or sync status request fails, Setup keeps checking while
+Omnesis retries. A second failure shows a connection warning with a link to
+Sources. Confirmed permission and sign-in problems appear immediately.
 Failed refreshes leave setup unverified without
 disabling existing library reads or treating a network failure as an OS denial.
 If the background owner becomes unavailable after a library was verified, the

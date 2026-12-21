@@ -65,7 +65,8 @@ final class DesktopPrerequisiteMonitor {
             while !Task.isCancelled {
                 guard store != nil, api != nil, store?.api === api else { return }
                 await store?.refreshPrerequisiteMetadata()
-                do { try await Task.sleep(for: intervals.collection) } catch { return }
+                let delay = store?.retryingInitialMetadata == true ? min(.seconds(3), intervals.collection) : intervals.collection
+                do { try await Task.sleep(for: delay) } catch { return }
             }
         }
         let active = Set(store.localCollectionSources.map(\.id))

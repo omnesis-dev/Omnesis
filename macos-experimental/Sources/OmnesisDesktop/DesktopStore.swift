@@ -120,6 +120,7 @@ final class DesktopStore {
     private var metadataTask: Task<Void, Never>?
     private var metadataTaskID = UUID()
     private(set) var sourceMetadataFailure: String?
+    private(set) var retryingInitialMetadata = false
     // Applying a restore retires the API and its navigation stack before the runtime can reply.
     var activeRestore: DesktopRestoreBackupFlow?
     var reviewModelsAfterRestore = false
@@ -228,6 +229,7 @@ final class DesktopStore {
                 metadataTask = nil
                 metadataTaskID = UUID()
                 sourceMetadataFailure = nil
+                retryingInitialMetadata = false
                 localDescriptors = []
             }
             rememberVerifiedReads()
@@ -303,8 +305,12 @@ final class DesktopStore {
             collectionAccess.flows.values
             .contains { $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.shownState) } ||
             (sourcesLoaded && !localSourceDescriptorsReady) ||
-            sourceConnections == .needsAction || (collectionHealth.loaded && !localCollectionIdentityReady) ||
-            collectionHealth.failure != nil || sourceMetadataFailure != nil
+            sourceConnections == .needsAction || (sourcesLoaded && collectionHealth.loaded && !localCollectionIdentityReady) ||
+            sourceCheckFailed
+    }
+
+    var sourceCheckFailed: Bool {
+        sourceMetadataFailure != nil || (sourcesLoaded && !localCollectionSources.isEmpty && collectionHealth.failure != nil)
     }
 
     enum SourceConnections: Equatable { case checking, ready, needsAction }
@@ -955,7 +961,8 @@ final class DesktopStore {
                 configuredConnection = connection
                 do {
                     api = try DesktopAPI(connection: connection)
-                    Task { await refresh() }
+                    // The prerequisite monitor already starts a read when the API changes.
+                    if prerequisiteMonitor == nil { Task { await refreshPrerequisiteMetadata() } }
                 } catch { failure = error.localizedDescription
                     configuredConnection = nil
                     api = nil
@@ -1329,9 +1336,14 @@ final class DesktopStore {
                 sourceContextRevision += 1
             }
             sourceMetadataFailure = nil
+            retryingInitialMetadata = false
         } catch {
             guard !Task.isCancelled, self.api === api, metadataGeneration == operation else { return }
+            // A joined Mac can reach the library before its collector is ready to describe
+            // sources. Keep Setup unverified while the monitor retries the first failed read.
+            retryingInitialMetadata = !reportFailure && !sourcesLoaded && sourceMetadataFailure == nil && !retryingInitialMetadata
             sourcesLoaded = false
+            if retryingInitialMetadata { return }
             sourceMetadataFailure = "The current source and computer settings could not be checked. Check the library connection and try again."
             if reportFailure { failure = error.localizedDescription }
         }
