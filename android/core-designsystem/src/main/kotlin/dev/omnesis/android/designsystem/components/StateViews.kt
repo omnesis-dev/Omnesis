@@ -109,14 +109,6 @@ fun OmSpinner(
     }
 }
 
-/** Centered progress spinner. */
-@Composable
-fun LoadingView(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        OmSpinner()
-    }
-}
-
 /** Error state with a human message and an optional retry. Mirrors the iOS GatewayErrorView. */
 @Composable
 fun ErrorView(

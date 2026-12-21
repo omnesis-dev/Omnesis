@@ -48,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -232,7 +233,7 @@ fun PrivacyExchangeDetailContent(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary)) {
             when {
-                state.loading -> LoadingView()
+                state.loading -> LoadingView(style = LoadingStyle.Detail)
                 state.error != null && state.conversation == null -> GatewayErrorView(
                     context = "load privacy activity",
                     error = state.error,
@@ -457,7 +458,7 @@ fun PrivacyApprovalContent(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary)) {
             when {
-                state.loading -> LoadingView()
+                state.loading -> LoadingView(style = LoadingStyle.Detail)
                 state.resolution != null -> Column(
                     Modifier.fillMaxSize().padding(OmSpacing.lg),
                     verticalArrangement = Arrangement.spacedBy(OmSpacing.md),

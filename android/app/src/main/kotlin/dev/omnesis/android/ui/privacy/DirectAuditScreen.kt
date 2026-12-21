@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -50,8 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingView
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
@@ -365,7 +363,7 @@ private fun DirectEventRow(
         verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
     ) {
         when {
-            payloadLoading && !payloadLoaded -> OmSpinner()
+            payloadLoading && !payloadLoaded -> LoadingRows(count = 2)
             payloadError != null -> Column(
                 verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
             ) {
@@ -408,8 +406,8 @@ private fun DirectEventRow(
                 }
             }
             // Not yet loaded and no fetch in flight (the ensure above just
-            // fired): hold the spinner slot so the row does not flash empty.
-            else -> OmSpinner()
+            // fired): hold the placeholder so the row does not flash empty.
+            else -> LoadingRows(count = 2)
         }
     }
 }

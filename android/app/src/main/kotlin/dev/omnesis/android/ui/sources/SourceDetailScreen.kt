@@ -62,7 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.omnesis.android.designsystem.components.OmSpinner
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.NoticeButton
 import dev.omnesis.android.designsystem.components.NoticeGroup
@@ -143,7 +144,7 @@ fun SourceDetailContent(
         },
     ) { padding ->
         when (state) {
-            Loadable.Loading -> LoadingView(Modifier.padding(padding))
+            Loadable.Loading -> LoadingView(Modifier.padding(padding), style = LoadingStyle.Detail)
             is Loadable.Error -> if (state.throwable is SourceNoLongerAvailable) {
                 Column(Modifier.padding(padding).padding(OmSpacing.lg), verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
                     Text("Source removed", color = c.textPrimary, style = MaterialTheme.typography.titleMedium)
@@ -653,13 +654,7 @@ private fun DebugSheetBody(debug: Loadable<String>?) {
     ) {
         Text("Debug", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
         when (debug) {
-            null, Loadable.Loading -> Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-            ) {
-                OmSpinner(modifier = Modifier.size(18.dp), color = c.accent)
-                Text("Fetching debug info…", fontSize = 13.sp, color = c.textSecondary)
-            }
+            null, Loadable.Loading -> LoadingRows(style = LoadingStyle.Detail, label = "Fetching debug info…")
             is Loadable.Error -> ErrorLabel(debug.throwable.message ?: "Couldn't fetch debug info.")
             is Loadable.Content -> Text(
                 debug.value,

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.transport.dto.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -59,7 +60,7 @@ internal fun FilterUncheckedSheet(session: FilterEditorSession, policy: SourceFi
                         }
                         AccessDivider()
                     }
-                    if (loading) item { AccessProgressLine(stringResource(R.string.access_state_loading)) }
+                    if (loading) item { LoadingRows(label = stringResource(R.string.access_state_loading)) }
                     failure?.let { message -> item {
                         AccessNotice(message, error = true)
                         AccessTextAction(stringResource(R.string.access_action_try_again)) { retry++ }

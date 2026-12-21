@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.designsystem.components.ErrorView
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
@@ -179,7 +181,7 @@ fun RecordingSpeakersContent(
     val c = OmTheme.colors
     val base = modifier.fillMaxSize().background(c.bgPrimary)
     when (val load = state.load) {
-        RecordingSpeakersUiState.Load.Loading -> LoadingView(base)
+        RecordingSpeakersUiState.Load.Loading -> LoadingView(base, style = LoadingStyle.People)
         is RecordingSpeakersUiState.Load.Failed -> ErrorView(load.message, base, onRetry = onRetry)
         RecordingSpeakersUiState.Load.Loaded -> LazyColumn(
             modifier = base,
@@ -422,7 +424,7 @@ fun PersonPickerContent(
         Box(Modifier.fillMaxWidth().heightIn(min = 120.dp)) {
             when {
                 picker.results.isEmpty() && picker.searching ->
-                    OmSpinner(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 2.dp)
+                    LoadingRows(style = LoadingStyle.People, count = 2)
                 picker.results.isEmpty() -> Text(
                     if (picker.failed) "People could not be searched. Try again." else "No one matches.",
                     style = MaterialTheme.typography.bodyMedium,

@@ -381,6 +381,9 @@
     </plurals>
     <!-- Document: who can read it, and the owner's filter details -->
     <string name="document_access_title">Chi può leggerlo?</string>
+    <string name="document_preview_loading">Caricamento del documento…</string>
+    <string name="document_preview_unavailable">Anteprima non disponibile</string>
+    <string name="document_connections_loading">Caricamento dei collegamenti…</string>
     <string name="document_access_checking">Verifica di ogni livello di accesso…</string>
     <string name="document_access_unreadable">Impossibile caricare questa pagina. Riprova.</string>
     <string name="document_access_no_levels">Non ci sono livelli di accesso, quindi nessun agente può leggere questo documento.</string>
