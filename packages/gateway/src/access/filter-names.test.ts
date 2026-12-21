@@ -398,7 +398,7 @@ describe("a search of the people picker", () => {
     };
     expect(lookups()).toBeGreaterThan(130);
     forgetNames();
-    expect(lookups()).toBe(64);
+    expect(lookups()).toBe(8);
   });
 
   it("finds a name given after the names were stored, before the record is cut again", () => {
@@ -437,6 +437,26 @@ describe("a search of the people picker", () => {
       expect(read).toHaveBeenCalled();
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("looks up no names of people it could not list, however many records they are on", () => {
+    const records = Array.from({ length: 12 }, (_, index) => `shared-${index}`);
+    write(...records.map((id) => mail(id, ["Maya Reeves"])));
+    // One has no address a filter could name them by; the other's label only looks like one.
+    db.exec(`INSERT INTO people (id, canonical_name, source, first_seen, last_seen, created_at, updated_at)
+      VALUES ('list', 'aa-list@example.org', 'extracted', 'now', 'now', 'now', 'now'),
+             ('desk', 'Desk @ Harbour', 'extracted', 'now', 'now', 'now', 'now');
+      INSERT INTO person_aliases (id, person_id, alias, alias_type, created_at)
+      VALUES ('desk-address', 'desk', 'desk@example.org', 'email', 'now');
+      INSERT INTO document_people (document_id, person_id, role, source_id)
+      SELECT d.id, p.id, 'recipient', d.source_id FROM documents d JOIN people p ON p.id IN ('list', 'desk')`);
+    const prepare = vi.spyOn(db, "prepare");
+    try {
+      expect(search("quarterly")).toEqual(["page"]);
+      expect(prepare.mock.calls.some(([sql]) => sql.includes("document_filter_names"))).toBe(false);
+    } finally {
+      prepare.mockRestore();
     }
   });
 });

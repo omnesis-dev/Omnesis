@@ -24,7 +24,9 @@
  * in the measured account; the others belong to another account. Half of the
  * address-only people are named by their records. A chat-like account has no
  * participants of its own and takes its people from a 5,000-member list, and
- * a label list of 20,000 entries covers the pages that hold no people.
+ * a label list of 20,000 entries covers the pages that hold no people. Four
+ * mailing-list addresses, which no filter can name, are on every record of the
+ * measured account, as they are in a mailbox.
  *
  * A worker runs the production uncounted page read on a read-only handle, as
  * the gateway's io worker does; the parent measures the round trip and its own
@@ -50,6 +52,7 @@ const PARLEY = "parley:fixture";
 const OTHER = "ledger:elsewhere";
 const LABELS = 20_000;
 const ROSTER = 5_000;
+const MAILING_LISTS = 4;
 
 const address = (index) => `contact${index}@mail${index % 40}.example.org`;
 const isAddressOnly = (index) => index % 5 < 3;
@@ -74,6 +77,7 @@ function scenarios(people) {
     ["many matches", { sourceId: LEDGER, field, q: "participant" }],
     ["many matches, 5 pages", { sourceId: LEDGER, field, q: "participant", pages: 5 }],
     ["many directory names, 5 pages", { sourceId: LEDGER, field, q: "member", pages: 5 }],
+    ["short text", { sourceId: LEDGER, field, q: "wo" }],
     ["one name", { sourceId: LEDGER, field, q: `Member ${named} of` }],
     ["one learned name", { sourceId: LEDGER, field, q: `Participant ${learned} of` }],
     ["one address", { sourceId: LEDGER, field, q: address(learned) }],
@@ -136,6 +140,8 @@ async function build(
     "INSERT INTO document_people(document_id,person_id,role,source_id) VALUES(?,?,'sender',?)",
   );
   const content = "lorem ipsum ".repeat(Math.ceil(bytes / 12)).slice(0, bytes);
+  for (let list = 0; list < MAILING_LISTS; list++)
+    person.run(`list-${list}`, `all${list}@lists.example.org`, null);
   for (let from = 0; from < people; from += 5_000)
     db.transaction(() => {
       for (let index = from; index < Math.min(people, from + 5_000); index++) {
@@ -162,6 +168,9 @@ async function build(
             metadata: JSON.stringify({ documentType: "entry", people: [mention], extra: {} }),
           });
           membership.run(documentId, id, source);
+          if (source === LEDGER)
+            for (let list = 0; list < MAILING_LISTS; list++)
+              membership.run(documentId, `list-${list}`, source);
         }
       }
     })();
