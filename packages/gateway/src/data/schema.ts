@@ -36,6 +36,7 @@ import { createAccessTables } from "../access/store.js";
 import { createAnswerPrivacyTables, createDirectAuditTables } from "../privacy/store.js";
 import { createSubscriptionTables } from "../subscriptions/store-schema.js";
 import { createTranscriptionVocabularyTables } from "../transcribe/vocabulary/storage.js";
+import { createDocumentFilterNamesTable } from "../access/filter-names.js";
 import { createDocumentFilterValueTables } from "../access/filter-values.js";
 import { addStorageAuthority } from "./migration-219-storage-authority.js";
 import { createDeviceRetirementTables } from "./migration-222-device-retirement.js";
@@ -769,6 +770,7 @@ function runSchemaSetupInTxn(db: Db): void {
   createSourceVersionCounts(db);
   createDocumentFilterIndexQueue(db);
   createDocumentFilterValueTables(db);
+  createDocumentFilterNamesTable(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS snapshot_absence_cascade_outbox (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

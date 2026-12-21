@@ -82,6 +82,12 @@ import { filterIdentifierDomain } from "@omnesis/core";
 import { sourceTypeOf } from "@omnesis/types";
 import { filterFieldsFor, type SourceFilterFields } from "./filter-fields.js";
 import { filterPeopleSpec, projectFilterPeople, type FilterPeopleSpec } from "./filter-people.js";
+import {
+  applyFilterNameWork,
+  mentionNames,
+  readFilterNameWork,
+  recordNamesWriter,
+} from "./filter-names.js";
 import { filterDeclarationDigest, filterFieldJsonPath } from "./filter-sql.js";
 import {
   createSourceFilterIndexingTable,
@@ -494,12 +500,22 @@ export function cutFilterValues(
   streamId: string,
   declaration: FilterValueDeclaration,
 ): FilterValueCut {
-  let parsed: unknown;
+  return cutParsedMetadata(parseMetadata(metadata), streamId, declaration);
+}
+
+function parseMetadata(metadata: unknown): unknown {
   try {
-    parsed = typeof metadata === "string" ? JSON.parse(metadata) : undefined;
+    return typeof metadata === "string" ? JSON.parse(metadata) : undefined;
   } catch {
-    parsed = undefined;
+    return undefined;
   }
+}
+
+function cutParsedMetadata(
+  parsed: unknown,
+  streamId: string,
+  declaration: FilterValueDeclaration,
+): FilterValueCut {
   if (!isRecord(parsed)) return { kind: "unreadable" };
   const extra = parsed.extra;
   if (
@@ -542,6 +558,27 @@ export function cutFilterValues(
     for (const id of ids) values.push([detail.name, id]);
   }
   return { kind: "self", known, values };
+}
+
+/** What is cut from a record's own metadata: its rows, and its names (`filter-names.ts`). */
+interface RecordCut {
+  cut: FilterValueCut;
+  /** `null` when the source declares no people to filter on. */
+  names: string | null;
+}
+
+function cutRecord(
+  metadata: string,
+  streamId: string,
+  declaration: FilterValueDeclaration,
+): RecordCut {
+  const parsed = parseMetadata(metadata);
+  return {
+    cut: cutParsedMetadata(parsed, streamId, declaration),
+    names: declaration.details.some((detail) => detail.kind === "person")
+      ? mentionNames(parsed)
+      : null,
+  };
 }
 
 // ── Writing rows ────────────────────────────────────────────────────────────
@@ -600,6 +637,8 @@ class RowWriter {
   private readonly parent;
   private readonly queued;
   private readonly light;
+  /** Store the names read from a record's current metadata. */
+  readonly writeNames;
 
   constructor(private readonly db: Db) {
     this.findSlot = db.prepare<[string, string, string], { slot: number }>(
@@ -664,6 +703,7 @@ class RowWriter {
       `SELECT id, provider_id, source_id, external_id, stream_id, source_version
          FROM documents WHERE id = ?`,
     );
+    this.writeNames = recordNamesWriter(db);
   }
 
   declaration(sourceId: string): FilterValueDeclaration {
@@ -908,19 +948,16 @@ export function writeDocumentFilterValues(db: Db, documents: readonly FilterValu
     const writer = new RowWriter(db);
     const cuts = documents.map((document) => ({
       document,
-      cut: cutFilterValues(
-        document.metadata,
-        document.streamId,
-        writer.declaration(document.sourceId),
-      ),
+      ...cutRecord(document.metadata, document.streamId, writer.declaration(document.sourceId)),
     }));
     // A record before what is attached to it, so a copy reads fresh rows.
     cuts.sort(
       (left, right) => Number(left.cut.kind === "derived") - Number(right.cut.kind === "derived"),
     );
     const written = new Set(documents.map((document) => document.id));
-    for (const { document, cut } of cuts) {
+    for (const { document, cut, names } of cuts) {
       writer.write(document, cut);
+      writer.writeNames(document.id, names);
       writer.done(document.id);
     }
     for (const document of documents) writer.refreshAttachments(document, written);
@@ -975,6 +1012,8 @@ export interface FilterValueWork {
   /** Digest of the declaration the cut was made under. */
   declaration: string;
   cut: FilterValueCut | null;
+  /** The record's names; `null` when it is gone or its source declares no people. */
+  names: string | null;
 }
 
 /**
@@ -1005,6 +1044,7 @@ export function readFilterValueWork(db: Db, limit: number): FilterValueWork[] {
         document: null,
         declaration: "",
         cut: null,
+        names: null,
       };
     }
     const declaration = cachedFilterValueDeclaration(db, row.source_id, declarations);
@@ -1014,7 +1054,7 @@ export function readFilterValueWork(db: Db, limit: number): FilterValueWork[] {
       revision: entry.revision,
       document,
       declaration: declaration.digest,
-      cut: cutFilterValues(metadata, row.stream_id, declaration),
+      ...cutRecord(metadata, row.stream_id, declaration),
     };
   });
 }
@@ -1022,6 +1062,7 @@ export function readFilterValueWork(db: Db, limit: number): FilterValueWork[] {
 /** The drain's and the merge's reads, as a read port for the io worker. */
 export const FILTER_VALUE_READS = {
   filterValueWork: readFilterValueWork,
+  filterNameWork: readFilterNameWork,
   filterPostingLevelToMerge,
 };
 
@@ -1066,6 +1107,7 @@ export function applyFilterValueWork(
         }
         if (writer.declaration(item.document.sourceId).digest !== item.declaration) continue;
         writer.write(item.document, item.cut);
+        writer.writeNames(item.documentId, item.names);
         writer.done(item.documentId);
         writer.refreshAttachments(item.document);
         applied++;
@@ -1371,6 +1413,11 @@ export function settleFilterValues(db: Db, batch = FILTER_VALUE_PASS_BATCH): voi
       }
       continue;
     }
-    if (!advanceFilterValuePasses(db, batch).changed) return;
+    if (!advanceFilterValuePasses(db, batch).changed) break;
+  }
+  for (let after: number | null = 0; after !== null;) {
+    const { work, next } = readFilterNameWork(db, after, batch);
+    applyFilterNameWork(db, work);
+    after = next;
   }
 }

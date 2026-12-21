@@ -764,6 +764,7 @@ import {
   type PairingGenerationFence,
 } from "../data/pairing-generation-fence.js";
 import { applyTranscriptionVocabularyBatch } from "../transcribe/vocabulary/storage.js";
+import { applyFilterNameWork, type FilterNameWork } from "../access/filter-names.js";
 import {
   advanceFilterValuePasses,
   applyFilterValueWork,
@@ -2475,6 +2476,11 @@ export const writerYieldableHandlers = {
     advanceTranscriptionVocabularyRebuild(db, settings, token),
   "filterValues.apply": (db: Db, token: PreemptToken, work: FilterValueWork[]) => {
     const result = applyFilterValueWork(db, work, sliceDeadline(token, BACKGROUND_BATCH_SLICE_MS));
+    if (result.remaining.length) return { kind: "yield" as const, resume: [result.remaining] };
+    return { applied: result.applied };
+  },
+  "filterValues.applyNames": (db: Db, token: PreemptToken, work: FilterNameWork[]) => {
+    const result = applyFilterNameWork(db, work, sliceDeadline(token, BACKGROUND_BATCH_SLICE_MS));
     if (result.remaining.length) return { kind: "yield" as const, resume: [result.remaining] };
     return { applied: result.applied };
   },

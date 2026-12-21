@@ -22,6 +22,7 @@ import {
   type FilterOptionsCursor as Cursor,
   type FilterOptionsPage as OptionsPage,
 } from "./filter-picker-types.js";
+import type Database from "better-sqlite3";
 import type { SourceFilterFields } from "./filter-fields.js";
 import type { Db } from "../data/types.js";
 
@@ -84,16 +85,35 @@ function canonicalIdentifiers(rows: readonly AliasRow[]): FilterIdentifier[] | n
   );
 }
 
-/** Reads the stored mentions a person's display name can come from, on one prepared statement. */
-function sourceMentionReader(
-  db: Db,
-  sourceId: string,
-): (personId: string) => Array<{ metadata: string }> {
+/** One record a person's display name can come from, with its names as `filter-names.ts` stores them. */
+interface NamedRecord {
+  id: string;
+  names: string | null;
+}
+
+interface MentionReader {
+  /** The metadata of the records a person is named from, in order. */
+  metadata(personId: string): string[];
+  /** The same records with their stored names, `null` where none are stored. */
+  names(personId: string): NamedRecord[];
+  /** The metadata of records picked by {@link names}, each read as it is asked for. */
+  metadataOf(records: readonly NamedRecord[]): Iterable<string>;
+}
+
+/**
+ * Whether none of these records can name the person by a text holding `query`,
+ * given in lower case. False when a record's names are not stored, so the
+ * caller reads the records themselves.
+ */
+function namesRuleOut(records: readonly NamedRecord[], query: string): boolean {
+  return records.every(({ names }) => names !== null && !names.includes(query));
+}
+
+function sourceMentionReader(db: Db, sourceId: string): MentionReader {
   // Seek this identity's memberships, then sample the first eight stored rows.
   // Pick their ids before reading metadata so neither a sort nor a different
   // join order turns one label lookup into a scan of the account's documents.
-  const statement = db.prepare<[string, string], { metadata: string }>(
-    `WITH RECURSIVE identities(id) AS (
+  const picked = `WITH RECURSIVE identities(id) AS (
        SELECT ? UNION SELECT child.id FROM people child JOIN identities parent ON child.merged_into = parent.id
      ), source_documents AS MATERIALIZED (
        SELECT dp.document_id, dp.rowid AS ordinal FROM identities identity
@@ -101,17 +121,50 @@ function sourceMentionReader(
          ON dp.person_id = identity.id AND dp.source_id = ?
        WHERE EXISTS (SELECT 1 FROM documents present WHERE present.id = dp.document_id)
        ORDER BY dp.rowid LIMIT 8
-     )
-     SELECT d.metadata FROM source_documents picked
+     )`;
+  const metadata = db.prepare<[string, string], { metadata: string }>(
+    `${picked} SELECT d.metadata FROM source_documents picked
        CROSS JOIN documents d ON d.id = picked.document_id ORDER BY picked.ordinal`,
   );
-  return (personId) => statement.all(personId, sourceId);
+  // Prepared on first use: most reads never consult the names.
+  let names: Database.Statement<[string, string], NamedRecord> | undefined;
+  let one: Database.Statement<[string], { metadata: string }> | undefined;
+  return {
+    metadata: (personId) => metadata.all(personId, sourceId).map((row) => row.metadata),
+    names: (personId) => {
+      names ??= db.prepare<[string, string], NamedRecord>(
+        `${picked} SELECT picked.document_id AS id, n.names FROM source_documents picked
+           CROSS JOIN documents d ON d.id = picked.document_id
+           LEFT JOIN document_filter_names n ON n.seq = d.rowid ORDER BY picked.ordinal`,
+      );
+      return names.all(personId, sourceId);
+    },
+    *metadataOf(records) {
+      one ??= db.prepare<[string], { metadata: string }>(
+        "SELECT metadata FROM documents WHERE id = ?",
+      );
+      for (const { id } of records) {
+        const row = one.get(id);
+        if (row) yield row.metadata;
+      }
+    },
+  };
 }
+
+/**
+ * How many lookups of stored names one read may lose. One that rules a person
+ * out saves reading their records and earns another; the rest were for
+ * nothing. A read that runs out goes on without the names, so a store whose
+ * names are mostly missing, or a text most of them hold, costs a read no more
+ * than this many lookups.
+ */
+const NAME_LOOKUP_CREDIT = 64;
 
 /** Prefer a source's named mention when the directory knows only a number. */
 function sourcePersonLabel(
-  readMentions: (personId: string) => Array<{ metadata: string }>,
+  mentions: MentionReader,
   personId: string,
+  picked: readonly NamedRecord[] | null,
   label: string,
   identifiers: FilterIdentifier[],
 ): string {
@@ -120,10 +173,10 @@ function sourcePersonLabel(
   const keys = new Set(
     identifiers.map((identifier) => filterPersonKey(identifier.type, identifier.value)),
   );
-  for (const row of readMentions(personId)) {
+  for (const text of picked ? mentions.metadataOf(picked) : mentions.metadata(personId)) {
     let metadata: { people?: unknown };
     try {
-      metadata = JSON.parse(row.metadata) as { people?: unknown };
+      metadata = JSON.parse(text) as { people?: unknown };
     } catch {
       continue;
     }
@@ -213,15 +266,32 @@ export function personOptions(
         ORDER BY p.canonical_name COLLATE NOCASE, p.id`,
   );
   const readIdentifiers = personIdentifierReader(db, kinds);
-  const readMentions = sourceMentionReader(db, request.sourceId);
+  const mentions = sourceMentionReader(db, request.sourceId);
   const accepted: Array<{ item: FilterOption; cursor: Cursor }> = [];
   // Bare-address directory entries may acquire their display name from the
   // source. Apply the query to that name before deciding the page boundary.
+  const wanted = query.toLowerCase();
+  let credit = NAME_LOOKUP_CREDIT;
   for (const row of statement.iterate(params)) {
+    // Listed only under a name their records give them, so the stored names
+    // settle most of these without opening a record.
+    let picked =
+      row.matches || credit === 0 || row.label.toLowerCase().includes(wanted)
+        ? null
+        : mentions.names(row.id);
+    if (picked) {
+      if (namesRuleOut(picked, wanted)) {
+        credit++;
+        continue;
+      }
+      credit--;
+      // Without every name there is no telling where one is: read them together.
+      if (picked.some(({ names }) => names === null)) picked = null;
+    }
     const identifiers = readIdentifiers(row.id);
     if (!identifiers || identifiers.length === 0) continue;
-    const label = sourcePersonLabel(readMentions, row.id, row.label, identifiers);
-    if (!row.matches && !label.toLowerCase().includes(query.toLowerCase())) continue;
+    const label = sourcePersonLabel(mentions, row.id, picked, row.label, identifiers);
+    if (!row.matches && !label.toLowerCase().includes(wanted)) continue;
     accepted.push({
       item: {
         ref: { capability: "person", label, identifiers },

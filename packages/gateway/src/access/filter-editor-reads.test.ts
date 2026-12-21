@@ -502,7 +502,8 @@ describe("people", () => {
       }
       const reads = statements.filter((query) => query.includes("SELECT DISTINCT a.alias_type"));
       expect(reads).toHaveLength(1);
-      expect(statements.filter((query) => query.includes("SELECT d.metadata"))).toHaveLength(1);
+      for (const read of ["AS id, n.names", "SELECT d.metadata"])
+        expect(statements.filter((query) => query.includes(read))).toHaveLength(1);
       const aliases = db
         .prepare<[string, string], { detail: string }>(`EXPLAIN QUERY PLAN ${reads[0]!}`)
         .all("bare-0", JSON.stringify(["email", "phone"]))

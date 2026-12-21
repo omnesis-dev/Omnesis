@@ -860,6 +860,7 @@ import {
   type FilterListKey,
   type StageFilterListPartArgs,
 } from "./data/repositories/SourceFilterListRepository.js";
+import { applyFilterNameWork, type FilterNameWork } from "./access/filter-names.js";
 import {
   advanceFilterValuePasses,
   applyFilterValueWork,
@@ -1949,6 +1950,8 @@ export interface WriteGate extends KnowledgeWriteGate {
   ): Promise<{ deleted: number; cursor: FilterListKey | null }>;
   /** Apply the filter rows a reader cut for queued records; see `access/filter-values.ts`. */
   applyFilterValueWork(work: FilterValueWork[]): Promise<{ applied: number }>;
+  /** Store the names of records that have none stored, read on a reader. */
+  applyFilterNameWork(work: FilterNameWork[]): Promise<{ applied: number }>;
   /** Queue the next records of an account whose filter rows must be cut again. */
   advanceFilterValuePasses(limit: number): Promise<{ queued: number; changed: boolean }>;
   /** Move the filter postings of a full level into the next. */
@@ -3270,6 +3273,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     deleteFilterLists: (sourceId, deviceId) => call("filterLists.delete", [sourceId, deviceId]),
     sweepFilterListRows: (cursor, limit) => call("filterLists.sweep", [cursor, limit]),
     applyFilterValueWork: (work) => call("filterValues.apply", [work]),
+    applyFilterNameWork: (work) => call("filterValues.applyNames", [work]),
     advanceFilterValuePasses: (limit) => call("filterValues.advancePasses", [limit]),
     mergeFilterPostings: async (level) => {
       await call("filterValues.mergePostings", [level]);
@@ -4074,6 +4078,7 @@ export function directWriteGate(db: Db): WriteGate {
     deleteFilterLists: async (sourceId, deviceId) => deleteFilterLists(db, sourceId, deviceId),
     sweepFilterListRows: async (cursor, limit) => sweepFilterListRows(db, cursor, limit),
     applyFilterValueWork: async (work) => ({ applied: applyFilterValueWork(db, work).applied }),
+    applyFilterNameWork: async (work) => ({ applied: applyFilterNameWork(db, work).applied }),
     advanceFilterValuePasses: async (limit) => advanceFilterValuePasses(db, limit),
     mergeFilterPostings: async (level) => {
       mergeFilterPostings(db, level);
