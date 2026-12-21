@@ -149,6 +149,14 @@ final class DesktopStore {
     private(set) var reopeningUpdate = false
     private(set) var releaseChecked = false
     var checkingForUpdates: Bool { requests.pendingID(for: "updateCheck") != nil }
+    /// Only a check initiated while startup is held can switch to an installed replacement.
+    private var heldUpdateCheckID: String?
+    private var postUpdateStatusID: String?
+    var checkingHeldUpdate: Bool {
+        if heldUpdateCheckID != nil || postUpdateStatusID != nil { return true }
+        return failure == nil && !updateStatusRequested && update == nil && (launchingRuntime || requests.pendingID(for: "status") != nil)
+    }
+    var applyingReplacement: Bool { requests.pendingID(for: "updateApplyCurrent") != nil }
     /// The step the running update last reported.
     var updateProgress: DesktopUpdateProgress?
     /// Set when the app's own platform step failed, so its reason outlives the runtime's cancellation.
@@ -750,6 +758,7 @@ final class DesktopStore {
     }
 
     private func receive(_ envelope: BridgeEnvelope) {
+        if let id = postUpdateStatusID, id == envelope.id { postUpdateStatusID = nil }
         // The progress end and the Cancel acknowledgement can both precede the original connect reply.
         let cancelled = envelope.id != nil && envelope.id == cancelledSignIn?.request
         if cancelled { cancelledSignIn = nil }
@@ -956,6 +965,19 @@ final class DesktopStore {
         if let scheduled, envelope.ok == true, let update {
             considerInstallation(update, schedule: scheduled.schedule, context: scheduled.context)
         }
+        if let id = heldUpdateCheckID, id == envelope.id {
+            heldUpdateCheckID = nil
+            // Consume this check once. After a cancellation or failure only a user retry
+            // can start another handoff. The runtime verifies the signed app before switching.
+            if command == "updateStatus", envelope.ok == true, update?.phase == .applicationReplaced,
+               heldForReplacement, failure == nil, !busy, interaction == nil {
+                self.command("updateApplyCurrent")
+                return
+            }
+        }
+        if command == "updateApplyCurrent", envelope.ok == true, commandAutomatically("status") {
+            postUpdateStatusID = requests.pendingID(for: "status")
+        }
         continueUpdateAutomatically(after: envelope.ok == true ? command : nil)
     }
 
@@ -1024,6 +1046,8 @@ final class DesktopStore {
         updateProgress = nil
         updatePlatformFailure = nil
         relaunchAfterUpdate = false
+        heldUpdateCheckID = nil
+        postUpdateStatusID = nil
         updateStatusRequested = false
         updateStatusAttempts = 0
         updateStatusNeedsRetry = false
@@ -1031,6 +1055,13 @@ final class DesktopStore {
         updateStatusFailure = nil
         updateInstallationId = nil
         automaticUpdateFinish = nil
+    }
+
+    private var heldForReplacement: Bool {
+        guard !state.canOpenLibrary, state.retired != true, state.stopped != true,
+              state.pending != "restore", activeRestore == nil, !presentRemoval, removalPlan == nil,
+              !presentRecovery, accountProgress == nil, setupProgress == nil else { return false }
+        return state.pending == "update" || backgroundStartupBlock == .ownerMismatch || backgroundStartupBlock == .originRequired
     }
 
     /// Failed observations retry on ordinary successful status polls, at most three times per
@@ -1042,6 +1073,7 @@ final class DesktopStore {
         let retry = command == "status" && updateStatusNeedsRetry && updateStatusAttempts < 3
         if update == nil, !updateStatusRequested || retry, ready || held {
             if commandAutomatically("updateStatus") {
+                if heldForReplacement { heldUpdateCheckID = requests.pendingID(for: "updateStatus") }
                 updateStatusRequested = true
                 updateStatusAttempts += 1
                 updateStatusNeedsRetry = false
