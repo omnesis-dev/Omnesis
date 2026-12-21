@@ -27,23 +27,43 @@ const TINFOIL: ConfidentialInferenceConfig = { provider: "tinfoil" };
 const publicLookup = async (): Promise<LookupAddress[]> => [{ address: "203.0.113.7", family: 4 }];
 
 const verifiedDoc = {
-  configRepo: "tinfoilsh/confidential-model-router",
-  enclaveHost: "enclave.example.com",
-  releaseTag: "v1.2.3",
-  releaseDigest: "d".repeat(64),
-  codeFingerprint: "c".repeat(96),
-  enclaveFingerprint: "c".repeat(96),
-  tlsPublicKey: "t".repeat(64),
-  hpkePublicKey: "h".repeat(64),
-  securityVerified: true,
-  verifiedAt: "2026-01-02T03:04:05.000Z",
-  verifier: { name: "@tinfoilsh/verifier", version: "1.4.0" },
-  steps: {
-    fetchDigest: { status: "success" as const },
-    verifyCode: { status: "success" as const },
-    verifyEnclave: { status: "success" as const },
-    compareMeasurements: { status: "success" as const },
+  schema_version: 1,
+  steps: [
+    { layer: "envelope", status: "passed" },
+    { layer: "provenance", status: "passed" },
+    { layer: "quote", status: "passed" },
+    { layer: "policy", status: "passed" },
+  ],
+  verified_facts: {
+    config_repo: "tinfoilsh/confidential-model-router",
+    code_digest: "d".repeat(64),
+    code_tag: "v1.2.3",
+    code_measurement: { platform: "sev-snp", launch: "c".repeat(96) },
+    enclave_measurement: { platform: "sev-snp", launch: "c".repeat(96) },
+    crypto_material: [
+      { id: "tls", format: "https://tinfoil.sh/key/spki-fp-sha256/v1", data: "a".repeat(64) },
+      { id: "hpke", format: "https://tinfoil.sh/key/x25519-hpke/v1", data: "b".repeat(64) },
+    ],
   },
+  metadata: {
+    verified_at: "2026-01-02T03:04:05.000Z",
+    verifier: { name: "@tinfoilsh/verifier", version: "2.1.0" },
+    host: "enclave.example.com",
+  },
+};
+
+/** The report of a verification whose policy step rejected the document. */
+const rejectedDoc = {
+  schema_version: 1,
+  steps: [
+    { layer: "envelope", status: "passed" },
+    { layer: "provenance", status: "passed" },
+    { layer: "quote", status: "passed" },
+    { layer: "policy", status: "failed", message: "measurement mismatch" },
+    { layer: "later", status: "not_run" },
+  ],
+  partial_facts: { expected: { config_repo: "tinfoilsh/confidential-model-router" } },
+  metadata: { verified_at: "2026-01-02T03:04:05.000Z", host: "enclave.example.com" },
 };
 
 /**
@@ -78,8 +98,8 @@ function fakeChannels(opts: { failVerification?: string } = {}) {
       },
       attestation(): ConfidentialAttestationReport {
         return summarizeTinfoilVerification(
-          verified ? verifiedDoc : { configRepo: verifiedDoc.configRepo, steps: {} },
-          verifiedDoc.configRepo,
+          verified ? verifiedDoc : undefined,
+          verifiedDoc.verified_facts.config_repo,
           opts.failVerification,
         );
       },
@@ -101,38 +121,72 @@ describe("summarizeTinfoilVerification", () => {
       enclaveHost: "enclave.example.com",
       configRepo: "tinfoilsh/confidential-model-router",
       releaseTag: "v1.2.3",
+      releaseDigest: "d".repeat(64),
+      codeFingerprint: "c".repeat(96),
+      enclaveFingerprint: "c".repeat(96),
+      tlsPublicKey: "a".repeat(64),
+      hpkePublicKey: "b".repeat(64),
       verifiedAt: "2026-01-02T03:04:05.000Z",
+      verifier: { name: "@tinfoilsh/verifier", version: "2.1.0" },
+    });
+    expect(summary.steps).toEqual({
+      envelope: { status: "success" },
+      provenance: { status: "success" },
+      quote: { status: "success" },
+      policy: { status: "success" },
     });
     expect(summary.error).toBeUndefined();
     expect(summary.report).toBe(verifiedDoc);
   });
 
-  it("reports the failing step's reason and no verification time when a check fails", () => {
+  it("joins a TDX measurement's registers in order", () => {
     const summary = summarizeTinfoilVerification(
       {
         ...verifiedDoc,
-        securityVerified: false,
-        steps: {
-          ...verifiedDoc.steps,
-          compareMeasurements: { status: "failed", error: "measurement mismatch" },
+        verified_facts: {
+          ...verifiedDoc.verified_facts,
+          code_measurement: undefined,
+          enclave_measurement: { platform: "tdx", mrtd: "aa", rtmr0: "bb", rtmr1: "cc" },
         },
       },
       "fallback/repo",
     );
+    expect(summary.enclaveFingerprint).toBe("aa:bb:cc");
+    expect(summary.codeFingerprint).toBeUndefined();
+  });
+
+  it("reports the failing step's reason and no verification time when a check fails", () => {
+    const summary = summarizeTinfoilVerification(rejectedDoc, "fallback/repo");
     expect(summary.state).toBe("failed");
     expect(summary.error).toBe("measurement mismatch");
     expect(summary.verifiedAt).toBeUndefined();
+    expect(summary.configRepo).toBe("tinfoilsh/confidential-model-router");
+    // A step that never ran is left out.
+    expect(summary.steps).toEqual({
+      envelope: { status: "success" },
+      provenance: { status: "success" },
+      quote: { status: "success" },
+      policy: { status: "failed", error: "measurement mismatch" },
+    });
   });
 
   it("is pending before any check has run, and failed with the reason after an error", () => {
-    expect(summarizeTinfoilVerification({ steps: {} }, "a/b")).toMatchObject({
+    expect(summarizeTinfoilVerification(undefined, "a/b")).toMatchObject({
       state: "pending",
       configRepo: "a/b",
+      steps: {},
     });
-    expect(summarizeTinfoilVerification({ steps: {} }, "a/b", "network down")).toMatchObject({
+    expect(summarizeTinfoilVerification(undefined, "a/b", "network down")).toMatchObject({
       state: "failed",
       error: "network down",
     });
+  });
+
+  it("does not call an enclave verified when the latest attempt failed", () => {
+    const summary = summarizeTinfoilVerification(verifiedDoc, "a/b", "enclave keys rotated");
+    expect(summary).toMatchObject({ state: "failed", error: "enclave keys rotated" });
+    expect(summary.verifiedAt).toBeUndefined();
+    expect(summary.hpkePublicKey).toBeUndefined();
   });
 });
 
@@ -286,7 +340,7 @@ describe("verifyConfidentialChannel", () => {
         await this.ready(init?.signal);
         return new Response("late");
       },
-      attestation: () => summarizeTinfoilVerification({ steps: {} }, "a/b"),
+      attestation: () => summarizeTinfoilVerification(undefined, "a/b"),
     }));
     const controller = new AbortController();
     const request = fetchWithInferenceUrlPolicy(
