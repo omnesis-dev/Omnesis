@@ -79,7 +79,7 @@ struct DesktopFreshSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            Text("Local Omnesis data and saved connections have been erased. Reopen Omnesis to create a library or connect to an existing one.")
+            Text("Omnesis erased its local data and saved connections from this Mac. You can now create a library or connect to an existing one.")
             if failed {
                 DesktopInlineNotice(tone: .error, text: "Omnesis couldn’t restart setup. Quit and reopen the app to continue.")
             }

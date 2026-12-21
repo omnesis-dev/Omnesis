@@ -197,6 +197,11 @@ final class DesktopUpdateStepTests: XCTestCase {
             ]
             try fixture.reply(to: fresh, result: projection)
             XCTAssertEqual(fixture.store.update?.phase, .applicationReplaced)
+            // An unexpected control exit still needs attention. Observing the replacement
+            // again must not override that error or switch before the person retries.
+            XCTAssertNotNil(fixture.store.failure)
+            XCTAssertFalse(fixture.store.busy)
+            fixture.store.command("updateApplyCurrent")
             try fixture.reply(to: await fixture.request("updateApplyCurrent"), error: "Update interrupted.")
 
             fixture.store.updateProgress = DesktopUpdateProgress(["stage": .string("prepare")])

@@ -138,6 +138,7 @@ struct DesktopOnboardingView: View {
         case .preparing: return "Preparing your library"
         case .waiting:
             if store.state.pendingSignIn != nil { return "Finish connecting this Mac" }
+            if store.state.canStartFresh(after: store.removalOutcome) { return "Ready to set up Omnesis" }
             if store.state.retired == true || store.state.stopped == true { return "Omnesis is stopped" }
             return store.state.waitingForLocalLibrary ? "Starting your library" : "Looking for your library"
         case .verifying: return "Checking your library"
