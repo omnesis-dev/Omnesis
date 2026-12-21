@@ -255,10 +255,11 @@
             checks its size and SHA-256 digest. For offline setup, set
             <code>OMNESIS_RUNTIME_ARCHIVE</code> to the absolute path of that same release archive
             before that first run. The launcher stores the runtime in
-            <code>~/.local/share/omnesis/npm</code>. Each directory from <code>~/.local</code>
-            down must belong to you and prevent other users from writing. If the launcher names an
-            unsafe directory, review its permissions before retrying. Avoid changing permissions
-            recursively on a shared directory.
+            <code>~/.local/share/omnesis/npm</code>. If your <code>~/.local</code> or
+            <code>~/.local/share</code> allows group writes, the launcher creates and keeps using
+            <code>~/.omnesis-npm</code> instead. The launcher leaves existing permissions alone. If
+            it reports an unsafe directory, check that you own it and only you can write to it.
+            Avoid changing permissions recursively on a shared directory.
           </li>
           <li>
             <strong>Archive.</strong> Extract the matching macOS or Linux archive into a permanent
