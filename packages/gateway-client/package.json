@@ -15,7 +15,7 @@
     "@omnesis/types": "*"
   },
   "devDependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@hono/node-ws": "^1.3.2",
     "hono": "^4.13.23"
   },
