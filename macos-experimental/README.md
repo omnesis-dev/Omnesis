@@ -267,9 +267,9 @@ shell's signing team and the desktop bundle identity. An update is one action:
 a release is downloaded, verified, staged and put in place of the
 running app, which reopens as the new version and finishes once its library is
 ready and encrypted (Finder opens the release instead when the app's folder is not
-writable). An app replaced by hand holds the library until its first launch, which
-offers one Finish Update step that observes the library offline from the runtime
-that last ran it and its encryption markers, then switches versions.
+writable). An app replaced by hand holds the library until its first launch, when
+Omnesis verifies the replacement and switches automatically. If that step stops,
+choose **Try Again**.
 Desktop upgrades keep data in place without taking a backup. Make a personal
 backup first if needed. The previous app can resume until the new runtime claims
 the library. After that, the new runtime must finish opening it. Older updates
@@ -399,6 +399,14 @@ confirmation uses the library's secure browser page; the app never bypasses it.
 The native process clears inherited headless configuration, Node loader/trust
 settings and inference API keys before launching Node. Its runtime environment
 keeps the real user home for Keychain and prefixes the cached runtime directory.
+
+On a Mac connected to a remote library, choose **Settings → General → Maintenance →
+Reset this Mac → Reset…** to stop collecting and erase the app’s local data, keys
+and saved connections. The remote library and original source files stay intact.
+Once the reset finishes, choose **Set Up Omnesis Again**. The app reopens at
+setup. Choose **Create my first library → This Mac** for a new, empty library.
+If this Mac also has a command-line installation, choose **Create a separate
+library** instead. The new library needs its own sources.
 
 To remove the managed installation, choose **Settings → General → Remove Omnesis
 from this Mac**. Keeping the local data and encryption key is the default. Erasing

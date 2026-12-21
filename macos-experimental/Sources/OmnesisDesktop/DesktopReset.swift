@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import DesktopCore
+import SwiftUI
+
+/// Only a joined Mac can disconnect without deleting the library itself.
+struct DesktopResetRow: View {
+    @Environment(DesktopStore.self) private var store
+    @State private var confirming = false
+    @State private var reviewed: (installation: String, confirmation: String)?
+    @State private var failure: String?
+
+    var body: some View {
+        DesktopSettingsRow(
+            title: "Reset this Mac",
+            detail: "Disconnect from your remote library and set up Omnesis again.",
+            symbol: "arrow.counterclockwise"
+        ) {
+            Button("Reset…") { review() }
+                .disabled(store.busy)
+                .accessibilityIdentifier("settings-reset")
+                .confirmationDialog("Reset Omnesis on this Mac?", isPresented: $confirming, titleVisibility: .visible) {
+                    Button("Reset this Mac", role: .destructive) { reset() }
+                    Button("Cancel", role: .cancel) { reviewed = nil }
+                } message: {
+                    Text("This stops collection and permanently erases local Omnesis data, saved connections and the encryption key from this Mac. Your remote library and original files stay intact.")
+                }
+        }
+        if let failure { DesktopInlineNotice(tone: .error, text: failure) }
+    }
+
+    private func review() {
+        failure = nil
+        reviewed = nil
+        store.removalPlan = nil
+        store.removalOutcome = nil
+        guard let identity = store.state.installationId, store.state.mode == "joined" else {
+            failure = "Reopen Omnesis to check which library is connected."
+            return
+        }
+        Task {
+            do {
+                let reply = try await store.request("removePreview", params: ["eraseData": .bool(true)])
+                guard case let .object(result) = reply, case let .string(id)? = result["confirmationId"],
+                      store.removalPlan?.confirmationId == id else { throw DesktopFreshSetup.Failure.unavailable }
+                defer { store.removalPlan = nil }
+                guard store.state.installationId == identity, store.state.mode == "joined",
+                      store.removalPlan?.canConfirm == true, store.removalPlan?.mode == .eraseData else {
+                    throw DesktopFreshSetup.Failure.unavailable
+                }
+                reviewed = (identity, id)
+                confirming = true
+            } catch { failure = "Omnesis couldn’t prepare the reset. Reopen the app and try again." }
+        }
+    }
+
+    private func reset() {
+        guard !store.busy, let reviewed, store.state.installationId == reviewed.installation,
+              store.state.mode == "joined", store.removalPlan == nil, !store.presentRemoval else {
+            failure = "Your setup changed. Review the reset again."
+            return
+        }
+        do {
+            try store.automaticStartup.turnOffForRemoval()
+            store.command("remove", params: ["eraseData": .bool(true), "confirmationId": .string(reviewed.confirmation)])
+        } catch {
+            failure = "Turn off Omnesis in System Settings › Login Items and try again."
+        }
+    }
+}
+
+/// Explicit setup after a successful erase also works if the app quit between the two steps.
+struct DesktopFreshSetupView: View {
+    @Environment(DesktopStore.self) private var store
+    @State private var working = false
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            Text("Local Omnesis data and saved connections have been erased. Reopen Omnesis to create a library or connect to an existing one.")
+            if failed {
+                DesktopInlineNotice(tone: .error, text: "Omnesis couldn’t restart setup. Quit and reopen the app to continue.")
+            }
+            Button("Set Up Omnesis Again") {
+                guard !working, store.state.canStartFresh(after: store.removalOutcome) else { return }
+                working = true
+                Task {
+                    do {
+                        try await DesktopFreshSetup.prepare(releaseHelper: store.releaseErasedHelper) {
+                            try await store.request($0, params: $1)
+                        }
+                        store.setupMemory.clear()
+                        try await DesktopUpdateInstaller.openReplacedApplication(Bundle.main.bundleURL)
+                        DesktopApplicationTermination.request()
+                    } catch {
+                        working = false
+                        failed = true
+                    }
+                }
+            }
+            .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+            .disabled(working || store.busy)
+            .accessibilityIdentifier("reset-setup")
+            if working { DesktopActivityIndicator("Restarting Omnesis…") }
+        }
+    }
+}

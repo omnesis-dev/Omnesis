@@ -156,6 +156,10 @@ struct DesktopGeneralSettingsView: View {
                         Button("Stop…") { confirmingStop = true }.disabled(store.busy).accessibilityIdentifier("settings-stop")
                     }
                     DesktopRowSeparator()
+                    if store.state.mode == "joined" {
+                        DesktopResetRow()
+                        DesktopRowSeparator()
+                    }
                     DesktopSettingsRow(
                         title: "Remove Omnesis from this Mac",
                         detail: "Choose what to keep before anything is removed.",

@@ -527,9 +527,21 @@ final class DesktopSettingsRenderTests: XCTestCase {
         )
         XCTAssertTrue(store.state.canOpenLibrary)
         try await render(DesktopGeneralSettingsView(), store: store, name: "joined-collector") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-reset", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view))
             XCTAssertFalse(try self.text("Nearby connection", in: view))
             XCTAssertFalse(try self.text("Looking for your library", in: view))
+        }
+    }
+
+    func testSetupAfterErasureOffersFreshOnboardingWithoutAnotherRemoval() async throws {
+        let store = try store(mode: "joined")
+        store.state = try Self.decode(DesktopState.self, """
+        {"phase":"waiting","retired":true,"retirement":{"mode":"erase-data","phase":"complete"}}
+        """)
+        try await render(DesktopOnboardingView(), store: store, name: "reset-complete") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("reset-setup", in: view))
+            XCTAssertFalse(try self.text("Review Removal", in: view))
         }
     }
 
@@ -537,6 +549,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
         let store = try store()
         store.settingsTab = DesktopSettingsTab.general.rawValue
         try await render(DesktopSettingsView(), store: store, name: "general") { view in
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-reset", in: view))
             XCTAssertTrue(try self.text("Settings", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-tab-general", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-library-status", in: view))

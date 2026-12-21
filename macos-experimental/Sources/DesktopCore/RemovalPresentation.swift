@@ -52,3 +52,37 @@ public struct DesktopRemovalOutcome: Decodable, Equatable, Sendable {
         }
     }
 }
+
+public extension DesktopState {
+    /// A completed receipt can come from the erase reply or from a subsequent launch.
+    func canStartFresh(after removal: DesktopRemovalOutcome?) -> Bool {
+        guard retired == true else { return false }
+        if let retirement { return retirement.mode == "erase-data" && retirement.phase == "complete" }
+        return removal?.status == .retired && removal?.data == .erased && removal?.keyring == .cleared
+    }
+}
+
+public enum DesktopFreshSetup {
+    public enum Failure: Error { case unavailable, unconfirmed }
+
+    /// The plan lives in the current bridge. Never reuse it after a failed commit or relaunch.
+    @MainActor public static func prepare(
+        releaseHelper: @MainActor () async throws -> Void,
+        request: (String, [String: BridgeValue]) async throws -> BridgeValue
+    ) async throws {
+        guard case let .object(plan) = try await request("freshInstallPreview", [:]),
+              plan["kind"] == .string("desktopFreshInstallPreview"),
+              plan["available"] == .bool(true), plan["relaunchRequired"] == .bool(true),
+              case let .string(id)? = plan["confirmationId"],
+              id.count == 64, id.allSatisfy({ "0123456789abcdef".contains($0) }) else {
+            throw Failure.unavailable
+        }
+        try await releaseHelper()
+        try Task.checkCancellation()
+        guard case let .object(receipt) = try await request("freshInstall", ["confirmationId": .string(id)]),
+              receipt["kind"] == .string("desktopFreshInstallResult"),
+              receipt["status"] == .string("ready-for-relaunch"), receipt["relaunchRequired"] == .bool(true) else {
+            throw Failure.unconfirmed
+        }
+    }
+}

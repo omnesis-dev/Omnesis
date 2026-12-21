@@ -327,8 +327,9 @@ checks and explicit restore flow. Manual backup and restore remain available.
 An external distributor such as a Homebrew cask must deliver the same signed
 application and leave its managed data and login item alone. A formula that
 installs the command-line tools is a separate headless installation. A changed
-runtime at the same product version still needs **Finish Update**, signature
-verification and a controlled restart. An older replacement is rejected before staging or
+runtime at the same product version triggers signature verification and a
+controlled restart on launch. The app attempts the switch once and offers
+a manual retry after interruption. An older replacement is rejected before staging or
 contacting a joined Mac’s home. An unchanged runtime needs no data transition.
 
 Debug shells and background helpers set `NODE_ENV=development` for their native
@@ -356,7 +357,11 @@ and remote libraries. The local gateway issues a single-use sign-in code.
 A joined Mac opens the portal without a code and leaves sign-in to the browser.
 Manage experimental features in the portal. Removing a joined installation
 offers to keep or erase only local data and saved connections. Both choices
-leave the remote library intact.
+leave the remote library intact. **Reset this Mac** on a joined installation
+uses the same confirmed local erase. Only a completed erase with the saved keys
+cleared enables **Set Up Omnesis Again** for a new installation. The bridge
+checks the erase receipt and Keychain again before publishing a new identity.
+Setup resumes in a new application process.
 
 Removal follows explicit ownership rather than process names. Stop and
 unregister only owned services, await drain and process exit, then remove

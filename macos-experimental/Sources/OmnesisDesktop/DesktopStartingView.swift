@@ -18,6 +18,11 @@ final class DesktopSetupMemory {
         completed = defaults?.bool(forKey: Self.key) ?? false
     }
 
+    func clear() {
+        completed = false
+        defaults?.removeObject(forKey: Self.key)
+    }
+
     func markCompleted() {
         guard !completed else { return }
         completed = true
