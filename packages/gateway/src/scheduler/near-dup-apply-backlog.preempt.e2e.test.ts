@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * `nearDup.applyBatch` against a real writer worker and a corpus the size of a
- * large drive bootstrap.
+ * `nearDup.applyBatch` against a real writer worker and an already signed
+ * corpus.
  *
  * Every eligible document write queues a near-dup inbox row, and the compute
  * drip hands the writer one batch of a hundred signed documents at a time.
@@ -16,15 +16,19 @@
  * write on the gateway queued behind it.
  *
  * This suite seeds a signed corpus of invented documents, sixteen bucket rows
- * each, and holds the op to what one call may cost: a short hold, an unrelated
- * write that is served promptly behind it at a higher priority and at its own,
- * and the whole batch applied once the calls are done.
+ * each, and checks what needs a real writer thread: a whole batch lands, and an
+ * unrelated write is served ahead of the rest of a batch, both at a higher
+ * priority and at the batch's own. It asserts order, never elapsed time: a
+ * call's wall time also covers the commit's fsync and the hand-off between
+ * threads, which belong to the host. `NearDupWriterOps.test.ts` holds what keeps
+ * a call short: every statement seeks an index, a chunk closes on its row
+ * budget, and a call stops once its time slice is spent.
  * `OMNESIS_NEAR_DUP_BACKLOG_DOCS` sizes the corpus for a bench run.
  */
 
 import { existsSync, unlinkSync } from "node:fs";
 import Database from "better-sqlite3";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { runWithPriority } from "../priority.js";
 import { setActiveAlgoVersion } from "../near-dupes/meta.js";
@@ -39,39 +43,15 @@ import type { SyncCursor } from "@omnesis/source-sdk";
 const WORKER_URL = new URL("../workers/writer-worker.ts", import.meta.url);
 const LOADER_URL = new URL("../workers/register-tsx.mjs", import.meta.url).href;
 
-/** Signed documents already in the corpus, as on a large install. */
-const SIGNED_DOCS = Number(process.env.OMNESIS_NEAR_DUP_BACKLOG_DOCS ?? 80_000);
+/** Signed documents already in the corpus. */
+const SIGNED_DOCS = Number(process.env.OMNESIS_NEAR_DUP_BACKLOG_DOCS ?? 5_000);
 const BANDS = 16;
 /** One compute batch, as `computeBatchSize` sizes it. */
 const BATCH_DOCS = 100;
 const BATCHES = 4;
 /** Near-duplicate edges of one heavily duplicated document. */
 const HEAVY_EDGES = 127;
-/** The longest a single apply call may hold the writer. */
-const HOLD_BUDGET_MS = 250;
-/**
- * A ceiling on an unrelated write's end-to-end wait behind a call, for a write
- * left waiting for seconds. The wait is measured on the caller's side, so it
- * also pays the round trips to the writer thread, the checkpoints the writer
- * runs between ops and any stall of a shared runner: 516 ms has been seen with
- * the longest hold at 206 ms, so no budget near the hold stays green. What keeps
- * the write from waiting behind a batch is `expectHoldsWithinBudget`.
- */
-const WAIT_BUDGET_MS = 10 * HOLD_BUDGET_MS;
 const ALGO = "synth-algo-v1";
-/**
- * The worst single hold a run may see. One statement can't be sliced, and on a
- * stalling runner one took 621 ms in the writer maintenance suite where 25 earlier
- * runs never passed 235 ms. So the average hold is held to `HOLD_BUDGET_MS`, and
- * the worst to this ceiling, which a call that does not slice still passes: the
- * people backfill held 6.6 s as one call and planner statistics 1.1 s.
- */
-const WORST_HOLD_MS = 4 * HOLD_BUDGET_MS;
-
-function expectHoldsWithinBudget(stats: { count: number; totalExecMs: number; max: number }): void {
-  expect(stats.totalExecMs / stats.count).toBeLessThan(HOLD_BUDGET_MS);
-  expect(stats.max).toBeLessThan(WORST_HOLD_MS);
-}
 
 const CURSOR: SyncCursor = {
   type: "incremental",
@@ -187,28 +167,27 @@ function makeBatch(n: number, inboxIds: number[]): NearDupApplyBatch {
   return batch;
 }
 
-describe("nearDup.applyBatch on the writer against a drive-sized signed corpus", () => {
+describe("nearDup.applyBatch on the writer against a signed corpus", () => {
   let dbPath: string;
   let scheduler: Scheduler;
+  let writer: WriterTaskRunner;
   let gate: WriteGate;
   let read: Database.Database;
-  let pressureSeq = 0;
   let nextBatch = 0;
 
   beforeAll(async () => {
     dbPath = sqlitePerformanceDatabasePath();
     seedCorpus(dbPath);
     scheduler = new Scheduler({ enablePreemption: true });
-    scheduler.registerRunner(
-      new WriterTaskRunner({
-        gatewayDbPath: dbPath,
-        journalMode: "WAL",
-        heartbeatIntervalMs: 1_000,
-        heartbeatWarnGapMs: 10_000,
-        workerUrl: WORKER_URL,
-        workerExecArgv: ["--import", LOADER_URL],
-      }),
-    );
+    writer = new WriterTaskRunner({
+      gatewayDbPath: dbPath,
+      journalMode: "WAL",
+      heartbeatIntervalMs: 1_000,
+      heartbeatWarnGapMs: 10_000,
+      workerUrl: WORKER_URL,
+      workerExecArgv: ["--import", LOADER_URL],
+    });
+    scheduler.registerRunner(writer);
     await scheduler.start();
     gate = writeGateFromScheduler(scheduler);
     read = new Database(dbPath, { readonly: true });
@@ -239,9 +218,6 @@ describe("nearDup.applyBatch on the writer against a drive-sized signed corpus",
     return runWithPriority("background", () => gate.applyNearDupBatch(batch));
   }
 
-  /** Give a batch just dispatched time to be inside the writer. */
-  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 30));
-
   function count(sql: string, ...args: string[]): number {
     return read.prepare<string[], { n: number }>(sql).get(...args)!.n;
   }
@@ -252,7 +228,7 @@ describe("nearDup.applyBatch on the writer against a drive-sized signed corpus",
     return stats!;
   }
 
-  test("each call holds the writer inside the budget and the whole batch lands", async () => {
+  test("a whole batch lands", async () => {
     for (let k = 0; k < BATCHES - 2; k++) {
       const batch = await enqueueBatch();
       const started = performance.now();
@@ -266,39 +242,46 @@ describe("nearDup.applyBatch on the writer against a drive-sized signed corpus",
         `[near-dup bench] corpus=${SIGNED_DOCS} batch=${BATCH_DOCS} wall=${tookMs.toFixed(0)}ms maxHold=${applyHolds().max.toFixed(0)}ms\n`,
       );
     }
-    expectHoldsWithinBudget(applyHolds());
     expect(
       count("SELECT COUNT(*) AS n FROM near_dup_lsh_buckets WHERE algo_version = ?", ALGO),
     ).toBe((SIGNED_DOCS + (BATCHES - 2) * BATCH_DOCS) * BANDS);
   }, 600_000);
 
-  test("a user write queued behind a batch is served promptly", async () => {
-    const applying = apply(await enqueueBatch());
-    await settle();
-    const started = performance.now();
-    expect(
-      await runWithPriority("user", () =>
-        gate.setSyncState(`synth-pressure-${pressureSeq++}`, CURSOR, undefined),
-      ),
-    ).toBe(true);
-    const waited = performance.now() - started;
-    expect((await applying).inboxConsumed).toBe(BATCH_DOCS);
-    expect(waited).toBeLessThan(WAIT_BUDGET_MS);
-    expectHoldsWithinBudget(applyHolds());
-  }, 600_000);
-
-  test("a background write at the batch's own priority is served promptly", async () => {
-    const applying = apply(await enqueueBatch());
-    await settle();
-    const started = performance.now();
-    expect(
-      await runWithPriority("background", () =>
-        gate.setSyncState(`synth-pressure-${pressureSeq++}`, CURSOR, undefined),
-      ),
-    ).toBe(true);
-    const waited = performance.now() - started;
-    expect((await applying).inboxConsumed).toBe(BATCH_DOCS);
-    expect(waited).toBeLessThan(WAIT_BUDGET_MS);
-    expectHoldsWithinBudget(applyHolds());
-  }, 600_000);
+  test.each(["user", "background"] as const)(
+    "a %s write queued behind a batch is served before the batch's next call",
+    async (priority) => {
+      const batch = await enqueueBatch();
+      const release = Promise.withResolvers<void>();
+      const exec = writer.exec.bind(writer);
+      const calls: string[] = [];
+      const spy = vi.spyOn(writer, "exec").mockImplementation(async (task, args, ctx) => {
+        calls.push(task.name);
+        if (calls.length === 1) await release.promise;
+        return exec(task, args, ctx);
+      });
+      let applying: ReturnType<typeof apply> | undefined;
+      let pressure: boolean | Promise<boolean> | undefined;
+      try {
+        applying = apply(batch);
+        expect(calls).toEqual(["nearDup.applyBatch"]);
+        pressure = runWithPriority(priority, () =>
+          gate.setSyncState(`synth-pressure-${priority}`, CURSOR, undefined),
+        );
+        // Only a higher-priority write interrupts the call it waits behind; one
+        // at the batch's own priority waits for that call's time slice.
+        expect(scheduler.getPreemptBuffer("writer")?.isRequested()).toBe(priority === "user");
+        release.resolve();
+        expect(await pressure).toBe(true);
+        expect((await applying).inboxConsumed).toBe(BATCH_DOCS);
+        expect(calls.slice(0, 2)).toEqual(["nearDup.applyBatch", "db.setSyncState"]);
+        // The interrupted batch stopped and took a later call to finish.
+        if (priority === "user") expect(calls.slice(2)).toContain("nearDup.applyBatch");
+      } finally {
+        release.resolve();
+        await Promise.allSettled([applying, pressure]);
+        spy.mockRestore();
+      }
+    },
+    600_000,
+  );
 });
