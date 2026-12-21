@@ -209,7 +209,7 @@ export async function finishDesktopErase(
     if (!record || record.mode !== "erase-data" || record.operationId !== operationId)
       throw new Error("The requested data removal changed");
     const root = record.root;
-    const stopped = await deps.stopDaemon(profile, signal);
+    await deps.stopDaemon(profile, signal);
     let owners: { release(): void } | undefined;
     try {
       if (state.root) {
@@ -218,7 +218,9 @@ export async function finishDesktopErase(
           {
             signal: signal,
             expectedRoot: root,
-            runtimeWaitMs: stopped ? 5_000 : 0,
+            // The controller stopped the daemon before this handoff, so finding none here
+            // is no proof it is gone: it confirms the stop before it releases its lease.
+            runtimeWaitMs: 5_000,
           },
           deps.lock,
         );
