@@ -6,15 +6,16 @@
  * attested hardware enclaves, sent only after the gateway has verified the
  * enclave and sealed so that only that enclave can read them.
  *
- * Tinfoil is the provider. Before the first request, its SDK fetches the
- * router enclave's attestation, checks the AMD SEV-SNP report against AMD's
- * certificate chain, checks the code measurement against the signed release
- * of the router's public source repository (Sigstore), and checks that the
- * enclave's TLS and HPKE keys are the ones the hardware attested. Every
- * request body is then encrypted to the attested HPKE key (EHBP), so neither
- * Tinfoil's network nor anything outside the enclave sees prompts, document
- * text, images or audio, and every response body is decrypted here. A request
- * is never sent unsealed: when verification fails, the request fails.
+ * Tinfoil is the provider. Before the first request, its SDK asks the router
+ * enclave for an attestation document bound to a fresh nonce, checks the
+ * hardware's quote in it against the chip maker's certificate chain, checks
+ * the measured code against the signed release of the router's public source
+ * repository, and checks that the enclave's TLS and HPKE keys are the ones
+ * the hardware attested. Every request body is then encrypted to the attested
+ * HPKE key (EHBP), so neither Tinfoil's network nor anything outside the
+ * enclave sees prompts, document text, images or audio, and every response
+ * body is decrypted here. A request is never sent unsealed: when verification
+ * fails, the request fails.
  *
  * The encrypted request still travels through {@link fetchWithInferenceUrlPolicy}
  * underneath the encryption, so the remote-inference opt-in, the address
@@ -167,123 +168,223 @@ export const TINFOIL_ROUTER_REPO = "tinfoilsh/confidential-model-router";
  */
 const processCacheSecret = randomBytes(32).toString("hex");
 
-interface TinfoilVerificationDocument {
-  configRepo?: string;
-  enclaveHost?: string;
-  releaseTag?: string;
-  releaseDigest?: string;
-  codeFingerprint?: string;
-  enclaveFingerprint?: string;
-  tlsPublicKey?: string;
-  hpkePublicKey?: string;
-  securityVerified?: boolean;
-  verifiedAt?: string;
-  verifier?: { name: string; version: string };
-  steps?: Record<string, ConfidentialVerificationStep | undefined>;
+/** A hardware measurement in the JSON form of Tinfoil's verification report. */
+interface TinfoilMeasurement {
+  platform: string;
+  launch?: string;
+  mrtd?: string;
+  rtmr0?: string;
+  rtmr1?: string;
+  rtmr2?: string;
+  rtmr3?: string;
 }
 
-/** Project Tinfoil's verification document into the shared summary. */
+/**
+ * The parts of Tinfoil's verification report, in the JSON form every Tinfoil
+ * SDK exports, that the summary reads. A report holds `verified_facts` when
+ * every step passed and `partial_facts` when one failed.
+ */
+export interface TinfoilVerificationReport {
+  steps: readonly { layer: string; status: string; message?: string }[];
+  verified_facts?: {
+    config_repo: string;
+    code_digest: string;
+    code_tag?: string;
+    code_measurement?: TinfoilMeasurement;
+    enclave_measurement: TinfoilMeasurement;
+    crypto_material: readonly { id: string; format: string; data: string }[];
+  };
+  partial_facts?: { expected?: { config_repo: string } };
+  metadata: {
+    verified_at: string;
+    verifier?: { name: string; version: string };
+    host?: string;
+  };
+}
+
+const STEP_STATUS: Record<string, ConfidentialVerificationStep["status"] | undefined> = {
+  passed: "success",
+  failed: "failed",
+  skipped: "skipped",
+};
+
+/** A measurement's registers as one string: the launch digest, or the TDX registers in order. */
+function measurementText(measurement: TinfoilMeasurement | undefined): string | undefined {
+  if (!measurement) return undefined;
+  const registers = [
+    measurement.launch,
+    measurement.mrtd,
+    measurement.rtmr0,
+    measurement.rtmr1,
+    measurement.rtmr2,
+    measurement.rtmr3,
+  ].filter((register) => register);
+  return registers.length > 0 ? registers.join(":") : undefined;
+}
+
+/**
+ * Project Tinfoil's verification report into the shared summary. `report` is
+ * the latest verification's, when there is one; `error` is why the latest
+ * attempt failed, when it did.
+ */
 export function summarizeTinfoilVerification(
-  doc: TinfoilVerificationDocument,
+  report: TinfoilVerificationReport | undefined,
   configRepo: string,
   error?: string,
 ): ConfidentialAttestationReport {
   const steps: Record<string, ConfidentialVerificationStep> = {};
-  for (const [name, step] of Object.entries(doc.steps ?? {})) {
-    if (step) steps[name] = { status: step.status, ...(step.error ? { error: step.error } : {}) };
+  for (const step of report?.steps ?? []) {
+    // A step that did not run because an earlier one failed says nothing.
+    const status = STEP_STATUS[step.status];
+    if (!status) continue;
+    steps[step.layer] = {
+      status,
+      ...(status === "failed" && step.message ? { error: step.message } : {}),
+    };
   }
   const failedStep = Object.values(steps).find((step) => step.status === "failed");
-  const state: ConfidentialAttestation["state"] =
-    doc.securityVerified === true ? "verified" : error || failedStep ? "failed" : "pending";
-  // After a failure the SDK starts its document over, so steps still pending
-  // there say nothing about the failed run; the error carries what failed.
-  if (state === "failed") {
-    for (const [name, step] of Object.entries(steps)) {
-      if (step.status === "pending") delete steps[name];
-    }
-  }
+  const facts = error || failedStep ? undefined : report?.verified_facts;
+  const state: ConfidentialAttestation["state"] = facts
+    ? "verified"
+    : error || failedStep
+      ? "failed"
+      : "pending";
   const failure = error ?? failedStep?.error;
-  const text = (value: string | undefined) => (value ? value : undefined);
+  const material = (id: string) => facts?.crypto_material.find((item) => item.id === id)?.data;
+  const optional = <K extends string>(key: K, value: string | undefined) =>
+    (value ? { [key]: value } : {}) as { [P in K]?: string };
   return {
     provider: "tinfoil",
     state,
-    configRepo: doc.configRepo || configRepo,
-    ...(text(doc.enclaveHost) ? { enclaveHost: doc.enclaveHost } : {}),
-    ...(text(doc.releaseTag) ? { releaseTag: doc.releaseTag } : {}),
-    ...(text(doc.releaseDigest) ? { releaseDigest: doc.releaseDigest } : {}),
-    ...(text(doc.codeFingerprint) ? { codeFingerprint: doc.codeFingerprint } : {}),
-    ...(text(doc.enclaveFingerprint) ? { enclaveFingerprint: doc.enclaveFingerprint } : {}),
-    ...(text(doc.tlsPublicKey) ? { tlsPublicKey: doc.tlsPublicKey } : {}),
-    ...(text(doc.hpkePublicKey) ? { hpkePublicKey: doc.hpkePublicKey } : {}),
-    ...(state === "verified" && doc.verifiedAt ? { verifiedAt: doc.verifiedAt } : {}),
-    ...(doc.verifier ? { verifier: doc.verifier } : {}),
+    configRepo: facts?.config_repo || report?.partial_facts?.expected?.config_repo || configRepo,
+    ...optional("enclaveHost", report?.metadata.host),
+    ...optional("releaseTag", facts?.code_tag),
+    ...optional("releaseDigest", facts?.code_digest),
+    ...optional("codeFingerprint", measurementText(facts?.code_measurement)),
+    ...optional("enclaveFingerprint", measurementText(facts?.enclave_measurement)),
+    ...optional("tlsPublicKey", material("tls")),
+    ...optional("hpkePublicKey", material("hpke")),
+    ...optional("verifiedAt", facts && report?.metadata.verified_at),
+    ...(report?.metadata.verifier ? { verifier: report.metadata.verifier } : {}),
     ...(state !== "verified" && failure ? { error: failure } : {}),
     steps,
-    report: doc,
+    report: report ?? { steps: [] },
   };
 }
 
-interface TinfoilSecureClient {
-  ready(): Promise<void>;
-  reset(): void;
-  getVerificationDocument(): TinfoilVerificationDocument;
-  readonly fetch: typeof fetch;
+/** A verification report as the SDK's clients hand it out. */
+interface TinfoilReportHandle {
+  toJSON(): TinfoilVerificationReport;
 }
 
-type TinfoilModule = {
-  SecureClient: new (options: {
-    enclaveURL?: string;
-    configRepo?: string;
-    transport?: "ehbp" | "tls";
-    fetch?: typeof fetch;
-    userCacheSecret?: string;
-  }) => TinfoilSecureClient;
-};
+/** The outcome of the SDK's latest attempt to verify an enclave. */
+type TinfoilVerificationAttempt =
+  | { readonly report: TinfoilReportHandle; readonly error?: undefined }
+  | { readonly report?: undefined; readonly error: Error };
+
+/**
+ * The SDK's attested HTTP client, bound to the one enclave it verified when
+ * it was created. It verifies again by itself when a verification expires or
+ * the enclave's keys rotate, and sends nothing it has not verified for.
+ */
+interface TinfoilHttpClient {
+  readonly fetch: typeof fetch;
+  /** The origin requests go to, always ending with `/`. */
+  readonly baseURL: string;
+  ensureVerified(): Promise<unknown>;
+  reverify(): Promise<unknown>;
+  /** The verification requests are bound to now, if one is fresh. */
+  currentVerification(): TinfoilReportHandle | undefined;
+  lastVerificationAttempt(): TinfoilVerificationAttempt | undefined;
+}
+
+interface TinfoilClientOptions {
+  transport: { kind: "ehbp"; fetch: typeof fetch };
+}
+
+interface TinfoilModule {
+  RouterHTTPClient: {
+    create(options: TinfoilClientOptions & { userCacheSecret: string }): Promise<TinfoilHttpClient>;
+  };
+  EnclaveHTTPClient: {
+    create(
+      host: string,
+      trust: { kind: "repoPin"; repo: string },
+      options: TinfoilClientOptions,
+    ): Promise<TinfoilHttpClient>;
+  };
+}
 
 let tinfoilModule: Promise<TinfoilModule> | undefined;
 
 function loadTinfoil(): Promise<TinfoilModule> {
   // Loaded on first use: a gateway with no confidential backend never pays
   // for the SDK and its verifier. A failed load is tried again next time.
-  tinfoilModule ??= (import("tinfoil") as unknown as Promise<TinfoilModule>).catch((err) => {
-    tinfoilModule = undefined;
-    throw err;
-  });
+  tinfoilModule ??= import("tinfoil").then(
+    (sdk): TinfoilModule => sdk,
+    (err: unknown) => {
+      tinfoilModule = undefined;
+      throw err;
+    },
+  );
   return tinfoilModule;
+}
+
+/**
+ * The report of the verification the SDK's verifier rejected, found on the
+ * verifier's error in `err`'s cause chain: the step that failed and the ones
+ * before it. Undefined when the failure was not a rejected document, such as
+ * a network error.
+ */
+function rejectedReport(err: unknown): TinfoilVerificationReport | undefined {
+  let current: unknown = err;
+  for (let depth = 0; depth < 32 && current instanceof Error; depth += 1) {
+    const { report } = current as { report?: Partial<TinfoilReportHandle> };
+    if (typeof report?.toJSON === "function") return report.toJSON();
+    current = current.cause;
+  }
+  return undefined;
 }
 
 /** The channel to Tinfoil, built on its SDK's attested, body-encrypting fetch. */
 export const tinfoilChannelFactory: ConfidentialChannelFactory = (config, networkFetch) => {
   const configRepo = config.configRepo ?? TINFOIL_ROUTER_REPO;
-  let client: TinfoilSecureClient | undefined;
-  let lastError: string | undefined;
+  let client: TinfoilHttpClient | undefined;
+  /** Why the latest verification this channel asked for failed. */
+  let lastFailure: unknown;
 
-  const getClient = async (): Promise<TinfoilSecureClient> => {
-    if (client) return client;
-    const { SecureClient } = await loadTinfoil();
-    client = new SecureClient({
-      ...(config.enclaveUrl ? { enclaveURL: config.enclaveUrl, configRepo } : {}),
-      transport: "ehbp",
-      fetch: networkFetch,
-      userCacheSecret: processCacheSecret,
-    });
-    return client;
+  // EHBP seals each body to the attested key, so the sealed request can
+  // travel through the caller's own network fetch and its policy checks.
+  const options: TinfoilClientOptions = { transport: { kind: "ehbp", fetch: networkFetch } };
+
+  /** Build the client, which verifies its enclave before it exists. */
+  const createClient = async (): Promise<TinfoilHttpClient> => {
+    const { RouterHTTPClient, EnclaveHTTPClient } = await loadTinfoil();
+    return config.enclaveUrl
+      ? EnclaveHTTPClient.create(
+          new URL(config.enclaveUrl).host,
+          { kind: "repoPin", repo: configRepo },
+          options,
+        )
+      : RouterHTTPClient.create({ ...options, userCacheSecret: processCacheSecret });
   };
 
   // The verification under way, shared by every caller and awaited before
   // verifying again, so two verifications never interleave on one client.
   let verifying: Promise<void> | undefined;
-  const verify = (): Promise<void> => {
+  const verify = (fresh: boolean): Promise<void> => {
     verifying ??= (async () => {
       try {
-        const c = await getClient();
-        await c.ready();
-        lastError = undefined;
+        if (!client) client = await createClient();
+        else if (fresh) await client.reverify();
+        else await client.ensureVerified();
+        lastFailure = undefined;
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+        lastFailure = err;
+        const reason = err instanceof Error ? err.message : String(err);
         throw new ConfidentialInferenceError(
           "tinfoil",
-          `Tinfoil enclave verification failed, so nothing was sent: ${lastError}`,
+          `Tinfoil enclave verification failed, so nothing was sent: ${reason}`,
           { cause: err },
         );
       } finally {
@@ -295,27 +396,37 @@ export const tinfoilChannelFactory: ConfidentialChannelFactory = (config, networ
 
   return {
     ready(signal) {
-      return untilAborted(verify(), signal);
+      return untilAborted(verify(false), signal);
     },
     async reverify() {
       await verifying?.catch(() => {});
-      client?.reset();
-      await verify();
+      await verify(true);
     },
     async fetch(url, init) {
       await this.ready(init?.signal);
-      // A path, not an absolute URL: the SDK resolves it against the enclave
-      // it verified, including one it moves to after re-verifying when the
-      // enclave's keys rotate mid-request.
+      // Only the path and query are kept: the request goes to the enclave the
+      // client verified, wherever the backend's own base URL points.
       const source = new URL(url);
-      return client!.fetch(`${source.pathname}${source.search}`, init);
+      const target = new URL(`${source.pathname.slice(1)}${source.search}`, client!.baseURL);
+      return client!.fetch(target, init);
     },
     attestation() {
-      const doc: TinfoilVerificationDocument = client?.getVerificationDocument() ?? {
-        configRepo,
-        steps: {},
-      };
-      return summarizeTinfoilVerification(doc, configRepo, lastError);
+      // A verification that requests are bound to now outranks a later
+      // attempt that failed without discarding it, such as a network error.
+      const current = client?.currentVerification();
+      if (current) return summarizeTinfoilVerification(current.toJSON(), configRepo);
+      const attempt = client?.lastVerificationAttempt();
+      const failure = lastFailure ?? attempt?.error;
+      if (failure !== undefined) {
+        return summarizeTinfoilVerification(
+          rejectedReport(failure),
+          configRepo,
+          failure instanceof Error ? failure.message : String(failure),
+        );
+      }
+      // An expired verification still stands as the latest evidence: the
+      // client verifies again before it sends the next request.
+      return summarizeTinfoilVerification(attempt?.report?.toJSON(), configRepo);
     },
   };
 };
@@ -424,7 +535,7 @@ export function confidentialAttestation(
   const channel = channels.get(channelKey(config));
   if (channel) return channel.attestation();
   const configRepo = config.configRepo ?? TINFOIL_ROUTER_REPO;
-  return summarizeTinfoilVerification({ configRepo, steps: {} }, configRepo);
+  return summarizeTinfoilVerification(undefined, configRepo);
 }
 
 /**

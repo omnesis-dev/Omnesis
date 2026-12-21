@@ -493,11 +493,10 @@ const backendKeyStatusCommand = defineCommand({
 // ── backend attestation ──────────────────────────────────────────────
 
 const STEP_LABELS: Record<string, string> = {
-  fetchDigest: "signed release of the enclave's code found",
-  verifyCode: "release signature and provenance checked",
-  verifyEnclave: "hardware attestation report checked",
-  compareMeasurements: "running code matches the release",
-  verifyCertificate: "enclave keys are the attested ones",
+  envelope: "attestation document answers this gateway's fresh challenge",
+  provenance: "release signature and provenance checked",
+  quote: "hardware attestation report checked",
+  policy: "running code matches the release, and the enclave keys are the attested ones",
 };
 
 const backendAttestationCommand = defineCommand({
