@@ -146,21 +146,20 @@ private struct DesktopWindowAppearance: NSViewRepresentable {
 
     final class View: NSView {
         var preferredAppearance: NSAppearance.Name?
+        private var observation: NSKeyValueObservation?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            applyAppearance()
-        }
-
-        override func viewDidChangeEffectiveAppearance() {
-            super.viewDidChangeEffectiveAppearance()
-            // The scene can clear the native window override without changing the stored
-            // preference. Reconcile after AppKit finishes propagating the change, using
-            // the latest selection and only while still attached to the same window.
-            guard let window, let preferredAppearance, window.appearance?.name != preferredAppearance else { return }
-            Task { @MainActor [weak self, weak window] in
-                guard let self, self.window === window else { return }
-                applyAppearance()
+            observation?.invalidate()
+            // SwiftUI can keep this view light while the scene clears the window override.
+            // Observe the override itself, even if clearing it leaves the effective color unchanged.
+            observation = window?.observe(\.appearance, options: [.new]) { [weak self] window, _ in
+                Task { @MainActor [weak self, weak window] in
+                    guard let self, let window, self.window === window, self.preferredAppearance != nil else { return }
+                    self.applyAppearance()
+                }
             }
+            applyAppearance()
         }
 
         func applyAppearance() {

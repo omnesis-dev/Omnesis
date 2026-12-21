@@ -177,6 +177,15 @@ final class DesktopDesignSystemTests: XCTestCase {
                     mounted.observation.scheme == .light
             }
 
+            // Clearing the override can even leave the effective appearance unchanged.
+            // The explicit preference must still be present before the next system change.
+            NSApp.appearance = try XCTUnwrap(NSAppearance(named: .aqua))
+            mounted.window.appearance = nil
+            try await wait(mounted, phase: .explicitHeldAcrossAmbientChange, mode: .light) {
+                mounted.window.appearance?.bestMatch(from: [.aqua, .darkAqua]) == .aqua
+            }
+            NSApp.appearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+
             // Reproduce a native scene refresh without changing the user's selection.
             mounted.window.appearance = nil
             try await wait(mounted, phase: .explicitHeldAcrossAmbientChange, mode: .light) {
