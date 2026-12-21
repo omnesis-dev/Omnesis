@@ -934,6 +934,13 @@ private final class IntentHarness {
     }
 
     func assertMessages(_ fixture: ScriptedAgentFixture, session: String, texts: [String]) async throws {
+        // The optimistic bubble clears the composer before the session exists.
+        // Wait for the actual submission, preserving immediate checks for absent requests.
+        if !texts.isEmpty {
+            try await wait {
+                try await self.requests(fixture).filter { $0.method == "POST" && $0.path.hasSuffix("/messages") }.count >= texts.count
+            }
+        }
         let observed = try await requests(fixture)
         let messages = observed.filter { $0.method == "POST" && $0.path.hasSuffix("/messages") }
         XCTAssertEqual(messages.count, texts.count)
