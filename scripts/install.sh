@@ -89,8 +89,9 @@
 #
 # Flags (env-var equivalents in parens):
 #   --recommend                    print local options without making changes
-#   --method npm|brew|apt          install from a configured package manager
-#                                  on a fresh host, then run setup as this user
+#   --method npm|brew|apt          install on a fresh host and run setup as this
+#                                  user. brew adds the official tap, apt adds
+#                                  the signed repository and updates indexes
 #   --method auto|package|source   (OMNESIS_INSTALL_METHOD, default source;
 #                                  auto prefers the package when the registry
 #                                  serves it and falls back to source)
@@ -212,10 +213,10 @@
 #                                  optional choices take their safe default and
 #                                  required choices fail with the flag they need
 #
-# Security posture: runs as your user, except optional Linux prerequisites and
-# Tailscale operator setup that need sudo/doas. `--hardened` prints the root
-# command it needs and runs none. Read the script before piping it to sh; that's always
-# the right instinct.
+# Security posture: runs as your user, except APT installation, optional Linux
+# prerequisites and Tailscale operator setup that need sudo/doas. `--hardened`
+# prints the root command it needs and runs none. Read the script before
+# piping it to sh.
 #
 # Everything is wrapped in main() invoked on the last line, so a truncated
 # download executes nothing.
@@ -10134,27 +10135,65 @@ recommend_install() {
     [ -r "$OS_RELEASE" ] || OS_RELEASE="${OMNESIS_TEST_HOST_ROOT:-}/usr/lib/os-release"
     if command -v apt-get >/dev/null 2>&1 &&
        grep -Eq "^ID=(debian|ubuntu|'debian'|'ubuntu'|\"debian\"|\"ubuntu\")$" "$OS_RELEASE" 2>/dev/null; then
-      info "With administrator access and the signed Omnesis repository configured, use --method apt."
+      info "With administrator access, use --method apt to add the signed repository and install."
     fi
   elif find_brew >/dev/null; then
-    info "With the Omnesis tap configured, use --method brew."
+    info "Use --method brew to install from the official tap."
   fi
   if node_install_compatible && (unset -f npm; command -v npm >/dev/null); then
     info "With a writable npm prefix, use --method npm."
   elif [ "$PLATFORM" = linux ] && find_brew >/dev/null; then
-    info "With the Omnesis tap configured, use --method brew."
+    info "Use --method brew to install from the official tap."
   fi
   info "Check package availability in the release notes. The default is --method source."
 }
 
-# Acquisition only. Never add a tap, trust a repository key or redirect a
-# service here. The package's own command performs all role-specific setup.
+# Keep the key scoped to one source. Do not replace locally managed repository
+# files, including on a retry after an interrupted install.
+configure_omnesis_apt() (
+  repo=https://packages.omnesis.dev/apt
+  expected=30DB5803413C8067391EAA2C627DB0372D90AE81
+  keyring=/etc/apt/keyrings/omnesis-archive-keyring.gpg
+  source_file=/etc/apt/sources.list.d/omnesis.sources
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  export GNUPGHOME="$tmp"
+  download_https_script "$repo/omnesis-archive-keyring.gpg" "$tmp/key" ||
+    fail "Could not download the Omnesis APT signing key."
+  gpg --batch --no-autostart --import "$tmp/key"
+  gpg --batch --no-autostart --with-colons --list-keys > "$tmp/list"
+  actual=$(awk -F: '$1=="pub" {primary=1} $1=="fpr" && primary {print $10; primary=0}' "$tmp/list")
+  [ "$actual" = "$expected" ] || fail "Unexpected Omnesis signing key. Check the installation guide before continuing."
+  gpg --batch --no-autostart --export "$expected" > "$tmp/keyring"
+  [ -s "$tmp/keyring" ] || fail "Could not export the verified APT signing key."
+  printf '%s\n' 'Types: deb' "URIs: $repo" 'Suites: stable' \
+    'Components: main' 'Architectures: amd64 arm64' \
+    "Signed-By: $keyring" > "$tmp/source"
+
+  for dest in "$keyring" "$source_file"; do
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+      case "$dest" in "$keyring") file=keyring ;; *) file=source ;; esac
+      [ -f "$dest" ] && [ ! -L "$dest" ] && cmp -s "$tmp/$file" "$dest" ||
+        fail "Existing $dest differs from the official configuration. Review it before installing with APT."
+    fi
+  done
+  if [ ! -e "$keyring" ]; then
+    [ -d "${keyring%/*}" ] || run_privileged install -d -m 0755 "${keyring%/*}"
+    run_privileged install -m 0644 "$tmp/keyring" "$keyring"
+  fi
+  if [ ! -e "$source_file" ]; then
+    run_privileged install -m 0644 "$tmp/source" "$source_file"
+  fi
+  apt_get update --error-on=any || fail "Could not refresh APT indexes. Check the repository errors above."
+)
+
+# Acquisition only. The package's command performs all role-specific setup.
 install_prebuilt() {
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --method) [ "$2" = "$METHOD" ] || fail "Choose one installation method."; shift 2 ;;
       --gateway-only|--collector|--dry-run|--no-prompt|--no-model|--no-service) shift ;;
-      --gateway-url|--trust-fingerprint|--code-file|--port) shift 2 ;;
+      --gateway-url|--trust-fingerprint|--code-file|--port|--keyring-passphrase-file) shift 2 ;;
       *) fail "Unsupported package option $1. Install the package directly and run omnesis setup --help." ;;
     esac
   done
@@ -10162,6 +10201,14 @@ install_prebuilt() {
   case "$DRY_RUN:$NO_PROMPT" in 0:0|0:1|1:0|1:1) ;; *) fail "Dry-run and prompt settings must be 0 or 1." ;; esac
   [ "$COLLECTOR$DOCKER_GATEWAY_ONLY" != 11 ] || fail "Choose either --collector or --gateway-only."
   valid_gateway_port "$GATEWAY_PORT" || fail "Invalid --port."
+  if [ "$KEYRING_PASSPHRASE_FLAG" = 1 ]; then
+    case "$KEYRING_PASSPHRASE_FILE" in
+      /*) ;;
+      *) fail "--keyring-passphrase-file requires an absolute path." ;;
+    esac
+    [ -f "$KEYRING_PASSPHRASE_FILE" ] && [ -r "$KEYRING_PASSPHRASE_FILE" ] ||
+      fail "--keyring-passphrase-file must name a readable file."
+  fi
   HEADLESS_ROLE=both
   if [ "$COLLECTOR" = 1 ]; then
     HEADLESS_ROLE=collector
@@ -10181,10 +10228,10 @@ install_prebuilt() {
   case "$METHOD" in
     apt)
       [ "$PLATFORM" = linux ] && command -v apt-get >/dev/null || fail "APT requires Linux with apt-get."
-      info "Install omnesis from your configured APT repositories using apt-get with administrator privileges." ;;
+      info "Verify the Omnesis signing key, add the signed APT repository, update APT indexes and install omnesis with administrator privileges." ;;
     brew)
-      BREW="$(find_brew)" || fail "Homebrew is required. Configure the Omnesis tap first."
-      info "Run brew install --formula omnesis-dev/tap/omnesis after adding the official tap." ;;
+      BREW="$(find_brew)" || fail "Homebrew is required. Install Homebrew first."
+      info "Run brew install --formula omnesis-dev/tap/omnesis to install from the official tap." ;;
     npm)
       node_install_compatible && (unset -f npm; command -v npm >/dev/null) || fail "Use supported Node and npm with a writable global prefix."
       info "Run npm install -g --ignore-scripts @omnesis/omnesis." ;;
@@ -10197,12 +10244,17 @@ install_prebuilt() {
       OMNESIS_BIN=/usr/bin/omnesis
       [ ! -e "$OMNESIS_BIN" ] && [ ! -L "$OMNESIS_BIN" ] || fail "An APT command already exists."
       resolve_sudo || fail "Install the package through APT as an administrator, then run omnesis setup as your user."
+      if ! command -v curl >/dev/null || ! command -v gpg >/dev/null; then
+        info "Install curl and gpg from your distribution to verify the repository."
+        apt_get update --error-on=any
+        apt_get install --no-remove -y curl gpg ca-certificates
+      fi
+      configure_omnesis_apt
       apt_get install --no-upgrade --no-remove -y omnesis || fail "Check the signed Omnesis repository and apt update." ;;
     brew)
       PREFIX_DIR="$("$BREW" --prefix)" || fail "Unable to identify the Homebrew prefix."
       OMNESIS_BIN="$PREFIX_DIR/bin/omnesis"
       [ ! -e "$OMNESIS_BIN" ] && [ ! -L "$OMNESIS_BIN" ] || fail "An Omnesis command already exists under Homebrew."
-      "$BREW" tap | grep -Fxq 'omnesis-dev/tap' || fail "Review and add the official tap with: brew tap omnesis-dev/tap"
       "$BREW" install --formula omnesis-dev/tap/omnesis || fail "Check the Omnesis tap."
       [ "$OMNESIS_BIN" -ef "$PREFIX_DIR/opt/omnesis/bin/omnesis" ] || fail "Homebrew did not link the Omnesis formula." ;;
     npm)
@@ -10227,10 +10279,17 @@ install_prebuilt() {
   [ "$PAIR_GATEWAY_URL_FLAG" = 0 ] || set -- "$@" --gateway-url "$PAIR_GATEWAY_URL"
   [ "$PAIR_FINGERPRINT_FLAG" = 0 ] || set -- "$@" --trust-fingerprint "$PAIR_FINGERPRINT"
   [ "$PAIR_CODE_FILE_FLAG" = 0 ] || set -- "$@" --code-file "$PAIR_CODE_FILE"
+  [ "$KEYRING_PASSPHRASE_FLAG" = 0 ] || set -- "$@" --keyring-passphrase-file "$KEYRING_PASSPHRASE_FILE"
   [ "$NO_PROMPT" = 0 ] || set -- "$@" --no-prompt
   [ "$NO_SERVICE_FLAG" = 0 ] || set -- "$@" --no-service
   [ "$WANT_MODEL" = 1 ] || set -- "$@" --no-model
-  "$OMNESIS_BIN" "$@"
+  # Under curl | sh the CLI would see piped stdin and suppress required
+  # setup questions, even though the operator has a controlling terminal.
+  if is_promptable; then
+    "$OMNESIS_BIN" "$@" </dev/tty
+  else
+    "$OMNESIS_BIN" "$@" </dev/null
+  fi
 }
 
 # A staging build is deliberately narrower than installation. Requiring
