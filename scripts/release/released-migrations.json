@@ -115,6 +115,41 @@
         "2026-12-18-mcp-elicitation",
         "2026-12-20-agent-app-approvals"
       ]
+    },
+    "v0.10.1": {
+      "numberedHead": 225,
+      "keyed": [
+        "2026-12-01-sync-cursor-compat-keys",
+        "2026-12-02-realtime-calling-lab",
+        "2026-12-02-mcp-watch-events",
+        "2026-12-02-watch-firing-delivery",
+        "2026-12-02-watch-agent-hosts",
+        "2026-12-03-watch-hooks",
+        "2026-12-03-mcp-event-streams",
+        "2026-12-03-watch-instructions",
+        "2026-12-03-snapshot-membership-coverage",
+        "2026-12-03-staged-membership-inventories",
+        "2026-12-03-approval-hook-attribution",
+        "2026-12-04-watch-lifecycle-events",
+        "2026-12-04-watch-approval-notification-readiness",
+        "2026-12-02-document-deletions",
+        "2026-12-06-watch-decision-audit",
+        "2026-12-07-watch-activity-by-watch",
+        "2026-12-06-source-version-declarations",
+        "2026-12-06-source-filter-lists",
+        "2026-12-06-source-version",
+        "2026-12-06-inventory-full-read",
+        "2026-12-06-source-filters",
+        "2026-12-06-document-filter-values",
+        "2026-12-08-source-filters-lab",
+        "2026-12-09-filter-list-equivalence",
+        "2026-12-09-filter-identifier-projection",
+        "2026-12-09-retained-sync-cursor",
+        "2026-12-14-document-items",
+        "2026-12-16-mcp-event-polls",
+        "2026-12-18-mcp-elicitation",
+        "2026-12-20-agent-app-approvals"
+      ]
     }
   },
   "forks": {}
