@@ -514,6 +514,16 @@ final class DesktopStore {
         }
     }
 
+    func releaseErasedHelper() async throws {
+        guard state.retired == true, let selected = runtime.selectedRuntime else {
+            throw DesktopDataUsageLease.Failure.blocked
+        }
+        // Unregistering the login item may already have stopped the helper. Establish a
+        // verified idle owner in either case, then release it through the signed channel.
+        try await DesktopBackgroundObserver.ensureRunning(appBundle: Bundle.main.bundleURL, runtime: selected)
+        try await DesktopBackgroundRebind.releaseAfterErase(epoch: selected.lastPathComponent)
+    }
+
     func prepareHome(in parent: URL?) {
         guard !busy, state.phase == .welcome || state.phase == .chooseHome else { return }
         guard let parent else { createHome()

@@ -6,6 +6,38 @@ import Foundation
 import XCTest
 
 final class LibraryLocationTests: XCTestCase {
+    func testErasedDefaultProfileStaysPinnedToItsGeneration() throws {
+        let fm = FileManager.default
+        let temporary = try DesktopCanonicalPath.resolve(fm.temporaryDirectory.path)
+        let home = URL(fileURLWithPath: temporary, isDirectory: true).appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: home) }
+        XCTAssertTrue(DesktopLibraryLocation.canSelect(home: home))
+        let profile = try DesktopBackgroundManagedProfile.current(home: home)
+        let control = URL(fileURLWithPath: profile.configDir + ".bootstrap")
+        try fm.createDirectory(at: control, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let receipt = control.appendingPathComponent("retirement.json")
+        func write(_ phase: String, instance: String) throws {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "version": 1, "owner": "omnesis-desktop", "instance": instance, "secretService": profile.secretService,
+                "mode": "erase-data", "phase": phase,
+            ])
+            try data.write(to: receipt)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: receipt.path)
+        }
+        try write("keyCleanupPending", instance: profile.instance)
+        XCTAssertFalse(try profile.completedErase())
+        try write("complete", instance: "other")
+        XCTAssertFalse(try profile.completedErase())
+        try write("complete", instance: profile.instance)
+        XCTAssertTrue(try profile.completedErase())
+        try Data("{}".utf8).write(to: control.appendingPathComponent("generation.json"))
+        XCTAssertFalse(DesktopLibraryLocation.canSelect(home: home))
+        XCTAssertThrowsError(try DesktopLibraryLocation.select(parent: home, home: home))
+        try fm.createDirectory(at: URL(fileURLWithPath: profile.configDir), withIntermediateDirectories: false)
+        XCTAssertFalse(try profile.completedErase())
+    }
+
     func testSelectionPersistsAndFailsClosedOnReplacement() throws {
         let fm = FileManager.default
         let temporary = try DesktopCanonicalPath.resolve(fm.temporaryDirectory.path)
