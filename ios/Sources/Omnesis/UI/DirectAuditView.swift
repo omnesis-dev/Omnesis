@@ -133,7 +133,7 @@ struct DirectTranscriptEventRow: View {
                         .foregroundStyle(Theme.textMuted)
                 }
             } else {
-                PrivacyLoadingRow(label: "Loading call…")
+                LoadingSkeleton(style: .detail, label: "Loading call…")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -262,7 +262,8 @@ struct DirectTranscriptView: View {
     @ViewBuilder
     private var content: some View {
         if loading, events.isEmpty {
-            PrivacyLoadingRow(label: "Loading transcript…")
+            LoadingSkeleton(style: .list, label: "Loading transcript…")
+                .frame(maxHeight: .infinity, alignment: .top)
         } else if unsupported, events.isEmpty {
             PrivacyEmptyState(
                 symbol: "arrow.triangle.2.circlepath",

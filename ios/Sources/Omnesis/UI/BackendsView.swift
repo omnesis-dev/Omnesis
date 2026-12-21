@@ -66,9 +66,7 @@ struct BackendsView: View {
     @ViewBuilder
     private var content: some View {
         if loading, overview == nil, loadError == nil {
-            ProgressView()
-                .tint(Theme.accent)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingSkeleton(style: .cards).page
         } else if let loadError, overview == nil {
             ScrollView {
                 GatewayErrorView(

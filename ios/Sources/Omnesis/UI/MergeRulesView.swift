@@ -43,8 +43,7 @@ struct MergeRulesView: View {
     @ViewBuilder
     private var content: some View {
         if loading, identities.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingSkeleton(style: .list).page
         } else if let loadError, identities.isEmpty {
             GatewayErrorView(
                 context: "load merge rules",

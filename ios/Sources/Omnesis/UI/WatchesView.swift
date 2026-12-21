@@ -283,7 +283,7 @@ struct WatchesListContent: View {
             if let loadError, sections.isEmpty {
                 GatewayErrorView(context: "load watches", error: loadError, onRetry: onRetry)
             } else if loading, sections.isEmpty {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingSkeleton(style: .list).page
             } else if sections.isEmpty {
                 WatchesEmptyState()
             } else {

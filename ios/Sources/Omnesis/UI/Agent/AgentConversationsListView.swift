@@ -34,9 +34,7 @@ struct AgentConversationsList: View {
         let items = store.agent.conversations
         Group {
             if items.isEmpty, store.agent.conversationsLoading {
-                ProgressView()
-                    .tint(Theme.accent)
-                    .frame(maxWidth: .infinity, minHeight: 200)
+                LoadingSkeleton(style: .compact, label: "Loading conversations…").padding(Theme.Spacing.lg)
             } else if let error = store.agent.conversationsError, items.isEmpty {
                 GatewayErrorView(
                     context: "load conversations",

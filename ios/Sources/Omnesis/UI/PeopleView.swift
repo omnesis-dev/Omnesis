@@ -72,8 +72,7 @@ struct PeopleView: View {
     @ViewBuilder
     private var content: some View {
         if loading, people.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingSkeleton(style: .people).page
         } else if let loadError, people.isEmpty {
             GatewayErrorView(
                 context: "load people",
@@ -635,7 +634,7 @@ struct MergeShortcutPill: View {
 }
 
 /// Tiny wrapper that hands `PeopleView` an already-populated state so
-/// the preview shows the full layout instead of the loading spinner.
+/// the preview shows the full layout instead of the loading rows.
 @available(iOS 17.0, *)
 struct PeoplePreviewWrapper: View {
     @State private var people: [PersonSummary] = PreviewMocks.peopleSummaries

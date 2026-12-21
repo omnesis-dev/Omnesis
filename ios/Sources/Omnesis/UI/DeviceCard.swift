@@ -279,12 +279,7 @@ struct DeviceCard: View {
                     cliFootnote
                 }
             } else {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("Loading tokens…")
-                        .scaledFont(size: 12)
-                        .foregroundStyle(Theme.textMuted)
-                }
+                LoadingSkeleton(style: .compact, count: 2, label: "Loading tokens…")
             }
         }
     }

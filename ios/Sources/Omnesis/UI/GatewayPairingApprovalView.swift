@@ -49,7 +49,9 @@ struct GatewayPairingApprovalView: View {
                         .listRowBackground(Theme.bgSecondary)
                         .accessibilityIdentifier("tailscaleJoin.notice")
                 }
-                if nothingWaiting {
+                if readingRequests, model.requests.isEmpty, tailscaleModel.requests.isEmpty {
+                    LoadingSkeleton(style: .cards, count: 2).listRowBackground(Color.clear)
+                } else if nothingWaiting {
                     Text(PairingApprovalPresentation.empty)
                         .foregroundStyle(Theme.textSecondary)
                         .listRowBackground(Color.clear)
@@ -85,7 +87,11 @@ struct GatewayPairingApprovalView: View {
                 }
             }
             .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
-            .overlay { if model.busy || (tailscaleModel.busy && !tailscaleModel.loaded) { ProgressView() } }
+            .overlay {
+                if readingRequests, !model.requests.isEmpty || !tailscaleModel.requests.isEmpty {
+                    ProgressView()
+                }
+            }
             .task { await refresh() }
             .refreshable { await refresh() }
             .onDisappear {
@@ -117,6 +123,10 @@ struct GatewayPairingApprovalView: View {
         let kind = GatewayErrorView.classify(error)
         return Label(kind.title, systemImage: kind.symbol).foregroundStyle(kind.tint)
             .listRowBackground(Theme.bgSecondary)
+    }
+
+    private var readingRequests: Bool {
+        model.busy || (tailscaleModel.busy && !tailscaleModel.loaded)
     }
 
     /// Nothing waits, and every kind this sheet asks about has answered without failing.

@@ -151,14 +151,7 @@ struct DailyBriefFooter: View {
     private var content: some View {
         switch state {
         case .loading:
-            HStack(spacing: 8) {
-                ProgressView()
-                    .controlSize(.mini)
-                Text("Loading what this brief was based on…")
-            }
-            .font(.footnote)
-            .foregroundStyle(Theme.textMuted)
-            .accessibilityElement(children: .combine)
+            LoadingSkeleton(style: .compact, count: 2, label: "Loading what this brief was based on…")
         case .failed:
             HStack(spacing: 4) {
                 Text("Couldn't load —")

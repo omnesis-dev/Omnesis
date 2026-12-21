@@ -104,18 +104,12 @@ func sourceFilterResyncStartingText(_ sourceName: String) -> String {
     String(localized: "Resyncing \(sourceName)…")
 }
 
-/// A spinner and "Loading…", or what is being waited for, while the account's fields, a page of its items or
-/// another page's answer are on their way.
+/// Placeholder for the account's fields, a page of items or another page's answer.
 struct SourceFilterLoadingLine: View {
     var text = String(localized: "Loading…")
 
     var body: some View {
-        HStack(spacing: 10) {
-            AccessCountingSpinner()
-            Text(text).accessText(.rowSecondary, color: AccessUI.secondary)
-        }
-        .frame(minHeight: 44)
-        .accessibilityElement(children: .combine)
+        LoadingSkeleton(style: .compact, count: 2, label: text).frame(minHeight: 44)
     }
 }
 

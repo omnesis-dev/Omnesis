@@ -52,7 +52,7 @@ struct LabView: View {
                     description: Text("Start the gateway in experimental mode to explore Lab features.")
                 )
             } else {
-                ProgressView("Loading Omnesis Lab…")
+                LoadingSkeleton(style: .cards, label: "Loading Omnesis Lab…").page
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
