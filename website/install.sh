@@ -6,7 +6,10 @@
 #
 #   curl -fsSL https://omnesis.dev/install.sh | sh
 #
-# What it does, in order:
+# A fresh interactive run without arguments asks which installation method
+# to use. Pass a flag to skip that menu. Automation still defaults to source.
+#
+# What a source install does, in order:
 #   1. Detect OS/arch (macOS + Linux; everything else gets an honest refusal).
 #   2. Ensure Node >=24.22.1 <25 or >=26.12.1.
 #      Uses Homebrew on macOS, NodeSource via apt/dnf on Linux, or the
@@ -88,6 +91,7 @@
 # for either required choice instead of accepting a silent default.
 #
 # Flags (env-var equivalents in parens):
+#   --source                       same as --method source
 #   --recommend                    print local options without making changes
 #   --method npm|brew|apt          install on a fresh host and run setup as this
 #                                  user. brew adds the official tap, apt adds
@@ -6019,7 +6023,7 @@ docker_cli_off_path() {
   return 1
 }
 
-ensure_docker() {
+ensure_compose() {
   if ! command -v docker >/dev/null 2>&1; then
     DOCKER_CLI_FOUND="$(docker_cli_off_path)" || \
       fail "--docker needs Docker, which is not installed. Install it from https://docs.docker.com/get-docker/ and re-run."
@@ -6038,6 +6042,10 @@ ensure_docker() {
   docker compose version >/dev/null 2>&1 || \
     fail "--docker needs Docker Compose v$DOCKER_COMPOSE_MIN or later (the 'docker compose' subcommand). Update Docker or install the compose plugin."
   docker_require_compose_version
+}
+
+ensure_docker() {
+  ensure_compose
   DOCKER_INFO_ERROR="$(docker info 2>&1 >/dev/null)" || docker_daemon_failure "$DOCKER_INFO_ERROR"
 }
 
@@ -6057,7 +6065,7 @@ docker_daemon_failure() {
 # profile or the health condition the collector waits on. A version string
 # this cannot read (a vendor build) is let through rather than refused.
 docker_require_compose_version() {
-  COMPOSE_VERSION="$(docker compose version --short 2>/dev/null | sed -n '1s/^[vV]//p')"
+  COMPOSE_VERSION="$(docker compose version --short 2>/dev/null | sed -n '1{s/^[vV]//;p;}')"
   COMPOSE_CORE="$(printf '%s' "$COMPOSE_VERSION" | sed -n 's/^\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*$/\1 \2 \3/p')"
   [ -n "$COMPOSE_CORE" ] || return 0
   # shellcheck disable=SC2086
@@ -10030,7 +10038,18 @@ set_harness_role() {
 parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
-      --method)     METHOD="$2"; METHOD_FLAG=1; shift 2 ;;
+      --method|--source)
+        if [ "$1" = --source ]; then
+          REQUESTED_METHOD=source
+          shift
+        else
+          [ "$#" -ge 2 ] || fail "--method requires an installation method."
+          REQUESTED_METHOD="$2"
+          shift 2
+        fi
+        [ "$METHOD_FLAG" = 0 ] || [ "$METHOD" = "$REQUESTED_METHOD" ] || fail "Choose one installation method."
+        METHOD="$REQUESTED_METHOD"
+        METHOD_FLAG=1 ;;
       --channel)    CHANNEL="$2"; shift 2 ;;
       --registry)   REGISTRY="$2"; shift 2 ;;
       --version)    PIN_VERSION="$2"; shift 2 ;;
@@ -10118,6 +10137,68 @@ has_installation() {
     command -v omnesis >/dev/null 2>&1
 }
 
+apt_distribution() {
+  # APT can be installed on other distributions. Read the distribution ID
+  # without executing the contents of the release file.
+  OS_RELEASE="${OMNESIS_TEST_HOST_ROOT:-}/etc/os-release"
+  [ -r "$OS_RELEASE" ] || OS_RELEASE="${OMNESIS_TEST_HOST_ROOT:-}/usr/lib/os-release"
+  command -v apt-get >/dev/null 2>&1 &&
+    grep -Eq "^ID=(debian|ubuntu|'debian'|'ubuntu'|\"debian\"|\"ubuntu\")$" "$OS_RELEASE" 2>/dev/null
+}
+
+# Probe only the local tools. The selected path still performs its own checks
+# (including the Docker daemon connection) before making any changes.
+npm_available_for_install() (
+  unset -f npm
+  command -v npm >/dev/null && node_install_compatible || return 1
+  prefix=$(npm_config_update_notifier=false npm_config_logs_max=0 npm prefix -g) || return 1
+  case "$prefix" in /*) ;; *) return 1 ;; esac
+  package_prefix_layout_is_safe "$prefix" && package_prefix_directories_are_writable "$prefix"
+)
+
+choose_install_method() {
+  set --
+  if (ensure_supported_linux_libc) >/dev/null 2>&1; then
+    if [ "$(id -u)" != 0 ] && { [ "$PLATFORM" != linux ] || getconf GNU_LIBC_VERSION >/dev/null 2>&1; }; then
+      if [ "$PLATFORM" = linux ] && apt_distribution && (resolve_sudo); then set -- "$@" apt; fi
+      if find_brew >/dev/null; then set -- "$@" brew; fi
+      if npm_available_for_install >/dev/null 2>&1; then set -- "$@" npm; fi
+    fi
+    set -- "$@" source
+  fi
+  if (ensure_compose) >/dev/null 2>&1; then set -- "$@" docker; fi
+  [ "$#" -gt 0 ] || fail "No supported installation method found. Install Docker with Compose v$DOCKER_COMPOSE_MIN or later and rerun."
+
+  {
+    echo "How would you like to install Omnesis?"
+    number=0
+    for option do
+      number=$((number + 1))
+      case "$option" in
+        apt) description="Add the signed APT repository and install as administrator" ;;
+        brew) description="Install with Homebrew from the official tap" ;;
+        npm) description="Install the npm package globally" ;;
+        source) description="Build from the latest stable source release" ;;
+        docker) description="Run with Docker Compose" ;;
+      esac
+      printf '  %s) %s — %s\n' "$number" "$option" "$description"
+    done
+  } >/dev/tty
+  reply=$(ask_tty "Enter a number or method name (Enter or q cancels): ")
+  case "$reply" in
+    ""|q|Q) info "Installation cancelled."; exit 0 ;;
+  esac
+  number=0
+  for option do
+    number=$((number + 1))
+    if [ "$reply" = "$number" ] || [ "$reply" = "$option" ]; then
+      SELECTED_METHOD=$option
+      return 0
+    fi
+  done
+  fail "Invalid choice. Rerun and choose a listed installation method."
+}
+
 recommend_install() {
   detect_platform
   if has_installation; then
@@ -10129,12 +10210,7 @@ recommend_install() {
       info "Prebuilt packages require glibc 2.35 or newer on Linux. Consider --docker."
       return
     fi
-    # APT can be installed on other distributions. Read the distribution ID
-    # without executing the contents of the release file.
-    OS_RELEASE="${OMNESIS_TEST_HOST_ROOT:-}/etc/os-release"
-    [ -r "$OS_RELEASE" ] || OS_RELEASE="${OMNESIS_TEST_HOST_ROOT:-}/usr/lib/os-release"
-    if command -v apt-get >/dev/null 2>&1 &&
-       grep -Eq "^ID=(debian|ubuntu|'debian'|'ubuntu'|\"debian\"|\"ubuntu\")$" "$OS_RELEASE" 2>/dev/null; then
+    if apt_distribution; then
       info "With administrator access, use --method apt to add the signed repository and install."
     fi
   elif find_brew >/dev/null; then
@@ -10145,7 +10221,7 @@ recommend_install() {
   elif [ "$PLATFORM" = linux ] && find_brew >/dev/null; then
     info "Use --method brew to install from the official tap."
   fi
-  info "Check package availability in the release notes. The default is --method source."
+  info "To build from source, use --method source."
 }
 
 # Keep the key scoped to one source. Do not replace locally managed repository
@@ -10357,6 +10433,19 @@ main() {
     [ "$#" = 1 ] || fail "--recommend takes no other arguments."
     recommend_install
     return 0
+  fi
+  # Preserve reruns, scripted invocations and the package's own setup adapter.
+  if [ "$#" = 0 ] && [ "$SETUP_INSTALLED$DRY_RUN$EDGE$SOURCE_DIR_EXPLICIT" = 0000 ] &&
+     [ -z "${OMNESIS_INSTALL_METHOD:-}${OMNESIS_INSTALL_CHANNEL:-}$REGISTRY${OMNESIS_REPO_URL:-}" ] &&
+     [ ! -e "$SOURCE_DIR/.git" ] && is_promptable; then
+    detect_platform >/dev/null
+    if ! has_installation && ! { [ "$PLATFORM" = linux ] && systemd_available && dedicated_gateway_installed; }; then
+      choose_install_method
+      case "$SELECTED_METHOD" in
+        docker) set -- --docker ;;
+        *) set -- --method "$SELECTED_METHOD" ;;
+      esac
+    fi
   fi
   parse_args "$@"
   case "$METHOD" in

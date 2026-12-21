@@ -43,6 +43,19 @@ function run(args, env = {}) {
   });
 }
 
+function pipedInstall(input, flags = "", env = {}) {
+  return spawnSync(
+    "/usr/bin/script",
+    ["-qec", `cat scripts/install.sh | /bin/sh -s -- ${flags}`, "/dev/null"],
+    {
+      env: { HOME: home, PATH: bin, OMNESIS_TEST_HOST_ROOT: home, SHELL: "/bin/sh", ...env },
+      encoding: "utf8",
+      input,
+      timeout: 10000,
+    },
+  );
+}
+
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "omnesis prebuilt-"));
   bin = join(home, "tools");
@@ -101,6 +114,103 @@ ln -s "$HOME/tools/installed" "$HOME/lib/node_modules/@omnesis/omnesis/bin/omnes
   );
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+describe.skipIf(process.platform !== "linux" || !existsSync("/usr/bin/script"))(
+  "fresh interactive method selection",
+  () => {
+    test.each([
+      ["1", "Darwin", "brew", "install --formula omnesis-dev/tap/omnesis"],
+      ["npm", "Linux", "npm", "@omnesis/omnesis"],
+    ])("routes %s on %s through %s and setup", (answer, OS, method, command) => {
+      const result = pipedInstall(answer + "\n", "", { OS });
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain(") " + method + " ");
+      expect(result.stdout.includes(") apt ")).toBe(OS === "Linux");
+      expect(result.stdout).toContain(") source ");
+      expect(result.stdout).not.toContain(") docker ");
+      expect(readFileSync(join(home, "manager"), "utf8")).toContain(command);
+      expect(readFileSync(join(home, "setup"), "utf8")).toContain("setup\n--role\nboth\n");
+    });
+    test.each(["\n", "q\n", "\x04", "99\n"])("stops without acquiring on %j", (input) => {
+      const result = pipedInstall(input);
+      expect(result.status, result.stdout + result.stderr).toBe(input === "99\n" ? 1 : 0);
+      expect(result.stdout).toMatch(/cancelled|Invalid choice/u);
+      for (const name of ["manager", "setup", ".config", "omnesis"]) {
+        expect(existsSync(join(home, name))).toBe(false);
+      }
+    });
+    test.each(["2.24.0", "2.23.0", "v2.22.3"])(
+      "filters unavailable tools with Compose %s",
+      (version) => {
+        rmSync(join(bin, "sudo"));
+        stub("npm", 'echo "$HOME/nonexistent"');
+        stub(
+          "docker",
+          `[ "$1 $2" = "compose version" ] || echo connected > "$HOME/manager"; echo ${version}`,
+        );
+        const result = pipedInstall("q\n");
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+        expect(result.stdout.includes(") docker ")).toBe(version === "2.24.0");
+        expect(result.stdout).not.toMatch(/\) (apt|npm) /u);
+        expect(existsSync(join(home, "manager"))).toBe(false);
+      },
+    );
+    test.each([
+      ["--source", {}],
+      ["--method source", {}],
+      ["--no-prompt", {}],
+      ["", { OMNESIS_INSTALL_METHOD: "source" }],
+      ["", { OMNESIS_NO_PROMPT: "1" }],
+      ["", { OMNESIS_SOURCE_DIR: "checkout" }],
+    ])("skips the menu for %s %j", (flags, env) => {
+      // Stop at the first validation before any source acquisition.
+      const result = pipedInstall("", flags, {
+        ...env,
+        OMNESIS_GATEWAY_WAIT_SECONDS: "invalid",
+      });
+      expect(result.stdout).toContain("OMNESIS_GATEWAY_WAIT_SECONDS");
+      expect(result.stdout).not.toContain("How would you like to install");
+    });
+    test("preserves an existing managed profile", () => {
+      const profile = join(home, ".config/omnesis");
+      mkdirSync(profile, { recursive: true });
+      writeFileSync(join(profile, "managed-installation.json"), "{}");
+      const result = pipedInstall("");
+      expect(result.stdout).toContain("managed by another application");
+      expect(result.stdout).not.toContain("How would you like to install");
+    });
+    test("connects to the daemon only after Docker is selected", () => {
+      stub("docker", '[ "$1" = compose ] || exit 1; echo "2.25.0"');
+      const result = pipedInstall("docker\n");
+      expect(result.stdout).toContain("Docker gateway and collector");
+      expect(result.stdout).toContain("Docker daemon is not reachable");
+    });
+    test("selects the existing source build flow", () => {
+      // Without git the macOS source installer stops before cloning.
+      const result = pipedInstall("source\n", "", { OS: "Darwin" });
+      expect(result.stdout).toContain("source; newest stable source release");
+      expect(result.stdout).toContain("git is required");
+    });
+  },
+);
+
+test("--source explicitly overrides the environment like --method source", () => {
+  const env = { OMNESIS_INSTALL_METHOD: "npm" };
+  const result = run(["--source", "--dry-run"], env);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("source; newest stable source release");
+  expect(result.stdout).toBe(run(["--method", "source", "--dry-run"], env).stdout);
+});
+
+test.each([
+  ["--source", "--method", "npm"],
+  ["--method", "brew", "--source"],
+])("rejects conflicting method flags starting with %s", (...args) => {
+  const result = run(args);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("Choose one installation method");
+  expect(existsSync(join(home, "manager"))).toBe(false);
+});
 
 describe("prebuilt installation", () => {
   test.each([
@@ -192,16 +302,7 @@ read -r answer
 echo "$answer" > "$HOME/answer"
 `,
       );
-      const proc = spawnSync(
-        "/usr/bin/script",
-        ["-qec", "cat scripts/install.sh | /bin/sh -s -- --method brew", "/dev/null"],
-        {
-          env: { HOME: home, PATH: bin, OMNESIS_TEST_HOST_ROOT: home, SHELL: "/bin/sh" },
-          encoding: "utf8",
-          input: "fixture\n",
-          timeout: 10000,
-        },
-      );
+      const proc = pipedInstall("fixture\n", "--method brew");
       expect(proc.status, proc.stdout + proc.stderr).toBe(0);
       expect(readFileSync(join(home, "answer"), "utf8")).toBe("fixture\n");
     },
