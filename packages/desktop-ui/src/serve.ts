@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createInterface } from "node:readline";
-import type { Readable, Writable } from "node:stream";
 import { App } from "./app/app.js";
-import type { Lifecycle } from "./app/lifecycle.js";
-import type { Hello } from "./protocol/host.js";
 import { parseFromApplication } from "./protocol/validate.js";
 import { ui, type UiNode } from "./runtime/element.js";
 import { parseHello, UiRuntime } from "./runtime/runtime.js";
+import type { Hello } from "./protocol/host.js";
+import type { Lifecycle } from "./app/lifecycle.js";
+import type { Readable, Writable } from "node:stream";
 
 interface Program {
   render(): UiNode;

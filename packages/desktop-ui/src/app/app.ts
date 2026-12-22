@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { Hello, HostCallName, HostParams, HostResult } from "../protocol/host.js";
 import { ui, type Children, type UiNode } from "../runtime/element.js";
-import type { UiRuntime } from "../runtime/runtime.js";
 import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
 import { sidebar } from "../screens/sidebar.js";
 import { Formats } from "./formats.js";
-import type { Lifecycle } from "./lifecycle.js";
 import { Navigator, type Place, type Screen } from "./navigator.js";
 import { Session } from "./session.js";
 import { wordsFor, type Words } from "./words.js";
+import type { Lifecycle } from "./lifecycle.js";
+import type { UiRuntime } from "../runtime/runtime.js";
+import type { Hello, HostCallName, HostParams, HostResult } from "../protocol/host.js";
 import type { Library } from "../library/library.js";
 
 /** Everything a screen can reach. */

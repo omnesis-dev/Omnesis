@@ -3,9 +3,9 @@
 
 import { expect, it } from "vitest";
 import { nodes, type NodeDefinition } from "../protocol/nodes.js";
-import type { UiNode } from "../runtime/element.js";
 import { UiRuntime } from "../runtime/runtime.js";
 import { Gallery } from "./gallery.js";
+import type { UiNode } from "../runtime/element.js";
 
 it("shows every kind of node with all it can carry", () => {
   const seen = new Map<string, Set<string>>();

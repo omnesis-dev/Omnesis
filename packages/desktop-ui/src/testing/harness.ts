@@ -9,9 +9,9 @@ import {
   type LifecycleInteraction,
   type LifecycleState,
 } from "../app/lifecycle.js";
+import { UiRuntime } from "../runtime/runtime.js";
 import type { Hello, HostCallName } from "../protocol/host.js";
 import type { JsonObject, PatchOperation, ToApplication } from "../protocol/messages.js";
-import { UiRuntime } from "../runtime/runtime.js";
 
 /** A lifecycle a test scripts: it answers commands and raises interactions on demand. */
 export class FakeLifecycle implements Lifecycle {
@@ -201,9 +201,8 @@ export async function openTestApp(
   hello: Partial<Hello> = {},
 ): Promise<{ app: App; ui: TestApplication; lifecycle: FakeLifecycle }> {
   const lifecycle = new FakeLifecycle(state);
-  let app: App | undefined;
-  const application = new TestApplication(() => app!.render());
-  app = new App(application.runtime, { ...testHello, ...hello }, lifecycle);
+  const application = new TestApplication(() => app.render());
+  const app: App = new App(application.runtime, { ...testHello, ...hello }, lifecycle);
   app.start();
   await application.settle();
   return { app, ui: application, lifecycle };

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { App } from "../app/app.js";
 import { places } from "../app/navigator.js";
 import { ui, type UiNode } from "../runtime/element.js";
 import { placeTitles } from "./places.js";
+import type { App } from "../app/app.js";
 
 export function sidebar(app: App): UiNode {
   const state = app.session.state;

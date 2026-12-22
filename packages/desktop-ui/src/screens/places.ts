@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { App } from "../app/app.js";
 import { Screen, type Place } from "../app/navigator.js";
-import type { SymbolName } from "../protocol/shapes.js";
 import { ui, type UiNode } from "../runtime/element.js";
+import type { App } from "../app/app.js";
+import type { SymbolName } from "../protocol/shapes.js";
 
 export const placeTitles: { readonly [P in Place]: { title: string; symbol: SymbolName } } = {
   ask: { title: "Ask", symbol: "ask" },

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { Block, SymbolName } from "../protocol/shapes.js";
 import { symbolName } from "../protocol/shapes.js";
 import { ui, type Children, type UiNode } from "../runtime/element.js";
+import type { Block, SymbolName } from "../protocol/shapes.js";
 import type { UiRuntime } from "../runtime/runtime.js";
 
 const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="#4f7fd9"/><path d="M10 16h12M16 10v12" stroke="#fff" stroke-width="3"/></svg>`;

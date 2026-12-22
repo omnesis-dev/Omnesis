@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { ui, type Children } from "../runtime/element.js";
 import type { LifecycleInteraction } from "../app/lifecycle.js";
 import type { Session } from "../app/session.js";
-import { ui, type Children } from "../runtime/element.js";
 
 export function interactionTitle(interaction: LifecycleInteraction): string {
   switch (interaction.kind) {

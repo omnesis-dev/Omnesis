@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { App } from "../../app/app.js";
 import { Screen } from "../../app/navigator.js";
 import {
   needsPairingRepair,
@@ -13,6 +12,7 @@ import {
 import { setupSteps, setupTitle, type AccountProgress } from "../../app/progress.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { interactionContent, interactionTitle } from "../interaction.js";
+import type { App } from "../../app/app.js";
 
 type Step =
   | "starting"
