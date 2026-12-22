@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { createHash } from "node:crypto";
 import { win32 } from "node:path";
 import { getEnvironmentData, setEnvironmentData } from "node:worker_threads";
 import {
@@ -15,18 +14,15 @@ import {
   WINDOWS_WORKER_CONFIG,
   WINDOWS_WORKER_MANIFEST,
   WINDOWS_WORKER_SOURCE,
+  WINDOWS_WORKER_SOURCE_HASH as sourceHash,
 } from "./native/windows-worker-source.js";
+import { packagedWindowsWorker } from "./windows-packaged-worker.js";
 import type { WindowsJobResult, WindowsOwnedInvocation } from "./windows-owned-process.js";
 
 const COMMIT = Buffer.from("\0OMNESIS_PRIVATE_COMMIT_V1\0", "ascii");
 // .NET starts at year 1; FILETIME starts at 1601 (584388 Gregorian days later).
 // The 1601-to-1970 Unix offset is a different epoch conversion.
 const DOTNET_TO_FILETIME_TICKS = 504911232000000000n;
-const sourceHash = createHash("sha256")
-  .update(
-    WINDOWS_WORKER_SOURCE + "\0" + WINDOWS_WORKER_CONFIG + "\0" + WINDOWS_WORKER_MANIFEST + "\0v1",
-  )
-  .digest("hex");
 const seedKey = `@omnesis/platform/native-worker-cache/v1:${sourceHash}`;
 let verifiedExecutable: string | undefined;
 let verifiedParentBirth: string | undefined;
@@ -137,11 +133,13 @@ function invocationFor(
  * caller budget or the worker's initialization allowance starts. A success is
  * cached for the owner check; a failure leaves the owner check to query again
  * with the engine loaded and report the refusal. Already verified, inherited
- * or failed workers launch nothing.
+ * or failed workers launch nothing, and neither does a packaged worker, which
+ * needs no PowerShell.
  */
 export function prepareWindowsNativeWorker(): void {
   if (ownerPrepared || initializationFailed || verifiedExecutable !== undefined) return;
   ownerPrepared = true;
+  if (packagedWindowsWorker() !== undefined) return;
   let root: string;
   try {
     root = cacheRoot();
@@ -152,6 +150,24 @@ export function prepareWindowsNativeWorker(): void {
   windowsWorkerOwnerStart(30_000);
 }
 
+function filetimeBirth(ticks: string | null): string | null {
+  return ticks === null || BigInt(ticks) <= DOTNET_TO_FILETIME_TICKS
+    ? null
+    : (BigInt(ticks) - DOTNET_TO_FILETIME_TICKS).toString();
+}
+
+/** The worker installed beside this Node binary. Only a job needs this process's creation time. */
+function packagedInvocation(
+  mode: "job" | "filesystem",
+  executable: string,
+  timeoutMs: number,
+): WindowsOwnedInvocation {
+  if (mode === "filesystem") return invocationFor(mode, executable, "");
+  const birth = filetimeBirth(windowsWorkerOwnerStart(timeoutMs));
+  if (birth === null) throw new Error("Cannot verify Windows native worker owner");
+  return invocationFor(mode, executable, birth);
+}
+
 /** Validate or compile one protected generation using the uncached trusted runner. */
 export function windowsWorkerInvocation(
   mode: "job" | "filesystem",
@@ -159,6 +175,8 @@ export function windowsWorkerInvocation(
   opts: { timeoutMs?: number } = {},
 ): WindowsOwnedInvocation {
   if (initializationFailed) throw initializationFailure;
+  const packaged = packagedWindowsWorker();
+  if (packaged !== undefined) return packagedInvocation(mode, packaged, opts.timeoutMs ?? 30_000);
   if (verifiedExecutable === undefined) {
     try {
       // Owner verification and native bootstrap consume one initialization
@@ -202,12 +220,12 @@ export function windowsWorkerInvocation(
         failure = reason;
       });
       phases.owner = performance.now() - ownerStarted;
-      if (ticks === null || BigInt(ticks) <= DOTNET_TO_FILETIME_TICKS)
+      const ownerBirth = filetimeBirth(ticks);
+      if (ownerBirth === null)
         throw new Error(
           "Cannot verify Windows native worker owner" +
             (failure ? ` (EPRIVATE:owner-birth:${failure}; ${timing()})` : ""),
         );
-      const ownerBirth = (BigInt(ticks) - DOTNET_TO_FILETIME_TICKS).toString();
       const program = Buffer.from(WINDOWS_CACHE_BOOTSTRAP_SCRIPT, "utf8");
       const source = Buffer.from(WINDOWS_WORKER_SOURCE, "utf8");
       if (program.length > 1048576 || source.length > 1048576)

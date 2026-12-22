@@ -28,6 +28,14 @@ const platformPackages = new Map([
   ["@node-llama-cpp/win-arm64", "arm64"],
   ["@node-llama-cpp/win-x64", "x64"],
 ]);
+/**
+ * What only NVIDIA cards use, and what more than doubles a download everyone makes. llama.cpp's
+ * Vulkan build serves those cards too: the loader takes the next build when one is not installed.
+ */
+export const CUDA_PACKAGES = ["linux-x64", "win-x64"].flatMap((host) => [
+  `@node-llama-cpp/${host}-cuda`,
+  `@node-llama-cpp/${host}-cuda-ext`,
+]);
 const bareHosts = new Set([
   "android-arm",
   "android-arm64",
@@ -62,12 +70,16 @@ const nodeGypHosts = new Set([
 ]);
 const notices = /^(?:LICENSE|NOTICE)(?:\.txt)?$|^README\.md$/u;
 
-/** Copy only host variants chosen by the reviewed, lock-bound dependency loaders. */
+/**
+ * Copy only host variants chosen by the reviewed, lock-bound dependency loaders, and none of the
+ * packages named in `omit`.
+ */
 export function createNativeDependencyFilter(
   inputRoot,
   lock,
   architecture,
   targetPlatform = "darwin",
+  { omit = [] } = {},
 ) {
   if (!["arm64", "x64"].includes(architecture))
     throw new Error("The desktop native dependency architecture is invalid");
@@ -85,7 +97,8 @@ export function createNativeDependencyFilter(
     if (policy?.layout === "sqlite" || policy?.layout === "node-gyp" || name === "smart-whisper")
       nativeBuilds.add(resolve(inputRoot, path, "build"));
     const served = platformPackages.get(name);
-    if (served && served !== architecture) excluded.add(resolve(inputRoot, path));
+    if ((served && served !== architecture) || omit.includes(name))
+      excluded.add(resolve(inputRoot, path));
   }
   const validated = new Set();
   return (path) => {
