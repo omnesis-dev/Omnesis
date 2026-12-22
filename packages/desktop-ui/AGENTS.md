@@ -15,6 +15,8 @@ files each area here mirrors.
     src/gallery/    every kind with everything it can carry; run `scripts/gallery.ts`
     src/testing/    `openTestApp()`: drives the real application without a window
 
+`journeys/` drives both applications with a real pointer and keyboard; see its README.
+
 `scripts/preview.ts` runs the real pages over a running library: `npx tsx
 packages/desktop-ui/scripts/preview.ts sources` prints a page as an outline, and with no argument it
 speaks the protocol to an application. Use an instance from `scripts/dev-instance.sh`.
@@ -34,7 +36,7 @@ speaks the protocol to an application. Use an instance from `scripts/dev-instanc
 - Each area under `src/screens/` exports its first pages from `index.ts`. A page of another area is
   opened through `src/screens/links.ts`, never by importing that area.
 - Give every control a person acts on a stable `name` (`sources-add`, `person-merge`). Tests, the
-  journeys under `desktop/journeys` and assistive technology use it. A name is unique in the window.
+  journeys under `journeys/` and assistive technology use it. A name is unique in the window.
 - Give repeated siblings a `key` or a `name`.
 - Use `app.words` for the computer and its parts, never "Mac", "PC" or a system's own terms in a page.
 - Use `app.formats` for dates, numbers and sizes.

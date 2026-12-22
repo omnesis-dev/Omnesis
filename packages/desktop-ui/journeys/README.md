@@ -1,0 +1,39 @@
+# Journeys
+
+The same journeys drive the Linux and the Windows application the way their owner does: with a real
+pointer and keyboard, on a real desktop, against a real library. They find controls by name through the
+application's automation build (`desktop/src/Omnesis.Desktop.Shared/Automation`), which only describes
+what is shown and cannot act. A control that is covered, off screen, disabled or dead fails the journey,
+and so does any warning the native toolkit logs.
+
+    npx tsx packages/desktop-ui/journeys/run.ts --list
+    npx tsx packages/desktop-ui/journeys/run.ts --target target.json --output /tmp/journeys [journey…]
+
+Every journey keeps numbered pictures in its folder. Look at them: a journey proves that something
+works, not that it looks right.
+
+## Target
+
+A target file says how to reach one application:
+
+    {
+      "name": "ubuntu",
+      "automation": "/tmp/omnesis-automation.sock",
+      "input": { "type": "qmp", "socket": "/path/to/qmp.sock", "width": 1440, "height": 900 },
+      "start": { "fresh": ["./start.sh", "fresh"], "library": ["./start.sh", "library"] },
+      "stop": ["./stop.sh"]
+    }
+
+- `automation` is a socket's path or `host:port`. Forward it from a virtual machine with `ssh -L`.
+- `input` is `qmp` for a QEMU virtual machine, or `x` for the X display in `DISPLAY` (needs `xdotool`
+  and ImageMagick).
+- `start` commands leave the application running and return. `fresh` is a computer that never ran
+  Omnesis; `library` has an open library with invented records. A start that is missing skips its
+  journeys. Never use a library someone relies on.
+- `stop` ends the application. It gets the journey's folder as its last argument, for logs.
+
+## Adding one
+
+Add it to the file of its area in `journeys/`, name the areas of `desktop/parity/areas.json` it
+proves, and wait for what the owner would see, never for time to pass. The runner has no branch for a
+platform: a difference between the two belongs in the shared interface or in the applications.
