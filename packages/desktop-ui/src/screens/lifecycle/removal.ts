@@ -79,8 +79,8 @@ export class RemovalScreen extends Screen {
               ? "Erase local data and connections"
               : `Erase my library on ${words.thisComputer}`,
             detail: joined
-              ? `Deletes saved connections, local copies and the Omnesis key on ${words.thisComputer}. Your original files stay.`
-              : `Deletes this library and its saved connections from ${words.thisComputer}. Your original files stay.`,
+              ? `Deletes saved connections, local copies and the Omnesis key on ${words.thisComputer}. Your original files and Omnesis’s logs stay.`
+              : `Deletes this library and its saved connections from ${words.thisComputer}. Your original files and Omnesis’s logs stay.`,
           },
         ],
         onChange: (value) => {
@@ -109,7 +109,7 @@ export class RemovalScreen extends Screen {
     const pendingKey = outcome.status === "key-cleanup-pending" || outcome.keyring === "pending";
     const result = {
       retained: `Your Omnesis data and its encryption key are kept on ${words.thisComputer}, ready if you come back.`,
-      erased: `The Omnesis data on ${words.thisComputer} was erased. Your original information in connected apps and accounts is unchanged.`,
+      erased: `The Omnesis data on ${words.thisComputer} was erased, except its logs. Your original information in connected apps and accounts is unchanged.`,
       absent: `There was no Omnesis library on ${words.thisComputer}.`,
     }[outcome.data];
     return [

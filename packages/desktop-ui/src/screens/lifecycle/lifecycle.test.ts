@@ -237,6 +237,7 @@ describe("removal", () => {
         return { status: "retired", data: "erased", keyring: "cleared" };
       },
     });
+    expect(ui.text()).toContain("Omnesis’s logs stay");
     await ui.act("removal-choice", "change", "erase");
     await ui.act("removal-confirm");
     expect(ui.get("removal-question").props.title).toContain("Erase your library");
@@ -248,7 +249,7 @@ describe("removal", () => {
     });
     expect(ui.calls).toContainEqual({ method: "setOpenAtLogin", params: { enabled: false } });
     expect(ui.page.props.title).toBe("Omnesis has stopped on this computer");
-    expect(ui.get("removal-outcome").props.message).toContain("was erased");
+    expect(ui.get("removal-outcome").props.message).toContain("was erased, except its logs");
     await ui.act("removal-quit");
     expect(ui.calls.at(-1)?.method).toBe("quit");
   });
