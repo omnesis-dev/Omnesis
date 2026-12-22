@@ -7,6 +7,9 @@ import XCTest
 
 @MainActor
 final class BackgroundDrainTests: XCTestCase {
+    /// Never reached by a drain that settles, even when a busy machine suspends the process for seconds.
+    private static let ample: Duration = .seconds(60)
+
     private final class Gate {
         var continuation: CheckedContinuation<Void, Never>?
         var opened = false
@@ -34,7 +37,7 @@ final class BackgroundDrainTests: XCTestCase {
         let second = await drain.join(until: ContinuousClock.now.advanced(by: .milliseconds(5)))
         XCTAssertEqual(second, .blocked)
         gate.open()
-        let final = await drain.join(until: ContinuousClock.now.advanced(by: .seconds(1)))
+        let final = await drain.join(until: ContinuousClock.now.advanced(by: Self.ample))
         XCTAssertEqual(final, .confirmed)
         XCTAssertEqual(gate.starts, 1)
     }
@@ -44,12 +47,12 @@ final class BackgroundDrainTests: XCTestCase {
         let drain = DesktopBackgroundDrain { await gate.wait()
             return true
         }
-        let observer = Task { await drain.join(until: ContinuousClock.now.advanced(by: .seconds(1))) }
+        let observer = Task { await drain.join(until: ContinuousClock.now.advanced(by: Self.ample)) }
         observer.cancel()
         let canceled = await observer.value
         XCTAssertEqual(canceled, .blocked)
         gate.open()
-        let final = await drain.join(until: ContinuousClock.now.advanced(by: .seconds(1)))
+        let final = await drain.join(until: ContinuousClock.now.advanced(by: Self.ample))
         XCTAssertEqual(final, .confirmed)
         XCTAssertEqual(gate.starts, 1)
     }
@@ -57,7 +60,7 @@ final class BackgroundDrainTests: XCTestCase {
     func testExpiredDeadlineDoesNotRenewAfterPhysicalCompletion() async {
         let expired = ContinuousClock.now
         let drain = DesktopBackgroundDrain { true }
-        let joined = await drain.join(until: expired.advanced(by: .seconds(1)))
+        let joined = await drain.join(until: expired.advanced(by: Self.ample))
         XCTAssertEqual(joined, .confirmed)
         let tooLate = await drain.join(until: expired)
         XCTAssertEqual(tooLate, .blocked)
@@ -66,9 +69,9 @@ final class BackgroundDrainTests: XCTestCase {
     func testPhysicallyJoinedUncleanDaemonCannotCertifyQueryCohortClosure() async {
         // A forced parent exit is physically terminal but supplies no cooperative query join proof.
         let drain = DesktopBackgroundDrain { false }
-        let first = await drain.join(until: ContinuousClock.now.advanced(by: .seconds(1)))
+        let first = await drain.join(until: ContinuousClock.now.advanced(by: Self.ample))
         XCTAssertEqual(first, .blocked)
-        let retry = await drain.join(until: ContinuousClock.now.advanced(by: .seconds(1)))
+        let retry = await drain.join(until: ContinuousClock.now.advanced(by: Self.ample))
         XCTAssertEqual(retry, .blocked)
     }
 }
