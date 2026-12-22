@@ -67,12 +67,53 @@ class ModelBehaviorControlsUiTest {
             }
         }
 
+        compose.onNodeWithText("Override").assertExists()
         compose.onNodeWithText("Uses the Agent model").assertDoesNotExist()
         compose.onNodeWithText("Use Agent model").performScrollTo().performClick()
+        compose.onNodeWithText("Override").assertDoesNotExist()
         compose.onNodeWithText("Uses the Agent model").assertExists()
         compose.onNodeWithText("Use Agent model").assertDoesNotExist()
         compose.onNodeWithText("Clear assignment").assertDoesNotExist()
         compose.onNodeWithText("Assigned model").assertDoesNotExist()
+    }
+
+    @Test fun a_gateway_without_fallback_metadata_retains_the_clear_action() {
+        val base = sampleModelsOverview()
+        val cap = base.capabilities.first { it.role == "privacy-reviewer" }.copy(fallbackRole = null)
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(modelSettings = mapOf(cap.role to ModelBehaviorSettings("codex/gpt-example-mini"))),
+                    currentlyConfigured = true,
+                )
+            }
+        }
+        compose.onNodeWithText("Clear assignment").assertExists()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+    }
+
+    @Test fun an_incompatible_default_shows_the_reason_instead_of_an_active_model() {
+        val base = sampleModelsOverview()
+        val cap = base.capabilities.first { it.role == "background-agent" }.copy(role = "watch-judge", title = "Watch judge")
+        val reason = "Watch judge requires Chat Completions."
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(
+                        inference = base.inference.copy(assignments = mapOf(cap.role to ResolvedAssignment("unresolved", reason = reason))),
+                        modelSettings = mapOf(cap.role to ModelBehaviorSettings()),
+                    ),
+                    currentlyConfigured = false,
+                )
+            }
+        }
+        compose.onNodeWithText(reason).assertExists()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Uses the Agent model").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
     }
 
     @Test fun capability_description_precedes_the_assigned_model_card() {

@@ -552,6 +552,7 @@
     <string name="document_part_previous">Voriger Teil</string>
     <string name="document_part_next">Nächster Teil</string>
     <string name="models_inherited">Verwendet das Modell von %1$s</string>
+    <string name="models_override">Eigene Auswahl</string>
     <string name="models_use_default">Modell von %1$s verwenden</string>
     <string name="models_clear_assignment">Zuweisung entfernen</string>
     <!-- Models built into the operating system of the gateway's Mac. -->

@@ -119,7 +119,19 @@ export function localSetupText(setup, activeDownloads = []) {
   });
 }
 
-function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, setupText, onOpen }) {
+// Older gateways only support Agent inheritance for the Watch compiler.
+function defaultsToAgent(cap) {
+  return cap?.fallbackRole === "agent" || cap?.role === "watch-compiler";
+}
+
+function modelSourceLabel(cap, settings, assignment) {
+  if (!defaultsToAgent(cap) || !settings) return null;
+  if (settings.assignment) return t("settings.models.cap.override");
+  if (isEnabled(assignment)) return t("settings.models.cap.usesAgentModel");
+  return t("settings.models.cap.agentUnavailable");
+}
+
+function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary, warning, setupText, onOpen }) {
   // "on" → green tick; "warn" → configured but unavailable (needs attention);
   // "off" → not configured.
   const state = capabilityCardState(assignment);
@@ -157,6 +169,7 @@ function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, se
           : setupText
           ? html`<span class="cap-card-state cap-card-setup">${setupText}</span>`
           : html`<span class="cap-card-state">${t("settings.models.notConfigured")}</span>`}
+        ${sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
         ${behaviorSummary ? html`<span class="cap-card-behavior">${behaviorSummary}</span>` : null}
       </div>
     </button>
@@ -177,6 +190,7 @@ export function CapabilityGrid({ overview, onConfigureBackends }) {
     assignment=${assignments[cap.role]}
     display=${displays[cap.role]}
     warning=${overview.inference.health?.warnings?.find((warning) => warning.role === cap.role)}
+    sourceLabel=${modelSourceLabel(cap, settings[cap.role], assignments[cap.role])}
     behaviorSummary=${hasBehaviorControls(cap.role, assignments[cap.role])
       ? modelBehaviorSummary(settings[cap.role], controls[settings[cap.role]?.assignment]) : null}
     setupText=${localSetupText(overview.localSetup?.[cap.role], overview.activeDownloads)}
@@ -629,9 +643,8 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
   const enabled = isEnabled(assignment);
   const configured = isConfigured(assignment);
   const settings = overview.modelSettings?.[role];
-  const defaultsToAgent = cap?.fallbackRole === "agent";
-  const inheritsAgent = defaultsToAgent && settings?.assignment === null;
-  const canClear = defaultsToAgent ? Boolean(settings?.assignment) : configured;
+  const sourceLabel = modelSourceLabel(cap, settings, assignment);
+  const canClear = defaultsToAgent(cap) && settings ? Boolean(settings.assignment) : configured;
   const model = overview.modelControls?.[settings?.assignment];
   const behaviorEditor = hasBehaviorControls(role, assignment) && settings?.assignment
     ? html`<${ModelBehaviorEditor} key=${`${role}:${settings.assignment}`} settings=${settings} model=${model} onSave=${onSaveBehavior} />`
@@ -666,7 +679,8 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
                     ${display.modelName}
                     ${display.confidential ? html`<${ConfidentialShield} focusable />` : null}
                   </div>
-                  <div class="cap-detail-active-provider">${[display.providerLabel, inheritsAgent ? t("settings.models.cap.usesAgentModel") : null, decisionLocation].filter(Boolean).join(" · ")}</div>
+                  <div class="cap-detail-active-provider">${[display.providerLabel, decisionLocation].filter(Boolean).join(" · ")}</div>
+                  ${sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
                 </div>
               </div>
               ${behaviorEditor}
@@ -678,6 +692,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
               ${assignment.reason ? html` ${assignment.reason}` : t("settings.models.cap.unreachableFallback")}
             </div>`
           : html`<div class="cap-detail-off">${t("settings.models.cap.notConfigured", { title: cap?.title ?? role })}${suggested ? html` ${t("settings.models.cap.nativeSuggestion", { name: suggested.name })}` : null}</div>`}
+        ${!enabled && sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
       </div>
 
       <div class="cap-detail-actions">
@@ -686,7 +701,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
         ${isDecisionRole(role) && overview.inference.decisionChatModels !== true
           ? null
           : html`<button class="btn-secondary" onClick=${onAddBackend}>${t("settings.models.cap.addBackend")}</button>`}
-        ${canClear ? html`<button class="btn-secondary" onClick=${onDisable}>${defaultsToAgent ? t("settings.models.cap.useAgentModel") : t("settings.models.cap.disable")}</button>` : null}
+        ${canClear ? html`<button class="btn-secondary" onClick=${onDisable}>${defaultsToAgent(cap) ? t("settings.models.cap.useAgentModel") : t("settings.models.cap.disable")}</button>` : null}
       </div>
 
       ${enabled && display ? null : behaviorEditor}
@@ -1159,7 +1174,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   const onRemoveCodex = () => {
     setConfirmState({
       title: "Remove Codex backend?",
-      body: "This logs Omnesis out of the dedicated Codex home for this gateway and disables any capability currently assigned to Codex. You can add it again by logging in.",
+      body: t("settings.models.codex.removeBody"),
       confirmLabel: "Remove",
       destructive: true,
       onConfirm: async () => {
@@ -1618,7 +1633,7 @@ export function ModelsView({ section, onModelsRefresh }) {
 
   const onDisable = () => {
     const cap = capabilityFor(overview, role);
-    const reset = cap?.fallbackRole === "agent";
+    const reset = defaultsToAgent(cap);
     setConfirmState({
       title: reset ? t("settings.models.cap.resetTitle", { title: cap.title }) : `Disable ${role}?`,
       body: reset ? t("settings.models.cap.resetBody") : "This capability will be turned off until you choose a model again.",

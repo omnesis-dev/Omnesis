@@ -508,6 +508,7 @@ export const content = {
   "content.watches.restampedRefusedMany": "已重新标记 {count} 个 Watch{resumed}；{refused} 个被拒绝并保持暂停。",
   "content.watches.watchFallback": "Watch",
   "content.watches.title": "Watch",
+  "content.watches.compilerUnavailable": "Omnesis 无法编译新的 Watch。请检查 Agent 模型，或为 Watch 编译器单独选择模型。",
   "content.watches.assignInModels": "在“模型”中指定一个",
   "content.watches.loadRequestsFailed": "加载 Watch 请求失败：{error}",
   "content.watches.loadWatchesFailed": "加载 Watch 失败：{error}",

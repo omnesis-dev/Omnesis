@@ -18,7 +18,7 @@ struct DesktopRestoreReviewView: View {
                     if index > 0 { DesktopRowSeparator() }
                     DesktopSettingsRow(
                         title: role.replacingOccurrences(of: "-", with: " ").capitalized,
-                        detail: review.modelAssignments[role].flatMap { $0 } ?? "Not used",
+                        detail: review.modelAssignments[role].flatMap { $0 } ?? "No model selected explicitly",
                         symbol: "sparkles"
                     )
                 }

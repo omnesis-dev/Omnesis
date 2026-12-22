@@ -298,7 +298,8 @@ struct DesktopAICapabilityCard: View {
         let presentation = DesktopAIRolePresentation.presentation(for: capability)
         let display = overview.assignmentDisplays[capability.role]
         let configured = display?.configured == true
-        let status: (DesktopStatusKind, String) = configured
+        let status: (DesktopStatusKind, String) = capability.unresolvedModelReason(in: overview) != nil
+            ? (.attention, "Unavailable") : configured
             ? (display?.available == true ? (.ready, "Ready") : (.attention, "Not responding"))
             : setup?.setup.settingUp == true ? (.working, "Setting up") : (.off, "Not set up")
         Button(action: action) {
@@ -312,8 +313,12 @@ struct DesktopAICapabilityCard: View {
                     DesktopStatusBadge(kind: status.0, label: status.1, compact: true)
                 }
                 Text(presentation.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                Text(presentation.detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                if let choice = capability.modelChoiceLabel(in: overview) {
+                    Text(choice).font(DesktopDesignTokens.Typography.secondary.weight(.medium)).foregroundStyle(DesktopTheme.accent)
+                } else {
+                    Text(presentation.detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer(minLength: 0)
                 Rectangle().fill(DesktopTheme.separator).frame(height: 1)
                 HStack(spacing: 6) {
@@ -345,7 +350,7 @@ struct DesktopAICapabilityCard: View {
         .onHover { hovered = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(presentation.title), \(status.1)")
-        .accessibilityValue(accessibilityDetail)
+        .accessibilityValue([capability.modelChoiceLabel(in: overview), accessibilityDetail].compactMap(\.self).joined(separator: " · "))
         .accessibilityIdentifier("model-capability-" + capability.role)
     }
 

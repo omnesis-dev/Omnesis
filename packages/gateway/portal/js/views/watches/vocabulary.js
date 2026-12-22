@@ -7,6 +7,7 @@
  * surface reads from.
  */
 
+import { t } from "../../lib/i18n.js";
 import { formatPrivacyRelativeDate } from "../shared/privacy-vocabulary.js";
 import { watchWakeBindings } from "../../lib/watch-dsl.js";
 
@@ -639,9 +640,9 @@ export function watchDiagnosticsList(diagnostics) {
  * What the Watches page says when no model can compile a new watch.
  *
  * Compilation uses the effective Watch compiler model, falling back to Agent.
- * Existing watches keep firing when no compiler is assigned.
+ * Running Watches may also require a working Watch judge.
  */
 export function watchCompilerNotice(status) {
   if (status?.watchCompiler?.modelAssigned !== false) return null;
-  return "No Watch compiler or Agent model is available, so Omnesis can't compile new watches. Watches already running keep firing.";
+  return t("content.watches.compilerUnavailable");
 }

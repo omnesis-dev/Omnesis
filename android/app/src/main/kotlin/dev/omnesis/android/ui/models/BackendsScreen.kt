@@ -944,7 +944,7 @@ private fun BackendDetailEmptyVerify(decisionOnly: Boolean) {
         }
         Text("Nothing to verify yet.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
         Text(
-            "Once this backend is reachable and its probe classifies a model into a verifiable role (embedder, agent, or privacy reviewer), a Verify affordance shows up here.",
+            "Verify appears here when the gateway detects a model it can test on this backend.",
             style = MaterialTheme.typography.labelSmall,
             color = c.textMuted,
         )

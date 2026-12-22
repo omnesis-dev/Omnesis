@@ -353,7 +353,7 @@ struct ModelsContent: View {
                         cap: cap,
                         overview: overview,
                         system: system,
-                        currentlyConfigured: cap.fallbackRole == "agent"
+                        currentlyConfigured: cap.defaultsToAgent
                             ? !cap.followsAgent(in: overview)
                             : ModelManagement.isConfigured(overview.inference.assignments[cap.role]),
                         busy: busy,
@@ -428,12 +428,11 @@ struct ModelsContent: View {
         CapabilityCard(
             cap: cap,
             display: overview.assignmentDisplays[cap.role],
-            state: overview.inference.health?.warnings.contains { $0.role == cap.role } == true
+            state: cap.unresolvedModelReason(in: overview) != nil
+                || overview.inference.health?.warnings.contains { $0.role == cap.role } == true
                 ? .warn : ModelManagement.state(overview.inference.assignments[cap.role]),
             reason: overview.inference.assignments[cap.role]?.reason,
-            behaviorSummary: cap.followsAgent(in: overview) && overview.assignmentDisplays[cap.role]?.configured == true
-                ? String(localized: "Uses the Agent model")
-                : ModelManagement.behaviorSummary(role: cap.role, overview: overview),
+            behaviorSummary: ModelManagement.capabilitySummary(cap, overview: overview),
             onTap: DecisionModelSetup.isConfigurable(cap, in: overview) ? { pickerRole = cap } : nil,
             disabled: busy
         )
@@ -789,7 +788,7 @@ struct ModelPickerSheet: View {
     private var backendGridPane: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text(cap.description)
+                Text([cap.modelChoiceLabel(in: overview), cap.description].compactMap { $0 }.joined(separator: "\n"))
                     .scaledFont(size: 13)
                     .foregroundStyle(Theme.textSecondary)
 
@@ -843,15 +842,15 @@ struct ModelPickerSheet: View {
                 .disabled(busy)
 
                 if currentlyConfigured {
-                    Button(role: .destructive, action: onClear) {
-                        Text(cap.fallbackRole == "agent" ? LocalizedStringKey("Use Agent model") : "Clear assignment")
+                    Button(role: cap.defaultsToAgent ? nil : .destructive, action: onClear) {
+                        Text(cap.defaultsToAgent ? LocalizedStringKey("Use Agent model") : "Clear assignment")
                             .scaledFont(size: 14, weight: .semibold)
-                            .foregroundStyle(Theme.danger)
+                            .foregroundStyle(cap.defaultsToAgent ? Theme.accent : Theme.danger)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, Theme.Spacing.sm)
                             .overlay(
                                 RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                                    .stroke(Theme.danger.opacity(0.4), lineWidth: 1)
+                                    .stroke((cap.defaultsToAgent ? Theme.accent : Theme.danger).opacity(0.4), lineWidth: 1)
                             )
                     }
                     .buttonStyle(.plain)
@@ -1244,6 +1243,7 @@ enum ModelCapabilityIcon {
         case "shield-check": "checkmark.shield"
         case "mic": "mic"
         case "scan-text": "doc.text.viewfinder"
+        case "scan-search": "magnifyingglass"
         default: "cpu"
         }
     }
@@ -1251,7 +1251,7 @@ enum ModelCapabilityIcon {
 
 #if DEBUG
 @available(iOS 17.0, *)
-#Preview("ModelsView — privacy review using Agent") {
+#Preview("ModelsView — capabilities using Agent") {
     NavigationStack {
         ModelsView(previewOverview: ModelsPreviewData.overview(), previewSystem: ModelsPreviewData.systemInfo())
             .environment(AppStore.preview())

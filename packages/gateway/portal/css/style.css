@@ -14543,6 +14543,13 @@ div.source-activity-popover-link:hover {
   font-weight: 400;
   color: var(--text-muted);
 }
+.cap-model-source {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
 .cap-card-behavior { display: block; margin-top: 6px; font-size: 11px; color: var(--text-muted); }
 .cap-card-state { font-size: 12px; color: var(--text-muted); }
 .cap-card-state.warn { color: var(--warning); }

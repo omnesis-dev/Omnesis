@@ -508,6 +508,7 @@ export const content = {
   "content.watches.restampedRefusedMany": "Watch {count}개를 다시 스탬프했습니다{resumed}. {refused}개는 거부되어 일시중지 상태로 두었습니다.",
   "content.watches.watchFallback": "Watch",
   "content.watches.title": "Watch",
+  "content.watches.compilerUnavailable": "Omnesis에서 새 Watch를 컴파일할 수 없습니다. 에이전트 모델을 확인하거나 Watch 컴파일러에 별도의 모델을 선택하세요.",
   "content.watches.assignInModels": "모델에서 지정하세요",
   "content.watches.loadRequestsFailed": "Watch 요청을 불러오지 못했습니다: {error}",
   "content.watches.loadWatchesFailed": "Watch를 불러오지 못했습니다: {error}",

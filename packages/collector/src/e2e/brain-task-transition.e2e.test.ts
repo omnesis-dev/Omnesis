@@ -31,6 +31,9 @@ const UPDATE = email({
 test("enabling Brain keeps an existing owner's task, references and authored deadline", async () => {
   const bench = await BrainBench.start({
     experimental: true,
+    labFeatures: { tasks: true },
+    agent: "puppet",
+    brainAgent: false,
     syncSources: false,
     entailment: () => "entailment",
     brain: {
@@ -67,9 +70,11 @@ test("enabling Brain keeps an existing owner's task, references and authored dea
     },
   });
   try {
-    await bench.harness.gatewayJson("/admin/lab/brain", {
-      method: "PUT",
-      body: JSON.stringify({ enabled: false }),
+    // A fresh installation with only Agent configured must not acquire a
+    // Brain opt-in from the inherited model at startup.
+    expect(await bench.harness.gatewayJson("/status")).toMatchObject({
+      lab: { brain: false, watches: false },
+      brain: { active: false },
     });
     await bench.push(GUIDE);
     const guideId = await bench.docId(GUIDE.externalId);
@@ -83,9 +88,10 @@ test("enabling Brain keeps an existing owner's task, references and authored dea
     expect(created.task).toMatchObject({ origin: "user", accepted: true });
     expect(created.task!.documents.map((doc) => doc.id)).toEqual([guideId]);
     expect(await bench.harness.gatewayJson("/status")).toMatchObject({
-      lab: { brain: false, tasks: true },
+      lab: { brain: false, tasks: true, watches: false },
     });
 
+    expect(bench.puppetCalls).toHaveLength(0);
     await bench.harness.gatewayJson("/admin/lab/brain", {
       method: "PUT",
       body: JSON.stringify({ enabled: true }),
@@ -136,6 +142,19 @@ test("enabling Brain keeps an existing owner's task, references and authored dea
     expect(
       (await bench.obs.tasks("suggested")).tasks.filter((task) => task.title === TITLE),
     ).toEqual([]);
+    const calls = bench.puppetCalls.length;
+    expect(calls).toBeGreaterThan(0);
+    await bench.harness.gatewayJson("/admin/lab/brain", {
+      method: "PUT",
+      body: JSON.stringify({ enabled: false }),
+    });
+    await bench.push({ ...GUIDE, externalId: "task-transition-after-opt-out" });
+    await bench.harness.restartGateway();
+    expect(await bench.harness.gatewayJson("/status")).toMatchObject({
+      lab: { brain: false, watches: false },
+      brain: { active: false },
+    });
+    expect(bench.puppetCalls).toHaveLength(calls);
   } finally {
     await bench.destroy();
   }

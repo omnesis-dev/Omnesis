@@ -366,7 +366,13 @@ describe("Models.dev gateway catalog", () => {
     expect(future.modalities?.input).toEqual(["text"]);
   });
 
-  describe.each(["watch-compiler", "privacy-reviewer"] as const)("%s", (role) => {
+  describe.each([
+    "watch-compiler",
+    "privacy-reviewer",
+    "watch-judge",
+    "background-agent",
+    "entailment-verifier",
+  ] as const)("%s", (role) => {
     it("offers separate reasoning controls only for an explicit model", () => {
       const service = new ModelsDevCatalog({ configDir: dir(), bundled: BUNDLED });
       const assignments = {

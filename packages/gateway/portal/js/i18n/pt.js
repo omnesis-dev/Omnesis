@@ -586,7 +586,7 @@ export const pt = {
     "other": "{value} marcos registrados"
   },
   "brain.diagnostics.discovery.modelBackend": "Backend do modelo",
-  "brain.diagnostics.discovery.needsBrain": "Para iniciar é preciso um Brain em execução — a fila fica como está até que um seja atribuído.",
+  "brain.diagnostics.discovery.needsBrain": "O Brain precisa de um modelo funcional. Em Modelos, verifique o modelo do agente ou escolha um modelo separado para o agente do Brain.",
   "brain.diagnostics.discovery.newDayHelp": "um novo dia local é uma das duas coisas que reabrem a fila",
   "brain.diagnostics.discovery.noCeiling": "sem teto",
   "brain.diagnostics.discovery.noCoverage": "Nenhuma revisão de fonte registrou resultados de descoberta ainda.",
@@ -639,7 +639,6 @@ export const pt = {
   "brain.diagnostics.discovery.sourceRoster": "Lista de fontes antes / agora",
   "brain.diagnostics.discovery.sourceWakeHelp": "uma fonte adicionada desde então é a outra; a fila percebe consultando esta marca, então nenhum trecho de código precisa avisá-la",
   "brain.diagnostics.discovery.start": "Começar a ler o histórico",
-  "brain.diagnostics.discovery.startTitle": "Atribua um modelo de agente em segundo plano antes de iniciar o preenchimento.",
   "brain.diagnostics.discovery.starting": "Iniciando…",
   "brain.diagnostics.discovery.state.drained": "Esgotada",
   "brain.diagnostics.discovery.state.holding": "Em retenção",

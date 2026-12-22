@@ -335,18 +335,18 @@ private fun CapabilityList(
         Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
             orderedCapabilities.forEach { cap ->
                 val warning = overview.inference.health.warnings.firstOrNull { it.role == cap.role }
-                val canEditBehavior = ModelBehaviorPresentation.supportsAssignment(
-                    cap.role, overview.inference.assignments[cap.role]?.kind,
-                )
+                val assignment = overview.inference.assignments[cap.role]
+                val canEditBehavior = ModelBehaviorPresentation.supportsAssignment(cap.role, assignment?.kind)
+                val unresolved = cap.defaultModelRole != null && assignment?.kind == "unresolved" && !assignment.reason.isNullOrBlank()
                 CapabilityCard(
                     cap = cap,
                     display = overview.assignmentDisplays[cap.role],
-                    inheritedLabel = inheritedModelLabel(cap, overview),
+                    sourceLabel = modelSourceLabel(cap, overview),
                     behavior = overview.modelSettings[cap.role].takeIf { canEditBehavior },
                     controls = overview.modelSettings[cap.role]?.assignment?.let { overview.modelControls[it] }
                         .takeIf { canEditBehavior },
-                    state = if (warning != null) ModelManagement.CapabilityState.WARN else ModelManagement.state(overview.inference.assignments[cap.role]),
-                    reason = overview.inference.assignments[cap.role]?.reason,
+                    state = if (warning != null || unresolved) ModelManagement.CapabilityState.WARN else ModelManagement.state(assignment),
+                    reason = assignment?.reason,
                     onTap = when {
                         cap.configurableOnDevice -> ({ onOpenPicker(cap.role) })
                         DecisionSetup.isConfigurable(cap, overview) -> onOpenDecision
@@ -382,13 +382,18 @@ internal fun ModelHealthWarningCard(warning: ModelHealthWarning, capability: Str
     }
 }
 
+// Watch compiler already followed Agent before gateways advertised fallbackRole.
+private val CapabilityMeta.defaultModelRole: String?
+    get() = fallbackRole ?: if (role == "watch-compiler") "agent" else null
+
 // The resolved display may match an explicit override. Only the saved assignment
 // distinguishes it from a model inherited from another capability.
 @Composable
-private fun inheritedModelLabel(cap: CapabilityMeta, overview: ModelsOverview): String? {
-    val source = cap.fallbackRole ?: return null
+private fun modelSourceLabel(cap: CapabilityMeta, overview: ModelsOverview): String? {
+    val source = cap.defaultModelRole ?: return null
     val settings = overview.modelSettings[cap.role] ?: return null
-    if (settings.assignment != null || overview.assignmentDisplays[cap.role]?.configured != true) return null
+    if (settings.assignment != null) return stringResource(R.string.models_override)
+    if (overview.assignmentDisplays[cap.role]?.configured != true) return null
     return stringResource(R.string.models_inherited, ModelManagement.roleLabel(source))
 }
 
@@ -396,7 +401,7 @@ private fun inheritedModelLabel(cap: CapabilityMeta, overview: ModelsOverview): 
 private fun CapabilityCard(
     cap: CapabilityMeta,
     display: ModelDisplay?,
-    inheritedLabel: String?,
+    sourceLabel: String?,
     behavior: ModelBehaviorSettings?,
     controls: ModelControlInfo?,
     state: ModelManagement.CapabilityState,
@@ -451,8 +456,8 @@ private fun CapabilityCard(
             } else {
                 Text("Not configured", style = MaterialTheme.typography.bodySmall, color = c.textMuted)
             }
-            if (inheritedLabel != null) {
-                Text(inheritedLabel, style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+            if (sourceLabel != null) {
+                Text(sourceLabel, style = MaterialTheme.typography.labelSmall, color = c.accent)
             }
             if (state == ModelManagement.CapabilityState.WARN && !reason.isNullOrBlank()) {
                 Text(reason, style = MaterialTheme.typography.labelSmall, color = c.warning, maxLines = 2)
@@ -611,21 +616,25 @@ fun ModelPickerContent(
     ) {
         Text(cap.title, style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
         Text(cap.description, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-        inheritedModelLabel(cap, overview)?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = c.textPrimary)
+        modelSourceLabel(cap, overview)?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = c.accent)
         }
         val behavior = overview.modelSettings[cap.role]
         val assignedDisplay = overview.assignmentDisplays[cap.role]
-        val supportsBehavior = ModelBehaviorPresentation.supportsAssignment(
-                cap.role, overview.inference.assignments[cap.role]?.kind,
-            )
+        val assignment = overview.inference.assignments[cap.role]
+        val supportsBehavior = ModelBehaviorPresentation.supportsAssignment(cap.role, assignment?.kind)
         val hasAssignedModelCard = supportsBehavior && behavior?.assignment != null
+        if (cap.defaultModelRole != null && !hasAssignedModelCard) {
+            assignment?.reason?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = c.warning)
+            }
+        }
         if (hasAssignedModelCard) {
             AssignedModelBehaviorCard(
                 settings = behavior,
                 info = behavior?.assignment?.let { overview.modelControls[it] },
                 display = assignedDisplay,
-                unavailableReason = overview.inference.assignments[cap.role]?.reason,
+                unavailableReason = assignment?.reason,
                 busy = busy,
                 error = behaviorError,
                 status = behaviorStatus,
@@ -925,7 +934,7 @@ private fun BackendGridPane(
         Text("Add HTTP backend", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = c.accent)
     }
 
-    val fallback = cap.fallbackRole
+    val fallback = cap.defaultModelRole
     val canClear = if (fallback != null && cap.role in overview.modelSettings) {
         overview.modelSettings[cap.role]?.assignment != null
     } else currentlyConfigured
@@ -1323,18 +1332,20 @@ private fun sampleCapabilities() = listOf(
     CapabilityMeta(
         "background-agent",
         "Background agent",
-        "The model behind Omnesis Briefs: it runs headlessly to maintain open loops and surface briefs.",
+        "Runs background work when the Brain is on in Omnesis Lab. Uses the Agent model unless you choose another model here.",
         "bot",
         experimental = true,
         section = "cognition",
+        fallbackRole = "agent",
     ),
     CapabilityMeta(
         "entailment-verifier",
         "Entailment verifier",
-        "Checks that a memory claim is supported by its quoted evidence before it persists.",
+        "Checks memory claims against their quoted evidence. Uses the Agent model unless you choose another model here.",
         "shield-check",
         experimental = true,
         section = "cognition",
+        fallbackRole = "agent",
     ),
     CapabilityMeta(
         "decision",

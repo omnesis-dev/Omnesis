@@ -11,10 +11,10 @@ import { omnesisConfigSchema } from "@omnesis/config";
 
 vi.mock("../utils.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../utils.js")>();
-  return { ...actual, gatewayJson: vi.fn() };
+  return { ...actual, gatewayJson: vi.fn(), gatewayFetch: vi.fn() };
 });
 
-import { gatewayJson } from "../utils.js";
+import { gatewayFetch, gatewayJson } from "../utils.js";
 import { buildCatalogListing, modelCommand, modelReadyHint, readAssignedModelId } from "./model.js";
 import type { ResolvedAssignment } from "@omnesis/core";
 
@@ -175,6 +175,14 @@ describe("modelReadyHint", () => {
   });
 });
 
+function subCommand(name: string) {
+  const commands = modelCommand.subCommands as Record<
+    string,
+    { run: (context: { args: Record<string, unknown> }) => Promise<void> }
+  >;
+  return commands[name]!;
+}
+
 describe("an assignment kind this CLI does not know", () => {
   // A newer gateway may resolve an assignment to a backend kind added after
   // this CLI shipped. It reaches the CLI as JSON, so the CLI has to render it.
@@ -206,14 +214,6 @@ describe("an assignment kind this CLI does not know", () => {
     modelsDirFreeGb: 100,
   };
   let printed: string[];
-
-  function subCommand(name: string) {
-    const commands = modelCommand.subCommands as Record<
-      string,
-      { run: (context: { args: Record<string, unknown> }) => Promise<void> }
-    >;
-    return commands[name]!;
-  }
 
   beforeEach(() => {
     printed = [];
@@ -293,13 +293,7 @@ describe("model status on a gateway that reports only installed transcription we
   afterEach(() => vi.restoreAllMocks());
 
   async function transcriberLine() {
-    const commands = modelCommand.subCommands as Record<
-      string,
-      {
-        run: (context: { args: Record<string, unknown> }) => Promise<void>;
-      }
-    >;
-    await commands.status!.run({ args: {} });
+    await subCommand("status").run({ args: {} });
     return printed.find((line) => line.trimStart().startsWith("transcriber"));
   }
 
@@ -349,5 +343,33 @@ describe("model status on a gateway that reports only installed transcription we
     });
     expect(await transcriberLine()).toContain("[ready]");
     expect(timeout).toHaveBeenCalledWith(3_000);
+  });
+});
+
+describe("model assign default", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+  const assign = subCommand("assign");
+  it("clears only the override on a gateway advertising inheritance", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.mocked(gatewayJson).mockResolvedValue({
+      capabilities: [{ role: "background-agent", fallbackRole: "agent" }],
+    });
+    vi.mocked(gatewayFetch).mockResolvedValue(new Response());
+    await assign.run({ args: { role: "background-agent", value: "default" } });
+    expect(gatewayFetch).toHaveBeenCalledWith("/admin/config", {
+      method: "PATCH",
+      body: JSON.stringify({ inference: { assignments: { "background-agent": null } } }),
+    });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("(Agent model)"));
+  });
+  it("does not clear a model on a legacy gateway that would disable the role", async () => {
+    vi.mocked(gatewayJson).mockResolvedValue({ capabilities: [{ role: "background-agent" }] });
+    await expect(
+      assign.run({ args: { role: "background-agent", value: "default" } }),
+    ).rejects.toThrow(/does not offer/);
+    expect(gatewayFetch).not.toHaveBeenCalled();
   });
 });

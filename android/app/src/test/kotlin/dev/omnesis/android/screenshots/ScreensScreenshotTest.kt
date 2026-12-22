@@ -60,6 +60,8 @@ import dev.omnesis.android.ui.agent.AgentTurn
 import dev.omnesis.android.ui.agent.CitationsDrawer
 import dev.omnesis.android.ui.document.DocumentDetailContent
 import dev.omnesis.android.ui.home.MainMenuDrawer
+import dev.omnesis.android.transport.dto.CapabilityMeta
+import dev.omnesis.android.transport.dto.ModelBehaviorSettings
 import dev.omnesis.android.ui.models.ModelsContent
 import dev.omnesis.android.ui.models.sampleModelsOverview
 import kotlinx.serialization.json.buildJsonArray
@@ -676,27 +678,47 @@ class ScreensScreenshotTest {
         ModelsContent(Loadable.Content(sampleModelsOverview()), connected, onBack = {}, onRetry = {})
     }
 
-    @Test
-    fun models_background_agent_picker_light() = capture("models_background_agent_picker_light", dark = false) {
-        ModelsContent(
-            state = Loadable.Content(sampleModelsOverview()),
-            connection = connected,
-            pickerRole = "background-agent",
-            onBack = {},
-            onRetry = {},
+    private fun agentModels(name: String, dark: Boolean, overrides: Set<String>, picker: String? = null) = capture(name, dark) {
+        val base = sampleModelsOverview()
+        val roles = base.capabilities.filter { it.role == "agent" || it.fallbackRole == "agent" }
+            .map { if (it.role == "background-agent") it.copy(title = "Brain agent") else it } + listOf(
+                CapabilityMeta("watch-compiler", "Watch compiler", "Builds Watches.", "scan-search", true, "cognition", fallbackRole = "agent"),
+                CapabilityMeta("watch-judge", "Watch judge", "Checks Watch evidence.", "scan-search", true, "cognition", fallbackRole = "agent"),
+            )
+        val overview = base.copy(
+            capabilities = roles,
+            assignmentDisplays = roles.associate { cap ->
+                cap.role to base.assignmentDisplays.getValue(if (cap.role in overrides) "privacy-reviewer" else "agent")
+            },
+            inference = base.inference.copy(assignments = roles.associate { it.role to base.inference.assignments.getValue("agent") }),
+            modelSettings = roles.associate { cap ->
+                cap.role to ModelBehaviorSettings(when (cap.role) {
+                    "agent" -> "codex/gpt-example-frontier"
+                    in overrides -> "codex/gpt-example-mini"
+                    else -> null
+                })
+            },
         )
+        ModelsContent(Loadable.Content(overview), connected, pickerRole = picker, onBack = {}, onRetry = {})
     }
 
-    @Test
-    fun models_background_agent_picker_dark() = capture("models_background_agent_picker_dark", dark = true) {
-        ModelsContent(
-            state = Loadable.Content(sampleModelsOverview()),
-            connection = connected,
-            pickerRole = "background-agent",
-            onBack = {},
-            onRetry = {},
-        )
-    }
+    @Test fun models_agent_defaults_light() =
+        agentModels("models_agent_defaults_light", false, setOf("background-agent", "watch-judge"))
+
+    @Test fun models_agent_defaults_dark() =
+        agentModels("models_agent_defaults_dark", true, setOf("privacy-reviewer", "entailment-verifier", "watch-compiler"))
+
+    @Test fun models_background_agent_picker_light() =
+        agentModels("models_background_agent_picker_light", false, emptySet(), "background-agent")
+
+    @Test fun models_background_agent_picker_dark() =
+        agentModels("models_background_agent_picker_dark", true, emptySet(), "background-agent")
+
+    @Test fun models_background_agent_picker_override_light() =
+        agentModels("models_background_agent_picker_override_light", false, setOf("background-agent"), "background-agent")
+
+    @Test fun models_background_agent_picker_override_dark() =
+        agentModels("models_background_agent_picker_override_dark", true, setOf("background-agent"), "background-agent")
 
     @Test
     fun settings_light() = capture("settings_light", dark = false) {

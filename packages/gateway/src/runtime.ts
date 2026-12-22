@@ -1900,7 +1900,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     }
   };
 
-  // The Brain uses its independent model assignment.
+  // A Brain override never affects owner-triggered turns.
   // Owner-triggered Tell Omnesis turns use the interactive Agent assignment.
   const resolveBackgroundAgentBackend = backgroundAgentBackendResolver({
     inferenceRegistry,
@@ -1912,7 +1912,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     claudeCodeService,
   });
   // Resolve fresh for each bounded Tell Omnesis runtime. Preserve existing model
-  // assignments without copying or falling back between owner and Brain roles.
+  // assignments without using a Brain override for an owner request.
   const resolveOwnerAgentBackend = () =>
     resolveRoleBackend("agent", {
       inferenceRegistry,
@@ -1923,8 +1923,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       codexRuntimeService,
       claudeCodeService,
     });
-  const resolveWatchCompilerBackend = () =>
-    resolveRoleBackend("watch-compiler", {
+  const resolveWatchCompilerBackend = () => {
+    if (!labFeatureEnabled(db, "watches")) return null;
+    return resolveRoleBackend("watch-compiler", {
       inferenceRegistry,
       configDir,
       db,
@@ -1933,6 +1934,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       codexRuntimeService,
       claudeCodeService,
     });
+  };
   /**
    * The one way a watch reaches a phone. Holds the live APNs client so a
    * `gateway.apns` change takes without a restart, and hands out the current
@@ -2454,7 +2456,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
 
   // Entailment verifier — the annotation write gate's entailment firewall.
   // Resolves through the InferenceRegistry and self-heals on assignment change
-  // like the transcriber/OCR services; unset role resolves to null and the
+  // like the transcriber/OCR services. Without a usable override or Agent the
   // gate stays absent. Every verifier call's token usage is folded into
   // `cognition_spend` under the `entailment-gate` mechanism via the write gate.
   const entailmentService = new EntailmentVerifierService({
@@ -2747,6 +2749,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       tunables: watchTunables,
       getEmbedder: () => getSemanticEmbedder(),
       getCompleter: () => {
+        if (!labFeatureEnabled(db, "watches")) return null;
         const provider = loadCompletionFromResolved(inferenceRegistry.resolve("watch-judge"), {
           health: inferenceRegistry.health,
           configDir,
@@ -2902,15 +2905,17 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
               `compile-time replay ${timing.outcome} in ${Math.round(timing.wallMs / 1000)}s`,
             ),
         ),
-        backend: () =>
-          loadCompletionFromResolved(inferenceRegistry.resolve("watch-compiler"), {
+        backend: () => {
+          if (!labFeatureEnabled(db, "watches")) return null;
+          return loadCompletionFromResolved(inferenceRegistry.resolve("watch-compiler"), {
             health: inferenceRegistry.health,
             configDir,
             codexRuntimeService,
             claudeCodeService,
             getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
             timeoutMs: compileTimeoutMs,
-          }),
+          });
+        },
         people: () => promptPeopleDirectory(db, watchTunables?.promptPeople),
         // The compiler runs as an ordinary agent turn holding the gateway's read
         // surface, so it can resolve the people a request names and find out what
@@ -3696,7 +3701,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     db,
     writeGate,
     getSettings: () => resolveBrainSettings(configStore.get().brain),
-    getEntailmentVerifier: (signal) => entailmentService.get(signal),
+    // Explicit verification of owner-directed memory predates Lab. Do not
+    // introduce extra Agent calls for it on installations with Brain off.
+    getEntailmentVerifier: (signal) =>
+      inferenceRegistry.assignmentValue("entailment-verifier") != null ||
+      labFeatureEnabled(db, "brain")
+        ? entailmentService.get(signal)
+        : Promise.resolve(null),
     validateAnnotationEvidence,
     log: log.child("memory"),
   });
@@ -3904,8 +3915,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       // gateway's transcript before the Brain reads it.
       contentPending: (docIds) => documentsAwaitingTranscription(db, docIds),
       activeDerivationStages,
-      resolveBackend: resolveBackgroundAgentBackend,
-      getDecision: () => decisionService.get(),
+      resolveBackend: () =>
+        labFeatureEnabled(db, "brain") ? resolveBackgroundAgentBackend() : null,
+      getDecision: () => (labFeatureEnabled(db, "brain") ? decisionService.get() : null),
       interest: interestEngine,
       getOperatorInstructions: () => operatorInstructions.promptText(),
       getLocale: gatewayLocale,
@@ -3926,7 +3938,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         collisionSweepReads: ioGate,
         // The background agent's temporal window reads, off the main event loop.
         temporalStoreReads: ioGate,
-        getEntailmentVerifier: (signal) => entailmentService.get(signal),
+        getEntailmentVerifier: (signal) =>
+          labFeatureEnabled(db, "brain") ? entailmentService.get(signal) : Promise.resolve(null),
         validateAnnotationEvidence,
         policyStore: subscriptionsPolicyStore,
       },

@@ -810,8 +810,8 @@ export const getDoctorReport = () => request("GET", "/admin/doctor");
 // --- Cognition (read-only Brain debug surface) ---
 // Every one of these is a GET against the `/admin/brain/*` read surface —
 // the Cognition debug tab is strictly read-only, so there is no mutating
-// counterpart here (no dismiss/wipe). All 404 unless the Brain is active
-// (experimental + a background-agent model assigned).
+// counterpart here (no dismiss/wipe). Stored history remains readable
+// when the Brain is enabled in Lab but has no usable model.
 
 export const getCognitionLoops = (query) => request("GET", "/admin/brain/loops", { query });
 export const getCognitionPulse = () => request("GET", "/admin/brain/pulse");

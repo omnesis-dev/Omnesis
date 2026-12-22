@@ -9281,6 +9281,26 @@ final class PreviewSnapshotTests: XCTestCase {
 
     // MARK: - Model picker — two-level flow (backend grid → model list)
 
+    func testAgentModelDefaultsAndOverrides() {
+        for overridden in [false, true] {
+            let overview = ModelsPreviewData.agentChoices(overridden: overridden)
+            let roles = overview.capabilities.filter(\.defaultsToAgent)
+            XCTAssertEqual(roles.count, 5)
+            for role in roles {
+                XCTAssertEqual(role.modelChoiceLabel(in: overview), overridden ? "Override" : "Uses the Agent model")
+            }
+            let view = NavigationStack {
+                ModelsView(previewOverview: overview)
+                    .environment(AppStore.preview())
+            }
+            snapshot(
+                view,
+                name: overridden ? "111-model-overrides" : "111-model-defaults",
+                size: CGSize(width: 393, height: 920)
+            )
+        }
+    }
+
     func testModelPickerPrivacyOverride() throws {
         let overview = ModelsPreviewData.overview(reviewerOverride: true)
         let cap = try XCTUnwrap(overview.capabilities.first { $0.role == "privacy-reviewer" })

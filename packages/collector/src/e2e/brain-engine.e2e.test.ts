@@ -1133,7 +1133,7 @@ describe("brain engine — failure, backpressure and the budget", () => {
     assignmentRemoved = false;
 
     // Exclusive legacy admission starts the first row and leaves its successor
-    // unclaimed. Removing the assignment must park that owed work untouched.
+    // unclaimed. An unresolvable override must park that owed work untouched.
     seedBatch(
       bench,
       [
@@ -1163,7 +1163,9 @@ describe("brain engine — failure, backpressure and the budget", () => {
       120_000,
       50,
     );
-    await bench.patchConfig({ inference: { assignments: { "background-agent": null } } });
+    await bench.patchConfig({
+      inference: { assignments: { "background-agent": "missing/brain" } },
+    });
     assignmentRemoved = true;
 
     await waitSettled(bench, [holdRunId]);

@@ -586,7 +586,7 @@ export const de = {
     "other": "{value} erfasste Meilensteine"
   },
   "brain.diagnostics.discovery.modelBackend": "Modell-Backend",
-  "brain.diagnostics.discovery.needsBrain": "Zum Starten muss das Brain laufen – die Spur bleibt, wie sie ist, bis eines zugewiesen ist.",
+  "brain.diagnostics.discovery.needsBrain": "Brain benötigt ein funktionsfähiges Modell. Prüfe unter „Modelle“ das Agentenmodell oder wähle ein eigenes Modell für den Brain-Agenten.",
   "brain.diagnostics.discovery.newDayHelp": "ein neuer lokaler Tag ist eines von zwei Dingen, die die Spur wieder öffnen",
   "brain.diagnostics.discovery.noCeiling": "keine Obergrenze",
   "brain.diagnostics.discovery.noCoverage": "Noch keine Quellrevisionen haben Entdeckungsergebnisse erfasst.",
@@ -639,7 +639,6 @@ export const de = {
   "brain.diagnostics.discovery.sourceRoster": "Quellenbestand damals / jetzt",
   "brain.diagnostics.discovery.sourceWakeHelp": "eine inzwischen hinzugefügte Quelle ist das andere; die Spur bemerkt es durch Abfragen dieser Markierung, kein Codepfad muss daran denken",
   "brain.diagnostics.discovery.start": "Verlauf lesen starten",
-  "brain.diagnostics.discovery.startTitle": "Weisen Sie vor dem Start des Nachholens ein Modell für den Hintergrundagenten zu.",
   "brain.diagnostics.discovery.starting": "Wird gestartet…",
   "brain.diagnostics.discovery.state.drained": "Geleert",
   "brain.diagnostics.discovery.state.holding": "Wartet ab",

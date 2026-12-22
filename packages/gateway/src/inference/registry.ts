@@ -588,6 +588,9 @@ export class InferenceRegistry {
 
     for (const role of CAPABILITY_ROLES) {
       const settingsRole = this.assignmentRole(role);
+      // Inherit settings with the model, but resolve it under the destination
+      // role so its protocol restrictions and usage attribution still apply.
+      if (settingsRole !== role) this.modelSettings[role] = this.modelSettings[settingsRole];
       const value = this.assignmentValues[settingsRole];
       const assignment =
         typeof value === "string"
@@ -648,9 +651,7 @@ export class InferenceRegistry {
    *   - bare string without `/`     → local GGUF (backward compat)
    */
   resolve(role: CapabilityRole): ResolvedAssignment {
-    const source = this.assignmentRole(role);
-    const resolved = this.resolveValue(source, this.assignmentValues[source]);
-    return source === role ? resolved : { ...resolved, role };
+    return this.resolveValue(role, this.assignmentValues[this.assignmentRole(role)]);
   }
 
   private assignmentRole(role: CapabilityRole): CapabilityRole {

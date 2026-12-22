@@ -618,7 +618,7 @@ export const ru = {
     "other": "{value} записанной вехи"
   },
   "brain.diagnostics.discovery.modelBackend": "Бэкенд модели",
-  "brain.diagnostics.discovery.needsBrain": "Для запуска нужен работающий Brain — очередь остаётся как есть, пока он не назначен.",
+  "brain.diagnostics.discovery.needsBrain": "Для работы Brain нужна доступная модель. В разделе «Модели» проверьте модель агента или выберите отдельную модель для агента Brain.",
   "brain.diagnostics.discovery.newDayHelp": "новый местный день — одно из двух событий, которые снова открывают очередь",
   "brain.diagnostics.discovery.noCeiling": "без потолка",
   "brain.diagnostics.discovery.noCoverage": "Для ревизий источников ещё не записано результатов изучения.",
@@ -673,7 +673,6 @@ export const ru = {
   "brain.diagnostics.discovery.sourceRoster": "Состав источников тогда / сейчас",
   "brain.diagnostics.discovery.sourceWakeHelp": "другое — добавленный с тех пор источник; очередь замечает это, опрашивая эту отметку, так что никакому коду не нужно помнить о ней сообщать",
   "brain.diagnostics.discovery.start": "Начать изучение истории",
-  "brain.diagnostics.discovery.startTitle": "Перед запуском назначьте модель фонового агента.",
   "brain.diagnostics.discovery.starting": "Запуск…",
   "brain.diagnostics.discovery.state.drained": "Исчерпана",
   "brain.diagnostics.discovery.state.holding": "Удерживается",

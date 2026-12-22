@@ -505,6 +505,38 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
+    func testAgentModelDefaultsAndOverrides() async throws {
+        let store = try store()
+        let capabilities = [
+            ("privacy-reviewer", "Privacy reviewer"), ("background-agent", "Brain agent"), ("watch-compiler", "Watch compiler"),
+            ("watch-judge", "Watch judge"), ("entailment-verifier", "Entailment verifier"),
+        ].map { CapabilityMeta(role: $0.0, title: $0.1, description: "Uses the Agent model by default.", icon: "bot", fallbackRole: "agent") }
+        let base = try Self.overview(chatGPTSignedIn: true, answering: true)
+        for overridden in [false, true] {
+            var displays = base.assignmentDisplays
+            var assignments = base.inference.assignments
+            var settings: [String: ModelSettings] = [:]
+            let name = overridden ? "fictional-chat-5-mini" : "fictional-chat-5"
+            for capability in capabilities {
+                displays[capability.role] = ModelDisplay(providerId: "codex", providerLabel: "Codex", modelName: name, available: true, configured: true)
+                assignments[capability.role] = ResolvedAssignment(kind: "codex", available: true, model: name)
+                settings[capability.role] = ModelSettings(assignment: overridden ? "codex/" + name : nil, values: ModelBehaviorValues())
+            }
+            let overview = ModelsOverview(
+                assignmentDisplays: displays, capabilities: [try XCTUnwrap(base.capabilities.first)] + capabilities,
+                inference: InferenceOverview(backends: [:], codex: base.inference.codex, assignments: assignments),
+                catalog: base.catalog, installed: base.installed, modelSettings: settings
+            )
+            let page = DesktopModelsView(initialOverview: overview, loadModels: false)
+            try await render(page, store: store, name: overridden ? "ai-model-overrides" : "ai-model-defaults") { view in
+                for capability in capabilities {
+                    let card = try DesktopAccessibilityDriver.element("model-capability-" + capability.role, in: view)
+                    XCTAssertTrue(card.accessibilityTextValue()?.contains(overridden ? "Override" : "Uses the Agent model") == true)
+                }
+            }
+        }
+    }
+
     func testPrivacyReviewDefaultsToAnswersUntilOverridden() async throws {
         let store = try store()
         for overridden in [false, true] {
@@ -521,8 +553,8 @@ final class DesktopSettingsRenderTests: XCTestCase {
             let model = DesktopAISettingsModel(context: nil, overview: overview)
             let page = DesktopModelCapabilityPage(role: "privacy-reviewer", model: model)
             try await render(page, store: store, name: overridden ? "ai-reviewer-override" : "ai-reviewer-default") { view in
-                XCTAssertTrue(try self.text("Use answer model", in: view))
-                XCTAssertEqual(try self.text("Follows your choice for answers.", in: view), !overridden)
+                XCTAssertTrue(try self.text("Use Agent model", in: view))
+                XCTAssertTrue(try self.text(overridden ? "Override" : "Uses the Agent model", in: view))
                 XCTAssertFalse(try self.text("This work is skipped.", in: view))
             }
         }

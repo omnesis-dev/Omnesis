@@ -187,9 +187,8 @@ export function ProviderOutageBanner({ status }) {
 /**
  * Begin the backfill.
  *
- * Assigning a background-agent model is a capability choice — which model does
- * the Brain use — and starting to spend for days working through history is a
- * different decision. Separating them is the whole point of the `unstarted`
+ * Selecting a model for the Brain and starting to spend for days working
+ * through history are separate decisions. Separating them is the whole point of the `unstarted`
  * state, and this is where the second decision is made.
  *
  * It quantifies the job before asking for it. That is only possible because
@@ -217,7 +216,7 @@ export function StartControl({ status, backlog, busy, onStart, disabled = false 
           class="btn-primary"
           disabled=${busy || disabled}
           title=${disabled
-            ? t("brain.diagnostics.discovery.startTitle")
+            ? t("brain.diagnostics.discovery.needsBrain")
             : undefined}
           onClick=${onStart}
         >

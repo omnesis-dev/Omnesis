@@ -108,17 +108,19 @@ export function codexRuntimeUpdatePresentation(update) {
   }
 }
 
-/** The model a role uses on a built-in CLI backend (`codex`, `claude-code`), or null. */
-export function assignedCliModel(assignment, kind) {
+/** A role can pin its inherited model, so only mark explicit choices as current. */
+function assignedCliModel(overview, role, kind) {
+  if (!role || overview.modelSettings?.[role]?.assignment === null) return null;
+  const assignment = overview.inference?.assignments?.[role];
   if (assignment?.kind === kind) return assignment.model;
   if (typeof assignment === "string" && assignment.startsWith(`${kind}/`)) return assignment.slice(kind.length + 1);
   return null;
 }
 
-/** Every role currently assigned to a built-in CLI backend, with its title and model. */
+/** Switching a CLI model must not turn inherited choices into overrides. */
 export function cliBackendAssignments(overview, kind) {
-  return Object.entries(overview.inference?.assignments ?? {}).flatMap(([role, value]) => {
-    const model = assignedCliModel(value, kind);
+  return Object.keys(overview.inference?.assignments ?? {}).flatMap((role) => {
+    const model = assignedCliModel(overview, role, kind);
     if (model == null) return [];
     const cap = (overview.capabilities ?? []).find((entry) => entry.role === role);
     return [{ role, title: cap?.title ?? role, model }];
@@ -837,7 +839,7 @@ function CodexModelList({ overview, role, loginFlow, refreshing, runtimeUpdate, 
     : null;
   const roleDetails = cliModelsForRole(codex, role);
   const roleTitle = roleTitleFor(overview, role);
-  const currentModel = role ? assignedCliModel(overview.inference?.assignments?.[role], "codex") : null;
+  const currentModel = assignedCliModel(overview, role, "codex");
   const checkCodex = async () => {
     const ok = await onRefresh?.();
     if (ok !== false) setLastCheckedAt(new Date());
@@ -998,7 +1000,7 @@ function ClaudeCodeModelList({ overview, role, refreshing, switchingModel, onRef
   const busy = refreshing || claudeCode?.status === "probing" || switchingModel != null;
   const models = cliModelsForRole(claudeCode, role);
   const roleTitle = roleTitleFor(overview, role);
-  const currentModel = role ? assignedCliModel(overview.inference?.assignments?.[role], "claude-code") : null;
+  const currentModel = assignedCliModel(overview, role, "claude-code");
   const account = claudeCodeAccountLabel(claudeCode?.account);
   const checkedLabel = lastCheckedAt
     ? t("settings.modelCfg.cli.updatedJustNow")
