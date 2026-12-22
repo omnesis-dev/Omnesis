@@ -15,6 +15,10 @@ files each area here mirrors.
     src/gallery/    every kind with everything it can carry; run `scripts/gallery.ts`
     src/testing/    `openTestApp()`: drives the real application without a window
 
+`scripts/preview.ts` runs the real pages over a running library: `npx tsx
+packages/desktop-ui/scripts/preview.ts sources` prints a page as an outline, and with no argument it
+speaks the protocol to an application. Use an instance from `scripts/dev-instance.sh`.
+
 ## Writing a page
 
 - A page is a class extending `Screen`. It owns its state, calls `this.changed()` after changing it,
