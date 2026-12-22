@@ -44,7 +44,8 @@ final class DesktopQuitTests: XCTestCase {
     }
 
     private func settle(until condition: @MainActor () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(3)
+        // Only a hang reaches this: a busy machine can hold the main actor for several seconds.
+        let deadline = ContinuousClock.now + .seconds(60)
         while !condition() {
             guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
             try await Task.sleep(for: .milliseconds(10))
