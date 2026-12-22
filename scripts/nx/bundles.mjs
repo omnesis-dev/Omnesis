@@ -10,6 +10,7 @@ import picomatch from "picomatch";
 
 export const bundles = {
   "desktop-account": { kind: "e2e", tests: ["desktop-account.e2e.test.ts"] },
+  "desktop-pages": { kind: "e2e", tests: ["desktop-pages.e2e.test.ts"] },
   "desktop-runtime": {
     kind: "e2e",
     tests: [
@@ -377,6 +378,12 @@ const areas = [
       p === "packages/collector/src/e2e/released-collector-current-gateway.e2e.test.ts" ||
       p === "packages/collector/src/e2e/released-gateway-current-collector.e2e.test.ts",
     bundles: ["desktop-runtime"],
+  },
+  {
+    // The Linux and Windows applications check every answer they read from the gateway.
+    test: (p) =>
+      (p.startsWith("packages/desktop-ui/src/") && !p.endsWith(".test.ts")) || isNativeWire(p),
+    bundles: ["desktop-pages"],
   },
   { test: (p) => p.startsWith("macos-experimental/"), bundles: ["macos-logic", "macos-test"] },
   { test: isDesktopNativeContract, bundles: ["macos-logic", "macos-test"] },

@@ -17,27 +17,30 @@ const RESERVED_BACKEND_NAMES = ["local", "anthropic", "codex", "claude-code", "r
 
 /**
  * What a backend or preset serves: "chat" (its OpenAI-compatible API: chat,
- * embedding, transcription and other models), "decision" or "both".
+ * embedding, transcription and other models), "decision", "both", or
+ * "transcription" (a speech-to-text API of its own and nothing else).
  */
-function servesOf({ url, decision }) {
+function servesOf({ url, decision, transcriptionOnly }) {
+  if (transcriptionOnly) return "transcription";
   if (url && decision) return "both";
   return decision ? "decision" : "chat";
 }
 
 /** What a configured backend serves. */
 export function backendServes(backend) {
-  return servesOf({ url: backend?.url, decision: backend?.decision });
+  return servesOf({ url: backend?.url, decision: backend?.decision, transcriptionOnly: backend?.transcriptionOnly });
 }
 
 /** What a provider preset serves. */
 export function presetServes(preset) {
-  return servesOf({ url: preset?.defaultUrl, decision: preset?.decision });
+  return servesOf({ url: preset?.defaultUrl, decision: preset?.decision, transcriptionOnly: !!preset?.transcription });
 }
 
 export const SERVES_LABEL = {
   chat: "OpenAI-compatible models",
   decision: "Decision models",
   both: "OpenAI-compatible and decision models",
+  transcription: "Speech-to-text models",
 };
 
 /**

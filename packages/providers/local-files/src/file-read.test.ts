@@ -19,6 +19,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 
 vi.mock("node:fs", async (original) => ({ ...(await original<typeof import("node:fs")>()) }));
+vi.mock("@omnesis/core", async (original) => {
+  const { coreForWindowsTests } = await import("./testing/windows-core.js");
+  return coreForWindowsTests(() => original<typeof import("@omnesis/core")>());
+});
 
 import { readLocalFileBytes } from "./file-read.js";
 import { exactFileIdentity } from "./identity.js";

@@ -26,7 +26,6 @@ import {
   accessSync,
   chmodSync,
   constants,
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -89,31 +88,12 @@ function commitRelease(dir, version) {
   git(dir, "tag", `v${version}`);
 }
 
-/**
- * The git remote the current fixture's installer runs clone from, or "" between
- * tests. It is the file's shared release remote until the test tags a release
- * of its own; from then on it is the test's private copy.
- */
+/** Shared release remote for the current fixture, or "" between tests. */
 let remote = "";
 
 /** The remote the current test's installer runs clone from. */
 export function fixtureRemote() {
   return remote;
-}
-
-/**
- * Commit `packages/cli/package.json` at `version` and tag it. The installer
- * refuses a tag whose CLI manifest disagrees with the tag name, so the two
- * always move together. The first release a test tags copies the shared
- * remote into the test's fixture, so the tag stays the test's own.
- */
-export function tagRelease(version) {
-  const own = join(fixture, "remote");
-  if (remote !== own) {
-    cpSync(remote, own, { recursive: true });
-    remote = own;
-  }
-  commitRelease(remote, version);
 }
 
 /**
@@ -125,7 +105,7 @@ export function tagRelease(version) {
  * those file operations alone have used up a `beforeEach`'s hook timeout. So a
  * test's fixture refers to the shared remote and copies nothing: an installer
  * run only reads it (`git ls-remote`, and a clone or fetch into the test's own
- * checkout), and `tagRelease` gives a test that changes it a private copy first.
+ * checkout).
  */
 const releaseRemotes = new Map();
 // Registered while the importing test file is collected, so it runs after that

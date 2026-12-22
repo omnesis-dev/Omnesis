@@ -466,6 +466,15 @@ final class BackendDecisionAPITests: XCTestCase {
             ModelManagement.servesLabel(DecisionFixtures.chatBackend("http://127.0.0.1:8000")),
             "OpenAI-compatible models"
         )
+        XCTAssertEqual(
+            ModelManagement.servesLabel(BackendStatus(
+                type: "http",
+                status: "ok",
+                url: "https://speech.example.com",
+                transcriptionOnly: true
+            )),
+            "Speech-to-text models"
+        )
     }
 
     func testOrdinaryPickersLeaveOutDecisionOnlyBackends() {

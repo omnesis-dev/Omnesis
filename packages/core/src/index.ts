@@ -14,6 +14,8 @@
 // roots before anything it imports can open a socket.
 import "./tls-distrust.js";
 export {
+  readWindowsDirectoryFlags,
+  type WindowsDirectoryFlags,
   ProcessOutput,
   PROCESS_OUTPUT_CHUNK_BYTES,
   type ProcessOutputConsumer,
@@ -1268,6 +1270,7 @@ export {
   fillDecisionPresetUrl,
   providerPresetView,
   splitPresetViews,
+  backendTranscriptionProtocol,
   decisionUrlPlaceholders,
   isWorkersAiModelId,
   PROVIDER_BRANDS,
@@ -1572,6 +1575,7 @@ export {
   OwnedProcessShutdownFence,
   type OwnedProcessCleanup,
 } from "./owned-process-shutdown-fence.js";
+export { exitStoppedProcess } from "./stopped-process-exit.js";
 
 export {
   windowsPrivateInputIdentitySync,
