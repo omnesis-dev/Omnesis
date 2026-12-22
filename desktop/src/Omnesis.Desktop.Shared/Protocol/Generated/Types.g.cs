@@ -149,6 +149,8 @@ public enum SymbolName
     Lock,
     [JsonStringEnumMemberName("mail")]
     Mail,
+    [JsonStringEnumMemberName("memory")]
+    Memory,
     [JsonStringEnumMemberName("message")]
     Message,
     [JsonStringEnumMemberName("microphone")]

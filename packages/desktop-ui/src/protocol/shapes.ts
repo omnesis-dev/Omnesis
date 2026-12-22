@@ -71,6 +71,7 @@ export const symbolName = oneOf(
   "location",
   "lock",
   "mail",
+  "memory",
   "message",
   "microphone",
   "model",

@@ -63,6 +63,7 @@ internal static class Symbols
         SymbolName.Location => "mark-location-symbolic",
         SymbolName.Lock => "system-lock-screen-symbolic",
         SymbolName.Mail => "mail-unread-symbolic",
+        SymbolName.Memory => "omnesis-memory-symbolic",
         SymbolName.Message => "chat-message-new-symbolic",
         SymbolName.Microphone => "audio-input-microphone-symbolic",
         SymbolName.Model => "omnesis-model-symbolic",

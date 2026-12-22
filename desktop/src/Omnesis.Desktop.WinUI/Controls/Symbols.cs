@@ -65,6 +65,7 @@ internal static class Symbols
         SymbolName.Location => "\uE81D",
         SymbolName.Lock => "\uE72E",
         SymbolName.Mail => "\uE715",
+        SymbolName.Memory => "\uEA80",
         SymbolName.Message => "\uE8BD",
         SymbolName.Microphone => "\uE720",
         SymbolName.Model => "\uE950",
