@@ -11,7 +11,7 @@ import { Model } from "../../runtime/model.js";
 import { passkeyPrompt } from "../passkey.js";
 import { readAddress } from "./address.js";
 import type { App } from "../../app/app.js";
-import type { DeviceRow } from "../../library/library.js";
+import type { DeviceRow, Library } from "../../library/library.js";
 
 const ADDRESS_MS = 5_000;
 const DEVICES_MS = 2_000;
@@ -48,6 +48,8 @@ export interface PairingCode {
  */
 export class DevicePairing extends Model {
   readonly #app: App;
+  /** The library this began in, which it also ends in. */
+  readonly #library: Library;
   readonly request: PairingRequest;
   #stop = new AbortController();
   #code: PairingCode | undefined;
@@ -60,6 +62,7 @@ export class DevicePairing extends Model {
   constructor(app: App, request: PairingRequest) {
     super();
     this.#app = app;
+    this.#library = app.library;
     this.request = request;
     this.own(() => {
       this.#stop.abort();
@@ -147,7 +150,7 @@ export class DevicePairing extends Model {
 
   /** A code that ran out is replaced without asking for a passkey nobody expects. */
   async #issue(address: string, renewal: boolean, signal: AbortSignal): Promise<PairingCode> {
-    const { api } = this.#app.library;
+    const { api } = this.#library;
     const { kind, repairs, scanned } = this.request;
     const change = {
       method: "POST",
@@ -184,9 +187,9 @@ export class DevicePairing extends Model {
   }
 
   async #devices(signal: AbortSignal): Promise<ReadonlyMap<string, DeviceRow>> {
-    await this.#app.library.refresh();
+    await this.#library.refresh();
     signal.throwIfAborted();
-    return new Map((this.#app.library.devices ?? []).map((device) => [device.id, device]));
+    return new Map((this.#library.devices ?? []).map((device) => [device.id, device]));
   }
 
   /** The device that used the code, or nothing once it ran out. */
@@ -219,7 +222,7 @@ export class DevicePairing extends Model {
     const code = this.#issued;
     if (code === undefined) return;
     this.#issued = undefined;
-    this.#app.library.api
+    this.#library.api
       .send("DELETE", "/admin/devices/pair", { body: { pairingCode: code } })
       .catch(() => {
         // An unused code also runs out on its own.

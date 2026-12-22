@@ -22,6 +22,8 @@ import type { App } from "../../app/app.js";
 import type { Icon, SymbolName } from "../../protocol/shapes.js";
 
 const IDLE_MS = 30_000;
+/** How long a model just chosen may take to load before it counts as not responding. */
+const START_MS = 60_000;
 
 export type ConnectOutcome = "connected" | "refused" | "unreachable";
 
@@ -33,6 +35,8 @@ export class AiSettings extends Model {
   #credentials: readonly ModelCredential[] = [];
   #failed = false;
   #reads = 0;
+  /** When each kind of work last got another model. */
+  readonly #chosen = new Map<string, number>();
 
   constructor(app: App) {
     super();
@@ -40,7 +44,7 @@ export class AiSettings extends Model {
     this.every(
       1000,
       paced(
-        () => (this.#downloading ? 0 : IDLE_MS),
+        () => (this.#downloading || this.#starting ? 0 : IDLE_MS),
         () => this.load(),
       ),
     );
@@ -69,6 +73,22 @@ export class AiSettings extends Model {
     return (
       overview.activeDownloads.length > 0 ||
       Object.values(overview.localSetup).some(({ state }) => state === "downloading")
+    );
+  }
+
+  get #starting(): boolean {
+    return [...this.#chosen.keys()].some((role) => this.starting(role));
+  }
+
+  /** Whether the model chosen for this work is still loading. */
+  starting(role: string): boolean {
+    const chosen = this.#chosen.get(role);
+    const display = this.#overview?.assignmentDisplays[role];
+    return (
+      chosen !== undefined &&
+      Date.now() < chosen + START_MS &&
+      display?.configured === true &&
+      !display.available
     );
   }
 
@@ -125,6 +145,7 @@ export class AiSettings extends Model {
         },
       });
     }
+    this.#chosen.set(role, Date.now());
     await this.load();
   }
 

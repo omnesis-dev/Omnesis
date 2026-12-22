@@ -15,6 +15,7 @@ import { deviceName, thisCollector } from "./identity.js";
 import { prose } from "./prose.js";
 import { matches } from "./settings-editing.js";
 import type { App } from "../../app/app.js";
+import type { Library } from "../../library/library.js";
 
 const POLL_MS = 1_000;
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 10_000];
@@ -104,6 +105,8 @@ interface Question {
 /** One sign-in with a provider: follows it and asks the owner whatever it needs. */
 export class SignIn extends Model {
   readonly #app: App;
+  /** The library this began in, which it also ends in. */
+  readonly #library: Library;
   readonly #request: SignInRequest;
   readonly #stop = new AbortController();
   #flowId: string | undefined;
@@ -119,6 +122,7 @@ export class SignIn extends Model {
   constructor(app: App, request: SignInRequest) {
     super();
     this.#app = app;
+    this.#library = app.library;
     this.#request = request;
     this.own(() => {
       this.#stop.abort();
@@ -129,7 +133,7 @@ export class SignIn extends Model {
   /** Resolves with the accounts the owner signed in to. */
   async run(): Promise<SignInResult> {
     const { descriptor, deviceId, params, credentials, accountId } = this.#request;
-    const started = await this.#app.library.api.json(
+    const started = await this.#library.api.json(
       "POST",
       "/admin/auth-flows",
       z.object({ flowId: z.string() }),
@@ -157,7 +161,7 @@ export class SignIn extends Model {
     for (let failures = 0; ;) {
       let next: Flow;
       try {
-        next = await this.#app.library.api.json("GET", this.#path(), flow, { signal });
+        next = await this.#library.api.json("GET", this.#path(), flow, { signal });
         failures = 0;
       } catch (error) {
         if (isAbort(error) || !isTransient(error)) throw error;
@@ -310,7 +314,7 @@ export class SignIn extends Model {
         style: "suggested",
         onActivate: () => {
           const type = pathPart(this.#request.descriptor.id);
-          const url = new URL(`/portal/sources/add/${type}`, this.#app.library.api.connection.url);
+          const url = new URL(`/portal/sources/add/${type}`, this.#library.api.connection.url);
           this.#app.run(this.#app.call("openUrl", { url: url.href }));
         },
       }),
@@ -468,7 +472,7 @@ export class SignIn extends Model {
     this.#answered = pending?.id ?? "";
     this.changed();
     try {
-      const { api } = this.#app.library;
+      const { api } = this.#library;
       if (!pending || pending.challenge.kind === "redirect") {
         await api.send("POST", `${this.#path()}/code`, {
           body: { code: this.#answers.get("url")!.trim() },
@@ -507,7 +511,7 @@ export class SignIn extends Model {
     if (this.#flowId === undefined) return;
     const path = `${this.#path()}/cancel`;
     this.#flowId = undefined;
-    this.#app.library.api.send("POST", path).catch(() => {
+    this.#library.api.send("POST", path).catch(() => {
       // An abandoned sign-in also ends on its own.
     });
   }

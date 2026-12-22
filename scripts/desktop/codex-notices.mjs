@@ -79,8 +79,10 @@ export function stageCodexNotices({ target, architecture, dependencyRoots, platf
   let wrappers = 0;
   let native = 0;
   const files = new Map(Object.entries(source));
+  const system = { darwin: "apple-darwin", linux: "unknown-linux-musl", win32: "pc-windows-msvc" };
+  if (!Object.hasOwn(system, platform)) throw new Error("Unsupported SDK notice platform");
   const cpu = architecture === "arm64" ? "aarch64" : "x86_64";
-  const triple = `${cpu}-${platform === "linux" ? "unknown-linux-musl" : "apple-darwin"}`;
+  const triple = `${cpu}-${system[platform]}`;
   for (const root of roots) {
     for (const [name, expected, isNative] of [
       ["codex", CODEX_NOTICE_SOURCE.version, false],

@@ -5,7 +5,7 @@ Name=Omnesis
 GenericName=Personal Library
 Comment=Search your own messages, files and notes, and ask about them
 Keywords=search;library;notes;mail;messages;assistant;privacy;
-Exec=omnesis-desktop %u
+Exec=omnesis-desktop
 TryExec=omnesis-desktop
 DBusActivatable=true
 Icon=dev.omnesis.Omnesis
@@ -13,7 +13,6 @@ Terminal=false
 StartupNotify=true
 StartupWMClass=dev.omnesis.Omnesis
 Categories=Utility;GTK;GNOME;
-MimeType=x-scheme-handler/omnesis;
 Actions=new-conversation;tell;find;settings;
 X-GNOME-UsesNotifications=true
 

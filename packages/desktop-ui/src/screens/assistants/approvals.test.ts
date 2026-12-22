@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StubApprovals } from "../../testing/approvals-stub.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
 import { readyState, refusal } from "../../testing/library-stub.js";
@@ -93,6 +93,15 @@ describe("requests as they arrive", () => {
 
   it("says that requests could not be checked rather than that none wait", async () => {
     library.on("GET", "/admin/privacy/approvals", () => {
+      throw refusal(500);
+    });
+    await open();
+    expect(ui.find("approvals-none")).toBeUndefined();
+    expect(ui.find("approvals-failure")).toBeDefined();
+  });
+
+  it("says so too when it could not learn what the library offers", async () => {
+    library.on("GET", "/status", () => {
       throw refusal(500);
     });
     await open();
@@ -192,6 +201,12 @@ describe("a new device", () => {
     expect(decisions().map(({ body }) => body)).toEqual([{ requestId: "r1", approve: true }]);
   });
 
+  it("does not approve a device that signed in differently than it was shown", async () => {
+    devices({ ...device, otherGoogleAccount: true });
+    await ui.act("device-request-approve");
+    expect(decisions()).toHaveLength(0);
+  });
+
   it("does not approve a device whose code changed under the same request", async () => {
     devices({ ...device, verificationCode: "5555 01" });
     await ui.act("device-request-approve");
@@ -217,10 +232,8 @@ describe("a new device", () => {
       method: "openUrl",
       params: { url: "https://library.example.com/confirm" },
     });
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
-    await ui.settle();
+    await vi.waitFor(() => expect(ui.find("passkey-message")).toBeUndefined(), { timeout: 20_000 });
     expect(decisions().at(-1)?.headers).toEqual({ "x-omnesis-step-up": "s1" });
-    expect(ui.find("passkey-message")).toBeUndefined();
     expect(app.library.approvals.deviceCount).toBe(0);
   });
 

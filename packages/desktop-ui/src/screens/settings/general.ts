@@ -69,7 +69,7 @@ export class GeneralPanel extends Panel {
         { title: "Appearance" },
         ui.selectRow({
           name: "desktop-appearance",
-          title: "Colours",
+          title: "Colors",
           icon: { symbol: "eye" },
           value: this.#theme ?? chosenTheme(this.#app),
           options: themes,

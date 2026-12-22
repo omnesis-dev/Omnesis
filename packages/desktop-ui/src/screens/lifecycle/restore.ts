@@ -32,8 +32,11 @@ export class RestoreScreen extends Screen {
       }),
     );
     flow.onReplacing = () => app.takeOver(this);
-    // Leaving the page drops the imported copy. A library being replaced keeps the page instead.
-    this.own(() => void flow.cancel());
+    // Leaving the page drops the imported copy. A library being replaced keeps the page, and one
+    // that is being replaced as the application closes is left to finish or to be recovered.
+    this.own(() => {
+      if (!flow.holdsLibrary) void flow.cancel();
+    });
   }
 
   override shown(): void {
@@ -58,6 +61,7 @@ export class RestoreScreen extends Screen {
                 ? "Working on your library…"
                 : "Working on the backup…",
           }),
+        flow.busy && flow.step === "select" && flow.file && this.#cancel(),
       ),
     );
   }
@@ -126,7 +130,6 @@ export class RestoreScreen extends Screen {
               }),
             }),
           ),
-          flow.busy && flow.file && this.#cancel(),
         ];
       case "unlock":
         return this.#unlock();
@@ -230,7 +233,7 @@ export class RestoreScreen extends Screen {
         amount("Sources", summary.sources),
         amount("Watches", summary.watches),
         amount("Analytics rows", summary.analyticsRows),
-        preview.includedData.map((title) => ui.row({ title })),
+        preview.includedData.map((title) => ui.row({ title, icon: { symbol: "check" } })),
       ),
       preview.consequences.length > 0 &&
         ui.group(

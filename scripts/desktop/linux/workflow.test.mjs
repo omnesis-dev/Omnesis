@@ -43,6 +43,21 @@ test("a package is installed and started away from production before anyone rece
   expect(on.workflow_call.inputs.keep_packages.default).toBe(false);
 });
 
+test("the application is tested and driven through its journeys", () => {
+  const { steps } = jobs.application;
+  const order = [
+    "production-network.sh isolate",
+    "dotnet test desktop/tests/Omnesis.Desktop.Gtk.Tests",
+    "-p:OmnesisAutomation=true",
+    "dev-instance.sh start",
+    "journeys/local.sh",
+    "production-network.sh verify",
+  ].map((part) => steps.findIndex((step) => step.run?.includes(part)));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((one, other) => one - other));
+  for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+});
+
 test("the full validation run waits for the package", () => {
   const validation = workflow("full-validation.yml").jobs;
   expect(validation["linux-desktop"].uses).toBe("./.github/workflows/linux-desktop.yml");

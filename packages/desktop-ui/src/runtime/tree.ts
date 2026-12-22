@@ -54,16 +54,44 @@ export class Tree {
   #root: MountedNode | undefined;
   #nextId = 1;
   readonly #byId = new Map<number, MountedNode>();
+  /** A comparison ended halfway, so this no longer says what the application shows. */
+  #broken = false;
 
   render(next: UiNode): PatchOperation[] {
     const operations: PatchOperation[] = [];
-    if (this.#root && identities([this.#root.source])[0] === identities([next])[0]) {
+    try {
+      this.#compare(next, operations);
+      this.#broken = false;
+    } catch (error) {
+      this.#broken = true;
+      throw error;
+    }
+    return operations;
+  }
+
+  /** The strings among the properties shown, such as the names of the images drawn. */
+  strings(): Set<string> {
+    const found = new Set<string>();
+    const visit = (value: unknown): void => {
+      if (typeof value === "string") found.add(value);
+      else if (typeof value === "object" && value) Object.values(value).forEach(visit);
+    };
+    for (const { props } of this.#byId.values()) visit(props);
+    return found;
+  }
+
+  #compare(next: UiNode, operations: PatchOperation[]): void {
+    if (this.#broken) {
+      // The application still has the root it was last sent, with everything in it.
+      if (this.#root) operations.push({ op: "remove", node: this.#root.id });
+      this.#byId.clear();
+      this.#root = this.#create(next, 0, "children", 0, operations);
+    } else if (this.#root && identities([this.#root.source])[0] === identities([next])[0]) {
       this.#update(this.#root, next, operations);
     } else {
       if (this.#root) this.#remove(this.#root, operations);
       this.#root = this.#create(next, 0, "children", 0, operations);
     }
-    return operations;
   }
 
   /** Records an edit made in the application and calls the handler for it. */

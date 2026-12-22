@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+/** Ends everything, even when ending one of them fails, and then reports the first failure. */
+export function disposeAll(disposers: Iterable<() => void>): void {
+  const failures: unknown[] = [];
+  for (const dispose of disposers) {
+    try {
+      dispose();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
+}
+
 /** State a screen draws from. Changing it asks for a render; it never touches the tree itself. */
 export abstract class Model {
   readonly #listeners = new Set<() => void>();
@@ -19,9 +32,10 @@ export abstract class Model {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    for (const dispose of this.#disposers) dispose();
+    const disposers = [...this.#disposers];
     this.#disposers.clear();
     this.#listeners.clear();
+    disposeAll(disposers);
   }
 
   protected changed(): void {

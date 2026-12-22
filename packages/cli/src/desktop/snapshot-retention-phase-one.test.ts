@@ -3,107 +3,29 @@
 
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, access, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, test as vitestTest, vi } from "vitest";
 import { resolveSubprocessEntry, spawnOwnedChildProcess } from "@omnesis/core";
 import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
+import {
+  removeSnapshotCleanupFixtures,
+  snapshotCleanupFixture as fixture,
+} from "../test-fixtures/snapshot-cleanup.js";
 import { withDesktopInstallLease } from "./bootstrap.js";
-import { desktopEnvironment, desktopProfile } from "./environment.js";
-import { desktopRootIdentity } from "./retirement.js";
-import { acquireDesktopRuntimeLeases } from "./runtime-leases.js";
-import { createDesktopUpdateSnapshot, desktopUpdateSnapshotPath } from "./update-snapshot.js";
-import { writeDesktopActiveRuntime } from "./update-active.js";
-import { writeDesktopUpdateState, type DesktopUpdateState } from "./update-state.js";
-import { registerVerifiedDesktopSnapshot } from "./snapshot-retention.js";
+import { desktopEnvironment } from "./environment.js";
+import { desktopUpdateSnapshotPath } from "./update-snapshot.js";
 import {
   prepareDesktopSnapshotCleanupLocked,
   stageDesktopSnapshotCleanupLocked,
 } from "./snapshot-retention-prepare.js";
-import { desktopSnapshotCleanupBinding } from "./snapshot-retention-request.js";
 import { runDesktopSnapshotGcPhaseOne } from "./snapshot-retention-phase-one.js";
 import { readDesktopSnapshotRetention } from "./snapshot-retention-record.js";
 
 // Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
 const test = vitestTest.runIf(desktopRuntimeHost);
-const homes: string[] = [];
 const signal = () => new AbortController().signal;
-afterEach(async () => {
-  for (const home of homes.splice(0)) await rm(home, { recursive: true, force: true });
-});
-async function fixture() {
-  const home = await realpath(await mkdtemp(join(tmpdir(), "omnesis-gc-phase-one-")));
-  homes.push(home);
-  const profile = desktopProfile(home);
-  await mkdir(profile.configDir, { recursive: true, mode: 0o700 });
-  await withDesktopInstallLease(profile, signal(), async () => {});
-  await mkdir(`${profile.configDir}.bootstrap`, { recursive: true, mode: 0o700 });
-  await writeFile(
-    join(`${profile.configDir}.bootstrap`, "process-authority.json"),
-    JSON.stringify({
-      version: 3,
-      owner: "omnesis-desktop",
-      instance: profile.instance,
-      secretService: profile.secretService,
-    }),
-    { mode: 0o600 },
-  );
-  const root = (await desktopRootIdentity(profile))!,
-    states: DesktopUpdateState[] = [];
-  for (let index = 0; index < 2; index++) {
-    const operationId = randomUUID(),
-      leases = await acquireDesktopRuntimeLeases(profile, { expectedRoot: root, signal: signal() });
-    let backup;
-    try {
-      backup = await createDesktopUpdateSnapshot(profile, {
-        operationId,
-        leases,
-        signal: signal(),
-      });
-    } finally {
-      leases.release();
-    }
-    const state: DesktopUpdateState = {
-      format: 1,
-      owner: "omnesis-desktop",
-      instance: profile.instance,
-      secretService: profile.secretService,
-      operationId,
-      phase: "resumed",
-      mode: "home",
-      oldEpoch: "a".repeat(64),
-      candidateEpoch: "b".repeat(64),
-      oldVersion: "1.2.2",
-      candidateVersion: "1.2.3",
-      artifactSha256: "c".repeat(64),
-      root,
-      backup,
-    };
-    await withDesktopInstallLease(profile, signal(), async () => {
-      await writeDesktopUpdateState(profile, state);
-      await writeDesktopActiveRuntime(profile, state.oldEpoch, state.oldVersion);
-      await registerVerifiedDesktopSnapshot(profile, state, signal());
-    });
-    states.push(state);
-  }
-  const selected = states[0]!,
-    epoch = states[1]!.oldEpoch;
-  const plan = await withDesktopInstallLease(profile, signal(), () =>
-    prepareDesktopSnapshotCleanupLocked(
-      profile,
-      { snapshotId: selected.operationId, currentEpoch: epoch },
-      signal(),
-    ),
-  );
-  const request = {
-    version: 1 as const,
-    profile,
-    snapshotId: selected.operationId,
-    expectedBinding: desktopSnapshotCleanupBinding(profile, plan),
-  };
-  return { profile, request, epoch, selected };
-}
+afterEach(removeSnapshotCleanupFixtures);
 test("phase one stages the bound receipt under its own install owner before the same-PID transition", async () => {
   const f = await fixture(),
     id = randomUUID(),

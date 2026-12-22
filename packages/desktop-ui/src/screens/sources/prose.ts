@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { inlineSpans } from "../../app/markdown.js";
-import { canOpen } from "../../app/web-links.js";
+import { canFollow } from "../../app/web-links.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import type { App } from "../../app/app.js";
 import type { TextTone } from "../../protocol/shapes.js";
@@ -14,6 +14,6 @@ export const prose = (app: App, text: string, tone?: TextTone): UiNode =>
     selectable: true,
     ...(tone ? { tone } : {}),
     onLink: (url) => {
-      if (canOpen(url)) app.run(app.call("openUrl", { url }));
+      if (canFollow(url)) app.run(app.call("openUrl", { url }));
     },
   });

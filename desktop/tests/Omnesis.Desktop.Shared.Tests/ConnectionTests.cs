@@ -206,6 +206,8 @@ public class ConnectionTests
         await toApplication.Writer.WriteAsync(Encoding.UTF8.GetBytes(
             """
             {"type":"asset","id":"logo","mime":"image/png","data":"AQI="}
+            {"type":"asset","id":"photo","mime":"image/png","data":"AQI="}
+            {"type":"release","ids":["photo"]}
             {"type":"host","call":1,"method":"pickFolder","params":{"title":"Notes"}}
             {"type":"host","call":2,"method":"openUrl","params":{"url":"https://example.com"}}
 
@@ -215,6 +217,7 @@ public class ConnectionTests
         JsonNode failed = JsonNode.Parse((await reader.ReadLineAsync(TestContextToken))!)!;
         Assert.Equal("hostError", (string?)failed["type"]);
         Assert.Equal([1, 2], assets.Find("logo")!.Data);
+        Assert.Null(assets.Find("photo"));
 
         connection.App.Ask("When is the race?");
         Assert.Equal(

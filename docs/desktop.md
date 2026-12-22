@@ -450,6 +450,11 @@ relies on its own leases:
   GitHub publishes for it and hands it to the system. The native shell must
   check the publisher's signature before opening it.
 
+The packages leave out llama.cpp's CUDA builds, 625 MB of each x64 download
+that only NVIDIA cards could use. The loader passes over a build that is not
+installed and takes the Vulkan one, which runs on those cards too, or the
+processor's.
+
 The package must keep the runtime at a stable path with `node`,
 `desktop-runtime.json` and `desktop-update.json` in one folder, and change
 `desktop-runtime.json` in every build. The Windows installer must run
@@ -460,6 +465,15 @@ with the window.
 
 Library folders on Windows must be on a local volume that keeps access lists.
 Network drives and FAT volumes are refused.
+
+Every private-file operation runs in a helper process, so that a check of an
+access list and the change it allows happen on one open handle. A package
+carries that helper compiled as `omnesis-worker.exe` beside `node.exe`, written
+by `scripts/desktop/windows/build-worker.mjs` with the digests of the sources it
+came from. A source checkout, or a folder whose digests do not match, compiles
+the same sources through PowerShell instead: the first operation of each
+process then takes seconds, and much longer when an x64 PowerShell runs in
+emulation.
 
 ### The Linux package
 

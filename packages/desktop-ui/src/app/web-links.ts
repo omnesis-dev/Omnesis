@@ -3,17 +3,42 @@
 
 import type { App } from "./app.js";
 
-const BLOCKED = new Set(["file:", "data:", "javascript:", "vbscript:", "about:", "blob:"]);
+const BLOCKED = new Set([
+  "about:",
+  "blob:",
+  "data:",
+  "file:",
+  "javascript:",
+  "ldap:",
+  "res:",
+  "search:",
+  "search-ms:",
+  "shell:",
+  "smb:",
+  "vbscript:",
+]);
+/** Commands to Windows itself and to Office, of which only opening a message is harmless. */
+const WINDOWS_COMMAND = /^ms-(?!outlook:)/;
+const FOLLOWED = new Set(["https:", "http:", "mailto:", "tel:"]);
 
-/** True for an address that may be handed to the system: a site, a mail address or another app. */
+/**
+ * True for an address a source gave for one of its items: a site, a mail address or the item in
+ * its own application.
+ */
 export function canOpen(address: string | null | undefined): address is string {
-  if (!address) return false;
-  try {
-    return !BLOCKED.has(new URL(address).protocol);
-  } catch {
-    return false;
-  }
+  const url = address ? URL.parse(address) : null;
+  return (
+    url !== null &&
+    !BLOCKED.has(url.protocol) &&
+    !WINDOWS_COMMAND.test(url.protocol) &&
+    !url.username &&
+    !url.password
+  );
 }
+
+/** True for a link in the text of an item, which anyone may have written: never another app. */
+export const canFollow = (address: string | null | undefined): address is string =>
+  canOpen(address) && FOLLOWED.has(new URL(address).protocol);
 
 /** Where an item opens outside Omnesis: in its own application, else at its web address. */
 export const originalAddress = (

@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { createNativeDependencyFilter } from "./native-dependency-assets.mjs";
+import { CUDA_PACKAGES, createNativeDependencyFilter } from "./native-dependency-assets.mjs";
 import { copyProductionDependencies } from "./runtime-assets.mjs";
 import { inventoryBundle } from "./native-inventory.mjs";
 
@@ -245,6 +245,45 @@ test("keeps only the per-platform llama.cpp package that serves the target archi
     expect(kept).toEqual([architecture === "arm64" ? "mac-arm64-metal" : "mac-x64"]);
     const inventory = await inventoryBundle(target, architecture);
     expect(inventory.some((entry) => entry.architectures?.includes(architecture))).toBe(true);
+  }
+});
+
+test("leaves out the llama.cpp builds npm installs for another processor on Linux and Windows", async () => {
+  const kept = {
+    linux: { arm64: ["linux-arm64"], x64: ["linux-x64", "linux-x64-vulkan"] },
+    win32: { arm64: ["win-arm64"], x64: ["win-x64", "win-x64-vulkan"] },
+  };
+  const lock = JSON.parse(
+    await readFile(new URL("../../package-lock.json", import.meta.url), "utf8"),
+  );
+  const prefix = "node_modules/@node-llama-cpp/";
+  for (const [platform, architectures] of Object.entries(kept)) {
+    for (const [architecture, expected] of Object.entries(architectures)) {
+      const filter = createNativeDependencyFilter("/input", lock, architecture, platform);
+      const installed = Object.entries(lock.packages)
+        .filter(
+          ([path, { os, cpu }]) =>
+            path.startsWith(prefix) && os.includes(platform) && cpu.includes(architecture),
+        )
+        .map(([path]) => path);
+      const shipped = installed.filter((path) => filter(join("/input", path)));
+      expect(shipped.map((path) => path.slice(prefix.length))).toEqual(
+        expect.arrayContaining(expected),
+      );
+      for (const path of shipped) expect(path).toContain(`-${architecture}`);
+      expect(shipped.some((path) => path.includes("cuda"))).toBe(architecture === "x64");
+
+      // The desktop packages go without the CUDA builds, and keep every other one.
+      const desktop = createNativeDependencyFilter("/input", lock, architecture, platform, {
+        omit: CUDA_PACKAGES,
+      });
+      expect(
+        installed
+          .filter((path) => desktop(join("/input", path)))
+          .map((path) => path.slice(prefix.length))
+          .sort(),
+      ).toEqual(expected);
+    }
   }
 });
 

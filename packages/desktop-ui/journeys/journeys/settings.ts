@@ -50,7 +50,10 @@ export const settingsJourneys: readonly Journey[] = [
       await stage.click("sidebar-place-settings");
       await stage.click("settings-tabs", { part: "backups" });
       await stage.click("backup-create");
-      await stage.gone("backup-none", 120_000);
+      // The button makes way for the progress and comes back with the result.
+      await stage.gone("backup-create");
+      await stage.see("backup-create", 120_000);
+      await stage.read(/^Backed up /);
       await stage.picture("backed-up");
     },
   },

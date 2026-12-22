@@ -228,6 +228,8 @@ export class DesktopCoordinator {
   /** The first command after an installer replaced the app moves a running library to it. */
   private async adoptInstalledRuntime(signal: AbortSignal): Promise<void> {
     if ((await this.deps.adoptInstalled(this.profile, signal)) !== "adopted") return;
+    // A library the owner removed Omnesis from stays stopped until they bring it back.
+    if (await this.deps.readRetirement(this.profile)) return;
     if ((await this.deps.readInstall(this.profile))?.phase === "configured")
       await this.deps.startDaemon(this.profile, undefined, signal);
   }

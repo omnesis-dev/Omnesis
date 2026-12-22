@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+export * from "./windows-claim-guard.js";
 export * from "./windows-credential.js";
 export * from "./windows-directory-flags.js";
 export * from "./windows-volume.js";

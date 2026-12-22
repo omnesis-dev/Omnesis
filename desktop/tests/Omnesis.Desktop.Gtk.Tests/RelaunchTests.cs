@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Omnesis.Desktop.Gnome.Tests;
 
-/// <summary>Runs the real program and replaces its file while it runs, as a package upgrade does.</summary>
+/// <summary>Runs the real program, and ends or replaces its parts while it runs.</summary>
 public sealed class RelaunchTests : IDisposable
 {
     // Writes down each hello, and asks the first program for a new start once its file is replaced.
@@ -21,6 +21,13 @@ public sealed class RelaunchTests : IDisposable
         cat > /dev/null
         """;
 
+    // Ends as soon as the microphone is on.
+    private const string EndsWhileRecording = """
+        read -r hello
+        echo '{"type":"host","call":1,"method":"startRecording","params":{}}'
+        until [ -s "$0/microphone" ]; do sleep 0.1; done
+        """;
+
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
     private readonly string folder = Directory.CreateTempSubdirectory("omnesis-relaunch-").FullName;
 
@@ -30,10 +37,8 @@ public sealed class RelaunchTests : IDisposable
     public async Task ComesBackAsItWasFromAReplacedFile(bool hidden)
     {
         string program = Install();
-        ProcessStartInfo start = new(program) { UseShellExecute = false };
+        ProcessStartInfo start = StartOf(program, SharedCode);
         if (hidden) start.ArgumentList.Add("--background");
-        start.Environment["OMNESIS_DESKTOP_UI"] = JsonSerializer.Serialize<string[]>(["sh", "-c", SharedCode, folder]);
-        foreach (string kind in new[] { "STATE", "CONFIG", "CACHE", "DATA" }) start.Environment[$"XDG_{kind}_HOME"] = folder;
         using Process running = Process.Start(start)!;
         try
         {
@@ -55,10 +60,51 @@ public sealed class RelaunchTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task TheMicrophoneIsOffOnceTheSharedCodeHasEnded()
+    {
+        string tools = Directory.CreateDirectory(Path.Combine(folder, "tools")).FullName;
+        string recorder = Path.Combine(tools, "parecord");
+        await File.WriteAllTextAsync(recorder, $"#!/bin/sh\necho $$ > '{folder}/microphone'\nexec sleep 1000\n");
+        File.SetUnixFileMode(recorder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        ProcessStartInfo start = StartOf(Install(), EndsWhileRecording);
+        start.Environment["PATH"] = $"{tools}:{Environment.GetEnvironmentVariable("PATH")}";
+        using Process running = Process.Start(start)!;
+        try
+        {
+            string note = Path.Combine(folder, "microphone");
+            await Until(() => File.Exists(note) && File.ReadAllText(note).EndsWith('\n'), "The recording did not start.");
+            string microphone = $"/proc/{File.ReadAllText(note).Trim()}";
+            await Until(() => !Directory.Exists(microphone), "The microphone is still on.");
+            Assert.False(running.HasExited);
+        }
+        finally
+        {
+            running.Kill(entireProcessTree: true);
+            await running.WaitForExitAsync();
+        }
+    }
+
     public void Dispose() => Directory.Delete(folder, recursive: true);
 
     private static bool IsHidden(string hello) =>
         JsonDocument.Parse(hello).RootElement.TryGetProperty("hidden", out JsonElement hidden) && hidden.GetBoolean();
+
+    private static async Task Until(Func<bool> happened, string otherwise)
+    {
+        for (Stopwatch waited = Stopwatch.StartNew(); !happened(); await Task.Delay(100))
+        {
+            if (waited.Elapsed > Patience) throw new TimeoutException(otherwise);
+        }
+    }
+
+    private ProcessStartInfo StartOf(string program, string sharedCode)
+    {
+        ProcessStartInfo start = new(program) { UseShellExecute = false };
+        start.Environment["OMNESIS_DESKTOP_UI"] = JsonSerializer.Serialize<string[]>(["sh", "-c", sharedCode, folder]);
+        foreach (string kind in new[] { "STATE", "CONFIG", "CACHE", "DATA" }) start.Environment[$"XDG_{kind}_HOME"] = folder;
+        return start;
+    }
 
     private string Install()
     {
@@ -70,11 +116,7 @@ public sealed class RelaunchTests : IDisposable
     private async Task<string[]> Hellos(int count)
     {
         string log = Path.Combine(folder, "hellos");
-        for (Stopwatch waited = Stopwatch.StartNew(); waited.Elapsed < Patience; await Task.Delay(100))
-        {
-            if (File.Exists(log) && await File.ReadAllLinesAsync(log) is { } lines && lines.Length >= count) return lines;
-        }
-
-        throw new TimeoutException($"The program did not start {count} times.");
+        await Until(() => File.Exists(log) && File.ReadAllLines(log).Length >= count, $"The program did not start {count} times.");
+        return await File.ReadAllLinesAsync(log);
     }
 }

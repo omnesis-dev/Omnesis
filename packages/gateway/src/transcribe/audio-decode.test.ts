@@ -13,6 +13,7 @@ import {
   audioDecoderAvailable,
   decodeToPcm16kMono,
   AudioDecodeError,
+  emulatedFfmpegPath,
   resolveFfmpegPath,
   needsSeekableInput,
   PCM_SAMPLE_RATE,
@@ -716,5 +717,17 @@ test("decoder startup preserves unconfirmed cleanup receipts", async () => {
     });
   } finally {
     launcher.setProcessLauncher(previous);
+  }
+});
+
+test("Windows on ARM takes the x64 ffmpeg beside the package, when it is there", () => {
+  const folder = mkdtempSync(join(tmpdir(), "omnesis-emulated-ffmpeg-"));
+  try {
+    const entry = join(folder, "index.js");
+    expect(emulatedFfmpegPath(entry)).toBeNull();
+    writeFileSync(join(folder, "ffmpeg.exe"), "program");
+    expect(emulatedFfmpegPath(entry)).toBe(join(folder, "ffmpeg.exe"));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });

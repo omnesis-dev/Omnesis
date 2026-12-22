@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
 import {
   answeringModels,
   credentialsAnswer,
+  display,
   modelsAnswer,
   settingsTests,
 } from "../../testing/settings.js";
@@ -176,6 +177,54 @@ describe("choosing a model", () => {
       id: "large-embed",
     });
     expect(ui.find("download-large-embed")).toBeUndefined();
+  });
+
+  it("uses a private model as soon as the download the owner started is here", async () => {
+    const now = withModels(modelsAnswer());
+    const downloading = [
+      { modelId: "large-embed", progress: { downloadedBytes: 1, totalBytes: 2_000_000_000 } },
+    ];
+    tests.library
+      .on("POST", "/admin/models/install", () => {
+        now.models = modelsAnswer({}, { activeDownloads: downloading });
+      })
+      .on("POST", "/admin/models/activate", {});
+    const { ui } = await tests.open("ai");
+    await ui.act("model-capability-embedder");
+    await ui.act("model-choice-embedder-local/large-embed");
+    expect(ui.find("model-reindex")).toBeUndefined();
+    now.models = modelsAnswer({}, { installed: [{ id: "small-embed" }, { id: "large-embed" }] });
+    await vi.waitFor(() => expect(ui.find("model-reindex")).toBeDefined(), { timeout: 5000 });
+    expect(ui.get("model-choice-embedder-local/large-embed").props.subtitle).toBe("Downloaded");
+    await ui.act("model-reindex", "choose", "confirm");
+    expect(tests.library.to("POST", "/admin/models/activate")).toHaveLength(1);
+  });
+
+  it("says a model just chosen is starting until the library has loaded it", async () => {
+    const now = withModels(
+      modelsAnswer({}, { installed: [{ id: "small-embed" }, { id: "large-embed" }] }),
+    );
+    const chosen = (available: boolean) =>
+      modelsAnswer(
+        { assignments: { embedder: { kind: "local", catalogId: "large-embed" } } },
+        {
+          installed: [{ id: "small-embed" }, { id: "large-embed" }],
+          assignmentDisplays: {
+            embedder: { ...display("local", "Private model", "large-embed"), available },
+          },
+        },
+      );
+    tests.library.on("POST", "/admin/models/activate", () => {
+      now.models = chosen(false);
+    });
+    const { ui } = await tests.open("ai");
+    await ui.act("model-capability-embedder");
+    await ui.act("model-choice-embedder-local/large-embed");
+    await ui.act("model-reindex", "choose", "confirm");
+    const status = () => ui.get("model-current-embedder").props.status;
+    expect(status()).toEqual({ kind: "working", label: "Starting" });
+    now.models = chosen(true);
+    await vi.waitFor(() => expect(status()).toBeUndefined(), { timeout: 5000 });
   });
 
   it("asks before preparing the whole library again for another search model", async () => {

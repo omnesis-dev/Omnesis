@@ -58,7 +58,7 @@ internal sealed class DesktopApplication(bool startsHidden)
         AppActivationArguments start = instance.GetActivatedEventArgs();
         if (!startsHidden) window.Show();
         Converse(startsHidden);
-        // The shared code reads what it is sent in order, so a link that started the application is not lost.
+        // The shared code reads what it is sent in order, so a task of the taskbar that started the application is not lost.
         Follow(start, again: false);
     }
 
@@ -123,15 +123,11 @@ internal sealed class DesktopApplication(bool startsHidden)
 
     private void Post(Action work) => queue.TryEnqueue(() => work());
 
-    /// <summary>Does what another start of the application asked for: a link, a task of the taskbar, or just the window.</summary>
+    /// <summary>Does what another start of the application asked for: a task of the taskbar, or just the window.</summary>
     private void Follow(AppActivationArguments activation, bool again)
     {
         switch (activation.Data)
         {
-            case IProtocolActivatedEventArgs link:
-                Present();
-                Send(app => app.Open(link.Uri.AbsoluteUri));
-                break;
             case Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs notification:
                 notifications.Answer(notification);
                 break;

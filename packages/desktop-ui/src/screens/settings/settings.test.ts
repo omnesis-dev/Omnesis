@@ -201,7 +201,7 @@ describe("resetting this computer", () => {
     const { ui, app, commands } = await openReset();
     app.session.accept({ ...home, installationId: "two" });
     await ui.settle();
-    await ui.act("settings-reset-confirm", "choose", "confirm");
+    expect(ui.find("settings-reset-confirm")).toBeUndefined();
     expect(commands()).not.toContain("remove");
   });
 

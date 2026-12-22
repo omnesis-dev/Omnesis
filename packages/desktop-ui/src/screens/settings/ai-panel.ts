@@ -94,7 +94,11 @@ export class AiPanel extends Panel {
       value: this.#using(display) ?? (setup ? "Setting up…" : "Not set up"),
       trailing: Boolean(display?.confidential) && privateMark(),
       ...(display?.configured && !display.available
-        ? { status: { kind: "attention" as const, label: "Not responding" } }
+        ? {
+            status: this.#ai.starting(capability.role)
+              ? { kind: "working" as const, label: "Starting" }
+              : { kind: "attention" as const, label: "Not responding" },
+          }
         : {}),
       onActivate: () => this.#open(capability.role),
     });
