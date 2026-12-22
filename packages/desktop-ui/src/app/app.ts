@@ -11,8 +11,10 @@ import { placeScreens } from "../screens/places.js";
 import { sidebar } from "../screens/sidebar.js";
 import { strips } from "../screens/strips.js";
 import { Tray } from "../screens/tray.js";
+import { Unsent } from "../library/conversations.js";
 import { Formats } from "./formats.js";
 import { restoreAppearance } from "./desktop-choices.js";
+import { dropHandover, leaveHandover, takeHandover } from "./handover.js";
 import { Navigator, type Place, type Screen } from "./navigator.js";
 import { Session } from "./session.js";
 import { wordsFor, type Words } from "./words.js";
@@ -21,12 +23,13 @@ import { Updates } from "./updates.js";
 import type { Lifecycle } from "./lifecycle.js";
 import type { UiRuntime } from "../runtime/runtime.js";
 import type { Hello, HostCallName, HostParams, HostResult } from "../protocol/host.js";
-import type { Unsent } from "../library/conversations.js";
 import type { Library } from "../library/library.js";
 
 export interface AppOptions {
   /** Where choices about the window are kept. Without it they end with the application. */
   readonly preferencesPath?: string | undefined;
+  /** Where what the owner is writing waits while the application opens itself again. */
+  readonly handoverPath?: string | undefined;
   readonly onError?: ((error: unknown) => void) | undefined;
 }
 
@@ -60,6 +63,7 @@ export class App {
   #tray: Tray | undefined;
   #showsTray = false;
   readonly #notices: ApprovalNotices;
+  readonly #handoverPath: string | undefined;
   #setup: Screen | undefined;
   #library: Library | undefined;
   #takeover: Screen | undefined;
@@ -83,9 +87,11 @@ export class App {
     });
     this.preferences = new Preferences(options.preferencesPath, options.onError);
     this.#visible = hello.hidden !== true;
+    this.#handoverPath = options.handoverPath;
+    this.#takeOver();
     this.updates = new Updates(this.session, this.preferences, {
       openInstaller: (path) => this.call("openInstaller", { path }),
-      relaunch: () => this.call("relaunch", {}),
+      relaunch: () => this.#relaunch(),
       inUse: () => this.#visible && this.#focused,
     });
     this.updates.subscribe(runtime.invalidate);
@@ -252,10 +258,7 @@ export class App {
     const library = this.session.library;
     if (library === this.#library && (library || this.#setup)) return;
     const previous = this.#library;
-    if (previous) {
-      const { unsent, open } = previous.conversations;
-      this.#left = { unsent, place: this.nav.place, conversation: open };
-    }
+    if (previous) this.#left = this.#standing(previous);
     // Pages still reach their own library while they close.
     if (previous && !library) this.nav.close();
     this.#library = library;
@@ -268,6 +271,45 @@ export class App {
       return;
     }
     this.#asking();
+  }
+
+  #standing({ conversations: { unsent, open } }: Library): Left {
+    return { unsent, place: this.nav.place, conversation: open };
+  }
+
+  /** Opens the application again, where the owner is and with what they are writing. */
+  async #relaunch(): Promise<void> {
+    const path = this.#handoverPath;
+    const owner = this.session.unsent?.owner;
+    const left = this.#library ? this.#standing(this.#library) : this.#left;
+    if (path === undefined || owner === undefined || !left) return this.call("relaunch", {});
+    const { unsent, place, conversation } = left;
+    const { drafts, held, note } = unsent;
+    leaveHandover(path, {
+      owner,
+      drafts: Object.fromEntries(drafts),
+      held,
+      note,
+      place,
+      conversation,
+    });
+    try {
+      await this.call("relaunch", {});
+    } catch (error) {
+      dropHandover(path);
+      throw error;
+    }
+  }
+
+  #takeOver(): void {
+    const taken = this.#handoverPath === undefined ? undefined : takeHandover(this.#handoverPath);
+    if (!taken) return;
+    const unsent = new Unsent();
+    for (const [id, text] of Object.entries(taken.drafts)) unsent.drafts.set(id, text);
+    unsent.held = taken.held;
+    unsent.note = taken.note;
+    this.session.resume(taken.owner, unsent);
+    this.#left = { unsent, place: taken.place, conversation: taken.conversation };
   }
 
   /** A new connection starts every page again, in the place the owner was in. */

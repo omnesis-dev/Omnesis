@@ -105,7 +105,6 @@ export class NotesModel extends Model {
   #refreshing = false;
   /** Raised by every change made here, so an answer from before it is not taken for the state after. */
   #revision = 0;
-  #draft = "";
   #pending: Submission | undefined;
   #saving = false;
   #saveFailure: string | undefined;
@@ -153,7 +152,7 @@ export class NotesModel extends Model {
     return this.#moreFailed;
   }
   get draft(): string {
-    return this.#draft;
+    return this.#library.conversations.unsent.note;
   }
   get saving(): boolean {
     return this.#saving;
@@ -195,7 +194,7 @@ export class NotesModel extends Model {
   get previous(): Submission | undefined {
     const pending = this.#pending;
     if (!pending || this.#saving) return undefined;
-    return pending.kind === "text" && pending.text === this.#draft.trim() ? undefined : pending;
+    return pending.kind === "text" && pending.text === this.draft.trim() ? undefined : pending;
   }
 
   /** One note at a time: a recording would take the place of a note that is still to be saved. */
@@ -277,14 +276,14 @@ export class NotesModel extends Model {
   }
 
   write(draft: string): void {
-    this.#draft = draft;
+    this.#library.conversations.unsent.note = draft;
     if (draft) this.#justSaved = false;
     this.changed();
   }
 
   /** Saves the draft, or sends a note again that may not have arrived. */
   async save(again?: Submission): Promise<void> {
-    const text = this.#draft.trim();
+    const text = this.draft.trim();
     if (this.#saving || (!again && (!text || this.previous))) return;
     const note = again ??
       this.#pending ?? { kind: "text", id: randomUUID(), capturedAt: new Date(), text };
@@ -299,8 +298,8 @@ export class NotesModel extends Model {
       if (saved) {
         this.#notes = [saved, ...(this.#notes ?? []).filter((each) => each.id !== saved.id)];
       }
-      if (note.kind === "text" && this.#draft.trim() === note.text) this.#draft = "";
-      this.#justSaved = this.#draft === "";
+      if (note.kind === "text" && this.draft.trim() === note.text) this.write("");
+      this.#justSaved = this.draft === "";
     } catch (error) {
       if (isAbort(error)) return;
       this.#saveFailure = saveFailure(note, error);

@@ -26,6 +26,8 @@ export interface ServeOptions {
 export interface ServeAppOptions extends ServeOptions {
   /** Where choices about the window are kept. */
   readonly preferencesPath?: string | undefined;
+  /** Where what the owner is writing waits while the application opens itself again. */
+  readonly handoverPath?: string | undefined;
 }
 
 /** Talks to one application over a pair of streams until it closes its side. */

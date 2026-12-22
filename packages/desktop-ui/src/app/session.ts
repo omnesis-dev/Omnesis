@@ -58,6 +58,16 @@ export class Session extends Model {
     this.own(() => this.#library?.dispose());
   }
 
+  /** What the owner has not sent, and the library it was written for. */
+  get unsent(): { readonly owner: string; readonly questions: Unsent } | undefined {
+    return this.#unsent;
+  }
+
+  /** Goes on with what was being written before the application was opened again. */
+  resume(owner: string, questions: Unsent): void {
+    this.#unsent = { owner, questions };
+  }
+
   start(): void {
     this.every(STATUS_INTERVAL_MS, () => this.#poll());
   }
