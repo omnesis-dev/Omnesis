@@ -102,6 +102,18 @@ describe("retryRateLimitedRequest", () => {
     expect(responses).toHaveLength(0);
   });
 
+  it("retries another status only when the caller names it", async () => {
+    const run = async (retryStatuses?: number[]) => {
+      const responses = [new Response("busy", { status: 503 }), new Response("ok")];
+      const sleep = async () => undefined;
+      return (
+        await retryRateLimitedRequest(async () => responses.shift()!, { retryStatuses, sleep })
+      ).status;
+    };
+    expect(await run()).toBe(503);
+    expect(await run([429, 503])).toBe(200);
+  });
+
   it("waits out quota resets of a minute under background patience", async () => {
     const limited = (): Response =>
       new Response("limited", { status: 429, headers: { "Retry-After": "60" } });

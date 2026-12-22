@@ -535,7 +535,7 @@ export const settings = {
   "settings.models.cap.disable": "Disable",
   "settings.models.cap.useAgentModel": "Use Agent model",
   "settings.models.cap.embedderHint": "Switching the embedder rebuilds the vector index gracefully — search stays live on the current model and switches automatically when the new index is ready. A hard cutover (offered when switching) stops the old model immediately, leaving keyword-only search until the rebuild finishes.",
-  "settings.models.cap.transcriberHint1": "A transcriber is a local Whisper model, or an HTTP backend that serves the OpenAI audio transcription API ({endpoint}): whisper.cpp's {whisperServer}, speaches, vLLM, llama-server or Ollama with a speech model such as Qwen3-ASR, or OpenAI. A chat or embedding model cannot transcribe, whatever server lists it; Omnesis checks a backend before assigning it.",
+  "settings.models.cap.transcriberHint1": "A transcriber is a local Whisper model, or an HTTP backend that serves the OpenAI audio transcription API ({endpoint}): whisper.cpp's {whisperServer}, speaches, vLLM, llama-server or Ollama with a speech model such as Qwen3-ASR, or OpenAI. AssemblyAI is supported through its own API. A chat or embedding model cannot transcribe, whatever server lists it; Omnesis checks a backend before assigning it.",
   "settings.models.cap.transcriberHint2": "Voice notes are transcribed as sources sync. Already-ingested voice notes are {not} re-transcribed automatically; resync a source to reprocess it.",
   "settings.models.cap.ocrHint": "Images and scanned PDFs are OCR'd as sources sync. Already-ingested attachments are {not} re-OCR'd automatically; resync a source to reprocess them.",
   "settings.models.cap.notWord": "not",
@@ -637,7 +637,7 @@ export const settings = {
   "settings.modelCfg.form.saveAndUse": "Save and use",
   "settings.modelCfg.form.addBackend": "Add backend",
 
-  "settings.modelCfg.select.transcriberHint": "A transcriber backend must serve the OpenAI audio transcription API (whisper-server, speaches, vLLM, llama-server, Ollama with a speech model, OpenAI) and the model must be a speech model: a chat or embedding model cannot transcribe. The backend is checked before it is assigned.",
+  "settings.modelCfg.select.transcriberHint": "A transcriber backend must be AssemblyAI or serve the OpenAI audio transcription API (whisper-server, speaches, vLLM, llama-server, Ollama with a speech model, OpenAI), and the model must be a speech model: a chat or embedding model cannot transcribe. The backend is checked before it is assigned.",
   "settings.modelCfg.select.cannotServe": "This backend cannot serve {role}: {reason}",
   "settings.modelCfg.select.probing": "Probing the backend for its model list…",
   "settings.modelCfg.select.noList": "This backend didn't return a model list{reason} — type the exact model id below.",

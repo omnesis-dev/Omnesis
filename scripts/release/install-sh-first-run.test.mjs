@@ -3,7 +3,7 @@
 
 /**
  * Drives the real installer end to end against fakes: a local git remote
- * carrying two release tags, an `npm` that writes a recording CLI shim instead
+ * carrying three release tags, an `npm` that writes a recording CLI shim instead
  * of installing anything, a `curl` that reports the gateway healthy, and a
  * `tailscale` the test decides the answers for.
  *
@@ -46,7 +46,6 @@ import {
   installer,
   installFakeTailscale,
   mintCert,
-  tagRelease,
   plantGatewayCert,
   prepareHome,
   repoRoot,
@@ -367,7 +366,8 @@ const runInstallerOnTty = (name, args, answers, extraEnv = {}) =>
   });
 
 beforeEach(() => {
-  createFixture({ name: "run", versions: ["0.9.0", "0.10.0"], cliShim: CLI_SHIM });
+  // Keep the legacy updater tag in the shared remote so teardown only removes the install.
+  createFixture({ name: "run", versions: ["0.5.5", "0.9.0", "0.10.0"], cliShim: CLI_SHIM });
   writeFileSync(fixturePath("catalog.json"), `${JSON.stringify(CATALOG_FIXTURE, null, 2)}\n`);
 });
 
@@ -1252,7 +1252,6 @@ describe("install.sh service registration", () => {
     }, 90_000);
 
     test("forces an updater older than 0.5.6 toward a release that is not older", () => {
-      tagRelease("0.5.5");
       installFirst("update-old", ["--no-tls", "--embedder", EMBED_IDS[1], "--version", "0.5.5"]);
       const updated = runInstaller("update-old", [], env);
       expect(updated.status, updated.output).toBe(0);
@@ -1260,7 +1259,6 @@ describe("install.sh service registration", () => {
     }, 60_000);
 
     test("never forces an old updater toward an older release", () => {
-      tagRelease("0.5.5");
       installFirst("update-old-pin", [
         "--no-tls",
         "--embedder",
@@ -1277,7 +1275,6 @@ describe("install.sh service registration", () => {
     }, 90_000);
 
     test("judges an interrupted update by the build it returns to", () => {
-      tagRelease("0.5.5");
       const first = installFirst("update-interrupted", [
         "--no-tls",
         "--embedder",
@@ -1319,7 +1316,6 @@ describe("install.sh service registration", () => {
     test("matches the recorded checkout however its path is spelled", () => {
       // macOS resolves /var to /private/var, so the record can name the same
       // checkout by another path; a symlink reproduces that on any system.
-      tagRelease("0.5.5");
       const first = installFirst("update-spelled", [
         "--no-tls",
         "--embedder",

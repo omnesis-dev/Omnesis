@@ -1198,8 +1198,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           <li>
             <strong>Any OpenAI-compatible HTTP server</strong>, with presets for OpenAI, Google,
             Mistral, Groq, Cerebras, Together, Fireworks, DeepSeek, NVIDIA, xAI, Meta, Moonshot AI,
-            Regolo AI, OpenRouter and Tinfoil. The same backend can also serve decision models
-            through the provider's decision API, and some backends serve only those; see
+            Regolo AI, OpenRouter and Tinfoil, and one for AssemblyAI, which serves only
+            transcription. The same backend can also serve decision models through the provider's
+            decision API, and some backends serve only those; see
             <a href="#decision-model-providers">Where the decision model runs</a>.
           </li>
           <li>
@@ -1420,7 +1421,38 @@ omnesis storage cancel JOB_ID --yes</pre>
           transcription endpoint the check sends the same audio as a chat completion, and a backend
           that transcribes it is used that way, a minute of audio per request. The hosted
           transcription APIs of OpenAI, Groq and Mistral serve the role with remote inference
-          enabled. To pin the protocol or the chunk length for a backend, set
+          enabled.
+        </p>
+        <p>
+          AssemblyAI serves the role through its own API. Add its preset in
+          <strong>Settings → Models</strong>, or with the commands below, and assign
+          <code>universal-3-6-pro</code>. Recordings are sent to AssemblyAI two minutes at a time,
+          without your vocabulary hints. AssemblyAI does not check model names: it transcribes a
+          name it does not know with its current model. To keep the audio in one region, give the
+          backend the address <code>https://sync.eu.assemblyai.com</code> or
+          <code>https://sync.us.assemblyai.com</code>.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis backend add assemblyai --preset assemblyai --key &lt;key&gt;
+                --allow-remote</span
+              >
+            </p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis model assign transcriber assemblyai/universal-3-6-pro</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          To pin the protocol (<code>audio</code>, <code>chat-audio</code> or
+          <code>assemblyai</code>) or the chunk length for a backend, set
           <code>transcription</code> on it:
         </p>
         <div class="term">
