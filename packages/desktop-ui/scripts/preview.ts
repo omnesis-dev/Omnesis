@@ -21,6 +21,8 @@ const state: LifecycleState = {
   mode: "home",
   encrypted: true,
   collecting: true,
+  storageAdmission: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
+  remoteRoute: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
   connection: { url, token, ...(ca ? { certificatePEM: readFileSync(ca, "utf8") } : {}) },
 };
 const SETTLE_MS = Number(process.env.PREVIEW_WAIT_MS ?? 1500);

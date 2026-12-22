@@ -20,7 +20,6 @@ const recent = z.object({
     z.looseObject({
       id: z.string(),
       title: z.string().nullish(),
-      contentPreview: z.string().nullish(),
       sourceCreatedAt: z.string().nullish(),
     }),
   ),
@@ -80,8 +79,6 @@ export class RecentItems extends Model {
         ui.row({
           name: `source-recent-${item.id}`,
           title: item.title?.trim() || "Untitled",
-          subtitle: item.contentPreview?.trim() || undefined,
-          maxLines: 1,
           value: item.sourceCreatedAt
             ? this.#app.formats.relative(item.sourceCreatedAt)
             : undefined,

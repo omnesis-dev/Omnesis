@@ -109,6 +109,14 @@ export const sourceDescriptor = z.looseObject({
   id: z.string(),
   name: z.string(),
   description: z.string().catch(""),
+  icon: z
+    .looseObject({
+      imageDataUri: z.string().nullish(),
+      color: z.string().nullish(),
+      bgColor: z.string().nullish(),
+    })
+    .nullish()
+    .catch(null),
   unitName: z.string().nullish(),
   primaryCount: z.string().nullish(),
   provider: z.looseObject({ id: z.string(), name: z.string() }).nullish(),
