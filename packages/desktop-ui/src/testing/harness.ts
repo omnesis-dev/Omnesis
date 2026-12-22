@@ -72,7 +72,7 @@ export interface ShownNode {
 export class TestApplication {
   readonly #nodes = new Map<number, ShownNode>();
   readonly calls: { method: HostCallName; params: JsonObject }[] = [];
-  /** Results of host calls by name; a missing one returns nothing. */
+  /** Results of host calls by name; a missing one returns nothing, an error refuses the call. */
   readonly results = new Map<HostCallName, unknown>();
   readonly errors: unknown[] = [];
   /** Every change sent to the window, for checks of how much work one takes. */
@@ -152,8 +152,16 @@ export class TestApplication {
       for (const operation of message.operations) this.#apply(operation);
     } else if (message.type === "host") {
       this.calls.push({ method: message.method, params: message.params });
-      const value = this.results.get(message.method);
-      queueMicrotask(() => this.runtime.receive({ type: "hostResult", call: message.call, value }));
+      const { method, call } = message;
+      const value = this.results.get(method);
+      if (value instanceof Error) {
+        const refusal = { type: "hostError", call, message: value.message } as const;
+        queueMicrotask(() => this.runtime.receive(refusal));
+        return;
+      }
+      // An application that is leaving closes its side without an answer.
+      if (method === "relaunch" || method === "quit") return;
+      queueMicrotask(() => this.runtime.receive({ type: "hostResult", call, value }));
     }
   }
 

@@ -201,12 +201,19 @@ describe("an application that opens itself again", () => {
     await ui.settle();
   };
 
+  /** Asks to be opened again and is closed instead of answered. */
+  const leave = async (): Promise<void> => {
+    const leaving = app.updates.relaunch();
+    await ui.settle();
+    await app.close();
+    await leaving;
+  };
+
   it("goes on in the same place with everything that was being written", async () => {
     await write();
-    await app.updates.relaunch();
+    await leave();
     expect(ui.calls.at(-1)?.method).toBe("relaunch");
     if (process.platform !== "win32") expect(statSync(handoverPath).mode & 0o777).toBe(0o600);
-    await app.close();
     await open({}, { handoverPath });
     expect(existsSync(handoverPath)).toBe(false);
     expect(app.nav.place).toBe("notes");
@@ -218,8 +225,7 @@ describe("an application that opens itself again", () => {
 
   it("keeps nothing for another library", async () => {
     await write();
-    await app.updates.relaunch();
-    await app.close();
+    await leave();
     ({ app, ui } = await openTestApp(
       { ...readyState, installationId: "home-2" },
       {},
@@ -227,6 +233,14 @@ describe("an application that opens itself again", () => {
     ));
     expect(app.nav.place).toBe("ask");
     expect(ui.get("chat-input").props.value).not.toBe("When is the race?");
+  });
+
+  it("keeps nothing on disk when it could not be opened again", async () => {
+    await write();
+    ui.results.set("relaunch", new Error("The new version is missing."));
+    await app.updates.relaunch();
+    expect(existsSync(handoverPath)).toBe(false);
+    expect(ui.get("notes-composer").props.value).toBe("Buy new laces");
   });
 
   it("starts normally from a damaged file", async () => {

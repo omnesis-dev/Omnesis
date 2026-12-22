@@ -12,6 +12,7 @@ import { sidebar } from "../screens/sidebar.js";
 import { strips } from "../screens/strips.js";
 import { Tray } from "../screens/tray.js";
 import { Unsent } from "../library/conversations.js";
+import { ApplicationClosedError, type UiRuntime } from "../runtime/runtime.js";
 import { Formats } from "./formats.js";
 import { restoreAppearance } from "./desktop-choices.js";
 import { dropHandover, leaveHandover, takeHandover } from "./handover.js";
@@ -21,7 +22,6 @@ import { wordsFor, type Words } from "./words.js";
 import { Preferences } from "./preferences.js";
 import { Updates } from "./updates.js";
 import type { Lifecycle } from "./lifecycle.js";
-import type { UiRuntime } from "../runtime/runtime.js";
 import type { Hello, HostCallName, HostParams, HostResult } from "../protocol/host.js";
 import type { Library } from "../library/library.js";
 
@@ -296,6 +296,8 @@ export class App {
     try {
       await this.call("relaunch", {});
     } catch (error) {
+      // The application closes before it answers when it does as asked.
+      if (error instanceof ApplicationClosedError) return;
       dropHandover(path);
       throw error;
     }
