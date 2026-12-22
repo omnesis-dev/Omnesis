@@ -8,6 +8,7 @@ import { pause } from "../../library/signals.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { Model } from "../../runtime/model.js";
 import { toolTitle } from "../ask/tools.js";
+import { modelText, stopText } from "./audit-wording.js";
 import {
   liveChange,
   livePath,
@@ -185,13 +186,13 @@ export function transcripts(
 function attemptNode(app: App, openings: Openings, attempt: Attempt, first: boolean): UiNode {
   const name = `audit-attempt-${attempt.number}`;
   const expanded = openings.isOpen(name, first);
-  const model = [attempt.provider, attempt.model].filter(Boolean).join(" / ");
   const parts = expanded ? traceParts(attempt.messages) : [];
   return ui.expander(
     {
       name,
       title: `Attempt ${attempt.number}`,
-      subtitle: [model, attempt.stopReason].filter(Boolean).join(" · ") || undefined,
+      subtitle:
+        [modelText(attempt), stopText(attempt.stopReason)].filter(Boolean).join(" · ") || undefined,
       icon: { symbol: "model" },
       ...(attempt.live ? { status: { kind: "working", label: "Running" } } : {}),
       expanded,

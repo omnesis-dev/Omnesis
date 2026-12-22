@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { plainName, providerName } from "../../library/model-names.js";
 import type { DiffLine, Span, Status } from "../../protocol/shapes.js";
 import type {
   AuditEvent,
@@ -210,7 +211,38 @@ export function findingLabels(review: Review | null | undefined): string[] {
 
 export const modelText = (
   value: { provider?: string | null | undefined; model?: string | null | undefined } | undefined,
-): string | undefined => [value?.provider, value?.model].filter(Boolean).join(" / ") || undefined;
+): string | undefined =>
+  [
+    value?.provider ? providerName(value.provider) : undefined,
+    value?.model ? plainName(value.model) : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ") || undefined;
+
+/** Why an attempt ended, when it did not simply finish. */
+export const stopText = (reason: string | undefined): string | undefined =>
+  reason === undefined ? undefined : unfinished[reason];
+const unfinished: Readonly<Record<string, string>> = {
+  error: "Stopped by an error",
+  canceled: "Stopped",
+  max_tokens: "The answer was too long",
+};
+
+/** Recorded steps whose own words are about how the library works inside. */
+const steps: Readonly<Record<string, { readonly title: string; readonly text?: string }>> = {
+  agent_trace: { title: "Omnesis looked through your library" },
+  approval_requested: {
+    title: "It needed your approval",
+    text: "The answer stays in your library until you decide.",
+  },
+  egress: { title: "Omnesis replied to the assistant" },
+};
+
+export const stepTitle = ({ kind, display }: AuditEvent): string =>
+  steps[kind]?.title ?? (filled(display.title) || "Recorded step");
+
+export const stepText = ({ kind, display }: AuditEvent): string | undefined =>
+  kind in steps ? steps[kind]?.text : filled(display.text);
 
 export function stepStatus({ display }: AuditEvent): Status | undefined {
   const label = filled(display.status?.label);

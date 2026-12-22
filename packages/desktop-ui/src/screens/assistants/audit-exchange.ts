@@ -34,6 +34,8 @@ import {
   findingLabels,
   generationFailed,
   modelText,
+  stepText,
+  stepTitle,
   outcomeTitle,
   sameCitations,
   stepStatus,
@@ -419,7 +421,7 @@ export class ExchangeScreen extends Screen {
     return ui.timelineItem(
       {
         key: event.id,
-        title: event.display.title || "Recorded step",
+        title: stepTitle(event),
         time: at(event.createdAt),
         group,
         ...(status ? { status } : {}),
@@ -429,7 +431,8 @@ export class ExchangeScreen extends Screen {
   }
 
   #details(event: AuditEvent, withText: boolean): Children {
-    const { text, detail, reductions } = event.display;
+    const { detail, reductions } = event.display;
+    const text = stepText(event);
     // The privacy check already lists what was removed from this answer.
     const known = this.#exchange.reductions;
     const others = reductions.filter((reduction) => !known.includes(reduction));

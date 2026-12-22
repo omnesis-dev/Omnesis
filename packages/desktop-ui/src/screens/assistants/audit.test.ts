@@ -421,7 +421,7 @@ describe("one question", () => {
       }),
     });
     await ui.settle();
-    expect(ui.get("audit-attempt-1").props.subtitle).toBe("example / model-one");
+    expect(ui.get("audit-attempt-1").props.subtitle).toBe("example · model-one");
     expect(ui.get("audit-attempt-1-call-u1").props.state).toBe("running");
     record(exchange);
     push({ event: "done", data: "{}" });

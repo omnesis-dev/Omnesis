@@ -355,6 +355,20 @@ describe("notifications and the strip", () => {
     expect(posted()).toHaveLength(1);
   });
 
+  it("takes a notification away once its request is open", async () => {
+    await open();
+    app.show("search");
+    answers(answer);
+    await arrive("answers");
+    expect(ui.calls.some(({ method }) => method === "withdrawNotification")).toBe(false);
+    await ui.act("approval-strip-review");
+    expect(ui.page.name).toBe("held-answer");
+    expect(ui.calls).toContainEqual({
+      method: "withdrawNotification",
+      params: { id: `omnesis.approval.answer:${answer.id}` },
+    });
+  });
+
   it("keeps a newer request when an older, slower read ends after it", async () => {
     await open({ hidden: true });
     let finish = (_: object): void => {};
