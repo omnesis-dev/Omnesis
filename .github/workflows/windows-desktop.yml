@@ -18,6 +18,68 @@ concurrency:
   group: windows-desktop-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.run_id, inputs.target_sha || github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # The application itself: its tests, then the journeys an owner makes, with a real pointer and
+  # keyboard on the runner's own desktop, against a library with invented records.
+  application:
+    name: application
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: desktop/global.json
+      - name: Install dependencies
+        run: node scripts/ci/npm-ci.mjs --no-audit --no-fund
+      - name: Build the library's native modules
+        run: |
+          node scripts/ci/build-windows-sqlite.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/ci/build-windows-usearch.mjs
+      - name: Test the application
+        run: dotnet test desktop/tests/Omnesis.Desktop.Shared.Tests
+      - name: Build the application the journeys drive
+        run: dotnet build desktop/src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
+      - name: Start a library with invented records
+        shell: bash
+        run: |
+          export OMNESIS_CONFIG_DIR="$(cygpath -m "$RUNNER_TEMP")/library"
+          scripts/dev-instance.sh start
+      - name: Play the journeys
+        shell: bash
+        run: |
+          export OMNESIS_CONFIG_DIR="$(cygpath -m "$RUNNER_TEMP")/library"
+          eval "$(scripts/dev-instance.sh info | grep '^export')"
+          node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/journeys"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-desktop-journeys
+          path: ${{ runner.temp }}/journeys
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
+
   # Each installer is built where it is checked. The runtime inside both is x64.
   installer:
     name: installer (${{ matrix.arch }})
