@@ -21,6 +21,9 @@ export function libraryComputer(app: App): string {
   return app.session.state?.homeName ?? "your library’s computer";
 }
 
+/** What the system answers when a file cannot be written. */
+const UNWRITABLE = new Set<unknown>(["ENOSPC", "EDQUOT", "EACCES", "EPERM", "EROFS"]);
+
 /** Why something failed, in words for the owner. */
 function explain(error: unknown): string {
   if (error instanceof LibraryRefusal) {
@@ -28,6 +31,9 @@ function explain(error: unknown): string {
   }
   if (error instanceof LifecycleError) {
     return failureText(error, "Omnesis couldn’t finish this step.");
+  }
+  if (UNWRITABLE.has((error as { code?: unknown } | null)?.code)) {
+    return "Omnesis couldn’t write to that place.";
   }
   return failureText(error, "Omnesis couldn’t reach your library.");
 }

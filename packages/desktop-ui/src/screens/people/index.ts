@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { PendingScreen } from "../pending.js";
+import { PeopleScreen } from "./people.js";
+import { PersonScreen } from "./person.js";
 import type { App } from "../../app/app.js";
 import type { Screen } from "../../app/navigator.js";
 
 /** Everyone in the library. */
-export const peopleScreen = (_app: App): Screen => new PendingScreen("people");
+export const peopleScreen = (app: App): Screen => new PeopleScreen(app);
 
 /** One person. */
-export const personScreen = (_app: App, _person: string): Screen => new PendingScreen("people");
+export const personScreen = (app: App, person: string): Screen => new PersonScreen(app, person);

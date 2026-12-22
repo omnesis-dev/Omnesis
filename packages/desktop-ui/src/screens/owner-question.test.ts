@@ -97,7 +97,7 @@ it("chooses a person after asking", async () => {
   await ui.act("owner-search", "change", "dav");
   await vi.waitFor(() => expect(library.to("GET", "/people").at(-1)!.query.get("q")).toBe("dav"));
   await ui.settle();
-  await ui.act("person-x2");
+  await ui.act("owner-choice-x2");
   expect(ui.get("owner-confirm").props.title).toBe("Are you David?");
   await ui.act("owner-confirm", "choose", "confirm");
   expect(library.to("PUT", "/admin/self")[0]!.body).toEqual({ personId: "x2" });

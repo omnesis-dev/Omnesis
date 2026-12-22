@@ -14739,8 +14739,7 @@
       "paths": [
         "packages/desktop-ui/src/screens/library/document.test.ts",
         "packages/desktop-ui/src/screens/library/snippet.test.ts",
-        "packages/desktop-ui/src/screens/people/people.test.ts",
-        "packages/desktop-ui/src/screens/notes/notes.test.ts"
+        "packages/desktop-ui/src/screens/people/people.test.ts"
       ],
       "reason": "Invented example name from CLAUDE.md in a desktop interface test."
     },

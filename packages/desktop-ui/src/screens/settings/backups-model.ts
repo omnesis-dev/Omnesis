@@ -2,11 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { isAbort, pathPart } from "../../library/api.js";
-import { withPasskey } from "../../library/step-up.js";
+import { isAbort } from "../../library/api.js";
+import { artifactFileName, downloadArtifact } from "../../library/artifact-download.js";
 import { Model } from "../../runtime/model.js";
 import { passkeyPrompt } from "../passkey.js";
-import { saveDownload } from "./save-download.js";
 import { paced, type Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -172,7 +171,9 @@ export class Backups extends Model {
     if (this.#copy || !canSave(item)) return;
     const [destination] = await this.#app.call("saveFile", {
       title: readable ? "Save a readable copy" : "Save a copy",
-      suggestedName: `Omnesis-${item.kind === "backup" ? "backup" : "export"}-${item.id.slice(0, 12)}${readable ? "-readable" : ""}.tar`,
+      suggestedName: readable
+        ? artifactFileName(item).replace(/\.tar$/, "-readable.tar")
+        : artifactFileName(item),
     });
     if (!destination || this.disposed || this.#copy) return;
     const stop = new AbortController();
@@ -180,17 +181,19 @@ export class Backups extends Model {
     this.#saved = undefined;
     this.#copy = { artifact: item, bytes: 0 };
     this.changed();
-    let shown = 0;
     const finished = await work.run(
       "copy",
       "The copy wasn’t saved. Check the free space where you saved it and try again.",
       async () => {
-        const response = await this.#open(item, readable, stop.signal);
-        await saveDownload(response, destination, stop.signal, (bytes) => {
-          this.#copy = { artifact: item, bytes };
-          if (Date.now() - shown < 250) return;
-          shown = Date.now();
-          this.changed();
+        await downloadArtifact(this.#app.library.api, item, {
+          destination,
+          readable,
+          prompt: passkeyPrompt(this.#app),
+          signal: stop.signal,
+          onProgress: (bytes) => {
+            this.#copy = { artifact: item, bytes };
+            this.changed();
+          },
         });
       },
     );
@@ -202,19 +205,5 @@ export class Backups extends Model {
 
   stopSaving(): void {
     this.#stop?.abort();
-  }
-
-  #open(item: Artifact, readable: boolean, signal: AbortSignal) {
-    const { api } = this.#app.library;
-    if (!readable)
-      return api.download(`/admin/artifacts/${pathPart(item.id)}/download`, { signal });
-    const change = {
-      method: "POST",
-      path: `/admin/artifacts/${pathPart(item.id)}/readable-download`,
-      body: { acknowledgeUnencryptedCopy: true },
-    };
-    return withPasskey(api, change, passkeyPrompt(this.#app), (headers) =>
-      api.open(change.method, change.path, "*/*", { body: change.body, headers, signal }),
-    );
   }
 }

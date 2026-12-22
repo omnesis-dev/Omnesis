@@ -15,10 +15,10 @@ import {
   type WireMessage,
 } from "./brain-bench/openai-server.js";
 
-/** Linux source CLI/daemon/gateway/collector; native macOS OS credentials and kernel leases are qualified separately. */
-describe.skipIf(process.platform !== "linux")(
-  "Linux source desktop lifecycle beside a headless library",
-  () => {
+/** Source CLI, daemon, gateway and collector; native macOS OS credentials and kernel leases are qualified separately. */
+describe.skipIf(process.platform !== "linux").each(["darwin", "linux"] as const)(
+  "source desktop lifecycle beside a headless library, by the rules of %s",
+  (system) => {
     let desktop: DesktopRuntimeFixture;
     let headless: E2EHarness;
     let port: number;
@@ -34,7 +34,7 @@ describe.skipIf(process.platform !== "linux")(
           return { kind: "text", text: "Scripted desktop reply." };
         },
       });
-      desktop = await DesktopRuntimeFixture.create({ scriptedAgent: model });
+      desktop = await DesktopRuntimeFixture.create({ scriptedAgent: model, system });
     }, gatewayBootBudgetMs() * 2);
 
     afterAll(async () => {

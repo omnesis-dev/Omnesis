@@ -3,7 +3,10 @@
 
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
 import { places, type Place } from "../src/app/navigator.js";
+import { LibraryApi } from "../src/library/api.js";
+import { deviceRow } from "../src/library/library.js";
 import { serveApp } from "../src/serve.js";
 import { FakeLifecycle, openTestApp, type ShownNode } from "../src/testing/harness.js";
 import type { LifecycleState } from "../src/app/lifecycle.js";
@@ -16,6 +19,19 @@ import type { LifecycleState } from "../src/app/lifecycle.js";
 const { OMNESIS_GATEWAY_URL: url, OMNESIS_TOKEN: token, NODE_EXTRA_CA_CERTS: ca } = process.env;
 if (!url || !token) throw new Error("Set OMNESIS_GATEWAY_URL and OMNESIS_TOKEN.");
 
+const connection = { url, token, ...(ca ? { certificatePEM: readFileSync(ca, "utf8") } : {}) };
+const api = new LibraryApi(connection);
+const { items: devices } = await api.json(
+  "GET",
+  "/admin/devices",
+  z.object({ items: z.array(deviceRow) }),
+);
+api.close();
+// The pages act as one of the computers that collect for the library.
+const collectorDeviceId = devices.find(
+  (device) => device.kind === "collector" && device.online === true && device.revokedAt == null,
+)?.id;
+
 const state: LifecycleState = {
   phase: "ready",
   mode: "home",
@@ -23,7 +39,7 @@ const state: LifecycleState = {
   collecting: true,
   storageAdmission: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
   remoteRoute: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
-  connection: { url, token, ...(ca ? { certificatePEM: readFileSync(ca, "utf8") } : {}) },
+  connection: { ...connection, ...(collectorDeviceId ? { collectorDeviceId } : {}) },
 };
 const SETTLE_MS = Number(process.env.PREVIEW_WAIT_MS ?? 1500);
 

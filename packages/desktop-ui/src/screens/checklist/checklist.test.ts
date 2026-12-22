@@ -14,6 +14,7 @@ import {
   source,
   THERE,
 } from "../../testing/collecting-library.js";
+import { readyState } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
 import type { LifecycleState } from "../../app/lifecycle.js";
 
@@ -81,15 +82,15 @@ describe("whether this computer is ready", () => {
       { openAtLogin: false, sleeps: true },
     );
     expect(needs()).toEqual(["startup", "power", "storage", "route", "access", "sources"]);
-    expect(app.readiness.title).toBe("Turn on Open at Login");
-    expect(ui.get("setup-hero").props.title).toBe("Turn on Open at Login");
+    expect(app.readiness.title).toBe("Open Omnesis when you sign in");
+    expect(ui.get("setup-hero").props.title).toBe("6 things need you on this computer");
     const suggested = ui
       .all()
       .filter(({ kind: type, props }) => type === "button" && props.style === "suggested");
     expect(suggested.map(({ name }) => name)).toEqual(["startup-enable"]);
   });
 
-  it("turns on Open at Login, or shows the system’s page when it stays off", async () => {
+  it("opens Omnesis at sign-in, or shows the system’s page when it stays off", async () => {
     await open(collectingState, { openAtLogin: false });
     await ui.act("startup-enable");
     expect(ui.calls).toContainEqual({ method: "setOpenAtLogin", params: { enabled: true } });
@@ -101,6 +102,7 @@ describe("whether this computer is ready", () => {
 
   it("asks to keep a desktop computer awake, as advice the owner may refuse", async () => {
     await open(collectingState, { sleeps: true });
+    expect(ui.find("setup-hero")).toBeUndefined();
     expect(app.readiness).toMatchObject({ title: "Keep this computer awake", optional: true });
     await ui.act("setup-power");
     expect(ui.calls).toContainEqual({ method: "openSystemSettings", params: { page: "power" } });
@@ -146,6 +148,15 @@ describe("whether this computer is ready", () => {
     library.devices = [computer(HERE, "Desk")];
     await pass(ui, 30_000);
     expect(app.readiness.state).toBe("ready");
+  });
+
+  it("finishes checking a computer that has no collector yet, then says it is missing", async () => {
+    library.sources = [source("notes")];
+    library.health = [{ sourceId: "notes:local", state: "needs-auth" }];
+    await open({ ...collectingState, connection: readyState.connection });
+    expect(app.readiness.requirements).toMatchObject([{ id: "devices", state: "checking" }]);
+    await pass(ui, 90_000);
+    expect(app.readiness.title).toBe("This computer needs to reconnect");
   });
 
   it("leaves the troubles of another computer to that computer", async () => {

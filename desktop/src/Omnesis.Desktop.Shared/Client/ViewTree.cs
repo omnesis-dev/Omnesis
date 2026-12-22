@@ -7,7 +7,8 @@ using Omnesis.Desktop.Shared.Protocol;
 namespace Omnesis.Desktop.Shared.Client;
 
 /// <summary>A node as an automation build describes it to the journey suite.</summary>
-public sealed record NodeDescription(int Id, string Kind, string? Name, int Parent, string Slot, INodeView View);
+public sealed record NodeDescription(
+    int Id, string Kind, string? Name, int Parent, string Slot, JsonObject Properties, INodeView View);
 
 /// <summary>Applies patches to a tree of native views. Used from the interface thread only.</summary>
 public sealed class ViewTree(INodeViewFactory factory, Func<int, string, JsonNode?, long> sendEvent)
@@ -17,9 +18,15 @@ public sealed class ViewTree(INodeViewFactory factory, Func<int, string, JsonNod
     /// <summary>The root view was created or replaced. Null while there is none.</summary>
     public event Action<INodeView?>? RootChanged;
 
+    /// <summary>
+    /// A patch was applied in full. Work that needs the final tree, such as showing the page that ended
+    /// up in front, waits for this instead of reacting to each operation.
+    /// </summary>
+    public event Action? Applied;
+
     public IEnumerable<NodeDescription> Describe() =>
         entries.Values.Select(entry =>
-            new NodeDescription(entry.Id, entry.Kind, entry.Name, entry.Parent?.Id ?? 0, entry.Slot, entry.Binding.View));
+            new NodeDescription(entry.Id, entry.Kind, entry.Name, entry.Parent?.Id ?? 0, entry.Slot, entry.Binding.Properties, entry.Binding.View));
 
     public void Apply(JsonArray operations, long seen)
     {
@@ -46,6 +53,8 @@ public sealed class ViewTree(INodeViewFactory factory, Func<int, string, JsonNod
                     throw new ProtocolException($"Unknown operation {name}.");
             }
         }
+
+        Applied?.Invoke();
     }
 
     /// <summary>Drops every view, for a connection that starts again.</summary>

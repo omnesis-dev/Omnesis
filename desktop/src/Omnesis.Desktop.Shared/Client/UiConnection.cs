@@ -22,6 +22,11 @@ public sealed class UiConnection
     private readonly Channel<string> outgoing = Channel.CreateUnbounded<string>(new() { SingleReader = true });
     private long sequence;
 
+#if AUTOMATION
+    /// <summary>An event left for the shared code: its node, name and value.</summary>
+    public event Action<int, string, JsonNode?>? EventSent;
+#endif
+
     /// <param name="input">What the shared code writes.</param>
     /// <param name="output">What the shared code reads.</param>
     /// <param name="post">Runs work on the interface thread, in order.</param>
@@ -131,6 +136,9 @@ public sealed class UiConnection
         JsonObject message = new() { ["type"] = "event", ["seq"] = current, ["node"] = node, ["name"] = name };
         if (value is not null) message["value"] = value;
         Send(message);
+#if AUTOMATION
+        EventSent?.Invoke(node, name, value);
+#endif
         return current;
     }
 

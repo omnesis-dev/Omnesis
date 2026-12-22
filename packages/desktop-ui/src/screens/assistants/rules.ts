@@ -103,7 +103,9 @@ export function readRules(wire: readonly WireRule[], defaultPolicy: string): Rul
 }
 
 /** The rules as they are saved: filters only for the accounts each capability shares. */
-export function writeRules(rules: Rules): Rule[] {
+export function writeRules(rules: Rules, saved?: Rules): Rule[] {
+  // Watches that were on have to be turned off by name: leaving them out keeps them.
+  const watchesEnd = saved?.answer?.watches !== undefined && !rules.answer?.watches;
   return capabilities.flatMap((capability) => {
     const rule = rules[capability];
     if (!rule) return [];
@@ -113,6 +115,7 @@ export function writeRules(rules: Rules): Rule[] {
     return [
       {
         ...rest,
+        ...(capability === "answer" && watchesEnd ? { watches: "off" as const } : {}),
         sources: { mode: rule.sources.mode, sourceIds: sorted(rule.sources.sourceIds) },
         ...(filtered ? { scopePolicies: filters, filterRevision: rule.filterRevision ?? 0 } : {}),
       },
