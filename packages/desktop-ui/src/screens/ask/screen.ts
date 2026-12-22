@@ -5,7 +5,7 @@ import { Screen } from "../../app/navigator.js";
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { loadProviderLogo, providerIcon } from "../../library/provider-logo.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { showAddSource, showSettings } from "../links.js";
+import { openCollecting, showAddSource, showSettings } from "../links.js";
 import { placeTitles } from "../titles.js";
 import { Chat, type ModelInfo, type Origin } from "./chat.js";
 import { composerView } from "./composer-view.js";
@@ -186,7 +186,7 @@ export class AskScreen extends Screen {
         : "Add a Source",
       style: "suggested",
       onActivate: () => {
-        if (useOnly) showSettings(this.#app, "general");
+        if (useOnly) openCollecting(this.#app);
         else showAddSource(this.#app);
       },
     });

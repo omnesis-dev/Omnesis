@@ -105,7 +105,7 @@ describe("systemd", () => {
     const { instance, started } = service([]);
     await instance.start(profile, activation);
     // systemd reads the file as one quoted value, then splits it as quoted words.
-    const value = /^OMNESIS_DESKTOP_START_ARGUMENTS=(".*")\n$/u.exec(started())?.[1];
+    const value = /^OMNESIS_DESKTOP_START_ARGUMENTS=(".*")\n$/u.exec(started() ?? "")?.[1];
     const words = /^'--restore-start' '([^']+)'$/u.exec(JSON.parse(value!) as string);
     expect(JSON.parse(words![1]!)).toEqual(activation);
     expect(existsSync(join(home, `${unit}.start`))).toBe(false);

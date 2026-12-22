@@ -3,6 +3,7 @@
 
 import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { interactionContent, interactionTitle } from "../screens/interaction.js";
+import { ChecklistReadiness } from "../screens/checklist/index.js";
 import { ApprovalNotices } from "../screens/assistants/index.js";
 import { askQuestion } from "../screens/links.js";
 import { setupScreen } from "../screens/setup/setup.js";
@@ -18,7 +19,6 @@ import { wordsFor, type Words } from "./words.js";
 import { Preferences } from "./preferences.js";
 import { Updates } from "./updates.js";
 import type { Lifecycle } from "./lifecycle.js";
-import type { Readiness } from "../screens/library-status.js";
 import type { UiRuntime } from "../runtime/runtime.js";
 import type { Hello, HostCallName, HostParams, HostResult } from "../protocol/host.js";
 import type { Library } from "../library/library.js";
@@ -39,7 +39,8 @@ export class App {
   readonly nav: Navigator;
   readonly preferences: Preferences;
   readonly updates: Updates;
-  readonly readiness: Readiness = { state: "ready" };
+  /** Whether this computer is set up to do its part. */
+  readonly readiness: ChecklistReadiness;
   readonly #tray: Tray | undefined;
   readonly #notices: ApprovalNotices;
   #setup: Screen | undefined;
@@ -67,6 +68,8 @@ export class App {
       inUse: () => this.#visible && this.#focused,
     });
     this.updates.subscribe(runtime.invalidate);
+    this.readiness = new ChecklistReadiness(this);
+    this.readiness.subscribe(runtime.invalidate);
     if (hello.hasTray) {
       this.#tray = new Tray(this, (error) => options.onError?.(error));
       this.#tray.subscribe(runtime.invalidate);
@@ -88,6 +91,7 @@ export class App {
   start(): void {
     this.session.start();
     this.updates.start();
+    this.readiness.start();
     this.runtime.start();
     this.run(restoreAppearance(this));
   }
@@ -98,6 +102,7 @@ export class App {
     this.#tray?.dispose();
     this.#takeover?.dispose();
     this.updates.dispose();
+    this.readiness.dispose();
     this.#setup?.dispose();
     this.session.dispose();
     this.runtime.close();

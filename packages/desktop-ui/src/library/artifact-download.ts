@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { open, rename, unlink } from "node:fs/promises";
 import { isAbort, LibraryRefusal, type LibraryApi } from "./api.js";
+import { withPasskey, type PasskeyPrompt } from "./step-up.js";
 import { TarCompletion } from "./tar-completion.js";
 
 const ARCHIVE = "application/x-tar";
@@ -23,6 +24,8 @@ export interface ArtifactDownload {
   readonly destination: string;
   /** Readable files in place of the encrypted copy. The owner agreed to it. Exports only. */
   readonly readable?: boolean;
+  /** Asks for the owner's passkey when the library wants it for a readable copy. */
+  readonly prompt?: PasskeyPrompt;
   readonly signal?: AbortSignal;
   /** The bytes received so far, a few times a second. */
   readonly onProgress?: (bytes: number) => void;
@@ -38,7 +41,7 @@ export const artifactFileName = ({ kind, id }: Artifact): string =>
 export async function downloadArtifact(
   api: LibraryApi,
   artifact: Artifact,
-  { destination, readable = false, signal, onProgress }: ArtifactDownload,
+  { destination, readable = false, prompt, signal, onProgress }: ArtifactDownload,
 ): Promise<number> {
   if (!/^[0-9a-f]{64}$/.test(artifact.id)) {
     throw new Error("Refresh the backup list before saving this item.");
@@ -46,7 +49,7 @@ export async function downloadArtifact(
   if (readable && artifact.kind !== "export") {
     throw new Error("Readable downloads are available for data exports only.");
   }
-  const answer = await request(api, artifact.id, readable, signal);
+  const answer = await request(api, artifact.id, readable, prompt, signal);
   const partial = `${destination}.${randomUUID()}.partial`;
   const file = await open(partial, "wx", 0o600);
   try {
@@ -84,18 +87,27 @@ async function request(
   api: LibraryApi,
   id: string,
   readable: boolean,
+  prompt: PasskeyPrompt | undefined,
   signal: AbortSignal | undefined,
 ) {
   const refused = "The library refused this download. Refresh the list and try again.";
   const options = {
     ...(signal ? { signal } : {}),
     timeoutMs: readable ? READABLE_ANSWER_MS : ANSWER_MS,
-    ...(readable ? { body: { acknowledgeUnencryptedCopy: true } } : {}),
   };
+  const change = {
+    method: "POST",
+    path: `/admin/artifacts/${id}/readable-download`,
+    body: { acknowledgeUnencryptedCopy: true },
+  };
+  const openReadable = (headers: Readonly<Record<string, string>> = {}) =>
+    api.open(change.method, change.path, ARCHIVE, { ...options, body: change.body, headers });
   let answer;
   try {
     answer = await (readable
-      ? api.open("POST", `/admin/artifacts/${id}/readable-download`, ARCHIVE, options)
+      ? prompt
+        ? withPasskey(api, change, prompt, openReadable)
+        : openReadable()
       : api.open("GET", `/admin/artifacts/${id}/download`, ARCHIVE, options));
   } catch (error) {
     if (isAbort(error) || !(error instanceof LibraryRefusal)) throw error;

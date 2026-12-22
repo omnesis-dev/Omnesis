@@ -51,7 +51,7 @@ export class Stage {
   see(name: string, timeoutMs = WAIT_MS): Promise<SeenNode> {
     return this.#until(
       `Nothing named "${name}" appeared.`,
-      ({ nodes }) => nodes.find((node) => node.name === name && shown(node, nodes)),
+      ({ nodes }) => named(name, nodes),
       timeoutMs,
     );
   }
@@ -59,8 +59,7 @@ export class Stage {
   async gone(name: string, timeoutMs = WAIT_MS): Promise<void> {
     await this.#until(
       `"${name}" stayed.`,
-      ({ nodes }) =>
-        nodes.some((node) => node.name === name && shown(node, nodes)) ? undefined : true,
+      ({ nodes }) => (named(name, nodes) ? undefined : true),
       timeoutMs,
     );
   }
@@ -99,15 +98,13 @@ export class Stage {
     const { x, y } = await this.#onScreen(centre(bounds));
     await this.#input.click(x, y);
     await this.#until(`"${name}" did not take the keyboard.`, ({ nodes }) =>
-      nodes.some((node) => node.name === name && node.focused) ? true : undefined,
+      named(name, nodes)?.focused ? true : undefined,
     );
     await this.#input.press("ctrl+a");
     if (text) await this.#input.type(text);
     else await this.#input.press("Delete");
     await this.#until(`"${name}" does not show what was typed.`, ({ nodes }) =>
-      nodes.some((node) => node.name === name && (node.props?.["value"] ?? "") === text)
-        ? true
-        : undefined,
+      (named(name, nodes)?.props?.["value"] ?? "") === text ? true : undefined,
     );
   }
 
@@ -143,7 +140,7 @@ export class Stage {
     let turns = 0;
     while (Date.now() < deadline) {
       const { nodes } = await this.look();
-      const node = nodes.find((entry) => entry.name === name);
+      const node = named(name, nodes);
       const target: SeenNode | SeenPart | undefined = part
         ? node?.parts.find((entry) => entry.id === part)
         : node;
@@ -197,6 +194,10 @@ export class Stage {
     }
   }
 }
+
+/** The node with this name on the page in front: pages behind it may repeat the name. */
+const named = (name: string, nodes: readonly SeenNode[]): SeenNode | undefined =>
+  nodes.findLast((node) => node.name === name && shown(node, nodes));
 
 /** Whether a node belongs to the page in front. Scrolled away still counts. */
 function shown(node: SeenNode, nodes: readonly SeenNode[]): boolean {

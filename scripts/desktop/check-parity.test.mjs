@@ -178,7 +178,7 @@ describe("controls", () => {
   it("reads fixed names and the fixed start of names completed at run time", () => {
     expect([
       ...macosControls(
-        '.accessibilityIdentifier("a-b") .accessibilityIdentifier("row-" + id) .accessibilityIdentifier("item-\\(id)") f(identifier: "c") .accessibilityIdentifier(name)',
+        '.accessibilityIdentifier("a-b") .accessibilityIdentifier("row-" + id) .accessibilityIdentifier("item-\\(id)") f(identifier: "c") Locale(identifier: "en") .accessibilityIdentifier(name)',
       ),
     ]).toEqual(["a-b", "row-*", "item-*", "c"]);
     expect([...sharedNames('name: "a-b", name: `row-${id}`, name: `plain`')]).toEqual([

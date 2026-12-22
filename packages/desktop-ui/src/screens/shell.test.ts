@@ -31,6 +31,9 @@ beforeEach(() => {
     mail: { displayName: "Mail" },
   });
   library.on("GET", "/admin/sources", { items: [source("notes"), source("mail")] });
+  library.on("GET", "/admin/devices", {
+    items: [{ id: THIS_COMPUTER, name: "Study", kind: "collector", online: true }],
+  });
   library.on("GET", "/admin/sync/status", {
     items: [
       { sourceId: "notes", state: "synced" },

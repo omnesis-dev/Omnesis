@@ -111,7 +111,7 @@ describe("a document", () => {
   it("opens the author of an item", async () => {
     const { ui } = await open();
     await ui.act("document-item-author-0", "link", "p-maya");
-    expect(ui.page.props.title).toBe("People");
+    expect(library.to("GET", "/people/p-maya")).toHaveLength(1);
   });
 
   it("follows a reply inside the document and into another one", async () => {

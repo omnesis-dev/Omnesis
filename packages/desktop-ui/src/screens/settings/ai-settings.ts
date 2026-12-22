@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { isAbort, LibraryRefusal, pathPart, type LibraryApi } from "../../library/api.js";
+import { loadProviderLogo, providerIcon } from "../../library/provider-logo.js";
 import { Model } from "../../runtime/model.js";
 import {
   loginFlow,
@@ -21,7 +22,6 @@ import type { App } from "../../app/app.js";
 import type { Icon, SymbolName } from "../../protocol/shapes.js";
 
 const IDLE_MS = 30_000;
-const LOGO_ID = /^[a-z0-9][a-z0-9-]{0,80}$/i;
 
 export type ConnectOutcome = "connected" | "refused" | "unreachable";
 
@@ -91,33 +91,17 @@ export class AiSettings extends Model {
     this.changed();
   }
 
-  // Provider logos
-
   /** A provider's logo once it is here, and a plain symbol until then or without one. */
   icon(brand: string, symbol: SymbolName = "model"): Icon {
-    if (brand === "local" || !LOGO_ID.test(brand)) return { symbol };
-    const id = `model-logo-${brand}`;
-    if (this.#app.runtime.hasAsset(id)) return { symbol, asset: id, template: true };
     if (!this.#logos.has(brand)) {
       this.#logos.add(brand);
       // Drawing asks for a logo; reading it starts afterwards.
-      queueMicrotask(() => void this.#loadLogo(brand, id));
-    }
-    return { symbol };
-  }
-
-  async #loadLogo(brand: string, id: string): Promise<void> {
-    if (this.disposed) return;
-    try {
-      const { mime, data } = await this.#api.file(`/model-logos/${pathPart(brand)}.svg`, {
-        maxBytes: 256 * 1024,
+      queueMicrotask(() => {
+        if (this.disposed) return;
+        void loadProviderLogo(this.#app, brand).then(() => this.changed());
       });
-      if (this.disposed || mime !== "image/svg+xml") return;
-      this.#app.runtime.asset(mime, data, id);
-      this.changed();
-    } catch {
-      // The symbol stays.
     }
+    return providerIcon(this.#app, brand, symbol);
   }
 
   // Choosing models

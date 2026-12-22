@@ -272,7 +272,7 @@ export class CapabilityScreen extends Screen {
     if (service.typed) return this.#typed(service);
     const { shown, others, beyond } = listChoices(service, this.#query, this.#all);
     return ui.group(
-      { title: `${service.name} models` },
+      { title: modelsTitle(service) },
       service.choices.length >= FILTER_FROM &&
         ui.searchField({
           name: `model-search-${this.#role}`,
@@ -337,7 +337,7 @@ export class CapabilityScreen extends Screen {
     };
     return ui.group(
       {
-        title: `${service.name} models`,
+        title: modelsTitle(service),
         description: "This server doesn’t list its models. Type the name it gives the one to use.",
       },
       ui.textRow({
@@ -604,3 +604,6 @@ const sentence = (text: string): string => {
   const words = text.replaceAll(/[-_]/g, " ");
   return words.slice(0, 1).toUpperCase() + words.slice(1);
 };
+
+const modelsTitle = (service: ModelService): string =>
+  service.key === "local" ? "Private models" : `${service.name} models`;

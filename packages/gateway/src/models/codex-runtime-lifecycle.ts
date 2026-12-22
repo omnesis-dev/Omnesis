@@ -8,6 +8,7 @@ import {
   buildCodexEnv,
   ensureCodexHome,
   managedCodexArgs,
+  CODEX_CREDENTIAL_STORE,
   managedCodexAuth,
   assertNoManagedCodexAuthFile,
 } from "@omnesis/agent";
@@ -407,8 +408,7 @@ export class CodexRuntimeLifecycle {
                 completeLogin,
                 () => {
                   if (this.activeLogin?.flow.id !== id) return;
-                  const reason =
-                    "ChatGPT sign-in could not be confirmed safe in Keychain. Sign out in Omnesis and retry.";
+                  const reason = `ChatGPT sign-in could not be confirmed safe in ${CODEX_CREDENTIAL_STORE}. Sign out in Omnesis and retry.`;
                   this.activeLogin.flow = { ...this.activeLogin.flow, status: "failed", reason };
                   if (!startSettled) failStart(reject, reason);
                 },

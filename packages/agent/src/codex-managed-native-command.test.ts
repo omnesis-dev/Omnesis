@@ -86,11 +86,18 @@ test.skipIf(!nativeFixtureSupported)(
         packageName: "@openai/codex",
         packageVersion: MANAGED_CODEX_QUALIFIED_VERSION,
       });
-      const dir = join(root, "state", "tmp", "arg0-macos", "codex-arg0ABC123");
+      const dir = join(
+        root,
+        "state",
+        "tmp",
+        process.platform === "linux" ? "arg0-linux" : "arg0-macos",
+        "codex-arg0ABC123",
+      );
       await mkdir(dir, { recursive: true });
       const shim = join(dir, "apply_patch");
       await symlink(native.command, shim);
       await symlink(native.command, join(dir, "applypatch"));
+      await symlink(native.command, join(dir, "codex-linux-sandbox"));
       expect(await managedCodexPoolAuthFiles(root)).toEqual([]);
       const auth = join(dir, "auth.json");
       await writeFile(auth, "fixture");

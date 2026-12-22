@@ -7,7 +7,7 @@ import { CollectingScreen, ConnectDeviceScreen } from "./devices/index.js";
 import { documentScreen, searchScreen } from "./library/index.js";
 import { notesScreen } from "./notes/index.js";
 import { personScreen } from "./people/index.js";
-import { settingsScreen } from "./settings/index.js";
+import { settingsScreen, type SettingsSection } from "./settings/index.js";
 import { AddSourceScreen, SourceSetupScreen, sourceScreen } from "./sources/index.js";
 import type { App } from "../app/app.js";
 
@@ -42,7 +42,7 @@ export function showAddSource(app: App, type = ""): void {
 export const connectPhone = (app: App): void => app.nav.push(new ConnectDeviceScreen(app, true));
 /** Whether this computer adds its own items to the library. */
 export const openCollecting = (app: App): void => app.nav.push(new CollectingScreen(app));
-export const showSettings = (app: App, section: string): void =>
+export const showSettings = (app: App, section: SettingsSection): void =>
   app.nav.show("settings", settingsScreen(app, section));
 /** The notes the owner told Omnesis. */
 export const showNotes = (app: App): void => app.nav.show("notes", notesScreen(app));
