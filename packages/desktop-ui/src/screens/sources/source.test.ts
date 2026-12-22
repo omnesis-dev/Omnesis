@@ -144,6 +144,124 @@ describe("the page of a source", () => {
     expect(library.to("DELETE", `${PATH}/members/${THERE}`)).toHaveLength(1);
   });
 
+  it("tries again what failed", async () => {
+    library.on("PATCH", PATH, () => {
+      throw refusal(502);
+    });
+    await open();
+    await ui.act("source-settings-pause");
+    expect(ui.get("source-settings-action-error").props.title).toBe("Couldn’t pause Notes");
+    library.on("PATCH", PATH, ({ body }: { body: unknown }) => {
+      Object.assign(library.sources[0]!, body);
+    });
+    await ui.act("source-settings-action-retry");
+    expect(ui.find("source-settings-action-error")).toBeUndefined();
+    expect(ui.get("source-settings-paused").props.title).toBe("Notes is paused");
+  });
+
+  it("shows a remedy at once, with what the computer reported behind it", async () => {
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "error",
+        deviceId: HERE,
+        errorMessage: "notes.db: database is locked",
+        remediation: { summary: "Another app holds the notes.", steps: ["Close that app."] },
+        notices: [
+          {
+            kind: "error",
+            severity: "error",
+            title: "Another app holds the notes.",
+            detail: "notes.db: database is locked",
+          },
+        ],
+      },
+    ];
+    await open();
+    expect(ui.get("source-settings-problem").props).toMatchObject({
+      detailsTitle: "Technical details",
+      expanded: false,
+    });
+    expect(ui.text()).toContain("1. Close that app.");
+    await ui.act("source-settings-problem", "toggle", true);
+    expect(ui.get("source-settings-technical").props).toMatchObject({
+      text: "notes.db: database is locked",
+      selectable: true,
+    });
+  });
+
+  it("offers no technical details that only repeat the remedy", async () => {
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "error",
+        deviceId: HERE,
+        errorMessage: "Another app holds the notes.",
+        remediation: { summary: "Another app holds the notes.", steps: ["Close that app."] },
+      },
+    ];
+    await open();
+    expect(ui.get("source-settings-problem").props.detailsTitle).toBe("What to do");
+  });
+
+  it("says what each device reports, unless a card already speaks for that device", async () => {
+    library.devices.push(computer(THERE, "Studio"), computer("p1", "Pocket", { kind: "ios" }));
+    const member = (deviceId: string, more: object) => ({
+      sourceId: "notes:local",
+      deviceId,
+      ...more,
+    });
+    library.sources = [
+      source("notes", { multiDeviceMode: "partitioned", members: [HERE, THERE, "p1"] }),
+    ];
+    const offline = "NSURLErrorDomain Code=-1009 offline";
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "error",
+        members: [
+          member(HERE, {
+            state: "needs-auth",
+            notices: [{ kind: "needs-auth", severity: "error", title: "Needs sign-in" }],
+          }),
+          member(THERE, {
+            state: "synced",
+            notices: [
+              {
+                kind: "sync-issue",
+                severity: "warning",
+                title: "One notebook was skipped",
+                detail: "It is locked.",
+                steps: ["Unlock it."],
+              },
+            ],
+          }),
+          member("p1", {
+            state: "error",
+            errorMessage: offline,
+            erroredAt: new Date().toISOString(),
+            notices: [
+              { kind: "error", severity: "error", title: "The last sync failed", detail: offline },
+            ],
+          }),
+        ],
+      },
+    ];
+    await open();
+    expect(ui.find(`source-settings-notice-${HERE}-0`)).toBeUndefined();
+    expect(ui.get(`source-settings-notice-${THERE}-0`).props).toMatchObject({
+      kind: "attention",
+      title: "On Studio: One notebook was skipped",
+      message: "It is locked. Unlock it.",
+    });
+    expect(ui.get("source-settings-notice-p1-0").props).toMatchObject({
+      kind: "info",
+      title: "On Pocket: Waiting for a connection",
+      message: "The device couldn’t connect. Sync will retry automatically.",
+    });
+    expect(ui.text()).not.toContain("NSURLErrorDomain");
+  });
+
   it("stays through the removal and says when it is over", async () => {
     library.on("GET", PATH, { revision: "r1" });
     library.on("DELETE", PATH, () => {
@@ -287,6 +405,18 @@ describe("the settings of a source", () => {
       placeholder: "Stored. Type to replace it.",
     });
     expect(ui.get("source-setting-account").props.value).toBe("Personal");
+  });
+
+  it("asks for an update when the library is too old for these settings, and stops asking", async () => {
+    library.on("GET", SETTINGS, () => {
+      throw refusal(404);
+    });
+    await open();
+    expect(ui.get("source-settings-outdated").props.title).toContain("Update Omnesis");
+    expect(ui.find("source-settings-omnesis-error")).toBeUndefined();
+    const asked = library.to("GET", SETTINGS).length;
+    await pass(ui, 30_000);
+    expect(library.to("GET", SETTINGS)).toHaveLength(asked);
   });
 
   it("says why a source shows few settings, and reads them later when it cannot now", async () => {

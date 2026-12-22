@@ -332,7 +332,7 @@ describe("the commands of a source", () => {
     expect(menu("notes:local")).toContain("pause");
   });
 
-  it("explains a refusal above the list until it is closed", async () => {
+  it("explains a refusal above the list, and tries again from there", async () => {
     library.sources = [source("notes")];
     library.on("POST", "/admin/sources/notes:local/sync", () => {
       throw refusal(502);
@@ -340,6 +340,25 @@ describe("the commands of a source", () => {
     await open();
     await choose("notes:local", "sync");
     expect(ui.get("source-failure-notes:local").props.title).toBe("Couldn’t collect Notes now");
+    library.on("POST", "/admin/sources/notes:local/sync", {});
+    await ui.act("source-failure-retry-notes:local");
+    expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(2);
+    expect(ui.find("source-failure-notes:local")).toBeUndefined();
+    expect(state("notes:local")).toBe("Collection started");
+  });
+
+  it("closes a refusal, and removes on a second try without asking twice", async () => {
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/sources/notes:local", { revision: "r7" });
+    library.on("DELETE", "/admin/sources/notes:local", () => {
+      throw refusal(502);
+    });
+    await open();
+    await choose("notes:local", "remove");
+    await ui.act("source-remove", "choose", "confirm");
+    await ui.act("source-failure-retry-notes:local");
+    expect(ui.find("source-remove")).toBeUndefined();
+    expect(library.to("DELETE", "/admin/sources/notes:local")).toHaveLength(2);
     await ui.act("source-failure-notes:local", "close");
     expect(ui.find("source-failure-notes:local")).toBeUndefined();
   });
@@ -360,6 +379,15 @@ describe("the commands of a source", () => {
       [{ mode: "in-place" }, { mode: "from-scratch" }],
     );
   });
+
+  it.each([undefined, []])(
+    "offers no second reading unless the library does: %s",
+    async (modes) => {
+      library.sources = [source("notes", { resyncModes: modes })];
+      await open();
+      expect(menu("notes:local")).not.toContain("read-again");
+    },
+  );
 
   it("offers no fresh start where a source cannot be read twice", async () => {
     library.sources = [source("notes", { resyncModes: ["in-place"] })];

@@ -20,6 +20,7 @@ export interface SourcePolicy {
   /** Devices that could start collecting it too. */
   readonly joinable: readonly string[];
   readonly detachable: readonly string[];
+  /** The library says it can read it again and keep what it has. */
   readonly canReadAgain: boolean;
   readonly startsOver: boolean;
 }
@@ -54,7 +55,7 @@ export function sourcePolicy(source: SourceRow, devices: readonly DeviceRow[]): 
           })
         : [],
     detachable: shared && members.length > 1 ? members : [],
-    canReadAgain: pulled && source.resyncModes?.length !== 0,
+    canReadAgain: pulled && (source.resyncModes ?? []).includes("in-place"),
     startsOver: (source.resyncModes ?? []).includes("from-scratch"),
   };
 }

@@ -62,6 +62,8 @@ export class SettingsEditor extends Model {
   readonly #canReadAgain: () => boolean;
   #settings: SourceSettings | undefined;
   #loadFailure: string | undefined;
+  /** The library runs an Omnesis from before these settings, which asking again does not change. */
+  #outdated = false;
   #drafts = new Map<Scope, Map<string, Draft>>();
   #refused = new Map<string, string>();
   #advanced = false;
@@ -74,7 +76,7 @@ export class SettingsEditor extends Model {
     this.#sourceId = sourceId;
     this.#canReadAgain = canReadAgain;
     this.every(RETRY_MS, async () => {
-      if (!this.#settings) await this.load();
+      if (!this.#settings && !this.#outdated) await this.load();
     });
   }
 
@@ -90,8 +92,12 @@ export class SettingsEditor extends Model {
       if (this.disposed || this.dirty || this.#saving) return;
       this.#settings = settings;
       this.#loadFailure = undefined;
+      this.#outdated = false;
     } catch (error) {
       if (isAbort(error) || this.disposed) return;
+      // Only a library that does not know the address refuses it without a reason of its own.
+      this.#outdated =
+        error instanceof LibraryRefusal && error.status === 404 && error.code === undefined;
       this.#loadFailure = "Omnesis can’t read the settings right now. It keeps trying.";
     }
     this.changed();
@@ -100,6 +106,14 @@ export class SettingsEditor extends Model {
   render(): Children {
     const settings = this.#settings;
     if (!settings) {
+      if (this.#outdated) {
+        return ui.statusCard({
+          name: "source-settings-outdated",
+          kind: "info",
+          title:
+            "Update Omnesis on the computer that keeps your library before editing these settings",
+        });
+      }
       return this.#loadFailure
         ? ui.statusCard({
             name: "source-settings-omnesis-error",

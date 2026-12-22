@@ -34,7 +34,7 @@ export const policyOf = (app: App, source: SourceRow): SourcePolicy =>
 export class SourceActions extends Model {
   readonly #app: App;
   readonly #progress = new Map<string, Progress>();
-  readonly #failures = new Map<string, { title: string; message: string }>();
+  readonly #failures = new Map<string, { work: Work; message: string }>();
   readonly #timers = new Set<NodeJS.Timeout>();
 
   constructor(app: App) {
@@ -48,7 +48,17 @@ export class SourceActions extends Model {
   }
 
   get failures(): readonly { id: string; title: string; message: string }[] {
-    return [...this.#failures].map(([id, failure]) => ({ id, ...failure }));
+    return [...this.#failures].map(([id, { work, message }]) => ({
+      id,
+      title: work.failure,
+      message,
+    }));
+  }
+
+  /** Does again what failed, which the owner already agreed to. */
+  retry(id: string): void {
+    const failure = this.#failures.get(id);
+    if (failure) void this.#perform(failure.work);
   }
 
   dismiss(id: string): void {
@@ -221,7 +231,7 @@ export class SourceActions extends Model {
         error instanceof LibraryRefusal && error.code === "SETTINGS_CHANGED"
           ? "The source changed in the meantime. Try again."
           : plainFailure(error, FALLBACK);
-      this.#failures.set(id, { title: work.failure, message });
+      this.#failures.set(id, { work, message });
       this.changed();
       return false;
     }

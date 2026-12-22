@@ -28,7 +28,7 @@ export interface SetupTarget {
   readonly deviceId: string;
 }
 
-export type Recovery = "retry" | "credentials" | "account";
+export type Recovery = "retry" | "finish" | "credentials" | "account";
 
 export type SetupStage =
   | { readonly kind: "form" }
@@ -50,6 +50,7 @@ const FALLBACK =
   "Omnesis couldn’t finish connecting this source. Check that the computer collecting it is on, then try again.";
 const OTHER_ACCOUNT =
   "You signed in to a different account. Sign in to the one this source collects.";
+const ADDING = "Adding it to your library…";
 const SHARED = ["handoff", "replicated", "partitioned"];
 
 const validated = z.object({ valid: z.boolean(), error: z.string().nullish() });
@@ -64,6 +65,15 @@ const credentialList = z.object({
     }),
   ),
 });
+
+/** A failure that the accounts signed in to cannot get past, so signing in starts over. */
+class SignInAgain extends OwnerError {}
+
+/** A sign-in that worked, kept until what follows it does too. */
+interface SignedIn {
+  readonly descriptor: SourceDescriptor;
+  readonly accounts: readonly string[];
+}
 
 type Values = Readonly<Record<string, string>>;
 /** What the owner decided on a page that stopped the setup. */
@@ -103,6 +113,7 @@ export class SetupFlow extends Model {
   #decide: ((decision: Decision) => void) | undefined;
   /** Kept until the account it belongs to is added. */
   #accountKey: CredentialValues | undefined;
+  #signedIn: SignedIn | undefined;
   #retryAt = 0;
 
   constructor(app: App, type: string, target?: SetupTarget) {
@@ -233,7 +244,11 @@ export class SetupFlow extends Model {
       }
       return;
     }
-    void this.#run({ another: how === "account", credentials: how === "credentials" });
+    void this.#run({
+      another: how === "account",
+      credentials: how === "credentials",
+      ...(how === "finish" ? { signedIn: this.#signedIn } : {}),
+    });
   }
 
   decide(decision: Decision): void {
@@ -285,7 +300,12 @@ export class SetupFlow extends Model {
     });
   }
 
-  async #run(options: { another?: boolean; credentials?: boolean }): Promise<void> {
+  async #run(options: {
+    another?: boolean;
+    credentials?: boolean;
+    /** Goes on after this sign-in instead of asking for another one. */
+    signedIn?: SignedIn | undefined;
+  }): Promise<void> {
     this.#abandon();
     const stop = (this.#stop = new AbortController());
     const { signal } = stop;
@@ -295,30 +315,34 @@ export class SetupFlow extends Model {
     this.#formFailure = undefined;
     // The form stays in place while it is checked, so nothing the owner typed goes away.
     if (this.#stage.kind === "form" && !repairs) this.changed();
-    else this.#show({ kind: "working", label: "Getting ready…" });
-    let signedIn = false;
+    else this.#show({ kind: "working", label: options.signedIn ? ADDING : "Getting ready…" });
+    this.#signedIn = options.signedIn;
     try {
-      const descriptor = await this.#bind(signal);
-      if (!repairs) {
-        if (!(await this.#validate(descriptor, signal))) {
-          this.#busy = false;
-          this.#show({ kind: "form" });
-          return;
+      let ready = options.signedIn;
+      if (!ready) {
+        const descriptor = await this.#bind(signal);
+        if (!repairs) {
+          if (!(await this.#validate(descriptor, signal))) {
+            this.#busy = false;
+            this.#show({ kind: "form" });
+            return;
+          }
+          await this.#access(descriptor, signal, this.target?.source.accountId);
         }
-        await this.#access(descriptor, signal, this.target?.source.accountId);
+        await this.#credentials(descriptor, signal, options);
+        const known = await this.#knownAccounts(descriptor, signal, options.another === true);
+        if (known.length > 0) ready = { descriptor, accounts: known };
+        else if (descriptor.hasAuthFlow) {
+          ready = { descriptor, accounts: await this.#signIn(descriptor, signal) };
+          this.#signedIn = ready;
+        } else ready = { descriptor, accounts: [await this.#onlyAccount(descriptor, signal)] };
       }
-      await this.#credentials(descriptor, signal, options);
-      let accounts = await this.#knownAccounts(descriptor, signal, options.another === true);
-      if (accounts.length === 0 && descriptor.hasAuthFlow) {
-        accounts = await this.#signIn(descriptor, signal);
-        signedIn = true;
-      } else if (accounts.length === 0) {
-        accounts = [await this.#onlyAccount(descriptor, signal)];
-      }
+      const { descriptor, accounts } = ready;
       const paused = repairs
         ? await this.#finishRepair(descriptor, accounts, signal)
         : await this.#add(descriptor, accounts, signal);
       this.#accountKey = undefined;
+      this.#signedIn = undefined;
       this.#busy = false;
       this.#show({ kind: "done", paused });
       void this.#library.refresh();
@@ -326,11 +350,11 @@ export class SetupFlow extends Model {
     } catch (error) {
       if (isAbort(error) || signal.aborted || this.disposed) return;
       this.#busy = false;
-      this.#fail(error, signedIn);
+      this.#fail(error);
     }
   }
 
-  #fail(error: unknown, signedIn: boolean): void {
+  #fail(error: unknown): void {
     const name = this.descriptor?.name ?? "this source";
     const message = plainFailure(error, FALLBACK);
     const authenticates = this.descriptor?.hasAuthFlow === true;
@@ -353,11 +377,14 @@ export class SetupFlow extends Model {
       this.changed();
       return;
     }
+    const signedIn = this.#signedIn !== undefined;
+    if (error instanceof SignInAgain) this.#signedIn = undefined;
+    const again = this.#signedIn ? "finish" : "retry";
     this.#show({
       kind: "failed",
       title: signedIn ? `Couldn’t finish connecting ${name}` : `Couldn’t connect ${name}`,
       message,
-      offers: ["retry", ...(authenticates && !this.target ? (["account"] as const) : [])],
+      offers: [again, ...(authenticates && !this.target ? (["account"] as const) : [])],
     });
   }
 
@@ -606,13 +633,14 @@ export class SetupFlow extends Model {
         params: this.#params,
         credentials: this.#accountKey,
         accountId: this.target?.source.accountId,
+        again: this.target?.purpose === "signIn",
       });
       this.#show({ kind: "signIn", step });
       try {
         const { accounts, notices } = await step.run();
         signal.throwIfAborted();
         this.#notices = notices;
-        this.#show({ kind: "working", label: "Adding it to your library…" });
+        this.#show({ kind: "working", label: ADDING });
         if (accounts.length === 0) throw new OwnerError(FALLBACK);
         return accounts;
       } catch (error) {
@@ -636,7 +664,7 @@ export class SetupFlow extends Model {
   ): Promise<boolean> {
     const { source } = this.target!;
     if (!accounts.includes(source.accountId)) {
-      throw new OwnerError(OTHER_ACCOUNT);
+      throw new SignInAgain(OTHER_ACCOUNT);
     }
     await this.#library.api.send("POST", "/admin/sources/reauth-finalize", {
       signal,
@@ -657,11 +685,11 @@ export class SetupFlow extends Model {
     signal: AbortSignal,
   ): Promise<boolean> {
     if (this.#stage.kind !== "working") {
-      this.#show({ kind: "working", label: "Adding it to your library…" });
+      this.#show({ kind: "working", label: ADDING });
     }
     const descriptor = await this.#bind(signal);
     if (!isDeepStrictEqual(before.params, descriptor.params)) {
-      throw new OwnerError(
+      throw new SignInAgain(
         "This source’s settings changed on the chosen computer. Start again to review them.",
       );
     }
@@ -669,7 +697,7 @@ export class SetupFlow extends Model {
     let paused = false;
     for (const account of accounts) {
       if (target && account !== target.source.accountId) {
-        throw new OwnerError(
+        throw new SignInAgain(
           descriptor.hasAuthFlow
             ? OTHER_ACCOUNT
             : "That belongs to a different account than the one this source collects.",

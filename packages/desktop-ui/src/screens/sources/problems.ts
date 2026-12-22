@@ -124,13 +124,24 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
   const access = kind === "access";
   const device = app.library.devices?.find(({ id }) => id === deviceId);
   const tries = device?.kind === "collector";
-  const details = access
-    ? open && detailLinks(app, sources, open)
-    : [
-        ui.text({ text: problem.summary, selectable: true }),
-        instructions(app, problem),
-        open && detailLinks(app, sources, open),
-      ];
+  const guides = problem.steps.length > 0;
+  const guidance = [
+    ui.text({ text: problem.summary, selectable: true }),
+    instructions(app, problem),
+  ];
+  // On the page of the source itself a remedy shows at once, and what was reported stays behind it.
+  const technical =
+    !open &&
+    problem.technical !== undefined &&
+    ui.text({
+      name: "source-settings-technical",
+      style: "mono",
+      selectable: true,
+      text: problem.technical,
+    });
+  const details = open
+    ? [!access && guidance, detailLinks(app, sources, open)]
+    : technical || (!access && guidance);
   return ui.statusCard(
     {
       key: group.id,
@@ -138,17 +149,23 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
       kind: access ? "attention" : "failed",
       title: access
         ? `Omnesis needs permission to read ${name}`
-        : problem.steps.length > 0
+        : guides
           ? `${name} needs you on ${where}`
           : `${name} can’t be collected on ${where}`,
       message: access
         ? `Allow it on ${where}. Collection resumes by itself.`
-        : problem.steps.length > 0
+        : guides
           ? undefined
           : "Omnesis keeps trying.",
       ...(details
         ? {
-            detailsTitle: access ? "Sources" : problem.steps.length > 0 ? "What to do" : "Details",
+            detailsTitle: technical
+              ? "Technical details"
+              : access
+                ? "Sources"
+                : guides
+                  ? "What to do"
+                  : "Details",
             expanded: options.expanded,
             onToggle: options.toggle,
             details,
@@ -165,8 +182,9 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
           onActivate: () => sources.forEach((row) => options.actions.sync(row)),
         }),
     },
+    !access && technical && guidance,
     access && [
-      problem.steps.length === 0 && ui.text({ text: problem.summary, tone: "secondary" }),
+      !guides && ui.text({ text: problem.summary, tone: "secondary" }),
       instructions(app, problem),
     ],
   );
