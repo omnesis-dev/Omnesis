@@ -342,24 +342,23 @@ struct DesktopFlowLayout: Layout {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
         let width = rows.map(\.width).max() ?? 0
         let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
-        return CGSize(width: proposal.width ?? width, height: height)
+        return CGSize(width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in arrange(width: bounds.width, subviews: subviews) {
             var x = bounds.minX
-            for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-                x += size.width + spacing
+            for item in row.items {
+                subviews[item.index].place(at: CGPoint(x: x, y: y), proposal: item.proposal)
+                x += item.width + spacing
             }
             y += row.height + spacing
         }
     }
 
     private struct Row {
-        var indices: [Int] = []
+        var items: [(index: Int, proposal: ProposedViewSize, width: CGFloat)] = []
         var width: CGFloat = 0
         var height: CGFloat = 0
     }
@@ -368,17 +367,20 @@ struct DesktopFlowLayout: Layout {
         var rows: [Row] = []
         var current = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
-            if needed > width, !current.indices.isEmpty {
+            // A capped chip can report its single-line ideal height until it receives a concrete
+            // width. Measure and place with the same width so wrapped labels reserve every line.
+            let idealWidth = subviews[index].sizeThatFits(.unspecified).width
+            let proposal = ProposedViewSize(width: min(width, idealWidth), height: nil)
+            let size = subviews[index].sizeThatFits(proposal)
+            if !current.items.isEmpty, current.width + spacing + size.width > width {
                 rows.append(current)
                 current = Row()
             }
-            current.width = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            current.width += (current.items.isEmpty ? 0 : spacing) + size.width
             current.height = max(current.height, size.height)
-            current.indices.append(index)
+            current.items.append((index, proposal, size.width))
         }
-        if !current.indices.isEmpty { rows.append(current) }
+        if !current.items.isEmpty { rows.append(current) }
         return rows
     }
 }

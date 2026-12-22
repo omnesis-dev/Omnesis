@@ -133,6 +133,40 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(DesktopSourceStatus.make(source: paused, health: nil, devices: devices)?.label, "Paused")
     }
 
+    func testSuggestionsHideConnectedDevicesAndRetainedSources() throws {
+        let descriptors = try decode([DesktopDescriptor].self, SourceRenderFixtures.descriptorsJSON())
+        func options(_ devices: String, sources: String = "[]", safari: DesktopSafariCaptureProgress = .init()) throws -> DesktopSourceSuggestions {
+            try DesktopSourceSuggestions(
+                devices: decode([DesktopDevice].self, devices), sources: decode([DesktopSource].self, sources),
+                descriptors: descriptors, capture: safari, assistant: false
+            )
+        }
+        let connected = #"[{"id":"p","name":"Handset","kind":"ios","online":false},{"id":"b","name":"Browser","kind":"browser"}]"#
+        XCTAssertEqual(try options(connected, safari: .init(extensionState: .on, pageSeen: true)).count, 0)
+        let removed = #"[{"id":"p","name":"Handset","kind":"android","revokedAt":10}]"#
+        XCTAssertEqual(try options(removed, safari: .init(extensionState: .off)).count, 3)
+        let retained = """
+        [{"id":"health:a","type":"health","accountId":"a","enabled":false,"deviceId":"p"},
+         {"id":"web:b","type":"web","accountId":"b","enabled":true,"deviceId":"b"}]
+        """
+        XCTAssertEqual(try options(removed, sources: retained).count, 0)
+        XCTAssertFalse(try options(#"[{"id":"p","name":"Handset","kind":"android"}]"#).phone)
+    }
+
+    func testAssistantSuggestionRequiresOAuthAndNoCurrentPrincipal() throws {
+        func visible(_ principals: String, oauth: String = #"{"resource":"https://library.example.com/mcp"}"#) throws -> Bool {
+            let access = try decode(DesktopAccessEnvelope.self, """
+            {"principals":[\(principals)],"sources":[],"policyFamilies":[],"oauth":\(oauth)}
+            """)
+            return access.canConnectFirstAssistant
+        }
+        XCTAssertTrue(try visible(""))
+        XCTAssertFalse(try visible("", oauth: "null"))
+        XCTAssertTrue(try visible(#"{"id":"a","name":"Example","kind":"agent","grants":[],"revokedAt":1}"#))
+        XCTAssertFalse(try visible(#"{"id":"a","name":"Example","kind":"agent","grants":[]}"#))
+        XCTAssertEqual(DesktopSourceSuggestions.assistants, [.claude, .chatgpt, .grok, .muse, .antigravity, .openclaw, .hermes])
+    }
+
     func testAddSourceCatalogGroupsByWhatEachDescriptorDeclares() throws {
         let descriptors = try decode([DesktopDescriptor].self, SourceRenderFixtures.descriptorsJSON())
         let byId = Dictionary(uniqueKeysWithValues: descriptors.map { ($0.id, $0) })

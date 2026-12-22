@@ -184,9 +184,10 @@ final class DesktopSettingsMinimumLayoutTests: XCTestCase {
                         XCTAssertTrue(remove.isAccessibilityEnabled())
                         self.contains(remove.accessibilityFrame(), in: viewport, pixel: pixel)
                     } else if tab == "privacy" {
-                        let audit = try self.control("Audit", role: .button, in: hosting)
-                        XCTAssertTrue(audit.isAccessibilityEnabled())
-                        self.contains(audit.accessibilityFrame(), in: viewport, pixel: pixel)
+                        let disclosure = try DesktopAccessibilityDriver.element("privacy-connection", in: hosting)
+                        self.contains(disclosure.accessibilityFrame(), in: viewport, pixel: pixel)
+                        let elements = try DesktopAccessibilityDriver.elements(in: hosting)
+                        XCTAssertFalse(elements.contains { $0.accessibilityRole() == .button && $0.hasAccessibleName("Audit") })
                     } else {
                         // The restored library explains that its services were kept and offers every way to connect one.
                         XCTAssertTrue(try DesktopAccessibilityDriver.contains("kept after restoring", in: hosting))

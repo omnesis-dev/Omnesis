@@ -161,6 +161,30 @@ describe("fresh conversation lifetime", () => {
     await act(async () => { request.resolve({ submission: { status: "running" } }); });
   });
 
+  it("presents one bubble before the session exists and keeps it through the server echo", async () => {
+    const request = await open({ fresh: true });
+    let complete;
+    request.client.createSession.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    await send("Send");
+    expect(host.querySelector(".agent-hero")).toBeNull();
+    expect(host.querySelectorAll(".agent-msg-user")).toHaveLength(1);
+    expect(host.querySelector(".agent-msg-user").textContent).toContain("Explain the revised budget");
+    expect(host.querySelector("textarea").value).toBe("");
+    expect(host.querySelector("textarea").disabled).toBe(true);
+    expect(request.client.submitMessage).not.toHaveBeenCalled();
+    await act(async () => { complete({ sessionId: sid, model: "example-model", backend: "codex" }); });
+    expect(host.querySelectorAll(".agent-msg-user")).toHaveLength(1);
+    expect(host.querySelector("textarea").value).toBe("");
+    const submission = request.client.submitMessage.mock.calls[0][1];
+    await act(async () => { request.emit({ type: "agent.user.message", payload: {
+      sessionId: sid, userMessageId: "durable-user", text: submission.text, submissionIds: [submission.clientMessageId],
+    } }); });
+    await act(async () => { request.resolve({ submission: { status: "running" } }); await vi.advanceTimersByTimeAsync(0); });
+    expect(host.querySelectorAll(".agent-msg-user")).toHaveLength(1);
+    expect(host.querySelector("textarea").disabled).toBe(false);
+    expect(host.querySelector("textarea").value).toBe("");
+  });
+
   it("retains the draft when session creation fails and retries on send", async () => {
     const request = await open({ fresh: true });
     request.client.createSession.mockRejectedValueOnce(new Error("Backend unavailable"));
@@ -169,6 +193,7 @@ describe("fresh conversation lifetime", () => {
     expect(window.location.pathname).toBe("/portal/agent");
     expect(host.querySelector("textarea").value).toBe("Explain the revised budget");
     await send("Send");
+    expect(host.querySelectorAll(".agent-msg-user")).toHaveLength(1);
     expect(request.client.createSession).toHaveBeenCalledTimes(2);
     expect(request.client.submitMessage).toHaveBeenCalledOnce();
     await act(async () => { request.resolve({ submission: { status: "running" } }); });

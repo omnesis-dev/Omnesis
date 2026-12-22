@@ -68,8 +68,19 @@ final class DesktopChat {
         return nil
     }
 
+    // A blank chat has no session to host a turn yet. Keep the draft for retry,
+    // but show it as a bubble until the engine takes over the new transcript.
+    private var firstSend: AgentTurn?
+
+    var sendingFirst: Bool { firstSend != nil }
+
+    var visibleTurns: [AgentTurn] {
+        if engine.turns.isEmpty, let firstSend { return [firstSend] }
+        return engine.turns
+    }
+
     var hasTranscript: Bool {
-        !engine.turns.isEmpty
+        !visibleTurns.isEmpty
     }
 
     /// A follow-up typed while an answer is being written waits in the queue or answers the open question.
@@ -231,8 +242,16 @@ final class DesktopChat {
         return launch(.conversation, binding: snapshot.binding) { [self] in await cancel(snapshot) }
     }
 
+    private func leaveFirstSend() {
+        guard sendingFirst else { return }
+        firstSend = nil
+        input = ""
+        deepResearchArmed = false
+    }
+
     @discardableResult func requestOpen(_ id: String, in context: DesktopAPIContext?) -> Task<Void, Never>? {
         guard !id.isEmpty, let captured = action(in: context) else { return nil }
+        leaveFirstSend()
         let generation = UUID()
         openGeneration = generation
         opening = true
@@ -340,6 +359,7 @@ final class DesktopChat {
     /// Revoke the previous open immediately, but let the visible page start the new one.
     func show(conversation id: String, in context: DesktopAPIContext?) {
         guard !id.isEmpty, context === boundContext, context?.isCurrent != false, id != selectedConversationId else { return }
+        leaveFirstSend()
         openGeneration = UUID()
         failure = nil
         sidebarRequest = SidebarRequest(id: id)
@@ -394,6 +414,7 @@ final class DesktopChat {
             owned.task.cancel()
         }
         sidebarRequest = nil
+        firstSend = nil
         draftGeneration = UUID()
         openGeneration = UUID()
         opening = false
@@ -466,6 +487,11 @@ final class DesktopChat {
             } catch {
                 guard accepts(binding), acceptsDraft(draft), openGeneration == generation, !(error is CancellationError) else {
                     trace("open ended: \(error is CancellationError ? "cancelled" : "superseded after \(error)")")
+                    return nil
+                }
+                if id == nil, sendingFirst {
+                    trace("first send could not open a conversation")
+                    failure = "Omnesis couldn’t start the conversation. Send your message again to retry."
                     return nil
                 }
                 trace("open failed, retrying: \(error)")
@@ -588,7 +614,7 @@ final class DesktopChat {
         let question = snapshot.question.trimmingCharacters(in: .whitespacesAndNewlines)
         let draft = snapshot.draftGeneration
         let deepResearch = deepResearchArmed
-        guard !question.isEmpty, !opening, terminalFailure == nil, !needsModel, !checkingModel,
+        guard !question.isEmpty, !opening, !sendingFirst, terminalFailure == nil, !needsModel, !checkingModel,
               modelCheckFailure == nil else { return trace("send skipped: \(sendBlockers(question: question))") }
         if acceptsFollowUp {
             trace("send handed to follow-up")
@@ -596,6 +622,11 @@ final class DesktopChat {
             return
         }
         guard !busy else { return trace("send skipped: an answer is already being written") }
+        let firstID = snapshot.sessionId == nil && conversationId == nil ? UUID().uuidString : nil
+        if let firstID { firstSend = .user(id: firstID, text: question) }
+        defer {
+            if let firstID, firstSend?.id == firstID { firstSend = nil }
+        }
         let receipt: AcceptedSession? = if let sessionId = snapshot.sessionId {
             AcceptedSession(
                 api: binding.api, context: binding.context, bindingGeneration: binding.generation,
@@ -676,6 +707,7 @@ final class DesktopChat {
     func detach() {
         attached = false
         openingSelection = nil
+        firstSend = nil
         bindingGeneration = UUID()
         for owned in work.values {
             owned.task.cancel()

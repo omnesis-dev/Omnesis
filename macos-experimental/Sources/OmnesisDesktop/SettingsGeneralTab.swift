@@ -20,6 +20,8 @@ struct DesktopGeneralSettingsView: View {
         store.state.mode == "home"
     }
 
+    static let accountPage = URL(string: "https://relay.omnesis.app/_relay/account")!
+
     private var portalDetail: String {
         guard store.state.canOpenLibrary else {
             return home ? "Available once your library is running." : "Available when your library is connected."
@@ -33,6 +35,14 @@ struct DesktopGeneralSettingsView: View {
             libraryCard
             DesktopSection(title: "This Mac") {
                 DesktopRowGroup {
+                    if home || store.state.mode == "joined" {
+                        DesktopSettingsRow(title: "Omnesis account", symbol: "person.crop.circle") {
+                            Link("Manage my account", destination: Self.accountPage)
+                                .desktopTextLink()
+                                .accessibilityIdentifier("settings-manage-account")
+                        }
+                        DesktopRowSeparator()
+                    }
                     startupRow
                     if home {
                         DesktopRowSeparator()
@@ -64,7 +74,7 @@ struct DesktopGeneralSettingsView: View {
                             detail: storageDetail,
                             symbol: "internaldrive",
                             status: badge(store.homeServices.storage, ready: "Ready", blocked: "Full"),
-                            open: { store.settingsTab = DesktopSettingsTab.storage.rawValue }
+                            open: store.homeServices.storage == .blocked ? { store.settingsTab = DesktopSettingsTab.storage.rawValue } : nil
                         )
                         .accessibilityIdentifier("settings-storage")
                         DesktopRowSeparator()
@@ -156,6 +166,10 @@ struct DesktopGeneralSettingsView: View {
                         Button("Stop…") { confirmingStop = true }.disabled(store.busy).accessibilityIdentifier("settings-stop")
                     }
                     DesktopRowSeparator()
+                    if let role = DesktopResetRole(state: store.state) {
+                        DesktopResetRow(role: role)
+                        DesktopRowSeparator()
+                    }
                     DesktopSettingsRow(
                         title: "Remove Omnesis from this Mac",
                         detail: "Choose what to keep before anything is removed.",

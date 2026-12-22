@@ -497,6 +497,17 @@ final class DesktopLibraryRenderTests: XCTestCase {
         XCTAssertNotNil(DesktopAssistantBrand.art(for: "Claude").image)
         XCTAssertNil(DesktopAssistantBrand.art(for: "Maya's research helper").image)
 
+        func watchArt(_ client: String?) -> DesktopIdentityArt {
+            let agent = PrivacyExternalAgent(displayName: "Example", integrationSlug: nil, source: .principal, clientName: client)
+            let event = WatchAgentActivity(
+                id: "activity", at: 1, connection: WatchActivityConnection(externalAgent: agent),
+                detail: .call(method: "example", outcome: "ok", subject: nil, webhookHost: nil)
+            )
+            return DesktopAuditEntryRow.art(for: .activity(event))
+        }
+        XCTAssertEqual(watchArt("ChatGPT 2"), marks.art(.provider("openai")))
+        XCTAssertEqual(watchArt(nil).symbol, "bell")
+
         let mcp = try XCTUnwrap(URL(string: "https://g-example.relay.example.com/mcp"))
         let gateway = try XCTUnwrap(URL(string: "https://g-example.relay.example.com"))
         try await render(ScrollView {

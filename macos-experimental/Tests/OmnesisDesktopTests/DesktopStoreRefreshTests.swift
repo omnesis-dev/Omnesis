@@ -570,8 +570,24 @@ final class DesktopStoreRefreshTests: XCTestCase {
 
     func testConcurrentPrerequisiteRefreshCoalescesAndFailureCannotRetainVerifiedMetadata() async throws {
         _ = StoreRefreshFixtureProtocol.take()
-        let store = DesktopStore(startRuntime: false)
-        store.api = try api()
+        let startup = DesktopAutomaticStartup(read: { .enabled }, register: {})
+        let store = DesktopStore(startRuntime: false, automaticStartup: startup, nativeOwnerVerified: true)
+        let api = try api()
+        store.state = DesktopState(
+            phase: .ready, mode: "joined", connection: api.connection,
+            encrypted: true, installationId: "desktop-0000000000000001"
+        )
+        store.api = api
+        startup.refresh()
+        // The independent health request can finish while the roster is still loading.
+        let observation = Task { await store.collectionHealth.observe(api: api, refreshInterval: .seconds(60)) }
+        defer { observation.cancel() }
+        try await waitForRequests(1)
+        for request in StoreRefreshFixtureProtocol.take() { request.reply(#"{"items":[]}"#) }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !store.collectionHealth.loaded, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertTrue(store.collectionHealth.loaded)
+        XCTAssertFalse(DesktopLibraryStatus.of(store).needsPerson)
         let first = Task { await store.refreshPrerequisiteMetadata() }
         try await waitForRequests(4)
         let second = Task { await store.refreshPrerequisiteMetadata() }
@@ -584,7 +600,36 @@ final class DesktopStoreRefreshTests: XCTestCase {
         await second.value
         XCTAssertFalse(store.sourcesLoaded)
         XCTAssertFalse(store.sourceAccessReady)
+        XCTAssertNil(store.sourceMetadataFailure)
+        XCTAssertTrue(store.retryingInitialMetadata)
+        XCTAssertFalse(store.requiredSetupReady)
+        XCTAssertFalse(store.requiredSetupNeedsAction)
+        XCTAssertEqual(DesktopLibraryStatus.of(store).kind, .working)
+
+        let retry = Task { await store.refreshPrerequisiteMetadata() }
+        try await waitForRequests(4)
+        for request in StoreRefreshFixtureProtocol.take() {
+            request.reply(#"{"error":"Still unavailable"}"#, status: 503)
+        }
+        await retry.value
         XCTAssertNotNil(store.sourceMetadataFailure)
         XCTAssertNil(store.failure, "A recurring check must not replace the current screen with a generic error")
+        XCTAssertTrue(DesktopLibraryStatus.of(store).needsPerson)
+        XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "Check your library connection")
+        try await DesktopSnapshotRenderer.render(
+            DesktopSetupReadinessView().environment(store),
+            name: "setup-source-connection-failed",
+            size: CGSize(width: 740, height: 460)
+        ) { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("setup-source-connection", in: view))
+        }
+
+        let recovery = Task { await store.refreshPrerequisiteMetadata() }
+        try await waitForRequests(4)
+        for request in StoreRefreshFixtureProtocol.take() { request.reply(#"{"items":[]}"#) }
+        await recovery.value
+        XCTAssertNil(store.sourceMetadataFailure)
+        XCTAssertTrue(store.requiredSetupReady)
+        XCTAssertFalse(store.requiredSetupNeedsAction)
     }
 }

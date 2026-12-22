@@ -126,6 +126,7 @@ struct DesktopOnboardingView: View {
         case .settingUp: return store.setupProgress?.title ?? ""
         case .recovery:
             if restoring { return "Omnesis is finishing a restore" }
+            if store.checkingHeldUpdate || store.applyingReplacement { return "Finishing update…" }
             return store.update?.heldTitle ?? "Omnesis is finishing an update"
         case .startupRepair: return "Let Omnesis open at login"
         case .pairingRepair: return "Reconnect this Mac"
@@ -137,6 +138,7 @@ struct DesktopOnboardingView: View {
         case .preparing: return "Preparing your library"
         case .waiting:
             if store.state.pendingSignIn != nil { return "Finish connecting this Mac" }
+            if store.state.canStartFresh(after: store.removalOutcome) { return "Ready to set up Omnesis" }
             if store.state.retired == true || store.state.stopped == true { return "Omnesis is stopped" }
             return store.state.waitingForLocalLibrary ? "Starting your library" : "Looking for your library"
         case .verifying: return "Checking your library"
@@ -165,7 +167,8 @@ struct DesktopOnboardingView: View {
         case .preparing: "Omnesis is getting search ready on this Mac."
         case .settingUp: "Omnesis moves on by itself as each step finishes."
         case .recovery: restoring ? "Your library is safe. Finish the restore to keep collecting."
-            : store.update?.heldDetail ?? "Your library is safe. Review the update to keep collecting."
+            : store.checkingHeldUpdate || store.applyingReplacement ? nil
+            : store.update?.heldDetail ?? "Review the update to keep collecting."
         case .startupRepair: "Omnesis needs to open when you sign in so it can keep collecting."
         default: nil
         }

@@ -11,6 +11,10 @@ The existing library must be encrypted and linked to the same Omnesis account.
 collector on this Mac. You can still choose to collect. Creating a separate
 library starts empty and keeps the command-line installation independent.
 
+Open **Settings → General → Manage my account** to manage your hosted
+Omnesis account in a browser. This opens the account page without sending
+library credentials. The Web portal button opens the library itself.
+
 If you choose background collection, the two approvals cover library access
 and background syncing separately. Setup counts sources across the library.
 A paired phone stays checked while offline. Expand a source warning for steps
@@ -25,6 +29,15 @@ library needs attention.
 Open **Assistants → Connect an assistant** to choose a chat app or developer tool.
 **Privacy policies** is beside it. Pending approvals appear above the access levels.
 
+Allow notifications when the library opens. When an assistant needs permission
+to receive an answer or connect, Omnesis shows the request in the app and sends
+a macOS alert, even when the window is in front. The alert omits the assistant,
+question and answer. Click it to review the request. Requests already waiting
+at startup appear in the app quietly. Access granted automatically appears in
+**Audit**. Alerts work with a local or remote library while Omnesis runs,
+including with only the menu bar item open. Quitting stops alerts on this Mac
+even when background collection continues.
+
 In **Assistants → Access levels**, each level lists the connections that use it.
 Choose **Edit Level** to change permissions for everyone on that level. To change
 one connection, open its row and choose **Move Access Level**. Select another
@@ -33,6 +46,10 @@ Choose a source account and use the filter button beside it to share only
 selected items or hide them. The available choices depend on the source.
 Preview matches and review unchecked records before saving the level.
 Answer and Direct can use the same filters or separate ones.
+
+In **Sources**, **More connections** suggests missing connections. A paired phone
+or browser counts even when offline. The assistant suggestion appears only when
+the library accepts OAuth connections and has no current assistant.
 
 In **Audit**, open an answer to follow the request from the caller through the
 local draft and privacy check to any recorded release. Expand an agent attempt
@@ -68,6 +85,9 @@ it returns to the foreground. These monitors belong to the store, so they also
 run with every main window closed or during a menu-only launch. A role, API or
 installation change cancels and joins the old checks before their replacements
 start; a view cannot stop prerequisite monitoring by disappearing.
+If the first source list or sync status request fails, Setup keeps checking while
+Omnesis retries. A second failure shows a connection warning with a link to
+Sources. Confirmed permission and sign-in problems appear immediately.
 Failed refreshes leave setup unverified without
 disabling existing library reads or treating a network failure as an OS denial.
 If the background owner becomes unavailable after a library was verified, the
@@ -267,9 +287,9 @@ shell's signing team and the desktop bundle identity. An update is one action:
 a release is downloaded, verified, staged and put in place of the
 running app, which reopens as the new version and finishes once its library is
 ready and encrypted (Finder opens the release instead when the app's folder is not
-writable). An app replaced by hand holds the library until its first launch, which
-offers one Finish Update step that observes the library offline from the runtime
-that last ran it and its encryption markers, then switches versions.
+writable). An app replaced by hand holds the library until its first launch, when
+Omnesis verifies the replacement and switches automatically. If that step stops,
+choose **Try Again**.
 Desktop upgrades keep data in place without taking a backup. Make a personal
 backup first if needed. The previous app can resume until the new runtime claims
 the library. After that, the new runtime must finish opening it. Older updates
@@ -305,7 +325,10 @@ choose an AI service and browse its models. Longer lists have a search field.
 Choosing a service only filters the list. Choosing a remote model still asks
 for confirmation.
 
-Settings → Privacy shows the installation reporting preference for the library.
+Settings → Privacy shows the installation reporting preference for the library
+and a read-only summary of which tasks may share data with each external AI service.
+Change model assignments in Settings → AI and privacy policies in Assistants.
+A green shield beside the model in Ask indicates confidential inference.
 A Mac that displays the first notice waits for a choice before recording
 acknowledgement. Opening Setup does not by itself activate reporting. A choice
 on another device applies to the same library.
@@ -400,6 +423,21 @@ The native process clears inherited headless configuration, Node loader/trust
 settings and inference API keys before launching Node. Its runtime environment
 keeps the real user home for Keychain and prefixes the cached runtime directory.
 
+Choose **Settings → General → Maintenance → Reset this Mac → Reset…** to
+change how you use the app. Reset erases the app’s local data, encryption key
+and saved connections. Original source files and separate command-line
+installations stay intact. A remote library stays on its host.
+
+**If this Mac hosts your library, reset permanently erases the library and its
+built-in backups.** Other devices lose access. Save a backup and your recovery
+file and code elsewhere before choosing **Erase Library and Reset**.
+
+After reset, choose **Set Up Omnesis Again**. To connect to another computer’s
+library, choose **Sign in to Omnesis** and select **Also collect from this Mac**
+or **Just use Omnesis here**. To start a new, empty library, choose **Create my
+first library → This Mac**. If this Mac also has a command-line installation,
+the choices are **Sign in to find my library** and **Create a separate library**.
+
 To remove the managed installation, choose **Settings → General → Remove Omnesis
 from this Mac**. Keeping the local data and encryption key is the default. Erasing
 local Omnesis data requires a separate confirmation. The app asks the runtime for
@@ -445,6 +483,13 @@ and verifies both required-encryption Keychain mirrors before reporting recovery
 A locked Keychain, foreign file or incomplete marker restoration stays a visible
 failure. File contents and the entered code remain in memory and the private
 runtime pipe; importing never creates a replacement root key.
+
+**Settings → Backups → Move a library to another Mac** explains how to
+transfer a backup to a new, empty library. Save the recovery file and code
+before making the encrypted backup. Stop the original installation after
+saving a copy. Keep it stopped and retain it until you have checked the data
+on the destination. Reconnect clients to the new library and review sources
+before resuming them. This procedure does not transfer the old server identity.
 
 General backup restore uses the selected original archive through a private file
 selection descriptor. The sidecar copies it directly into encrypted staging,

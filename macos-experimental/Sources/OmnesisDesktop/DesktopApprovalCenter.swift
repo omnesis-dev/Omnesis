@@ -59,6 +59,24 @@ struct DesktopApprovalFeatures: Equatable, Sendable {
     }
 }
 
+/// A multi-topic poll can finish after a signal has already delivered a newer list. Keep the
+/// newest successful read per kind so a slow poll cannot withdraw a fresh notification.
+struct DesktopApprovalReads {
+    private var next = 0
+    private var displayed: [DesktopApprovalKind: Int] = [:]
+
+    mutating func begin() -> Int {
+        next += 1
+        return next
+    }
+
+    mutating func accept<T>(_ rows: [T]?, for kind: DesktopApprovalKind, read: Int) -> [T]? {
+        guard let rows, read > displayed[kind, default: 0] else { return nil }
+        displayed[kind] = read
+        return rows
+    }
+}
+
 /// Everything waiting for the owner's answer: answers an assistant may not receive until approved,
 /// assistants asking to connect, devices asking to join, and watches an assistant asked for or
 /// asked to change. The store hands it each new connection through `follow(_:)`; while the app
@@ -70,6 +88,7 @@ struct DesktopApprovalFeatures: Equatable, Sendable {
 @MainActor @Observable
 final class DesktopApprovalCenter {
     private(set) var answers: [PrivacyApprovalSummary] = []
+    private(set) var canConnectFirstAssistant = false
     private(set) var connections: [AccessPendingRequest] = []
     private(set) var deviceRequests: [GatewayPairingApprovalRequest] = []
     private(set) var joinRequests: [DesktopTailscaleJoinRequest] = []
@@ -101,6 +120,7 @@ final class DesktopApprovalCenter {
     private var signalTask: Task<Void, Never>?
     private var lastSignal: Date?
     private var featuresRead: Date?
+    private var reads = DesktopApprovalReads()
 
     var assistantCount: Int {
         answers.count + connections.count + watchRequests.count + watchChanges.count
@@ -176,6 +196,7 @@ final class DesktopApprovalCenter {
 
     private func reset() {
         answers = []
+        canConnectFirstAssistant = false
         connections = []
         deviceRequests = []
         joinRequests = []
@@ -305,6 +326,7 @@ final class DesktopApprovalCenter {
         }
         let features = features
         // Each read is nil when its topic was not asked for or the read failed: that list keeps what it shows.
+        let read = reads.begin()
         async let answerPage = topics.contains(.answers) ? Self.readAnswers(context) : nil
         async let overview = topics.contains(.access) ? Self.readAccess(context) : nil
         async let devicePage = topics.contains(.devices) ? Self.readDevices(context) : nil
@@ -312,13 +334,16 @@ final class DesktopApprovalCenter {
         async let watches = topics.contains(.watches) ? Self.readWatches(context, enabled: features.watches) : nil
         let (page, access, devices, joinList, watchLists) = await (answerPage, overview, devicePage, joins, watches)
         guard isCurrent(context) else { return }
+        // Keep the Sources suggestion on the same accepted snapshot as pending assistants.
+        let pending = reads.accept(access.map { $0.overview.pendingRequests ?? [] }, for: .connection, read: read)
+        if pending != nil, let access { canConnectFirstAssistant = access.canConnectFirstAssistant }
         apply(
-            answers: page?.approvals,
-            connections: access.map { $0.overview.pendingRequests ?? [] },
-            deviceRequests: devices?.items,
-            joinRequests: joinList,
-            watchRequests: watchLists?.requests,
-            watchChanges: watchLists?.changes
+            answers: reads.accept(page?.approvals, for: .answer, read: read),
+            connections: pending,
+            deviceRequests: reads.accept(devices?.items, for: .device, read: read),
+            joinRequests: reads.accept(joinList, for: .tailscaleJoin, read: read),
+            watchRequests: reads.accept(watchLists?.requests, for: .watchRequest, read: read),
+            watchChanges: reads.accept(watchLists?.changes, for: .watchChange, read: read)
         )
     }
 

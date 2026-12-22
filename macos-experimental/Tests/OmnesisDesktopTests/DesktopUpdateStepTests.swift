@@ -8,29 +8,72 @@ import DesktopCore
 import SwiftUI
 import XCTest
 
-/// An update is one button wherever it is offered, and the app never shows a step it cannot take.
+/// Installed replacements finish on launch. Recovery actions remain available when attention is needed.
 @MainActor
 final class DesktopUpdateStepTests: XCTestCase {
     private let token = String(repeating: "a", count: 64)
 
-    func testALibraryHeldForTheNewAppOffersOneButtonThatFinishesTheUpdate() async throws {
-        let store = try store(#"{"phase":"waiting","mode":"home","pending":"update"}"#)
-        store.update = try update(#"{"phase":"application-replaced","currentVersion":"1.2.2","targetVersion":"1.2.3","message":"Omnesis was updated."}"#)
-        try await render(DesktopOnboardingView().environment(store), "update-held") { view in
-            XCTAssertEqual(try self.title(in: view), "Omnesis was updated to 1.2.3")
-            XCTAssertEqual(try self.buttons(in: view), ["Finish Update"])
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("update-primary", in: view))
-            XCTAssertNil(try? DesktopAccessibilityDriver.element("background-review-recovery", in: view), "No detour through Settings")
+    func testInstalledReplacementsAutomaticallyVerifyAndApplyOnceWhileStartupIsHeld() async throws {
+        for target in ["1.2.2", "1.2.3"] {
+            try await withRuntime { fixture in
+                XCTAssertTrue(fixture.store.commandAutomatically("status"))
+                try fixture.reply(to: await fixture.request("status"), result: fixture.heldState)
+                let status = try await fixture.request("updateStatus")
+                XCTAssertTrue(fixture.store.checkingHeldUpdate)
+                let replacement: [String: Any] = [
+                    "kind": "desktopUpdate", "phase": "application-replaced", "currentVersion": "1.2.2",
+                    "targetVersion": target, "message": "Replacement.",
+                ]
+                try fixture.reply(to: status, result: replacement)
+                let apply = try await fixture.request("updateApplyCurrent")
+                XCTAssertTrue(fixture.store.applyingReplacement)
+                try await self.render(DesktopOnboardingView().environment(fixture.store), "update-held-\(target)") { view in
+                    XCTAssertEqual(try self.title(in: view), "Finishing update…")
+                    XCTAssertEqual(try self.buttons(in: view), ["Cancel"])
+                    XCTAssertNil(try? DesktopAccessibilityDriver.element("update-primary", in: view))
+                }
+                try fixture.reply(to: apply, error: "Couldn’t verify this app.")
+                XCTAssertFalse(fixture.store.busy)
+                try fixture.publish(["event": "state", "state": fixture.heldState])
+                XCTAssertTrue(fixture.store.commandAutomatically("status"))
+                try fixture.reply(to: await fixture.request("status", index: 1), result: fixture.heldState)
+                XCTAssertFalse(fixture.store.busy, "Status polling must not repeat a failed handoff")
+                try await self.render(DesktopOnboardingView().environment(fixture.store), "update-retry-\(target)") { view in
+                    XCTAssertEqual(try self.title(in: view), "Finish updating Omnesis")
+                    XCTAssertTrue(try DesktopAccessibilityDriver.contains("Couldn’t verify this app.", in: view))
+                    XCTAssertEqual(try self.buttons(in: view), ["Try Again"])
+                }
+            }
         }
     }
 
-    func testAReplacementAtTheSameVersionNeedsAnExplicitSwitch() async throws {
-        let store = try store(#"{"phase":"waiting","mode":"home","pending":"update"}"#)
-        store.update = try update(#"{"phase":"application-replaced","currentVersion":"1.2.2","targetVersion":"1.2.2","message":"Replacement."}"#)
-        try await render(DesktopOnboardingView().environment(store), "update-same-version") { view in
-            XCTAssertEqual(try self.title(in: view), "Switch to this copy of Omnesis 1.2.2")
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Updates don’t create a backup", in: view))
-            XCTAssertEqual(try self.buttons(in: view), ["Finish Update"])
+    func testJoinedReplacementRefreshesLibraryImmediatelyAfterSwitch() async throws {
+        try await withRuntime { fixture in
+            XCTAssertTrue(fixture.store.commandAutomatically("status"))
+            try fixture.reply(to: await fixture.request("status"), result: ["phase": "waiting", "pending": "update"])
+            try fixture.reply(to: await fixture.request("updateStatus"), result: [
+                "kind": "desktopUpdate", "phase": "application-replaced", "currentVersion": "1.2.2",
+                "targetVersion": "1.2.3", "message": "Replacement.",
+            ])
+            try fixture.reply(to: await fixture.request("updateApplyCurrent"), result: [
+                "kind": "desktopUpdate", "phase": "complete", "currentVersion": "1.2.3", "message": "Updated.",
+            ])
+            XCTAssertTrue(fixture.store.checkingHeldUpdate)
+            try fixture.reply(to: await fixture.request("status", index: 1), result: ["phase": "waiting", "mode": "joined"])
+            XCTAssertFalse(fixture.store.checkingHeldUpdate)
+            XCTAssertFalse(fixture.store.busy)
+        }
+    }
+
+    func testReadingUpdatesInSettingsDoesNotStartAReplacement() async throws {
+        try await withRuntime { fixture in
+            fixture.store.command("updateStatus")
+            try fixture.reply(to: await fixture.request("updateStatus"), result: [
+                "kind": "desktopUpdate", "phase": "application-replaced", "currentVersion": "1.2.2",
+                "targetVersion": "1.2.3", "message": "Replacement.",
+            ])
+            XCTAssertFalse(fixture.store.busy)
+            XCTAssertFalse(fixture.store.applyingReplacement)
         }
     }
 
@@ -83,17 +126,17 @@ final class DesktopUpdateStepTests: XCTestCase {
         }
     }
 
-    func testSettingsFinishesAHeldLibraryWithTheSameButton() async throws {
+    func testSettingsCanRetryAnInstalledReplacement() async throws {
         let store = try store(#"{"phase":"waiting","mode":"home","pending":"update"}"#)
         store.update = try update(#"{"phase":"application-replaced","currentVersion":"1.2.2","targetVersion":"1.2.3","message":"Updated."}"#)
         try await render(NavigationStack { DesktopUpdatesView(loadStatus: false) }.environment(store), "update-settings-held") { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis was updated to 1.2.3", in: view))
-            XCTAssertEqual(try self.buttons(in: view), ["Finish Update"])
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish updating Omnesis", in: view))
+            XCTAssertEqual(try self.buttons(in: view), ["Try Again"])
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("A newer copy", in: view))
         }
     }
 
-    func testAHeldUpdateCanBeCancelledWhileItsPrimaryButtonIsBusy() async throws {
+    func testAHeldUpdateCanBeCancelledWhilePreparingWithoutOfferingAnotherApplyButton() async throws {
         try await withRuntime { fixture in
             fixture.store.update = try self.update(#"{"phase":"application-replaced","currentVersion":"1.2.2","targetVersion":"1.2.3","message":"Updated."}"#)
             fixture.store.command("updateApplyCurrent")
@@ -101,7 +144,7 @@ final class DesktopUpdateStepTests: XCTestCase {
             fixture.store.updateProgress = DesktopUpdateProgress(["stage": .string("prepare")])
             XCTAssertTrue(fixture.store.busy)
             try await self.render(DesktopOnboardingView().environment(fixture.store), "update-held-preparing") { view in
-                XCTAssertFalse(try DesktopAccessibilityDriver.element("update-primary", in: view).isAccessibilityEnabled())
+                XCTAssertNil(try? DesktopAccessibilityDriver.element("update-primary", in: view))
                 let cancel = try DesktopAccessibilityDriver.element("update-cancel", in: view)
                 XCTAssertTrue(cancel.isAccessibilityEnabled(), "The recovery page must not disable its cancellation action")
                 XCTAssertTrue(cancel.accessibilityPerformPress())
@@ -154,6 +197,12 @@ final class DesktopUpdateStepTests: XCTestCase {
             ]
             try fixture.reply(to: fresh, result: projection)
             XCTAssertEqual(fixture.store.update?.phase, .applicationReplaced)
+            // An unexpected control exit still needs attention. Observing the replacement
+            // again must not override that error or switch before the person retries.
+            XCTAssertNotNil(fixture.store.failure)
+            XCTAssertFalse(fixture.store.busy)
+            fixture.store.command("updateApplyCurrent")
+            try fixture.reply(to: await fixture.request("updateApplyCurrent"), error: "Update interrupted.")
 
             fixture.store.updateProgress = DesktopUpdateProgress(["stage": .string("prepare")])
             let waiting = fixture.heldState.filter { $0.key != "installationId" }

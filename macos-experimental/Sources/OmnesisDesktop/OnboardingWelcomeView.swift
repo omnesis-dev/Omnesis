@@ -193,8 +193,8 @@ struct DesktopHomeChoiceStep: View {
     private func loadLocation() {
         do {
             let saved = try DesktopLibraryLocation.selectedParent()
-            if let saved { parent = saved }
-            pinned = saved != nil
+            pinned = saved != nil || !DesktopLibraryLocation.canSelect()
+            if pinned { parent = saved }
             unavailable = false
         } catch {
             unavailable = true

@@ -189,6 +189,7 @@ final class DesktopCollectingTests: XCTestCase {
             DesktopSettingsView().environment(store), name: "settings-general-home-portal", size: CGSize(width: 720, height: 1100)
         ) { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-open-portal", in: view))
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-manage-account", in: view))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view), "A Mac that keeps its library always collects")
         }
         for collecting in [true, false] {
@@ -198,6 +199,7 @@ final class DesktopCollectingTests: XCTestCase {
                 DesktopSettingsView().environment(joined), name: "settings-general-joined-portal-\(collecting)", size: CGSize(width: 720, height: 960)
             ) { view in
                 XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-open-portal", in: view))
+                XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-manage-account", in: view))
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("You may need to sign in", in: view))
             }
         }
@@ -232,6 +234,11 @@ final class DesktopCollectingTests: XCTestCase {
 
     private func usingOnlyStore() throws -> DesktopStore {
         try joinedStore(collecting: false)
+    }
+
+    func testAccountManagementOpensPlainHostedAccountPage() {
+        let page = DesktopGeneralSettingsView.accountPage
+        XCTAssertEqual(page.absoluteString, "https://relay.omnesis.app/_relay/account")
     }
 
     private func joinedStore(collecting: Bool) throws -> DesktopStore {

@@ -99,21 +99,25 @@ struct DesktopPrivacyPolicyPicker: View {
     @Binding var selection: String
 
     var body: some View {
-        Picker(title, selection: $selection) {
-            if !policies.contains(where: { $0.id == selection }) { Text("Choose a policy").tag(selection) }
-            ForEach(Self.ordered(policies, defaultId: defaultPolicyFamilyId)) { policy in
-                Text(Self.label(policy, defaultId: defaultPolicyFamilyId)).tag(policy.id)
+        DesktopSettingsRow(title: title) {
+            Picker(title, selection: $selection) {
+                if !policies.contains(where: { $0.id == selection }) { Text("Choose a policy").tag(selection) }
+                ForEach(Self.ordered(policies, defaultId: defaultPolicyFamilyId)) { policy in
+                    Text(Self.label(policy, defaultId: defaultPolicyFamilyId)).tag(policy.id)
+                }
             }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .buttonStyle(.borderless)
+            .lineLimit(1)
+            .frame(maxWidth: 320, alignment: .trailing)
+            .accessibilityIdentifier("privacy-policy-picker")
         }
-        .pickerStyle(.menu)
-        .buttonStyle(.borderless)
-        .accessibilityIdentifier("privacy-policy-picker")
     }
 
     static func label(_ policy: AccessPolicyFamilySummary, defaultId: String?) -> String {
-        guard policy.id == defaultId,
-              policy.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("Default") != .orderedSame
-        else { return policy.name }
+        let name = policy.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard policy.id == defaultId, name != "default", name != "default policy" else { return policy.name }
         return "\(policy.name) (default)"
     }
 
