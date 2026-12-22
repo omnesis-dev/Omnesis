@@ -126,6 +126,7 @@ export const sourceDescriptor = z.looseObject({
   pushBased: z.boolean().nullish(),
   gatewayHosted: z.boolean().nullish(),
   hasAuthFlow: z.boolean().nullish(),
+  authType: z.string().nullish(),
   hasDiscover: z.boolean().nullish(),
   hasResolveAccountId: z.boolean().nullish(),
   catalogRank: z.number().nullish(),

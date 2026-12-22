@@ -94,6 +94,23 @@ describe("the list of sources", () => {
     expect(ui.page.props.title).toBe("Connect Mail");
   });
 
+  it("starts with what one scanned code connects when the library ranks nothing", async () => {
+    library.kinds = [
+      kind("bank", "Bank", {
+        authType: "qr",
+        hasAuthFlow: true,
+        credentials: { fileKey: "bank", fields: [] },
+      }),
+      kind("chats", "Chats", { authType: "qr", hasAuthFlow: true }),
+      kind("albums", "Albums"),
+    ];
+    await open();
+    const names = ui
+      .all()
+      .flatMap(({ name }) => (name?.startsWith("sources-start-") ? [name] : []));
+    expect(names).toEqual(["sources-start-chats", "sources-start-albums", "sources-start-bank"]);
+  });
+
   it("says when the library is out of reach and recovers without the owner", async () => {
     let down = true;
     library.sources = [source("notes")];

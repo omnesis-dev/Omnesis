@@ -17,11 +17,16 @@ export function sourceChoices(descriptors: readonly SourceDescriptor[]): SourceD
 
 const FEW = 8;
 
-/** What to suggest to someone with no sources yet. */
+/** Connected by scanning one code, with nothing to prepare first. */
+const quick = ({ authType, hasAuthFlow, credentials }: SourceDescriptor): boolean =>
+  authType === "qr" && hasAuthFlow === true && credentials == null;
+
+/** What to suggest to someone with no sources yet: what the library ranks, or the quickest first. */
 export function firstChoices(descriptors: readonly SourceDescriptor[]): SourceDescriptor[] {
   const stable = sourceChoices(descriptors).filter(({ experimental }) => experimental !== true);
   const ranked = stable.filter(({ catalogRank }) => catalogRank != null);
-  return (ranked.length > 0 ? ranked : stable).slice(0, FEW);
+  if (ranked.length > 0) return ranked.slice(0, FEW);
+  return stable.toSorted((a, b) => Number(quick(b)) - Number(quick(a))).slice(0, FEW);
 }
 
 /** The kind that a browser extension collects, from what the kinds declare. */

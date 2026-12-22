@@ -118,7 +118,7 @@ export class AccountProgress {
           : "Sign in to your account in your browser. Omnesis moves on by itself as soon as you’re done.";
       case "secureAddress":
         if (stage.step === "certificate") {
-          return `Getting the certificate that lets your devices verify ${words.thisComputer}…`;
+          return `Getting the certificate that lets your devices verify ${words.thisComputer}. This can take a few minutes.`;
         }
         if (stage.step === "tunnel") {
           return `Checking that your devices can reach ${words.thisComputer}…`;
