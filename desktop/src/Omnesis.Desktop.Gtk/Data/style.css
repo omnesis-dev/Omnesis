@@ -368,6 +368,7 @@ row.omn-text-row > box > box.header {
 
 /* The row places its placeholder where its title rests, on top of the title that made way. */
 row.omn-text-row text > placeholder {
+  color: alpha(currentColor, 0.55);
   transform: translateY(8px);
 }
 
@@ -827,6 +828,11 @@ textview.omn-composer-text > text {
 .omn-composer-text,
 .omn-composer overlay > label {
   padding: 7px 8px;
+}
+
+/* A line and its padding always show, however little room the window has. */
+.omn-composer scrolledwindow {
+  min-height: 2.5em;
 }
 
 /* One line is enough until there is more to write; a long handle would keep it taller. */

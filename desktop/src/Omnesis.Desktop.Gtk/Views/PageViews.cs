@@ -91,6 +91,9 @@ internal sealed class PageView : GtkView<PageProps>
     private const int ReadingWidth = 680;
     private const int WideWidth = 1100;
 
+    // Wider than any screen. A clamp computes with multiples of its limit, so the largest integer overflows.
+    private const int Unlimited = 100_000;
+
     // The style sheet leaves this much on both sides together.
     private const int Margins = 36;
     private readonly Kit kit;
@@ -100,8 +103,6 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly Gtk.MenuButton menu = PrimaryMenu.NewButton();
     private readonly Gtk.Box introduction = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
     private readonly Gtk.Label subtitle = Gtk.Label.New(null);
-    private readonly Gtk.Box welcome = Gtk.Box.New(Gtk.Orientation.Vertical, 18);
-    private readonly Gtk.Label heading = Gtk.Label.New(null);
     private readonly IconImage icon;
     private readonly Adw.Bin body = Adw.Bin.New();
     private readonly Adw.Clamp clamp = Adw.Clamp.New();
@@ -114,8 +115,8 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly BoxSlot banner;
     private readonly BoxSlot footer;
     private Adw.ToolbarView footerPlace;
+    private GtkView? landed;
     private bool? scrolls;
-    private bool hidesTitle;
 
     public PageView(PageEvents events, Kit kit)
     {
@@ -145,18 +146,11 @@ internal sealed class PageView : GtkView<PageProps>
         subtitle.SetWrap(true);
         subtitle.SetWrapMode(Pango.WrapMode.WordChar);
         subtitle.AddCssClass("dim-label");
+        subtitle.SetXalign(0);
         introduction.Append(icon.Widget);
         introduction.Append(subtitle);
         subtitle.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
         subtitle.SetMaxWidthChars(72);
-        Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
-        mark.SetPixelSize(72);
-        heading.AddCssClass("title-1");
-        heading.SetWrap(true);
-        heading.SetJustify(Gtk.Justification.Center);
-        welcome.Append(mark);
-        welcome.Append(heading);
-        column.Append(welcome);
         column.Append(introduction);
         column.Append(children.Box);
         children.Box.SetVexpand(true);
@@ -199,9 +193,7 @@ internal sealed class PageView : GtkView<PageProps>
     {
         Page.SetTitle(props.Title);
         title.SetTitle(props.Title);
-        heading.SetText(props.Title);
-        hidesTitle = props.HidesTitle == true;
-        header.SetShowTitle(!hidesTitle && kit.Layout != WindowLayout.Setup);
+        header.SetShowTitle(props.HidesTitle != true);
         bool scrolling = props.Scrolls ?? true;
         // A sentence belongs above the content; a page that scrolls itself has no room for one.
         title.SetSubtitle(scrolling ? "" : props.Subtitle ?? "");
@@ -215,7 +207,7 @@ internal sealed class PageView : GtkView<PageProps>
             {
                 PageWidth.Reading => ReadingWidth + Margins,
                 PageWidth.Wide => WideWidth + Margins,
-                PageWidth.Full => int.MaxValue,
+                PageWidth.Full => Unlimited,
             };
             Limit(clamp, width);
             // What is written or decided below a page is never wider than what people read above it.
@@ -263,24 +255,21 @@ internal sealed class PageView : GtkView<PageProps>
 
     private void FillHeight()
     {
-        view.SetClass("omn-glow", children.Children.Any(child => child is LandingView));
+        GtkView? start = children.Children.FirstOrDefault(child => child is LandingView);
+        view.SetClass("omn-glow", start is not null);
+        // Another start is another page to the reader, which begins at its top.
+        if (start != landed) scroller.GetVadjustment()!.SetValue(0);
+        landed = start;
         foreach (GtkView child in children.Children)
         {
             if (scrolls == false || child.FillsPage) child.Widget.SetVexpand(true);
+            if (child is LandingView landing) landing.ScrollsByItself(scrolls == false);
         }
     }
 
     private void Follow()
     {
-        bool setup = kit.Layout == WindowLayout.Setup;
-        menu.SetVisible(setup);
-        // A step of the setup is all there is to see, so it stands in the middle of the window.
-        column.SetValign(setup ? Gtk.Align.Center : Gtk.Align.Fill);
-        welcome.SetVisible(setup);
-        header.SetShowTitle(!hidesTitle && !setup);
-        introduction.SetHalign(setup ? Gtk.Align.Center : Gtk.Align.Fill);
-        subtitle.SetXalign(setup ? 0.5f : 0);
-        subtitle.SetJustify(setup ? Gtk.Justification.Center : Gtk.Justification.Left);
+        menu.SetVisible(kit.Layout == WindowLayout.Setup);
         PlaceActions();
     }
 
