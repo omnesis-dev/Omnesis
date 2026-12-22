@@ -137,11 +137,11 @@ describe("TesseractOcr", () => {
 
   test("automatic OCR prefers Vision and only falls back with usable default language data", async () => {
     const vision = await import("./apple-vision-ocr.js");
-    const available = vi.spyOn(vision, "appleVisionAvailable").mockResolvedValue(true);
+    const problem = vi.spyOn(vision, "appleVisionProblem").mockResolvedValue(null);
     try {
       expect(await availableNativeOcr()).toBe("apple-vision");
       expect(run).not.toHaveBeenCalled();
-      available.mockResolvedValue(false);
+      problem.mockResolvedValue("unavailable");
       run
         .mockResolvedValueOnce({ exitCode: 0, stdout: enc("eng\nfra\n") })
         .mockResolvedValueOnce({ exitCode: 0, stdout: enc("fra\n") })
@@ -151,7 +151,7 @@ describe("TesseractOcr", () => {
       expect(await availableNativeOcr()).toBeUndefined();
       expect(run).toHaveBeenCalledWith("tesseract", ["--list-langs"], { timeoutMs: 5000 });
     } finally {
-      available.mockRestore();
+      problem.mockRestore();
     }
   });
 

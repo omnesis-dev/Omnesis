@@ -23,11 +23,7 @@ import { AgentTurnOcr } from "./agent-turn-ocr.js";
 import { SyntheticOcr } from "./synthetic-ocr.js";
 import { HttpVlmOcr, type FetchFn } from "./http-vlm-ocr.js";
 import { TesseractOcr, tesseractAvailable, type TesseractModuleLoader } from "./tesseract-ocr.js";
-import {
-  AppleVisionOcr,
-  appleVisionAvailable,
-  type VisionHelperRunner,
-} from "./apple-vision-ocr.js";
+import { AppleVisionOcr, appleVisionProblem, type VisionHelperRunner } from "./apple-vision-ocr.js";
 import { GgufOcr, mtmdAvailable, type MtmdRunner } from "./gguf-ocr.js";
 import type { ClaudeCodeService } from "../models/claude-code-service.js";
 import type { CodexRuntimeService } from "../models/codex-runtime-service.js";
@@ -91,8 +87,9 @@ async function loadProvider(
       }
       switch (resolved.nativeRuntime) {
         case "apple-vision": {
-          if (!(await appleVisionAvailable(deps.runVisionHelper))) {
-            log.warn("Apple Vision OCR is unavailable on this installation.");
+          const problem = await appleVisionProblem(deps.runVisionHelper);
+          if (problem) {
+            log.warn(problem);
             return null;
           }
           return new AppleVisionOcr({ runHelper: deps.runVisionHelper });

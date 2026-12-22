@@ -25,6 +25,7 @@ import dev.omnesis.android.transport.dto.ModelBehaviorValues
 import dev.omnesis.android.transport.dto.ModelControlDescriptor
 import dev.omnesis.android.transport.dto.ModelControlInfo
 import dev.omnesis.android.transport.dto.ModelDisplay
+import dev.omnesis.android.transport.dto.NativeRuntimeStatus
 import dev.omnesis.android.transport.dto.ResolvedAssignment
 import dev.omnesis.android.transport.dto.RecentModelApply
 import dev.omnesis.android.transport.dto.RecentModelEntry
@@ -154,6 +155,45 @@ class ModelsSettingsPairingParityScreenshotTest {
         val overview = ModelsOverview(capabilities = sampleModelsOverview().capabilities)
         val cap = overview.capabilities.first { it.role == "ocr" }
         ModelPickerContent(cap = cap, overview = overview, currentlyConfigured = false)
+    }
+
+    private fun nativeOverview(issue: String? = null) = sampleModelsOverview().let { base ->
+        base.copy(
+            inference = base.inference.copy(
+                nativeRuntimes = listOf(
+                    NativeRuntimeStatus("apple-vision", "ocr", "Apple Vision", available = issue == null, issue = issue),
+                    NativeRuntimeStatus("apple-speech", "transcriber", "Apple Speech", available = issue == null, issue = issue),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun models_picker_native_grid_dark() = capture("models_picker_native_grid_dark", dark = true) {
+        val overview = nativeOverview()
+        ModelPickerContent(cap = overview.capabilities.first { it.role == "ocr" }, overview = overview, currentlyConfigured = false)
+    }
+
+    @Test
+    fun models_picker_native_pane_dark() = capture("models_picker_native_pane_dark", dark = true) {
+        val overview = nativeOverview()
+        ModelPickerContent(
+            cap = overview.capabilities.first { it.role == "transcriber" },
+            overview = overview,
+            currentlyConfigured = false,
+            previewSelectedBackend = "apple-speech",
+        )
+    }
+
+    @Test
+    fun models_picker_native_setup_light() = capture("models_picker_native_setup_light", dark = false) {
+        val overview = nativeOverview(issue = "tools-missing")
+        ModelPickerContent(
+            cap = overview.capabilities.first { it.role == "ocr" },
+            overview = overview,
+            currentlyConfigured = false,
+            previewSelectedBackend = "apple-vision",
+        )
     }
 
     @Test

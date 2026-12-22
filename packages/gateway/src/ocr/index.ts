@@ -11,12 +11,12 @@
  * nothing is persisted.
  */
 
-import { appleVisionAvailable } from "./apple-vision-ocr.js";
+import { appleVisionProblem } from "./apple-vision-ocr.js";
 import { tesseractDefaultAvailable } from "./tesseract-ocr.js";
 
 /** Prefer on-device Vision, then an existing local Tesseract installation. */
 export async function availableNativeOcr(): Promise<"apple-vision" | "tesseract" | undefined> {
-  if (await appleVisionAvailable()) return "apple-vision";
+  if ((await appleVisionProblem()) === null) return "apple-vision";
   if (await tesseractDefaultAvailable()) return "tesseract";
   return undefined;
 }

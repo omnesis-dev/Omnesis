@@ -175,6 +175,7 @@ import {
   createTranscriptionVocabularyTask,
   scheduleTranscriptionVocabulary,
 } from "./scheduler/tasks/transcription-vocabulary.js";
+import { appleRuntimes } from "./apple/native-runtimes.js";
 import { availableNativeOcr, OcrService } from "./ocr/index.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
 import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
@@ -3494,6 +3495,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
     getSystemInfo: () => getSystemInfo(MODELS_DIR),
     getInferenceOverview: inferenceOverviewWithRuntimes,
+    getNativeRuntimes: () => appleRuntimes(),
     getLocalModelSetup: () => localModelSetup?.status() ?? {},
     getRecentModels: (capability) =>
       computeRecentModels({

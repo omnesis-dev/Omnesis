@@ -4,7 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { describe, test, expect, vi } from "vitest";
-import { AppleVisionOcr, appleVisionAvailable } from "./apple-vision-ocr.js";
+import { AppleVisionOcr, appleVisionProblem } from "./apple-vision-ocr.js";
 
 const { run } = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock("../process-launcher/index.js", async (original) => ({
@@ -28,11 +28,11 @@ describe("AppleVisionOcr", () => {
         .mockResolvedValueOnce({ exitCode: 0 })
         .mockResolvedValueOnce({ exitCode: 0, stdout: enc("Sample text") })
         .mockResolvedValueOnce({ exitCode: 5 });
-      expect(await appleVisionAvailable()).toBe(true);
+      expect(await appleVisionProblem()).toBeNull();
       expect((await new AppleVisionOcr().recognize(enc("fixture"), "image/png")).text).toBe(
         "Sample text",
       );
-      expect(await appleVisionAvailable()).toBe(false);
+      expect(await appleVisionProblem()).toContain("bundled Apple Vision");
       expect(run.mock.calls.map(([program]) => program)).toEqual([helper, helper, helper]);
       expect(run.mock.calls[0][1]).toEqual(["--check"]);
     } finally {
@@ -65,12 +65,12 @@ describe("AppleVisionOcr", () => {
     expect(runHelper.mock.calls[0][1]).toMatchObject({ language: "fr" });
   });
 
-  test("appleVisionAvailable is true when a runner is injected", async () => {
-    expect(await appleVisionAvailable(async () => "x")).toBe(true);
+  test("has no problem when a runner is injected", async () => {
+    expect(await appleVisionProblem(async () => "x")).toBeNull();
   });
 
-  test("appleVisionAvailable is false off macOS (no injected runner)", async () => {
+  test("names macOS as the requirement off macOS (no injected runner)", async () => {
     if (process.platform === "darwin") return; // can't assert the negative on a Mac
-    expect(await appleVisionAvailable()).toBe(false);
+    expect(await appleVisionProblem()).toBe("Apple Vision only runs on macOS.");
   });
 });
