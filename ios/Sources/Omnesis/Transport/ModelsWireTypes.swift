@@ -288,11 +288,6 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
     /// Only gateways that support a default model advertise its role.
     public let fallbackRole: String?
 
-    /// The effective model can match an explicit override, so use the saved assignment.
-    public func followsAgent(in overview: ModelsOverview) -> Bool {
-        fallbackRole == "agent" && overview.modelSettings[role]?.assignment == nil
-    }
-
     public var id: String {
         role
     }

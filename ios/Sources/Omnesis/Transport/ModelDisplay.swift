@@ -56,3 +56,10 @@ public struct ModelDisplay: Decodable, Equatable, Sendable {
         confidential = try values.decodeIfPresent(Bool.self, forKey: .confidential) ?? false
     }
 }
+
+extension CapabilityMeta {
+    /// The effective model can match an explicit override, so use the saved assignment.
+    public func followsAgent(in overview: ModelsOverview) -> Bool {
+        fallbackRole == "agent" && overview.modelSettings[role]?.assignment == nil
+    }
+}
