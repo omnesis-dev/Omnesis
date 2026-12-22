@@ -449,7 +449,7 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
         scroller.SetChild(list);
         search.OnSearchChanged += (_, _) => list.InvalidateFilter();
         search.OnActivate += (_, _) => choices.Find(choice => choice.Option.Disabled != true && Matches(choice.Option)).Row?.Activate();
-        search.OnStopSearch += (_, _) => popover.Popdown();
+        search.OnEscape(popover.Popdown);
         search.SetPlaceholderText("Search");
         Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Vertical, 6);
         content.Append(search);

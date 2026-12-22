@@ -122,10 +122,10 @@ public sealed class WindowTests
             """)!.AsArray(), 0);
         Run();
         Gtk.SearchEntry entry = Assert.Single(All(kit.Window).OfType<Gtk.SearchEntry>());
-        Emit(entry.Handle.DangerousGetHandle(), "stop-search");
+        PressEscape(entry);
         Assert.Equal("", entry.GetText());
         Assert.DoesNotContain("close", sent);
-        Emit(entry.Handle.DangerousGetHandle(), "stop-search");
+        PressEscape(entry);
         Assert.Contains("close", sent);
         kit.Window.Destroy();
     }
@@ -526,6 +526,19 @@ public sealed class WindowTests
         }
     }
 
+    private static void PressEscape(Gtk.Widget widget)
+    {
+        Gio.ListModel controllers = widget.ObserveControllers();
+        for (uint index = 0; index < controllers.GetNItems(); index++)
+        {
+            if (controllers.GetObject(index) is not Gtk.EventControllerKey { PropagationPhase: Gtk.PropagationPhase.Capture } keys) continue;
+            Emit(keys.Handle.DangerousGetHandle(), "key-pressed", Gdk.Constants.KEY_Escape, 0, 0, out bool taken);
+            if (taken) return;
+        }
+        Assert.Fail("Nothing took Escape.");
+    }
+
     [DllImport("libgobject-2.0.so.0", EntryPoint = "g_signal_emit_by_name")]
-    private static extern void Emit(nint instance, [MarshalAs(UnmanagedType.LPUTF8Str)] string signal);
+    private static extern void Emit(
+        nint instance, [MarshalAs(UnmanagedType.LPUTF8Str)] string signal, uint key, uint code, uint state, out bool taken);
 }

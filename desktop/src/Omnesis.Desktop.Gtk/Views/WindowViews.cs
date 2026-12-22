@@ -266,7 +266,7 @@ internal sealed class NavSectionView : GtkView<NavSectionProps>
             if (open) search.GrabFocus();
             else if (search.GetText().Length > 0) search.SetText("");
         };
-        search.OnStopSearch += (_, _) => searchButton.SetActive(false);
+        search.OnEscape(() => searchButton.SetActive(false));
         ((Gtk.Editable)search).OnChanged += (_, _) =>
         {
             if (!updating) events.Search(search.GetText());
