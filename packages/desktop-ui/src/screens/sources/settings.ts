@@ -101,7 +101,11 @@ export class SettingsEditor extends Model {
     const settings = this.#settings;
     if (!settings) {
       return this.#loadFailure
-        ? ui.statusCard({ name: "source-settings-load", kind: "info", title: this.#loadFailure })
+        ? ui.statusCard({
+            name: "source-settings-omnesis-error",
+            kind: "info",
+            title: this.#loadFailure,
+          })
         : ui.skeleton({ shape: "rows", count: 3 });
     }
     const advanced = settings.fields.filter((field) => field.advanced);
@@ -113,7 +117,7 @@ export class SettingsEditor extends Model {
     return [
       this.#notice &&
         ui.statusCard({
-          name: "source-settings-notice",
+          name: "source-settings-omnesis-notice",
           kind: this.#notice.kind,
           title: this.#notice.title,
           message: this.#notice.message,
@@ -127,7 +131,9 @@ export class SettingsEditor extends Model {
           name: "source-settings-advanced",
           title: showsAdvanced
             ? "Hide advanced settings"
-            : `Show ${this.#app.formats.number(advanced.length)} advanced settings`,
+            : advanced.length === 1
+              ? "Show 1 advanced setting"
+              : `Show ${this.#app.formats.number(advanced.length)} advanced settings`,
           style: "link",
           onActivate: () => {
             this.#advanced = !this.#advanced;
@@ -145,7 +151,7 @@ export class SettingsEditor extends Model {
     const offersReadAgain = labels.length > 0 && this.#canReadAgain();
     const invalid = this.#invalid(settings);
     return ui.stack(
-      { gap: "normal", name: "source-settings-bar" },
+      { gap: "normal", name: "source-settings-omnesis-banner" },
       offersReadAgain &&
         ui.text({
           tone: "secondary",
@@ -154,7 +160,7 @@ export class SettingsEditor extends Model {
       ui.stack(
         { direction: "horizontal", gap: "normal", justify: "end" },
         ui.button({
-          name: "source-settings-discard",
+          name: "source-settings-omnesis-discard",
           title: "Discard changes",
           disabled: this.#saving,
           onActivate: () => {
@@ -165,13 +171,13 @@ export class SettingsEditor extends Model {
         }),
         offersReadAgain &&
           ui.button({
-            name: "source-settings-save-read-again",
+            name: "source-settings-omnesis-save-resync",
             title: "Save and read again",
             disabled: this.#saving || invalid,
             onActivate: () => void this.#save(true),
           }),
         ui.button({
-          name: "source-settings-save",
+          name: "source-settings-omnesis-save",
           title: "Save",
           style: "suggested",
           busy: this.#saving,
@@ -190,7 +196,8 @@ export class SettingsEditor extends Model {
           ? "No computer that collects it is connected. Its own settings can change once one connects."
           : undefined;
     return (
-      note !== undefined && ui.text({ name: "source-settings-host", tone: "secondary", text: note })
+      note !== undefined &&
+      ui.text({ name: "source-settings-omnesis-note", tone: "secondary", text: note })
     );
   }
 
@@ -221,7 +228,8 @@ export class SettingsEditor extends Model {
   #field(group: SettingsGroup, field: SettingField, deviceId: string | undefined): UiNode[] {
     const current = group.values[field.name];
     const draft = this.#drafts.get(group.scope)?.get(field.name);
-    const name = `setting-${field.name}${deviceId === undefined ? "" : `-${deviceId}`}`;
+    const key = `${field.name}${deviceId === undefined ? "" : `-${deviceId}`}`;
+    const name = `source-setting-${key}`;
     if (field.readOnly) {
       return [
         ui.row({
@@ -268,7 +276,7 @@ export class SettingsEditor extends Model {
         title: origin,
         subtitle: draft ? effect(field) : undefined,
         trailing: ui.button({
-          name: `${name}-${draft ? "undo" : "reset"}`,
+          name: `source-setting-${draft ? "undo" : "reset"}-${key}`,
           title: draft ? "Undo" : "Use the usual value",
           style: "link",
           disabled: this.#saving,

@@ -12,6 +12,7 @@ import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { paramShape, settingShape, sourceField, type FieldShape } from "./fields.js";
 import { deviceName, thisCollector } from "./identity.js";
+import { prose } from "./prose.js";
 import { matches } from "./settings-editing.js";
 import type { App } from "../../app/app.js";
 
@@ -31,6 +32,8 @@ const challenge = z.looseObject({
   prefill: z.record(z.string(), z.string()).nullish(),
   pattern: z.string().nullish(),
   patternHint: z.string().nullish(),
+  /** How the provider hands the sign-in back, such as to a page on the collecting computer. */
+  via: z.string().nullish(),
   expiresAt: z.string().nullish(),
 });
 type Challenge = z.infer<typeof challenge>;
@@ -235,13 +238,13 @@ export class SignIn extends Model {
     return [
       this.#reconnecting &&
         ui.statusCard({
-          name: "source-sign-in-reconnecting",
+          name: "source-auth-reconnecting",
           kind: "info",
           title: "Omnesis can’t check on the sign-in right now. It keeps trying.",
         }),
       this.#failure !== undefined &&
         ui.statusCard({
-          name: "source-sign-in-refused",
+          name: "source-auth-refused",
           kind: "failed",
           title: this.#failure,
         }),
@@ -261,7 +264,7 @@ export class SignIn extends Model {
     const left = asked.expiresAt ? Date.parse(asked.expiresAt) - Date.now() : undefined;
     if (left !== undefined && left < 0 && expectsAnswer) {
       return ui.statusCard({
-        name: "source-sign-in-expired",
+        name: "source-auth-expired",
         kind: "info",
         title: "This step expired",
         message: "Go back and start again to get a new one.",
@@ -281,7 +284,7 @@ export class SignIn extends Model {
         return this.#elsewhere();
       default:
         return ui.statusCard({
-          name: "source-sign-in-unsupported",
+          name: "source-auth-unsupported",
           kind: "info",
           title: "Update Omnesis to finish this sign-in",
         });
@@ -289,19 +292,19 @@ export class SignIn extends Model {
   }
 
   #waiting(label: string): UiNode {
-    return ui.progress({ name: "source-sign-in-waiting", label });
+    return ui.progress({ name: "source-auth-waiting", label });
   }
 
   /** The provider's own sign-in window only works inside a web page. */
   #elsewhere(): UiNode {
     return ui.statusCard({
-      name: "source-sign-in-browser",
+      name: "source-auth-browser",
       kind: "info",
       title: "Finish this sign-in in your browser",
       message:
         "This provider signs you in with a window of its own. Add the source on your library’s page, and it appears here.",
       actions: ui.button({
-        name: "source-sign-in-portal",
+        name: "source-auth-portal",
         title: "Open your library’s page",
         symbol: "external",
         style: "suggested",
@@ -318,7 +321,7 @@ export class SignIn extends Model {
     const url = this.#url;
     if (url === undefined) {
       return ui.statusCard({
-        name: "source-sign-in-invalid",
+        name: "source-auth-invalid",
         kind: "failed",
         title: "Omnesis received a sign-in address it can’t open",
         message: "Go back and start again.",
@@ -326,18 +329,20 @@ export class SignIn extends Model {
     }
     const { deviceId, descriptor } = this.#request;
     // The provider returns to an address that exists only on the computer that collects.
-    const elsewhere = returnsToLoopback(url) && deviceId !== thisCollector(this.#app);
+    const elsewhere =
+      (this.#flow?.pendingChallenge?.challenge.via === "loopback" || returnsToLoopback(url)) &&
+      deviceId !== thisCollector(this.#app);
     const accepts =
       this.#flow?.pendingChallenge?.expectsAnswer === true || descriptor.acceptsAuthCode === true;
     const pastes = accepts && (elsewhere || Date.now() - this.#openedAt > STUCK_MS);
     return [
       ui.progress({
-        name: "source-sign-in-waiting",
+        name: "source-auth-waiting",
         label: title ?? "Finish signing in, in your browser",
         detail: instructions ?? "Omnesis goes on by itself once you have.",
       }),
       ui.button({
-        name: "source-sign-in-reopen",
+        name: "source-auth-reopen",
         title: "Open the sign-in page again",
         style: "link",
         onActivate: () => this.#open(url),
@@ -351,7 +356,7 @@ export class SignIn extends Model {
               : "Copy that page’s address and paste it here.",
           },
           ui.textRow({
-            name: "source-sign-in-address",
+            name: "source-auth-answer",
             label: "Address of the page",
             value: this.#answers.get("url") ?? "",
             input: "url",
@@ -371,9 +376,9 @@ export class SignIn extends Model {
         text: asked?.title ?? "Scan this code with the app on your phone",
         style: "heading",
       }),
-      asked?.instructions && ui.text({ text: asked.instructions }),
+      asked?.instructions && prose(this.#app, asked.instructions),
       ui.qr({
-        name: "source-sign-in-qr",
+        name: "source-auth-qr",
         modules: qrModules(data),
         description: `Code that signs in to ${this.#request.descriptor.name}`,
       }),
@@ -391,7 +396,7 @@ export class SignIn extends Model {
         { title: asked.title, description: asked.instructions ?? undefined },
         questions.map(({ name, shape }) =>
           sourceField(this.#app, {
-            name: `source-answer-${name}`,
+            name: name === "code" ? "source-auth-answer" : `source-auth-answer-${name}`,
             field: shape,
             value: this.#answers.get(name) ?? "",
             disabled: this.#sending,
@@ -438,7 +443,7 @@ export class SignIn extends Model {
     return ui.stack(
       { direction: "horizontal", justify: "end" },
       ui.button({
-        name: "source-sign-in-continue",
+        name: "source-auth-submit",
         title: "Continue",
         style: "suggested",
         busy: checking && this.#answered !== undefined,
@@ -469,13 +474,13 @@ export class SignIn extends Model {
           body: { code: this.#answers.get("url")!.trim() },
         });
       } else {
-        const answer: Record<string, string> = {};
+        const answer: Record<string, string | number | boolean> = {};
         for (const { name, shape, pattern, patternHint } of this.#asked(pending.challenge)) {
           const value = (this.#answers.get(name) ?? "").trim();
           if (value !== "" && !matches(pattern, value)) {
             throw new OwnerError(patternHint ?? `Check ${shape.label.toLowerCase()}.`);
           }
-          if (value !== "" || shape.required) answer[name] = value;
+          if (value !== "" || shape.required) answer[name] = typed(shape.kind, value);
         }
         await api.send("POST", `${this.#path()}/answer`, {
           body: { challengeId: pending.id, answer },
@@ -506,6 +511,12 @@ export class SignIn extends Model {
       // An abandoned sign-in also ends on its own.
     });
   }
+}
+
+/** An answer as the kind of value the question declares. */
+function typed(kind: string, value: string): string | number | boolean {
+  if (kind === "boolean") return value === "true";
+  return kind === "number" && value !== "" ? Number(value) : value;
 }
 
 /** Whether a provider sends the browser back to the computer it runs on. */

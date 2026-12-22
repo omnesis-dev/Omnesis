@@ -137,21 +137,21 @@ export class AccessCheck extends Model {
         return undefined;
       case "checking":
         return ui.statusCard({
-          name: "source-access",
+          name: "collection-access-checking",
           kind: "working",
           title: `Checking access to ${name}…`,
         });
       case "denied":
         if (this.#wantsFolder) {
           return ui.statusCard({
-            name: "source-access",
+            name: "collection-access-denied",
             kind: "attention",
             title: `Omnesis can’t open the folder chosen for ${name}`,
             message: `Choose a folder that your user account on ${where} can read.`,
             actions:
               actions.chooseFolder &&
               ui.button({
-                name: "source-access-folder",
+                name: "collection-access-folder",
                 title: "Choose another folder",
                 style: "suggested",
                 onActivate: actions.chooseFolder,
@@ -160,7 +160,7 @@ export class AccessCheck extends Model {
         }
         return ui.statusCard(
           {
-            name: "source-access",
+            name: this.#local ? "collection-access-denied" : "collection-access-remote",
             kind: "attention",
             title: `Allow Omnesis to read ${name} on ${where}`,
             message: this.#local
@@ -171,7 +171,7 @@ export class AccessCheck extends Model {
         );
       case "unavailable":
         return ui.statusCard({
-          name: "source-access",
+          name: "collection-access-unavailable",
           kind: "info",
           title: "Can’t check access right now",
           message: this.#local
@@ -181,7 +181,7 @@ export class AccessCheck extends Model {
         });
       case "unsupported":
         return ui.statusCard({
-          name: "source-access",
+          name: "collection-access-unsupported",
           kind: "info",
           title: "Omnesis can’t check this access in advance",
           message: this.#mayTry()
@@ -205,7 +205,7 @@ export class AccessCheck extends Model {
     return (
       this.#mayTry() &&
       ui.button({
-        name: "source-access-try",
+        name: "collection-access-try",
         title: "Continue anyway",
         style: "suggested",
         onActivate: () => {

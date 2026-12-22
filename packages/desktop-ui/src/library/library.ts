@@ -41,6 +41,7 @@ export const deviceRow = z.looseObject({
   pairedAt: z.number().nullish(),
   revokedAt: z.number().nullish(),
   needsPairing: z.boolean().nullish(),
+  capabilities: z.looseObject({ sourceSettings: z.boolean().nullish() }).nullish().catch(null),
 });
 export type DeviceRow = z.infer<typeof deviceRow>;
 
