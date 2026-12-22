@@ -3,9 +3,10 @@
 The macOS application is a native presentation layer over the existing gateway,
 collector and HTTPS product APIs. Its managed-install profile adds account-first
 setup, automatic encryption and local search-model selection. The source, npm,
-Docker and mobile installation paths retain their existing defaults. Windows
-and Linux native interfaces can reuse the TypeScript orchestration without
-reimplementing account enrollment, installation policy or recovery in each UI.
+Docker and mobile installation paths retain their existing defaults. The
+Windows and Linux applications run the same TypeScript orchestration for account
+enrollment, installation policy and recovery; unless a section says otherwise it
+describes macOS, and "The runtime on Linux and Windows" records what differs.
 
 This document records the architecture, research decisions and verification
 obligations. A component's presence in the tree does not prove its complete
@@ -389,6 +390,73 @@ not reopen that helper. It cancels any pending retirement launch and requests th
 same joined helper shutdown. Opening the restored app and choosing Retry can
 attach a fresh helper; durable retirement and recovery intent remain authoritative.
 The terminal-helper policy does not erase the library or undo an explicit erase.
+
+## The runtime on Linux and Windows
+
+`packages/cli/src/desktop/platform/` holds everything the runtime decides by
+system: folders, secret store, control endpoint, who replaces application code,
+whether the library may be offered on the local network, installer names and
+the wording of messages. Bridge commands and their results are the same on
+every system. Only tests running from source can select another system's rules,
+with `OMNESIS_DESKTOP_TEST_PLATFORM`.
+
+|                    | Linux                                                    | Windows                                               |
+| ------------------ | -------------------------------------------------------- | ----------------------------------------------------- |
+| Library            | `$XDG_DATA_HOME/omnesis-desktop`                         | `%LOCALAPPDATA%\Omnesis Desktop`                      |
+| Logs               | `$XDG_STATE_HOME/omnesis-desktop/logs`                   | `%LOCALAPPDATA%\Omnesis Desktop Logs`                 |
+| Root key           | Secret Service, `login` collection                       | Credential Manager, this account and computer only    |
+| Control endpoint   | Unix socket in a private folder under `$XDG_RUNTIME_DIR` | Named pipe with a random name recorded in the profile |
+| Background service | `omnesis-desktop-<id>.service` of the user's systemd     | A keeper process, started at sign-in by the `Run` key |
+| Local network      | Offered                                                  | Not offered until the installer adds a firewall rule  |
+| Private files      | Mode bits, owner and `O_NOFOLLOW`                        | Access lists checked through `packages/platform`      |
+
+None of these names collides with a headless installation, whose service, data
+and keys the desktop never reads or stops.
+
+A missing or locked login keyring is a recovery state. Commands the owner
+starts may open the desktop's unlock prompt once. The background service polls
+the store without prompting and starts the library when it opens. Nothing falls
+back to a file or a plaintext store. Secret Service has no atomic
+create-if-absent, so exclusive creation relies on the installation lease.
+
+Where systemd does not manage the home folder, a detached keeper runs the
+daemon. It restarts a failed daemon and survives the app, but does not start
+at login.
+
+### What macOS guarantees and these systems do not
+
+On macOS a signed launcher and kernel locks prove which code opens the library.
+On Linux and Windows a package or installer owns one runtime folder, and the
+system's protection of that folder is the protection of the code. The runtime
+relies on its own leases:
+
+- `desktop-runtime.json` beside the bundled Node identifies the build. Its
+  digest is the code epoch recorded for the library.
+- Erase, restore and rollback run in a separate process whose arguments bind it
+  to one operation. It holds the installation, runtime and gateway leases.
+  Another program of the same account that ignores those leases is not
+  excluded, as the kernel lock on macOS would exclude it.
+- An installer may replace the folder while the daemon runs. The daemon notices
+  within about 30 seconds, drains its children and starts again from the new
+  code. A module loaded for the first time inside that window can come from the
+  new version.
+- Code older than the version that last opened the library refuses to start.
+- There is no archive of earlier application versions, so an update cannot be
+  rolled back to one. Back up the library before updating if you need to return.
+- The updater downloads the release installer, checks it against the digest
+  GitHub publishes for it and hands it to the system. The native shell must
+  check the publisher's signature before opening it.
+
+The package must keep the runtime at a stable path with `node`,
+`desktop-runtime.json` and `desktop-update.json` in one folder, and change
+`desktop-runtime.json` in every build. The Windows installer must run
+`omnesis desktop system-stop` before it replaces files, because Windows does
+not replace a running executable. The app must start its interface process
+outside any job object that forbids breakaway, or the background service ends
+with the window.
+
+Library folders on Windows must be on a local volume that keeps access lists.
+Network drives and FAT volumes are refused.
 
 ## Resource defaults and remediation
 
