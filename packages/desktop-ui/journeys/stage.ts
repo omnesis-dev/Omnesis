@@ -98,6 +98,14 @@ export class Stage {
     });
   }
 
+  /** Waits until this page is the one the owner sees, after it was laid out and took its place. */
+  async front(title: string): Promise<void> {
+    await this.#until(`The page "${title}" did not come to the front.`, ({ nodes }) => {
+      const pages = nodes.filter((node) => node.kind === "page" && node.visible);
+      return pages.length === 1 && pages[0]?.props?.["title"] === title ? true : undefined;
+    });
+  }
+
   async gone(name: string, timeoutMs = WAIT_MS): Promise<void> {
     await this.#until(
       `"${name}" stayed.`,

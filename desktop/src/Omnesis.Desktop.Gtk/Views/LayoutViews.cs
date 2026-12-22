@@ -351,7 +351,7 @@ internal sealed class TileView : GtkView<TileProps>
     private readonly BusyMark busy = new();
     private readonly MoreButton more;
     private readonly ContextMenu context;
-    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 6)) { Placing = child => child.Widget.SetHalign(Gtk.Align.Center) };
+    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
 
     public TileView(TileEvents events, Kit kit)
     {
@@ -400,7 +400,7 @@ internal sealed class TileView : GtkView<TileProps>
     {
         bool centred = props.Square == true;
         Gtk.Align across = centred ? Gtk.Align.Center : Gtk.Align.Start;
-        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
+        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks, children.Box }) part.SetHalign(across);
         foreach (Gtk.Label label in new[] { title, detail })
         {
             label.SetJustify(centred ? Gtk.Justification.Center : Gtk.Justification.Left);

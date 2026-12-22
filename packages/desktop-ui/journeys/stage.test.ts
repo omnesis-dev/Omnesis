@@ -216,6 +216,19 @@ describe("the journey stage", () => {
     await expect(stage.see("cancel", 200)).rejects.toThrow("Shown: page, save");
   });
 
+  it("waits for a page until the one before it is gone", async () => {
+    const before = application.nodes[0]!;
+    application.add("next", 0, { kind: "page", parent: null, props: { title: "Sources" } });
+    let arrived = false;
+    const waiting = stage.front("Sources").then(() => {
+      arrived = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(arrived).toBe(false);
+    before.visible = false;
+    await waiting;
+  });
+
   it("reports what the toolkit complained about", async () => {
     await stage.clean();
     application.problems.push("Gtk-CRITICAL: broken");

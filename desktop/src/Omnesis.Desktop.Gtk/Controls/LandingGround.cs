@@ -10,11 +10,13 @@ namespace Omnesis.Desktop.Gnome.Controls;
 /// The light behind the first page of a conversation: a lift, a halo behind the mark and darker
 /// corners. The layers are put together here and drawn as one opaque picture, because the toolkit
 /// rounds the colour and the transparency of each layer apart from each other, which shows as rings.
+/// The whole ground spans a few shades only, so each pixel is rounded up or down in proportion to how
+/// near it is to either shade: plain rounding would draw the edge between two shades.
 /// </summary>
 internal sealed class LandingGround : IDisposable
 {
-    // The light changes slowly, so one point for this many pixels each way is enough.
-    private const int Step = 8;
+    // The light changes slowly, so it is worked out at one point for this many pixels each way.
+    private const int Step = 4;
     private const float HaloRadius = 470;
     private readonly Appearance appearance;
     private readonly Gtk.Picture picture = Gtk.Picture.New();
@@ -72,25 +74,58 @@ internal sealed class LandingGround : IDisposable
         return stops[^1].Value;
     }
 
-    private void Draw()
+    /// <summary>The ground of a page as rows of pixels, three bytes each.</summary>
+    public static byte[] Pixels(int width, int height, bool dark)
     {
-        picture.SetVisible(!appearance.HighContrast);
-        if (size.Width <= 0 || size.Height <= 0) return;
-        int columns = (size.Width / Step) + 2;
-        int rows = (size.Height / Step) + 2;
-        byte[] pixels = new byte[columns * rows * 3];
-        for (int row = 0, at = 0; row < rows; row++)
+        int columns = ((width - 1) / Step) + 2;
+        int rows = ((height - 1) / Step) + 2;
+        Vector3[] points = new Vector3[columns * rows];
+        for (int row = 0; row < rows; row++)
         {
             for (int column = 0; column < columns; column++)
             {
-                Vector3 color = ColorAt((column + 0.5f) / columns, (row + 0.5f) / rows, size.Width, size.Height, appearance.Dark) * 255;
-                pixels[at++] = (byte)MathF.Round(color.X);
-                pixels[at++] = (byte)MathF.Round(color.Y);
-                pixels[at++] = (byte)MathF.Round(color.Z);
+                points[(row * columns) + column] =
+                    ColorAt((float)column * Step / width, (float)row * Step / height, width, height, dark) * 255;
             }
         }
 
-        using GLib.Bytes bytes = GLib.Bytes.New(pixels);
-        picture.SetPaintable(Gdk.MemoryTexture.New(columns, rows, Gdk.MemoryFormat.R8g8b8, bytes, (nuint)(columns * 3)));
+        byte[] pixels = new byte[width * height * 3];
+        for (int y = 0, at = 0; y < height; y++)
+        {
+            int above = y / Step * columns;
+            float down = (float)(y % Step) / Step;
+            for (int x = 0; x < width; x += Step)
+            {
+                int left = above + (x / Step);
+                Vector3 color = Vector3.Lerp(points[left], points[left + columns], down);
+                Vector3 change = (Vector3.Lerp(points[left + 1], points[left + columns + 1], down) - color) / Step;
+                int end = Math.Min(x + Step, width);
+                for (int across = x; across < end; across++, color += change)
+                {
+                    float grain = Grain(across, y);
+                    pixels[at++] = (byte)(color.X + grain);
+                    pixels[at++] = (byte)(color.Y + grain);
+                    pixels[at++] = (byte)(color.Z + grain);
+                }
+            }
+        }
+
+        return pixels;
+    }
+
+    // Interleaved gradient noise: from 0 to 1, spread evenly over any few neighbouring pixels.
+    private static float Grain(int x, int y)
+    {
+        float turn = (0.06711056f * x) + (0.00583715f * y);
+        float spread = 52.9829189f * (turn - (int)turn);
+        return spread - (int)spread;
+    }
+
+    private void Draw()
+    {
+        picture.SetVisible(!appearance.HighContrast);
+        if (appearance.HighContrast || size.Width <= 0 || size.Height <= 0) return;
+        using GLib.Bytes bytes = GLib.Bytes.New(Pixels(size.Width, size.Height, appearance.Dark));
+        picture.SetPaintable(Gdk.MemoryTexture.New(size.Width, size.Height, Gdk.MemoryFormat.R8g8b8, bytes, (nuint)(size.Width * 3)));
     }
 }
