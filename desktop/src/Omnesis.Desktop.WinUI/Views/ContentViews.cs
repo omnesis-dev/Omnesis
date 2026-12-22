@@ -351,12 +351,13 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
             TakeText();
             events.Submit(box.Text);
         };
-        // Seen before the field itself, which would keep the key from the dialog it stands in.
+        // Seen before the field itself, which would keep the key from the dialog or page it stands in.
         box.PreviewKeyDown += (_, key) =>
         {
             if (key.Key != VirtualKey.Escape) return;
             if (box.Text.Length > 0) box.Text = "";
             else if (kit.Overlays.Front is { } front) front.Dismiss();
+            else if (kit.GoBack is { } back) back();
             else return;
             key.Handled = true;
         };

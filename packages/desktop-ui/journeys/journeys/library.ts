@@ -27,6 +27,30 @@ export const libraryJourneys: readonly Journey[] = [
     },
   },
   {
+    id: "search-escape",
+    title: "Leave a dialog and a page with Escape while their search field has the keyboard",
+    areas: ["library", "sources"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-search");
+      await stage.click("library-search-sources");
+      await stage.fill("search-source-filter", "umbrella");
+      await stage.read(/^No matching sources$/u);
+      await stage.press("Escape");
+      await stage.first("search-source-option-");
+      await stage.press("Escape");
+      await stage.gone("source-picker");
+      await stage.click("sidebar-place-sources");
+      await stage.click("add-source");
+      await stage.fill("add-source-search", "notion");
+      await stage.gone("add-source-gmail");
+      await stage.press("Escape");
+      await stage.see("add-source-gmail");
+      await stage.press("Escape");
+      await stage.gone("add-source-page");
+    },
+  },
+  {
     id: "search-nothing",
     title: "Search for something the library does not have",
     areas: ["library"],
