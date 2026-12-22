@@ -20,6 +20,12 @@ export const testModel = {
   configured: true,
 };
 
+// eslint-disable-next-line require-yield -- an open stream on which nothing arrives
+async function* silence(signal: AbortSignal): AsyncGenerator<never> {
+  if (signal.aborted) return;
+  await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+}
+
 /** A library whose agent says what a test sends: its events, and the state it is asked for. */
 export class AgentLibrary extends StubLibrary {
   readonly connections: Connection[] = [];
@@ -45,7 +51,9 @@ export class AgentLibrary extends StubLibrary {
     this.serve("c1");
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator has its own `this`
     const library = this;
-    LibraryApi.prototype.events = async function* (_method, _path, options = {}) {
+    LibraryApi.prototype.events = async function* (_method, path, options = {}) {
+      // Only conversations are scripted; the library's other streams stay silent.
+      if (!path.startsWith("/agent/")) return yield* silence(options.signal ?? this.signal);
       if (library.unreachable) throw library.unreachable;
       const connection: Connection = {
         after: options.headers?.["last-event-id"],
