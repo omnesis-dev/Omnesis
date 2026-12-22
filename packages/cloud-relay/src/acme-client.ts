@@ -55,6 +55,13 @@ async function dnsContains(hostname: string, value: string, signal: AbortSignal)
   }
 }
 
+/**
+ * How long issuance waits for local DNS to show the challenge. A caching resolver can keep
+ * answering "no such record" for the zone's whole negative TTL, so this wait has to leave most of
+ * the issuance budget to the CA.
+ */
+const LOCAL_DNS_WAIT_MS = 30_000;
+
 /** Local recursive DNS may cache an absent or old proof; only the CA decides authorization. */
 async function waitForLocalDns(
   hostname: string,
@@ -62,9 +69,9 @@ async function waitForLocalDns(
   signal: AbortSignal,
   lookup: typeof dnsContains,
 ): Promise<void> {
-  const readiness = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+  const readiness = AbortSignal.any([signal, AbortSignal.timeout(LOCAL_DNS_WAIT_MS)]);
   try {
-    for (let count = 0; count < 60; count++) {
+    for (let count = 0; count < 30; count++) {
       readiness.throwIfAborted();
       if (await lookup(hostname, value, readiness)) return;
       await delay(1000, undefined, { signal: readiness });

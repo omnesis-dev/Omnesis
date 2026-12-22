@@ -314,8 +314,8 @@ test("a staging account, a broker-less gateway and a record DNS never shows publ
   expect(caaLookup).not.toHaveBeenCalled();
   // Published, but DNS never shows it here: bounded, and the order goes on to its own check.
   await presenter.beforeOrder("https://ca.example.test/acct/3", signal());
-  expect(caaLookup).toHaveBeenCalledTimes(60);
-  expect(waits).toHaveBeenCalledTimes(60);
+  expect(caaLookup).toHaveBeenCalledTimes(10);
+  expect(waits).toHaveBeenCalledTimes(10);
   // On the relay, before the broker serves the gateway, nothing is published at all.
   const relay = relayPresenter();
   const before = brokerOrRelayPresenter({
@@ -332,7 +332,7 @@ test("a staging account, a broker-less gateway and a record DNS never shows publ
     caaLookup,
   });
   await before.beforeOrder("https://ca.example.test/acct/4", signal());
-  expect(caaLookup).toHaveBeenCalledTimes(60);
+  expect(caaLookup).toHaveBeenCalledTimes(10);
 });
 
 test("the CAA wait pauses with the caller's signal, and an unreadable marker is an error", async () => {
@@ -354,6 +354,32 @@ test("the CAA wait pauses with the caller's signal, and an unreadable marker is 
   const { writeFile } = await import("node:fs/promises");
   await writeFile(markerFile, "{}");
   await expect(readBrokerMarker(markerFile)).rejects.toThrow();
+});
+
+test("a resolver that never answers ends the CAA wait without failing the order", async () => {
+  const g = await gateway({ accountUriPrefix: "https://ca.example.test/acct/" });
+  const wait = new AbortController();
+  const presenter = brokerOrRelayPresenter({
+    broker: g.client,
+    required: true,
+    markerFile: join(directory, "broker.json"),
+    caaLookup: (_hostname, signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+        wait.abort(new Error("wait over"));
+      }),
+  });
+  const caller = signal();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const timer = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockImplementation((ms) => (ms === 10_000 ? wait.signal : timeout(ms)));
+  try {
+    await presenter.beforeOrder("https://ca.example.test/acct/7", caller);
+  } finally {
+    timer.mockRestore();
+  }
+  expect(wait.signal.aborted).toBe(true);
 });
 
 test("the CAA wait reads DNS itself when no lookup is given", async () => {
