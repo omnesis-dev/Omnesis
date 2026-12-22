@@ -10,7 +10,7 @@ namespace Omnesis.Desktop.Gnome.Tests;
 [Collection(Toolkit.Name)]
 public sealed class MarkupTests
 {
-    private static string From(params Span[] spans) => Markup.From(spans, tone => tone == TextTone.Danger ? "#c01c28" : null);
+    private static string From(params Span[] spans) => Markup.From(spans, name => name == "palette_danger" ? "#c01c28" : "#0f62fe");
 
     /// <summary>What a label shows, which fails when Pango cannot read the markup.</summary>
     private static string Shown(string markup)

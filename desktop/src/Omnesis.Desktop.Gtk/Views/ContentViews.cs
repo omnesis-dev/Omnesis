@@ -185,7 +185,7 @@ internal sealed class BadgeView : GtkView<BadgeProps>
 internal sealed class ButtonContent : IDisposable
 {
     private static readonly string[] StyleClasses =
-        ["suggested-action", "destructive-action", "flat", "omn-link", "omn-pill"];
+        ["omn-standard", "suggested-action", "destructive-action", "flat", "omn-link", "omn-pill"];
 
     private readonly IconImage icon;
     private readonly BusyMark busy = new();
@@ -215,7 +215,7 @@ internal sealed class ButtonContent : IDisposable
         button.SetClass("image-button", onlyIcon);
         button.SetOneClass(StyleClasses, (style ?? ButtonStyle.Normal) switch
         {
-            ButtonStyle.Normal => null,
+            ButtonStyle.Normal => "omn-standard",
             ButtonStyle.Suggested => "suggested-action",
             ButtonStyle.Destructive => "destructive-action",
             ButtonStyle.Flat => "flat",

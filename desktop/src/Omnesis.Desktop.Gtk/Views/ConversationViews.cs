@@ -49,7 +49,7 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
         jump.SetIconName("go-bottom-symbolic");
         jump.SetTooltipText("Jump to the Latest Message");
         jump.AddCssClass("circular");
-        jump.AddCssClass("osd");
+        jump.AddCssClass("omn-standard");
         jump.SetHalign(Gtk.Align.End);
         jump.SetValign(Gtk.Align.End);
         jump.SetMarginEnd(18);

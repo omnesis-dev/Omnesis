@@ -2,10 +2,9 @@
 /* Copyright (c) 2026 Adrien Conrath */
 
 /*
- * What libadwaita does not already draw. The accent stays the owner's; Omnesis's own blue appears
- * only where the owner's words and Omnesis's sources are.
+ * What libadwaita does not already draw. Every colour is one of the palette's, which palette.css and
+ * contrast.css define, or one of the toolkit's.
  */
-@define-color omnesis_blue #3b6ed8;
 
 /* Text */
 
@@ -21,26 +20,20 @@
 }
 
 .omn-tertiary {
-  opacity: 0.45;
-}
-
-/* A dimmed text dims its links too, which are then hard to read. */
-row label.subtitle.omn-linked {
-  opacity: 1;
-  color: alpha(currentColor, 0.65);
+  color: @palette_tertiary;
 }
 
 .omn-link {
   background: none;
   box-shadow: none;
-  color: @accent_color;
+  color: @palette_accent;
   font-weight: normal;
   min-height: 24px;
   padding: 2px 6px;
 }
 
 .omn-link:hover {
-  background: alpha(@accent_color, 0.1);
+  background: @palette_hover;
 }
 
 .omn-pill {
@@ -50,25 +43,25 @@ row label.subtitle.omn-linked {
 }
 
 .omn-tone-secondary {
-  color: alpha(currentColor, 0.55);
+  color: @palette_secondary;
 }
 
 .omn-tone-accent {
-  color: @accent_color;
+  color: @palette_accent;
 }
 
 .omn-tone-success {
-  color: @success_color;
+  color: @palette_success;
 }
 
 .omn-tone-warning {
-  color: @warning_color;
+  color: @palette_warning;
 }
 
 .omn-tone-danger,
 row.omn-destructive .title,
 modelbutton.omn-destructive-item {
-  color: @error_color;
+  color: @palette_danger;
 }
 
 /* Sidebar */
@@ -78,7 +71,7 @@ modelbutton.omn-destructive-item {
 }
 
 .omn-count {
-  background: alpha(currentColor, 0.1);
+  background: @palette_pressed;
   border-radius: 99px;
   font-feature-settings: "tnum";
   font-size: 0.8em;
@@ -88,19 +81,19 @@ modelbutton.omn-destructive-item {
 }
 
 .omn-count.attention {
-  background: alpha(@warning_color, 0.2);
-  color: @warning_color;
+  background: @palette_warning;
+  color: @palette_accent_foreground;
 }
 
 .omn-dot {
-  background: @warning_color;
+  background: @palette_warning;
   border-radius: 99px;
   min-height: 8px;
   min-width: 8px;
 }
 
 .omn-unread {
-  background: @accent_color;
+  background: @palette_accent;
   border-radius: 99px;
   min-height: 8px;
   min-width: 8px;
@@ -127,7 +120,7 @@ modelbutton.omn-destructive-item {
 }
 
 .omn-conversation:not(:selected) label {
-  color: alpha(currentColor, 0.75);
+  color: @palette_secondary;
 }
 
 .omn-section-children > label {
@@ -181,19 +174,6 @@ row:focus-within .omn-on-hover,
   padding: 24px 18px;
 }
 
-/*
- * The one page with a colour of its own: a glow behind the mark. Its colours are opaque, because
- * colour and transparency round apart from each other, and that shows as rings.
- */
-.omn-glow {
-  background-image: radial-gradient(
-    ellipse 60% 55% at 50% 45%,
-    mix(@window_bg_color, @omnesis_blue, 0.11),
-    mix(@window_bg_color, @omnesis_blue, 0.04) 60%,
-    @window_bg_color
-  );
-}
-
 .omn-dialog {
   padding: 12px 24px 24px;
 }
@@ -212,11 +192,11 @@ button.omn-surface {
 }
 
 button.omn-surface:hover {
-  background: alpha(currentColor, 0.03);
+  background: @palette_row_hover;
 }
 
 button.omn-surface:active {
-  background: alpha(currentColor, 0.08);
+  background: @palette_hover;
 }
 
 .omn-tile {
@@ -242,40 +222,44 @@ button.omn-surface:active {
 }
 
 .card.omn-chosen {
-  box-shadow: inset 0 0 0 2px @accent_color;
+  box-shadow: inset 0 0 0 2px @palette_accent;
 }
 
 row.omn-chosen-row {
-  background: alpha(@accent_bg_color, 0.14);
+  background: @palette_selected;
+}
+
+/* The colour of a state is too weak for words on this ground; its icon still has it. */
+row.omn-chosen-row label {
+  color: @palette_ink;
 }
 
 .card.omn-tone-secondary {
-  background: alpha(currentColor, 0.05);
-  box-shadow: none;
+  background: @palette_surface;
   color: inherit;
 }
 
 .card.omn-tone-accent {
-  background: alpha(@accent_bg_color, 0.12);
-  box-shadow: none;
+  background: mix(@palette_elevated, @palette_accent, 0.08);
+  box-shadow: 0 0 0 1px mix(@palette_elevated, @palette_accent, 0.35);
   color: inherit;
 }
 
 .card.omn-tone-success {
-  background: alpha(@success_bg_color, 0.14);
-  box-shadow: none;
+  background: mix(@palette_elevated, @palette_success, 0.06);
+  box-shadow: 0 0 0 1px mix(@palette_elevated, @palette_success, 0.35);
   color: inherit;
 }
 
 .card.omn-tone-warning {
-  background: alpha(@warning_bg_color, 0.16);
-  box-shadow: none;
+  background: @palette_warning_surface;
+  box-shadow: 0 0 0 1px mix(@palette_warning_surface, @palette_warning, 0.45);
   color: inherit;
 }
 
 .card.omn-tone-danger {
-  background: alpha(@error_bg_color, 0.12);
-  box-shadow: none;
+  background: @palette_danger_surface;
+  box-shadow: 0 0 0 1px mix(@palette_danger_surface, @palette_danger, 0.45);
   color: inherit;
 }
 
@@ -290,6 +274,8 @@ row.omn-holder {
 }
 
 .omn-tab:checked {
+  background: @palette_selected;
+  color: @palette_accent;
   font-weight: bold;
 }
 
@@ -300,7 +286,8 @@ row.omn-holder {
 /* Icons, badges and states */
 
 .omn-icon-badge {
-  background: alpha(currentColor, 0.08);
+  background: mix(@palette_elevated, @palette_accent, 0.12);
+  color: @palette_accent;
   border-radius: 7px;
 }
 
@@ -309,11 +296,32 @@ row.omn-holder {
 }
 
 .omn-badge {
-  background: alpha(currentColor, 0.1);
+  background: @palette_selected;
   border-radius: 6px;
   font-size: 0.82em;
   font-weight: 600;
   padding: 2px 7px;
+}
+
+/* Barely tinted, with an edge: these words stay readable on it, on any row and under the pointer. */
+.omn-badge.omn-tone-accent {
+  background: mix(@palette_elevated, @palette_accent, 0.05);
+  box-shadow: inset 0 0 0 1px mix(@palette_elevated, @palette_accent, 0.35);
+}
+
+.omn-badge.omn-tone-success {
+  background: mix(@palette_elevated, @palette_success, 0.05);
+  box-shadow: inset 0 0 0 1px mix(@palette_elevated, @palette_success, 0.35);
+}
+
+.omn-badge.omn-tone-warning {
+  background: mix(@palette_elevated, @palette_warning, 0.05);
+  box-shadow: inset 0 0 0 1px mix(@palette_elevated, @palette_warning, 0.35);
+}
+
+.omn-badge.omn-tone-danger {
+  background: mix(@palette_elevated, @palette_danger, 0.05);
+  box-shadow: inset 0 0 0 1px mix(@palette_elevated, @palette_danger, 0.35);
 }
 
 .omn-status-label {
@@ -321,38 +329,52 @@ row.omn-holder {
 }
 
 .omn-status-card {
-  background: alpha(currentColor, 0.06);
+  background: @palette_elevated;
   border-radius: 12px;
+  box-shadow: inset 0 0 0 1px @palette_border;
   padding: 12px 14px;
 }
 
 .omn-strip {
-  background: alpha(currentColor, 0.06);
+  background: @palette_surface;
+  box-shadow: inset 0 -1px @palette_border;
   padding: 6px 12px;
 }
 
 .omn-status-card.omn-tone-accent,
 .omn-strip.omn-tone-accent {
-  background: alpha(@accent_bg_color, 0.12);
+  background: mix(@palette_elevated, @palette_accent, 0.08);
   color: inherit;
 }
 
 .omn-status-card.omn-tone-success,
 .omn-strip.omn-tone-success {
-  background: alpha(@success_bg_color, 0.14);
+  background: mix(@palette_elevated, @palette_success, 0.06);
   color: inherit;
 }
 
 .omn-status-card.omn-tone-warning,
 .omn-strip.omn-tone-warning {
-  background: alpha(@warning_bg_color, 0.18);
+  background: @palette_warning_surface;
   color: inherit;
 }
 
 .omn-status-card.omn-tone-danger,
 .omn-strip.omn-tone-danger {
-  background: alpha(@error_bg_color, 0.12);
+  background: @palette_danger_surface;
   color: inherit;
+}
+
+.omn-status-card.omn-tone-accent {
+  box-shadow: inset 0 0 0 1px mix(@palette_elevated, @palette_accent, 0.35);
+}
+
+.omn-status-card.omn-tone-warning {
+  box-shadow: inset 0 0 0 1px mix(@palette_warning_surface, @palette_warning, 0.45);
+}
+
+.omn-status-card.omn-tone-danger {
+  box-shadow: inset 0 0 0 1px mix(@palette_danger_surface, @palette_danger, 0.45);
 }
 
 .omn-disclosure {
@@ -377,7 +399,7 @@ row.omn-text-row > box > box.header {
 
 /* The row places its placeholder where its title rests, on top of the title that made way. */
 row.omn-text-row text > placeholder {
-  color: alpha(currentColor, 0.55);
+  color: @palette_tertiary;
   transform: translateY(8px);
 }
 
@@ -427,8 +449,9 @@ textview.omn-composer-text > text {
 /* Chips */
 
 .omn-chip {
-  background: alpha(currentColor, 0.08);
+  background: @palette_elevated;
   border-radius: 99px;
+  box-shadow: inset 0 0 0 1px @palette_border;
 }
 
 .omn-chip button {
@@ -441,7 +464,7 @@ textview.omn-composer-text > text {
 }
 
 .omn-chip button:hover {
-  background: alpha(currentColor, 0.08);
+  background: @palette_hover;
 }
 
 .omn-chip.removable button:first-child {
@@ -454,8 +477,13 @@ textview.omn-composer-text > text {
 }
 
 .omn-chip.selected {
-  background: alpha(@accent_bg_color, 0.2);
-  color: @accent_color;
+  background: mix(@palette_elevated, @palette_accent, 0.12);
+  box-shadow: inset 0 0 0 1px mix(@palette_elevated, @palette_accent, 0.55);
+  color: @palette_accent;
+}
+
+.omn-chip.selected button:hover {
+  background: mix(@palette_elevated, @palette_accent, 0.06);
 }
 
 /* Pictures, code and waiting shapes */
@@ -485,7 +513,7 @@ textview.omn-composer-text > text {
 
 .omn-shimmer {
   animation: shimmer 1.6s ease-in-out infinite;
-  background: alpha(currentColor, 0.1);
+  background: @palette_selected;
   border-radius: 6px;
 }
 
@@ -498,8 +526,9 @@ textview.omn-composer-text > text {
 }
 
 .omn-code {
-  background: alpha(currentColor, 0.06);
+  background: @palette_surface;
   border-radius: 9px;
+  box-shadow: inset 0 0 0 1px @palette_border;
   padding: 10px 12px;
 }
 
@@ -507,10 +536,11 @@ textview.omn-composer-text > text {
   padding-bottom: 4px;
 }
 
+/* A camera reads a code best in black on white, whatever the theme. */
 .omn-qr {
-  background: #ffffff;
+  background: white;
   border-radius: 12px;
-  color: #000000;
+  color: black;
   padding: 12px;
 }
 
@@ -533,14 +563,14 @@ textview.omn-composer-text > text {
 }
 
 .omn-spoken {
-  background: alpha(currentColor, 0.08);
+  background: @palette_selected;
   border-left: 3px solid transparent;
   border-radius: 12px;
   padding: 7px 12px;
 }
 
 .omn-spoken.own {
-  background: alpha(@omnesis_blue, 0.16);
+  background: mix(@palette_elevated, @palette_accent, 0.18);
 }
 
 .omn-block-heading {
@@ -548,23 +578,23 @@ textview.omn-composer-text > text {
 }
 
 .omn-quote {
-  border-left: 3px solid alpha(currentColor, 0.2);
+  border-left: 3px solid @palette_decorative;
   padding-left: 12px;
 }
 
 .omn-rich-table {
-  background: alpha(currentColor, 0.12);
+  background: @palette_border;
   border-radius: 9px;
 }
 
 .omn-table-head {
-  background: mix(@window_bg_color, @window_fg_color, 0.06);
+  background: @palette_surface;
   font-weight: bold;
   padding: 7px 10px;
 }
 
 .omn-table-cell {
-  background: @window_bg_color;
+  background: @palette_elevated;
   padding: 7px 10px;
 }
 
@@ -576,7 +606,7 @@ textview.omn-composer-text > text {
 }
 
 .omn-meter-rest {
-  background: alpha(currentColor, 0.1);
+  background: @palette_selected;
 }
 
 .omn-legend {
@@ -593,64 +623,65 @@ textview.omn-composer-text > text {
 }
 
 .omn-part-0 {
-  background: #3584e4;
+  background: @palette_accent;
 }
 
 .omn-part-1 {
-  background: #2190a4;
+  background: @palette_mint;
 }
 
 .omn-part-2 {
-  background: #3a944a;
+  background: @palette_warning;
 }
 
 .omn-part-3 {
-  background: #c88800;
+  background: @palette_violet;
 }
 
 .omn-part-4 {
-  background: #ed5b00;
+  background: @palette_rose;
 }
 
 .omn-part-5 {
-  background: #9141ac;
+  background: @palette_tertiary;
 }
 
 .omn-part-quiet {
-  background: alpha(currentColor, 0.3);
+  background: @palette_decorative;
 }
 
 .omn-part-accent {
-  background: @accent_bg_color;
+  background: @palette_accent;
 }
 
 .omn-part-success {
-  background: @success_bg_color;
+  background: @palette_success;
 }
 
 .omn-part-warning {
-  background: @warning_bg_color;
+  background: @palette_warning;
 }
 
 .omn-part-danger {
-  background: @error_bg_color;
+  background: @palette_danger;
 }
 
 .omn-bar {
-  background: @accent_bg_color;
+  background: @palette_accent;
   border-radius: 3px 3px 0 0;
 }
 
 .omn-bar-removed {
-  background: alpha(currentColor, 0.2);
+  background: @palette_decorative;
   border-radius: 3px 3px 0 0;
 }
 
 /* Changes in a text */
 
 .omn-diff {
-  background: alpha(currentColor, 0.04);
+  background: @palette_surface;
   border-radius: 9px;
+  box-shadow: inset 0 0 0 1px @palette_border;
   padding: 6px 0;
 }
 
@@ -659,15 +690,15 @@ textview.omn-composer-text > text {
 }
 
 .omn-diff-line.added {
-  background: alpha(@success_bg_color, 0.18);
+  background: mix(@palette_elevated, @palette_success, 0.16);
 }
 
 .omn-diff-line.removed {
-  background: alpha(@error_bg_color, 0.14);
+  background: @palette_danger_surface;
 }
 
 .omn-diff-line.gap {
-  color: alpha(currentColor, 0.5);
+  color: @palette_tertiary;
   padding: 6px 12px;
 }
 
@@ -679,7 +710,7 @@ textview.omn-composer-text > text {
 }
 
 .omn-table > row {
-  border-bottom: 1px solid alpha(currentColor, 0.08);
+  border-bottom: 1px solid @palette_separator;
   min-height: 40px;
   padding: 4px 12px;
 }
@@ -689,11 +720,11 @@ textview.omn-composer-text > text {
 }
 
 .omn-table > row.activatable:hover {
-  background: alpha(currentColor, 0.04);
+  background: @palette_row_hover;
 }
 
 .omn-table-header {
-  border-bottom: 1px solid alpha(currentColor, 0.12);
+  border-bottom: 1px solid @palette_separator;
   padding: 6px 12px;
 }
 
@@ -705,7 +736,7 @@ textview.omn-composer-text > text {
 .omn-cell-link {
   background: none;
   box-shadow: none;
-  color: @accent_color;
+  color: @palette_accent;
   font-weight: normal;
   min-height: 0;
   min-width: 0;
@@ -726,7 +757,7 @@ textview.omn-composer-text > text {
 }
 
 .omn-timeline-children {
-  border-left: 1px solid alpha(currentColor, 0.15);
+  border-left: 1px solid @palette_border;
   margin-left: 24px;
   padding-left: 6px;
 }
@@ -738,7 +769,7 @@ textview.omn-composer-text > text {
 }
 
 .omn-user-bubble {
-  background: alpha(@omnesis_blue, 0.16);
+  background: mix(@palette_canvas, @palette_accent, 0.1);
   border-radius: 16px;
   padding: 10px 14px;
 }
@@ -748,8 +779,9 @@ textview.omn-composer-text > text {
 }
 
 .omn-attachment {
-  background: alpha(currentColor, 0.07);
+  background: @palette_surface;
   border-radius: 9px;
+  box-shadow: inset 0 0 0 1px @palette_border;
 }
 
 .omn-attachment button {
@@ -760,7 +792,7 @@ textview.omn-composer-text > text {
 }
 
 .omn-attachment.failed {
-  background: alpha(@error_bg_color, 0.14);
+  background: @palette_danger_surface;
 }
 
 .omn-attachment-preview {
@@ -788,7 +820,7 @@ textview.omn-composer-text > text {
 
 .omn-thinking-dot {
   animation: think 1.3s ease-in-out infinite;
-  background: alpha(currentColor, 0.6);
+  background: @palette_accent;
   border-radius: 99px;
   min-height: 7px;
   min-width: 7px;
@@ -813,7 +845,7 @@ textview.omn-composer-text > text {
 }
 
 .omn-activity-children {
-  border-left: 1px solid alpha(currentColor, 0.15);
+  border-left: 1px solid @palette_border;
   margin-left: 14px;
   padding-left: 12px;
 }
@@ -824,14 +856,14 @@ textview.omn-composer-text > text {
 }
 
 .omn-composer {
-  background: @card_bg_color;
+  background: @palette_elevated;
   border-radius: 18px;
-  box-shadow: 0 0 0 1px alpha(currentColor, 0.14);
+  box-shadow: 0 0 0 1px @palette_border;
   padding: 6px;
 }
 
 .omn-composer:focus-within {
-  box-shadow: 0 0 0 2px alpha(@accent_color, 0.6);
+  box-shadow: 0 0 0 2px @palette_accent;
 }
 
 .omn-composer-text,
@@ -849,6 +881,10 @@ textview.omn-composer-text > text {
   min-height: 12px;
 }
 
+.omn-landing .omn-composer {
+  background: @palette_landing_composer;
+}
+
 .omn-landing .omn-composer-text {
   min-height: 48px;
 }
@@ -858,34 +894,9 @@ textview.omn-composer-text > text {
 }
 
 .omn-recording {
-  color: @error_color;
+  color: @palette_danger;
 }
 
 .omn-drop:drop(active) {
-  box-shadow: 0 0 0 2px @accent_color;
-}
-
-/* High contrast: edges instead of tints */
-
-.hc .omn-count,
-.hc .omn-badge,
-.hc .omn-chip,
-.hc .omn-code,
-.hc .omn-user-bubble,
-.hc .omn-status-card,
-.hc .omn-attachment,
-.hc .omn-composer,
-.hc .omn-diff,
-.hc .omn-meter {
-  box-shadow: 0 0 0 1px alpha(currentColor, 0.6);
-}
-
-.hc .omn-tertiary,
-.hc .omn-tone-secondary {
-  color: inherit;
-  opacity: 0.9;
-}
-
-.hc row.omn-chosen-row {
-  box-shadow: inset 0 0 0 2px @accent_color;
+  box-shadow: 0 0 0 2px @palette_accent;
 }

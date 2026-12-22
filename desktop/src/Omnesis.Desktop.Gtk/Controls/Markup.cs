@@ -13,8 +13,8 @@ internal static class Markup
     private const char ThinSpace = '\u2009';
     private const char JoinSpace = '\u202f';
 
-    /// <param name="colorOf">The colour of a tone in the current appearance, or null to leave it alone.</param>
-    public static string From(IReadOnlyList<Span> spans, Func<TextTone, string?> colorOf)
+    /// <param name="colorOf">Looks a colour of the style sheet up in the current appearance.</param>
+    public static string From(IReadOnlyList<Span> spans, Func<string, string> colorOf)
     {
         StringBuilder markup = new();
         foreach (Span span in spans) Append(markup, span, colorOf);
@@ -44,22 +44,17 @@ internal static class Markup
         return escaped.ToString();
     }
 
-    private static void Append(StringBuilder markup, Span span, Func<TextTone, string?> colorOf)
+    private static void Append(StringBuilder markup, Span span, Func<string, string> colorOf)
     {
         bool citation = span.Citation == true;
         List<string> attributes = [];
         if (span.Bold == true) attributes.Add("weight=\"bold\"");
         if (span.Italic == true) attributes.Add("style=\"italic\"");
         if (span.Strike == true) attributes.Add("strikethrough=\"true\"");
-        if (span.Code == true) attributes.Add("font_family=\"monospace\" size=\"92%\" background=\"#808080\" background_alpha=\"18%\"");
-        if (span.Highlight == true) attributes.Add("background=\"#f5c211\" background_alpha=\"32%\"");
-        if (citation) attributes.Add("size=\"70%\" rise=\"3pt\" weight=\"bold\" underline=\"none\" background=\"#4f7fd9\" background_alpha=\"22%\"");
-        if (span.Tone is { } tone)
-        {
-            if (colorOf(tone) is { } color) attributes.Add($"foreground=\"{color}\"");
-            else if (tone == TextTone.Secondary) attributes.Add("alpha=\"65%\"");
-            else if (tone == TextTone.Tertiary) attributes.Add("alpha=\"50%\"");
-        }
+        if (span.Code == true) attributes.Add($"font_family=\"monospace\" size=\"92%\" background=\"{colorOf("palette_selected")}\"");
+        if (span.Highlight == true) attributes.Add($"background=\"{colorOf("palette_accent")}\" background_alpha=\"16%\"");
+        if (citation) attributes.Add($"size=\"70%\" rise=\"3pt\" weight=\"bold\" underline=\"none\" background=\"{colorOf("palette_accent")}\" background_alpha=\"10%\"");
+        if (span.Tone is { } tone && Tones.ColorOf(tone) is { } name) attributes.Add($"foreground=\"{colorOf(name)}\"");
 
         string text = Escape(span.Text);
         if (citation) text = $"{ThinSpace}{text}{ThinSpace}";

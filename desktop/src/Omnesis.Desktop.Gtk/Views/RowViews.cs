@@ -124,7 +124,6 @@ internal sealed class RowView : GtkView<RowProps>
             : Markup.Escape(shown.Subtitle ?? ""));
         if (linked || shown.SubtitleSpans?.Any(span => span.Link is not null) != true || SubtitleOf(row) is not { } label) return;
         linked = true;
-        label.AddCssClass("omn-linked");
         label.OnActivateLink += (_, link) =>
         {
             events.Link(link.Uri);
