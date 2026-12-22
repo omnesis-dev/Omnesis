@@ -158,6 +158,18 @@ export function isDownloadableMedia(m: StoredMessage): boolean {
   );
 }
 
+/**
+ * SQL: whether a row holds no content, as when a message could not be decrypted
+ * on arrival. Another copy of the same message may hold what it lacks.
+ */
+const CONTENTLESS = (table: string): string =>
+  `(${table}.type IN ('system', 'unknown') AND ${table}.text = '')`;
+
+/** The same test on a row already read. */
+function isContentless(row: MessageRow): boolean {
+  return (row.type === "system" || row.type === "unknown") && row.text === "";
+}
+
 /** UTC `YYYY-MM-DD` for a unix-seconds timestamp (matches SQLite `strftime(... 'unixepoch')`). */
 function messageDate(timestamp: number): string {
   return new Date(timestamp * 1000).toISOString().split("T")[0];
@@ -173,6 +185,8 @@ export interface MessageLocation {
   /** Unix seconds. */
   timestamp: number;
   fromMe: boolean;
+  /** The id the message is filed under, when it is not the chat id asked about. */
+  chatJid?: string;
 }
 
 /** Parse a stored JID list, treating a torn or foreign value as no list. */
@@ -487,6 +501,7 @@ export interface MediaHealthStats {
 
 interface MessageRow {
   chat_jid: string;
+  address_jid: string | null;
   id: string;
   sender_jid: string;
   sender_name: string;
@@ -533,6 +548,13 @@ interface MessageRow {
  * next `sync()` proves which days actually landed and only then clears their
  * dirty rows. A failed/rejected POST leaves the cursor un-advanced and the days
  * re-emit (idempotent via gateway content-hash dedup).
+ *
+ * One person, two chat ids: WhatsApp addresses a one-to-one chat by phone JID or
+ * by LID, and may deliver the same message under either (a new link re-sends
+ * history under one id that arrived live under the other). A message is stored
+ * once, and a day of the conversation sits under one id; see `filedChatJid`.
+ * Days already stored keep their id, because day documents, the citations to
+ * them and saved filters all name it.
  */
 export class MessageStore {
   private db: Db;
@@ -545,6 +567,10 @@ export class MessageStore {
   private _lidPhoneMap = new Map<string, string>();
   /** LIDs seen mapping to >1 phone — untrusted, never resolved to a phone. */
   private _contestedLids = new Set<string>();
+  /** E.164 phone → the LIDs mapped to it. Two LIDs on one phone link nothing. */
+  private lidsByPhone = new Map<string, Set<string>>();
+  /** E.164 phone → the phone-keyed one-to-one chats known for it. */
+  private phoneChatsByPhone = new Map<string, Set<string>>();
 
   /** Monotonic counter backing `dirty_days.emit_seq`; persisted in `meta`. */
   private emitSeqCounter = 0;
@@ -573,6 +599,8 @@ export class MessageStore {
     markDeleted: Database.Statement;
     updateText: Database.Statement;
     messageTs: Database.Statement;
+    dayHasMessages: Database.Statement;
+    chatHasMessages: Database.Statement;
     quotingDays: Database.Statement;
     upsertDirty: Database.Statement;
     markChatDaysDirty: Database.Statement;
@@ -611,6 +639,7 @@ export class MessageStore {
     this.maybeMigrateFromJson();
     this.loadMetadata();
     this.emitSeqCounter = this.computeEmitSeqHighWater();
+    this.mergeStoredSplitDays();
   }
 
   /** Open the DB with resilient corrupt-file quarantine. */
@@ -716,6 +745,7 @@ export class MessageStore {
         media_last_attempt INTEGER,
         media_next_attempt INTEGER,
         media_last_error TEXT,
+        address_jid TEXT,
         PRIMARY KEY (chat_jid, id)
       );
       CREATE INDEX IF NOT EXISTS messages_by_chat_ts ON messages(chat_jid, ts);
@@ -814,12 +844,15 @@ export class MessageStore {
     }
 
     // What an item declaration needs beyond the rendered text: the quoted
-    // message's id, the mentioned JIDs and whether the text was edited. Rows
-    // stored before these columns existed carry none of them.
+    // message's id, the mentioned JIDs and whether the text was edited; and the
+    // id a message was addressed by. Rows stored before these columns existed
+    // carry none of them.
     const itemCols: [string, string][] = [
       ["quoted_id", "TEXT"],
       ["mentioned_json", "TEXT"],
       ["edited", "INTEGER NOT NULL DEFAULT 0"],
+      // The chat id WhatsApp used, on a message filed under the other one.
+      ["address_jid", "TEXT"],
     ];
     for (const [name, decl] of itemCols) {
       if (!cols.has(name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${decl}`);
@@ -852,34 +885,53 @@ export class MessageStore {
     this.stmts = {
       // `media_state` / `media_next_attempt` are set on INSERT (so new
       // downloadable media starts `pending`, due immediately) but deliberately
-      // left OUT of the DO UPDATE SET clause: a re-delivery / edit of an existing
+      // kept by the DO UPDATE SET clause: a re-delivery / edit of an existing
       // message must NOT reset its media lifecycle (that's owned by
-      // `recordMediaOutcome` / `resetMediaForResync`).
+      // `recordMediaOutcome` / `resetMediaForResync`), except when the stored
+      // copy had no content to process. Re-sent history is often poorer than
+      // what arrived live, so it fills gaps and never blanks a stored field,
+      // nor undoes an edit or a deletion.
       insertMessage: this.db.prepare(`
         INSERT INTO messages (chat_jid, id, sender_jid, sender_name, from_me, ts, type, text,
           media_json, reaction_emoji, reaction_target_id, quoted_text, quoted_sender, quoted_id,
-          mentioned_json, edited, deleted, media_state, media_next_attempt)
+          mentioned_json, edited, deleted, media_state, media_next_attempt, address_jid)
         VALUES (@chat_jid, @id, @sender_jid, @sender_name, @from_me, @ts, @type, @text,
           @media_json, @reaction_emoji, @reaction_target_id, @quoted_text, @quoted_sender, @quoted_id,
-          @mentioned_json, @edited, @deleted, @media_state, @media_next_attempt)
+          @mentioned_json, @edited, @deleted, @media_state, @media_next_attempt, @address_jid)
         ON CONFLICT(chat_jid, id) DO UPDATE SET
-          sender_jid = excluded.sender_jid, sender_name = excluded.sender_name,
-          from_me = excluded.from_me, ts = excluded.ts, type = excluded.type, text = excluded.text,
-          media_json = excluded.media_json, reaction_emoji = excluded.reaction_emoji,
-          reaction_target_id = excluded.reaction_target_id, quoted_text = excluded.quoted_text,
-          quoted_sender = excluded.quoted_sender, quoted_id = excluded.quoted_id,
-          mentioned_json = excluded.mentioned_json,
-          edited = MAX(messages.edited, excluded.edited), deleted = excluded.deleted
+          sender_jid = excluded.sender_jid,
+          sender_name = COALESCE(NULLIF(excluded.sender_name, ''), messages.sender_name),
+          from_me = excluded.from_me, ts = excluded.ts,
+          type = CASE WHEN ${CONTENTLESS("excluded")} THEN messages.type ELSE excluded.type END,
+          text = CASE WHEN ${CONTENTLESS("excluded")}
+            OR (messages.edited = 1 AND excluded.edited = 0)
+            THEN messages.text ELSE excluded.text END,
+          media_state = CASE WHEN ${CONTENTLESS("messages")}
+            THEN excluded.media_state ELSE messages.media_state END,
+          media_next_attempt = CASE WHEN ${CONTENTLESS("messages")}
+            THEN excluded.media_next_attempt ELSE messages.media_next_attempt END,
+          address_jid = CASE WHEN excluded.media_json IS NULL
+            THEN messages.address_jid ELSE excluded.address_jid END,
+          media_json = COALESCE(excluded.media_json, messages.media_json),
+          reaction_emoji = CASE WHEN ${CONTENTLESS("excluded")}
+            THEN messages.reaction_emoji ELSE excluded.reaction_emoji END,
+          reaction_target_id = COALESCE(excluded.reaction_target_id, messages.reaction_target_id),
+          quoted_text = COALESCE(excluded.quoted_text, messages.quoted_text),
+          quoted_sender = COALESCE(excluded.quoted_sender, messages.quoted_sender),
+          quoted_id = COALESCE(excluded.quoted_id, messages.quoted_id),
+          mentioned_json = COALESCE(excluded.mentioned_json, messages.mentioned_json),
+          edited = MAX(messages.edited, excluded.edited),
+          deleted = MAX(messages.deleted, excluded.deleted)
       `),
       // Insert-if-absent for the backup import: a colliding id is left
       // untouched so a sparse imported row never clobbers a richer live row.
       insertMessageIfAbsent: this.db.prepare(`
         INSERT INTO messages (chat_jid, id, sender_jid, sender_name, from_me, ts, type, text,
           media_json, reaction_emoji, reaction_target_id, quoted_text, quoted_sender, quoted_id,
-          mentioned_json, edited, deleted, media_state, media_next_attempt)
+          mentioned_json, edited, deleted, media_state, media_next_attempt, address_jid)
         VALUES (@chat_jid, @id, @sender_jid, @sender_name, @from_me, @ts, @type, @text,
           @media_json, @reaction_emoji, @reaction_target_id, @quoted_text, @quoted_sender, @quoted_id,
-          @mentioned_json, @edited, @deleted, @media_state, @media_next_attempt)
+          @mentioned_json, @edited, @deleted, @media_state, @media_next_attempt, @address_jid)
         ON CONFLICT(chat_jid, id) DO NOTHING
       `),
       markDeleted: this.db.prepare(`UPDATE messages SET deleted = 1 WHERE chat_jid = ? AND id = ?`),
@@ -887,6 +939,10 @@ export class MessageStore {
         `UPDATE messages SET text = ?, edited = 1 WHERE chat_jid = ? AND id = ?`,
       ),
       messageTs: this.db.prepare(`SELECT ts FROM messages WHERE chat_jid = ? AND id = ?`),
+      dayHasMessages: this.db.prepare(
+        `SELECT 1 FROM messages WHERE chat_jid = ? AND ts >= ? AND ts < ? LIMIT 1`,
+      ),
+      chatHasMessages: this.db.prepare(`SELECT 1 FROM messages WHERE chat_jid = ? LIMIT 1`),
       quotingDays: this.db.prepare(`
         SELECT DISTINCT strftime('%Y-%m-%d', ts, 'unixepoch') AS date
         FROM messages WHERE chat_jid = ? AND quoted_id = ? AND deleted = 0
@@ -940,6 +996,7 @@ export class MessageStore {
   private loadMetadata(): void {
     for (const row of this.db.prepare(`SELECT * FROM chats`).all() as Record<string, unknown>[]) {
       this.chats.set(row.jid as string, this.rowToChat(row));
+      this.indexPhoneChat(row.jid as string);
     }
     for (const row of this.db.prepare(`SELECT * FROM contacts`).all() as Record<
       string,
@@ -966,6 +1023,7 @@ export class MessageStore {
     }[]) {
       if (this._contestedLids.has(row.lid)) continue; // untrusted — no phone
       this._lidPhoneMap.set(row.lid, row.phone);
+      this.indexLid(row.lid, row.phone);
     }
   }
 
@@ -1139,6 +1197,7 @@ export class MessageStore {
     if (this.chats.has(jid)) return;
     const stub: StoredChat = { jid, name: jid, isGroup: jid.endsWith("@g.us") };
     this.chats.set(jid, stub);
+    this.indexPhoneChat(jid);
     this.writeChat(stub);
   }
 
@@ -1152,6 +1211,7 @@ export class MessageStore {
     const downloadable = isDownloadableMedia(m);
     return {
       chat_jid: m.chatJid,
+      address_jid: m.addressJid ?? null,
       id: m.id,
       sender_jid: m.senderJid,
       sender_name: m.senderName,
@@ -1181,16 +1241,244 @@ export class MessageStore {
    * declare. Caller owns the transaction.
    */
   private markQuotingDaysDirty(chatJid: string, messageId: string): void {
-    const rows = this.stmts.quotingDays.all(chatJid, messageId) as { date: string }[];
-    for (const { date } of rows) this.markDirtyRow(chatJid, date);
+    for (const jid of this.chatIdentities(chatJid)) {
+      const rows = this.stmts.quotingDays.all(jid, messageId) as { date: string }[];
+      for (const { date } of rows) this.markDirtyRow(jid, date);
+    }
+  }
+
+  // ───────────────────────── one person, two chat ids ────────────────────────
+
+  private indexPhoneChat(jid: string): void {
+    if (!jid.endsWith("@s.whatsapp.net")) return;
+    const phone = pnToE164(jid);
+    if (!phone) return;
+    const chats = this.phoneChatsByPhone.get(phone);
+    if (chats) chats.add(jid);
+    else this.phoneChatsByPhone.set(phone, new Set([jid]));
+  }
+
+  private indexLid(lid: string, phone: string): void {
+    const lids = this.lidsByPhone.get(phone);
+    if (lids) lids.add(lid);
+    else this.lidsByPhone.set(phone, new Set([lid]));
+  }
+
+  /**
+   * Every id the chat behind `chatJid` can be filed under, `chatJid` first. A
+   * one-to-one chat's LID and phone JID are linked by the LID-to-phone map,
+   * comparing phones in E.164 because a phone JID can spell a number
+   * differently. Nothing is linked for a contested LID, or for a phone with two
+   * LIDs: a reassigned number must not put two people in one conversation.
+   */
+  private chatIdentities(chatJid: string): string[] {
+    const isLid = chatJid.endsWith("@lid");
+    if (!isLid && !chatJid.endsWith("@s.whatsapp.net")) return [chatJid];
+    const phone = isLid ? this._lidPhoneMap.get(bareLid(chatJid)) : pnToE164(chatJid);
+    const lids = phone ? this.lidsByPhone.get(phone) : undefined;
+    if (!phone || lids?.size !== 1) return [chatJid];
+    const [lid] = lids;
+    return [...new Set([chatJid, `${lid}@lid`, ...(this.phoneChatsByPhone.get(phone) ?? [])])];
+  }
+
+  /** The id a stored message is filed under, whichever of its chat's ids is asked with. */
+  private storedChatJid(chatJid: string, id: string): string | undefined {
+    return this.chatIdentities(chatJid).find((jid) => this.stmts.messageTs.get(jid, id));
+  }
+
+  /**
+   * The chat id to file an arriving message under: where the message already
+   * is, else the id its day is under, else an id the conversation already
+   * uses, the one WhatsApp addressed first.
+   */
+  private filedChatJid(m: StoredMessage): string {
+    const identities = this.chatIdentities(m.chatJid);
+    if (identities.length === 1) return m.chatJid;
+    const [start, end] = dayRange(messageDate(m.timestamp));
+    return (
+      identities.find((jid) => this.stmts.messageTs.get(jid, m.id)) ??
+      identities.find((jid) => this.stmts.dayHasMessages.get(jid, start, end)) ??
+      identities.find((jid) => this.stmts.chatHasMessages.get(jid)) ??
+      m.chatJid
+    );
+  }
+
+  /** `m` as it is stored: under its filed chat id, remembering the id WhatsApp used. */
+  private filed(m: StoredMessage): StoredMessage {
+    const chatJid = this.filedChatJid(m);
+    if (chatJid === m.chatJid) return m;
+    return {
+      ...m,
+      chatJid,
+      // In a one-to-one chat the sender is given as the chat itself.
+      senderJid: m.senderJid === m.chatJid ? chatJid : m.senderJid,
+      addressJid: m.chatJid,
+    };
+  }
+
+  /**
+   * One pass over an archive written before messages were filed by person.
+   * Later splits can only come from a mapping learned after its messages, which
+   * `recordLidPhone` handles.
+   */
+  private mergeStoredSplitDays(): void {
+    if (this.getMeta("split_days_merged") === "1") return;
+    this.db.transaction(() => {
+      let merged = 0;
+      for (const lid of this._lidPhoneMap.keys()) merged += this.mergeSplitDays(`${lid}@lid`);
+      this.setMeta("split_days_merged", "1");
+      if (merged > 0) log.info(`Merged ${merged} chat days stored under two ids of one person`);
+    })();
+  }
+
+  /**
+   * Bring every day stored under more than one id of a chat under one of them.
+   * The id whose copy was stored first stays: its document is the one other
+   * records point at, and its attachments are extracted. The other id's day is
+   * marked dirty and, now empty, drains as a deletion. Returns the days merged.
+   */
+  private mergeSplitDays(chatJid: string): number {
+    const [first, ...others] = this.chatIdentities(chatJid);
+    let merged = 0;
+    others.forEach((other, index) => {
+      for (const jid of [first, ...others.slice(0, index)])
+        merged += this.mergeSharedDays(jid, other);
+    });
+    return merged;
+  }
+
+  private mergeSharedDays(a: string, b: string): number {
+    if (!this.stmts.chatHasMessages.get(a) || !this.stmts.chatHasMessages.get(b)) return 0;
+    const days = this.db
+      .prepare(
+        `SELECT strftime('%Y-%m-%d', ts, 'unixepoch') AS date FROM messages WHERE chat_jid = ?
+         INTERSECT
+         SELECT strftime('%Y-%m-%d', ts, 'unixepoch') FROM messages WHERE chat_jid = ?`,
+      )
+      .all(a, b) as { date: string }[];
+    const oldest = this.db.prepare(
+      `SELECT chat_jid FROM messages
+       WHERE chat_jid IN (?, ?) AND ts >= ? AND ts < ? ORDER BY rowid LIMIT 1`,
+    );
+    for (const { date } of days) {
+      const row = oldest.get(a, b, ...dayRange(date)) as { chat_jid: string };
+      this.moveDay(row.chat_jid === a ? b : a, row.chat_jid, date);
+    }
+    return days.length;
+  }
+
+  private moveDay(from: string, to: string, date: string): void {
+    const read = this.db.prepare(`SELECT * FROM messages WHERE chat_jid = ? AND id = ?`);
+    const rows = this.db
+      .prepare(`SELECT * FROM messages WHERE chat_jid = ? AND ts >= ? AND ts < ?`)
+      .all(from, ...dayRange(date)) as MessageRow[];
+    for (const row of rows) {
+      const kept = read.get(to, row.id) as MessageRow | undefined;
+      if (kept) {
+        this.foldDuplicate(kept, row);
+        this.markDirtyRow(to, messageDate(kept.ts));
+      } else this.moveMessage(row, to);
+      this.markQuotingDaysDirty(to, row.id);
+    }
+    this.markDirtyRow(from, date);
+    this.markDirtyRow(to, date);
+  }
+
+  private moveMessage(row: MessageRow, to: string): void {
+    this.db
+      .prepare(
+        `UPDATE messages SET chat_jid = @to, address_jid = COALESCE(address_jid, chat_jid),
+           sender_jid = CASE WHEN sender_jid = chat_jid THEN @to ELSE sender_jid END
+         WHERE chat_jid = @from AND id = @id`,
+      )
+      .run({ to, from: row.chat_jid, id: row.id });
+    // The text extracted from an attachment lives only in a document under the
+    // day that is going away, so it is extracted again under this one.
+    if (row.type !== "audio" && row.media_state === "done") this.requeueMedia(to, row.id);
+  }
+
+  /**
+   * Fold a second copy of a message into the one that stays. Each fills what
+   * the other lacks: content, a sender's name, the message quoted. A
+   * transcript, an edit and a deletion survive from either copy; media still
+   * unread on the copy that stays takes the other's outcome or its fresher keys.
+   */
+  private foldDuplicate(kept: MessageRow, copy: MessageRow): void {
+    const key = { chat: kept.chat_jid, id: kept.id };
+    const content = isContentless(kept) ? copy : kept;
+    this.db
+      .prepare(
+        `UPDATE messages SET type = @type, text = @text, edited = @edited, deleted = @deleted,
+           sender_name = @sender_name, media_json = @media_json,
+           reaction_emoji = @reaction_emoji, reaction_target_id = @reaction_target_id,
+           quoted_text = @quoted_text, quoted_sender = @quoted_sender, quoted_id = @quoted_id,
+           mentioned_json = @mentioned_json
+         WHERE chat_jid = @chat AND id = @id`,
+      )
+      .run({
+        ...key,
+        type: content.type,
+        text: copy.edited && !kept.edited ? copy.text : content.text,
+        edited: Math.max(kept.edited, copy.edited),
+        deleted: Math.max(kept.deleted, copy.deleted),
+        sender_name: kept.sender_name || copy.sender_name,
+        media_json: kept.media_json ?? copy.media_json,
+        reaction_emoji: content.reaction_emoji,
+        reaction_target_id: content.reaction_target_id,
+        quoted_text: kept.quoted_text ?? copy.quoted_text,
+        quoted_sender: kept.quoted_sender ?? copy.quoted_sender,
+        quoted_id: kept.quoted_id ?? copy.quoted_id,
+        mentioned_json: kept.mentioned_json ?? copy.mentioned_json,
+      });
+    const settled =
+      kept.transcript !== null || kept.media_state === "done" || kept.media_state === "empty";
+    if (!settled && (copy.transcript !== null || copy.media_state === "empty")) {
+      this.db
+        .prepare(
+          `UPDATE messages SET transcript = @transcript, media_state = @state,
+             media_next_attempt = NULL, media_last_error = NULL
+           WHERE chat_jid = @chat AND id = @id`,
+        )
+        .run({
+          ...key,
+          transcript: copy.transcript,
+          state: copy.media_state === "empty" || copy.transcript === "" ? "empty" : "done",
+        });
+    } else if (
+      !settled &&
+      kept.media_state !== "pending" &&
+      (copy.media_state === "pending" || copy.media_state === "done")
+    ) {
+      this.db
+        .prepare(
+          `UPDATE messages SET media_json = @media, address_jid = @address
+           WHERE chat_jid = @chat AND id = @id`,
+        )
+        .run({ ...key, media: copy.media_json, address: copy.address_jid ?? copy.chat_jid });
+      this.requeueMedia(kept.chat_jid, kept.id);
+    }
+    this.db
+      .prepare(`DELETE FROM messages WHERE chat_jid = ? AND id = ?`)
+      .run(copy.chat_jid, copy.id);
+  }
+
+  private requeueMedia(chatJid: string, id: string): void {
+    this.db
+      .prepare(
+        `UPDATE messages SET media_state = 'pending', media_attempts = 0,
+           media_next_attempt = 0, media_last_error = NULL
+         WHERE chat_jid = ? AND id = ?`,
+      )
+      .run(chatJid, id);
   }
 
   /**
    * Upsert one message row and mark its day dirty. A message stored under
    * another day leaves that day too, so that day is marked as well and stops
-   * rendering it. Caller owns the transaction.
+   * rendering it. Returns the message as filed. Caller owns the transaction.
    */
-  private writeMessage(m: StoredMessage): void {
+  private writeMessage(received: StoredMessage): StoredMessage {
+    const m = this.filed(received);
     this.ensureChat(m.chatJid);
     const before = this.stmts.messageTs.get(m.chatJid, m.id) as { ts: number } | undefined;
     this.stmts.insertMessage.run(this.messageParams(m));
@@ -1200,27 +1488,30 @@ export class MessageStore {
     }
     this.markDirtyRow(m.chatJid, date);
     this.markQuotingDaysDirty(m.chatJid, m.id);
+    return m;
   }
 
-  addMessages(msgs: StoredMessage[]): void {
-    if (msgs.length === 0) return;
-    const tx = this.db.transaction((batch: StoredMessage[]) => {
-      for (const m of batch) this.writeMessage(m);
-    });
-    tx(msgs);
+  /** Store messages, returning each as it was filed (see `filedChatJid`). */
+  addMessages(msgs: StoredMessage[]): StoredMessage[] {
+    if (msgs.length === 0) return [];
+    const tx = this.db.transaction((batch: StoredMessage[]) =>
+      batch.map((m) => this.writeMessage(m)),
+    );
+    const filed = tx(msgs);
     log.debug(`Stored ${msgs.length} messages`);
     this.changeHandler?.();
     // New downloadable media enters `pending` due now — arm the wake timer as a
     // backstop in case the push-triggered sync is delayed behind a long drain.
     this.scheduleNextMediaRetry();
+    return filed;
   }
 
   /**
    * Bulk-import messages from an external archive (the backup import),
    * reporting how many were new (`imported`) vs already present (`merged`),
-   * keyed on the stable `(chat_jid, id)`. Uses insert-if-absent so an imported
-   * row **never overwrites** a richer live-synced row (live carries media keys
-   * the backup lacks); a colliding id is left untouched and counted as `merged`.
+   * keyed on the message id within its chat, whichever id the chat goes by.
+   * Uses insert-if-absent so an imported row **never overwrites** a richer
+   * live-synced row (live carries media keys the backup lacks); a colliding id is left untouched and counted as `merged`.
    * Only newly-inserted rows mark their day dirty. Idempotent: re-importing the
    * same archive yields `imported: 0`.
    */
@@ -1229,7 +1520,8 @@ export class MessageStore {
     let imported = 0;
     let merged = 0;
     const tx = this.db.transaction((batch: StoredMessage[]) => {
-      for (const m of batch) {
+      for (const received of batch) {
+        const m = this.filed(received);
         this.ensureChat(m.chatJid);
         const info = this.stmts.insertMessageIfAbsent.run(this.messageParams(m));
         if (info.changes > 0) {
@@ -1278,6 +1570,7 @@ export class MessageStore {
                 parentCommunityJid: chat.parentCommunityJid ?? existing?.parentCommunityJid,
               };
         this.chats.set(chat.jid, next);
+        this.indexPhoneChat(chat.jid);
         this.writeChat(next);
       }
     });
@@ -1431,6 +1724,7 @@ export class MessageStore {
     if (existing !== undefined && existing !== phone) {
       this._contestedLids.add(lidUser);
       this._lidPhoneMap.delete(lidUser);
+      this.lidsByPhone.get(existing)?.delete(lidUser);
       this.stmts.deleteLid.run(lidUser);
       this.stmts.insertContested.run(lidUser);
       log.warn(`Contested WhatsApp LID ${lidUser}: maps to >1 phone — emitting LID-only`);
@@ -1438,6 +1732,15 @@ export class MessageStore {
     }
     this._lidPhoneMap.set(lidUser, phone);
     this.stmts.upsertLid.run(lidUser, phone);
+    if (existing === phone) return;
+    this.indexLid(lidUser, phone);
+    // Messages may have been stored under both ids before the link was known.
+    const merged = this.db.transaction(() => this.mergeSplitDays(`${lidUser}@lid`))();
+    if (merged > 0) {
+      log.info(`Merged ${merged} chat days stored under two ids of one person`);
+      // The caller may hold a transaction; a woken sync must read after it.
+      queueMicrotask(() => this.changeHandler?.());
+    }
   }
 
   setLIDPhone(lid: string, phone: string): void {
@@ -1463,6 +1766,7 @@ export class MessageStore {
       out.add(`${bareLid(raw)}@lid`);
     };
     for (const chat of this.chats.values()) {
+      consider(chat.jid);
       for (const member of chat.participants ?? []) consider(member);
     }
     for (const contact of this.contacts.values()) {
@@ -1492,7 +1796,8 @@ export class MessageStore {
 
   // ───────────────────────────── edits / deletes ────────────────────────────
 
-  markDeleted(chatJid: string, messageId: string, timestamp: number): void {
+  markDeleted(addressedJid: string, messageId: string, timestamp: number): void {
+    const chatJid = this.storedChatJid(addressedJid, messageId) ?? addressedJid;
     const tx = this.db.transaction(() => {
       const row = this.db
         .prepare(`SELECT ts FROM messages WHERE chat_jid = ? AND id = ?`)
@@ -1508,7 +1813,8 @@ export class MessageStore {
     this.changeHandler?.();
   }
 
-  updateMessage(chatJid: string, messageId: string, newText: string): void {
+  updateMessage(addressedJid: string, messageId: string, newText: string): void {
+    const chatJid = this.storedChatJid(addressedJid, messageId) ?? addressedJid;
     const row = this.db
       .prepare(`SELECT ts FROM messages WHERE chat_jid = ? AND id = ?`)
       .get(chatJid, messageId) as { ts: number } | undefined;
@@ -1525,25 +1831,30 @@ export class MessageStore {
    * Where messages of a chat sit in the archive: the UTC day each was written
    * and whether the account wrote it. An id the archive does not hold, a
    * deleted message and a reaction are absent from the result, because none of
-   * them is rendered as a message of a day.
+   * them is rendered as a message of a day. Days filed under the chat's other
+   * id are searched too, and a message found there says so.
    */
   locateMessages(chatJid: string, ids: readonly string[]): Map<string, MessageLocation> {
     const found = new Map<string, MessageLocation>();
-    for (let offset = 0; offset < ids.length; offset += LOCATE_CHUNK) {
-      const chunk = ids.slice(offset, offset + LOCATE_CHUNK);
-      const rows = this.db
-        .prepare(
-          `SELECT id, ts, from_me FROM messages
-           WHERE chat_jid = ? AND id IN (${chunk.map(() => "?").join(", ")})
-             AND deleted = 0 AND type != 'reaction'`,
-        )
-        .all(chatJid, ...chunk) as { id: string; ts: number; from_me: number }[];
-      for (const row of rows) {
-        found.set(row.id, {
-          date: messageDate(row.ts),
-          timestamp: row.ts,
-          fromMe: !!row.from_me,
-        });
+    for (const jid of ids.length > 0 ? this.chatIdentities(chatJid) : []) {
+      for (let offset = 0; offset < ids.length; offset += LOCATE_CHUNK) {
+        const chunk = ids.slice(offset, offset + LOCATE_CHUNK);
+        const rows = this.db
+          .prepare(
+            `SELECT id, ts, from_me FROM messages
+             WHERE chat_jid = ? AND id IN (${chunk.map(() => "?").join(", ")})
+               AND deleted = 0 AND type != 'reaction'`,
+          )
+          .all(jid, ...chunk) as { id: string; ts: number; from_me: number }[];
+        for (const row of rows) {
+          if (found.has(row.id)) continue;
+          found.set(row.id, {
+            date: messageDate(row.ts),
+            timestamp: row.ts,
+            fromMe: !!row.from_me,
+            ...(jid === chatJid ? {} : { chatJid: jid }),
+          });
+        }
       }
     }
     return found;
@@ -1660,6 +1971,7 @@ export class MessageStore {
     return {
       id: r.id,
       chatJid: r.chat_jid,
+      addressJid: r.address_jid ?? undefined,
       senderJid: r.sender_jid,
       senderName: r.sender_name,
       fromMe: !!r.from_me,
@@ -1805,11 +2117,13 @@ export class MessageStore {
    * @param now Unix seconds; injectable so tests don't depend on wall-clock.
    */
   recordMediaOutcome(
-    chatJid: string,
+    drainedJid: string,
     id: string,
     outcome: MediaOutcome,
     now: number = nowSeconds(),
   ): void {
+    // The day may have moved to the chat's other id while its media was read.
+    const chatJid = this.storedChatJid(drainedJid, id) ?? drainedJid;
     const tx = this.db.transaction(() => {
       const prior = this.db
         .prepare(
@@ -2058,14 +2372,15 @@ export class MessageStore {
   // ──────────────────────────────── lookups ─────────────────────────────────
 
   /**
-   * Fetch a single stored message by its `(chatJid, id)` key. Backs the
+   * Fetch a single stored message by its id within a chat, given by either of
+   * the chat's ids. Backs the
    * Baileys `getMessage` hook so the socket can answer message-retry and
    * decryption requests from our durable archive.
    */
   getMessageById(chatJid: string, id: string): StoredMessage | undefined {
     const row = this.db
       .prepare(`SELECT * FROM messages WHERE chat_jid = ? AND id = ?`)
-      .get(chatJid, id) as MessageRow | undefined;
+      .get(this.storedChatJid(chatJid, id) ?? chatJid, id) as MessageRow | undefined;
     return row ? this.rowToMessage(row) : undefined;
   }
 

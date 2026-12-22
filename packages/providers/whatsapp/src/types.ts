@@ -106,6 +106,11 @@ export interface StoredMessage {
   id: string;
   /** Chat JID (e.g. 1234567890@s.whatsapp.net or 123-456@g.us) */
   chatJid: string;
+  /**
+   * The chat id WhatsApp addressed the message by, when the store files it
+   * under the chat's other id. Media re-upload requests must name this one.
+   */
+  addressJid?: string;
   /** Sender JID (in groups) or remoteJid (in 1:1) */
   senderJid: string;
   /** Sender display name */
