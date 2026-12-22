@@ -8,11 +8,26 @@ import {
   spawnOwnedChildProcess,
 } from "@omnesis/core";
 import { desktopBackgroundService } from "./background-service.js";
+import { stopDesktopDaemon } from "./daemon-control.js";
 import { desktopComponentLog, desktopEnvironment, type DesktopProfile } from "./environment.js";
 import {
   desktopRestoreActivationArguments,
   type DesktopRestoreActivation,
 } from "./restore-start-arguments.js";
+
+/**
+ * Stops the daemon, or gives up its next attempt when it keeps failing and none runs now. Resolves
+ * to whether nothing runs any more, which only the native app can tell where it owns the daemon.
+ */
+export async function stopDesktopBackgroundDaemon(
+  profile: DesktopProfile,
+  signal: AbortSignal,
+  dependencies: { service?: typeof desktopBackgroundService; stop?: typeof stopDesktopDaemon } = {},
+): Promise<boolean> {
+  if (await (dependencies.stop ?? stopDesktopDaemon)(profile, signal)) return true;
+  const service = await (dependencies.service ?? desktopBackgroundService)();
+  return (await service?.cancel(profile, signal)) ?? false;
+}
 
 /** Native managed failure is terminal; only the explicit source adapter may detach Node. */
 export async function startDesktopBackgroundDaemon(

@@ -5,7 +5,7 @@ import { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { expect, test, vi } from "vitest";
-import { startDesktopBackgroundDaemon } from "./background-start.js";
+import { startDesktopBackgroundDaemon, stopDesktopBackgroundDaemon } from "./background-start.js";
 import { desktopLogDirectory, desktopProfile } from "./environment.js";
 const profile = desktopProfile("/example/home");
 function ownerFixture() {
@@ -138,4 +138,20 @@ test("the source adapter's daemon logs beside a private bridge log, and nowhere 
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+test("stopping gives up the next attempt when no daemon runs to be asked", async () => {
+  const signal = new AbortController().signal;
+  const cancel = vi.fn(async () => true);
+  const service = async () => ({ start: async () => {}, unregister: async () => {}, cancel });
+  const stop = vi.fn(async () => true);
+  expect(await stopDesktopBackgroundDaemon(profile, signal, { service, stop })).toBe(true);
+  expect(cancel).not.toHaveBeenCalled();
+  stop.mockResolvedValue(false);
+  expect(await stopDesktopBackgroundDaemon(profile, signal, { service, stop })).toBe(true);
+  cancel.mockResolvedValue(false);
+  expect(await stopDesktopBackgroundDaemon(profile, signal, { service, stop })).toBe(false);
+  // The native app owns the daemon there.
+  const native = { service: async () => null, stop };
+  expect(await stopDesktopBackgroundDaemon(profile, signal, native)).toBe(false);
 });
