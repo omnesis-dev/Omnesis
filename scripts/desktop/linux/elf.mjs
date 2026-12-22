@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { closeSync, openSync, readSync } from "node:fs";
+import { assertTreeArchitecture } from "../tree.mjs";
 
 const MACHINES = new Map([
   [62, "x64"],
@@ -22,4 +23,9 @@ export function elfArchitecture(path) {
   if (size < header.length) throw new Error(`Truncated binary: ${path}`);
   const machine = header[5] === 2 ? header.readUInt16BE(18) : header.readUInt16LE(18);
   return MACHINES.get(machine) ?? `unsupported-${machine}`;
+}
+
+/** Refuses a tree holding a binary for another processor. */
+export function assertElfTree(root, architecture) {
+  return assertTreeArchitecture(root, architecture, elfArchitecture);
 }

@@ -12,18 +12,24 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileRuntimeClosure, localRuntimeClosure, stageRuntime } from "./stage-runtime.mjs";
-import { acquireNodeArchive, extractNodeArchive } from "../desktop/node-runtime.mjs";
+import {
+  acquireNodeArchive,
+  extractNodeArchive,
+  nodeDistribution,
+} from "../desktop/node-runtime.mjs";
 import {
   assertRuntimeDependencyLinks,
   createRuntimeDependencyPlan,
   copyProductionDependencies,
+  inlineWorkspaces,
+  workspaceDirectory,
 } from "../desktop/runtime-assets.mjs";
 import { createNativeDependencyFilter } from "../desktop/native-dependency-assets.mjs";
 import { stageCodexNotices } from "../desktop/codex-notices.mjs";
-import { GO_CACHE_DIR, helperProgram } from "../tailnet-helper/outputs.mjs";
+import { GO_CACHE_DIR, HELPER_DIR, helperProgram } from "../tailnet-helper/outputs.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -32,6 +38,24 @@ export function checkHelperPolicy(tailscaleHelper) {
     throw new Error(
       `Tailscale helper policy must be "required" or "best-effort", not ${tailscaleHelper}`,
     );
+}
+
+/** The variables of this process with one PATH, whatever case Windows gave its name. */
+function buildEnvironment(bin) {
+  const env = { ...process.env };
+  const path = Object.keys(env).find((name) => name.toUpperCase() === "PATH");
+  const inherited = path === undefined ? "/usr/bin:/bin" : env[path];
+  if (path !== undefined) delete env[path];
+  // An npm that started this build is not the one of the distribution.
+  delete env.npm_execpath;
+  return {
+    ...env,
+    // node-gyp imports Python from the Node distribution we later bundle.
+    PYTHONDONTWRITEBYTECODE: "1",
+    OMNESIS_RUNTIME_MODE: "test",
+    OMNESIS_TELEMETRY: "off",
+    PATH: [bin, inherited].join(delimiter),
+  };
 }
 
 /**
@@ -45,6 +69,7 @@ export async function assembleRuntime(
 ) {
   checkHelperPolicy(tailscaleHelper);
   const { arch: architecture, platform } = process;
+  const windows = platform === "win32";
   const target = resolve(output);
   if (existsSync(target)) throw new Error("Runtime output must not already exist");
   mkdirSync(dirname(target), { recursive: true });
@@ -60,7 +85,7 @@ export async function assembleRuntime(
       execFileSync,
       platform,
     );
-    const node = join(distribution, "bin/node");
+    const { bin, node } = nodeDistribution(distribution, platform);
     const input = join(scratch, "input");
     mkdirSync(input);
     for (const item of ["package.json", "package-lock.json", "packages", "patches", "scripts"]) {
@@ -76,18 +101,11 @@ export async function assembleRuntime(
     delete manifest.scripts.prepare;
     delete manifest.scripts.postinstall;
     writeFileSync(join(input, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-    const env = {
-      ...process.env,
-      // node-gyp imports Python from the Node distribution we later bundle.
-      PYTHONDONTWRITEBYTECODE: "1",
-      OMNESIS_RUNTIME_MODE: "test",
-      OMNESIS_TELEMETRY: "off",
-      PATH: `${join(distribution, "bin")}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-    };
+    const env = buildEnvironment(bin);
     execFileSync(
-      "sh",
+      windows ? node : "sh",
       [
-        "scripts/ci/npm-ci.sh",
+        windows ? "scripts/ci/npm-ci.mjs" : "scripts/ci/npm-ci.sh",
         "--omit=dev",
         "--omit=peer",
         "--workspace",
@@ -107,6 +125,14 @@ export async function assembleRuntime(
       env,
       stdio: "inherit",
     });
+    // Neither published binding has the patches applied above.
+    if (windows)
+      for (const name of ["sqlite", "usearch"])
+        execFileSync(node, [join(repo, `scripts/ci/build-windows-${name}.mjs`)], {
+          cwd: input,
+          env,
+          stdio: "inherit",
+        });
     // Intel Mac hosts may have to rebuild usearch. Use the scratch npm
     // installation so generated build files cannot leak into a release.
     if (platform === "darwin" && architecture === "x64") {
@@ -126,7 +152,10 @@ export async function assembleRuntime(
     }
     const entries = localRuntimeClosure(["omnesis"]);
     const lock = JSON.parse(readFileSync(join(input, "package-lock.json"), "utf8"));
-    const dependencyPlan = createRuntimeDependencyPlan(input, entries, lock);
+    const dependencyPlan = createRuntimeDependencyPlan(input, entries, lock, {
+      inline: windows,
+    });
+    const directoryOf = (name) => workspaceDirectory(dependencyPlan, name);
     const nativeFilter = createNativeDependencyFilter(input, lock, architecture, platform);
     if (build) compileRuntimeClosure(entries);
     const staged = stageRuntime(target, entries);
@@ -147,6 +176,10 @@ export async function assembleRuntime(
           nativeFilter,
         );
     }
+    if (windows) {
+      inlineWorkspaces(target, dependencyPlan);
+      staged.packages = staged.packages.map(({ name }) => ({ name, path: directoryOf(name) }));
+    }
     assertRuntimeDependencyLinks(target, dependencyPlan);
     // The gateway's own Tailscale device. The helper sits where the gateway looks for it in a
     // source tree, and stays idle until the owner turns the device on in the web portal. Its
@@ -157,23 +190,27 @@ export async function assembleRuntime(
       const goCache = join(resolve(cache), "tailnet-helper-go");
       mkdirSync(goCache, { recursive: true });
       mkdirSync(dirname(join(input, GO_CACHE_DIR)), { recursive: true });
-      symlinkSync(goCache, join(input, GO_CACHE_DIR));
+      symlinkSync(goCache, join(input, GO_CACHE_DIR), windows ? "junction" : "dir");
     }
+    const helper = join(
+      dirname(join(target, directoryOf("@omnesis/gateway"))),
+      relative(dirname(HELPER_DIR), helperProgram(windows)),
+    );
     execFileSync(
       node,
       [
         join(input, "scripts/tailnet-helper/build.mjs"),
         "--os",
-        platform,
+        windows ? "windows" : platform,
         "--arch",
         architecture === "x64" ? "amd64" : "arm64",
         "--out",
-        join(target, helperProgram(false)),
+        helper,
         ...(tailscaleHelper === "best-effort" ? ["--best-effort"] : []),
       ],
       { cwd: input, env, stdio: "inherit" },
     );
-    const tailscaleHelperPresent = existsSync(join(target, helperProgram(false)));
+    const tailscaleHelperPresent = existsSync(helper);
     if (tailscaleHelper === "required" && !tailscaleHelperPresent)
       throw new Error("The Tailscale helper build finished without writing the helper program");
     stageCodexNotices({
@@ -182,7 +219,7 @@ export async function assembleRuntime(
       platform,
       dependencyRoots: [
         join(target, "node_modules"),
-        ...entries.map((entry) => join(target, entry.dir, "node_modules")),
+        ...entries.map((entry) => join(target, directoryOf(entry.pkg.name), "node_modules")),
       ],
     });
     for (const notice of ["LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARKS.md"])
@@ -194,6 +231,7 @@ export async function assembleRuntime(
       node,
       staged,
       tailscaleHelperPresent,
+      directoryOf,
       env,
       scratch,
     });

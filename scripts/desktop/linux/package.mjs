@@ -25,9 +25,10 @@ import { desktopArtifactName } from "../../release/desktop-artifacts.mjs";
 import { assertStrictSemver } from "../../release/native-versions.mjs";
 import { parseArguments } from "../arguments.mjs";
 import { hashFile } from "../native-inventory.mjs";
-import { readRuntimeManifest } from "./prepare-runtime.mjs";
+import { readRuntimeManifest } from "../packaged-runtime.mjs";
+import { listTree } from "../tree.mjs";
+import { assertElfTree } from "./elf.mjs";
 import { SHELL_PROGRAM } from "./publish-shell.mjs";
-import { assertTreeArchitecture, listTree } from "./tree.mjs";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const data = join(repository, "desktop/packaging/linux");
@@ -89,7 +90,7 @@ Description: private library of your own data, for the desktop
 
 /** Copies one input and checks that every binary in it runs on the package's processor. */
 function copyCode(source, target, architecture) {
-  assertTreeArchitecture(source, architecture);
+  assertElfTree(source, architecture);
   mkdirSync(dirname(target), { recursive: true });
   cpSync(source, target, { recursive: true, verbatimSymlinks: true });
 }
@@ -193,7 +194,7 @@ export async function buildDesktopPackage({
   revision = "1",
 }) {
   debianArchitecture(architecture);
-  const manifest = await readRuntimeManifest(runtime);
+  const manifest = await readRuntimeManifest(runtime, "linux");
   if (manifest.architecture !== architecture)
     throw new Error(`The runtime is for ${manifest.architecture}, not for ${architecture}`);
   const version = manifest.productVersion;

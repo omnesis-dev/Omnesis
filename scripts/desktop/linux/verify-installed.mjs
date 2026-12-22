@@ -9,10 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArguments } from "../arguments.mjs";
+import { readRuntimeManifest } from "../packaged-runtime.mjs";
+import { listTree } from "../tree.mjs";
 import { elfArchitecture } from "./elf.mjs";
 import { APPLICATION_ID, PACKAGE } from "./package.mjs";
-import { readRuntimeManifest, smokeLinuxRuntime } from "./prepare-runtime.mjs";
-import { listTree } from "./tree.mjs";
+import { smokeLinuxRuntime } from "./prepare-runtime.mjs";
 
 /**
  * Checks an installed package as an ordinary account with its own session bus and a display:
@@ -135,7 +136,7 @@ if (import.meta.main) {
   });
   if (process.getuid() === 0) throw new Error("Verify the package as an ordinary account");
   if (existsSync("/usr/bin/omnesis")) throw new Error("The package must not provide `omnesis`");
-  const manifest = await readRuntimeManifest(runtime);
+  const manifest = await readRuntimeManifest(runtime, "linux");
   const missing = missingLibraries(code, manifest.architecture);
   if (missing.length > 0) throw new Error(`Libraries are missing:\n${missing.join("\n")}`);
   await smokeLinuxRuntime(runtime, args.get("version"));

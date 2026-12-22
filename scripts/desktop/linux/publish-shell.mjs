@@ -16,7 +16,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertStrictSemver } from "../../release/native-versions.mjs";
 import { parseArguments } from "../arguments.mjs";
-import { assertTreeArchitecture, listTree } from "./tree.mjs";
+import { listTree } from "../tree.mjs";
+import { assertElfTree } from "./elf.mjs";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 export const SHELL_PROGRAM = "omnesis-desktop";
@@ -111,7 +112,7 @@ export function publishShell({
   ).trim();
   copyRuntimeNotices(output, architecture, process.env.OMNESIS_NUGET_PACKAGES ?? packages);
   for (const name of UNUSED) rmSync(join(output, name));
-  assertTreeArchitecture(output, architecture);
+  assertElfTree(output, architecture);
   const programs = [SHELL_PROGRAM, "createdump"];
   for (const { path, link } of listTree(output))
     if (link === undefined) chmodSync(join(output, path), programs.includes(path) ? 0o755 : 0o644);
