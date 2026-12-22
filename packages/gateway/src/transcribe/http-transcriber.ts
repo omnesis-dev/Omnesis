@@ -365,15 +365,16 @@ export function encodeWav(pcm: Float32Array): Uint8Array {
 
 /** A `multipart/form-data` body: text fields followed by one file part. */
 export function encodeMultipart(
-  fields: ReadonlyArray<readonly [string, string]>,
+  fields: ReadonlyArray<readonly [name: string, value: string, contentType?: string]>,
   file: { name: string; filename: string; contentType: string; data: Uint8Array },
 ): { body: Uint8Array<ArrayBuffer>; contentType: string } {
   const boundary = `omnesis-${randomUUID()}`;
   const parts: Buffer[] = [];
-  for (const [name, value] of fields) {
+  for (const [name, value, type] of fields) {
+    const typeLine = type ? `Content-Type: ${type}\r\n` : "";
     parts.push(
       Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+        `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n${typeLine}\r\n${value}\r\n`,
         "utf8",
       ),
     );
