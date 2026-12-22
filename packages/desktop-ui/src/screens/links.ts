@@ -3,10 +3,11 @@
 
 import { askScreen } from "./ask/index.js";
 import { approvalsScreen } from "./assistants/index.js";
+import { CollectingScreen, ConnectDeviceScreen } from "./devices/index.js";
 import { documentScreen, searchScreen } from "./library/index.js";
 import { personScreen } from "./people/index.js";
 import { settingsScreen } from "./settings/index.js";
-import { sourceScreen, sourcesScreen } from "./sources/index.js";
+import { AddSourceScreen, SourceSetupScreen, sourceScreen } from "./sources/index.js";
 import type { App } from "../app/app.js";
 
 /**
@@ -25,8 +26,13 @@ export const askQuestion = (app: App, question: string): void =>
   app.nav.show("ask", askScreen(app, undefined, question));
 export const showSearch = (app: App, query: string): void =>
   app.nav.show("search", searchScreen(app, query));
-/** The page that adds a source, at one type when it is named. */
-export const showAddSource = (app: App, type = ""): void =>
-  app.nav.show("sources", sourcesScreen(app, type));
+/** The page that adds a source, or the one that connects the type it names. */
+export function showAddSource(app: App, type = ""): void {
+  app.nav.show("sources");
+  app.nav.push(type ? new SourceSetupScreen(app, type) : new AddSourceScreen(app));
+}
+export const connectPhone = (app: App): void => app.nav.push(new ConnectDeviceScreen(app, true));
+/** Whether this computer adds its own items to the library. */
+export const openCollecting = (app: App): void => app.nav.push(new CollectingScreen(app));
 export const showSettings = (app: App, section: string): void =>
   app.nav.show("settings", settingsScreen(app, section));

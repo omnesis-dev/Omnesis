@@ -36,7 +36,7 @@ export interface PairingCode {
   readonly code: string;
   /** Milliseconds since 1970. */
   readonly expiresAt: number;
-  readonly address: string | undefined;
+  readonly address: string;
   readonly modules: readonly string[] | undefined;
 }
 

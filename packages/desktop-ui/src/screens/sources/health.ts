@@ -58,6 +58,10 @@ export function waitsForConnection(health: MemberHealth, now = Date.now()): bool
 export const failed = (health: MemberHealth): boolean =>
   health.state === "stale" || (health.state === "error" && !waitsForConnection(health));
 
+/** Whether a source stopped until its owner does something. */
+export const needsAttention = (health: MemberHealth): boolean =>
+  needsAccess(health) || needsSignIn(health) || failed(health);
+
 /** The report for each device that collects a source. */
 export const reports = (health: SourceHealth): readonly MemberHealth[] =>
   health.members?.length ? health.members : [health];
@@ -135,13 +139,15 @@ export function sourceStatus(
 }
 
 export interface SourceProblem {
-  readonly kind: "access" | "signIn" | "failure";
+  readonly kind: "access" | "signIn" | "failure" | "expiring";
   readonly deviceId: string;
   /** What is wrong, in one sentence. */
   readonly summary: string;
   readonly steps: readonly string[];
   /** The program to allow, for a system that asks which one. */
   readonly program: string | undefined;
+  /** What signs in, when several sources share one sign-in. */
+  readonly signIn: string | undefined;
 }
 
 function steps(health: MemberHealth, notice: HealthNotice | undefined): string[] {
@@ -161,7 +167,9 @@ export function sourceProblems(source: SourceRow, health: SourceHealth): SourceP
         ? "signIn"
         : failed(report)
           ? "failure"
-          : undefined;
+          : signInExpires(report)
+            ? "expiring"
+            : undefined;
     if (!kind) return [];
     const notice =
       report.notices?.find(({ severity }) => severity === "error") ?? report.notices?.[0];
@@ -178,7 +186,25 @@ export function sourceProblems(source: SourceRow, health: SourceHealth): SourceP
         ),
         steps: steps(report, notice),
         program: report.remediation?.executable ?? undefined,
+        signIn: report.providerId ?? undefined,
       },
     ];
+  });
+}
+
+export interface AccessIssue {
+  readonly source: SourceRow;
+  readonly deviceId: string;
+  readonly message: string;
+}
+
+/** The sources that Omnesis has no permission to read. */
+export function accessIssues(app: App): AccessIssue[] {
+  const { sources = [], health } = app.library;
+  return sources.flatMap((source) => {
+    const known = health.get(source.id);
+    return (known ? sourceProblems(source, known) : [])
+      .filter(({ kind }) => kind === "access")
+      .map(({ deviceId, summary }) => ({ source, deviceId, message: summary }));
   });
 }
