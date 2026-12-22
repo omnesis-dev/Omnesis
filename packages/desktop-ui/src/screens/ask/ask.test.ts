@@ -666,6 +666,47 @@ describe("a stored conversation", () => {
     await ui.act("chat-cancel-edit");
     expect(ui.get("chat-input").props.value).toBe("");
   });
+
+  it("gives back what was half written when the edit is cancelled", async () => {
+    library.session = { messages: stored(4) };
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    await ui.act("chat-input", "change", "What about the");
+    const edit = async (index: number): Promise<void> => {
+      const { id } = kinds("userMessage")[index]!;
+      ui.runtime.receive({ type: "event", seq: 9, node: id, name: "menu", value: "edit" });
+      await ui.settle();
+    };
+    await edit(0);
+    await ui.act("chat-input", "change", "Message 0, changed");
+    await edit(1);
+    expect(ui.get("chat-input").props.value).toBe("Message 2");
+    await ui.act("chat-cancel-edit");
+    expect(ui.get("chat-input").props.value).toBe("What about the");
+    expect(ui.find("chat-cancel-edit")).toBeUndefined();
+  });
+
+  it("keeps a question that could not be sent apart from an edit begun meanwhile", async () => {
+    library.session = { messages: stored(2) };
+    await open();
+    showConversation(app, "c1");
+    await ui.settle();
+    let refuse = (_: Error): void => undefined;
+    library.on(
+      "POST",
+      "/agent/sessions/c1/messages",
+      () => new Promise((_resolve, reject) => (refuse = reject)),
+    );
+    await ask("Where is the tent?");
+    const { id } = kinds("userMessage")[0]!;
+    ui.runtime.receive({ type: "event", seq: 9, node: id, name: "menu", value: "edit" });
+    await ui.settle();
+    refuse(refusal(500));
+    await ui.settle();
+    await ui.act("chat-cancel-edit");
+    expect(ui.get("chat-input").props.value).toBe("Where is the tent?");
+  });
 });
 
 describe("a connection that drops", () => {
