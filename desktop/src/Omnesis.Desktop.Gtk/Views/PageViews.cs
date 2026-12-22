@@ -111,6 +111,7 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly BoxSlot actions;
     private readonly BoxSlot banner;
     private readonly BoxSlot footer;
+    private Adw.ToolbarView footerPlace;
     private bool? scrolls;
 
     public PageView(PageEvents events, Kit kit)
@@ -134,6 +135,7 @@ internal sealed class PageView : GtkView<PageProps>
         footer = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
         footer.Box.AddCssClass("omn-page-footer");
         footerClamp.SetChild(footer.Box);
+        footerPlace = view;
         view.AddBottomBar(footerClamp);
         view.AddBottomBar(lowerActions);
 
@@ -165,6 +167,18 @@ internal sealed class PageView : GtkView<PageProps>
 
     public void RemoveButton(Gtk.Widget button) => header.Remove(button);
 
+    /// <summary>Moves the footer below one part of the page, or back below all of it.</summary>
+    public void PutFooterIn(Adw.ToolbarView? part)
+    {
+        Adw.ToolbarView next = part ?? view;
+        if (footerPlace == next) return;
+        Gtk.Widget? focused = Focus.Inside(footerClamp);
+        footerPlace.Remove(footerClamp);
+        next.AddBottomBar(footerClamp);
+        footerPlace = next;
+        focused?.GrabFocus();
+    }
+
     public Adw.NavigationPage Page { get; }
 
     public override Gtk.Widget Widget => Page;
@@ -180,7 +194,7 @@ internal sealed class PageView : GtkView<PageProps>
         subtitle.SetText(props.Subtitle ?? "");
         subtitle.SetVisible(props.Subtitle is not null);
         introduction.SetVisible(scrolling && (props.Subtitle is not null || props.Icon is not null));
-        if (changes.Has(nameof(PageProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         if (changes.Has(nameof(PageProps.Width)))
         {
             int width = (props.Width ?? PageWidth.Reading) switch

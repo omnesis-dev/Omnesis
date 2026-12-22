@@ -192,6 +192,7 @@ internal sealed class SidePane
     private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
     private readonly Gtk.Button close = Gtk.Button.NewFromIconName("window-close-symbolic");
     private readonly Gtk.ToggleButton open = Gtk.ToggleButton.New();
+    private readonly Adw.ToolbarView reading = Adw.ToolbarView.New();
     private PageView? page;
     private bool updating;
 
@@ -203,6 +204,7 @@ internal sealed class SidePane
         close.OnClicked += (_, _) => Widget.SetShowSidebar(false);
         header.SetShowStartTitleButtons(false);
         header.SetShowEndTitleButtons(false);
+        header.SetShowBackButton(false);
         header.SetTitleWidget(title);
         header.PackEnd(close);
         side.AddCssClass("omn-side-pane");
@@ -216,7 +218,8 @@ internal sealed class SidePane
         Widget.SetSidebarPosition(Gtk.PackType.End);
         Widget.SetMinSidebarWidth(280);
         Widget.SetMaxSidebarWidth(400);
-        Widget.SetContent(content);
+        reading.SetContent(content);
+        Widget.SetContent(reading);
         Widget.SetSidebar(view);
         Widget.OnNotify += (_, change) =>
         {
@@ -230,6 +233,8 @@ internal sealed class SidePane
             if (page is not null) return;
             page = kit.Pages.Find(candidate => Widget.IsAncestor(candidate.Page));
             page?.AddButton(open);
+            // The page's footer belongs to what is read, not to the pane beside it.
+            page?.PutFooterIn(reading);
         };
     }
 
@@ -249,7 +254,11 @@ internal sealed class SidePane
         updating = false;
     }
 
-    public void Leave() => page?.RemoveButton(open);
+    public void Leave()
+    {
+        page?.RemoveButton(open);
+        page?.PutFooterIn(null);
+    }
 
 #if AUTOMATION
     public IEnumerable<AutomationPart> Parts() =>
@@ -388,7 +397,7 @@ internal sealed class TileView : GtkView<TileProps>
             label.SetXalign(centred ? 0.5f : 0);
         }
 
-        if (changes.Has(nameof(TileProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         title.SetText(props.Title);
         detail.SetVisible(props.Detail is not null);
         detail.SetText(props.Detail ?? "");

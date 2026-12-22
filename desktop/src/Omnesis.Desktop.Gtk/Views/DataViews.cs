@@ -315,7 +315,8 @@ internal sealed class TableView : GtkView<TableProps>
 internal sealed class TableColumns
 {
     private const int Gap = 16;
-    private const int NarrowestShare = 120;
+    private const int ComfortableShare = 120;
+    private const int NarrowestShare = 40;
     private readonly Dictionary<Gtk.Widget, RowLayout> rows = [];
     private int[] fitting = [];
     private int end;
@@ -363,14 +364,19 @@ internal sealed class TableColumns
     {
         int free = total - (end > 0 ? end + Gap : 0);
         List<int> visible = [.. Enumerable.Range(0, Columns.Count)];
-        while (visible.Count > 1 && visible.Sum(Least) + ((visible.Count - 1) * Gap) > free)
+        int share = ComfortableShare;
+        int Needed() => visible.Sum(index => Least(index, share)) + ((visible.Count - 1) * Gap);
+        while (visible.Count > 1 && Needed() > free)
         {
-            visible.Remove(visible.OrderByDescending(index => Columns[index].Priority ?? 0).ThenByDescending(index => index).First());
+            int last = visible.OrderByDescending(index => Columns[index].Priority ?? 0).ThenByDescending(index => index).First();
+            // What a table is about is cut short before it is left out.
+            if ((Columns[last].Priority ?? 0) == 0 && share == ComfortableShare) share = NarrowestShare;
+            else visible.Remove(last);
         }
 
         int?[] widths = new int?[Columns.Count];
-        foreach (int index in visible) widths[index] = Least(index);
-        int spare = Math.Max(0, free - ((visible.Count - 1) * Gap) - visible.Sum(Least));
+        foreach (int index in visible) widths[index] = Least(index, share);
+        int spare = Math.Max(0, free - Needed());
 
         // Room goes first to what is cut short, and only then to columns that already show everything.
         List<int> cut = [.. visible.Where(index => widths[index] < fitting[index])];
@@ -398,7 +404,7 @@ internal sealed class TableColumns
 
     private double Weight(int index) => Columns[index].Weight ?? 1;
 
-    private int Least(int index) => Weight(index) <= 0 ? fitting[index] : Math.Min(fitting[index], (int)(NarrowestShare * Math.Max(1, Weight(index))));
+    private int Least(int index, int share) => Weight(index) <= 0 ? fitting[index] : Math.Min(fitting[index], (int)(share * Math.Max(1, Weight(index))));
 
     private sealed class RowLayout(TableColumns table) : LayoutRule
     {

@@ -829,6 +829,15 @@ textview.omn-composer-text > text {
   padding: 7px 8px;
 }
 
+/* One line is enough until there is more to write; a long handle would keep it taller. */
+.omn-composer scrollbar slider {
+  min-height: 12px;
+}
+
+.omn-landing .omn-composer-text {
+  min-height: 48px;
+}
+
 .omn-composer-recording {
   padding: 0 8px;
 }

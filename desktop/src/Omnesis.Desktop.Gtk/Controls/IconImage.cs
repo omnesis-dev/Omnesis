@@ -110,7 +110,18 @@ internal sealed class IconImage : IDisposable
     /// <summary>A row keeps a gap for the place before its title even when nothing in it shows.</summary>
     private void LeaveNoGap()
     {
-        if (frame.GetParent() is not { } place || !place.HasCssClass("prefixes")) return;
+        if (frame.GetParent() is not { } place) return;
+        // A row that opens keeps a box of its own inside the usual one.
+        if (place.GetParent() is { } outer && outer.HasCssClass("prefixes"))
+        {
+            HideWhenEmpty(place);
+            HideWhenEmpty(outer);
+        }
+        else if (place.HasCssClass("prefixes")) HideWhenEmpty(place);
+    }
+
+    private static void HideWhenEmpty(Gtk.Widget place)
+    {
         bool shows = false;
         for (Gtk.Widget? child = place.GetFirstChild(); child is not null; child = child.GetNextSibling()) shows |= child.GetVisible();
         place.SetVisible(shows);
