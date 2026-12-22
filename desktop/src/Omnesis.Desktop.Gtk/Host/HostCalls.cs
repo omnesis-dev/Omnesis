@@ -50,7 +50,9 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
     {
         Gtk.FileDialog dialog = Gtk.FileDialog.New();
         dialog.SetTitle(parameters.Title);
-        if (parameters.StartAt is { } start && Directory.Exists(start)) dialog.SetInitialFolder(Gio.FileHelper.NewForPath(start));
+        // Without a folder the chooser opens on recent files, where there is no folder to pick.
+        string start = Directory.Exists(parameters.StartAt) ? parameters.StartAt! : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        dialog.SetInitialFolder(Gio.FileHelper.NewForPath(start));
         return await Chosen(async () => PathOf(await dialog.SelectFolderAsync(Parent)));
     }
 

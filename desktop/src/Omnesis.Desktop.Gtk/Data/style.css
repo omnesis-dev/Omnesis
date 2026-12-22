@@ -221,8 +221,10 @@ button.omn-surface:active {
   padding: 0;
 }
 
+/* An outline is drawn above the button that fills the card, whose ground changes under the pointer. */
 .card.omn-chosen {
-  box-shadow: inset 0 0 0 2px @palette_accent;
+  outline: 2px solid @palette_accent;
+  outline-offset: -2px;
 }
 
 row.omn-chosen-row {
@@ -424,9 +426,13 @@ row.omn-text-row > box > box.header > .suffixes {
   padding: 10px 12px;
 }
 
+/* The row around it already keeps the distance to the edge. */
+.omn-paragraph-row .omn-field-note {
+  padding: 0;
+}
+
 /* Text to read can be selected, but nothing can be typed at a cursor in it. */
-label,
-textview.omn-paragraph > text {
+label {
   caret-color: transparent;
 }
 
