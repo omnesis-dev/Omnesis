@@ -51,8 +51,8 @@ beforeEach(() => {
   library.on("DELETE", PAIR, {});
   library.on("POST", "/admin/devices/pair-addresses", {
     addresses: [
-      { kind: "lan", usable: true, gatewayUrl: "https://lan.example.com" },
-      { kind: "relay", usable: true, gatewayUrl: "https://home.example.com" },
+      { usable: true, reach: "home", gatewayUrl: "https://lan.example.com" },
+      { kind: "relay", usable: true, reach: "anywhere", gatewayUrl: "https://home.example.com" },
     ],
   });
   library.on("POST", "/admin/devices/pair-qr", { qrPayload: "invented-payload" });

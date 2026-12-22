@@ -3,6 +3,7 @@
 
 import { createInterface } from "node:readline";
 import { App } from "./app/app.js";
+import { recordUnexplained } from "./app/plain-failure.js";
 import { parseFromApplication } from "./protocol/validate.js";
 import { ui, type UiNode } from "./runtime/element.js";
 import { ApplicationClosedError, parseHello, UiRuntime } from "./runtime/runtime.js";
@@ -68,5 +69,6 @@ export const serveApp = (options: ServeAppOptions, lifecycle: Lifecycle): Promis
       if (!(error instanceof ApplicationClosedError)) options.onError(error);
     },
   };
+  recordUnexplained(reported.onError);
   return serve(reported, (runtime, hello) => new App(runtime, hello, lifecycle, reported));
 };

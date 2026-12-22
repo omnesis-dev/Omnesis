@@ -18,6 +18,13 @@ const UNREACHABLE = new Set([
   "EAI_AGAIN",
 ]);
 
+let record: (error: unknown) => void = () => {};
+
+/** Keeps what the owner’s words leave out, for whoever investigates a failure. */
+export function recordUnexplained(to: (error: unknown) => void): void {
+  record = to;
+}
+
 /**
  * What went wrong in the owner's words. The library's own sentences are written for developers, so
  * a refusal is explained by what it means here, and anything else by the page's own sentence.
@@ -28,12 +35,14 @@ export function plainFailure(error: unknown, fallback: string): string {
     if (error.status === 401) return "This computer is no longer signed in to your library.";
     if (error.status === 403) return "This computer does not have permission to do that.";
     if (error.status === 429) return "Too many requests. Wait a little before trying again.";
+    record(error);
     return fallback;
   }
   const code = (error as { code?: unknown } | undefined)?.code;
   if (typeof code === "string" && UNREACHABLE.has(code)) {
     return "Your library can’t be reached right now.";
   }
+  record(error);
   return fallback;
 }
 
