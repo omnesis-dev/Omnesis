@@ -139,7 +139,9 @@ internal sealed class DesktopApplication
     /// <summary>Starts the shared code and talks to it until it ends.</summary>
     private async void Converse(bool hidden)
     {
-        window!.ShowStarting();
+        Kit kit = window!.Kit;
+        GtkViewFactory factory = new(kit, tray!);
+        window.ShowStarting(factory);
         DateTime started = DateTime.UtcNow;
         string? problem = null;
         try
@@ -153,7 +155,6 @@ internal sealed class DesktopApplication
             return;
         }
 
-        Kit kit = window.Kit;
         Recorder recorder = new(
             level =>
             {
@@ -162,7 +163,7 @@ internal sealed class DesktopApplication
             },
             reason => Send(app => app.RecordingFailed(reason)));
         UiConnection current = new(
-            process.Output, process.Input, new GtkViewFactory(kit, tray!), new HostCalls(this, kit, recorder), assets, MainLoop.Post);
+            process.Output, process.Input, factory, new HostCalls(this, kit, recorder), assets, MainLoop.Post);
         connection = current;
         current.Tree.RootChanged += view => window.ShowRoot(((GtkView?)view)?.Widget);
         current.Tree.Applied += kit.PatchApplied;

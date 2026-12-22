@@ -14,13 +14,10 @@ internal sealed class MainWindow
     private const int MinimumWidth = 360;
     private const int MinimumHeight = 400;
     private const string NarrowCondition = "max-width: 720sp";
-
-    // A start that is quicker than this shows no sign of waiting.
-    private static readonly TimeSpan QuickStart = TimeSpan.FromMilliseconds(400);
     private readonly DesktopApplication application;
     private readonly Adw.ApplicationWindow window;
     private readonly Adw.Bin content = Adw.Bin.New();
-    private Action? pendingWait;
+    private StartingPage? starting;
 
     public MainWindow(DesktopApplication application, AssetStore assets, string scratch)
     {
@@ -71,28 +68,20 @@ internal sealed class MainWindow
 
     public void ShowRoot(Gtk.Widget? root)
     {
-        pendingWait?.Invoke();
         content.SetChild(root);
+        starting?.Dispose();
+        starting = null;
     }
 
-    public void ShowStarting()
+    public void ShowStarting(INodeViewFactory factory)
     {
-        content.SetChild(Framed(null));
-        pendingWait = MainLoop.After(QuickStart, () =>
-        {
-            Gtk.Spinner spinner = Gtk.Spinner.New();
-            spinner.SetSpinning(true);
-            spinner.SetSizeRequest(32, 32);
-            Adw.StatusPage page = Adw.StatusPage.New();
-            page.SetTitle("Omnesis");
-            page.SetChild(spinner);
-            content.SetChild(Framed(page));
-        });
+        StartingPage page = new(Kit, factory);
+        ShowRoot(page.Widget);
+        starting = page;
     }
 
     public void ShowFailure(string details)
     {
-        pendingWait?.Invoke();
         Gtk.Button again = NewButton("_Try Again", application.TryAgain);
         again.AddCssClass("suggested-action");
         Gtk.Box buttons = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
@@ -123,7 +112,7 @@ internal sealed class MainWindow
         page.SetTitle("Omnesis Could Not Start");
         page.SetDescription("Your library is not affected.");
         page.SetChild(clamp);
-        content.SetChild(Framed(page));
+        ShowRoot(Framed(page));
         window.SetVisible(true);
     }
 
@@ -156,7 +145,7 @@ internal sealed class MainWindow
     }
 
     /// <summary>A page under a bare title bar, so the window can always be moved and closed.</summary>
-    private static Adw.ToolbarView Framed(Gtk.Widget? page)
+    private static Adw.ToolbarView Framed(Gtk.Widget page)
     {
         Adw.HeaderBar header = Adw.HeaderBar.New();
         header.SetShowTitle(false);

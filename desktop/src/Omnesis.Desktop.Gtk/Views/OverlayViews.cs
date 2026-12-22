@@ -88,25 +88,29 @@ internal sealed class AlertView : GtkView<AlertProps>, IOverlay
 {
     // A question that is still asked this long after an answer needs another one.
     private static readonly TimeSpan LeaveTime = TimeSpan.FromSeconds(1);
+    private const int TitleCharacters = 20;
     private readonly Kit kit;
     private readonly Adw.AlertDialog dialog = Adw.AlertDialog.New(null, null);
     private readonly ListSlot children = new(12);
     private readonly List<string> known = [];
     private bool answered;
+    private bool withdrawn;
 
     public AlertView(AlertEvents events, Kit kit)
     {
         this.kit = kit;
+        if (dialog.GetChild() is { } inside) LetTitlesWrap(inside);
         children.Changed += () => dialog.SetExtraChild(children.Children.Any() ? children.Box : null);
         dialog.OnResponse += (_, choice) =>
         {
+            if (withdrawn) return;
             if (known.Contains(choice.Response))
             {
                 answered = true;
                 events.Choose(choice.Response);
                 MainLoop.After(LeaveTime, () =>
                 {
-                    if (known.Count == 0) return;
+                    if (withdrawn) return;
                     answered = false;
                     Open();
                 });
@@ -160,12 +164,33 @@ internal sealed class AlertView : GtkView<AlertProps>, IOverlay
         dialog.SetDefaultResponse(props.Actions.FirstOrDefault(action => action.Style == AlertActionStyle.Suggested)?.Id ?? cancel?.Id);
     }
 
-    public void Open() => dialog.Present(kit.Window);
+    public void Open()
+    {
+        if (withdrawn) return;
+        dialog.Present(kit.Window);
+    }
 
     public void Close()
     {
-        known.Clear();
+        withdrawn = true;
         if (!answered) dialog.ForceClose();
+    }
+
+    /// <summary>
+    /// From libadwaita 1.7 the dialog tries a title on one line first and a smaller one when that is too
+    /// wide, which gives questions titles of two sizes and logs a warning about the width of the first.
+    /// </summary>
+    /// <remarks>It picks the first when its natural width fits, so that is kept below the narrowest dialog.</remarks>
+    private static void LetTitlesWrap(Gtk.Widget part)
+    {
+        if (part is Gtk.Label label && label.HasCssClass("title-2"))
+        {
+            label.SetWrap(true);
+            label.SetWrapMode(Pango.WrapMode.WordChar);
+            label.SetMaxWidthChars(TitleCharacters);
+        }
+
+        for (Gtk.Widget? child = part.GetFirstChild(); child is not null; child = child.GetNextSibling()) LetTitlesWrap(child);
     }
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
