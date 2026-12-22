@@ -67,6 +67,23 @@ internal static class Stage
         return false;
     }
 
+    /// <summary>Whether an expander below here is closing. It gives its height back only when its animation ends.</summary>
+    public static bool IsMoving(DependencyObject at)
+    {
+        if (at is Expander { IsExpanded: false, Content: FrameworkElement { IsLoaded: true, ActualHeight: > 0 } content } && IsLaidOut(content, at)) return true;
+        return Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(at)).Any(index => IsMoving(VisualTreeHelper.GetChild(at, index)));
+    }
+
+    private static bool IsLaidOut(DependencyObject content, DependencyObject within)
+    {
+        for (DependencyObject? at = content; at is not null && at != within; at = VisualTreeHelper.GetParent(at))
+        {
+            if (at is UIElement { Visibility: Visibility.Collapsed }) return false;
+        }
+
+        return true;
+    }
+
     public static bool HasFocusInside(FrameworkElement element) =>
         element.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is DependencyObject focused && IsInside(focused, element);
 

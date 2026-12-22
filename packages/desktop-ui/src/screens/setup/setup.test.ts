@@ -64,6 +64,19 @@ describe("setup", () => {
     });
   });
 
+  it("asks again when the terms are not the ones the owner agreed to", async () => {
+    const { ui, app } = await open(accountRequired);
+    await ui.act("account-terms", "change", true);
+    expect(ui.get("connect-account").props.disabled).toBe(false);
+    app.session.accept({
+      ...accountRequired,
+      signup: { policy: "invite", acmeTermsUrl: "https://example.com/terms-2" },
+    });
+    await ui.settle();
+    expect(ui.get("account-terms").props.value).toBe(false);
+    expect(ui.get("connect-account").props.disabled).toBe(true);
+  });
+
   it("offers no new account while sign-up is closed", async () => {
     const { ui, lifecycle } = await open({
       ...accountRequired,

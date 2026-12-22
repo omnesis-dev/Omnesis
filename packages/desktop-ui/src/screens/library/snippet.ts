@@ -11,8 +11,9 @@ const LATE_MATCH = 60;
 /** The words of a query a result can contain: no filters, quotes or single letters. */
 export function searchTerms(query: string): string[] {
   const words = query
+    // A filter goes as a whole, also when its value is quoted words.
+    .replace(/\S+:(?:"[^"]*"?|\S*)/g, " ")
     .split(/\s+/)
-    .filter((word) => !word.includes(":"))
     .map((word) => word.replace(/^["'()*#]+|["'()*]+$/g, ""))
     .filter((word) => [...word].length >= 2);
   return [...new Set(words)];
@@ -104,7 +105,11 @@ export function excerpt(text: string, terms: readonly string[]): string {
   if (text.length <= EXCERPT_CHARS) return text;
   const first = matches(text, terms)[0]?.[0] ?? 0;
   let start = first > LATE_MATCH ? first - LEAD_CHARS : 0;
-  if (start > 0) start = text.indexOf(" ", start) + 1;
+  if (start > 0) {
+    // Text without spaces between its words is cut where it is.
+    const space = text.indexOf(" ", start);
+    if (space >= 0 && space < first) start = space + 1;
+  }
   let end = Math.min(text.length, start + EXCERPT_CHARS);
   if (end < text.length) {
     const space = text.lastIndexOf(" ", end);

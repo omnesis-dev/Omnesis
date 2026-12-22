@@ -82,6 +82,8 @@ export class StoragePanel extends Panel {
   #reads = 0;
   /** The size field, while a limit is being chosen. */
   #limit: string | undefined;
+  /** The limit is being turned off, which shows before the library saved it. */
+  #unlimited = false;
   #draft: Draft | undefined;
   #target: Target = "backups";
   #before = threeMonthsAgo();
@@ -265,7 +267,8 @@ export class StoragePanel extends Panel {
   #sizeLimit(snapshot: StorageSnapshot): UiNode {
     const { formats } = this.#app;
     const saved = snapshot.policy.maxBytes ?? undefined;
-    const text = this.#limit ?? (saved === undefined ? undefined : gigabytes(saved));
+    const text =
+      this.#limit ?? (saved === undefined || this.#unlimited ? undefined : gigabytes(saved));
     const bytes = text === undefined ? undefined : quotaBytes(text);
     const rule = snapshot.pressure.policy;
     const busy = this.#work.is("limit");
@@ -323,6 +326,7 @@ export class StoragePanel extends Panel {
   }
 
   async #saveLimit(maxBytes: number | null): Promise<void> {
+    this.#unlimited = maxBytes === null;
     await this.#work.run("limit", "Omnesis couldn’t save the limit. Try again.", async () => {
       const snapshot = await this.#app.library.api.json(
         "PATCH",
@@ -334,6 +338,8 @@ export class StoragePanel extends Panel {
       this.#limit = undefined;
       this.#show(snapshot);
     });
+    this.#unlimited = false;
+    this.changed();
   }
 
   // History

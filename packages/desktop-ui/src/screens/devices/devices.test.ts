@@ -306,6 +306,27 @@ describe("collecting on this computer", () => {
     expect(ui.find("collecting-stop")).toBeUndefined();
   });
 
+  it("signs in again when the library stopped accepting what it collects", async () => {
+    const here = library.devices.findIndex(({ id }) => id === HERE);
+    const row = library.devices[here]!;
+    library.devices[here] = { ...row, needsPairing: true, revokedAt: 5 };
+    ({ app, ui, lifecycle } = await openTestApp(joinedState));
+    app.show("devices");
+    await ui.settle();
+    await ui.act(`device-reconnect-${HERE}`);
+    expect(ui.find("collecting-stop")).toBeUndefined();
+    lifecycle.answers.set("setCollecting", () => {
+      library.devices[here] = row;
+      return joinedState;
+    });
+    await ui.act("collecting-reconnect");
+    expect(commands()).toEqual([
+      { command: "setCollecting", params: { collect: true, reconnect: true } },
+    ]);
+    expect(library.to("POST", PAIR)).toEqual([]);
+    expect(ui.get("collecting-on")).toBeDefined();
+  });
+
   it("stops and keeps what it collected", async () => {
     await collecting();
     await ui.act("collecting-stop");

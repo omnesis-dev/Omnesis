@@ -245,6 +245,7 @@ export async function assembleRuntime(
     if (ownsTarget && !retain) rmSync(target, { recursive: true, force: true });
     throw error;
   } finally {
-    if (!retain) rmSync(scratch, { recursive: true, force: true });
+    // Windows can keep a program or library that ran from here in use for a while.
+    if (!retain) rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   }
 }

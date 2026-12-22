@@ -38,6 +38,8 @@ internal static class JumpList
         list.CommitList();
     }
 
+    public static void Remove() => ((ICustomDestinationList)new DestinationList()).DeleteList(Program.AppId);
+
     private static object NewLink(string argument, string title)
     {
         IShellLink link = (IShellLink)new ShellLink();
@@ -101,6 +103,10 @@ internal static class JumpList
         void AddUserTasks(IObjectArray items);
 
         void CommitList();
+
+        void GetRemovedDestinations(ref Guid kind, [MarshalAs(UnmanagedType.IUnknown)] out object removed);
+
+        void DeleteList([MarshalAs(UnmanagedType.LPWStr)] string id);
     }
 
     [ComImport, Guid("92CA9DCD-5622-4BBA-A805-5E9F541BD8C9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

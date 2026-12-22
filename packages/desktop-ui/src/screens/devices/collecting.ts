@@ -8,6 +8,7 @@ import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { isAbort, pathPart, query } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { needsReconnecting } from "./kinds.js";
 import type { App } from "../../app/app.js";
 import type { AccountProgress } from "../../app/progress.js";
 
@@ -55,11 +56,12 @@ export class CollectingScreen extends Screen {
     );
   }
 
-  #on(): UiNode {
+  #on(): Children {
     const { words, session } = this.#app;
     const { state } = session;
     // The library lives here, so there is nothing to switch off.
     const home = state?.mode === "home";
+    if (!home && this.#disconnected()) return this.#reconnecting();
     return ui.statusCard({
       name: "collecting-on",
       kind: "ready",
@@ -77,6 +79,37 @@ export class CollectingScreen extends Screen {
           onActivate: () => void this.#ask(),
         }),
     });
+  }
+
+  /** The library no longer accepts what this computer collects. */
+  #disconnected(): boolean {
+    const { devices, api } = this.#app.library;
+    const id = api.connection.collectorDeviceId;
+    return devices?.some((device) => device.id === id && needsReconnecting(device)) === true;
+  }
+
+  #reconnecting(): Children {
+    const { words, session } = this.#app;
+    const { account } = session;
+    return [
+      ui.statusCard({
+        name: "collecting-disconnected",
+        kind: "attention",
+        title: `${words.ThisComputer} needs to reconnect`,
+        message: "Sign in again to go on collecting. Its sources and what they collected stay.",
+        actions:
+          !account &&
+          ui.button({
+            name: "collecting-reconnect",
+            title: "Reconnect",
+            style: "suggested",
+            busy: this.#working,
+            disabled: this.#working || session.busy,
+            onActivate: () => void this.#start(true),
+          }),
+      }),
+      account && this.#approval(account),
+    ];
   }
 
   #off(): Children {
@@ -283,14 +316,23 @@ export class CollectingScreen extends Screen {
     }
   }
 
-  async #start(): Promise<void> {
+  async #start(reconnect = false): Promise<void> {
     if (this.#working) return;
     const { session, words } = this.#app;
     this.#begin();
     try {
-      session.accept(await session.request("setCollecting", { collect: true }));
+      session.accept(
+        await session.request("setCollecting", {
+          collect: true,
+          ...(reconnect ? { reconnect } : {}),
+        }),
+      );
+      if (!this.disposed) await this.#app.library.refresh();
     } catch (error) {
-      this.#fail(error, `${words.ThisComputer} couldn’t start collecting. Try again.`);
+      this.#fail(
+        error,
+        `${words.ThisComputer} couldn’t ${reconnect ? "reconnect" : "start collecting"}. Try again.`,
+      );
     } finally {
       this.#end();
     }

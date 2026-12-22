@@ -79,10 +79,31 @@ describe("choosing a model", () => {
       role: "agent",
       force: false,
     });
-    expect(patches()).toEqual([
-      { inference: { allowRemoteInference: true, assignments: { agent: "acme/acme-large" } } },
+    // The library asks a service outside its computer only once that is allowed.
+    const sent = tests.library.requests.filter(({ method }) => method !== "GET");
+    expect(
+      sent.map(({ path, body }) => [path, path === "/admin/config" ? body : undefined]),
+    ).toEqual([
+      ["/admin/config", { inference: { allowRemoteInference: true } }],
+      ["/admin/inference/backends/acme/verify", undefined],
+      ["/admin/config", { inference: { assignments: { agent: "acme/acme-large" } } }],
     ]);
     expect(ui.get("model-current-agent").props.title).toBe("acme-large");
+  });
+
+  it("takes the permission back when the model it was given for doesn’t answer", async () => {
+    withModels(modelsAnswer());
+    tests.library.on("POST", "/admin/inference/backends/acme/verify", () => {
+      throw refusal(502);
+    });
+    const { ui } = await tests.open("ai");
+    await ui.act("model-capability-agent");
+    await ui.act("model-choice-agent-acme/acme-large");
+    await ui.act("model-role-confirm-agent", "choose", "confirm");
+    expect(patches()).toEqual([
+      { inference: { allowRemoteInference: true } },
+      { inference: { allowRemoteInference: false } },
+    ]);
   });
 
   it("changes nothing when the owner declines", async () => {
@@ -171,6 +192,7 @@ describe("choosing a model", () => {
       "2 GB to download",
     );
     await ui.act("model-choice-embedder-local/large-embed");
+    await ui.act("model-reindex", "choose", "confirm");
     expect(ui.get("download-large-embed").props.value).toBe(0.25);
     await ui.act("download-cancel-large-embed");
     expect(tests.library.to("POST", "/admin/models/cancel-download")[0]!.body).toEqual({
@@ -179,7 +201,7 @@ describe("choosing a model", () => {
     expect(ui.find("download-large-embed")).toBeUndefined();
   });
 
-  it("uses a private model as soon as the download the owner started is here", async () => {
+  it("uses a private model once its download is here, also when the owner left the page", async () => {
     const now = withModels(modelsAnswer());
     const downloading = [
       { modelId: "large-embed", progress: { downloadedBytes: 1, totalBytes: 2_000_000_000 } },
@@ -189,15 +211,18 @@ describe("choosing a model", () => {
         now.models = modelsAnswer({}, { activeDownloads: downloading });
       })
       .on("POST", "/admin/models/activate", {});
-    const { ui } = await tests.open("ai");
+    const { ui, app } = await tests.open("ai");
     await ui.act("model-capability-embedder");
     await ui.act("model-choice-embedder-local/large-embed");
-    expect(ui.find("model-reindex")).toBeUndefined();
-    now.models = modelsAnswer({}, { installed: [{ id: "small-embed" }, { id: "large-embed" }] });
-    await vi.waitFor(() => expect(ui.find("model-reindex")).toBeDefined(), { timeout: 5000 });
-    expect(ui.get("model-choice-embedder-local/large-embed").props.subtitle).toBe("Downloaded");
     await ui.act("model-reindex", "choose", "confirm");
-    expect(tests.library.to("POST", "/admin/models/activate")).toHaveLength(1);
+    expect(ui.get("download-large-embed")).toBeDefined();
+    app.nav.back();
+    await ui.settle();
+    now.models = modelsAnswer({}, { installed: [{ id: "small-embed" }, { id: "large-embed" }] });
+    const used = () => tests.library.to("POST", "/admin/models/activate").map(({ body }) => body);
+    await vi.waitFor(() => expect(used()).toHaveLength(1), { timeout: 5000 });
+    expect(used()[0]).toMatchObject({ id: "large-embed", capability: "embedder" });
+    expect(ui.find("model-reindex")).toBeUndefined();
   });
 
   it("says a model just chosen is starting until the library has loaded it", async () => {
@@ -322,11 +347,42 @@ describe("connecting a service", () => {
     expect(ui.get("service-private")).toBeDefined();
     await ui.act("model-credential-sealed-apiKey", "change", SECRET);
     await ui.act("model-credential-save-sealed");
+    expect(patches()).toEqual([]);
+    await ui.act("ai-connect-confirm", "choose", "confirm");
     expect(ui.get("model-credential-sealed-apiKey").props.error).toContain(
       "didn’t accept that key",
     );
-    expect(patches().at(-1)).toEqual({ inference: { backends: { sealed: null } } });
+    expect(patches()[0]).toMatchObject({ inference: { allowRemoteInference: true } });
+    expect(patches().at(-1)).toEqual({
+      inference: { allowRemoteInference: false, backends: { sealed: null } },
+    });
     expect(traces(ui)).not.toContain(SECRET);
+  });
+
+  it("leaves no service behind when trying it fails", async () => {
+    withModels(modelsAnswer({ allowRemoteInference: true }));
+    tests.library.on("POST", "/admin/inference/backends/sealed/probe", () => {
+      throw refusal(502);
+    });
+    const { ui } = await tests.open("ai");
+    await ui.act("ai-provider-more");
+    await ui.act("ai-provider-preset-sealed");
+    await ui.act("model-credential-sealed-apiKey", "change", SECRET);
+    await ui.act("model-credential-save-sealed");
+    expect(ui.get("settings-problem").props.title).toContain("couldn’t connect");
+    expect(patches().at(-1)).toEqual({ inference: { backends: { sealed: null } } });
+  });
+
+  it("keeps what was typed when the owner declines to reach the service", async () => {
+    withModels(modelsAnswer());
+    const { ui } = await tests.open("ai");
+    await ui.act("ai-provider-more");
+    await ui.act("ai-provider-preset-sealed");
+    await ui.act("model-credential-sealed-apiKey", "change", SECRET);
+    await ui.act("model-credential-save-sealed");
+    await ui.act("ai-connect-confirm", "choose", "cancel");
+    expect(patches()).toEqual([]);
+    expect(ui.get("model-credential-sealed-apiKey").props.value).toBe(SECRET);
   });
 
   it("removes a connected service and what used it, after asking", async () => {
@@ -358,8 +414,10 @@ describe("connecting a service", () => {
     await ui.act("server-address", "change", "http://den.example.com:11434");
     await ui.act("server-key", "change", SECRET);
     await ui.act("server-save");
+    await ui.act("ai-connect-confirm", "choose", "confirm");
     expect(patches()[0]).toEqual({
       inference: {
+        allowRemoteInference: true,
         backends: { den: { type: "http", url: "http://den.example.com:11434", apiKey: SECRET } },
       },
     });

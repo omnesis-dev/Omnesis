@@ -334,7 +334,10 @@ export class SourceScreen extends Screen {
         destructive: true,
       },
     ];
-    const items = menu.filter((item): item is MenuItem => item !== false);
+    const busy = this.#actions.progress(source.id)?.busy === true;
+    const items = menu
+      .filter((item): item is MenuItem => item !== false)
+      .map((item) => (busy ? { ...item, disabled: true } : item));
     return ui.row({
       name: several ? `source-settings-computer-${id}` : "source-settings-computer",
       icon: { symbol: "computer" },

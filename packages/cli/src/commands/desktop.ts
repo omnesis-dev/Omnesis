@@ -47,12 +47,15 @@ export const desktopCommand = defineCommand({
         const { serveApp } = await import("@omnesis/desktop-ui");
         const { BridgeLifecycle } = await import("../desktop/ui-lifecycle.js");
         const log = createLogger("cli:desktop:ui");
+        const record = (error: unknown): void =>
+          log.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+        // Work nobody waits for must not end the application the owner is using.
+        process.on("unhandledRejection", record);
         await serveApp(
           {
             input: process.stdin,
             output: process.stdout,
-            onError: (error) =>
-              log.error(error instanceof Error ? (error.stack ?? error.message) : String(error)),
+            onError: record,
             preferencesPath: join(
               desktopPlatform.settingsDirectory(homedir(), process.env),
               "window.json",
@@ -67,10 +70,33 @@ export const desktopCommand = defineCommand({
         name: "system-stop",
         description: "Stop this application's background service before an installer replaces it",
       },
-      async run() {
+      args: {
+        "forget-login": {
+          type: "boolean",
+          default: false,
+          description: "Also stop it from starting at login, before the application is removed",
+        },
+      },
+      async run({ args }) {
         const { stopDesktopDaemon } = await import("../desktop/daemon-control.js");
+        const profile = desktopProfile();
+        if (args["forget-login"] === true) {
+          const { unregisterDesktopBackgroundService } =
+            await import("../desktop/background-service.js");
+          await unregisterDesktopBackgroundService(profile);
+        }
         // Throws when a running service does not confirm; none running needs nothing.
-        await stopDesktopDaemon(desktopProfile(), AbortSignal.timeout(80_000));
+        await stopDesktopDaemon(profile, AbortSignal.timeout(80_000));
+      },
+    }),
+    "system-start": defineCommand({
+      meta: {
+        name: "system-start",
+        description: "Start the background service again after an installer replaced its files",
+      },
+      async run() {
+        const { desktopBackgroundService } = await import("../desktop/background-service.js");
+        await (await desktopBackgroundService())?.start(desktopProfile());
       },
     }),
     "system-retire": defineCommand({
