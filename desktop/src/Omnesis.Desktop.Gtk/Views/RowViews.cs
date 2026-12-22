@@ -17,9 +17,14 @@ internal sealed class RowSuffix
     private readonly Gtk.Label value = Gtk.Label.New(null);
     private readonly BusyMark busy = new();
     private readonly Gtk.Image arrow = Gtk.Image.New();
+    private readonly Gtk.Widget row;
+    private readonly Kit kit;
+    private bool crowded;
 
-    public RowSuffix(Action<string>? menu = null)
+    public RowSuffix(Gtk.Widget row, Kit kit, Action<string>? menu = null)
     {
+        this.row = row;
+        this.kit = kit;
         value.AddCssClass("dim-label");
         value.SetMaxWidthChars(32);
         value.SetXalign(1);
@@ -60,6 +65,37 @@ internal sealed class RowSuffix
         busy.Show(working);
         arrow.SetVisible(arrowName is not null && !working);
         if (arrowName is not null) arrow.SetFromIconName(arrowName);
+        crowded = state?.Label is { } words && (valueText is not null || words.Length > 16);
+        PlaceStatus();
+    }
+
+    /// <summary>In a narrow window, a state that would be cut at the end of its row goes below the row's words.</summary>
+    public void PlaceStatus()
+    {
+        if (RowWords.SubtitleOf(row)?.GetParent() is not Gtk.Box words) return;
+        Gtk.Box place = crowded && kit.Narrow ? words : Widget;
+        if (status.Widget.GetParent() is not Gtk.Box now || now.Handle.Equals(place.Handle)) return;
+        now.Remove(status.Widget);
+        bool below = place == words;
+        status.Widget.SetHalign(below ? Gtk.Align.Start : Gtk.Align.Center);
+        status.Widget.SetMarginTop(below ? 4 : 0);
+        if (below) words.Append(status.Widget);
+        else Widget.InsertChildAfter(status.Widget, badge.Widget);
+    }
+}
+
+/// <summary>The labels a libadwaita row makes for itself.</summary>
+internal static class RowWords
+{
+    public static Gtk.Label? SubtitleOf(Gtk.Widget widget)
+    {
+        if (widget is Gtk.Label label && label.HasCssClass("subtitle")) return label;
+        for (Gtk.Widget? child = widget.GetFirstChild(); child is not null; child = child.GetNextSibling())
+        {
+            if (SubtitleOf(child) is { } found) return found;
+        }
+
+        return null;
     }
 }
 
@@ -80,7 +116,9 @@ internal sealed class RowView : GtkView<RowProps>
         this.kit = kit;
         icon = IconImage.ForRow(kit);
         AtEnd(icon.Dispose);
-        suffix = new RowSuffix(events.Menu);
+        suffix = new RowSuffix(row, kit, events.Menu);
+        kit.ShapeChanged += suffix.PlaceStatus;
+        AtEnd(() => kit.ShapeChanged -= suffix.PlaceStatus);
         context = new ContextMenu(row, events.Menu);
         AtEnd(context.Close);
         kit.Appearance.Changed += ShowSubtitle;
@@ -122,7 +160,7 @@ internal sealed class RowView : GtkView<RowProps>
         row.SetSubtitle(shown.SubtitleSpans is { } spans
             ? Markup.From(spans, kit.Appearance.ColorOf)
             : Markup.Escape(shown.Subtitle ?? ""));
-        if (linked || shown.SubtitleSpans?.Any(span => span.Link is not null) != true || SubtitleOf(row) is not { } label) return;
+        if (linked || shown.SubtitleSpans?.Any(span => span.Link is not null) != true || RowWords.SubtitleOf(row) is not { } label) return;
         linked = true;
         label.OnActivateLink += (_, link) =>
         {
@@ -141,17 +179,6 @@ internal sealed class RowView : GtkView<RowProps>
         suffix.Show(shown.Badge, shown.Status, shown.Value, shown.Busy == true, arrow);
     }
 
-    private static Gtk.Label? SubtitleOf(Gtk.Widget widget)
-    {
-        if (widget is Gtk.Label label && label.HasCssClass("subtitle")) return label;
-        for (Gtk.Widget? child = widget.GetFirstChild(); child is not null; child = child.GetNextSibling())
-        {
-            if (SubtitleOf(child) is { } found) return found;
-        }
-
-        return null;
-    }
-
 #if AUTOMATION
     protected override IEnumerable<AutomationPart> Parts() =>
         [.. suffix.More!.Parts(), .. Automation.Geometry.Menu(context), .. Automation.Geometry.Links(row)];
@@ -162,7 +189,7 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
 {
     private readonly Adw.ExpanderRow row = Adw.ExpanderRow.New();
     private readonly IconImage icon;
-    private readonly RowSuffix suffix = new();
+    private readonly RowSuffix suffix;
     private readonly List<(GtkView View, Gtk.Widget Row)> rows = [];
     private readonly CustomSlot children;
     private bool updating;
@@ -171,6 +198,9 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
     {
         icon = IconImage.ForRow(kit);
         AtEnd(icon.Dispose);
+        suffix = new RowSuffix(row, kit);
+        kit.ShapeChanged += suffix.PlaceStatus;
+        AtEnd(() => kit.ShapeChanged -= suffix.PlaceStatus);
         row.AddPrefix(icon.Widget);
         row.AddSuffix(suffix.Widget);
         row.OnNotify += (_, change) =>
