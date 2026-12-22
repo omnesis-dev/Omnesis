@@ -362,7 +362,7 @@ internal sealed class SearchFieldView : GtkView<SearchFieldProps>
             if (!updating) events.Change(entry.GetText());
         };
         entry.OnActivate += (_, _) => events.Submit(entry.GetText());
-        entry.OnStopSearch += (_, _) => Escape();
+        entry.OnEscape(Escape);
     }
 
     public override Gtk.Widget Widget => box;
