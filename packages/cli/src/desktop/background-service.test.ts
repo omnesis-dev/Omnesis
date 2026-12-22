@@ -87,6 +87,7 @@ describe("systemd", () => {
       "daemon-reload",
       `enable ${unit}`,
       `is-active ${unit}`,
+      `reset-failed ${unit}`,
       `restart ${unit}`,
     ]);
     calls.length = 0;
