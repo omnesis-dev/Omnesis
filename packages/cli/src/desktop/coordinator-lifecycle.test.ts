@@ -22,7 +22,7 @@ const block = (state: { replaced: boolean; restoring?: boolean }) =>
     {
       readRetirement: async () => null,
       readInstall: async () => null,
-      resumeRetirement: async () => {},
+      resumeRetirement: async () => false,
       updateBlocked: async () => true,
       restoreBlocked: async () => state.restoring ?? false,
       runtimeReplaced: () => state.replaced,
