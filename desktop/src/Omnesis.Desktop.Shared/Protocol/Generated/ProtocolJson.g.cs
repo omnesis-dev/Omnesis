@@ -49,6 +49,7 @@ namespace Omnesis.Desktop.Shared.Protocol;
 [JsonSerializable(typeof(Column))]
 [JsonSerializable(typeof(DataRow))]
 [JsonSerializable(typeof(Cell))]
+[JsonSerializable(typeof(RowChoice))]
 [JsonSerializable(typeof(DiffLine))]
 [JsonSerializable(typeof(DiffKind))]
 [JsonSerializable(typeof(Segment))]

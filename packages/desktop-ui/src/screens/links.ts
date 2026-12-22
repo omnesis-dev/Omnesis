@@ -20,6 +20,9 @@ export const openApprovals = (app: App): void => app.nav.push(approvalsScreen(ap
 
 export const showConversation = (app: App, id: string): void =>
   app.nav.show("ask", askScreen(app, id));
+/** Starts a conversation with a question asked outside the page. */
+export const askQuestion = (app: App, question: string): void =>
+  app.nav.show("ask", askScreen(app, undefined, question));
 export const showSearch = (app: App, query: string): void =>
   app.nav.show("search", searchScreen(app, query));
 /** The page that adds a source, at one type when it is named. */

@@ -616,6 +616,7 @@ export class Gallery {
         onActivate: this.#log("table activate"),
         onSort: this.#log("table sort"),
         onMenu: this.#log("table menu"),
+        onLink: this.#log("table link"),
         onReachEnd: this.#log("table reachEnd"),
       }),
       ui.grid(
