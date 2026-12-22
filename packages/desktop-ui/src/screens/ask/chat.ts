@@ -372,7 +372,8 @@ export class Chat extends Model {
       if (isAbort(error)) return;
       this.transcript.withdraw(id);
       this.#research = research;
-      if (!this.#draft) this.write(question);
+      // What was typed in the meantime follows the question it was typed after.
+      this.write(this.#draft ? `${question}\n${this.#draft}` : question);
       this.#refused(error);
     }
   }
@@ -453,9 +454,11 @@ export class Chat extends Model {
 
   /** What went wrong with a question that was not answered. */
   #refused(error: unknown): void {
-    if (error instanceof LibraryRefusal) {
+    if (error instanceof LibraryRefusal && error.status === 503) void this.#checkModel();
+    if (this.#session === undefined) {
+      this.#failure = "Omnesis couldn’t start the conversation. Send your message again to retry.";
+    } else if (error instanceof LibraryRefusal) {
       if (error.code?.toLowerCase() === "context_window_exceeded") this.#terminal = "tooLong";
-      else if (error.status === 503) void this.#checkModel();
       this.#failure =
         error.status === 409
           ? "This conversation is still working on another question. Try again in a moment."

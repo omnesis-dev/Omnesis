@@ -157,6 +157,21 @@ describe("a source on a computer", () => {
     expect(ui.page.name).toBe("sources");
   });
 
+  it("adds each chosen folder to a list of them", async () => {
+    const roots = { name: "roots", label: "Folders to index", type: "string", required: true };
+    const of = { kind: "path", label: "Folder", mustExist: "directory" };
+    const settings = [{ name: "roots", label: "Folders to index", kind: "list", of }];
+    library.kinds = [kind("files", "Files", { params: [roots], settings })];
+    await open("files");
+    expect(ui.get("source-param-roots").props.input).toBe("multiline");
+    ui.results.set("pickFolder", ["/home/maya/Garden"]);
+    await ui.act("source-param-roots-browse");
+    ui.results.set("pickFolder", ["/home/maya/Kitchen"]);
+    await ui.act("source-param-roots-browse");
+    await ui.act("source-setup-continue");
+    expect(added()).toMatchObject([{ params: { roots: "/home/maya/Garden\n/home/maya/Kitchen" } }]);
+  });
+
   it("shows beside the field what the computer says is wrong with it", async () => {
     library.kinds = [kind("notes", "Notes", { params: [folder] })];
     library.on("POST", "/admin/sources/validate-param", {

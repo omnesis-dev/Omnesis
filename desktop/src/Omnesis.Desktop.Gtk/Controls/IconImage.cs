@@ -84,6 +84,7 @@ internal sealed class IconImage : IDisposable
         if (icon is null) return;
 
         bool badge = alwaysBadge || icon.Badge == true || icon.Background is not null;
+        frame.SetClass("omn-symbol", !badge && icon.Asset is null);
         frame.SetClass("omn-icon-badge", badge);
         frame.SetClass("omn-icon-badge-large", badge && imageSize >= 40);
         // A logo without a square takes the same room as one with, so the titles beside them line up.
@@ -104,7 +105,7 @@ internal sealed class IconImage : IDisposable
         image.SetFromIconName(Symbols.NameOf(icon.Symbol ?? SymbolName.Source));
         // A symbol on a pale square of its own would disappear in the dark theme's white.
         if (icon.Color is { } color) Paint(image, "color", color);
-        else if (icon.Background is not null) Paint(image, "color", "#1f2937");
+        else if (icon.Background is not null) Paint(image, "color", $"#{Palette.Ink.Light:x6}");
     }
 
     /// <summary>A row keeps a gap for the place before its title even when nothing in it shows.</summary>
@@ -134,7 +135,7 @@ internal sealed class IconImage : IDisposable
         colorClasses.Add(name);
     }
 
-    private string SurroundingColor() => appearance.Dark ? "#ffffff" : "#2e2e32";
+    private string SurroundingColor() => appearance.ColorOf("palette_ink");
 }
 
 /// <summary>A state as an icon with an optional word beside it. Never colour alone.</summary>

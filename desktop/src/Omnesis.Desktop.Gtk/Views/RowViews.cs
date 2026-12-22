@@ -124,7 +124,6 @@ internal sealed class RowView : GtkView<RowProps>
             : Markup.Escape(shown.Subtitle ?? ""));
         if (linked || shown.SubtitleSpans?.Any(span => span.Link is not null) != true || SubtitleOf(row) is not { } label) return;
         linked = true;
-        label.AddCssClass("omn-linked");
         label.OnActivateLink += (_, link) =>
         {
             events.Link(link.Uri);
@@ -647,9 +646,9 @@ internal sealed class SliderRowView : GtkView<SliderRowProps>
         scale.OnValueChanged += (_, _) => Change();
         Gtk.EventControllerLegacy pointer = Gtk.EventControllerLegacy.New();
         pointer.SetPropagationPhase(Gtk.PropagationPhase.Capture);
-        pointer.OnEvent += (_, happened) =>
+        pointer.OnEvent += (_, _) =>
         {
-            Gdk.EventType kind = happened.Event.GetEventType();
+            Gdk.EventType? kind = pointer.GetCurrentEvent()?.GetEventType();
             if (kind is Gdk.EventType.ButtonPress or Gdk.EventType.TouchBegin) held = true;
             if (kind is Gdk.EventType.ButtonRelease or Gdk.EventType.TouchEnd or Gdk.EventType.TouchCancel)
             {

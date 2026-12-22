@@ -125,13 +125,16 @@ export class Work extends Model {
   }
 }
 
-/** Lets a repeated check run often while something is under way and rarely otherwise. */
+/**
+ * Lets a repeated check run often while something is under way and rarely otherwise. The interval
+ * is read at every turn, so work that starts between two rare checks is followed at once.
+ */
 export function paced(interval: () => number, work: () => Promise<void>): () => Promise<void> {
-  let due = 0;
+  let finished = Number.NEGATIVE_INFINITY;
   return async () => {
-    if (Date.now() < due) return;
+    if (Date.now() < finished + interval()) return;
     await work();
-    due = Date.now() + interval();
+    finished = Date.now();
   };
 }
 

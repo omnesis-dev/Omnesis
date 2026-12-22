@@ -14,12 +14,8 @@ export const shellJourneys: readonly Journey[] = [
       for (const place of places) {
         await stage.click(`sidebar-place-${place}`);
         await stage.see(`sidebar-place-${place}`);
+        await stage.selected("navItem", `sidebar-place-${place}`);
         const { nodes } = await stage.look();
-        const selected = nodes.filter(
-          (node) => node.kind === "navItem" && node.props?.["selected"],
-        );
-        if (selected.length !== 1 || selected[0]?.name !== `sidebar-place-${place}`)
-          throw new Error(`The sidebar does not show ${place} as open.`);
         if (nodes.some((node) => node.name === "runtime-error"))
           throw new Error(`Opening ${place} failed.`);
         await stage.picture(place);

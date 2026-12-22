@@ -23,7 +23,13 @@ export const sourceRow = z.looseObject({
   config: z.record(z.string(), z.unknown()).nullish(),
   archived: z.boolean().nullish(),
   archivedDevices: z
-    .array(z.looseObject({ deviceId: z.string(), name: z.string().nullish() }))
+    .array(
+      z.looseObject({
+        deviceId: z.string(),
+        name: z.string().nullish(),
+        kind: z.string().nullish(),
+      }),
+    )
     .nullish(),
   dormantHosts: z.array(z.string()).nullish(),
   joinCandidates: z.array(z.string()).nullish(),

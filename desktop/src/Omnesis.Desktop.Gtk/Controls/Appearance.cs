@@ -30,6 +30,8 @@ internal sealed class Appearance
 
     public bool Dark => manager.GetDark();
 
+    public bool HighContrast => manager.GetHighContrast();
+
     public void Follow(Theme theme) => manager.SetColorScheme(theme switch
     {
         Theme.System => Adw.ColorScheme.Default,
@@ -37,15 +39,16 @@ internal sealed class Appearance
         Theme.Dark => Adw.ColorScheme.ForceDark,
     });
 
-    /// <summary>The colour of a tone as #RRGGBB, or null for the surrounding text colour.</summary>
-    public string? ColorOf(TextTone tone) => tone switch
+    /// <summary>A colour of the style sheet as #RRGGBB.</summary>
+    /// <param name="name">Its name there, without @.</param>
+    public string ColorOf(string name)
     {
-        TextTone.Normal or TextTone.Secondary or TextTone.Tertiary => null,
-        TextTone.Accent => Lookup("accent_color"),
-        TextTone.Success => Lookup("success_color"),
-        TextTone.Warning => Lookup("warning_color"),
-        TextTone.Danger => Lookup("error_color"),
-    };
+#pragma warning disable CS0612, CS0618 // GTK offers no other way to read a named colour of the theme.
+        return probe.GetStyleContext().LookupColor(name, out Gdk.RGBA color)
+#pragma warning restore CS0612, CS0618
+            ? $"#{Channel(color.Red)}{Channel(color.Green)}{Channel(color.Blue)}"
+            : throw new ArgumentException($"The style sheet has no colour {name}.");
+    }
 
     /// <summary>A style class that sets one property to a colour chosen by the shared code.</summary>
     public string ClassFor(string property, string color)
@@ -58,15 +61,6 @@ internal sealed class Appearance
 
     public static bool IsColor(string value) =>
         value.Length == 7 && value[0] == '#' && value.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
-
-    private string? Lookup(string name)
-    {
-#pragma warning disable CS0612, CS0618 // GTK offers no other way to read a named colour of the theme.
-        return probe.GetStyleContext().LookupColor(name, out Gdk.RGBA color)
-#pragma warning restore CS0612, CS0618
-            ? $"#{Channel(color.Red)}{Channel(color.Green)}{Channel(color.Blue)}"
-            : null;
-    }
 
     private static string Channel(float value) => ((int)Math.Round(Math.Clamp(value, 0, 1) * 255)).ToString("x2");
 }

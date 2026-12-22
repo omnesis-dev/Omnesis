@@ -360,7 +360,7 @@ internal sealed class TableColumns
     }
 
     /// <returns>The width of each column, or null for one that is left out.</returns>
-    private int?[] Widths(int total)
+    public int?[] Widths(int total)
     {
         int free = total - (end > 0 ? end + Gap : 0);
         List<int> visible = [.. Enumerable.Range(0, Columns.Count)];
@@ -376,6 +376,8 @@ internal sealed class TableColumns
 
         int?[] widths = new int?[Columns.Count];
         foreach (int index in visible) widths[index] = Least(index, share);
+        // The last column has nothing left to give way, so it is cut to the room there is.
+        if (visible is [int only]) widths[only] = Math.Clamp(widths[only]!.Value, 0, Math.Max(0, free));
         int spare = Math.Max(0, free - Needed());
 
         // Room goes first to what is cut short, and only then to columns that already show everything.

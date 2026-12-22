@@ -163,6 +163,18 @@ internal static class Tones
         TextTone.Danger => "error",
     };
 
+    /// <summary>The style sheet's colour of a tone, or null for that of the text around it.</summary>
+    public static string? ColorOf(TextTone tone) => tone switch
+    {
+        TextTone.Normal => null,
+        TextTone.Secondary => "palette_secondary",
+        TextTone.Tertiary => "palette_tertiary",
+        TextTone.Accent => "palette_accent",
+        TextTone.Success => "palette_success",
+        TextTone.Warning => "palette_warning",
+        TextTone.Danger => "palette_danger",
+    };
+
     public static void SetTone(this Gtk.Widget widget, TextTone? tone) =>
         widget.SetOneClass(All, tone is { } value ? ClassOf(value) : null);
 

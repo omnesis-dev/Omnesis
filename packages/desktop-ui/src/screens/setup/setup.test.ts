@@ -163,6 +163,14 @@ describe("setup", () => {
     });
   });
 
+  it("unlocks the keyring that holds the library's key", async () => {
+    const { ui, lifecycle } = await open({ phase: "error", mode: "home", locked: true });
+    expect(ui.page.props.title).toBe("Unlock the login keyring");
+    lifecycle.answers.set("unlock", () => Promise.resolve({ phase: "waiting", mode: "home" }));
+    await ui.act("unlock-library");
+    expect(ui.page.props.title).toBe("Omnesis is starting…");
+  });
+
   it("names the computer as its system does", async () => {
     const { ui } = await open({ phase: "waiting", mode: "home" }, { platform: "windows" });
     expect(ui.text()).toContain("on this PC");
@@ -186,6 +194,66 @@ describe("setup", () => {
     expect(ui.get("starting-progress")).toMatchObject({
       id,
       props: { label: "Checking that your library is protected…" },
+    });
+  });
+
+  describe("after everything here was erased", () => {
+    const erased: LifecycleState = {
+      phase: "waiting",
+      retired: true,
+      retirement: { mode: "erase-data", phase: "complete" },
+    };
+    const confirmationId = "b".repeat(64);
+    const answer = (lifecycle: Awaited<ReturnType<typeof open>>["lifecycle"]) => {
+      lifecycle.answers.set("freshInstallPreview", () => ({
+        kind: "desktopFreshInstallPreview",
+        available: true,
+        relaunchRequired: true,
+        confirmationId,
+      }));
+      lifecycle.answers.set("freshInstall", () => ({
+        kind: "desktopFreshInstallResult",
+        status: "ready-for-relaunch",
+        relaunchRequired: true,
+      }));
+    };
+
+    it("starts over by opening the application again", async () => {
+      const { ui, lifecycle } = await open(erased);
+      expect(ui.page.props.title).toBe("Ready to set up Omnesis");
+      expect(ui.find("waiting-review-removal")).toBeUndefined();
+      answer(lifecycle);
+      await ui.act("reset-setup");
+      expect(lifecycle.requests).toEqual([
+        { command: "freshInstallPreview", params: undefined },
+        { command: "freshInstall", params: { confirmationId } },
+      ]);
+      expect(ui.calls.map(({ method }) => method)).toContain("relaunch");
+      expect(ui.get("reset-setup").props.disabled).toBe(true);
+    });
+
+    it("says how to go on when that is refused, and does not open again", async () => {
+      const { ui, lifecycle } = await open(erased);
+      answer(lifecycle);
+      lifecycle.answers.set("freshInstallPreview", () => ({
+        kind: "desktopFreshInstallPreview",
+        available: false,
+        relaunchRequired: true,
+      }));
+      await ui.act("reset-setup");
+      expect(ui.get("reset-setup-failure").props.title).toContain("Quit and reopen");
+      expect(lifecycle.requests.map(({ command }) => command)).toEqual(["freshInstallPreview"]);
+      expect(ui.calls.map(({ method }) => method)).not.toContain("relaunch");
+    });
+
+    it("finishes the removal first while its key is still saved", async () => {
+      const { ui } = await open({
+        ...erased,
+        retirement: { mode: "erase-data", phase: "keyCleanupPending" },
+      });
+      expect(ui.find("reset-setup")).toBeUndefined();
+      expect(ui.find("waiting-stopped-start")).toBeUndefined();
+      expect(ui.get("waiting-review-removal")).toBeDefined();
     });
   });
 });

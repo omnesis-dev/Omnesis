@@ -175,7 +175,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
             Type=Application
             Name=Omnesis
             Icon={Program.AppId}
-            Exec="{Environment.ProcessPath}" {AutostartArgument}
+            Exec="{Program.Executable}" {AutostartArgument}
             NoDisplay=true
             X-GNOME-UsesNotifications=true
 

@@ -112,6 +112,8 @@ export interface DesktopState {
   nearby?: "finding" | "ready" | "denied" | "unavailable";
   retired?: true;
   retirement?: Pick<DesktopRetirement, "mode" | "phase">;
+  /** The library waits for the owner to unlock the keyring that holds its key; see `unlock`. */
+  locked?: true;
   /** The owner stopped the library on this Mac; it stays stopped until they start it. */
   stopped?: true;
   /**

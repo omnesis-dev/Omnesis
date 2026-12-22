@@ -139,6 +139,23 @@ describe("a new conversation", () => {
     expect(ui.find("chat-notice")).toBeUndefined();
   });
 
+  it("keeps the question and what was typed after it when the conversation cannot start", async () => {
+    let refuse = (_: Error): void => {};
+    library.on("POST", "/agent/sessions", () => new Promise((_, reject) => (refuse = reject)));
+    await open();
+    await ask("When is the spring concert?");
+    expect(questions()).toHaveLength(1);
+    await ui.act("chat-input", "change", "And who plays?");
+    refuse(refusal(500));
+    await ui.settle();
+    expect(questions()).toEqual([]);
+    expect(ui.get("chat-input").props.value).toBe("When is the spring concert?\nAnd who plays?");
+    expect(ui.get("chat-notice").props.title).toContain("couldn’t start the conversation");
+    library.on("POST", "/agent/sessions", library.answerSession("c1"));
+    await ui.act("chat-input", "submit", "When is the spring concert?\nAnd who plays?");
+    expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1);
+  });
+
   it("starts again from the toolbar and keeps what was typed", async () => {
     await begin();
     await ui.act("chat-input", "change", "And the");

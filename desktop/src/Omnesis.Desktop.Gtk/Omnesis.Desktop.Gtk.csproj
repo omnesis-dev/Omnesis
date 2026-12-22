@@ -21,7 +21,7 @@
     <InternalsVisibleTo Include="Omnesis.Desktop.Gtk.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Data/style.css" LogicalName="style.css" />
+    <EmbeddedResource Include="Data/*.css" LogicalName="%(Filename).css" />
     <EmbeddedResource Include="Data/shortcuts.ui" LogicalName="shortcuts.ui" />
     <Content Include="Data/icons/**" Link="icons/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -39,7 +39,7 @@ export const settingField = z.looseObject({
   change: z.string().nullish(),
   default: z.unknown().optional(),
   options: z.array(option).nullish(),
-  of: z.looseObject({ kind: z.string() }).nullish(),
+  of: z.looseObject({ kind: z.string(), mustExist: z.string().nullish() }).nullish(),
   min: z.number().nullish(),
   max: z.number().nullish(),
   integer: z.boolean().nullish(),
@@ -172,6 +172,15 @@ export const memberParamNames = (descriptor: SourceDescriptor): ReadonlySet<stri
     ...(descriptor.memberScopedParamNames ?? []),
     ...(descriptor.params ?? []).flatMap(({ scope, name }) => (scope === "member" ? [name] : [])),
   ]);
+
+/** A setup question whose setting of the same name is a list takes one entry for each line. */
+export const listSetting = (
+  descriptor: SourceDescriptor | undefined,
+  param: SourceParam,
+): SettingField | undefined => {
+  const field = descriptor?.settings?.find(({ name }) => name === param.name);
+  return param.type === "string" && field?.kind === "list" && field.of ? field : undefined;
+};
 
 /** A descriptor that this version cannot read is left out instead of hiding every other one. */
 const descriptorList = z
