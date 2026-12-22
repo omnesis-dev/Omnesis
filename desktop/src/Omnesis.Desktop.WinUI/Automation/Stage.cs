@@ -50,10 +50,10 @@ internal static class Stage
         Point middle = new(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2));
         Size window = element.XamlRoot.Size;
         if (middle.X < 0 || middle.Y < 0 || middle.X >= window.Width || middle.Y >= window.Height) return false;
-        // The search below also finds what a scroller has moved out of its own view.
+        // The search below also finds what a scroller or the pane of a split cuts off.
         for (DependencyObject? at = VisualTreeHelper.GetParent(element); at is not null; at = VisualTreeHelper.GetParent(at))
         {
-            if (at is ScrollViewer scroller && BoundsOf(scroller) is { } view && !new Rect(view.X, view.Y, view.Width, view.Height).Contains(middle)) return false;
+            if (at is ScrollViewer or SplitView && BoundsOf((FrameworkElement)at) is { } view && !new Rect(view.X, view.Y, view.Width, view.Height).Contains(middle)) return false;
         }
 
         // The highest open popup under the point gets the pointer, then the window itself.

@@ -304,3 +304,32 @@ internal sealed partial class SplitPanel : Panel
 
     private bool SideBySide(double width) => Children[1].Visibility == Visibility.Visible && width >= WidthForTwo && !double.IsInfinity(width);
 }
+
+/// <summary>Holds the pane of a split.</summary>
+internal sealed partial class PanePanel : Panel
+{
+    /// <summary>The pane lies over the page: it takes the height of the split and never makes it higher.</summary>
+    public bool Over
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            InvalidateMeasure();
+        }
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        UIElement child = Children[0];
+        child.Measure(availableSize);
+        return new Size(child.DesiredSize.Width, Over ? 0 : child.DesiredSize.Height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        Children[0].Arrange(new Rect(0, 0, finalSize.Width, finalSize.Height));
+        return finalSize;
+    }
+}

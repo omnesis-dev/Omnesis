@@ -211,6 +211,8 @@ internal sealed class SplitView : WinView<SplitProps>
 /// <summary>The side bar of one page, with the button in the page's header that opens it in a narrow window.</summary>
 internal sealed class SidePane
 {
+    private const double LeastPane = 240;
+    private readonly PanePanel room = new();
     private readonly Action<bool> toggled;
     private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle", wrap: false);
     private readonly Button close = new() { Content = Symbols.NewIcon(SymbolName.Close, 12), Width = 32, Height = 32, Padding = new Thickness(0) };
@@ -227,7 +229,7 @@ internal sealed class SidePane
         AutomationProperties.SetName(close, "Close");
         ToolTipService.SetToolTip(close, "Close");
         close.Click += (_, _) => Element.IsPaneOpen = false;
-        open.Click += (_, _) => Element.IsPaneOpen = !Element.IsPaneOpen;
+        open.Click += (_, _) => Open();
         title.VerticalAlignment = VerticalAlignment.Center;
 
         Grid header = new() { Padding = new Thickness(16, 8, 8, 8), MinHeight = 48 };
@@ -246,7 +248,8 @@ internal sealed class SidePane
         surface.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
 
         Element.Content = content;
-        Element.Pane = surface;
+        room.Children.Add(surface);
+        Element.Pane = room;
         Element.PanePlacement = SplitViewPanePlacement.Right;
         Element.PaneClosed += (_, _) => Report(false);
         Element.PaneOpened += (_, _) => Report(true);
@@ -275,11 +278,47 @@ internal sealed class SidePane
         close.Show(isNarrow);
         open.Show(isNarrow && filled);
         updating = true;
+        // On a page that scrolls, the content can be lower than the pane over it needs. The room is there before
+        // the pane opens, because Windows closes a pane over the page when its split changes size.
+        room.Over = isNarrow;
+        Element.MinHeight = isNarrow && filled ? LeastPane : 0;
         Element.DisplayMode = isNarrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         // Over the page, the pane needs a surface; beside it, it is part of the page.
         Element.Wear(null, ("PaneBackground", isNarrow ? "SolidBackgroundFillColorQuarternaryBrush" : "SubtleFillColorTransparentBrush"));
         Element.IsPaneOpen = filled && (!isNarrow || props.SecondaryOpen == true);
         updating = false;
+    }
+
+    /// <summary>
+    /// Opens the pane where the owner sees it, because the page under an open pane does not scroll. The page must
+    /// have arrived by then: Windows notes on opening where a press counts as outside the pane.
+    /// </summary>
+    private void Open()
+    {
+        DependencyObject? at = VisualTreeHelper.GetParent(Element);
+        while (at is not null and not ScrollViewer) at = VisualTreeHelper.GetParent(at);
+        if (at is ScrollViewer scroller)
+        {
+            double top = Element.TransformToVisual(scroller).TransformPoint(default).Y;
+            double beyond = top < 0 ? top : Math.Min(top, Math.Max(0, top + Element.ActualHeight - scroller.ViewportHeight));
+            double wanted = Math.Clamp(scroller.VerticalOffset + beyond, 0, scroller.ScrollableHeight);
+            if (Math.Abs(wanted - scroller.VerticalOffset) >= 1)
+            {
+                scroller.ViewChanged += Arrived;
+                scroller.ChangeView(null, wanted, null, disableAnimation: true);
+                return;
+            }
+        }
+
+        Element.IsPaneOpen = true;
+
+        void Arrived(object? sender, ScrollViewerViewChangedEventArgs change)
+        {
+            if (change.IsIntermediate) return;
+            ((ScrollViewer)sender!).ViewChanged -= Arrived;
+            Element.UpdateLayout();
+            Element.IsPaneOpen = true;
+        }
     }
 
     private void Report(bool isOpen)
