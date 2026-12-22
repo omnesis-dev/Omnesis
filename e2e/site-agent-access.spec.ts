@@ -53,3 +53,44 @@ test.describe("small touch screens", () => {
     expect(await section.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 });
+
+test("phone routes fan out to both agents and stay connected across layout changes", async ({
+  page,
+}) => {
+  const diagram = page.locator("#agent-access .journeys");
+  for (const width of [320, 390, 768, 1200, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const vertical = width < 941;
+    await expect
+      .poll(() =>
+        diagram.evaluate((el) => {
+          const mail = el.querySelector(".mail")!.getBoundingClientRect();
+          const chats = el.querySelector(".chats")!.getBoundingClientRect();
+          const wires = el.querySelector(".routes")!.getBoundingClientRect();
+          const paths = [...el.querySelectorAll<SVGPathElement>(".routes path")];
+          const targets = [...el.querySelectorAll(".filters .marks div")];
+          const connected = targets.every((target) => {
+            const box = target.getBoundingClientRect();
+            return paths.some((path) => {
+              if (path.dataset.record !== target.getAttribute("data-record")) return false;
+              const tip = path.getPointAtLength(path.getTotalLength() - Math.hypot(5, 3));
+              const x = tip.x + wires.left,
+                y = tip.y + wires.top;
+              return (
+                (Math.abs(x - box.left + 4) < 1 && y > box.top && y < box.bottom) ||
+                (Math.abs(y - box.top + 4) < 1 && x > box.left && x < box.right)
+              );
+            });
+          });
+          return [
+            mail.top === chats.top,
+            paths.length,
+            targets.length,
+            connected,
+            document.documentElement.scrollWidth <= window.innerWidth,
+          ];
+        }),
+      )
+      .toEqual([vertical, 26, 12, true, true]);
+  }
+});

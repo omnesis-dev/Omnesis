@@ -12,8 +12,9 @@
   const guide = section.querySelector(".trace-result");
 
   const lanes = [...map.querySelectorAll(".lane")].map((lane) => {
-    const filter = lane.querySelector(".filters .gate");
-    const policy = lane.querySelector(".policy .gate");
+    const filter = lane.querySelector(".filters");
+    const policy = lane.querySelector(".policy");
+    const rules = policy.querySelector(".gate").dataset;
     const agent = lane.querySelector(".endpoint");
     const first = filter.querySelector(".marks");
     const second = policy.querySelector(".marks");
@@ -22,7 +23,6 @@
       if (status) {
         cell.dataset.record = source.dataset.record;
         const label = source.querySelector(".mailtag") ?? source.querySelector(".copy b");
-        cell.dataset.label = label.textContent;
         const icon = marks.querySelector("." + status).cloneNode(true);
         icon.setAttribute(
           "aria-label",
@@ -38,9 +38,9 @@
       const allowed = filter.querySelector('[data-match="' + key + '"]');
       const state = !allowed
         ? "filtered"
-        : policy.dataset.deny === key
+        : rules.deny === key
           ? "denied"
-          : policy.dataset.ask === key
+          : rules.ask === key
             ? "ask"
             : "pass";
       const entry = slot(first, source, allowed ? "pass" : "filtered");
@@ -59,18 +59,53 @@
       return;
     }
     const layer = document.createDocumentFragment();
-    function connect(group, key, from, to, right, offset = 0) {
-      const start = from.getBoundingClientRect(),
-        end = to.getBoundingClientRect();
-      const x = right - bounds.left,
-        y = start.top + start.height / 2 - bounds.top;
-      const u = end.left - bounds.left - 4,
-        v = end.top + end.height / 2 - bounds.top + offset;
-      const mid = (x + u) / 2;
+    const vertical =
+      lanes[0].filter.getBoundingClientRect().top >=
+      map.querySelector(".inbox").getBoundingClientRect().bottom;
+    function route(group, key, d) {
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.dataset.record = key;
-      path.setAttribute("d", `M${x} ${y} C${mid} ${y} ${mid} ${v} ${u} ${v} m-5 -3 l5 3 -5 3`);
+      path.setAttribute("d", d);
       group.append(path);
+    }
+    function connect(group, key, from, to, box, offset = 0) {
+      const start = from.getBoundingClientRect(),
+        end = to.getBoundingClientRect();
+      if (vertical) {
+        const x = start.left + start.width / 2 - bounds.left,
+          y = box.bottom - bounds.top;
+        const u = end.left + end.width / 2 - bounds.left + offset,
+          v = end.top - bounds.top - 4;
+        const mid = (y + v) / 2;
+        route(group, key, `M${x} ${y} C${x} ${mid} ${u} ${mid} ${u} ${v} m-3 -5 l3 5 3 -5`);
+      } else {
+        const x = box.right - bounds.left,
+          y = start.top + start.height / 2 - bounds.top;
+        const u = end.left - bounds.left - 4,
+          v = end.top + end.height / 2 - bounds.top + offset;
+        const mid = (x + u) / 2;
+        route(group, key, `M${x} ${y} C${mid} ${y} ${mid} ${v} ${u} ${v} m-5 -3 l5 3 -5 3`);
+      }
+    }
+    // Route each row around the outside of its inbox before branching below it.
+    function fanOut(group, key, row, entry, source) {
+      const box = source.closest(".box");
+      const inbox = box.getBoundingClientRect();
+      const side = inbox.left < bounds.left + bounds.width / 2 ? -1 : 1;
+      const rows = [...box.querySelectorAll(".pick")];
+      const distance = (rows.length - rows.indexOf(source)) * 4;
+      const x = (side < 0 ? inbox.left : inbox.right) - bounds.left;
+      const y = row.top + row.height / 2 - bounds.top;
+      const rail = x + side * distance;
+      const end = entry.getBoundingClientRect();
+      const u = end.left + end.width / 2 - bounds.left,
+        v = end.top - bounds.top - 4;
+      const bend = inbox.bottom - bounds.top + distance;
+      route(
+        group,
+        key,
+        `M${x} ${y} Q${rail} ${y} ${rail} ${y + 8} V${bend} C${rail} ${bend + 28} ${u} ${v - 36} ${u} ${v} m-3 -5 l3 5 3 -5`,
+      );
     }
     for (const { filter, policy, agent, routes } of lanes) {
       const left = filter.getBoundingClientRect();
@@ -80,10 +115,11 @@
       for (const [index, { source, entry, review, state }] of routes.entries()) {
         const key = source.dataset.record;
         const row = source.getBoundingClientRect();
-        if (row.right < left.left) connect(group, key, source, entry, row.right);
-        if (state !== "filtered") connect(group, key, entry, review, left.right);
+        if (vertical) fanOut(group, key, row, entry, source);
+        else connect(group, key, source, entry, row);
+        if (state !== "filtered") connect(group, key, entry, review, left);
         if (state === "pass")
-          connect(group, key, review, agent, right.right, (index - (routes.length - 1) / 2) * 8);
+          connect(group, key, review, agent, right, (index - (routes.length - 1) / 2) * 8);
       }
       layer.append(group);
     }

@@ -485,94 +485,204 @@
   }
   @media (max-width: 940px) {
     .journeys {
-      grid-template-columns: 1fr;
-      gap: 22px;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 76px;
     }
-    .inbox {
+    .routes {
+      overflow: visible;
+    }
+    .inbox,
+    .lanes {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 12px;
+    }
+    .inbox .box {
+      display: grid;
+      grid-template-rows: auto repeat(3, 1fr);
     }
     .box + .box {
       margin-top: 0;
     }
     .lanes {
-      gap: 24px;
-    }
-  }
-  @media (max-width: 680px) {
-    .inbox,
-    .lane {
-      grid-template-columns: 1fr;
-      gap: 16px;
-    }
-    .lanes {
-      grid-template-rows: auto;
-      gap: 20px;
-    }
-    .routes {
-      display: none;
-    }
-    .lane > div + div:before {
-      content: "↓";
-      color: var(--route);
-      display: block;
-      text-align: center;
-      margin-bottom: 8px;
+      grid-template-rows: auto auto auto;
+      row-gap: 32px;
     }
     .lane {
-      display: flex;
-      flex-direction: column;
+      grid-template-columns: minmax(0, 1fr);
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+      gap: inherit;
       align-items: stretch;
     }
-    .endpoint {
-      margin: 0;
-      align-self: center;
-      overflow: visible;
-      position: relative;
-      margin-top: 22px;
+    .filters,
+    .policy {
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
     }
-    .endpoint:before {
-      position: absolute;
-      bottom: 100%;
+    .gate {
+      display: contents;
     }
-    .endpoint.faded:before,
-    .lane:has(.traced > .filtered) .policy:before {
-      visibility: hidden;
-    }
-    .policy .gate {
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-    }
-    .policy .marks {
-      order: 1;
-      border: 0;
-      border-top: 1px solid var(--border);
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      padding: 5px 0;
+    .marks {
+      grid-row: 1;
+      grid-template-rows: auto;
+      grid-template-columns: repeat(6, 1fr);
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+      padding: 0;
     }
     .marks div {
-      display: flex;
-      gap: 8px;
-      justify-content: start;
-      padding: 3px 8px;
-      font-size: 13px;
+      min-height: 29px;
     }
-    .marks div:empty {
+    small {
+      margin: 10px 0 0;
+      text-align: center;
+      font-size: 11px;
+      color: var(--route);
+    }
+    .rule b {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .rule,
+    .quote {
+      align-self: center;
+      padding: 10px;
+    }
+    .rule div + div {
+      margin-top: 7px;
+    }
+    .endpoint {
+      justify-self: center;
+      margin: 0;
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
+    }
+  }
+  @media (max-width: 600px) {
+    .inbox,
+    .lanes {
+      column-gap: 8px;
+    }
+    .inbox .box {
+      padding: 5px 0;
+      border-radius: 11px;
+    }
+    .chatname,
+    .applabel {
+      height: 25px;
+      margin: 0 8px;
+    }
+    .chatname {
+      font-size: 15px;
+    }
+    .inbox .pick {
+      padding: 5px 7px;
+      gap: 5px;
+      min-height: 61px;
+    }
+    .inbox .face {
+      width: 23px;
+      height: 23px;
+    }
+    .face svg {
+      width: 14px;
+    }
+    .mail .snippet,
+    .meta time,
+    .meta svg,
+    .chats .meta {
       display: none;
     }
-    .marks div:after {
-      content: attr(data-label);
+    .mail .copy b,
+    .mail .subject {
+      padding: 0;
     }
-    .filters .gate {
-      grid-template-columns: auto 1fr;
+    .mail .meta {
+      top: auto;
+      bottom: 5px;
+      right: 7px;
     }
-    .quote {
-      padding: 12px;
-      font-size: 16px;
+    .mail .copy {
+      align-self: flex-start;
+    }
+    .mailtag {
+      font-size: 10px;
+      padding: 1px 4px;
+    }
+    .inbox .pick + .pick:before {
+      left: 34px;
+    }
+    .copy b {
+      font-size: 13px;
+    }
+    .subject,
+    .copy .snippet {
+      font-size: 11px;
+      white-space: normal;
+    }
+    .subject {
+      font-weight: 500;
+    }
+    .marks span {
+      width: 17px;
+      height: 17px;
+    }
+    .quote,
+    .rule {
+      font-size: 13px;
+      padding: 8px 4px;
+    }
+    .rule img {
+      width: 15px;
+      height: 15px;
+      margin: 0;
+    }
+    .tag {
+      font-size: 11px;
+      padding: 2px 5px;
+    }
+    .person {
+      font-size: 12px;
+      gap: 2px;
+    }
+    .person svg {
+      width: 13px;
+    }
+  }
+  @media (max-width: 370px) {
+    .inbox .face,
+    .applabel span {
+      display: none;
+    }
+    .inbox .pick + .pick:before {
+      left: 7px;
+    }
+    .chatname {
+      font-size: 0;
+    }
+    .chatname span {
+      margin: 0;
+    }
+    .rule div {
+      gap: 2px;
+    }
+    .tag {
+      padding-inline: 3px;
+    }
+    .person {
+      font-size: 11px;
+    }
+    small {
+      font-size: 10px;
     }
   }
   .trace-result {
@@ -589,7 +699,7 @@
     }
     .trace-result:not(:empty) {
       position: fixed;
-      top: 70px;
+      bottom: max(8px, env(safe-area-inset-bottom));
       inset-inline: 12px;
       z-index: 30;
       background: var(--bg-secondary);
