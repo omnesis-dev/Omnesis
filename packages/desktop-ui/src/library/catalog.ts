@@ -4,7 +4,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { Model } from "../runtime/model.js";
-import { svgOn } from "./adaptive-svg.js";
 import { isAbort, type LibraryApi } from "./api.js";
 import type { App } from "../app/app.js";
 import type { Icon } from "../protocol/shapes.js";
@@ -46,21 +45,13 @@ interface Described {
 const colour = (value: string | null | undefined): string | undefined =>
   value && HEX_COLOUR.test(value) ? value : undefined;
 
-function imageOf(
-  uri: string | null | undefined,
-  background: string | undefined,
-): CatalogImage | undefined {
+function imageOf(uri: string | null | undefined): CatalogImage | undefined {
   const match = DATA_URI.exec(uri ?? "");
   if (!match) return undefined;
-  const mime = match[1]!;
-  let data = Buffer.from(match[2]!, "base64");
-  if (mime === "image/svg+xml" && background) {
-    data = Buffer.from(svgOn(data.toString("utf8"), background));
-  }
   return {
-    id: `source-icon-${createHash("sha256").update(data).digest("hex").slice(0, 24)}`,
-    mime,
-    data,
+    id: `source-icon-${createHash("sha256").update(match[2]!).digest("hex").slice(0, 24)}`,
+    mime: match[1]!,
+    data: Buffer.from(match[2]!, "base64"),
   };
 }
 
@@ -104,9 +95,9 @@ export class SourceCatalog extends Model {
     if (known) return known;
     const type = sourceTypeOf(sourceId);
     const entry = this.#entries[sourceId] ?? this.#entries[type] ?? this.#declared[type];
+    const image = imageOf(entry?.icon);
     const color = colour(entry?.accentColor);
     const background = colour(entry?.bgColor);
-    const image = imageOf(entry?.icon, background);
     const described: Described = {
       name: entry?.label || readableType(type),
       image,
