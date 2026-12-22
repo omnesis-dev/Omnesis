@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { Screen } from "../../app/navigator.js";
+import { sourceIdentity } from "../../library/catalog.js";
+import { ui, type UiNode } from "../../runtime/element.js";
+import { SourceFilterScreen } from "./filter-page.js";
+import { entriesOf, isEditable, modeOf, type ScopePolicy } from "./filter-policy.js";
+import { allow, capabilityName, filterOf, isAllowed, type ReadingCapability } from "./rules.js";
+import { plural } from "./shared.js";
+import type { App } from "../../app/app.js";
+import type { LevelSource } from "./access.js";
+import type { RulesForm } from "./rules-form.js";
+
+/** What one account shares, in a few words. */
+export function contentTerm(app: App, policy: ScopePolicy | undefined): string {
+  if (!policy) return "All content";
+  if (!isEditable(policy)) return "Saved filter";
+  const count = plural(app, entriesOf(policy).length, "item");
+  return modeOf(policy) === "only" ? `Only ${count}` : `All except ${count}`;
+}
+
+export function accountOf(app: App, source: LevelSource): string {
+  const row = app.library.sources?.find(({ id }) => id === source.id);
+  const label = row?.account?.label ?? source.id.slice(source.id.indexOf(":") + 1);
+  return source.available ? label : `${label} · no longer connected`;
+}
+
+/** Which accounts one capability may read, and which of their content. */
+export class SourcesScreen extends Screen {
+  #query = "";
+
+  constructor(
+    private readonly app: App,
+    private readonly form: RulesForm,
+    private readonly capability: ReadingCapability,
+  ) {
+    super();
+    this.own(form.subscribe(() => this.changed()));
+  }
+
+  render(): UiNode {
+    const { app, form, capability } = this;
+    const prefix = form.sourcesName(capability);
+    const rule = form.rules[capability];
+    const sources = form.sources
+      .map((source) => ({
+        source,
+        ...sourceIdentity(app, source.id),
+        account: accountOf(app, source),
+      }))
+      .sort((left, right) =>
+        `${left.name}\n${left.account}`.localeCompare(`${right.name}\n${right.account}`),
+      );
+    const query = this.#query.trim().toLowerCase();
+    const shown = sources.filter(({ name, account }) =>
+      `${name} ${account}`.toLowerCase().includes(query),
+    );
+    const all = (allowed: boolean): void => {
+      let next = form.rules[capability]!;
+      for (const { source } of shown) {
+        // A filter that cannot be edited would be lost with its account.
+        if (!allowed && this.#locked(source.id)) continue;
+        next = allow(next, source.id, allowed);
+      }
+      form.setRule(capability, next);
+    };
+    return ui.page(
+      {
+        name: "level-sources",
+        title:
+          capability === "answer"
+            ? "Which sources can Answer use?"
+            : "Which sources can Direct read?",
+        width: "reading",
+        actions: [
+          ui.button({
+            name: `${prefix}-allow-all`,
+            title: "Allow All",
+            onActivate: () => all(true),
+          }),
+          ui.button({
+            name: `${prefix}-block-all`,
+            title: "Block All",
+            onActivate: () => all(false),
+          }),
+        ],
+      },
+      sources.length > 8 &&
+        ui.searchField({
+          name: `${prefix}-search`,
+          value: this.#query,
+          placeholder: "Find a source",
+          onChange: (value) => {
+            this.#query = value;
+            this.changed();
+          },
+        }),
+      rule && shown.length > 0
+        ? ui.group(
+            { name: "level-sources-list" },
+            shown.map(({ source, name, icon, account }) => {
+              const allowed = isAllowed(rule, source.id);
+              const policy = filterOf(rule, source.id);
+              const opens = allowed && (policy || (form.access.filters && source.filterable));
+              return [
+                ui.switchRow({
+                  name: `${prefix}-${source.id}`,
+                  title: name,
+                  subtitle: account,
+                  icon,
+                  value: allowed,
+                  disabled: allowed && this.#locked(source.id),
+                  onChange: (on) => form.setRule(capability, allow(rule, source.id, on)),
+                }),
+                opens &&
+                  ui.row({
+                    name: `${prefix}-filter-${source.id}`,
+                    title: `${name}: content`,
+                    icon: { symbol: "filter" },
+                    value: contentTerm(app, policy),
+                    onActivate: () =>
+                      app.nav.push(new SourceFilterScreen(app, form, capability, source)),
+                  }),
+              ];
+            }),
+          )
+        : ui.empty({
+            title: query ? "No accounts match" : "No sources yet",
+            message: query
+              ? "Try another name."
+              : `Connect a source, then choose here whether ${capabilityName[capability]} may read it.`,
+            symbol: "source",
+          }),
+    );
+  }
+
+  /** A saved filter cannot be put back while filters are turned off. */
+  #locked(sourceId: string): boolean {
+    const { access, original } = this.form;
+    const rule = original[this.capability];
+    return !access.filters && !!rule && !!filterOf(rule, sourceId);
+  }
+}

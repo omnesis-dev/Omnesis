@@ -18,6 +18,8 @@ function base(value: string | undefined, fallback: string): string {
 export const linuxDesktop: DesktopPlatform = {
   name: "linux",
   secretBackend: "secret-service",
+  secretRecovery:
+    "Omnesis keeps your library’s key in your login keyring, which is locked or missing. Unlock it, or create a keyring named Login in your passwords app, then try again.",
   codeOwner: "installer",
   supportName: "omnesis-desktop",
   offersLan: true,

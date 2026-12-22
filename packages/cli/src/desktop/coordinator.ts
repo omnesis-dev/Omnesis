@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { ManagedDesktopNearbyCleanupError, assertNever, createLogger } from "@omnesis/core";
+import {
+  ManagedDesktopNearbyCleanupError,
+  SecretStoreUnavailableError,
+  assertNever,
+  createLogger,
+} from "@omnesis/core";
 import { desktopNearbyCleanupRetry } from "./nearby-hints.js";
 import { readDesktopRolePair, persistDesktopRolePair } from "./coordinator-credentials.js";
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
@@ -251,6 +256,7 @@ export class DesktopCoordinator {
       context.signal.throwIfAborted();
       assertDesktopProfileGeneration(this.profile);
       await this.adoptInstalledRuntime(context.signal);
+      await this.deps.unlockKeyring(this.profile, request.command, context.signal);
       if (isDesktopFreshInstallCommand(request.command))
         return handleDesktopFreshInstall(
           this.fresh,
@@ -399,6 +405,8 @@ export class DesktopCoordinator {
         throw error;
       const protectionFailure = desktopStorageProtectionFailure(error);
       if (protectionFailure) return protectionFailure;
+      if (error instanceof SecretStoreUnavailableError && desktopPlatform.secretRecovery)
+        return { phase: "error", message: desktopPlatform.secretRecovery };
       if (error instanceof DesktopRestoreFailure) return { phase: "error", message: error.message };
       if (error instanceof DesktopAccountFailure) return { phase: "error", message: error.message };
       const retainedNearbyCleanup =
@@ -454,7 +462,10 @@ export class DesktopCoordinator {
       return {
         phase: "error",
         mode: install.mode,
-        message: desktopText("Unlock your Mac's Keychain to protect your Omnesis library."),
+        // A keyring made now cannot open a library an earlier one protects.
+        message:
+          (install.phase === "configured" ? undefined : desktopPlatform.secretRecovery) ??
+          desktopText("Unlock your Mac's Keychain to protect your Omnesis library."),
       };
     signal.throwIfAborted();
     if (install.mode === "joined") return this.joinedState(signal);
