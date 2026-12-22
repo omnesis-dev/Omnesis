@@ -38,7 +38,7 @@ const fileLocks = new Map<string, Promise<void>>();
 const folderOperations = new Map<string, Set<Promise<void>>>();
 const quiescingFolders = new Set<string>();
 const AUTH_FILE_RE =
-  /^(?:creds|(?:pre-key|session|sender-key|sender-key-memory|app-state-sync-key|app-state-sync-version|lid-mapping|device-list|tctoken|identity-key)-.+)\.json$/;
+  /^(?:creds|(?:pre-key|session|sender-key|sender-key-memory|app-state-sync-key|app-state-sync-version|lid-mapping|device-list|tctoken|identity-key|message-secret)-.+)\.json$/;
 const LOCK_TIMEOUT_MS = 5 * 60_000;
 const OWNER_GRACE_MS = 5_000;
 
@@ -281,6 +281,7 @@ const SIGNAL_FILE_TYPES = [
   "app-state-sync-version",
   "app-state-sync-key",
   "sender-key-memory",
+  "message-secret",
   "identity-key",
   "device-list",
   "sender-key",
