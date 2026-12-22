@@ -3284,6 +3284,40 @@
       .data-foot a:hover {
         text-decoration: underline;
       }
+      @media (min-width: 961px) {
+        #sources .container {
+          max-width: 1104px;
+          padding-inline: clamp(48px, 6vw, 60px);
+        }
+        .data-grid {
+          margin-top: 36px;
+          gap: 12px;
+        }
+        .data-card {
+          padding: 16px;
+          grid-template-columns: 32px minmax(0, 1fr);
+          column-gap: 10px;
+        }
+        .data-icon {
+          width: 32px;
+          height: 32px;
+        }
+        .data-card > p {
+          margin: 8px 0 12px;
+        }
+        .data-tags {
+          gap: 6px;
+        }
+        .data-tag {
+          min-height: 28px;
+          padding: 4px 8px;
+          gap: 5px;
+        }
+        .data-tag img {
+          width: 16px;
+          height: 16px;
+        }
+      }
       @media (max-width: 960px) {
         .data-grid {
           grid-template-columns: repeat(2, minmax(0, 1fr));
