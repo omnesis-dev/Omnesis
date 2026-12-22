@@ -30,6 +30,7 @@ import {
   type WhisperWorkerMessage,
   timedSegments,
 } from "./whisper-worker-protocol.js";
+import { spokenWords } from "./spoken-words.js";
 
 const log = createLogger("gateway:transcribe:whisper-worker");
 
@@ -88,10 +89,7 @@ async function handleRequest(header: WhisperRequestHeader, pcm: Float32Array): P
       no_context: true,
     });
     const segments = await task.result;
-    const text = segments
-      .map((s) => s.text)
-      .join("")
-      .trim();
+    const text = spokenWords(segments.map((s) => s.text).join(""));
     const language = segments[0]?.lang;
     send({
       type: "result",
