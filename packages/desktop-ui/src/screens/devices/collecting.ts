@@ -1,33 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { z } from "zod";
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { Screen } from "../../app/navigator.js";
-import { isRefusal, plainFailure } from "../../app/plain-failure.js";
-import { sourceIdentity } from "../../library/catalog.js";
-import { isAbort, pathPart, query } from "../../library/api.js";
+import { plainFailure } from "../../app/plain-failure.js";
+import { isAbort } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { signInCode } from "../setup/sign-in-code.js";
+import {
+  historyChoice,
+  impactChanged,
+  leaveLibrary,
+  leavingImpact,
+  type Keep,
+  type LeavingImpact,
+} from "./history.js";
 import { needsReconnecting } from "./kinds.js";
 import type { App } from "../../app/app.js";
 import type { AccountProgress } from "../../app/progress.js";
-
-const impact = z.looseObject({
-  fingerprint: z.string(),
-  sources: z.array(
-    z.looseObject({ id: z.string(), type: z.string(), otherDeviceCount: z.number() }),
-  ),
-});
-type Impact = z.infer<typeof impact>;
-
-type Keep = "keep" | "delete";
 
 /** Whether this computer adds its own items to a library kept on another one. */
 export class CollectingScreen extends Screen {
   readonly #app: App;
   /** What stopping would affect, while the owner decides. Null when the library forgot already. */
-  #review: Impact | null | undefined;
+  #review: LeavingImpact | null | undefined;
   #data: Keep = "keep";
   #working = false;
   #failure: string | undefined;
@@ -164,57 +160,24 @@ export class CollectingScreen extends Screen {
     );
   }
 
-  #reviewing(review: Impact | null): Children {
+  #reviewing(review: LeavingImpact | null): Children {
     const app = this.#app;
     const { words } = app;
     const sources = review?.sources ?? [];
     const deletes = this.#data === "delete" && sources.length > 0;
     return [
       sources.length > 0
-        ? [
-            ui.group(
-              { title: `Sources ${words.thisComputer} collects` },
-              sources.map(({ id, otherDeviceCount }) => {
-                const { name, icon } = sourceIdentity(app, id);
-                return ui.row({
-                  key: id,
-                  title: name,
-                  icon,
-                  subtitle:
-                    otherDeviceCount > 0 ? "Your other computers keep collecting it" : undefined,
-                });
-              }),
-            ),
-            ui.group(
-              {
-                title: "What happens to what it collected?",
-                description:
-                  "Your other computers keep collecting. Your original mail, messages and files are not touched.",
-              },
-              ui.radioGroup({
-                name: "collecting-data",
-                label: "What happens to what it collected?",
-                value: this.#data,
-                disabled: this.#working,
-                options: [
-                  {
-                    value: "keep",
-                    title: "Keep it",
-                    detail: `Keep what ${words.thisComputer} already collected searchable.`,
-                  },
-                  {
-                    value: "delete",
-                    title: "Delete it",
-                    detail: `Remove what only ${words.thisComputer} collected from your library.`,
-                  },
-                ],
-                onChange: (value) => {
-                  this.#data = value === "delete" ? "delete" : "keep";
-                  this.changed();
-                },
-              }),
-            ),
-          ]
+        ? historyChoice(app, {
+            name: "collecting-data",
+            device: words.thisComputer,
+            sources,
+            value: this.#data,
+            disabled: this.#working,
+            onChange: (value) => {
+              this.#data = value;
+              this.changed();
+            },
+          })
         : ui.statusCard({
             name: "collecting-nothing",
             kind: "info",
@@ -258,20 +221,10 @@ export class CollectingScreen extends Screen {
   }
 
   async #readImpact(): Promise<void> {
-    const { api } = this.#app.library;
-    const { collectorDeviceId } = api.connection;
+    const { collectorDeviceId } = this.#app.library.api.connection;
     this.#data = "keep";
-    if (collectorDeviceId === undefined) {
-      this.#review = null;
-      return;
-    }
-    try {
-      const path = `/admin/devices/${pathPart(collectorDeviceId)}/forget-impact`;
-      this.#review = await api.json("GET", path, impact);
-    } catch (error) {
-      if (!isRefusal(error, 404)) throw error;
-      this.#review = null;
-    }
+    this.#review =
+      collectorDeviceId === undefined ? null : await leavingImpact(this.#app, collectorDeviceId);
   }
 
   async #stop(deletes: boolean): Promise<void> {
@@ -291,13 +244,14 @@ export class CollectingScreen extends Screen {
     try {
       const { collectorDeviceId } = library.api.connection;
       if (collectorDeviceId !== undefined && this.#review) {
-        await this.#forget(collectorDeviceId, this.#review.fingerprint, deletes);
+        const data = deletes ? "delete" : "keep";
+        await leaveLibrary(this.#app, collectorDeviceId, this.#review, data);
       }
       // The library opens again with what this computer is now, which ends this page.
       session.accept(await session.request("setCollecting", { collect: false }));
       this.#review = undefined;
     } catch (error) {
-      if (isRefusal(error, 409, "DEVICE_FORGET_IMPACT_CHANGED")) {
+      if (impactChanged(error)) {
         await this.#readImpact().catch(() => (this.#review = undefined));
         this.#failure = `The sources on ${words.thisComputer} changed. Review them and choose again.`;
       } else {
@@ -305,16 +259,6 @@ export class CollectingScreen extends Screen {
       }
     } finally {
       this.#end();
-    }
-  }
-
-  /** Settles the library's record of this computer, unless an earlier attempt already did. */
-  async #forget(id: string, impactFingerprint: string, deletes: boolean): Promise<void> {
-    const choice = query({ forget: true, data: deletes ? "delete" : "keep", impactFingerprint });
-    try {
-      await this.#app.library.api.send("DELETE", `/admin/devices/${pathPart(id)}${choice}`);
-    } catch (error) {
-      if (!isRefusal(error, 404)) throw error;
     }
   }
 

@@ -95,6 +95,23 @@ describe("the list of devices", () => {
     expect(ui.find("device-removed-old")).toBeDefined();
   });
 
+  it("never calls the computer in use offline", async () => {
+    library.devices = [computer("own", "Desk", { kind: "cli", online: false, lastSeenAt: 1 })];
+    await open({
+      ...joinedState,
+      collecting: false,
+      connection: {
+        ...collectingState.connection!,
+        collectorDeviceId: undefined,
+        deviceId: "own",
+      },
+    });
+    expect(ui.get("device-row-Desk").props).toMatchObject({
+      subtitle: "This computer",
+      status: { label: "Online" },
+    });
+  });
+
   it("answers a device that asks to join, and says why new ones are held, on every pairing page", async () => {
     library.on("GET", "/admin/cloud-relay", relay({ incidentHold: { certificates: ["ab"] } }));
     library.on("GET", "/admin/cloud-pairing/requests", {
@@ -179,6 +196,75 @@ describe("the list of devices", () => {
     await ui.act("device-remove", "choose", "confirm");
     expect(ui.find("devices-failure")).toBeDefined();
     expect(rows()).toContain("Maya’s phone");
+  });
+});
+
+describe("removing a computer that collects", () => {
+  const impact = (fingerprint: string) => ({
+    fingerprint,
+    sources: [{ id: "notes:local", type: "notes", otherDeviceCount: 0 }],
+  });
+  const asked = () =>
+    library.to("DELETE", `/admin/devices/${THERE}`).map(({ query }) => Object.fromEntries(query));
+
+  beforeEach(() => {
+    library.devices.push(computer(THERE, "Studio", { needsPairing: true, revokedAt: 5 }));
+    library.on("GET", `/admin/devices/${THERE}/forget-impact`, impact("v1"));
+    library.on("DELETE", `/admin/devices/${THERE}`, () => void library.devices.pop());
+  });
+
+  it("removes it for good and keeps what it collected", async () => {
+    await open();
+    await ui.act("device-row-Studio", "menu", "remove");
+    expect(ui.page.props.title).toBe("Remove Studio");
+    expect(ui.text()).toContain("Sources Studio collects");
+    await ui.act("device-remove-confirm");
+    expect(asked()).toEqual([{ forget: "true", data: "keep", impactFingerprint: "v1" }]);
+    expect(ui.page.props.title).toBe("Devices");
+    expect(rows()).toEqual(["Desk"]);
+  });
+
+  it("deletes what it collected only after asking a second time", async () => {
+    await open();
+    await ui.act("device-row-Studio", "menu", "remove");
+    await ui.act("device-remove-data", "change", "delete");
+    await ui.act("device-remove-confirm");
+    await ui.act("device-remove-delete", "choose", "cancel");
+    expect(asked()).toEqual([]);
+    await ui.act("device-remove-confirm");
+    await ui.act("device-remove-delete", "choose", "confirm");
+    expect(asked()).toMatchObject([{ data: "delete" }]);
+  });
+
+  it("shows the sources again when they changed in the meantime", async () => {
+    await open();
+    await ui.act("device-row-Studio", "menu", "remove");
+    library.on("GET", `/admin/devices/${THERE}/forget-impact`, impact("v2"));
+    library.on("DELETE", `/admin/devices/${THERE}`, () => {
+      throw refusal(409, "DEVICE_FORGET_IMPACT_CHANGED");
+    });
+    await ui.act("device-remove-confirm");
+    expect(ui.get("device-remove-failure").props.title).toContain("changed. Review them");
+    await ui.act("device-remove-confirm");
+    expect(asked().map(({ impactFingerprint }) => impactFingerprint)).toEqual(["v1", "v2"]);
+  });
+
+  it("says when the library could not tell what it collects", async () => {
+    library.on("GET", `/admin/devices/${THERE}/forget-impact`, () => {
+      throw refusal(502);
+    });
+    await open();
+    await ui.act("device-row-Studio", "menu", "remove");
+    expect(ui.find("devices-failure")).toBeDefined();
+    expect(asked()).toEqual([]);
+  });
+
+  it("only leaves the list when it collects nothing any more", async () => {
+    library.on("GET", `/admin/devices/${THERE}/forget-impact`, { fingerprint: "v1", sources: [] });
+    await open();
+    await ui.act("device-row-Studio", "menu", "remove");
+    await ui.act("device-remove", "choose", "confirm");
+    expect(asked()).toEqual([{ forget: "true" }]);
   });
 });
 
