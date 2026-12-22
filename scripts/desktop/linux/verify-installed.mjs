@@ -25,7 +25,7 @@ const runtime = join(code, "runtime");
 const objectPath = `/${APPLICATION_ID.replaceAll(".", "/")}`;
 
 /** The C library of musl systems, which the variants for those systems name. Nothing here loads them. */
-const MUSL = "libc.so";
+const MUSL = /^libc\.(?:so|musl-\w+\.so\.1)$/u;
 
 /** Binaries that need a library this system lacks. */
 export function missingLibraries(root, architecture) {
@@ -34,7 +34,7 @@ export function missingLibraries(root, architecture) {
     if (link !== undefined || elfArchitecture(join(root, path)) !== architecture) continue;
     const { stdout } = spawnSync("ldd", [join(root, path)], { encoding: "utf8" });
     for (const [, name] of stdout.matchAll(/^\s*(\S+) => not found$/gmu))
-      if (name !== MUSL) missing.push(`${path}: ${name}`);
+      if (!MUSL.test(name)) missing.push(`${path}: ${name}`);
   }
   return missing;
 }
