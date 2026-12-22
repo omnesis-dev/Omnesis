@@ -86,6 +86,38 @@ test.each([null, "code_mode", "code_mode_only"])(
   },
 );
 
+test("catalog switches for extra tools and skill prompts are forced off", () => {
+  const sanitized = sanitizeManagedCodexModelCatalog(
+    {
+      models: [
+        {
+          ...model(),
+          skill_catalog_layout: "descriptions",
+          defer_skill_tools: true,
+          short_skill_tool_descriptions: true,
+          deferred_message_user_tools: true,
+          defer_environment_context: true,
+          code_mode_all_tools_schema: true,
+          compress_skill_paths: true,
+          pathless_host_skills: true,
+        },
+      ],
+    },
+    ["fixture-model"],
+    MANAGED_CODEX_QUALIFIED_VERSION,
+  );
+  expect(sanitized.models[0]).toMatchObject({
+    skill_catalog_layout: null,
+    defer_skill_tools: false,
+    short_skill_tool_descriptions: false,
+    deferred_message_user_tools: false,
+    defer_environment_context: false,
+    code_mode_all_tools_schema: false,
+    compress_skill_paths: false,
+    pathless_host_skills: false,
+  });
+});
+
 test("unknown fields, versions and model fallback are refused without exposing cache details", () => {
   for (const [value, selected, version] of [
     [
@@ -95,6 +127,11 @@ test("unknown fields, versions and model fallback are refused without exposing c
     ],
     [
       { models: [{ ...model(), unknown_tool_policy: true }] },
+      ["fixture-model"],
+      MANAGED_CODEX_QUALIFIED_VERSION,
+    ],
+    [
+      { models: [{ ...model(), web_search_provider: "fixture-provider" }] },
       ["fixture-model"],
       MANAGED_CODEX_QUALIFIED_VERSION,
     ],
