@@ -538,9 +538,8 @@ internal sealed class LandingView : GtkView<LandingProps>
 
     public LandingView()
     {
-        Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark-symbolic");
-        mark.SetPixelSize(72);
-        mark.AddCssClass("omn-mark");
+        Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
+        mark.SetPixelSize(88);
         mark.SetMarginBottom(6);
         title.AddCssClass("title-1");
         message.AddCssClass("dim-label");

@@ -231,6 +231,7 @@ internal sealed class PageView : GtkView<PageProps>
 
     private void FillHeight()
     {
+        view.SetClass("omn-glow", children.Children.Any(child => child is LandingView));
         foreach (GtkView child in children.Children)
         {
             if (scrolls == false || child.FillsPage) child.Widget.SetVexpand(true);
