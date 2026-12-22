@@ -3,6 +3,7 @@
 
 import { Screen } from "../../app/navigator.js";
 import { sourceIdentity } from "../../library/catalog.js";
+import { accountLabel } from "../sources/identity.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { SourceFilterScreen } from "./filter-page.js";
 import { entriesOf, isEditable, modeOf, type ScopePolicy } from "./filter-policy.js";
@@ -20,10 +21,12 @@ export function contentTerm(app: App, policy: ScopePolicy | undefined): string {
   return modeOf(policy) === "only" ? `Only ${count}` : `All except ${count}`;
 }
 
-export function accountOf(app: App, source: LevelSource): string {
+/** The account behind a source, unless its name already says it all. */
+export function accountOf(app: App, source: LevelSource): string | undefined {
   const row = app.library.sources?.find(({ id }) => id === source.id);
-  const label = row?.account?.label ?? source.id.slice(source.id.indexOf(":") + 1);
-  return source.available ? label : `${label} · no longer connected`;
+  const label = row && accountLabel(app, row);
+  if (source.available) return label;
+  return label ? `${label} · no longer connected` : "No longer connected";
 }
 
 /** Which accounts one capability may read, and which of their content. */
@@ -47,7 +50,7 @@ export class SourcesScreen extends Screen {
       .map((source) => ({
         source,
         ...sourceIdentity(app, source.id),
-        account: accountOf(app, source),
+        account: accountOf(app, source) ?? "",
       }))
       .sort((left, right) =>
         `${left.name}\n${left.account}`.localeCompare(`${right.name}\n${right.account}`),
@@ -107,7 +110,7 @@ export class SourcesScreen extends Screen {
                 ui.switchRow({
                   name: `${prefix}-${source.id}`,
                   title: name,
-                  subtitle: account,
+                  subtitle: account || undefined,
                   icon,
                   value: allowed,
                   disabled: allowed && this.#locked(source.id),

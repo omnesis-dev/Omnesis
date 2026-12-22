@@ -72,6 +72,11 @@ export class Navigator extends Model {
     return this.#stack[0];
   }
 
+  /** The open pages, the one in front last. */
+  get stack(): readonly Screen[] {
+    return this.#stack;
+  }
+
   get top(): Screen | undefined {
     return this.#stack.at(-1);
   }

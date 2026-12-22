@@ -167,6 +167,9 @@ describe("an assistant that asks to connect", () => {
     expect(ui.get("connection-code").props.text).toBe("KQ7M-0O1I");
     expect(ui.get("assistant-allow").props.disabled).toBe(true);
     expect(decisions()).toEqual([]);
+    await ui.act("assistant-access-sources");
+    expect(ui.page.name).toBe("level-sources");
+    expect(ui.find("approval-strip")).toBeUndefined();
   });
 
   it("puts it on a level as that level was shown", async () => {
@@ -249,7 +252,11 @@ describe("an assistant that asks to connect", () => {
     await openConnectionRequest();
     await ui.act("assistant-deny");
     expect(decisions()).toEqual([{ decision: "deny" }]);
-    expect(ui.page.props.title).toBe("Nothing was shared");
+    expect(ui.page.name).not.toBe("connection-request");
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "toast",
+      params: { text: "The assistant was refused. Nothing was shared." },
+    });
   });
 
   it("cannot be allowed for another address, or once it was answered", async () => {

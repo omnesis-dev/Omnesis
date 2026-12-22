@@ -66,7 +66,6 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
   #levelName: string | undefined;
   #form: RulesForm | undefined;
   #progress: ConnectionProgress | undefined;
-  #denied = false;
 
   constructor(app: App, item: WaitingFor<"connection">) {
     super(app, item);
@@ -234,22 +233,24 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
   }
 
   protected override finished(answer: "approve" | "deny"): void {
-    // The page stays to say what is left to do in the assistant.
-    this.#denied = answer === "deny";
+    // Once allowed, the page stays to say what is left to do in the assistant.
+    if (answer === "approve") return;
+    super.finished(answer);
+    this.app.run(
+      this.app.call("toast", { text: "The assistant was refused. Nothing was shared." }),
+    );
   }
 
   render(): UiNode {
     const { clientName } = this.item.request;
     const request = this.#shown.value?.found.request;
-    const over = this.#denied || this.#progress !== undefined;
+    const over = this.#progress !== undefined;
     return ui.page(
       {
         name: "connection-request",
-        title: this.#denied
-          ? "Nothing was shared"
-          : this.#progress
-            ? `${clientName} may use your library`
-            : `${clientName} wants to use your library`,
+        title: over
+          ? `${clientName} may use your library`
+          : `${clientName} wants to use your library`,
         subtitle: over
           ? undefined
           : [
