@@ -7,6 +7,7 @@ import { updatesScreen } from "../lifecycle/index.js";
 import { AiPanel } from "./ai-panel.js";
 import { AiSettings } from "./ai-settings.js";
 import { BackupsPanel } from "./backups.js";
+import { ClosedSettingsScreen } from "./closed.js";
 import { ConnectionScreen } from "./connection.js";
 import { GeneralPanel } from "./general.js";
 import { PerformancePanel } from "./performance.js";
@@ -21,7 +22,7 @@ const sections = [
   { id: "backups", title: "Backups", icon: { symbol: "backup" } },
   { id: "storage", title: "Storage", icon: { symbol: "storage" } },
   { id: "privacy", title: "Privacy", icon: { symbol: "privacy" } },
-  { id: "memory", title: "Performance", icon: { symbol: "memory" } },
+  { id: "memory", title: "Performance", icon: { symbol: "performance" } },
 ] as const;
 type Section = (typeof sections)[number]["id"];
 /** The pages behind General that a link into Settings can open directly. */
@@ -106,6 +107,8 @@ class SettingsScreen extends Screen {
   }
 }
 
+/** What Settings offers while no library is open. */
+export const closedSettingsScreen = (app: App): Screen => new ClosedSettingsScreen(app);
 /** Settings, at one section when it is named. */
 export const settingsScreen = (app: App, section?: SettingsSection): Screen =>
   new SettingsScreen(app, section);

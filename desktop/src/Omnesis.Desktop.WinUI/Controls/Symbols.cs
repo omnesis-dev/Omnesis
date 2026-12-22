@@ -77,6 +77,7 @@ internal static class Symbols
         SymbolName.Off => "\uF140",
         SymbolName.Pause => "\uE769",
         SymbolName.People => "\uE716",
+        SymbolName.Performance => "\uEC4A",
         SymbolName.Person => "\uE77B",
         SymbolName.Phone => "\uE8EA",
         SymbolName.Pin => "\uE718",

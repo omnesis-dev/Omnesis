@@ -194,7 +194,7 @@ describe("resetting this computer", () => {
   it("asks nothing when the plan is not to erase", async () => {
     const { ui, commands } = await openReset(home, () => ({ ...plan, dataKept: true }));
     expect(ui.find("settings-reset-confirm")).toBeUndefined();
-    expect(ui.get("settings-problem").props.title).toContain("couldn’t prepare the reset");
+    expect(ui.get("maintenance-problem").props.title).toContain("couldn’t prepare the reset");
     expect(commands()).not.toContain("remove");
   });
 

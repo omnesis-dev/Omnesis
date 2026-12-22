@@ -173,6 +173,8 @@ public enum SymbolName
     Pause,
     [JsonStringEnumMemberName("people")]
     People,
+    [JsonStringEnumMemberName("performance")]
+    Performance,
     [JsonStringEnumMemberName("person")]
     Person,
     [JsonStringEnumMemberName("phone")]

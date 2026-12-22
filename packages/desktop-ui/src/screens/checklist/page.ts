@@ -7,6 +7,7 @@ import { Screen } from "../../app/navigator.js";
 import { isAbort } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { connectPhone, openCollecting, showAddSource, showSettings } from "../links.js";
+import { InstallationReports } from "../settings/reports.js";
 import { Connections, phones } from "../sources/connections.js";
 import { sourceIcon } from "../sources/identity.js";
 import { SourceSetupScreen } from "../sources/setup.js";
@@ -43,6 +44,7 @@ export class ChecklistScreen extends Screen {
   readonly #app: App;
   readonly #readiness: ChecklistReadiness;
   readonly #connections: Connections;
+  readonly #reports: InstallationReports;
   #model: z.infer<typeof answerModel> | undefined;
 
   constructor(app: App) {
@@ -51,6 +53,7 @@ export class ChecklistScreen extends Screen {
     this.#readiness = app.readiness;
     this.own(this.#readiness.subscribe(() => this.changed()));
     this.#connections = this.adopt(new Connections(app));
+    this.#reports = this.adopt(new InstallationReports(app));
     void app.library.descriptors.refresh();
     this.every(MODEL_MS, () => this.#readModel());
   }
@@ -64,6 +67,7 @@ export class ChecklistScreen extends Screen {
       { name: "setup", title: "Setup", width: "reading" },
       this.#hero(),
       this.#computer(),
+      this.#reports.notice(),
       this.#next(),
     );
   }

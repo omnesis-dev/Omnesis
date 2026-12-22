@@ -149,6 +149,46 @@ describe("updates", () => {
     expect(app.updates.running).toBeUndefined();
   });
 
+  it("says why a step of an update failed while no library is open", async () => {
+    const replaced = {
+      ...idle,
+      phase: "candidate-started",
+      targetVersion: "1.3.0",
+      confirmationId: token,
+    };
+    const { ui } = await open({ phase: "waiting", mode: "home", pending: "update" }, undefined, {
+      updateStatus: () => replaced,
+      updateFinish: () => {
+        throw new LifecycleError("X", "The new version did not start.");
+      },
+    });
+    await ui.act("pending-update");
+    await ui.act("update-primary");
+    expect(ui.get("page-failure").props.title).toBe("The new version did not start.");
+  });
+
+  it("removes older files only after the owner agrees", async () => {
+    const { ui, commands } = await open(home, updatesScreen, {
+      updateStatus: () => ({
+        ...idle,
+        phase: "complete",
+        codeCleanup: {
+          phase: "preview",
+          confirmationId: token,
+          reclaimableBytes: 5e6,
+          removedBytes: 0,
+          retainedEpochs: 2,
+        },
+      }),
+    });
+    await ui.act("update-cleanup-remove");
+    await ui.act("update-cleanup-question", "choose", "cancel");
+    expect(commands()).not.toContain("updateCleanup");
+    await ui.act("update-cleanup-remove");
+    await ui.act("update-cleanup-question", "choose", "confirm");
+    expect(commands()).toContain("updateCleanup");
+  });
+
   it("advises a backup only where the library is kept", async () => {
     const here = await open(home, updatesScreen);
     expect(here.ui.get("update-backup-advice")).toBeDefined();
@@ -252,6 +292,9 @@ describe("removal", () => {
     expect(ui.get("removal-outcome").props.message).toContain("was erased, except its logs");
     await ui.act("removal-quit");
     expect(ui.calls.at(-1)?.method).toBe("quit");
+    await ui.act("removal-keep");
+    expect(ui.find("removal-outcome")).toBeUndefined();
+    expect(ui.page.props.title).toBe("Omnesis is stopped");
   });
 
   it("refuses a plan for something else", async () => {
@@ -542,6 +585,27 @@ describe("restoring a backup", () => {
     await ui.act("restore-choose");
     await vi.waitFor(() => expect(ui.find("restore-error")).toBeDefined());
     expect(commands()).not.toContain("restoreImport");
+  });
+
+  it("makes room for another file when the wrong one was read", async () => {
+    const { archive, answers } = backup();
+    const { ui, commands } = await open(home, restoreScreen, answers);
+    ui.results.set("pickFiles", [archive]);
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-apply")).toBeDefined());
+    await ui.act("restore-another");
+    await vi.waitFor(() => expect(ui.find("restore-choose")).toBeDefined());
+    expect(ui.get("restore-file").props.title).toBe("Choose a saved backup");
+    expect(commands().filter((name) => name.startsWith("restore"))).toEqual([
+      "restoreStatus",
+      "restorePrepareImport",
+      "restoreImport",
+      "restorePreview",
+      "restoreStatus",
+      "restoreImportCancel",
+      "restoreStatus",
+      "restorePrepareImport",
+    ]);
   });
 
   it("drops the imported copy when the owner leaves", async () => {

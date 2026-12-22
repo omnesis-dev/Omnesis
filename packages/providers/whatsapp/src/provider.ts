@@ -308,7 +308,15 @@ export async function pairFlow(
       // other source-owned file, especially the durable message store.
       log.info("Replacing existing WhatsApp credentials");
     }
-    await promoteOmnesisMultiFileAuthState(stagingAuthDir, permanentAuthDir, dir, pairingOrder);
+    try {
+      await promoteOmnesisMultiFileAuthState(stagingAuthDir, permanentAuthDir, dir, pairingOrder);
+    } catch (err) {
+      if (err instanceof WhatsAppPairingSupersededError) throw err;
+      throw new AuthFailure("credential-persist-failed", "Could not save the WhatsApp link", {
+        remedy:
+          "WhatsApp accepted the scan, but Omnesis couldn’t save the link. In WhatsApp’s Linked Devices, remove only the device added by this attempt, then scan a new code.",
+      });
+    }
     rmSync(tempDir, { recursive: true, force: true });
     preserveStagingOnFailure = false;
     promotedToPermanent = true;

@@ -12,8 +12,8 @@ import {
 import { isSecureUrl } from "../../app/lifecycle.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openCollecting } from "../links.js";
-import { recoveryScreen, removalScreen, resetOmnesis, updatesScreen } from "../lifecycle/index.js";
 import { ConnectionScreen, relayStatus, type RelayStatus } from "./connection.js";
+import { Maintenance } from "./maintenance.js";
 import { keepsLibraryHere, libraryComputer, Panel, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -34,6 +34,7 @@ export class GeneralPanel extends Panel {
   readonly #app: App;
   readonly #openStorage: () => void;
   readonly #work = this.adopt(new Work());
+  readonly #maintenance: Maintenance;
   #relay: RelayStatus | undefined;
   /** Choices shown while the application applies them. */
   #theme: Theme | undefined;
@@ -43,6 +44,7 @@ export class GeneralPanel extends Panel {
     super();
     this.#app = app;
     this.#openStorage = openStorage;
+    this.#maintenance = this.adopt(new Maintenance(app));
     this.every(60_000, () => this.#loadAccount());
   }
 
@@ -62,6 +64,7 @@ export class GeneralPanel extends Panel {
     const home = keepsLibraryHere(this.#app);
     return [
       this.#work.card(),
+      this.#maintenance.card(),
       this.#storageWarning(),
       this.#library(home),
       this.#computer(home),
@@ -76,18 +79,8 @@ export class GeneralPanel extends Panel {
           onChange: (value) => this.#setTheme(value as Theme),
         }),
       ),
-      home &&
-        ui.group(
-          { title: "Protection" },
-          ui.row({
-            name: "settings-recovery-key",
-            title: "Recovery key",
-            subtitle: `Lets you open your library again if ${this.#app.words.thisComputer} is lost.`,
-            icon: { symbol: "key" },
-            onActivate: () => this.#app.nav.push(recoveryScreen(this.#app)),
-          }),
-        ),
-      this.#maintenance(home),
+      home && ui.group({ title: "Protection" }, this.#maintenance.recoveryKey()),
+      this.#maintenance.render(this.#portal(home)),
     ];
   }
 
@@ -184,56 +177,20 @@ export class GeneralPanel extends Panel {
     );
   }
 
-  #maintenance(home: boolean): UiNode {
-    const { words, session } = this.#app;
-    return ui.group(
-      { title: "Maintenance" },
-      ui.row({
-        name: "settings-updates",
-        title: "Updates",
-        icon: { symbol: "update" },
-        onActivate: () => this.#app.nav.push(updatesScreen(this.#app)),
-      }),
-      ui.row({
-        name: "settings-open-portal",
-        title: "Open web portal",
-        subtitle: home
-          ? "Opens your library in your browser, already signed in."
-          : "Opens your library in your browser. You may need to sign in.",
-        icon: { symbol: "browser" },
-        external: true,
-        busy: this.#work.is("portal"),
-        disabled: session.busy && !this.#work.is("portal"),
-        onActivate: () => this.#openPortal(),
-      }),
-      ui.row({
-        name: "settings-stop",
-        title: "Stop Omnesis",
-        subtitle: `Omnesis stops on ${words.thisComputer} until you start it again.`,
-        icon: { symbol: "stop" },
-        busy: session.running === "stop",
-        disabled: session.busy && session.running !== "stop",
-        onActivate: () => void this.#stop(home),
-      }),
-      ui.row({
-        name: "settings-reset",
-        title: `Reset ${words.thisComputer}`,
-        subtitle: home
-          ? `Erase the library on ${words.thisComputer} and set up Omnesis again. Save a backup elsewhere first.`
-          : "Disconnect from your library and set up Omnesis again.",
-        icon: { symbol: "reset" },
-        busy: this.#work.is("reset"),
-        disabled: session.busy && !this.#work.is("reset"),
-        onActivate: () => void this.#reset(),
-      }),
-      ui.row({
-        name: "settings-remove",
-        title: `Remove Omnesis from ${words.thisComputer}`,
-        subtitle: "Choose what to keep before anything is removed.",
-        icon: { symbol: "delete" },
-        onActivate: () => this.#app.nav.push(removalScreen(this.#app)),
-      }),
-    );
+  #portal(home: boolean): UiNode {
+    const { session } = this.#app;
+    return ui.row({
+      name: "settings-open-portal",
+      title: "Open web portal",
+      subtitle: home
+        ? "Opens your library in your browser, already signed in."
+        : "Opens your library in your browser. You may need to sign in.",
+      icon: { symbol: "browser" },
+      external: true,
+      busy: this.#work.is("portal"),
+      disabled: session.busy && !this.#work.is("portal"),
+      onActivate: () => this.#openPortal(),
+    });
   }
 
   #setTheme(theme: Theme): void {
@@ -258,27 +215,6 @@ export class GeneralPanel extends Panel {
         this.#login = undefined;
         this.changed();
       });
-  }
-
-  async #stop(home: boolean): Promise<void> {
-    const { nav, session, words } = this.#app;
-    const agreed = await nav.confirm({
-      name: "settings-stop-confirm",
-      title: `Stop Omnesis on ${words.thisComputer}?`,
-      message: home
-        ? `Your phone, the browser extension and your assistants can’t reach your library, and nothing is collected, until you start it again. Your information stays on ${words.thisComputer}.`
-        : `Nothing is collected on ${words.thisComputer} until you start Omnesis again. Your library and its information are not affected.`,
-      action: "Stop Omnesis",
-    });
-    if (agreed) await session.command("stop");
-  }
-
-  async #reset(): Promise<void> {
-    let refusal: string | undefined;
-    await this.#work.run("reset", "The reset didn’t finish. Try again.", async () => {
-      refusal = await resetOmnesis(this.#app);
-    });
-    if (refusal !== undefined) this.#work.fail(refusal);
   }
 
   #openPortal(): void {

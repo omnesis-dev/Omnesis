@@ -278,13 +278,25 @@ export class UpdatesScreen extends Screen {
         cleanup.confirmationId &&
           ui.button({
             name: "update-cleanup-remove",
-            title: "Remove",
+            title: "Remove…",
             style: "suggested",
             disabled: session.busy,
-            onActivate: () => void updates.run("updateCleanup", cleanup.confirmationId),
+            onActivate: () => void this.#confirmCleanup(cleanup.confirmationId!),
           }),
       ],
     });
+  }
+
+  async #confirmCleanup(confirmation: string): Promise<void> {
+    const agreed = await this.#app.nav.confirm({
+      name: "update-cleanup-question",
+      title: "Remove older app files?",
+      message:
+        "Only older copies of Omnesis are removed. The running version and the previous one stay, and so do your library and backups.",
+      action: "Remove",
+      destructive: true,
+    });
+    if (agreed) await this.#app.updates.run("updateCleanup", confirmation);
   }
 
   #checks(update: UpdateState): UiNode | false {

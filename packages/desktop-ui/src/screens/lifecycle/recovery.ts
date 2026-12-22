@@ -294,7 +294,7 @@ export class RecoveryScreen extends Screen {
   }
 
   #restored(status: "restored" | "already-available"): UiNode {
-    const { session, words } = this.#app;
+    const { session, words, nav } = this.#app;
     return ui.statusCard({
       name: "recovery-imported",
       kind: "ready",
@@ -309,7 +309,11 @@ export class RecoveryScreen extends Screen {
         style: "suggested",
         busy: session.running === "connect",
         disabled: session.busy,
-        onActivate: () => void session.command("connect"),
+        onActivate: () => {
+          // Setup shows how connecting goes on while no library is open.
+          if (!session.library) nav.close();
+          void session.command("connect");
+        },
       }),
     });
   }

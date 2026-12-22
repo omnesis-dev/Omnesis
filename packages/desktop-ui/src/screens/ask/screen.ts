@@ -3,10 +3,10 @@
 
 import { notResponding, plainName, providerName } from "../../library/model-names.js";
 import { Screen } from "../../app/navigator.js";
-import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { loadProviderLogo, providerIcon } from "../../library/provider-logo.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { openCollecting, showAddSource, showSettings } from "../links.js";
+import { firstSource } from "../first-source.js";
+import { showSettings } from "../links.js";
 import { placeTitles } from "../titles.js";
 import { Chat, type ModelInfo, type Origin } from "./chat.js";
 import { composerView } from "./composer-view.js";
@@ -141,53 +141,21 @@ export class AskScreen extends Screen {
         composerView(this.#app, chat),
       );
     }
+    const first = firstSource(
+      this.#app,
+      "Add your first source to give Omnesis information to search. Your originals stay where they are.",
+    );
     return ui.landing(
       {
         name: "chat-empty-title",
         title: "Ask Omnesis about your library",
-        ...this.#sourceHint(),
+        message: first?.message,
         caption: this.#model(false),
       },
-      this.#addSource(),
+      first?.action,
       this.#notice(),
       composerView(this.#app, chat),
     );
-  }
-
-  get #withoutSources(): boolean {
-    return this.#app.library.sources?.length === 0;
-  }
-
-  get #useOnly(): boolean {
-    const { state } = this.#app.session;
-    return state !== undefined && usesLibraryOnly(state);
-  }
-
-  #sourceHint(): { message?: string } {
-    if (!this.#withoutSources) return {};
-    return {
-      message: this.#useOnly
-        ? `Add sources on the computer that keeps your library, or choose to collect from ${this.#app.words.thisComputer} too.`
-        : "Add your first source to give Omnesis information to search. Your originals stay where they are.",
-    };
-  }
-
-  #addSource(): Children {
-    if (!this.#withoutSources) return undefined;
-    const useOnly = this.#useOnly;
-    return ui.button({
-      name: "library-source-setup",
-      title: useOnly
-        ? this.#app.hello.platform === "windows"
-          ? "Collect from This PC"
-          : "Collect from This Computer"
-        : "Add a Source",
-      style: "suggested",
-      onActivate: () => {
-        if (useOnly) openCollecting(this.#app);
-        else showAddSource(this.#app);
-      },
-    });
   }
 
   #chooseModel(): UiNode {

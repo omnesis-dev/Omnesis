@@ -41,9 +41,9 @@ const refusedFields = z.array(z.looseObject({ path: z.string(), message: z.strin
 const ORIGINS: Readonly<Record<string, string>> = {
   source: "Set for this source",
   device: "Set for this computer",
-  type: "From all sources of this kind",
-  "all-sources": "From all sources",
-  retention: "From how long your library keeps items",
+  type: "Inherited from all sources of this type",
+  "all-sources": "Inherited from all sources",
+  retention: "Inherited from how long your library keeps items",
 };
 
 interface Notice {
@@ -264,7 +264,7 @@ export class SettingsEditor extends Model {
     const origin = draft
       ? draft.kind === "set"
         ? "Not saved yet"
-        : "Will use the usual value"
+        : "Will use the inherited value"
       : own
         ? ORIGINS[current!.origin]
         : undefined;
@@ -277,7 +277,7 @@ export class SettingsEditor extends Model {
         subtitle: draft ? effect(field) : undefined,
         trailing: ui.button({
           name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
-          title: draft ? "Undo" : "Use the usual value",
+          title: draft ? "Undo" : "Use inherited value",
           style: "link",
           disabled: this.#saving,
           onActivate: () =>
@@ -504,8 +504,8 @@ function readOnlyText(current: SettingValue | undefined): string {
 
 const inheritedLabel = (current: SettingValue | undefined): string =>
   !isOwn(current) && typeof current?.value === "boolean"
-    ? `Usual (${current.value ? "On" : "Off"})`
-    : "Usual for this source";
+    ? `Inherited (${current.value ? "On" : "Off"})`
+    : "Source default";
 
 function placeholder(field: SettingField, current: SettingValue | undefined): string | undefined {
   if (field.kind === "secret" && current?.secretSet) return "Stored. Type to replace it.";

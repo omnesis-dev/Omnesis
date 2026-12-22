@@ -205,6 +205,7 @@ export class RestoreScreen extends Screen {
         "Open Backup",
         () => this.#submitCode(),
         this.#code === "" || (missing && !flow.recoveryFile),
+        this.#anotherFile(),
       ),
     ];
   }
@@ -257,6 +258,7 @@ export class RestoreScreen extends Screen {
         "Replace My Library…",
         () => this.#apply(),
         readable && !this.#readable,
+        this.#anotherFile(),
       ),
     ];
   }
@@ -284,6 +286,14 @@ export class RestoreScreen extends Screen {
         title: back ? "Your previous library is back in place" : "Your backup is in place",
         message: "Start Omnesis so it can check that the library opens and is encrypted.",
       }),
+      outcome &&
+        ui.text({
+          name: "restore-recovery-copy",
+          tone: "secondary",
+          text: outcome.recoveryCopyRetained
+            ? "A protected copy of the library you had before is kept."
+            : "The protected copy made before the restore is no longer kept.",
+        }),
       outcome?.status === "committed" &&
         ui.group(
           { title: "Paused until you review it" },
@@ -428,9 +438,20 @@ export class RestoreScreen extends Screen {
     });
   }
 
-  #main(name: string, title: string, action: () => unknown, disabled = false): UiNode {
+  #anotherFile(): UiNode {
+    return this.#button("restore-another", "Choose Another File", () => this.#flow.chooseAnother());
+  }
+
+  #main(
+    name: string,
+    title: string,
+    action: () => unknown,
+    disabled = false,
+    before?: UiNode,
+  ): UiNode {
     const busy = this.#flow.busy;
-    return this.#buttons(
+    return this.#buttons([
+      before,
       ui.button({
         name,
         title,
@@ -439,7 +460,7 @@ export class RestoreScreen extends Screen {
         disabled: disabled || busy,
         onActivate: () => void action(),
       }),
-    );
+    ]);
   }
 
   #cancel(): UiNode {

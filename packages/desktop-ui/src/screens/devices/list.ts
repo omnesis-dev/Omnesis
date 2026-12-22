@@ -5,6 +5,7 @@ import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { ConnectDeviceScreen, reconnectScreen } from "./connect.js";
+import { leavingImpact, type LeavingImpact } from "./history.js";
 import {
   DeviceIcons,
   isRemoved,
@@ -14,6 +15,7 @@ import {
   thisDevice,
 } from "./kinds.js";
 import { openReconnect } from "./reconnect.js";
+import { RemoveDeviceScreen } from "./remove.js";
 import { RenameDeviceScreen } from "./rename.js";
 import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
@@ -120,8 +122,11 @@ export class DevicesScreen extends DeviceScreen {
     ];
   }
 
-  #row(device: DeviceRow): UiNode {
+  #row(listed: DeviceRow): UiNode {
     const app = this.app;
+    // This application talks to the library right now, whatever its last report says.
+    const inUse = listed.id === app.library.api.connection.deviceId;
+    const device = inUse ? { ...listed, online: true } : listed;
     const here = device.id === thisDevice(app);
     const kind = here ? app.words.ThisComputer : kindTitle(device.kind);
     const reconnects = needsReconnecting(device);
@@ -186,6 +191,12 @@ export class DevicesScreen extends DeviceScreen {
   }
 
   async #remove(device: DeviceRow): Promise<void> {
+    const review = await this.#impact(device);
+    if (this.disposed || review === undefined) return;
+    if (review && review.sources.length > 0) {
+      this.app.nav.push(new RemoveDeviceScreen(this.app, device, review));
+      return;
+    }
     const agreed = await this.app.nav.confirm({
       name: "device-remove",
       title: `Remove ${device.name}?`,
@@ -194,7 +205,28 @@ export class DevicesScreen extends DeviceScreen {
       action: "Remove",
       destructive: true,
     });
-    if (agreed) await this.#delete(device, "", "Removing…", "removed");
+    // One that lost its access already has only its place in the list left to lose.
+    const how = device.revokedAt == null ? "" : "?forget=true";
+    if (agreed) await this.#delete(device, how, "Removing…", "removed");
+  }
+
+  /** What goes with a device, or undefined when the library could not say. */
+  async #impact(device: DeviceRow): Promise<LeavingImpact | null | undefined> {
+    if (this.#working.has(device.id)) return undefined;
+    this.#failure = undefined;
+    this.#working.set(device.id, "Checking…");
+    this.changed();
+    try {
+      return await leavingImpact(this.app, device.id);
+    } catch (error) {
+      if (!isAbort(error)) {
+        this.#failure = plainFailure(error, `${device.name} could not be removed. Try again.`);
+      }
+      return undefined;
+    } finally {
+      this.#working.delete(device.id);
+      if (!this.disposed) this.changed();
+    }
   }
 
   async #forget(device: DeviceRow): Promise<void> {

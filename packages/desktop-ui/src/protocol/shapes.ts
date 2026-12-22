@@ -83,6 +83,7 @@ export const symbolName = oneOf(
   "off",
   "pause",
   "people",
+  "performance",
   "person",
   "phone",
   "pin",

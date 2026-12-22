@@ -9,7 +9,8 @@ import { isAbort } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { Pictures, previewRef } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { openDocument, showAddSource, showSettings } from "../links.js";
+import { firstSource } from "../first-source.js";
+import { openDocument, showSettings } from "../links.js";
 import { suggestions, syntaxNote, topics } from "./search-guide.js";
 import { snippetSpans } from "./snippet.js";
 import { SourcePicker } from "./source-picker.js";
@@ -214,22 +215,18 @@ export class SearchScreen extends Screen {
 
   render(): UiNode {
     const app = this.#app;
-    if (app.library.sources?.length === 0 && !this.#shown && !this.#searching) {
+    const first = firstSource(app, "Add a source, and everything in it can be found here.");
+    if (first && !this.#shown && !this.#searching) {
       return ui.page(
         { title: "Search" },
         ui.empty(
           {
             name: "search-no-sources",
             title: "Search your mail, notes and files",
-            message: "Add a source, and everything in it can be found here.",
+            message: first.message,
             symbol: "search",
           },
-          ui.button({
-            name: "search-add-source",
-            title: "Add a Source",
-            style: "suggested",
-            onActivate: () => showAddSource(app),
-          }),
+          first.action,
         ),
       );
     }
@@ -407,7 +404,7 @@ export class SearchScreen extends Screen {
           },
         },
         this.#guide &&
-          topics.map((topic) =>
+          topics(this.#app.library.sources?.[0]).map((topic) =>
             ui.stack(
               { key: topic.title, gap: "tight" },
               ui.text({ style: "heading", text: topic.title }),

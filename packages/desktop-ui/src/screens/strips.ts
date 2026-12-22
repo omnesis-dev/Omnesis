@@ -16,7 +16,9 @@ const REMINDER_OFF = "powerReminderOff";
  * requests that wait, then the last failure.
  */
 export function strips(app: App): UiNode[] {
-  return [matter(app), approvalStrip(app), failure(app)].filter((strip) => strip !== undefined);
+  return [matter(app), approvalStrip(app), failureStrip(app)].filter(
+    (strip) => strip !== undefined,
+  );
 }
 
 function matter(app: App): UiNode | undefined {
@@ -95,12 +97,13 @@ function availableUpdate(app: App): UiNode | undefined {
   });
 }
 
-function failure(app: App): UiNode | undefined {
+/** The last failure, above a page that doesn’t show it itself. */
+export function failureStrip(app: App, name = "runtime-error"): UiNode | undefined {
   const { session } = app;
   if (session.failure === undefined) return undefined;
   return ui.statusCard({
     key: "failure",
-    name: "runtime-error",
+    name,
     kind: "failed",
     title: session.failure,
     onClose: () => session.dismissFailure(),

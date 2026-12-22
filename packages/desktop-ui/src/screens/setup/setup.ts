@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { failureText, isPlain } from "../../app/failures.js";
 import { Screen } from "../../app/navigator.js";
 import {
   needsPairingRepair,
@@ -52,7 +53,7 @@ interface StepView {
   /** Replaces the buttons at the end of the page. */
   readonly buttons?: Children;
   /** A way out of setup, apart from its buttons. */
-  readonly leave?: UiNode;
+  readonly leave?: UiNode | false;
 }
 
 /** First run and every state before the library opens: one decision for each page. */
@@ -107,6 +108,18 @@ class SetupScreen extends Screen {
             }),
         ),
       ),
+    );
+  }
+
+  /** The way to a backup, the recovery key or the removal while the library can't open. */
+  #settings(): UiNode {
+    return this.#buttons(
+      ui.button({
+        name: "setup-settings",
+        title: "Settings…",
+        style: "flat",
+        onActivate: () => this.#app.show("settings"),
+      }),
     );
   }
 
@@ -172,25 +185,27 @@ class SetupScreen extends Screen {
             title: "Omnesis was updated",
             subtitle:
               "Your library is already running on the new version. Open Omnesis again to use it.",
-            body: null,
+            body: this.#inlineFailure(),
             buttons: relaunchButton(this.#app),
           };
         return state?.pending === "restore"
           ? {
               title: "Omnesis is finishing a restore",
               subtitle: "Your library is safe. Finish the restore to keep collecting.",
-              body: null,
+              body: this.#inlineFailure(),
               buttons: this.#primary("pending-restore", "Review Restore", () =>
                 this.#app.nav.push(restoreScreen(this.#app)),
               ),
+              leave: this.#settings(),
             }
           : {
               title: "Omnesis is finishing an update",
               subtitle: "Your library is safe. Review the update to keep collecting.",
-              body: null,
+              body: this.#inlineFailure(),
               buttons: this.#primary("pending-update", "Review Update", () =>
                 this.#app.nav.push(updatesScreen(this.#app)),
               ),
+              leave: this.#settings(),
             };
       case "pairingRepair":
         return {
@@ -203,6 +218,7 @@ class SetupScreen extends Screen {
           buttons: this.#primary("pairing-repair-sign-in", "Sign In Again", () =>
             session.command("connect", { intent: "existing" }),
           ),
+          leave: this.#settings(),
         };
       case "failure":
         return {
@@ -215,6 +231,7 @@ class SetupScreen extends Screen {
           buttons: this.#primary("runtime-error-retry", "Try Again", () =>
             session.command("status"),
           ),
+          leave: this.#settings(),
         };
       case "welcome":
         return this.#welcome(state!);
@@ -327,7 +344,7 @@ class SetupScreen extends Screen {
             name: "home-not-found",
             kind: "attention",
             title: "Omnesis didn’t find a library on your account",
-            message: state.message,
+            message: isPlain(state.message) ? state.message : undefined,
           }),
         separate &&
           ui.statusCard({
@@ -715,6 +732,7 @@ class SetupScreen extends Screen {
               () => session.command("connect"),
             ),
         ],
+        leave: !state.retired && this.#settings(),
       };
     }
     if (state.pendingSignIn) {
@@ -742,7 +760,7 @@ class SetupScreen extends Screen {
       };
     }
     if (waitsForLocalLibrary(state)) {
-      return this.#starting(
+      const view = this.#starting(
         `Starting your library on ${words.thisComputer}…`,
         this.#prolonged &&
           ui.statusCard({
@@ -752,6 +770,7 @@ class SetupScreen extends Screen {
             message: "Omnesis keeps checking automatically. Your library is safe.",
           }),
       );
+      return { ...view, leave: this.#prolonged && this.#settings() };
     }
     return {
       title: "Looking for your library",
@@ -769,6 +788,7 @@ class SetupScreen extends Screen {
           style: "flat",
           onActivate: () => void session.command("status"),
         }),
+      leave: state.mode !== undefined && this.#settings(),
     };
   }
 
@@ -810,6 +830,7 @@ class SetupScreen extends Screen {
         title: `Unlock ${words.keyStore}`,
         subtitle: "It holds the key to your library. Your library starts as soon as it’s unlocked.",
         body: false,
+        leave: this.#settings(),
         buttons: this.#primary("unlock-library", "Unlock", () => session.command("unlock")),
       };
     const search = state.searchModel?.state === "needs-download";
@@ -822,7 +843,7 @@ class SetupScreen extends Screen {
           kind: search ? "attention" : "failed",
           title: search
             ? "Search isn’t installed yet"
-            : (state.message ?? "Omnesis couldn’t finish this step."),
+            : failureText(state.message, "Omnesis couldn’t finish this step."),
           message: search ? `Omnesis downloads it to ${words.thisComputer}.` : undefined,
         }),
       ],
@@ -831,6 +852,7 @@ class SetupScreen extends Screen {
             session.command("prepare", { mode: "home" }),
           )
         : this.#primary("onboarding-error-retry", "Try Again", () => session.command("status")),
+      leave: this.#settings(),
     };
   }
 

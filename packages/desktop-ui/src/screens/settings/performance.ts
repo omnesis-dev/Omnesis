@@ -142,7 +142,7 @@ export class PerformancePanel extends Panel {
         title: "Memory your library uses",
         subtitle: `Measured on ${place}`,
         value: formats.bytes(this.#used),
-        icon: { symbol: "memory" },
+        icon: { symbol: "performance" },
       }),
     );
   }
