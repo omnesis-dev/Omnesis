@@ -71,6 +71,16 @@
         }
       }
     },
+    "%@ cannot run on the gateway yet.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ non può ancora funzionare sul gateway."
+          }
+        }
+      }
+    },
     "%@ filter": {
       "localizations": {
         "it": {
@@ -87,6 +97,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ elementi non possono essere verificati e resteranno nascosti."
+          }
+        }
+      }
+    },
+    "%@ needs Apple's Command Line Tools. Run this in Terminal on the gateway's Mac, then come back:": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ richiede i Command Line Tools di Apple. Esegui questo comando nel Terminale sul Mac del gateway, poi torna qui:"
+          }
+        }
+      }
+    },
+    "%@ needs macOS 26 or later on the gateway's Mac.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ richiede macOS 26 o successivo sul Mac del gateway."
+          }
+        }
+      }
+    },
+    "%@ needs newer Command Line Tools. Update them in System Settings → General → Software Update on the gateway's Mac, then come back.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ richiede Command Line Tools più recenti. Aggiornali in Impostazioni di Sistema → Generali → Aggiornamento Software sul Mac del gateway, poi torna qui."
           }
         }
       }
@@ -1027,6 +1067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Build"
+          }
+        }
+      }
+    },
+    "Built into the gateway's Mac": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integrato nel Mac del gateway"
           }
         }
       }
@@ -2381,6 +2431,16 @@
         }
       }
     },
+    "Needs setup": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da configurare"
+          }
+        }
+      }
+    },
     "Never used": {
       "localizations": {
         "it": {
@@ -2987,6 +3047,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Leggi questa policy"
+          }
+        }
+      }
+    },
+    "Reads text in images and scanned PDFs with the text recognition built into macOS. Runs on the gateway's Mac: nothing is sent anywhere and there is no model to download.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legge il testo nelle immagini e nei PDF scansionati con il riconoscimento del testo integrato in macOS. Funziona sul Mac del gateway: nulla viene inviato altrove e non c'è alcun modello da scaricare."
           }
         }
       }
@@ -3971,6 +4041,16 @@
         }
       }
     },
+    "Transcribes voice notes with the speech models built into macOS. Audio stays on the gateway's Mac. It listens for the first three preferred languages set in macOS there, and macOS downloads each language the first time it is needed. For recordings in other languages, use a Whisper model.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trascrive le note vocali con i modelli vocali integrati in macOS. L'audio resta sul Mac del gateway. Riconosce le prime tre lingue preferite impostate lì in macOS, che scarica ogni lingua la prima volta che serve. Per registrazioni in altre lingue, usa un modello Whisper."
+          }
+        }
+      }
+    },
     "Try again": {
       "localizations": {
         "it": {
@@ -4027,6 +4107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Elemento senza titolo"
+          }
+        }
+      }
+    },
+    "Use %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa %@"
           }
         }
       }

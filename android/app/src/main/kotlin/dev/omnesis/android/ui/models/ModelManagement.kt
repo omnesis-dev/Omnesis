@@ -10,6 +10,7 @@ import dev.omnesis.android.transport.dto.CredentialSpec
 import dev.omnesis.android.transport.dto.DecisionEndpointConfig
 import dev.omnesis.android.transport.dto.DownloadProgress
 import dev.omnesis.android.transport.dto.ModelsOverview
+import dev.omnesis.android.transport.dto.NativeRuntimeStatus
 import dev.omnesis.android.transport.dto.ProviderPreset
 import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.ResolvedAssignment
@@ -187,6 +188,22 @@ object ModelManagement {
 
         return out
     }
+
+    /**
+     * The models built into the gateway's operating system for a role, runnable
+     * or not. The picker shows them first, each with its own pane.
+     */
+    fun nativeRuntimes(capabilityRole: String, overview: ModelsOverview): List<NativeRuntimeStatus> =
+        overview.inference.nativeRuntimes.filter { it.role == capabilityRole }
+
+    /** Choosing a built-in runtime assigns its bare id. */
+    fun nativeOption(runtime: NativeRuntimeStatus) = PickerOption(
+        id = runtime.id,
+        providerId = "local",
+        label = runtime.name,
+        detail = "Local",
+        apply = Apply.Assign(value = runtime.id),
+    )
 
     /**
      * One backend tile in the model picker's first-level grid: the brand glyph

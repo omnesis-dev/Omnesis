@@ -551,4 +551,15 @@
     <string name="document_part_of">Part %1$d of %2$d</string>
     <string name="document_part_previous">Previous part</string>
     <string name="document_part_next">Next part</string>
+    <!-- Models built into the operating system of the gateway's Mac. -->
+    <string name="models_native_built_in">Built into the gateway\'s Mac</string>
+    <string name="models_native_needs_setup">Needs setup</string>
+    <string name="models_native_back">Back</string>
+    <string name="models_native_use">Use %1$s</string>
+    <string name="models_native_about_vision">Reads text in images and scanned PDFs with the text recognition built into macOS. Runs on the gateway\'s Mac: nothing is sent anywhere and there is no model to download.</string>
+    <string name="models_native_about_speech">Transcribes voice notes with the speech models built into macOS. Audio stays on the gateway\'s Mac. It listens for the first three preferred languages set in macOS there, and macOS downloads each language the first time it is needed. For recordings in other languages, use a Whisper model.</string>
+    <string name="models_native_macos_too_old">%1$s needs macOS 26 or later on the gateway\'s Mac.</string>
+    <string name="models_native_tools_missing">%1$s needs Apple\'s Command Line Tools. Run this in Terminal on the gateway\'s Mac, then come back:</string>
+    <string name="models_native_tools_too_old">%1$s needs newer Command Line Tools. Update them in System Settings → General → Software Update on the gateway\'s Mac, then come back.</string>
+    <string name="models_native_cannot_run">%1$s cannot run on the gateway yet.</string>
 </resources>
