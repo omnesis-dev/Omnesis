@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { Model } from "../runtime/model.js";
 import { isAbort, type LibraryApi } from "./api.js";
+import { SourceCatalog } from "./catalog.js";
 
 export const sourceRow = z.looseObject({
   id: z.string(),
@@ -35,14 +36,18 @@ const REFRESH_MS = 30_000;
 /** One open library: its connection and what every page needs to know about it. */
 export class Library extends Model {
   readonly api: LibraryApi;
+  /** Names and icons of the sources. */
+  readonly catalog: SourceCatalog;
   #sources: readonly SourceRow[] | undefined;
   #devices: readonly DeviceRow[] | undefined;
   #failure: string | undefined;
+  readonly #deleted = new Set<string>();
 
   constructor(api: LibraryApi) {
     super();
     this.api = api;
     this.own(() => api.close());
+    this.catalog = this.adopt(new SourceCatalog(api));
   }
 
   start(): void {
@@ -60,6 +65,16 @@ export class Library extends Model {
 
   get failure(): string | undefined {
     return this.#failure;
+  }
+
+  /** Lists drawn before the owner deleted a document leave it out at once. */
+  hasDocument(id: string): boolean {
+    return !this.#deleted.has(id);
+  }
+
+  forgetDocument(id: string): void {
+    this.#deleted.add(id);
+    this.changed();
   }
 
   async refresh(): Promise<void> {
