@@ -619,7 +619,7 @@ export const nodes = {
   }),
 
   landing: node({
-    doc: "The start of a new conversation: the product mark and a title over the composer, in the middle of the page.",
+    doc: "The start of something: the product mark, a title and what comes next, in the middle of the page. Taller content scrolls.",
     props: { title: required(string), message: optional(string) },
     events: {},
     slots: ["caption", "children"],

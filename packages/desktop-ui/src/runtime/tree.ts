@@ -35,7 +35,10 @@ export function sameValue(left: unknown, right: unknown): boolean {
 
 const definitionOf = (node: UiNode): NodeDefinition => nodes[node.kind];
 
-/** Siblings match by key, or by kind and order among the siblings without one. */
+/**
+ * Siblings match by key, or by kind and order among the siblings without one. A node keeps its name
+ * for life, so one with another name is another node.
+ */
 function identities(children: readonly UiNode[]): string[] {
   const counts = new Map<string, number>();
   return children.map((child) => {
@@ -45,7 +48,8 @@ function identities(children: readonly UiNode[]): string[] {
     if (child.key !== undefined && seen > 0) {
       throw new Error(`Two sibling ${child.kind} nodes share the key "${child.key}".`);
     }
-    return child.key === undefined ? `${base}${seen}` : base;
+    const identity = child.key === undefined ? `${base}${seen}` : base;
+    return child.name === undefined ? identity : `${identity} ${child.name}`;
   });
 }
 

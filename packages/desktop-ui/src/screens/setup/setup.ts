@@ -76,19 +76,16 @@ class SetupScreen extends Screen {
     const step = this.#step();
     const view = this.#view(step);
     return ui.page(
-      {
-        key: "setup",
-        name: `setup-${step}`,
-        title: view.title,
-        subtitle: view.subtitle,
-        width: "reading",
-      },
-      ui.stack({ gap: "loose" }, view.body, view.buttons && this.#buttons(view.buttons)),
+      { key: "setup", title: view.title, hidesTitle: true, width: "reading" },
+      ui.landing(
+        { key: step, name: `setup-${step}`, title: view.title, message: view.subtitle },
+        ui.stack({ gap: "loose" }, view.body, view.buttons && this.#buttons(view.buttons)),
+      ),
     );
   }
 
   #buttons(children: Children): UiNode {
-    return ui.stack({ direction: "horizontal", gap: "normal", justify: "end" }, children);
+    return ui.stack({ direction: "horizontal", gap: "normal", justify: "center" }, children);
   }
 
   #step(): Step {
