@@ -230,7 +230,7 @@ public sealed class WindowTests
             Appearance = new Appearance(window),
             ScratchFolder = Path.GetTempPath(),
         };
-        return (kit, new GtkViewFactory(kit, new Tray(null, "")));
+        return (kit, new GtkViewFactory(kit, new Tray(null, "", _ => { })));
     }
 
     /// <remarks>GTK says what differs, and nothing when the name is the one expected.</remarks>

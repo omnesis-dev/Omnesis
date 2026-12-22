@@ -22,16 +22,19 @@ internal sealed class Tray
     private const string MenuInterface = "com.canonical.dbusmenu";
     private readonly Gio.DBusConnection? connection;
     private readonly string iconFolder;
+    private readonly Action<bool> changed;
     private TrayProps? shown;
     private TrayEvents? events;
     private readonly Dictionary<(string Item, bool Separator), int> numbers = [];
     private uint revision = 1;
     private bool exported;
 
-    public Tray(Gio.DBusConnection? connection, string iconFolder)
+    /// <param name="changed">Told when the desktop starts or stops showing tray icons.</param>
+    public Tray(Gio.DBusConnection? connection, string iconFolder, Action<bool> changed)
     {
         this.connection = connection;
         this.iconFolder = iconFolder;
+        this.changed = changed;
         if (connection is null) return;
         IsAvailable = HasHost(connection);
         // The panel can start after this application, or start again.
@@ -39,13 +42,13 @@ internal sealed class Tray
             "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus", Watcher, Gio.DBusSignalFlags.None,
             (_, _, _, _, _, _) =>
             {
-                IsAvailable = HasHost(connection);
+                Look();
                 if (shown is not null) Announce();
             });
         foreach (string change in new[] { "StatusNotifierHostRegistered", "StatusNotifierHostUnregistered" })
         {
             connection.SignalSubscribe(
-                Watcher, Watcher, change, WatcherPath, null, Gio.DBusSignalFlags.None, (_, _, _, _, _, _) => IsAvailable = HasHost(connection));
+                Watcher, Watcher, change, WatcherPath, null, Gio.DBusSignalFlags.None, (_, _, _, _, _, _) => Look());
         }
     }
 
@@ -96,6 +99,14 @@ internal sealed class Tray
     private bool NeedsAttention => shown?.Status.Kind is StatusKind.Attention or StatusKind.Failed;
 
     private string StatusName => shown is null ? "'Passive'" : NeedsAttention ? "'NeedsAttention'" : "'Active'";
+
+    private void Look()
+    {
+        bool now = HasHost(connection!);
+        if (now == IsAvailable) return;
+        IsAvailable = now;
+        changed(now);
+    }
 
     private static bool HasHost(Gio.DBusConnection connection)
     {

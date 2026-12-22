@@ -183,6 +183,14 @@ describe("a question from outside the page", () => {
     expect(ui.get("chat-input").props.value).toBe("");
   });
 
+  it("names the chosen model when it does not respond", async () => {
+    library.on("GET", "/agent/model", { ...testModel, available: false });
+    await open();
+    const { title, message } = ui.get("chat-empty-title").props;
+    expect(title).toBe("Omnesis can’t answer right now");
+    expect(message).toContain("isn’t responding");
+  });
+
   it("waits for a model, wherever the owner goes to choose one", async () => {
     library.on("GET", "/agent/model", { ...testModel, configured: false });
     await open();

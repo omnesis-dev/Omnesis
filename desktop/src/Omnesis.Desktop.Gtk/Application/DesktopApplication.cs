@@ -123,7 +123,7 @@ internal sealed class DesktopApplication
         if (window is not null) return;
         // The window may be closed for days while Omnesis keeps working.
         Toolkit.Hold();
-        tray = new Tray(Toolkit.GetDbusConnection(), Look.IconFolder);
+        tray = new Tray(Toolkit.GetDbusConnection(), Look.IconFolder, shows => Send(app => app.Tray(shows)));
         window = new MainWindow(this, assets, scratch);
         window.Kit.ShapeChanged += EnableActions;
         EnableActions();
