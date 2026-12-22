@@ -93,7 +93,7 @@ internal sealed class MainWindow
             spinner.SetSpinning(true);
             spinner.SetSizeRequest(32, 32);
             Adw.StatusPage page = Adw.StatusPage.New();
-            page.SetTitle("Opening Omnesis");
+            page.SetTitle("Omnesis");
             page.SetChild(spinner);
             content.SetChild(Framed(page));
         });
