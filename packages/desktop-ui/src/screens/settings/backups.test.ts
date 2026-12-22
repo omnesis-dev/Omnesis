@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer, get, type IncomingMessage } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LibraryApi, type LibraryRequest } from "../../library/api.js";
+import { refusal } from "../../testing/library-stub.js";
+import { saveDownload } from "./save-download.js";
+import { joined, settingsTests } from "./testing.js";
+
+const tests = settingsTests();
+const id = "a".repeat(64);
+const sealed = {
+  id,
+  kind: "backup",
+  createdAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+  bytes: 5000,
+  encrypted: true,
+  protection: "encrypted-payloads",
+};
+
+let folder: string;
+const opens: { method: string; path: string; options: LibraryRequest }[] = [];
+const { open: originalOpen } = LibraryApi.prototype;
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "omnesis-backups-"));
+  opens.length = 0;
+});
+afterEach(() => {
+  LibraryApi.prototype.open = originalOpen;
+  rmSync(folder, { recursive: true, force: true });
+});
+
+/** Answers downloads, which the stub library leaves out. */
+function downloads(body: (options: LibraryRequest) => Readable, headers: object = {}): void {
+  LibraryApi.prototype.open = (method, path, _accept, options) => {
+    opens.push({ method, path, options });
+    return Promise.resolve(Object.assign(body(options), { headers }) as unknown as IncomingMessage);
+  };
+}
+
+function withBackups(items: object[] = [sealed], backup: object = { running: false }) {
+  const now = { items, backup, exported: { running: false } as object };
+  tests.library
+    .on("GET", "/admin/artifacts", () => ({ items: now.items }))
+    .on("GET", "/admin/backup/status", () => now.backup)
+    .on("GET", "/admin/export/status", () => now.exported);
+  return now;
+}
+
+describe("the backups section", () => {
+  it("makes the first backup", async () => {
+    const now = withBackups([]);
+    tests.library.on("POST", "/admin/backup", () => {
+      now.backup = { running: true };
+    });
+    const { ui } = await tests.open("backups");
+    expect(ui.get("backup-status").props.title).toBe("No backup yet");
+    await ui.act("backup-create");
+    expect(ui.get("backup-status").props.kind).toBe("working");
+    expect(ui.find("backup-create")).toBeUndefined();
+  });
+
+  it("says when the last backup was made, and when one failed", async () => {
+    const now = withBackups();
+    const first = await tests.open("backups");
+    expect(first.ui.get("backup-status").props.title).toBe("Backed up 3 hours ago");
+    now.backup = { running: false, lastResult: { ok: false } };
+    const second = await tests.open("backups");
+    expect(second.ui.get("backup-status").props.kind).toBe("failed");
+  });
+
+  it("says when the backup didn’t start", async () => {
+    withBackups();
+    tests.library.on("POST", "/admin/backup", () => {
+      throw refusal(507);
+    });
+    const { ui } = await tests.open("backups");
+    await ui.act("backup-create");
+    expect(ui.get("settings-problem").props.title).toBe("The backup didn’t start. Try again.");
+  });
+
+  it("names the computer that keeps the backups", async () => {
+    withBackups();
+    const { ui } = await tests.open("backups", joined);
+    expect(ui.text()).toContain("These are kept on Studio");
+  });
+});
+
+describe("saving a copy", () => {
+  const save = async (choice = "copy", state = joined) => {
+    const harness = await tests.open("backups", state);
+    harness.ui.results.set("saveFile", [join(folder, "copy.tar")]);
+    await harness.ui.act(`backup-actions-${id}`, "choose", choice);
+    return harness;
+  };
+
+  it("writes the whole file where the owner chose, readable by nobody else", async () => {
+    withBackups();
+    downloads(() => Readable.from([Buffer.from("abc"), Buffer.from("def")]), {
+      "content-length": "6",
+    });
+    const { ui } = await save();
+    await expect.poll(() => ui.find("backup-copy-saved")).toBeDefined();
+    expect(opens.map(({ method, path }) => [method, path])).toEqual([
+      ["GET", `/admin/artifacts/${id}/download`],
+    ]);
+    expect(readFileSync(join(folder, "copy.tar"), "utf8")).toBe("abcdef");
+    if (process.platform !== "win32") {
+      expect(statSync(join(folder, "copy.tar")).mode & 0o077).toBe(0);
+    }
+    await ui.act("backup-copy-show");
+    expect(ui.calls).toContainEqual({
+      method: "openPath",
+      params: { path: join(folder, "copy.tar") },
+    });
+  });
+
+  it("leaves nothing behind when the copy breaks off, and keeps what was there", async () => {
+    withBackups();
+    writeFileSync(join(folder, "copy.tar"), "older");
+    downloads(() => Readable.from([Buffer.from("abc")]), { "content-length": "6" });
+    const { ui } = await save();
+    await expect.poll(() => ui.find("settings-problem")).toBeDefined();
+    expect(readdirSync(folder)).toEqual(["copy.tar"]);
+    expect(readFileSync(join(folder, "copy.tar"), "utf8")).toBe("older");
+    expect(ui.find("backup-copy-saved")).toBeUndefined();
+  });
+
+  it("keeps nothing of an answer whose connection was lost", async () => {
+    const server = createServer((_request, response) => {
+      response.write("abc", () => response.socket!.destroy());
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      get({ port, host: "127.0.0.1" }, resolve).on("error", reject);
+    });
+    const saved = saveDownload(
+      response,
+      join(folder, "copy.tar"),
+      new AbortController().signal,
+      () => {},
+    );
+    await expect(saved).rejects.toThrow();
+    expect(readdirSync(folder)).toEqual([]);
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("stops when the owner cancels, without calling it a failure", async () => {
+    withBackups();
+    downloads(() => {
+      const endless = new Readable({ read() {} });
+      endless.push("abc");
+      return endless;
+    });
+    const { ui } = await save();
+    await ui.act("backup-copy-cancel");
+    await expect.poll(() => ui.find("backup-copying")).toBeUndefined();
+    await expect.poll(() => readdirSync(folder)).toEqual([]);
+    expect(ui.find("settings-problem")).toBeUndefined();
+  });
+
+  it("warns before saving a file others could read", async () => {
+    withBackups([{ ...sealed, protection: "none" }]);
+    downloads(() => Readable.from([Buffer.from("abc")]));
+    const { ui } = await save();
+    expect(ui.get("backup-readable-confirm").props.title).toContain("isn’t fully encrypted");
+    await ui.act("backup-readable-confirm", "choose", "cancel");
+    expect(opens).toEqual([]);
+  });
+
+  it("saves a readable export only with the owner’s agreement", async () => {
+    withBackups([{ ...sealed, kind: "export", format: "json" }]);
+    downloads(() => Readable.from([Buffer.from("abc")]));
+    const { ui } = await save("readable");
+    await ui.act("backup-readable-confirm", "choose", "confirm");
+    await expect.poll(() => ui.find("backup-copy-saved")).toBeDefined();
+    expect(opens[0]).toMatchObject({
+      method: "POST",
+      path: `/admin/artifacts/${id}/readable-download`,
+      options: { body: { acknowledgeUnencryptedCopy: true } },
+    });
+  });
+
+  it("offers no copy of a file whose details are damaged", async () => {
+    withBackups([{ ...sealed, id: "../elsewhere" }]);
+    const { ui } = await tests.open("backups");
+    expect(ui.find("backup-actions-../elsewhere")).toBeUndefined();
+    expect(ui.get("backup-status").props.kind).toBe("attention");
+  });
+});
+
+describe("exporting", () => {
+  it("creates the chosen format and says when it is ready", async () => {
+    const now = withBackups([]);
+    tests.library.on("POST", "/admin/export", () => {
+      now.exported = { running: false, lastResult: { ok: true, exportId: "export-1" } };
+      return { exportId: "export-1" };
+    });
+    const { ui } = await tests.open("backups");
+    await ui.act("backup-export");
+    await ui.act("export-format", "change", "csv");
+    await ui.act("export-create");
+    expect(tests.library.to("POST", "/admin/export")[0]!.body).toEqual({ format: "csv" });
+    expect(ui.get("export-status").props.title).toBe("Your export is ready");
+    await ui.act("export-show");
+    expect(ui.get("settings-tabs")).toBeDefined();
+  });
+});
+
+describe("recovery copies", () => {
+  const first = "5b0d8c1e-6f0a-4f43-9a51-0f7c1c1f2a10";
+  const second = "6c1e9d2f-7a1b-4a54-8b62-1a8d2d2a3b21";
+  const operation = "7d2fae30-8b2c-4b65-9c73-2b9e3e3b4c32";
+  const copy = (copyId: string, more: object = {}) => ({
+    id: copyId,
+    purpose: "update",
+    oldVersion: "1.2.0",
+    registeredAt: "2026-05-01T10:00:00.000Z",
+    bytes: 1_000_000,
+    pinned: false,
+    order: 1,
+    disposition: "redundant-snapshot",
+    canReview: true,
+    ...more,
+  });
+  const list = (items: object[], more: object = {}) => ({
+    kind: "desktopRecoveryCopies",
+    limit: 8,
+    items,
+    partialCopies: [],
+    pending: null,
+    unregisteredCopies: 0,
+    ...more,
+  });
+  const openCopies = async (answer: () => unknown) => {
+    withBackups();
+    const harness = await tests.open("backups");
+    harness.lifecycle.answers.set("recoveryCopies", answer);
+    await harness.ui.act("backup-recovery-copies");
+    return harness;
+  };
+
+  it("removes a copy only after it was checked and the owner agreed", async () => {
+    let items = [copy(first), copy(second, { disposition: "latest", canReview: false })];
+    const { ui, lifecycle } = await openCopies(() => list(items));
+    expect(ui.find(`review-recovery-${second}`)).toBeUndefined();
+    lifecycle.answers.set("recoveryCopyPreview", () => ({
+      kind: "desktopRecoveryCleanup",
+      phase: "preview",
+      id: first,
+      confirmationId: "b".repeat(64),
+      bytes: 1_000_000,
+      mode: "redundant-snapshot",
+      message: "",
+      selected: copy(first),
+      keeper: copy(second),
+    }));
+    lifecycle.answers.set("recoveryCopyRemove", () => {
+      items = items.slice(1);
+      return {
+        kind: "desktopRecoveryCleanup",
+        phase: "removed",
+        id: first,
+        operationId: operation,
+        bytes: 1_000_000,
+      };
+    });
+    await ui.act(`review-recovery-${first}`);
+    expect(lifecycle.requests.map(({ command }) => command)).not.toContain("recoveryCopyRemove");
+    await ui.act("confirm-remove-recovery-copy", "choose", "confirm");
+    expect(lifecycle.requests).toContainEqual({
+      command: "recoveryCopyRemove",
+      params: { id: first, confirmationId: "b".repeat(64), incompleteStaging: false },
+    });
+    expect(ui.get("recovery-copy-notice")).toBeDefined();
+    expect(ui.find(`recovery-copy-${first}`)).toBeUndefined();
+  });
+
+  it("removes nothing when a different copy was checked", async () => {
+    const { ui, lifecycle } = await openCopies(() => list([copy(first)]));
+    lifecycle.answers.set("recoveryCopyPreview", () => ({
+      kind: "desktopRecoveryCleanup",
+      phase: "preview",
+      id: second,
+      confirmationId: "b".repeat(64),
+      mode: "redundant-snapshot",
+      message: "",
+    }));
+    await ui.act(`review-recovery-${first}`);
+    expect(ui.find("confirm-remove-recovery-copy")).toBeUndefined();
+    expect(ui.get("recovery-copy-error")).toBeDefined();
+  });
+
+  it("keeps a copy the owner chose to keep", async () => {
+    const { ui, lifecycle } = await openCopies(() => list([copy(first)]));
+    lifecycle.answers.set("recoveryCopyPin", () =>
+      list([copy(first, { pinned: true, disposition: "pinned" })]),
+    );
+    await ui.act(`keep-recovery-${first}`, "change", true);
+    expect(ui.find(`review-recovery-${first}`)).toBeUndefined();
+  });
+
+  it("finishes or cancels a removal that was interrupted", async () => {
+    let pending: object | null = {
+      id: operation,
+      phase: "planned",
+      canCancel: true,
+      snapshotId: first,
+      staging: false,
+      mode: "last-copy-old-epoch",
+      keeperId: null,
+    };
+    const { ui, lifecycle } = await openCopies(() => list([copy(first)], { pending }));
+    expect(ui.get(`review-recovery-${first}`).props.disabled).toBe(true);
+    expect(ui.get("retry-recovery-cleanup")).toBeDefined();
+    lifecycle.answers.set("recoveryCopyCancel", () => {
+      pending = null;
+      return list([copy(first)]);
+    });
+    await ui.act("cancel-pending-recovery-cleanup");
+    expect(lifecycle.requests).toContainEqual({
+      command: "recoveryCopyCancel",
+      params: { operationId: operation },
+    });
+    expect(ui.find("recovery-pending")).toBeUndefined();
+    expect(ui.get("recovery-copy-notice").props.title).toBe("The recovery copy was kept.");
+  });
+
+  it("offers nothing from a list it can’t read", async () => {
+    const { ui } = await openCopies(() => ({ kind: "something-else" }));
+    expect(ui.get("recovery-copies-stale")).toBeDefined();
+  });
+});

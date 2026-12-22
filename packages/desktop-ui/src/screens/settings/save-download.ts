@@ -3,8 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { open, rename, unlink } from "node:fs/promises";
-import { Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { addAbortSignal } from "node:stream";
 import type { IncomingMessage } from "node:http";
 
 /**
@@ -24,18 +23,11 @@ export async function saveDownload(
   try {
     const file = await open(partial, "wx", 0o600);
     try {
-      await pipeline(
-        response,
-        new Transform({
-          transform(chunk: Buffer, _encoding, next) {
-            bytes += chunk.length;
-            received(bytes);
-            next(null, chunk);
-          },
-        }),
-        file.createWriteStream({ autoClose: false }),
-        { signal },
-      );
+      for await (const chunk of addAbortSignal(signal, response) as AsyncIterable<Buffer>) {
+        await file.writeFile(chunk);
+        bytes += chunk.length;
+        received(bytes);
+      }
       if (bytes === 0 || (!Number.isNaN(length) && bytes !== length)) {
         throw new Error("The copy is not complete.");
       }
