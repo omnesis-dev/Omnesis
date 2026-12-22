@@ -133,6 +133,13 @@ describe("whether this computer is ready", () => {
     expect(app.readiness.title).toBe("Free space couldn’t be checked");
   });
 
+  it("gives a library that just started half a minute to open the way in", async () => {
+    await open({ ...collectingState, remoteRoute: { state: "unavailable" } });
+    expect(app.readiness.state).toBe("checking");
+    await pass(ui, 33_000);
+    expect(app.readiness.title).toBe("Check remote access");
+  });
+
   it("gives a collector a minute to come back before it needs its owner", async () => {
     library.devices = [computer(HERE, "Desk", { online: false })];
     library.sources = [source("notes")];

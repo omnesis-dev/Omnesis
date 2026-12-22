@@ -18,6 +18,9 @@ const OFFLINE_MS = 60_000;
 /** How often to look for it meanwhile: it is usually back within seconds of a start. */
 const RETURN_MS = 3_000;
 
+/** How long the way in from elsewhere may be closed: a library that just started has to open it. */
+const ROUTE_MS = 30_000;
+
 /** What can keep this computer from doing its part, the one to put right first at the top. */
 const order = ["power", "storage", "route", "connection", "access", "sources", "devices"] as const;
 export type RequirementId = (typeof order)[number];
@@ -49,6 +52,7 @@ export class ChecklistReadiness extends Model implements Readiness {
   readonly #known = new Map<RequirementId, Finding>();
   #installation: string | undefined;
   #offlineSince: number | undefined;
+  #closedSince: number | undefined;
 
   constructor(app: App) {
     super();
@@ -58,6 +62,7 @@ export class ChecklistReadiness extends Model implements Readiness {
   start(): void {
     this.every(COMPUTER_MS, () => this.refreshComputer());
     this.every(RETURN_MS, async () => {
+      if (this.#closedSince !== undefined) this.changed();
       if (this.#offlineSince === undefined || this.state !== "checking") return;
       await this.#app.session.library?.refresh();
     });
@@ -92,6 +97,7 @@ export class ChecklistReadiness extends Model implements Readiness {
     if (this.#installation !== state.installationId) {
       this.#installation = state.installationId;
       this.#known.clear();
+      this.#closedSince = undefined;
     }
     const unreachable = this.#find("connection", state).state === "attention";
     const missing = order.flatMap((id): Requirement[] => {
@@ -165,7 +171,11 @@ export class ChecklistReadiness extends Model implements Readiness {
       }
       case "route": {
         const answer = home ? admission(state.remoteRoute) : "ready";
+        if (answer === "ready") this.#closedSince = undefined;
+        // Every attempt to open it reads as a check, so that alone does not start the wait again.
         if (answer === "ready" || answer === "checking") return { state: answer };
+        this.#closedSince ??= Date.now();
+        if (answer === "unavailable" && Date.now() - this.#closedSince < ROUTE_MS) return CHECKING;
         return {
           state: "attention",
           title: "Check remote access",
