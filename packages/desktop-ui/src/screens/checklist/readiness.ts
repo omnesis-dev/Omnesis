@@ -85,7 +85,7 @@ export class ChecklistReadiness extends Model {
       this.#installation = state.installationId;
       this.#known.clear();
     }
-    return order.flatMap((id): Requirement[] => {
+    const missing = order.flatMap((id): Requirement[] => {
       const found = this.#find(id, state);
       if (found.state !== "checking") this.#known.set(id, found);
       const shown = found.state === "checking" ? (this.#known.get(id) ?? found) : found;
@@ -96,6 +96,10 @@ export class ChecklistReadiness extends Model {
           : { id, state: "checking", title: this.#checking(id) },
       ];
     });
+    // Several questions about the sources are one check to their owner.
+    return missing.filter(
+      ({ title }, index) => missing.findIndex((other) => other.title === title) === index,
+    );
   }
 
   /** This computer pauses with its lid, and with it a library that is kept here. */
@@ -241,9 +245,8 @@ export class ChecklistReadiness extends Model {
         return "Checking remote access…";
       case "access":
       case "sources":
-        return "Checking your sources…";
       case "devices":
-        return `Checking ${this.#app.words.thisComputer}…`;
+        return "Checking your sources…";
     }
   }
 }

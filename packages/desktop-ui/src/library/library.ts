@@ -89,7 +89,29 @@ export class Library extends Model {
 
   /** The kinds of source that can be added, read when a page first needs them. */
   get descriptors(): SourceDescriptors {
-    return (this.#descriptors ??= this.adopt(new SourceDescriptors(this.api)));
+    return (this.#descriptors ??= this.#readDescriptors());
+  }
+
+  #readDescriptors(): SourceDescriptors {
+    const descriptors = this.adopt(new SourceDescriptors(this.api));
+    this.own(
+      descriptors.subscribe(() =>
+        this.catalog.declare(
+          Object.fromEntries(
+            (descriptors.items ?? []).map(({ id, name, icon }) => [
+              id,
+              {
+                label: name,
+                icon: icon?.imageDataUri,
+                accentColor: icon?.color,
+                bgColor: icon?.bgColor,
+              },
+            ]),
+          ),
+        ),
+      ),
+    );
+    return descriptors;
   }
 
   /** Undefined until they are first read. */
