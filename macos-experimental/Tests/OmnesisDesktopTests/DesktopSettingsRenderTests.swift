@@ -646,7 +646,9 @@ final class DesktopSettingsRenderTests: XCTestCase {
             DesktopPrivacySettingsView(context: nil, initialOverview: Self.overview(chatGPTSignedIn: true, answering: true)),
             store: store, name: "privacy"
         ) { view in
-            XCTAssertTrue(try self.text("Your library is stored on this Mac", in: view))
+            XCTAssertTrue(try self.text("External AI services", in: view))
+            XCTAssertFalse(try self.text("Other apps", in: view))
+            XCTAssertFalse(try self.text("Privacy policies", in: view))
             XCTAssertTrue(try self.text("May send information to ChatGPT", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("privacy-summary", in: view))
         }

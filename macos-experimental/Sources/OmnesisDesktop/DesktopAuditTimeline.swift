@@ -82,7 +82,6 @@ struct DesktopAuditView: View {
     @State private var openedSession: DirectAuditSessionSummary?
     @State private var openedReview: PrivacySubscriptionApprovalSummary?
     @State private var openedHeld: PrivacyApprovalSummary?
-    @State private var showingPolicies = false
     /// Older pages are kept while they are shown, so the page stops refreshing by itself.
     @State private var lookingBack = false
 
@@ -96,13 +95,9 @@ struct DesktopAuditView: View {
 
     var body: some View {
         DesktopPage(title: "Audit", subtitle: "What assistants asked, read and watched, and what left your library.") {
-            HStack(spacing: DesktopDesignTokens.Space.small) {
-                if lookingBack {
-                    Button("Show Newest") { refresh(reset: true) }.buttonStyle(DesktopButtonStyle())
-                        .accessibilityIdentifier("audit-show-newest")
-                }
-                Button { showingPolicies = true } label: { Label("Privacy policies", systemImage: "hand.raised") }
-                    .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("audit-policies")
+            if lookingBack {
+                Button("Show Newest") { refresh(reset: true) }.buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("audit-show-newest")
             }
         } content: {
             if let timeline {
@@ -126,7 +121,6 @@ struct DesktopAuditView: View {
         .desktopPage(item: $openedHeld, onDismiss: { refresh(reset: false) }) { approval in
             DesktopHeldAnswerView(approval: approval).environment(store)
         }
-        .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
         .task(id: store.apiContextEpoch) {
             if let context = store.apiContext { await DesktopAssistantMarks.shared.load(context) }
         }
@@ -197,7 +191,6 @@ struct DesktopAuditTimelineContent: View {
     @Binding var filter: AuditTimelineFilter
     let open: (AuditTimelineEntry) -> Void
     let loadOlder: (AuditTimelineKind) -> Void
-    @Environment(DesktopStore.self) private var store
 
     private var kind: AuditTimelineKind {
         timeline.kinds.contains(filter.kind) ? filter.kind : .all
@@ -326,11 +319,7 @@ struct DesktopAuditTimelineContent: View {
             title: title,
             message: canLookBack ? "Load older activity to look further back."
                 : "Questions, direct reads and watch activity appear here as assistants use Omnesis."
-        ) {
-            if !narrowed, store.state.canOpenLibrary {
-                Button("Connect an Assistant") { store.destination = .assistants }.buttonStyle(DesktopButtonStyle(primary: true))
-            }
-        }
+        )
     }
 
     private func older(_ window: AuditTimelineWindow) -> some View {

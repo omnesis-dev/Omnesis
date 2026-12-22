@@ -74,7 +74,7 @@ struct DesktopGeneralSettingsView: View {
                             detail: storageDetail,
                             symbol: "internaldrive",
                             status: badge(store.homeServices.storage, ready: "Ready", blocked: "Full"),
-                            open: { store.settingsTab = DesktopSettingsTab.storage.rawValue }
+                            open: store.homeServices.storage == .blocked ? { store.settingsTab = DesktopSettingsTab.storage.rawValue } : nil
                         )
                         .accessibilityIdentifier("settings-storage")
                         DesktopRowSeparator()

@@ -321,7 +321,10 @@ choose an AI service and browse its models. Longer lists have a search field.
 Choosing a service only filters the list. Choosing a remote model still asks
 for confirmation.
 
-Settings → Privacy shows the installation reporting preference for the library.
+Settings → Privacy shows the installation reporting preference for the library
+and a read-only summary of which tasks may share data with each external AI service.
+Change model assignments in Settings → AI and privacy policies in Assistants.
+A green shield beside the model in Ask indicates confidential inference.
 A Mac that displays the first notice waits for a choice before recording
 acknowledgement. Opening Setup does not by itself activate reporting. A choice
 on another device applies to the same library.

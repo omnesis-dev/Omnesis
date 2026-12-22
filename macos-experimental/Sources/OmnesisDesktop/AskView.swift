@@ -493,6 +493,7 @@ struct AskModelHeader: View {
             Text(Self.line(model, next: next)).lineLimit(1)
             if model.confidential {
                 Image(systemName: "lock.shield").font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(DesktopTheme.success)
                     .help("Your questions reach this model only encrypted, inside verified secure hardware.")
                     .accessibilityLabel("Confidential")
             }
