@@ -12,7 +12,7 @@ loopback address such as `127.0.0.1:17800`, which an SSH tunnel out of Windows n
 
 | Method     | Parameters                                        | Answer                                                          |
 | ---------- | ------------------------------------------------- | --------------------------------------------------------------- |
-| `snapshot` |                                                   | `window` and `nodes`                                            |
+| `snapshot` |                                                   | `window` and `nodes`, once no animation is about to move them   |
 | `events`   | `after`: skip this many                           | `events`: every event reported so far, `{node,kind,name,value}` |
 | `problems` |                                                   | `problems`: every warning and error the toolkit logged          |
 | `window`   | `state`: `normal`, `maximized`; `width`, `height` | `window`, after the change was asked for                        |

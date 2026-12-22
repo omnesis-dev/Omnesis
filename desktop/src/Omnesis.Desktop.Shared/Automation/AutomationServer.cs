@@ -38,6 +38,9 @@ public interface IAutomationHost
 
     IReadOnlyList<string> Problems { get; }
 
+    /// <summary>An animation is about to move things that stand still now. A snapshot waits for its end.</summary>
+    bool IsMoving => false;
+
     void Change(string? state, int? width, int? height);
 }
 
@@ -50,6 +53,8 @@ internal sealed partial class AutomationJson : JsonSerializerContext;
 public sealed class AutomationServer(ViewTree tree, IAutomationHost host, Action<Action> post)
 {
     public const string Variable = "OMNESIS_DESKTOP_AUTOMATION";
+    private static readonly TimeSpan LongestMove = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan Look = TimeSpan.FromMilliseconds(20);
     private readonly List<JsonObject> events = [];
 
     /// <summary>Records an event the application reported. Called on the interface thread.</summary>
@@ -94,9 +99,20 @@ public sealed class AutomationServer(ViewTree tree, IAutomationHost host, Action
         while (await reader.ReadLineAsync(cancellation).ConfigureAwait(false) is { } line)
         {
             JsonObject request = JsonNode.Parse(line)!.AsObject();
+            if ((string?)request["method"] == "snapshot") await Settled(cancellation).ConfigureAwait(false);
             JsonObject answer = await OnInterfaceThread(() => Answer(request)).ConfigureAwait(false);
             answer["id"] = request["id"]?.DeepClone();
             await stream.WriteAsync(Encoding.UTF8.GetBytes(answer.ToJsonString() + "\n"), cancellation).ConfigureAwait(false);
+        }
+    }
+
+    private async Task Settled(CancellationToken cancellation)
+    {
+        for (TimeSpan waited = TimeSpan.Zero; waited < LongestMove; waited += Look)
+        {
+            JsonObject moving = await OnInterfaceThread(() => new JsonObject { ["moving"] = host.IsMoving }).ConfigureAwait(false);
+            if ((bool?)moving["moving"] != true) return;
+            await Task.Delay(Look, cancellation).ConfigureAwait(false);
         }
     }
 
