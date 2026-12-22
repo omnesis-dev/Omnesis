@@ -25,7 +25,9 @@ internal sealed class DesktopApplication
     // Shared code that worked for a while and then ended is worth one more start without asking.
     private static readonly TimeSpan Settled = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan QuitPatience = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(3);
+
+    // The shared code gives its own helpers ten seconds to finish, and nothing it does may be cut short.
+    private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(15);
     private readonly bool startsHidden;
     private readonly string scratch = Folders.NewScratch();
     private readonly List<Gio.SimpleAction> libraryActions = [];
@@ -77,7 +79,7 @@ internal sealed class DesktopApplication
         }
         finally
         {
-            Directory.Delete(scratch, recursive: true);
+            Folders.Remove(scratch);
         }
     }
 
@@ -185,7 +187,10 @@ internal sealed class DesktopApplication
         await listening.CancelAsync();
 #endif
         connection = null;
+        // Nobody is left to stop the microphone.
+        await recorder.Discard();
         if (leaving) return;
+        window.ShowStarting(factory);
         UiProcess ended = process;
         await ended.Stop(StopPatience);
         process = null;

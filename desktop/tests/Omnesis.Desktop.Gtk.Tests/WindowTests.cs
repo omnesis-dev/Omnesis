@@ -103,6 +103,67 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void ChipsThatWrapBelowCentredTextAreCentredToo()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"empty","parent":0,"slot":"children","index":0,"props":{"title":"Find something"}},
+              {"op":"create","node":2,"kind":"chips","parent":1,"slot":"children","index":0,"events":["select"],
+               "props":{"label":"Examples","items":[
+                 {"id":"a","title":"Everything that arrived in the first week of last month, from anybody at all"},
+                 {"id":"b","title":"Every note that mentions the harbour run, the volunteers or the timing mats"},
+                 {"id":"c","title":"Whatever I wrote down myself about the water stations and the paper cups"}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget last = All(kit.Window).Last(widget => widget.HasCssClass("omn-chip"));
+        Assert.True(last.ComputeBounds(kit.Window, out Graphene.Rect bounds));
+        double middle = bounds.GetX() + (bounds.GetWidth() / 2);
+        Assert.InRange(middle, (kit.Window.GetWidth() / 2.0) - 2, (kit.Window.GetWidth() / 2.0) + 2);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void CommandsOfANarrowPageTakeAsManyLinesAsTheyNeed()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = true;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view =>
+        {
+            Adw.NavigationView pages = Adw.NavigationView.New();
+            if (view is PageView page) pages.Add(page.Page);
+            kit.Window.SetContent(pages);
+        };
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Assistants"}},
+              {"op":"create","node":2,"kind":"button","parent":1,"slot":"actions","index":0,"events":["activate"],
+               "props":{"title":"Every privacy policy there is"}},
+              {"op":"create","node":3,"kind":"button","parent":1,"slot":"actions","index":1,"events":["activate"],
+               "props":{"title":"Connect another assistant…"}},
+              {"op":"create","node":4,"kind":"text","parent":1,"slot":"footer","index":0,
+               "props":{"text":"What is written below a narrow page wraps, and every line of it is shown."}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        string[] titles = ["Every privacy policy there is", "Connect another assistant…"];
+        foreach (Gtk.Label label in All(kit.Window).OfType<Gtk.Label>().Where(label => titles.Contains(label.GetText())))
+        {
+            Assert.False(label.GetLayout().IsEllipsized());
+            Assert.True(label.ComputeBounds(kit.Window, out Graphene.Rect bounds));
+            Assert.InRange(bounds.GetY() + bounds.GetHeight(), 0, kit.Window.GetHeight());
+        }
+
+        kit.Window.Destroy();
+    }
+
+    [Fact]
     public void EveryIconOfARowTakesTheSameWidth()
     {
         (Kit kit, _) = Open();

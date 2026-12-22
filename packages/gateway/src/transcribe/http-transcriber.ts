@@ -34,6 +34,7 @@ import {
 import { PCM_SAMPLE_RATE, type AudioDecoder } from "./audio-decode.js";
 import { transcribeAudio } from "./transcribe-audio.js";
 import { chunkSamples, type ChunkTranscript } from "./chunks.js";
+import { spokenWords } from "./spoken-words.js";
 import { adaptTranscriptionVocabulary } from "./vocabulary-adapter.js";
 import type {
   TranscribeCapability,
@@ -279,7 +280,7 @@ export function parseVerboseSegments(raw: unknown): TranscriptSegment[] | undefi
     if (typeof start !== "number" || typeof end !== "number" || typeof text !== "string") {
       return undefined;
     }
-    const words = text.trim();
+    const words = spokenWords(text);
     if (!words) continue;
     out.push({
       startMs: Math.max(0, Math.round(start * 1000)),
@@ -293,9 +294,9 @@ export function parseVerboseSegments(raw: unknown): TranscriptSegment[] | undefi
 /** The transcript's words, and a language the model wrote ahead of them. */
 export function parseTranscriptText(raw: string): { text: string; language?: string } {
   const match = QWEN3_ASR_PREFIX.exec(raw);
-  if (!match) return { text: raw.trim() };
+  if (!match) return { text: spokenWords(raw) };
   return {
-    text: raw.slice(match[0].length).trim(),
+    text: spokenWords(raw.slice(match[0].length)),
     language: languageCodeFromName(match[1]!),
   };
 }
