@@ -30,3 +30,16 @@ diff --git a/node_modules/@whiskeysockets/baileys/lib/Utils/validate-connection.
          releaseChannel: proto.ClientPayload.UserAgent.ReleaseChannel.RELEASE,
          osVersion: '0.1',
          device: 'Desktop',
+@@ -26,9 +35,10 @@
+         localeCountryIso31661Alpha2: config.countryCode
+     };
+ };
+-// WhatsApp closes a WEB client that claims DARWIN with a 428 before it sends a QR,
+-// so macOS Desktop stays on WEB_BROWSER. The full sync request is in the device props.
++// The full-history macOS client claims the MACOS platform above, not WEB, so it
++// keeps the DARWIN sub-platform. A WEB client claiming DARWIN gets a 428.
+ const PLATFORM_MAP = {
++    'Mac OS': proto.ClientPayload.WebInfo.WebSubPlatform.DARWIN,
+     Windows: proto.ClientPayload.WebInfo.WebSubPlatform.WIN_HYBRID
+ };
+ const getWebInfo = (config) => {
