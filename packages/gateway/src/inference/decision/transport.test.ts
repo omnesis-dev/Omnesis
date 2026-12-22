@@ -84,7 +84,7 @@ describe("DecisionTransport on a confidential backend", () => {
         sealed.push(`${new URL(url).pathname} ${String(init?.body)}`);
         return Response.json({ verdict: "yes" });
       },
-      attestation: () => summarizeTinfoilVerification({ steps: {} }, "a/b"),
+      attestation: () => summarizeTinfoilVerification(undefined, "a/b"),
     }));
     const fetchFn = vi.fn(async () => Response.json({})) as unknown as typeof fetch;
     const transport = new DecisionTransport({

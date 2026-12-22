@@ -1,5 +1,25 @@
 # omnesis
 
+## 0.10.1
+
+### Patch Changes
+
+- a186af0: On a fresh computer, the installer can now add the signed Omnesis repository and refresh APT with `--method apt`. On Homebrew, `--method brew` works without adding the tap first.
+- 4bb0814: On a fresh interactive install, running the installer without arguments now offers the methods available on this machine. Use `--source` to build from source directly.
+- a186af0: The npm launcher now starts on Ubuntu when your `~/.local` or `~/.local/share` allows group writes. It uses a private runtime directory without changing permissions on existing folders.
+- @omnesis/agent@0.10.1
+  - @omnesis/agent-integration@0.10.1
+  - @omnesis/cli-shared@0.10.1
+  - @omnesis/cloud-relay@0.10.1
+  - @omnesis/collector@0.10.1
+  - @omnesis/config@0.10.1
+  - @omnesis/core@0.10.1
+  - @omnesis/eval@0.10.1
+  - @omnesis/gateway@0.10.1
+  - @omnesis/gateway-client@0.10.1
+  - @omnesis/source-sdk@0.10.1
+  - @omnesis/types@0.10.1
+
 ## 0.10.0
 
 ### Minor Changes

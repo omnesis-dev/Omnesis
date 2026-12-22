@@ -1,5 +1,15 @@
 # @omnesis/provider-github-synth
 
+## 0.10.1
+
+### Patch Changes
+
+- @omnesis/core@0.10.1
+  - @omnesis/providers-synth-common@0.10.1
+  - @omnesis/provider-github@0.10.1
+  - @omnesis/source-sdk@0.10.1
+  - @omnesis/types@0.10.1
+
 ## 0.10.0
 
 ### Patch Changes
