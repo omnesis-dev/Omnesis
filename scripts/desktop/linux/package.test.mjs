@@ -238,6 +238,14 @@ describe("publishing the application", () => {
     );
     expect(given.some((argument) => argument.startsWith("-p:PathMap="))).toBe(true);
     expect(given.join(" ")).not.toContain("OmnesisAutomation");
+    expect(
+      publishArguments({
+        architecture: "x64",
+        version: VERSION,
+        output: "/invented",
+        automation: true,
+      }),
+    ).toEqual([...given, "-p:OmnesisAutomation=true"]);
     expect(() =>
       publishArguments({ architecture: "riscv", version: VERSION, output: "/invented" }),
     ).toThrow(/architecture/u);

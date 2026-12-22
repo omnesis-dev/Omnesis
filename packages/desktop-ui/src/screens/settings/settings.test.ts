@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
-import { home, joined, settingsTests, useOnly } from "./testing.js";
+import { home, joined, settingsTests, useOnly } from "../../testing/settings.js";
 import { settingsScreen } from "./index.js";
 
 const tests = settingsTests();
@@ -27,8 +27,19 @@ describe("the general section", () => {
 
   it("opens Omnesis at sign-in when asked", async () => {
     const { ui } = await tests.open();
+    ui.results.set("readComputer", { openAtLogin: true });
     await ui.act("settings-startup", "change", true);
     expect(ui.calls).toContainEqual({ method: "setOpenAtLogin", params: { enabled: true } });
+    expect(ui.get("settings-startup").props.value).toBe(true);
+    expect(ui.calls.map(({ method }) => method)).not.toContain("openSystemSettings");
+  });
+
+  it("shows the system’s own page when only the owner may turn that on", async () => {
+    const { ui } = await tests.open();
+    ui.results.set("readComputer", { openAtLogin: false });
+    await ui.act("settings-startup", "change", true);
+    expect(ui.calls).toContainEqual({ method: "openSystemSettings", params: { page: "startup" } });
+    expect(ui.get("settings-startup").props.value).toBe(false);
   });
 
   it("links to the owner’s account pages, also from a computer that joined", async () => {

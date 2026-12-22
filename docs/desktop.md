@@ -440,6 +440,9 @@ relies on its own leases:
   within about 30 seconds, drains its children and starts again from the new
   code. A module loaded for the first time inside that window can come from the
   new version.
+- An app left open while its files are replaced never takes the library back.
+  Its state then reports `pending: "relaunch"` and its update status
+  `application-relaunch` until it is opened again.
 - Code older than the version that last opened the library refuses to start.
 - There is no archive of earlier application versions, so an update cannot be
   rolled back to one. Back up the library before updating if you need to return.
@@ -457,6 +460,49 @@ with the window.
 
 Library folders on Windows must be on a local volume that keeps access lists.
 Network drives and FAT volumes are refused.
+
+### The Linux package
+
+`scripts/desktop/linux/` builds `Omnesis-X.Y.Z-linux-<arm64|x64>.deb`, which
+installs the Debian package `omnesis-desktop` on Ubuntu 24.04, Debian 13 and
+newer systems. Build each architecture on a machine of that architecture, on
+the oldest supported system, with the .NET SDK of `desktop/global.json`:
+
+```bash
+node scripts/desktop/linux/prepare-runtime.mjs --out /tmp/runtime --cache /tmp/runtime-cache
+node scripts/desktop/linux/publish-shell.mjs --out /tmp/shell
+node scripts/desktop/linux/package.mjs --runtime /tmp/runtime --shell /tmp/shell --out /tmp/package
+```
+
+`prepare-runtime.mjs` shares its assembly with every other runtime
+(`scripts/runtime/assemble-runtime.mjs`) and starts the result before it
+returns. `package.mjs` refuses binaries for another processor and a runtime
+that changed after it was built. The same inputs give the same file. Pass
+`--revision` to repackage one product version, and `--automation` to
+`publish-shell.mjs` for an application that the journey suite can drive.
+
+| Path                                     | Contents                                                       |
+| ---------------------------------------- | -------------------------------------------------------------- |
+| `/usr/lib/omnesis-desktop`               | The GTK application with its own .NET                          |
+| `/usr/lib/omnesis-desktop/runtime`       | Node, the compiled packages, the two manifests and `omnesis`   |
+| `/usr/bin/omnesis-desktop`               | Link to the application; `omnesis` stays the headless command  |
+| `/usr/share/applications`, `dbus-1`, ... | Files of `desktop/packaging/linux` under `dev.omnesis.Omnesis` |
+
+The application id, its D-Bus name, the icon and the files in
+`desktop/packaging/linux` share one name. The desktop starts the application
+over D-Bus, so the names in the desktop entry's `Actions` must be actions of
+the application; `verify-installed.mjs` asks the running application for them.
+
+The package has no maintainer scripts. dpkg's triggers register the desktop
+files. The background service belongs to each user's own systemd manager, and
+the runtime writes, updates and removes its unit. After an upgrade the service
+restarts itself, as described above. After a removal it stops, its unit has
+nothing to run, and the library stays.
+
+`scripts/desktop/linux/verify-package.sh <package.deb>` installs a package,
+checks it as an ordinary account and removes it. It changes the system it runs
+on, so use a disposable machine or container. `linux-desktop.yml` runs it on
+Ubuntu 24.04 and in a Debian 13 container, after lintian.
 
 ## Resource defaults and remediation
 

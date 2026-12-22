@@ -69,6 +69,7 @@ jobs:
       embedder: ${{ steps.scope.outputs.embedder }}
       node_macos: ${{ steps.scope.outputs.node_macos }}
       desktop: ${{ steps.scope.outputs.desktop }}
+      linux_desktop: ${{ steps.scope.outputs.linux_desktop }}
       knip: ${{ steps.scope.outputs.knip }}
       apple: ${{ steps.scope.outputs.apple }}
       swift_lint: ${{ steps.scope.outputs.swift_lint }}
@@ -148,6 +149,13 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.desktop == 'true' }}
     uses: ./.github/workflows/macos-desktop.yml
+    with:
+      target_sha: ${{ github.sha }}
+
+  linux-desktop:
+    needs: scope
+    if: ${{ needs.scope.outputs.linux_desktop == 'true' }}
+    uses: ./.github/workflows/linux-desktop.yml
     with:
       target_sha: ${{ github.sha }}
 
@@ -260,6 +268,7 @@ jobs:
       - swift
       - ios
       - desktop
+      - linux-desktop
       - android
       - docker-smoke
       - install-smoke
@@ -285,6 +294,7 @@ jobs:
               swift: "swift_lint",
               ios: "apple",
               desktop: "desktop",
+              "linux-desktop": "linux_desktop",
               android: "android",
               "docker-smoke": "docker_smoke",
               "install-smoke": "install_smoke",

@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, beforeEach, vi } from "vitest";
-import { openTestApp } from "../../testing/harness.js";
-import { readyState, StubLibrary } from "../../testing/library-stub.js";
-import { settingsScreen, type SettingsSection } from "./index.js";
-import type { App } from "../../app/app.js";
-import type { LifecycleState } from "../../app/lifecycle.js";
-import type { Screen } from "../../app/navigator.js";
+import { settingsScreen, type SettingsSection } from "../screens/settings/index.js";
+import { openTestApp } from "./harness.js";
+import { readyState, StubLibrary } from "./library-stub.js";
+import type { App } from "../app/app.js";
+import type { LifecycleState } from "../app/lifecycle.js";
+import type { Screen } from "../app/navigator.js";
 
 export const home: LifecycleState = readyState;
 export const joined: LifecycleState = {

@@ -22,10 +22,12 @@ export async function restoreAppearance(app: App): Promise<void> {
   if (choice !== "system") await app.call("setTheme", { theme: choice });
 }
 
-export const opensAtLogin = (app: App): boolean =>
-  app.preferences.get("openAtLogin", z.boolean(), false);
+export const opensAtLogin = (app: App): boolean => app.readiness.opensAtLogin === true;
 
 export async function chooseOpenAtLogin(app: App, enabled: boolean): Promise<void> {
   await app.call("setOpenAtLogin", { enabled });
-  app.preferences.set("openAtLogin", enabled);
+  await app.readiness.refreshComputer();
+  // Some systems let only the owner turn it back on, on their own page.
+  if (enabled && app.readiness.opensAtLogin === false)
+    await app.call("openSystemSettings", { page: "startup" });
 }

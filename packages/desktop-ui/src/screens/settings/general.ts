@@ -160,11 +160,13 @@ export class GeneralPanel extends Panel {
       ui.switchRow({
         name: "settings-startup",
         title: "Open Omnesis when you sign in",
-        subtitle: home
-          ? "Keeps your library available after a restart."
-          : collects
-            ? "Collection resumes after a restart."
-            : "Omnesis is ready after a restart.",
+        subtitle:
+          "For requests and notifications. " +
+          (home
+            ? "Your library is available after a restart either way."
+            : collects
+              ? "Collection resumes after a restart either way."
+              : "Your library stays where it is either way."),
         icon: { symbol: "power" },
         value: this.#login ?? opensAtLogin(this.#app),
         onChange: (enabled) => this.#setOpenAtLogin(enabled),

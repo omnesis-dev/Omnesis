@@ -11,7 +11,7 @@ import {
 } from "../../app/lifecycle.js";
 import { setupSteps, setupTitle, type AccountProgress } from "../../app/progress.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { removalScreen, restoreScreen, updatesScreen } from "../lifecycle/index.js";
+import { relaunchButton, removalScreen, restoreScreen, updatesScreen } from "../lifecycle/index.js";
 import { interactionContent, interactionTitle } from "../interaction.js";
 import type { App } from "../../app/app.js";
 
@@ -153,6 +153,14 @@ class SetupScreen extends Screen {
           }),
         };
       case "pending":
+        if (state?.pending === "relaunch")
+          return {
+            title: "Omnesis was updated",
+            subtitle:
+              "Your library is already running on the new version. Open Omnesis again to use it.",
+            body: null,
+            buttons: relaunchButton(this.#app),
+          };
         return state?.pending === "restore"
           ? {
               title: "Omnesis is finishing a restore",
@@ -527,6 +535,7 @@ class SetupScreen extends Screen {
         ui.text({
           tone: "secondary",
           style: "caption",
+          align: "center",
           text: "Your browser opens for a secure sign-in. Omnesis moves on by itself when you’re done.",
         }),
       ],

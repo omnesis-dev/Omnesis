@@ -331,8 +331,9 @@ changesets produce a different one — naming the version they do produce. It
 also refuses while a note in `desktop/parity/notes` says that one desktop
 application still lacks something another has, and removes the settled notes. The
 native files are `ios/project.yml` and `macos-experimental/project.yml` (`MARKETING_VERSION`), both iOS Info plists
-(`CFBundleShortVersionString`) and `android/app/build.gradle.kts`
-(`versionName`). Their build counters — `CURRENT_PROJECT_VERSION`,
+(`CFBundleShortVersionString`), `android/app/build.gradle.kts`
+(`versionName`) and `desktop/Directory.Build.props` (`Version`, for the Linux
+and Windows desktop applications). Their build counters — `CURRENT_PROJECT_VERSION`,
 `CFBundleVersion`, `versionCode` — are deliberately untouched: they advance per
 store upload, independently of the product version. The Wear OS app
 (`android/wear`) has no version of its own to edit: its build reads the
@@ -847,10 +848,13 @@ changes which npm package publishes and moves its publication after GitHub.
   Each job that moves one decides it again from the remote's tags
   (`pointers --remote`) right before the write, so a rerun after a higher
   release, or two releases pushed close together, never moves one backwards.
-- **desktop**, when `OMNESIS_DESKTOP_RELEASE` is `qa` or `1` — both native architecture jobs
+- **desktop**, when `OMNESIS_DESKTOP_RELEASE` is `qa`, `preview` or `1` — both native architecture jobs
   build, qualify, sign and notarize their complete apps and canonical DMGs.
   Missing credentials or either failed architecture blocks subsequent publication.
   Disabled desktop jobs leave the headless release path unchanged.
+- **desktop-linux**, when `OMNESIS_DESKTOP_LINUX_RELEASE` is `1` — builds the
+  Debian packages of the desktop application with the workflow that validates
+  them, on both architectures. A failure blocks subsequent publication.
 - **packages** — build, then the local-registry round trip: publish the staged
   graph to a throwaway Verdaccio, install it through
   `install.sh --method package`, and check the installed `--version` against the
@@ -934,7 +938,9 @@ The following switches are independent.
 | `1`          | Off                       | Installer, checksums and eight distribution assets | None                    |
 | `1`          | `1`                       | Same eight assets plus installer and checksums     | Only `@omnesis/omnesis` |
 
-`OMNESIS_DESKTOP_RELEASE=1` additionally attaches both signed DMGs. With both
+Both `preview` and `1` attach signed DMGs, and `OMNESIS_DESKTOP_LINUX_RELEASE=1`
+attaches both Debian packages of the desktop application; the two switches are
+independent. With both
 Desktop and distribution enabled, the tap includes the cask. Image publication
 keeps its existing switch. Enabling distribution alone publishes GitHub assets.
 To rehearse without publishing anything, dispatch `distribution.yml` directly.
@@ -1133,11 +1139,24 @@ Package installation places the runtime in `/usr/lib/omnesis`. Run
 
 ## Signed macOS desktop releases
 
-For 0.10 use `OMNESIS_DESKTOP_RELEASE=qa` on the product tag. Both Apple Silicon
-and Intel jobs must sign and notarize successfully before package publication.
-The workflow records a disabled desktop publication policy, excludes installers
-from the GitHub Release and omits the cask from the tap archive. The 0.10 line
-rejects public mode. Leave the public Homebrew tap formula-only.
+Set `OMNESIS_DESKTOP_RELEASE` before pushing a stable product tag.
+
+- Unset or `0` skips desktop builds.
+- `qa` signs both installers and keeps them encrypted. The public release omits
+  both DMGs and the tap archive omits the cask.
+- `preview` requires version 0.10.2 or newer and `OMNESIS_DISTRIBUTION_RELEASE=1`.
+  Anyone can download both signed DMGs from GitHub. Keep the product release
+  stable so the in-app updater can discover it. Label Desktop experimental in
+  the release notes. [Promote the Homebrew tap](#promote-the-homebrew-tap)
+  with both the formula and cask. Keep the website, installer menu and agent
+  instructions headless. The 0.10 site omits Mac download redirects too.
+- `1` enables public distribution outside 0.10. Website promotion remains a
+  separate change.
+
+The manual `desktop-preview` dispatch always stays private, even with the
+repository variable set to `preview`. Changing the variable cannot withdraw
+already public downloads. Both architectures must pass signing and notarization
+before any package publishes when desktop builds are enabled.
 
 To retrieve private builds, set the environment secret `OMNESIS_DESKTOP_QA_PUBLIC_KEY` in the protected
 `desktop-release` environment to one ASCII-armored OpenPGP **public** key with an
@@ -1203,6 +1222,11 @@ draft, uploads the complete attachment set, then checks GitHub's actual asset
 sizes, uploaded states and SHA-256 digests before publishing. The desktop updater
 continues to require that canonical filename, official URL and GitHub digest,
 then independently assesses the downloaded application signature.
+
+The Linux attachments are `Omnesis-X.Y.Z-linux-arm64.deb` and
+`Omnesis-X.Y.Z-linux-x64.deb`, with the same manifest, checks and draft upload.
+They carry no signature of their own: the updater trusts the official URL and
+the digest GitHub publishes. The APT repository does not carry them.
 
 An interrupted upload leaves a draft, not a partially advertised desktop release.
 Rerunning resumes matching attachments without overwriting them. Conflicting

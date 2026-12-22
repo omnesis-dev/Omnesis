@@ -33,6 +33,7 @@ test("unlisted Mac URLs start on a preview then advance together by numeric rele
     "/download/mac/x64.dmg " + preview.assets[1].browser_download_url + " 302",
   ]);
   expect(desktopRedirects([release("0.10.0"), release("0.10.1", true)])).toEqual([]);
+  expect(desktopRedirects([release("0.10.2")])).toEqual([]);
   const stable = release("0.11.0");
   for (const releases of [
     [stable, preview, release("0.9.1")],

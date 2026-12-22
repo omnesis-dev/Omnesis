@@ -8,7 +8,7 @@ import { addAbortSignal, Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LibraryApi, type LibraryRequest } from "../../library/api.js";
 import { refusal } from "../../testing/library-stub.js";
-import { joined, settingsTests } from "./testing.js";
+import { joined, settingsTests } from "../../testing/settings.js";
 import type { IncomingMessage } from "node:http";
 
 const tests = settingsTests();

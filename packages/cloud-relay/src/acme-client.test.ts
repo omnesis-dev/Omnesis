@@ -219,7 +219,7 @@ test.each(["local readiness", "overall issuance"])(
         return overall.signal;
       })
       .mockImplementationOnce((ms) => {
-        expect(ms).toBe(60_000);
+        expect(ms).toBe(30_000);
         return local.signal;
       })
       .mockImplementation(timeout);

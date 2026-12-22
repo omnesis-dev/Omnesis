@@ -17,6 +17,7 @@ import {
   desktopArtifactFolder,
   desktopArtifactName,
   desktopReleaseArtifacts,
+  readDesktopReleasePolicy,
   desktopReleaseEnabled,
   writeDesktopArtifact,
   writeDesktopReleasePolicy,
@@ -59,6 +60,15 @@ test("every system's updater looks for the names a release attaches", () => {
     );
   }
   expect(() => desktopArtifactName("1.2.3", "arm64", "beos")).toThrow(/platform/);
+});
+test("a policy from before the Debian packages existed publishes none", () => {
+  const root = fixture();
+  writeFileSync(
+    join(root, "desktop-release.json"),
+    JSON.stringify({ format: 1, enabled: true, ...binding }),
+  );
+  expect(readDesktopReleasePolicy(root)).toMatchObject({ enabled: true, linux: false });
+  expect(desktopReleaseArtifacts(root, binding)).toHaveLength(2);
 });
 test("a release carries the Debian packages only when its policy says so", () => {
   const root = fixture();

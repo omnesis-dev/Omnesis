@@ -44,7 +44,6 @@ export class ChecklistScreen extends Screen {
   readonly #readiness: ChecklistReadiness;
   readonly #connections: Connections;
   #model: z.infer<typeof answerModel> | undefined;
-  #startingAtLogin = false;
 
   constructor(app: App) {
     super();
@@ -134,8 +133,6 @@ export class ChecklistScreen extends Screen {
           name: repair.name,
           title: repair.title,
           style: first ? "suggested" : "normal",
-          busy: id === "startup" && this.#startingAtLogin,
-          disabled: id === "startup" && this.#startingAtLogin,
           onActivate: repair.run,
         }),
     });
@@ -144,12 +141,6 @@ export class ChecklistScreen extends Screen {
   #repair(id: RequirementId): Repair {
     const app = this.#app;
     switch (id) {
-      case "startup":
-        return {
-          name: "startup-enable",
-          title: "Turn On",
-          run: () => app.run(this.#startAtLogin()),
-        };
       case "power":
         return {
           name: "setup-power",
@@ -186,23 +177,6 @@ export class ChecklistScreen extends Screen {
           title: "Open Devices",
           run: () => app.show("devices"),
         };
-    }
-  }
-
-  /** Turns it on, or shows the system's own page where only the owner may. */
-  async #startAtLogin(): Promise<void> {
-    const app = this.#app;
-    this.#startingAtLogin = true;
-    this.changed();
-    try {
-      await app.call("setOpenAtLogin", { enabled: true });
-      await this.#readiness.refreshComputer();
-      if (this.#readiness.requirements.some(({ id }) => id === "startup")) {
-        await app.call("openSystemSettings", { page: "startup" });
-      }
-    } finally {
-      this.#startingAtLogin = false;
-      if (!this.disposed) this.changed();
     }
   }
 

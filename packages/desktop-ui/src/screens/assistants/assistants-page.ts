@@ -150,6 +150,12 @@ export class AssistantsScreen extends Screen implements ShowsRequests {
   #levels(access: Access): Children {
     const known = new Set(access.levels.map(({ id }) => id));
     const others = access.connections.filter(({ levelId }) => !known.has(levelId ?? ""));
+    const connect = ui.button({
+      name: "assistant-connect-first",
+      title: "Connect an Assistant…",
+      style: "suggested",
+      onActivate: () => this.app.nav.push(new AssistantPickerScreen(this.app)),
+    });
     const create = ui.button({
       name: "access-level-create",
       title: "New Access Level…",
@@ -165,6 +171,7 @@ export class AssistantsScreen extends Screen implements ShowsRequests {
             "Connect one, such as ChatGPT or Claude, and choose what it may use from your library.",
           symbol: "assistants",
         },
+        connect,
         create,
       );
     }

@@ -127,18 +127,14 @@ export class AskScreen extends Screen {
   #start(): UiNode {
     const chat = this.#chat;
     if (chat.needsModel) {
-      return ui.stack(
-        { key: "no-model", justify: "center", gap: "loose" },
-        ui.empty(
-          {
-            name: "chat-empty-title",
-            title: "Choose an AI model to get answers",
-            message:
-              "Omnesis uses an AI model to answer questions about your information. Until you choose one, you can still search your library and read past conversations.",
-            symbol: "model",
-          },
-          this.#chooseModel(),
-        ),
+      return ui.landing(
+        {
+          name: "chat-empty-title",
+          title: "Choose an AI model to get answers",
+          message:
+            "Omnesis uses an AI model to answer questions about your information. Until you choose one, you can still search your library and read past conversations.",
+        },
+        this.#chooseModel(),
         this.#notice(),
         composerView(this.#app, chat),
       );

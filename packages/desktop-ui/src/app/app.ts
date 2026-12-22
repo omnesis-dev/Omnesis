@@ -74,6 +74,7 @@ export class App {
     this.#visible = hello.hidden !== true;
     this.updates = new Updates(this.session, this.preferences, {
       openInstaller: (path) => this.call("openInstaller", { path }),
+      relaunch: () => this.call("relaunch", {}),
       inUse: () => this.#visible && this.#focused,
     });
     this.updates.subscribe(runtime.invalidate);
