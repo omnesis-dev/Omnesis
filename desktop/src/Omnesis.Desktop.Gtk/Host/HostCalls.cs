@@ -173,6 +173,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
             return Task.CompletedTask;
         }
 
+        // The file outlives a removed package. TryExec makes the session pass over it then.
         Directory.CreateDirectory(Path.GetDirectoryName(AutostartFile)!);
         File.WriteAllText(AutostartFile, $"""
             [Desktop Entry]
@@ -180,6 +181,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
             Name=Omnesis
             Icon={Program.AppId}
             Exec="{Program.Executable}" {AutostartArgument}
+            TryExec={Program.Executable}
             NoDisplay=true
             X-GNOME-UsesNotifications=true
 
