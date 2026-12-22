@@ -202,8 +202,6 @@ export type FixtureSystem = "darwin" | "linux";
 /** For a suite that runs once per system in a container of its own. */
 export const DEFAULT_SYSTEM: FixtureSystem =
   process.env.OMNESIS_E2E_DESKTOP_SYSTEM === "linux" ? "linux" : "darwin";
-/** Runs the Linux fixtures against the session's real Secret Service instead of the fakes. */
-const REAL_SECRET_SERVICE = process.env.OMNESIS_E2E_REAL_SECRET_SERVICE === "1";
 const PROFILE_VARIABLES = /^(?:OMNESIS_|XDG_)/u;
 
 /**
@@ -442,13 +440,12 @@ export class DesktopRuntimeFixture {
       await chmod(join(root, "tools/security"), 0o700);
       if (system === "linux") {
         await mkdir(join(root, "run"), { mode: 0o700 });
-        if (!REAL_SECRET_SERVICE)
-          for (const tool of ["secret-tool", "busctl"] as const)
-            await writeFile(
-              join(root, "tools", tool),
-              desktopSecretServiceFixtureProgram(root, tool, nodeExecutable),
-              { mode: 0o700 },
-            );
+        for (const tool of ["secret-tool", "busctl"] as const)
+          await writeFile(
+            join(root, "tools", tool),
+            desktopSecretServiceFixtureProgram(root, tool, nodeExecutable),
+            { mode: 0o700 },
+          );
       }
       if (options.prepareInstall !== false)
         await fixture.script(`
