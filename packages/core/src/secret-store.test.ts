@@ -178,15 +178,15 @@ describe("platform adapters", () => {
     const calls: Array<{ cmd: string; args: string[]; input?: string }> = [];
     const runner: SecretCommandRunner = async (cmd, args, options) => {
       calls.push({ cmd, args, input: options?.input });
-      if (cmd === "busctl" && args.at(-1) === "Collections") {
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
         return {
           code: 0,
           stdout: 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
           stderr: "",
         };
       }
-      if (cmd === "busctl" && args.at(-1) === "Locked") {
-        return { code: 0, stdout: "b false\n", stderr: "" };
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Collection") {
+        return { code: 0, stdout: 'a{sv} 1 "Locked" b false\n', stderr: "" };
       }
       if (args[0] === "lookup") return { code: 1, stdout: "", stderr: "" };
       return { code: 0, stdout: "", stderr: "" };
@@ -228,15 +228,15 @@ describe("platform adapters", () => {
   test("Linux Secret Service status does not require secret-tool --version", async () => {
     const runner: SecretCommandRunner = async (cmd, args) => {
       if (args[0] === "--version") throw new Error("status must not call --version");
-      if (cmd === "busctl" && args.at(-1) === "Collections") {
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
         return {
           code: 0,
           stdout: 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
           stderr: "",
         };
       }
-      if (cmd === "busctl" && args.at(-1) === "Locked") {
-        return { code: 0, stdout: "b false\n", stderr: "" };
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Collection") {
+        return { code: 0, stdout: 'a{sv} 1 "Locked" b false\n', stderr: "" };
       }
       if (args[0] === "lookup") return { code: 1, stdout: "", stderr: "" };
       return { code: 0, stdout: "", stderr: "" };
@@ -254,7 +254,7 @@ describe("platform adapters", () => {
   test("Linux Secret Service explains missing persistent login collection", async () => {
     const runner: SecretCommandRunner = async (cmd, args) => {
       if (args[0] === "lookup") return { code: 1, stdout: "", stderr: "" };
-      if (cmd === "busctl" && args.at(-1) === "Collections") {
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
         return {
           code: 0,
           stdout: 'ao 1 "/org/freedesktop/secrets/collection/session"\n',
@@ -277,15 +277,15 @@ describe("platform adapters", () => {
   test("Linux Secret Service status reports a locked persistent login collection", async () => {
     const runner: SecretCommandRunner = async (cmd, args) => {
       if (args[0] === "lookup") return { code: 1, stdout: "", stderr: "" };
-      if (cmd === "busctl" && args.at(-1) === "Collections") {
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Service") {
         return {
           code: 0,
           stdout: 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
           stderr: "",
         };
       }
-      if (cmd === "busctl" && args.at(-1) === "Locked") {
-        return { code: 0, stdout: "b true\n", stderr: "" };
+      if (cmd === "busctl" && args.at(-1) === "org.freedesktop.Secret.Collection") {
+        return { code: 0, stdout: 'a{sv} 1 "Locked" b true\n', stderr: "" };
       }
       return { code: 0, stdout: "", stderr: "" };
     };
@@ -492,13 +492,14 @@ describe("entries another program owns", () => {
     const runCommand: SecretCommandRunner = async (cmd, args) => {
       calls.push([cmd, ...args]);
       if (args.includes("SearchItems")) return { code, stdout: reply, stderr: "" };
-      if (args.includes("Collections"))
+      if (args.includes("org.freedesktop.Secret.Service"))
         return {
           code: 0,
           stdout: 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
           stderr: "",
         };
-      if (args.includes("Locked")) return { code: 0, stdout: "b false\n", stderr: "" };
+      if (args.includes("org.freedesktop.Secret.Collection"))
+        return { code: 0, stdout: 'a{sv} 1 "Locked" b false\n', stderr: "" };
       return { code: 0, stdout: "", stderr: "" };
     };
     return { calls, options: { backend: "secret-service" as const, service, runCommand } };

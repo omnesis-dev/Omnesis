@@ -163,11 +163,12 @@ export class SystemdDesktopService implements DesktopBackgroundService {
   async #recordActivation(unit: string, activation: DesktopRestoreActivation): Promise<string> {
     if (!this.#deps.runtimeDirectory) throw new Error("The user session has no runtime directory");
     const path = join(this.#deps.runtimeDirectory, `${unit}.start`);
-    await atomicWriteFile(
-      path,
-      `${ACTIVATION_VARIABLE}=${desktopRestoreActivationArguments(activation).join(" ")}\n`,
-      { mode: 0o600 },
-    );
+    // systemd unquotes twice, reading this file and splitting the variable into arguments. The
+    // arguments are identifiers in JSON, which never holds a single quote.
+    const words = desktopRestoreActivationArguments(activation).map((word) => `'${word}'`);
+    await atomicWriteFile(path, `${ACTIVATION_VARIABLE}=${JSON.stringify(words.join(" "))}\n`, {
+      mode: 0o600,
+    });
     return path;
   }
 

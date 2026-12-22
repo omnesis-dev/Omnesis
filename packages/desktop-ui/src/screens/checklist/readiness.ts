@@ -7,6 +7,7 @@ import { needsAccess, needsAttention, reports } from "../sources/health.js";
 import { policyOf } from "../sources/actions.js";
 import type { App } from "../../app/app.js";
 import type { LifecycleState } from "../../app/lifecycle.js";
+import type { Readiness } from "../library-status.js";
 import type { ComputerState } from "../../protocol/host.js";
 
 const COMPUTER_MS = 30_000;
@@ -38,7 +39,7 @@ const CHECKING: Finding = { state: "checking" };
  * Whether this computer is set up to do its part. It lives as long as the application, so the
  * Setup page, the sidebar, the tray and the strip above pages always say the same.
  */
-export class ChecklistReadiness extends Model {
+export class ChecklistReadiness extends Model implements Readiness {
   readonly #app: App;
   #computer: ComputerState | undefined;
   /** The last answer to each question, shown while it is asked again. */

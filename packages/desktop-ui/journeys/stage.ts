@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import type { Automation, Bounds, SeenNode, SeenPart, Snapshot } from "./automation.js";
+import type { Input, MouseButton } from "./input.js";
+
+const LOOK_MS = 100;
+const WAIT_MS = 15_000;
+/** How long a click may take to show that it did something. */
+const REACTION_MS = 3_000;
+
+export interface ClickOptions {
+  /** A place inside the node: a table row, a tab, a menu entry, an answer of an alert. */
+  readonly part?: string;
+  readonly button?: MouseButton;
+  readonly count?: number;
+}
+
+/**
+ * An open application as its owner meets it: found by name, acted on with the real pointer and
+ * keyboard. A control that is covered, off screen, disabled or dead fails the journey.
+ */
+export class Stage {
+  readonly #automation: Automation;
+  readonly #input: Input;
+  readonly #pictures: string;
+  #picture = 0;
+
+  constructor(automation: Automation, input: Input, pictures: string) {
+    this.#automation = automation;
+    this.#input = input;
+    this.#pictures = pictures;
+  }
+
+  /** Fills the screen with the window, which also settles where it is. */
+  async open(): Promise<void> {
+    await this.#automation.resize({ state: "maximized" });
+    await this.#until("The window did not fill the screen.", ({ window }) =>
+      window.state === "maximized" ? true : undefined,
+    );
+  }
+
+  look(): Promise<Snapshot> {
+    return this.#automation.snapshot();
+  }
+
+  /** The node with this name, once it is there. */
+  see(name: string, timeoutMs = WAIT_MS): Promise<SeenNode> {
+    return this.#until(
+      `Nothing named "${name}" appeared.`,
+      ({ nodes }) => nodes.find((node) => node.name === name && shown(node, nodes)),
+      timeoutMs,
+    );
+  }
+
+  async gone(name: string, timeoutMs = WAIT_MS): Promise<void> {
+    await this.#until(
+      `"${name}" stayed.`,
+      ({ nodes }) =>
+        nodes.some((node) => node.name === name && shown(node, nodes)) ? undefined : true,
+      timeoutMs,
+    );
+  }
+
+  /** Waits until some text the owner can read matches. */
+  async read(pattern: RegExp, timeoutMs = WAIT_MS): Promise<void> {
+    await this.#until(
+      `No text matched ${pattern}.`,
+      ({ nodes }) =>
+        nodes.some((node) => shown(node, nodes) && texts(node.props).some((t) => pattern.test(t)))
+          ? true
+          : undefined,
+      timeoutMs,
+    );
+  }
+
+  async click(name: string, options: ClickOptions = {}): Promise<void> {
+    const { node, bounds } = await this.#reach(name, options.part);
+    const before = await this.#automation.events(0);
+    const shape = outline(await this.look());
+    const { x, y } = await this.#onScreen(centre(bounds));
+    await this.#input.click(x, y, options.button, options.count);
+    const deadline = Date.now() + REACTION_MS;
+    while (Date.now() < deadline) {
+      const events = await this.#automation.events(before.length);
+      if (events.some((event) => event.node === node.id)) return;
+      if (outline(await this.look()) !== shape) return;
+      await delay(LOOK_MS);
+    }
+    throw new Error(`Clicking "${name}"${options.part ? ` (${options.part})` : ""} did nothing.`);
+  }
+
+  /** Replaces a field's text. */
+  async fill(name: string, text: string): Promise<void> {
+    const { bounds } = await this.#reach(name);
+    const { x, y } = await this.#onScreen(centre(bounds));
+    await this.#input.click(x, y);
+    await this.#until(`"${name}" did not take the keyboard.`, ({ nodes }) =>
+      nodes.some((node) => node.name === name && node.focused) ? true : undefined,
+    );
+    await this.#input.press("ctrl+a");
+    if (text) await this.#input.type(text);
+    else await this.#input.press("Delete");
+    await this.#until(`"${name}" does not show what was typed.`, ({ nodes }) =>
+      nodes.some((node) => node.name === name && (node.props?.["value"] ?? "") === text)
+        ? true
+        : undefined,
+    );
+  }
+
+  press(keys: string): Promise<void> {
+    return this.#input.press(keys);
+  }
+
+  type(text: string): Promise<void> {
+    return this.#input.type(text);
+  }
+
+  /** Keeps a picture of the screen for a person to judge. */
+  async picture(label: string): Promise<void> {
+    await mkdir(this.#pictures, { recursive: true });
+    // Movement ends before the picture is taken.
+    await delay(400);
+    const number = String(++this.#picture).padStart(2, "0");
+    await this.#input.screenshot(join(this.#pictures, `${number}-${label}.png`));
+  }
+
+  /** Fails when the native toolkit complained about anything so far. */
+  async clean(): Promise<void> {
+    const problems = await this.#automation.problems();
+    if (problems.length > 0) throw new Error(`The toolkit logged:\n${problems.join("\n")}`);
+  }
+
+  /** Scrolls to a node, waits until it stands still and can be used. */
+  async #reach(name: string, part?: string): Promise<{ node: SeenNode; bounds: Bounds }> {
+    await this.see(name);
+    const label = part ? `"${name}" (${part})` : `"${name}"`;
+    const deadline = Date.now() + WAIT_MS;
+    let last: Bounds | undefined;
+    let turns = 0;
+    while (Date.now() < deadline) {
+      const { nodes } = await this.look();
+      const node = nodes.find((entry) => entry.name === name);
+      const target: SeenNode | SeenPart | undefined = part
+        ? node?.parts.find((entry) => entry.id === part)
+        : node;
+      const bounds = target?.bounds;
+      if (node?.visible && target?.enabled && bounds && bounds.width > 0 && bounds.height > 0) {
+        if (last && same(last, bounds)) return { node, bounds };
+        last = bounds;
+      } else {
+        last = undefined;
+        if (node && !node.visible) {
+          const page = around(node, nodes);
+          if (page?.bounds) {
+            const { x, y } = await this.#onScreen(centre(page.bounds));
+            // Down to the end first, then back up.
+            await this.#input.scroll(x, y, turns++ < 12 ? 4 : -4);
+          }
+        }
+      }
+      await delay(LOOK_MS);
+    }
+    throw new Error(`${label} could not be reached: it is hidden, moving or disabled.`);
+  }
+
+  async #onScreen(point: { x: number; y: number }): Promise<{ x: number; y: number }> {
+    const { window } = await this.look();
+    // Without a position, a window that fills the screen ends at its lower right corner.
+    const left = window.x ?? window.screenWidth - window.width;
+    const top = window.y ?? window.screenHeight - window.height;
+    return { x: (left + point.x) * window.scale, y: (top + point.y) * window.scale };
+  }
+
+  async #until<T>(
+    failure: string,
+    look: (snapshot: Snapshot) => T | undefined,
+    timeoutMs = WAIT_MS,
+  ): Promise<T> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const snapshot = await this.look();
+      const found = look(snapshot);
+      if (found !== undefined) return found;
+      if (Date.now() >= deadline) {
+        const names = snapshot.nodes
+          .filter((node) => shown(node, snapshot.nodes))
+          .flatMap((node) => node.name ?? []);
+        throw new Error(`${failure} Shown: ${names.join(", ")}`);
+      }
+      await delay(LOOK_MS);
+    }
+  }
+}
+
+/** Whether a node belongs to the page in front. Scrolled away still counts. */
+function shown(node: SeenNode, nodes: readonly SeenNode[]): boolean {
+  if (node.visible) return true;
+  const page = around(node, nodes);
+  return page !== undefined && page.visible;
+}
+
+/** The page or dialog a node is in. */
+function around(node: SeenNode, nodes: readonly SeenNode[]): SeenNode | undefined {
+  const byId = new Map(nodes.map((entry) => [entry.id, entry]));
+  for (let at = node.parent; at !== null && at !== undefined;) {
+    const parent = byId.get(at);
+    if (!parent) return undefined;
+    if (["page", "dialog", "alert", "sidebar"].includes(parent.kind)) return parent;
+    at = parent.parent;
+  }
+  return undefined;
+}
+
+function texts(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (value === null || typeof value !== "object") return [];
+  return Object.values(value).flatMap(texts);
+}
+
+const centre = ({ x, y, width, height }: Bounds): { x: number; y: number } => ({
+  x: x + width / 2,
+  y: y + height / 2,
+});
+
+const same = (a: Bounds, b: Bounds): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+const outline = ({ nodes }: Snapshot): string =>
+  JSON.stringify(nodes.map(({ id, props, visible, parts }) => [id, props, visible, parts]));

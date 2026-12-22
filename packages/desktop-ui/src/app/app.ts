@@ -4,12 +4,15 @@
 import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { interactionContent, interactionTitle } from "../screens/interaction.js";
 import { ChecklistReadiness } from "../screens/checklist/index.js";
+import { ApprovalNotices } from "../screens/assistants/index.js";
 import { askQuestion } from "../screens/links.js";
-import { updatesScreen } from "../screens/lifecycle/index.js";
 import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
 import { sidebar } from "../screens/sidebar.js";
+import { strips } from "../screens/strips.js";
+import { Tray } from "../screens/tray.js";
 import { Formats } from "./formats.js";
+import { restoreAppearance } from "./desktop-choices.js";
 import { Navigator, type Place, type Screen } from "./navigator.js";
 import { Session } from "./session.js";
 import { wordsFor, type Words } from "./words.js";
@@ -38,6 +41,8 @@ export class App {
   readonly updates: Updates;
   /** Whether this computer is set up to do its part. */
   readonly readiness: ChecklistReadiness;
+  readonly #tray: Tray | undefined;
+  readonly #notices: ApprovalNotices;
   #setup: Screen | undefined;
   #library: Library | undefined;
   #takeover: Screen | undefined;
@@ -53,7 +58,7 @@ export class App {
     this.formats = new Formats(hello.locale, hello.timeZone);
     this.session = new Session(lifecycle, {
       openUrl: (url) => this.run(this.call("openUrl", { url })),
-      presentWindow: () => this.run(this.call("presentWindow", {})),
+      presentWindow: () => this.present(),
       record: (error) => options.onError?.(error),
     });
     this.preferences = new Preferences(options.preferencesPath);
@@ -65,12 +70,17 @@ export class App {
     this.updates.subscribe(runtime.invalidate);
     this.readiness = new ChecklistReadiness(this);
     this.readiness.subscribe(runtime.invalidate);
+    if (hello.hasTray) {
+      this.#tray = new Tray(this, (error) => options.onError?.(error));
+      this.#tray.subscribe(runtime.invalidate);
+    }
     this.nav = new Navigator((place) => placeScreens[place](this));
     this.nav.subscribe(runtime.invalidate);
     this.session.subscribe(() => {
       this.#follow();
       runtime.invalidate();
     });
+    this.#notices = new ApprovalNotices(this);
     runtime.on("command", (command) => this.#command(command));
     runtime.on("visibility", (visible) => (this.#visible = visible));
     runtime.on("focus", (focused) => (this.#focused = focused));
@@ -83,10 +93,13 @@ export class App {
     this.updates.start();
     this.readiness.start();
     this.runtime.start();
+    this.run(restoreAppearance(this));
   }
 
   async close(): Promise<void> {
+    this.#notices.dispose();
     this.nav.dispose();
+    this.#tray?.dispose();
     this.#takeover?.dispose();
     this.updates.dispose();
     this.readiness.dispose();
@@ -113,6 +126,11 @@ export class App {
 
   show(place: Place): void {
     if (this.#library) this.nav.show(place);
+    this.present();
+  }
+
+  /** Brings the window to the front, opening it again when it was closed. */
+  present(): void {
     this.run(this.call("presentWindow", {}));
   }
 
@@ -142,11 +160,11 @@ export class App {
         title: "Omnesis",
         layout: open ? "library" : "setup",
         sidebar: open && sidebar(this),
-        overlays: [open && this.#question(), ...this.nav.overlays()],
+        overlays: [this.#tray?.render(), open && this.#question(), ...this.nav.overlays()],
       },
       ui.pageStack(
         { key: open ? "library" : "setup", onBack: () => this.nav.back() },
-        open ? this.#withBanner(this.nav.pages()) : this.#closedPages(),
+        open ? this.#withStrips(this.nav.pages()) : this.#closedPages(),
       ),
     );
   }
@@ -184,33 +202,11 @@ export class App {
     );
   }
 
-  /** The strip above the page in front, when something needs the owner. */
-  #withBanner(pages: UiNode[]): Children {
-    const failure = this.session.failure;
-    const version = this.updates.notice;
+  /** The strips stand above the page in front. */
+  #withStrips(pages: UiNode[]): Children {
     const top = pages.at(-1);
-    if (!top || (!failure && !version)) return pages;
-    const strip = failure
-      ? ui.statusCard({
-          key: "failure",
-          name: "runtime-error",
-          kind: "failed",
-          title: failure,
-          onClose: () => this.session.dismissFailure(),
-        })
-      : ui.statusCard({
-          key: "update",
-          name: "available-update",
-          kind: "info",
-          title: `Omnesis ${version} is available`,
-          onClose: () => this.updates.acknowledge(),
-          actions: ui.button({
-            name: "available-update-review",
-            title: "Review Update",
-            onActivate: () => this.nav.push(updatesScreen(this)),
-          }),
-        });
-    const banner = [strip, ...(top.slots.banner ?? [])];
+    if (!top) return pages;
+    const banner = [...strips(this), ...(top.slots.banner ?? [])];
     return [...pages.slice(0, -1), { ...top, slots: { ...top.slots, banner } }];
   }
 
@@ -220,6 +216,7 @@ export class App {
     if (library === this.#library && (library || this.#setup)) return;
     const wasOpen = this.#library !== undefined;
     this.#library = library;
+    this.#tray?.libraryChanged();
     if (library) {
       this.#setup?.dispose();
       this.#setup = undefined;
@@ -237,7 +234,7 @@ export class App {
     if (!question) return this.show("ask");
     this.#heldQuestion = this.#library ? undefined : question;
     if (this.#library) askQuestion(this, question);
-    this.run(this.call("presentWindow", {}));
+    this.present();
   }
 
   #command(command: string): void {
