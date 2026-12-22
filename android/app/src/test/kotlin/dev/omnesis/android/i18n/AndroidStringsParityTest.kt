@@ -70,13 +70,15 @@ class AndroidStringsParityTest {
         }
     }
 
+    private val translations = listOf("values-de", "values-es", "values-fr", "values-it", "values-ja", "values-ko", "values-pt", "values-ru", "values-zh")
+
     @Test
-    fun appItalianParity() {
-        assertLocaleParity("app", "values-it")
+    fun appTranslationParity() {
+        translations.forEach { assertLocaleParity("app", it) }
     }
 
     @Test
-    fun wearItalianParity() {
-        assertLocaleParity("wear", "values-it")
+    fun wearTranslationParity() {
+        translations.forEach { assertLocaleParity("wear", it) }
     }
 }

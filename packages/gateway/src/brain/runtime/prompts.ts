@@ -155,7 +155,15 @@ const DOCUMENT_COMPRESSION_SCOPE =
 
 const COGNITION_LOCALE_NAMES: Record<SupportedLocale, string> = {
   en: "English",
+  de: "German",
+  es: "Spanish",
+  fr: "French",
   it: "Italian",
+  ja: "Japanese",
+  ko: "Korean",
+  pt: "Brazilian Portuguese",
+  ru: "Russian",
+  zh: "Simplified Chinese",
 };
 
 function renderCognitionLanguageSection(locale: SupportedLocale | undefined): string {

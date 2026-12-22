@@ -17,8 +17,10 @@ describe("negotiateLocale", () => {
   test.each([
     [["it-IT", "en"], "it"],
     [["it_CH.UTF-8"], "it"],
-    [["fr-FR", "it"], "it"],
-    [["fr-FR", "de"], "en"],
+    [["nl-NL", "it"], "it"],
+    [["nl-NL", "sv"], "en"],
+    [["pt-PT"], "pt"],
+    [["zh-CN"], "zh"],
     [["EN-gb"], "en"],
     [[], "en"],
     [[null, undefined, "", "C", "POSIX"], "en"],
@@ -42,7 +44,7 @@ describe("parseAcceptLanguage", () => {
   });
 
   test("feeds negotiateLocale", () => {
-    expect(negotiateLocale(parseAcceptLanguage("de-DE,it;q=0.9,en;q=0.8"))).toBe("it");
+    expect(negotiateLocale(parseAcceptLanguage("nl-NL,it;q=0.9,en;q=0.8"))).toBe("it");
   });
 });
 
@@ -60,7 +62,7 @@ describe("localeFromEnvironment", () => {
 
   test("an unsupported or C locale falls through to the gateway setting", () => {
     expect(localeFromEnvironment({ LANG: "C.UTF-8" }, { gatewaySetting: "it" })).toBe("it");
-    expect(localeFromEnvironment({ LANG: "fr_FR" }, { gatewaySetting: "auto" })).toBe("en");
+    expect(localeFromEnvironment({ LANG: "nl_NL" }, { gatewaySetting: "auto" })).toBe("en");
     expect(localeFromEnvironment({})).toBe("en");
   });
 });
@@ -94,7 +96,7 @@ describe("the locale config key", () => {
     expect(result.ok).toBe(true);
   });
 
-  test.each(["fr", "it-IT", "", 1])("refuses %j", (locale) => {
+  test.each(["nl", "it-IT", "", 1])("refuses %j", (locale) => {
     expect(validateConfig({ locale }).ok).toBe(false);
   });
 
