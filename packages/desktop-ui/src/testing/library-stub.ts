@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { LibraryApi, LibraryRefusal, type LibraryRequest } from "../library/api.js";
+import type { LifecycleState } from "../app/lifecycle.js";
+
+export interface StubRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly query: URLSearchParams;
+  readonly body: unknown;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+type Answer = unknown | ((request: StubRequest) => unknown);
+
+const PICTURE = { mime: "image/png", data: Buffer.from("picture"), name: undefined };
+
+/** A refusal as the library sends one. */
+export const refusal = (status: number, code?: string): LibraryRefusal =>
+  new LibraryRefusal(status, code, `Refused (${status}).`, {});
+
+export const readyState: LifecycleState = {
+  phase: "ready",
+  mode: "home",
+  encrypted: true,
+  collecting: true,
+  connection: { url: "https://library.example.com", token: "test-token" },
+};
+
+/**
+ * Answers a page's requests without a network. An answer is a value, or a function of the request
+ * that may throw a `refusal` or return a promise; the last one set for a path wins. Answers still
+ * pass through the page's own validation. Call `restore()` after the test.
+ */
+export class StubLibrary {
+  readonly requests: StubRequest[] = [];
+  readonly #answers = new Map<string, Answer>();
+  readonly #original = {
+    json: LibraryApi.prototype.json,
+    send: LibraryApi.prototype.send,
+    file: LibraryApi.prototype.file,
+  };
+
+  constructor() {
+    this.on("GET", "/admin/sources", { items: [] });
+    this.on("GET", "/admin/devices", { items: [] });
+    this.on("GET", "/portal/source-meta.json", {});
+    this.on("GET", "/status", {});
+    const answer = this.#answer.bind(this);
+    LibraryApi.prototype.json = async (method, path, schema, options) =>
+      schema.parse(structuredClone(await answer(method, path, options)));
+    LibraryApi.prototype.send = async (method, path, options) => {
+      await answer(method, path, options);
+    };
+    LibraryApi.prototype.file = async (path, options) =>
+      ((await answer("GET", path, options)) ?? PICTURE) as typeof PICTURE;
+  }
+
+  /** `path` is without its query. */
+  on(method: string, path: string, answer: Answer): this {
+    this.#answers.set(`${method} ${path}`, answer);
+    return this;
+  }
+
+  /** The requests made to one path, oldest first. */
+  to(method: string, path: string): StubRequest[] {
+    return this.requests.filter((request) => request.method === method && request.path === path);
+  }
+
+  restore(): void {
+    Object.assign(LibraryApi.prototype, this.#original);
+  }
+
+  async #answer(method: string, path: string, options: LibraryRequest = {}): Promise<unknown> {
+    const url = new URL(path, "https://library.example.com");
+    const request: StubRequest = {
+      method,
+      path: decodeURIComponent(url.pathname),
+      query: url.searchParams,
+      body: options.body,
+      headers: options.headers ?? {},
+    };
+    this.requests.push(request);
+    const answer = this.#answers.get(`${method} ${request.path}`);
+    if (answer === undefined) throw refusal(404);
+    const value: unknown = typeof answer === "function" ? await answer(request) : answer;
+    options.signal?.throwIfAborted();
+    return value;
+  }
+}
