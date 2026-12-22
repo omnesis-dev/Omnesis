@@ -4,107 +4,114 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { Model } from "../runtime/model.js";
-import { isAbort, query, type LibraryApi } from "./api.js";
-import { sourceDescriptor, type SourceDescriptor } from "./descriptors.js";
+import { isAbort, type LibraryApi } from "./api.js";
+import type { App } from "../app/app.js";
 import type { Icon } from "../protocol/shapes.js";
-import type { UiRuntime } from "../runtime/runtime.js";
 
-const REFRESH_MS = 60_000;
-const RETRY_MS = 5_000;
+const catalogEntry = z.looseObject({
+  label: z.string().nullish(),
+  icon: z.string().nullish(),
+  accentColor: z.string().nullish(),
+  bgColor: z.string().nullish(),
+});
+type CatalogEntry = z.infer<typeof catalogEntry>;
 
-const meta = z.looseObject({ label: z.string().nullish(), icon: z.string().nullish() });
-type Meta = z.infer<typeof meta>;
+const RETRY_MS = 60_000;
 
-/** A descriptor that newer code cannot read is left out instead of hiding every other one. */
-const descriptorList = z
-  .object({ items: z.array(z.unknown()) })
-  .transform(({ items }) => items.flatMap((item) => sourceDescriptor.safeParse(item).data ?? []));
+export const sourceTypeOf = (sourceId: string): string => sourceId.split(":", 1)[0]!;
 
-const words = (type: string): string => {
-  const text = type.replaceAll("-", " ").trim();
-  return text ? text[0]!.toUpperCase() + text.slice(1) : "Source";
-};
+/** "apple-health" as "Apple Health", for a source the library does not describe. */
+const readableType = (type: string): string =>
+  type
+    .split("-")
+    .map((word) => word.slice(0, 1).toUpperCase() + word.slice(1))
+    .join(" ");
 
-/** The name and logo of every kind of source, and what the library's computers can add. */
+const DATA_URI = /^data:([^;,]+);base64,(.+)$/s;
+const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
+
+interface CatalogImage {
+  readonly id: string;
+  readonly mime: string;
+  readonly data: Uint8Array;
+}
+
+interface Described {
+  readonly name: string;
+  readonly image: CatalogImage | undefined;
+  readonly icon: Icon;
+}
+
+const colour = (value: string | null | undefined): string | undefined =>
+  value && HEX_COLOUR.test(value) ? value : undefined;
+
+function imageOf(uri: string | null | undefined): CatalogImage | undefined {
+  const match = DATA_URI.exec(uri ?? "");
+  if (!match) return undefined;
+  return {
+    id: `source-icon-${createHash("sha256").update(match[2]!).digest("hex").slice(0, 24)}`,
+    mime: match[1]!,
+    data: Buffer.from(match[2]!, "base64"),
+  };
+}
+
+/** The name and icon of every source, as the library's source registry gives them. */
 export class SourceCatalog extends Model {
-  readonly #api: LibraryApi;
-  #descriptors: readonly SourceDescriptor[] | undefined;
-  #meta = new Map<string, Meta>();
-  #refreshing: Promise<void> | undefined;
-  #timer: NodeJS.Timeout | undefined;
+  #entries: Readonly<Record<string, CatalogEntry>> = {};
+  readonly #described = new Map<string, Described>();
+  #loaded = false;
 
   constructor(api: LibraryApi) {
     super();
-    this.#api = api;
-    this.own(() => clearTimeout(this.#timer));
-    void this.refresh();
-  }
-
-  /** Undefined until they are first read. */
-  get descriptors(): readonly SourceDescriptor[] | undefined {
-    return this.#descriptors;
-  }
-
-  descriptor(type: string): SourceDescriptor | undefined {
-    return this.#descriptors?.find(({ id }) => id === type);
-  }
-
-  name(type: string, account?: string): string {
-    return (
-      (account === undefined ? undefined : this.#meta.get(`${type}:${account}`)?.label) ??
-      this.#meta.get(type)?.label ??
-      this.descriptor(type)?.name ??
-      words(type)
-    );
-  }
-
-  icon(runtime: UiRuntime, type: string, account?: string): Icon {
-    const image =
-      (account === undefined ? undefined : this.#meta.get(`${type}:${account}`)?.icon) ??
-      this.#meta.get(type)?.icon;
-    const parts = /^data:(image\/[a-z+.-]+);base64,(.+)$/s.exec(image ?? "");
-    if (!parts) return { symbol: "source" };
-    const id = `source-icon-${createHash("sha256").update(parts[2]!).digest("base64url")}`;
-    if (!runtime.hasAsset(id)) runtime.asset(parts[1]!, Buffer.from(parts[2]!, "base64"), id);
-    return { symbol: "source", asset: id };
-  }
-
-  /** What one computer can collect, asked of that computer. */
-  async forDevice(deviceId: string, type: string): Promise<SourceDescriptor | undefined> {
-    const items = await this.#api.json(
-      "GET",
-      `/admin/sources/descriptors${query({ deviceId })}`,
-      descriptorList,
-    );
-    return items.find(({ id }) => id === type);
-  }
-
-  refresh(): Promise<void> {
-    return (this.#refreshing ??= this.#read().finally(() => (this.#refreshing = undefined)));
-  }
-
-  async #read(): Promise<void> {
-    clearTimeout(this.#timer);
-    let next = REFRESH_MS;
-    try {
-      const [descriptors, all] = await Promise.all([
-        this.#api.json("GET", "/admin/source-descriptors", descriptorList),
-        this.#api.json("GET", "/portal/source-meta.json", z.record(z.string(), z.unknown())),
-      ]);
-      if (this.disposed) return;
-      this.#descriptors = descriptors;
-      this.#meta = new Map(
-        Object.entries(all).flatMap(([type, value]) => {
-          const entry = meta.safeParse(value);
-          return entry.success ? [[type, entry.data] as const] : [];
-        }),
-      );
+    this.every(RETRY_MS, async () => {
+      if (this.#loaded) return;
+      try {
+        this.#entries = await api.json(
+          "GET",
+          "/portal/source-meta.json",
+          z.record(z.string(), catalogEntry),
+        );
+        this.#loaded = true;
+        this.#described.clear();
+      } catch (error) {
+        // Names fall back to the readable type until the next attempt.
+        if (isAbort(error) || this.disposed) return;
+      }
       this.changed();
-    } catch (error) {
-      // The list of sources already says when the library is out of reach.
-      if (isAbort(error)) return;
-      next = RETRY_MS;
-    }
-    if (!this.disposed) this.#timer = setTimeout(() => void this.refresh(), next);
+    });
   }
+
+  /** An account's own entry, such as the bank behind a connection, comes before that of its type. */
+  describe(sourceId: string): Described {
+    const known = this.#described.get(sourceId);
+    if (known) return known;
+    const entry = this.#entries[sourceId] ?? this.#entries[sourceTypeOf(sourceId)];
+    const image = imageOf(entry?.icon);
+    const color = colour(entry?.accentColor);
+    const background = colour(entry?.bgColor);
+    const described: Described = {
+      name: entry?.label || readableType(sourceTypeOf(sourceId)),
+      image,
+      icon: {
+        symbol: "source",
+        ...(image ? { asset: image.id } : {}),
+        ...(color ? { color } : {}),
+        ...(background ? { background } : {}),
+      },
+    };
+    this.#described.set(sourceId, described);
+    return described;
+  }
+}
+
+export interface SourceIdentity {
+  readonly name: string;
+  readonly icon: Icon;
+}
+
+/** How a source, given by its id or its type, is named and drawn everywhere. */
+export function sourceIdentity(app: App, sourceId: string): SourceIdentity {
+  const { name, image, icon } = app.library.catalog.describe(sourceId);
+  if (image) app.runtime.asset(image.mime, image.data, image.id);
+  return { name, icon };
 }

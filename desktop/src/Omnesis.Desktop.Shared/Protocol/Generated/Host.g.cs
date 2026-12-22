@@ -20,6 +20,11 @@ public sealed record OpenPathParams
     public required string Path { get; init; }
 }
 
+public sealed record OpenInstallerParams
+{
+    public required string Path { get; init; }
+}
+
 public sealed record CopyTextParams
 {
     public required string Text { get; init; }
@@ -93,6 +98,8 @@ public interface IHostCalls
     Task OpenUrl(OpenUrlParams parameters);
     /// <summary>Show a file or folder in the file manager.</summary>
     Task OpenPath(OpenPathParams parameters);
+    /// <summary>Open a downloaded, verified installer of a new version for the owner to run.</summary>
+    Task OpenInstaller(OpenInstallerParams parameters);
     /// <summary>Put text on the clipboard. Sensitive text stays out of clipboard history where possible.</summary>
     Task CopyText(CopyTextParams parameters);
     /// <summary>Ask for a folder. The result is empty when the owner cancels.</summary>
@@ -140,6 +147,9 @@ public static class HostDispatcher
                 return null;
             case "openPath":
                 await host.OpenPath(Read(parameters, ProtocolJson.Default.OpenPathParams));
+                return null;
+            case "openInstaller":
+                await host.OpenInstaller(Read(parameters, ProtocolJson.Default.OpenInstallerParams));
                 return null;
             case "copyText":
                 await host.CopyText(Read(parameters, ProtocolJson.Default.CopyTextParams));

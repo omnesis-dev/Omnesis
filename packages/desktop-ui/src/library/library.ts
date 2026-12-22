@@ -5,6 +5,9 @@ import { z } from "zod";
 import { Model } from "../runtime/model.js";
 import { isAbort, type LibraryApi } from "./api.js";
 import { SourceCatalog } from "./catalog.js";
+import { SourceDescriptors } from "./descriptors.js";
+import { HealthMonitor } from "./health.js";
+import { OwnerApi } from "./owner.js";
 
 export const sourceRow = z.looseObject({
   id: z.string(),
@@ -54,22 +57,38 @@ const REFRESH_MS = 30_000;
 /** One open library: its connection and what every page needs to know about it. */
 export class Library extends Model {
   readonly api: LibraryApi;
+  /** Changes that only the owner's own session may make. */
+  readonly owner: OwnerApi;
+  /** Names and icons of the sources. */
+  readonly catalog: SourceCatalog;
+  /** How collection of each source is going. */
+  readonly health: HealthMonitor;
+  #descriptors: SourceDescriptors | undefined;
   #sources: readonly SourceRow[] | undefined;
   #devices: readonly DeviceRow[] | undefined;
   #removing: readonly SourceRemoval[] = [];
   #failure: string | undefined;
-  #catalog: SourceCatalog | undefined;
+  readonly #deleted = new Set<string>();
   #asked = 0;
   #answered = 0;
 
   constructor(api: LibraryApi) {
     super();
     this.api = api;
+    this.owner = new OwnerApi(api);
     this.own(() => api.close());
+    this.catalog = this.adopt(new SourceCatalog(api));
+    this.health = this.adopt(new HealthMonitor(api));
   }
 
   start(): void {
     this.every(REFRESH_MS, () => this.refresh());
+    this.health.start();
+  }
+
+  /** The kinds of source that can be added, read when a page first needs them. */
+  get descriptors(): SourceDescriptors {
+    return (this.#descriptors ??= this.adopt(new SourceDescriptors(this.api)));
   }
 
   /** Undefined until they are first read. */
@@ -86,13 +105,18 @@ export class Library extends Model {
     return this.#removing;
   }
 
-  /** The kinds of source, read when a page first needs them. */
-  get catalog(): SourceCatalog {
-    return (this.#catalog ??= this.adopt(new SourceCatalog(this.api)));
-  }
-
   get failure(): string | undefined {
     return this.#failure;
+  }
+
+  /** Lists drawn before the owner deleted a document leave it out at once. */
+  hasDocument(id: string): boolean {
+    return !this.#deleted.has(id);
+  }
+
+  forgetDocument(id: string): void {
+    this.#deleted.add(id);
+    this.changed();
   }
 
   async refresh(): Promise<void> {

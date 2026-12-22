@@ -6,7 +6,7 @@ import { z } from "zod";
 import { isBrowsable } from "../../app/session.js";
 import { isAbort, LibraryRefusal, pathPart } from "../../library/api.js";
 import { settingField, sourceParam, type SourceDescriptor } from "../../library/descriptors.js";
-import { isTransient, OwnerError, plainFailure } from "../../library/failure.js";
+import { isTransient, OwnerError, plainFailure } from "../../app/plain-failure.js";
 import { qrModules } from "../../library/qr.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";

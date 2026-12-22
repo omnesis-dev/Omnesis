@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { isAbort, LibraryRefusal, pathPart } from "../../library/api.js";
-import { OwnerError, plainFailure } from "../../library/failure.js";
+import { OwnerError, plainFailure } from "../../app/plain-failure.js";
 import { Model } from "../../runtime/model.js";
 import { deviceInSentence, deviceName, sourceName } from "./identity.js";
 import { sourcePolicy, type SourcePolicy } from "./policy.js";
@@ -247,7 +247,7 @@ export class SourceActions extends Model {
 /** The commands of a source, for the menu of its row. */
 export function sourceMenu(app: App, source: SourceRow): MenuItem[] {
   const policy = policyOf(app, source);
-  const history = app.library.catalog.descriptor(source.type)?.historyImport;
+  const history = app.library.descriptors.get(source.type)?.historyImport;
   const items: (MenuItem | false | undefined)[] = [
     policy.pulled &&
       source.enabled && {

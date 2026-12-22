@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
+  desktopRuntimeMayFollow,
   desktopSourceDevelopment,
   readCurrentDesktopMetadata,
   readDesktopActiveRuntime,
@@ -50,7 +51,7 @@ export async function claimDesktopUpdateEpoch(
     const state = await readDesktopUpdateState(profile);
     const active = await readDesktopActiveRuntime(profile);
     if (!state) {
-      if (active && active.epoch !== epoch) return false;
+      if (active && !(await desktopRuntimeMayFollow(active, epoch))) return false;
       if (epoch === null)
         return active === null && desktopSourceDevelopment() && (await claimRestore());
       const current = await readCurrentDesktopMetadata();

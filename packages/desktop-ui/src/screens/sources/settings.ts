@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { isAbort, LibraryRefusal, pathPart } from "../../library/api.js";
-import { plainFailure } from "../../library/failure.js";
+import { plainFailure } from "../../app/plain-failure.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { settingShape, sourceField } from "./fields.js";

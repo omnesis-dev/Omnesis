@@ -4,6 +4,7 @@
 import { Model } from "../runtime/model.js";
 import { LibraryApi } from "../library/api.js";
 import { Library } from "../library/library.js";
+import { failureText } from "./failures.js";
 import {
   canOpenLibrary,
   isSecureUrl,
@@ -20,6 +21,8 @@ const STATUS_INTERVAL_MS = 5_000;
 export interface SessionHost {
   openUrl(url: string): void;
   presentWindow(): void;
+  /** Keeps the technical words of a failure for whoever investigates it. */
+  record(error: unknown): void;
 }
 
 type InteractionHandler = (interaction: LifecycleInteraction) => void;
@@ -102,7 +105,8 @@ export class Session extends Model {
   }
 
   fail(error: unknown): void {
-    this.#failure = error instanceof Error ? error.message : String(error);
+    this.#host.record(error);
+    this.#failure = failureText(error);
     this.changed();
   }
 
@@ -220,7 +224,10 @@ export class Session extends Model {
     const previous = this.#state;
     this.#state = state;
     if (this.#account?.finished && state.phase !== "accountRequired") this.#account = undefined;
-    if (state.phase === "error" && previous?.phase !== "error") this.#failure = state.message;
+    if (state.phase === "error" && previous?.phase !== "error" && state.message) {
+      this.#host.record(state.message);
+      this.#failure = failureText(state.message);
+    }
     if (state.phase !== "error" && previous?.phase === "error") this.#failure = undefined;
     this.#follow(state, previous);
     this.changed();

@@ -32,6 +32,8 @@ export interface DesktopPlatform {
   /** The app's folder in the user's per-application data directory; also the library's folder. */
   supportDirectory(home: string, env: NodeJS.ProcessEnv): string;
   logDirectory(home: string, env: NodeJS.ProcessEnv): string;
+  /** The owner's choices about the app itself, which a move or removal of the library leaves alone. */
+  settingsDirectory(home: string, env: NodeJS.ProcessEnv): string;
   controlEndpoint(identity: string, env: NodeJS.ProcessEnv): DesktopControlEndpoint;
   /** File name of the release installer for this system. */
   releaseArtifact(version: string, architecture: "arm64" | "x64"): string;

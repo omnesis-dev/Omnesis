@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { Screen } from "../../app/navigator.js";
 import { isAbort, pathPart, query } from "../../library/api.js";
-import { plainFailure } from "../../library/failure.js";
+import { plainFailure } from "../../app/plain-failure.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { sourceField } from "./fields.js";
 import { deviceInSentence, sourceIcon, sourceName, thisCollector } from "./identity.js";

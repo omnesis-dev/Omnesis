@@ -6,6 +6,7 @@ import { WINDOWS_JOB_NATIVE_SOURCE } from "./windows-job-source.js";
 import { WINDOWS_PRIVATE_FILE_NATIVE_SOURCE } from "./windows-private-file-source.js";
 import { WINDOWS_REGULAR_FILE_NATIVE_SOURCE } from "./windows-regular-file-source.js";
 import { WINDOWS_PROCESS_NATIVE_SOURCE } from "./windows-process-source.js";
+import { WINDOWS_VOLUME_NATIVE_SOURCE } from "./windows-volume-source.js";
 
 export const WINDOWS_WORKER_CONFIG = `<?xml version="1.0" encoding="utf-8"?>
 <configuration><startup><supportedRuntime version="v4.0"/></startup><runtime><AppContextSwitchOverrides value="Switch.System.IO.UseLegacyPathHandling=false;Switch.System.IO.BlockLongPaths=false"/></runtime></configuration>`;
@@ -92,6 +93,8 @@ public static class WindowsWorker {
       OmnesisCredential.Write(Text(data,"target",null),Text(data,"user",null),Text(data,"value",null),Flag(data,"replace",false));
     } else if(action=="credential-delete") {
       OmnesisCredential.Delete(Text(data,"target",null));
+    } else if(action=="volume") {
+      Console.Out.Write(Json().Serialize(OmnesisVolume.Describe(Text(data,"path",null))));
     } else if(action=="create" || action=="atomic") {
       OmnesisPrivateFile.Write(Text(data,"path",null),Number(data,"length"),action=="atomic",Flag(data,"readOnly",false),Text(data,"staging",""),Flag(data,"receipt",false),Flag(data,"replaceExisting",true));
     } else if(action=="storage-directory") {
@@ -176,4 +179,5 @@ export const WINDOWS_WORKER_SOURCE =
   namespace(WINDOWS_REGULAR_FILE_NATIVE_SOURCE) +
   namespace(WINDOWS_PROCESS_NATIVE_SOURCE) +
   namespace(WINDOWS_CREDENTIAL_NATIVE_SOURCE) +
+  namespace(WINDOWS_VOLUME_NATIVE_SOURCE) +
   namespace(ENTRY);

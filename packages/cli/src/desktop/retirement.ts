@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import { atomicWriteFile } from "@omnesis/core";
 import { assertDesktopProfileGeneration, readDesktopGeneration } from "./generation.js";
-import { ownerOnlyMode } from "./platform/private-path.js";
+import { ownerOnlyMode, persistentIdentity } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 const rootIdentity = z
@@ -51,7 +51,7 @@ export async function desktopRootIdentity(
       (await realpath(profile.configDir)) !== resolve(profile.configDir)
     )
       throw new Error("The managed library folder is not a private directory owned by you");
-    return { device: String(metadata.dev), inode: String(metadata.ino) };
+    return persistentIdentity(metadata);
   } catch (error) {
     if (hasCode(error, "ENOENT")) return null;
     throw error;

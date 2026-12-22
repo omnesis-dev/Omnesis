@@ -88,14 +88,16 @@ export function desktopEnvironment(
   profile: DesktopProfile,
   parent: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
+  // Windows spells it `Path` and matches names without case, which a copied environment does not.
+  const pathName = Object.keys(parent).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
   const env = Object.fromEntries(
-    Object.entries(parent).filter(([key]) => !inheritedAuthority(key)),
+    Object.entries(parent).filter(([key]) => key !== pathName && !inheritedAuthority(key)),
   );
   return {
     ...env,
     PATH: [
       ...new Set(
-        [...desktopExecutableDirectories(), ...(parent.PATH ?? "").split(delimiter)].filter(
+        [...desktopExecutableDirectories(), ...(parent[pathName] ?? "").split(delimiter)].filter(
           Boolean,
         ),
       ),
@@ -118,14 +120,15 @@ export function desktopEnvironment(
 }
 
 /**
- * Only the fixed data host calls this after verifying the native operation and descriptor.
- * The Keychain subprocess needs both FD 7 and its matching context to inherit the lease.
+ * Only the fixed data host calls this after verifying the operation it was started for. On macOS
+ * the Keychain subprocess needs both FD 7 and its matching context to inherit the lease.
  * Never forward this through the general controller or daemon environment.
  */
 export function desktopDataOperationEnvironment(
   profile: DesktopProfile,
   parent: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
+  if (desktopPlatform.codeOwner === "installer") return desktopEnvironment(profile, parent);
   const context = parent.OMNESIS_DESKTOP_DATA_CONTEXT;
   if (!context) throw new Error("The native data operation context is unavailable");
   return { ...desktopEnvironment(profile, parent), OMNESIS_DESKTOP_DATA_CONTEXT: context };

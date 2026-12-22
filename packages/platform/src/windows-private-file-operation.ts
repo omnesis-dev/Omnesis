@@ -30,6 +30,7 @@ export type Operation =
       replaceExisting?: boolean;
     }
   | { action: "storage-directory"; path: string }
+  | { action: "volume"; path: string }
   | { action: "cleanup"; path: string; identity: string }
   | { action: "copy-private"; path: string; source: string }
   | { action: "regular-prefix"; path: string; limit: number }

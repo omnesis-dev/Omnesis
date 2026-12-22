@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { Model } from "../runtime/model.js";
-import type { LibraryApi } from "./api.js";
+import { isAbort, type LibraryApi } from "./api.js";
 
 const notice = z.looseObject({
   kind: z.string(),
@@ -48,17 +48,25 @@ export type MemberHealth = z.infer<typeof report>;
 export const sourceHealth = report.extend({ members: z.array(report).nullish() });
 export type SourceHealth = z.infer<typeof sourceHealth>;
 
-const HEALTH_MS = 5_000;
+const HEALTH_MS = 15_000;
 const COUNTS_MS = 15_000;
 
-/** How collection of each source is going, followed while a page shows it. */
+/**
+ * How collection of each source is going, for the pages and for the tray. A page that shows it
+ * live refreshes it more often while it is open.
+ */
 export class HealthMonitor extends Model {
   #reports: ReadonlyMap<string, SourceHealth> | undefined;
   readonly #api: LibraryApi;
+  #failed = false;
+  #refreshing: Promise<void> | undefined;
 
   constructor(api: LibraryApi) {
     super();
     this.#api = api;
+  }
+
+  start(): void {
     this.every(HEALTH_MS, () => this.refresh());
   }
 
@@ -67,11 +75,20 @@ export class HealthMonitor extends Model {
     return this.#reports !== undefined;
   }
 
+  /** The last question went unanswered, so the reports may be out of date. */
+  get failed(): boolean {
+    return this.#failed;
+  }
+
   get(sourceId: string): SourceHealth | undefined {
     return this.#reports?.get(sourceId);
   }
 
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    return (this.#refreshing ??= this.#read().finally(() => (this.#refreshing = undefined)));
+  }
+
+  async #read(): Promise<void> {
     try {
       const { items } = await this.#api.json(
         "GET",
@@ -85,10 +102,12 @@ export class HealthMonitor extends Model {
           return read.success ? [[read.data.sourceId, read.data] as const] : [];
         }),
       );
-      this.changed();
-    } catch {
-      // The last report stays; the list of sources says when the library is out of reach.
+      this.#failed = false;
+    } catch (error) {
+      if (isAbort(error) || this.disposed) return;
+      this.#failed = true;
     }
+    this.changed();
   }
 }
 

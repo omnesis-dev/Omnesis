@@ -3,6 +3,8 @@
 
 import { z } from "zod";
 import { isSecureUrl } from "../app/lifecycle.js";
+import { Model } from "../runtime/model.js";
+import { isAbort, query, type LibraryApi } from "./api.js";
 
 const option = z.looseObject({ value: z.string(), label: z.string() });
 
@@ -162,3 +164,65 @@ export const memberParamNames = (descriptor: SourceDescriptor): ReadonlySet<stri
     ...(descriptor.memberScopedParamNames ?? []),
     ...(descriptor.params ?? []).flatMap(({ scope, name }) => (scope === "member" ? [name] : [])),
   ]);
+
+/** A descriptor that this version cannot read is left out instead of hiding every other one. */
+const descriptorList = z
+  .object({ items: z.array(z.unknown()) })
+  .transform(({ items }) => items.flatMap((item) => sourceDescriptor.safeParse(item).data ?? []));
+
+const REFRESH_MS = 60_000;
+const RETRY_MS = 5_000;
+
+/** The kinds of source that the library's computers can add now. */
+export class SourceDescriptors extends Model {
+  readonly #api: LibraryApi;
+  #items: readonly SourceDescriptor[] | undefined;
+  #refreshing: Promise<void> | undefined;
+  #timer: NodeJS.Timeout | undefined;
+
+  constructor(api: LibraryApi) {
+    super();
+    this.#api = api;
+    this.own(() => clearTimeout(this.#timer));
+    void this.refresh();
+  }
+
+  /** Undefined until they are first read. */
+  get items(): readonly SourceDescriptor[] | undefined {
+    return this.#items;
+  }
+
+  get(type: string): SourceDescriptor | undefined {
+    return this.#items?.find(({ id }) => id === type);
+  }
+
+  /** What one computer can collect, asked of that computer. */
+  async forDevice(deviceId: string, type: string): Promise<SourceDescriptor | undefined> {
+    const items = await this.#api.json(
+      "GET",
+      `/admin/sources/descriptors${query({ deviceId })}`,
+      descriptorList,
+    );
+    return items.find(({ id }) => id === type);
+  }
+
+  refresh(): Promise<void> {
+    return (this.#refreshing ??= this.#read().finally(() => (this.#refreshing = undefined)));
+  }
+
+  async #read(): Promise<void> {
+    clearTimeout(this.#timer);
+    let next = REFRESH_MS;
+    try {
+      const items = await this.#api.json("GET", "/admin/source-descriptors", descriptorList);
+      if (this.disposed) return;
+      this.#items = items;
+      this.changed();
+    } catch (error) {
+      // The list of sources already says when the library is out of reach.
+      if (isAbort(error)) return;
+      next = RETRY_MS;
+    }
+    if (!this.disposed) this.#timer = setTimeout(() => void this.refresh(), next);
+  }
+}

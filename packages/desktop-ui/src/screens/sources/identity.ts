@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { sourceIdentity } from "../../library/catalog.js";
 import type { App } from "../../app/app.js";
 import type { DeviceRow, SourceRow } from "../../library/library.js";
 import type { Icon } from "../../protocol/shapes.js";
 
 type Named = Pick<SourceRow, "type" | "accountId">;
 
-export const sourceName = (app: App, source: Named): string =>
-  app.library.catalog.name(source.type, source.accountId);
+/** An account's own name, such as the bank behind a connection, comes before that of its type. */
+const identity = (app: App, { type, accountId }: Named) =>
+  sourceIdentity(app, accountId ? `${type}:${accountId}` : type);
 
-export const sourceIcon = (app: App, source: Named): Icon =>
-  app.library.catalog.icon(app.runtime, source.type, source.accountId);
+export const sourceName = (app: App, source: Named): string => identity(app, source).name;
+export const sourceIcon = (app: App, source: Named): Icon => identity(app, source).icon;
 
 /** The account in the owner's words, or nothing when the name already says it all. */
 export function accountLabel(app: App, source: SourceRow): string | undefined {

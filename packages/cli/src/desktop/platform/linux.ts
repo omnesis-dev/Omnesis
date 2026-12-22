@@ -23,6 +23,8 @@ export const linuxDesktop: DesktopPlatform = {
   offersLan: true,
   supportDirectory: (home, env) =>
     posix.join(base(env.XDG_DATA_HOME, posix.resolve(home, ".local", "share")), "omnesis-desktop"),
+  settingsDirectory: (home, env) =>
+    posix.join(base(env.XDG_CONFIG_HOME, posix.resolve(home, ".config")), "omnesis-desktop"),
   logDirectory: (home, env) =>
     posix.join(
       base(env.XDG_STATE_HOME, posix.resolve(home, ".local", "state")),
