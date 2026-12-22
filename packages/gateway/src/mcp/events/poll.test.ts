@@ -127,7 +127,7 @@ function handler(scope: EventStreamScope, overrides: Partial<EventPollDeps> = {}
         { name: "omnesis-test", version: "1" },
         {
           capabilities: eventsCapabilities() as never,
-          supportedProtocolVersions: ["2026-07-28"],
+          supportedProtocolVersions: ["2026-07-28", "2025-11-25"],
         },
       );
       registerEventPollHandler(server, deps(scope, overrides));
@@ -146,30 +146,53 @@ interface PollResult {
   hasMore: boolean;
 }
 
-/** One `events/poll` request; its result or its error. */
-async function poll(
+/**
+ * One `events/poll` request. A `modern` client sends the per-request
+ * envelope; a `legacy` one does not.
+ */
+function request(
   built: ReturnType<typeof handler>,
   params: Record<string, unknown>,
-): Promise<{ result?: PollResult; error?: { code: number; message: string } }> {
-  const response = await built.fetch(
+  headers: Record<string, string>,
+  era: "modern" | "legacy" = "modern",
+): Promise<Response> {
+  const named = { name: WATCH_FIRED_EVENT, ...params };
+  return built.fetch(
     new Request("http://localhost/mcp", {
       method: "POST",
       headers: {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
-        "mcp-protocol-version": "2026-07-28",
-        "mcp-method": "events/poll",
-        "mcp-name": String(params["name"] ?? WATCH_FIRED_EVENT),
+        ...headers,
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: 9,
         method: "events/poll",
-        params: { name: WATCH_FIRED_EVENT, ...params, _meta: MODERN_META },
+        params: era === "modern" ? { ...named, _meta: MODERN_META } : named,
       }),
     }),
     {},
   );
+}
+
+/** The headers a 2026-07-28 request carries, less `Mcp-Name`. */
+const MODERN_HEADERS = {
+  "mcp-protocol-version": "2026-07-28",
+  "mcp-method": "events/poll",
+};
+
+/** One `events/poll` request; its result or its error. */
+async function poll(
+  built: ReturnType<typeof handler>,
+  params: Record<string, unknown>,
+  era: "modern" | "legacy" = "modern",
+): Promise<{ result?: PollResult; error?: { code: number; message: string } }> {
+  const headers =
+    era === "modern"
+      ? { ...MODERN_HEADERS, "mcp-name": String(params["name"] ?? WATCH_FIRED_EVENT) }
+      : { "mcp-protocol-version": "2025-11-25" };
+  const response = await request(built, params, headers, era);
   const text = await response.text();
   for (const line of text.split("\n")) {
     if (!line.startsWith("data:")) continue;
@@ -224,6 +247,21 @@ describe("events/poll", () => {
     expect(second.hasMore).toBe(false);
     const third = (await poll(built, { cursor: second.cursor })).result!;
     expect(third.events).toEqual([]);
+  });
+
+  it("refuses a 2026-07-28 poll with no Mcp-Name header, recording nothing", async () => {
+    const response = await request(handler(sinkScope), {}, MODERN_HEADERS);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ id: 9, error: { code: -32020 } });
+    expect(writes).toBe(0);
+  });
+
+  it("answers a client with no per-request envelope, which sends no Mcp-Name header", async () => {
+    const built = handler(sinkScope);
+    const first = (await poll(built, {}, "legacy")).result!;
+    const firingId = fire("watch-1");
+    const second = (await poll(built, { cursor: first.cursor }, "legacy")).result!;
+    expect(second.events.map((event) => event.data.firingId)).toEqual([firingId]);
   });
 
   it("skips firings older than maxAgeMs from a cursor, and says the answer was truncated", async () => {

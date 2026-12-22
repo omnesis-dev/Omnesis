@@ -185,6 +185,7 @@ describe("get_watch_ticket", () => {
     expect(handlers.has("get_watch_ticket")).toBe(true);
     const description = configs.get("get_watch_ticket")?.description ?? "";
     expect(description).toContain("events/poll");
+    expect(description).toContain("Mcp-Method (the method) and Mcp-Name (omnesis.watch.fired)");
     expect(description).toContain("revokes the oldest");
   });
 

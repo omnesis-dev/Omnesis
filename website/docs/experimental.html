@@ -3681,6 +3681,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           straight to you; you are told about one nobody asks about within 30 minutes.
         </p>
         <p>
+          A script or client speaking MCP protocol version 2026-07-28 sends three HTTP headers with
+          each <code>events/poll</code>, <code>events/stream</code>,
+          <code>events/subscribe</code> and <code>events/unsubscribe</code> request:
+          <code>MCP-Protocol-Version</code>, <code>Mcp-Method</code> (the method) and
+          <code>Mcp-Name</code> (the event name, <code>omnesis.watch.fired</code>). A request that
+          leaves one out is refused with HTTP 400.
+        </p>
+        <p>
           When a connected agent asks about a firing on an individual message, Omnesis uses the
           recorded message reference to identify the author, time and current excerpt inside the
           approved document. If that message is gone or has moved outside the document, the answer
