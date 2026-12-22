@@ -31,6 +31,7 @@ internal sealed class IconImage : IDisposable
         frame.SetHalign(Gtk.Align.Center);
         frame.SetValign(Gtk.Align.Center);
         frame.SetVisible(false);
+        frame.SetHexpand(false);
         image.SetHexpand(true);
         image.SetAccessibleHidden();
         appearance.Changed += Draw;

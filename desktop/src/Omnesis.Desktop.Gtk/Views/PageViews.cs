@@ -143,7 +143,6 @@ internal sealed class PageView : GtkView<PageProps>
         column.Append(children.Box);
         children.Box.SetVexpand(true);
         children.Changed += FillHeight;
-        clamp.SetChild(column);
         view.SetContent(body);
 
         new EdgeWatcher(() => scrolls != false && events.HasReachEnd, events.ReachEnd).Watch(scroller.GetVadjustment());
