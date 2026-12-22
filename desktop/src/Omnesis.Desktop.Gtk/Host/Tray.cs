@@ -38,17 +38,17 @@ internal sealed class Tray
         if (connection is null) return;
         IsAvailable = HasHost(connection);
         // The panel can start after this application, or start again.
-        connection.SignalSubscribe(
-            "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus", Watcher, Gio.DBusSignalFlags.None,
-            (_, _, _, _, _, _) =>
+        Bus.Listen(
+            connection, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+            _ =>
             {
                 Look();
                 if (shown is not null) Announce();
-            });
+            },
+            argument: Watcher);
         foreach (string change in new[] { "StatusNotifierHostRegistered", "StatusNotifierHostUnregistered" })
         {
-            connection.SignalSubscribe(
-                Watcher, Watcher, change, WatcherPath, null, Gio.DBusSignalFlags.None, (_, _, _, _, _, _) => Look());
+            Bus.Listen(connection, Watcher, WatcherPath, Watcher, change, _ => Look());
         }
     }
 
