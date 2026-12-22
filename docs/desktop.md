@@ -461,6 +461,15 @@ with the window.
 Library folders on Windows must be on a local volume that keeps access lists.
 Network drives and FAT volumes are refused.
 
+Every private-file operation runs in a helper process, so that a check of an
+access list and the change it allows happen on one open handle. A package
+carries that helper compiled as `omnesis-worker.exe` beside `node.exe`, written
+by `scripts/desktop/windows/build-worker.mjs` with the digests of the sources it
+came from. A source checkout, or a folder whose digests do not match, compiles
+the same sources through PowerShell instead: the first operation of each
+process then takes seconds, and much longer when an x64 PowerShell runs in
+emulation.
+
 ### The Linux package
 
 `scripts/desktop/linux/` builds `Omnesis-X.Y.Z-linux-<arm64|x64>.deb`, which

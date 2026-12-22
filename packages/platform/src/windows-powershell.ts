@@ -3,6 +3,7 @@
 
 import { execFileSync } from "node:child_process";
 import { win32 } from "node:path";
+import { packagedWindowsWorker } from "./windows-packaged-worker.js";
 
 /** Windows Worker env copies use ordinary case-sensitive JS keys. */
 export function windowsEnvironmentValue(
@@ -62,6 +63,17 @@ function processStartFailure(error: unknown): WindowsProcessStartFailure {
   return "spawn";
 }
 
+function ownerQuery(pid: number): string[] {
+  return [
+    "-NoLogo",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    // Process identity must not depend on cmdlet/module discovery paths.
+    `$ErrorActionPreference = 'Stop'; [Console]::Error.Write('${OWNER_QUERY_MARKER}'); [Console]::Error.Flush(); [Console]::Out.Write(([System.Diagnostics.Process]::GetProcessById(${pid})).StartTime.ToUniversalTime().Ticks.ToString([System.Globalization.CultureInfo]::InvariantCulture))`,
+  ];
+}
+
 function processStart(
   pid: number,
   timeoutMs: number,
@@ -72,32 +84,24 @@ function processStart(
     return null;
   }
   if (pid === process.pid && ownBirth !== undefined) return ownBirth;
-  let executable: string;
+  let command: string;
+  let args: string[];
   try {
-    executable = windowsPowerShellExecutable();
+    const packaged = packagedWindowsWorker();
+    command = packaged ?? windowsPowerShellExecutable();
+    args = packaged === undefined ? ownerQuery(pid) : ["birth", String(pid)];
   } catch {
     unavailable?.("host-executable");
     return null;
   }
   let output: string;
   try {
-    output = execFileSync(
-      executable,
-      [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        // Process identity must not depend on cmdlet/module discovery paths.
-        `$ErrorActionPreference = 'Stop'; [Console]::Error.Write('${OWNER_QUERY_MARKER}'); [Console]::Error.Flush(); [Console]::Out.Write(([System.Diagnostics.Process]::GetProcessById(${pid})).StartTime.ToUniversalTime().Ticks.ToString([System.Globalization.CultureInfo]::InvariantCulture))`,
-      ],
-      {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: timeoutMs,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
+    output = execFileSync(command, args, {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: timeoutMs,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   } catch (error) {
     // Report only a fixed failure category; never the command or its output.
     unavailable?.(processStartFailure(error));
