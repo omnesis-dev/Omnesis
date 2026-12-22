@@ -236,7 +236,7 @@ export class SearchScreen extends Screen {
     return ui.page(
       { title: "Search", width: "wide", onReachEnd: () => void this.#loadMore() },
       ui.searchField({
-        name: "search-query",
+        name: "library-search-input",
         value: this.#query,
         placeholder: "Search your library",
         focus: true,
@@ -247,7 +247,7 @@ export class SearchScreen extends Screen {
           void this.#search();
         },
         trailing: ui.button({
-          name: "search-submit",
+          name: "library-search-submit",
           title: "Search",
           style: "suggested",
           disabled: this.#text === "",
@@ -277,7 +277,7 @@ export class SearchScreen extends Screen {
       onRemove: (type) => this.#toggleSource(type),
       trailing: [
         ui.button({
-          name: "search-choose-sources",
+          name: "library-search-sources",
           title: selected.length > 0 ? "Choose Sources" : "All Sources",
           symbol: selected.length > 0 ? "more" : "filter",
           iconOnly: selected.length > 0,
@@ -352,7 +352,7 @@ export class SearchScreen extends Screen {
     if (this.#failure) {
       return ui.statusCard({
         key: "failure",
-        name: "search-failed",
+        name: "library-search-error",
         kind: "failed",
         title: this.#failure,
         actions: ui.button({
@@ -397,7 +397,7 @@ export class SearchScreen extends Screen {
       { key: "syntax" },
       ui.expander(
         {
-          name: "search-syntax",
+          name: "search-guide-toggle",
           title: "Search filters and syntax",
           icon: { symbol: "info" },
           expanded: this.#guide,
@@ -500,7 +500,7 @@ export class SearchScreen extends Screen {
       ...(snippet.length > 0 ? [{ text: "\n" }, ...snippet] : []),
     ];
     return ui.row({
-      name: `search-result-${result.documentId}`,
+      name: `search-document-${result.documentId}`,
       title: result.title || "Untitled",
       subtitleSpans: subtitle,
       maxLines: 3,
@@ -526,7 +526,7 @@ export class SearchScreen extends Screen {
     return ui.group(
       { key: "diagnostics" },
       ui.checkRow({
-        name: "search-diagnostics",
+        name: "library-search-diagnostics",
         title: "Show search diagnostics",
         subtitle: this.#diagnostics ? this.#diagnosticsLine(answer) : undefined,
         value: this.#diagnostics,

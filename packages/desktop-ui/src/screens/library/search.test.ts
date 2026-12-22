@@ -59,11 +59,11 @@ afterEach(async () => {
 describe("search", () => {
   it("shows what was found, with its source, date and the matching words", async () => {
     const { ui } = await open();
-    expect(ui.get("search-submit").props.disabled).toBe(true);
-    await ui.act("search-query", "change", "cafe budget");
-    await ui.act("search-submit");
+    expect(ui.get("library-search-submit").props.disabled).toBe(true);
+    await ui.act("library-search-input", "change", "cafe budget");
+    await ui.act("library-search-submit");
     expect(ui.get("search-results").props.title).toBe("1 result");
-    const row = ui.get("search-result-a").props;
+    const row = ui.get("search-document-a").props;
     expect(row).toMatchObject({ title: "Item a", value: "1 Mar 2024" });
     expect(row.icon).toMatchObject({ asset: expect.stringContaining("source-icon-") });
     expect(row.subtitleSpans).toEqual([
@@ -89,36 +89,36 @@ describe("search", () => {
       content: "Hello",
     });
     const { app, ui } = await open();
-    await ui.act("search-query", "submit", "budget");
-    await ui.act("search-result-a");
+    await ui.act("library-search-input", "submit", "budget");
+    await ui.act("search-document-a");
     expect(ui.page.props.title).toBe("Item a");
     app.nav.back();
     await ui.settle();
     expect(ui.page.props.title).toBe("Search");
-    expect(ui.find("search-result-a")).toBeDefined();
+    expect(ui.find("search-document-a")).toBeDefined();
   });
 
   it("runs a suggestion and explains the filters", async () => {
     const { ui } = await open();
     await ui.act("search-suggestions", "select", "type:note");
     expect(texts()).toEqual(["type:note"]);
-    await ui.act("search-query", "change", "");
-    await ui.act("search-syntax", "toggle", true);
+    await ui.act("library-search-input", "change", "");
+    await ui.act("search-guide-toggle", "toggle", true);
     expect(ui.text()).toContain("Repeat a filter to match either value");
     await ui.act("search-examples-dates", "select", 'after:"last week"');
-    expect(ui.get("search-query").props.value).toBe('after:"last week"');
+    expect(ui.get("library-search-input").props.value).toBe('after:"last week"');
     expect(texts()).toEqual(["type:note", 'after:"last week"']);
   });
 
   it("narrows to chosen sources, shows them as chips and repeats the search", async () => {
     const { ui } = await open();
-    await ui.act("search-query", "submit", "budget");
-    await ui.act("search-choose-sources");
-    await ui.act("source-picker-search", "change", "wik");
-    expect(ui.find("source-picker-mail")).toBeUndefined();
-    await ui.act("source-picker-search", "submit", "wik");
-    await ui.act("source-picker-search", "change", "");
-    await ui.act("source-picker-mail", "change", true);
+    await ui.act("library-search-input", "submit", "budget");
+    await ui.act("library-search-sources");
+    await ui.act("search-source-filter", "change", "wik");
+    expect(ui.find("search-source-option-mail")).toBeUndefined();
+    await ui.act("search-source-filter", "submit", "wik");
+    await ui.act("search-source-filter", "change", "");
+    await ui.act("search-source-option-mail", "change", true);
     await ui.act("source-picker-done");
     expect(ui.get("search-sources").props.items).toMatchObject([
       { id: "mail", title: "Example Mail", removable: true },
@@ -131,19 +131,19 @@ describe("search", () => {
 
   it("says when no source matches the picker’s own search", async () => {
     const { ui } = await open();
-    await ui.act("search-choose-sources");
-    await ui.act("source-picker-search", "change", "zzz");
+    await ui.act("library-search-sources");
+    await ui.act("search-source-filter", "change", "zzz");
     expect(ui.text()).toContain("No matching sources");
   });
 
   it("offers every source again when the chosen ones have nothing", async () => {
     library.on("POST", "/search", answer([]));
     const { ui } = await open();
-    await ui.act("search-query", "submit", "budget");
+    await ui.act("library-search-input", "submit", "budget");
     expect(ui.get("search-nothing").props.title).toBe("No results for “budget”");
     expect(ui.find("search-every-source")).toBeUndefined();
-    await ui.act("search-choose-sources");
-    await ui.act("source-picker-mail", "change", true);
+    await ui.act("library-search-sources");
+    await ui.act("search-source-option-mail", "change", true);
     await ui.act("search-every-source");
     expect(texts()).toEqual(["budget", "budget source:mail", "budget"]);
   });
@@ -153,15 +153,15 @@ describe("search", () => {
       answer(body.limit === 30 ? many(30) : [...many(35)].reverse()),
     );
     const { ui } = await open();
-    await ui.act("search-query", "submit", "budget");
+    await ui.act("library-search-input", "submit", "budget");
     expect(ui.get("search-results").props.title).toBe("First 30 results");
     ui.runtime.receive({ type: "event", seq: 50, node: ui.page.id, name: "reachEnd" });
     await ui.settle();
     const rows = ui.get("search-results").slots.get("children")!;
     expect(ui.get("search-results").props.title).toBe("35 results");
     expect(rows.slice(0, 2).map((row) => row.name)).toEqual([
-      "search-result-d0",
-      "search-result-d1",
+      "search-document-d0",
+      "search-document-d1",
     ]);
   });
 
@@ -171,11 +171,11 @@ describe("search", () => {
       return answer(many(30));
     });
     const { ui } = await open();
-    await ui.act("search-query", "submit", "budget");
+    await ui.act("library-search-input", "submit", "budget");
     ui.runtime.receive({ type: "event", seq: 50, node: ui.page.id, name: "reachEnd" });
     await ui.settle();
     expect(ui.find("search-more-failed")).toBeDefined();
-    expect(ui.find("search-result-d29")).toBeDefined();
+    expect(ui.find("search-document-d29")).toBeDefined();
   });
 
   it("explains a failed search in plain words and tries again", async () => {
@@ -183,12 +183,12 @@ describe("search", () => {
       throw refusal(429);
     });
     const { ui } = await open();
-    await ui.act("search-query", "submit", "budget");
-    expect(ui.get("search-failed").props.title).toContain("Wait a little");
+    await ui.act("library-search-input", "submit", "budget");
+    expect(ui.get("library-search-error").props.title).toContain("Wait a little");
     library.on("POST", "/search", answer([result("a")]));
     await ui.act("search-retry");
-    expect(ui.find("search-failed")).toBeUndefined();
-    expect(ui.find("search-result-a")).toBeDefined();
+    expect(ui.find("library-search-error")).toBeUndefined();
+    expect(ui.find("search-document-a")).toBeDefined();
   });
 
   it("ignores the answer to a search that was replaced", async () => {
@@ -199,20 +199,20 @@ describe("search", () => {
         : answer([result("fast")]),
     );
     const { ui } = await open();
-    await ui.act("search-query", "submit", "slow");
-    expect(ui.get("search-query").props.busy).toBe(true);
-    await ui.act("search-query", "submit", "quick");
+    await ui.act("library-search-input", "submit", "slow");
+    expect(ui.get("library-search-input").props.busy).toBe(true);
+    await ui.act("library-search-input", "submit", "quick");
     finish(answer([result("late")]));
     await ui.settle();
-    expect(ui.find("search-result-late")).toBeUndefined();
-    expect(ui.find("search-result-fast")).toBeDefined();
+    expect(ui.find("search-document-late")).toBeUndefined();
+    expect(ui.find("search-document-fast")).toBeDefined();
   });
 
   it("clears the results with the query", async () => {
     const { ui } = await open();
-    await ui.act("search-query", "submit", "budget");
-    await ui.act("search-query", "change", "");
-    expect(ui.find("search-result-a")).toBeUndefined();
+    await ui.act("library-search-input", "submit", "budget");
+    await ui.act("library-search-input", "change", "");
+    expect(ui.find("search-document-a")).toBeUndefined();
     expect(ui.find("search-suggestions")).toBeDefined();
   });
 
@@ -227,10 +227,10 @@ describe("search", () => {
       }),
     );
     const { ui } = await open();
-    await ui.act("search-query", "submit", "budget");
+    await ui.act("library-search-input", "submit", "budget");
     expect(ui.text()).not.toContain("1,774");
-    await ui.act("search-diagnostics", "change", true);
-    expect(ui.get("search-diagnostics").props.subtitle).toBe(
+    await ui.act("library-search-diagnostics", "change", true);
+    expect(ui.get("library-search-diagnostics").props.subtitle).toBe(
       "1,774 ms · 4 keyword matches · 50 semantic matches · example-embed",
     );
   });
@@ -244,7 +244,7 @@ describe("search", () => {
       name: undefined,
     }));
     const { ui } = await open();
-    await ui.act("search-query", "submit", "budget");
+    await ui.act("library-search-input", "submit", "budget");
     const pictures = ui.all().filter((node) => node.kind === "image");
     expect(pictures.map((node) => node.props)).toMatchObject([
       { asset: expect.stringContaining("preview"), aspectRatio: 1.5 },
@@ -274,14 +274,14 @@ describe("search", () => {
   it("explains why “me” finds nothing before the owner said who they are", async () => {
     library.on("POST", "/search", answer([], { notices: [{ level: "error", message: "x" }] }));
     const { ui } = await open();
-    await ui.act("search-query", "submit", "from:me");
+    await ui.act("library-search-input", "submit", "from:me");
     expect(ui.get("search-nothing").props.message).toContain("which person is you");
   });
 
   it("offers to add a source to an empty library", async () => {
     library.on("GET", "/admin/sources", { items: [] });
     const { app, ui } = await open();
-    expect(ui.find("search-query")).toBeUndefined();
+    expect(ui.find("library-search-input")).toBeUndefined();
     await ui.act("search-add-source");
     expect(app.nav.place).toBe("sources");
   });
@@ -290,7 +290,7 @@ describe("search", () => {
     const { app, ui } = await open();
     showSearch(app, "from:Maya");
     await ui.settle();
-    expect(ui.get("search-query").props.value).toBe("from:Maya");
+    expect(ui.get("library-search-input").props.value).toBe("from:Maya");
     expect(texts()).toEqual(["from:Maya"]);
   });
 });

@@ -375,7 +375,7 @@ export class DocumentScreen extends Screen {
         this.#failure
           ? ui.statusCard({
               key: "failure",
-              name: "document-failed",
+              name: "chat-document-error",
               kind: "failed",
               title: this.#failure,
               actions: ui.button({
@@ -384,7 +384,7 @@ export class DocumentScreen extends Screen {
                 onActivate: () => void this.#load(),
               }),
             })
-          : ui.skeleton({ key: "loading", shape: "text", count: 8 }),
+          : ui.skeleton({ key: "loading", name: "chat-document-loading", shape: "text", count: 8 }),
       );
     }
     const { document, facts } = loaded;
@@ -480,7 +480,7 @@ export class DocumentScreen extends Screen {
     return [
       original.length > 0 &&
         ui.button({
-          name: "document-open-original",
+          name: "chat-document-original",
           title: `Open in ${sourceName}`,
           symbol: "external",
           iconOnly: true,
@@ -579,7 +579,7 @@ export class DocumentScreen extends Screen {
           ? ui.text({ key: "no-text", tone: "secondary", text: "This document has no text." })
           : ui.richText({
               key: "body",
-              name: "document-body",
+              name: "chat-document-content",
               blocks: blocks.slice(0, this.#blockCount),
               onLink: (link) => this.#follow(link),
             }),
@@ -605,7 +605,7 @@ export class DocumentScreen extends Screen {
           },
         }),
       ui.stack(
-        { key: "body", name: "document-body", gap: "normal" },
+        { key: "body", name: "chat-document-content", gap: "normal" },
         segments
           .slice(this.#from, end)
           .map((segment, index) => this.#segment(document, segment, this.#from + index)),
@@ -632,7 +632,7 @@ export class DocumentScreen extends Screen {
       return (
         target &&
         ui.button({
-          name: `document-${name}-part-${place}`,
+          name: place === "start" ? `document-${name}-part` : `document-${name}-part-end`,
           title,
           style: "link",
           onActivate: () => this.#openPart(target.id),
@@ -675,7 +675,10 @@ export class DocumentScreen extends Screen {
       reply &&
         ui.text({
           key: "reply",
-          name: `document-reply-${index}`,
+          name:
+            reply.kind === "here"
+              ? `document-item-reply-${index}`
+              : `document-item-other-reply-${index}`,
           style: "caption",
           maxLines: 2,
           spans: this.#replySpans(document, segment),
@@ -728,7 +731,7 @@ export class DocumentScreen extends Screen {
       : [];
     return ui.text({
       key: "byline",
-      name: `document-author-${index}`,
+      name: `document-item-author-${index}`,
       spans: [...author, { text: notes.join(" · "), tone: "secondary" }],
       onLink: person ? (id) => openPerson(this.#app, id) : undefined,
     });

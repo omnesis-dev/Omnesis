@@ -56,7 +56,7 @@ export class SourcePicker extends Screen {
         }),
       },
       ui.searchField({
-        name: "source-picker-search",
+        name: "search-source-filter",
         value: this.#query,
         placeholder: "Find a source",
         focus: true,
@@ -77,7 +77,7 @@ export class SourcePicker extends Screen {
           {},
           types.map(({ type, name }) =>
             ui.checkRow({
-              name: `source-picker-${type}`,
+              name: `search-source-option-${type}`,
               title: name,
               icon: sourceIdentity(this.app, type).icon,
               value: this.selected().has(type),

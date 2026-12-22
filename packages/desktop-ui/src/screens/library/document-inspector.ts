@@ -118,7 +118,7 @@ function details(state: InspectorState): UiNode {
     }),
     ui.expander(
       {
-        name: "document-more-details",
+        name: "document-identifiers",
         title: "More details",
         icon: { symbol: "info" },
         expanded: state.moreDetails,
@@ -360,7 +360,7 @@ function connectionRow(state: InspectorState, list: string, link: Connection): U
       ? relationship(link.linkType)
       : `${app.formats.number(link.similarity, { style: "percent" })} similar`;
   return ui.row({
-    name: `document-${list}-${link.key}`,
+    name: `document-connection-${list}-${link.key}`,
     title: link.title || "Untitled",
     subtitle: [source?.name, how].filter(Boolean).join(" · "),
     icon: source?.icon ?? { symbol: "document" },

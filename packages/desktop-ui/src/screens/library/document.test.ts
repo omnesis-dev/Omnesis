@@ -91,12 +91,12 @@ describe("a document", () => {
       title: "Weekend plans",
       subtitle: "Chat · Conversation · 1 Mar 2026, 09:00",
     });
-    expect(ui.get("document-author-0").props.spans).toMatchObject([
+    expect(ui.get("document-item-author-0").props.spans).toMatchObject([
       { text: "Maya Reeves", link: "p-maya" },
       {},
       { text: "09:00" },
     ]);
-    expect(ui.get("document-author-1").props.spans).toMatchObject([
+    expect(ui.get("document-item-author-1").props.spans).toMatchObject([
       { text: "You" },
       {},
       { text: "09:05 · Edited" },
@@ -110,23 +110,23 @@ describe("a document", () => {
 
   it("opens the author of an item", async () => {
     const { ui } = await open();
-    await ui.act("document-author-0", "link", "p-maya");
+    await ui.act("document-item-author-0", "link", "p-maya");
     expect(ui.page.props.title).toBe("People");
   });
 
   it("follows a reply inside the document and into another one", async () => {
     library.on("GET", "/documents/doc-old", { ...chat, id: "doc-old", title: "Last week" });
     const { ui } = await open();
-    expect(ui.get("document-reply-1").props.spans).toMatchObject([
+    expect(ui.get("document-item-reply-1").props.spans).toMatchObject([
       { text: "In reply to Maya Reeves" },
       { text: " · Shall we walk?" },
     ]);
-    await ui.act("document-reply-1", "link", "reply");
+    await ui.act("document-item-reply-1", "link", "reply");
     expect(ui.find("document-linked-item")).toBeDefined();
-    expect(ui.get("document-reply-2").props.spans).toMatchObject([
+    expect(ui.get("document-item-other-reply-2").props.spans).toMatchObject([
       { text: "In reply to David Lin in Last week" },
     ]);
-    await ui.act("document-reply-2", "link", "reply");
+    await ui.act("document-item-other-reply-2", "link", "reply");
     expect(ui.page.props.title).toBe("Last week");
     expect(ui.text()).toContain("The original message isn’t available here.");
   });
@@ -134,9 +134,9 @@ describe("a document", () => {
   it("starts at the item a link names and offers what came before", async () => {
     const { ui } = await open("doc-1", "m3");
     expect(ui.find("document-linked-item")).toBeDefined();
-    expect(ui.find("document-author-0")).toBeUndefined();
+    expect(ui.find("document-item-author-0")).toBeUndefined();
     await ui.act("document-earlier");
-    expect(ui.find("document-author-0")).toBeDefined();
+    expect(ui.find("document-item-author-0")).toBeDefined();
     expect(ui.find("document-earlier")).toBeUndefined();
   });
 
@@ -168,7 +168,7 @@ describe("a document", () => {
       items: [{ ...items[0], end: content.length + 10 }],
     });
     const { ui } = await open();
-    expect(ui.get("document-body").kind).toBe("richText");
+    expect(ui.get("chat-document-content").kind).toBe("richText");
   });
 
   it("opens a link in the library when the document is there, and outside otherwise", async () => {
@@ -198,11 +198,11 @@ describe("a document", () => {
       method: "openUrl",
       params: { url: "https://example.org/other" },
     });
-    await ui.act("document-body", "link", "https://example.org/plan");
+    await ui.act("chat-document-content", "link", "https://example.org/plan");
     expect(ui.page.props.title).toBe("The plan");
     app.nav.back();
     await ui.settle();
-    await ui.act("document-body", "link", "javascript:alert(1)");
+    await ui.act("chat-document-content", "link", "javascript:alert(1)");
     expect(ui.calls.filter((call) => call.method === "openUrl")).toHaveLength(1);
   });
 
@@ -255,7 +255,7 @@ describe("a document", () => {
     const { ui } = await open();
     expect(ui.get("document-file-0").props.subtitle).toBe("1 kB · Skipped");
     expect(ui.get("document-file-2").props).toMatchObject({ external: true });
-    expect(ui.find("document-linked-from-file-a")).toBeUndefined();
+    expect(ui.find("document-connection-linked-from-file-a")).toBeUndefined();
     const tile = ui.get("document-attachment-file-a");
     expect(tile.props.detail).toBe("JPG · 2 kB");
     expect(tile.slots.get("children")![0]!.props.asset).toBeDefined();
@@ -303,7 +303,7 @@ describe("a document", () => {
     expect(ui.get("document-person-p1").props.subtitle).toBe("Sender · Recipient");
     expect(ui.text()).toContain("Mar 2026 – Apr 2026");
     expect(ui.text()).toContain("90% confident · Stated · Checked against the source · 2 Mar 2024");
-    expect(ui.get("document-similar-s1").props.subtitle).toBe("Chat · 91% similar");
+    expect(ui.get("document-connection-similar-s1").props.subtitle).toBe("Chat · 91% similar");
     expect(ui.text()).toContain("messages: 3");
     library.on("GET", "/documents/doc-1/annotations", () => {
       throw refusal(500);
@@ -353,7 +353,7 @@ describe("a document", () => {
 
   it("opens the original, and says when nothing here can", async () => {
     const { ui } = await open();
-    await ui.act("document-open-original");
+    await ui.act("chat-document-original");
     expect(ui.calls.at(-1)).toMatchObject({ params: { url: "https://chat.example.com/1" } });
   });
 
@@ -419,7 +419,7 @@ describe("a document", () => {
       throw refusal(404);
     });
     const { ui } = await open();
-    expect(ui.get("document-failed").props.title).toContain("may have been removed");
+    expect(ui.get("chat-document-error").props.title).toContain("may have been removed");
     library.on("GET", "/documents/doc-1", plain({ content: "" }));
     await ui.act("document-retry");
     expect(ui.text()).toContain("This document has no text.");
