@@ -46,6 +46,8 @@ packages/providers/*   one package per provider (google, apple, notion, whatsapp
 packages/tailnet-helper/ the Go program a gateway runs, once its owner turns on its own Tailscale device, to join its owner's Tailscale network as its own device and forward tailnet and public-address requests to a private socket; the gateway side is `packages/gateway/src/tailscale-embed/`; build it with `npm run tailnet-helper:build`
 packages/watch/     the Watch V2 DSL, validator, runtime and compiler — standalone by contract, imports nothing from the gateway; the gateway hosts it through `packages/gateway/src/watch/`
 packages/agent-integration/ shared off-host integration runtime for OpenClaw and Hermes — transcript ingestion, subscription delivery, and scoped management tools
+packages/desktop-ui/   every screen of the Linux and Windows applications, as native-neutral nodes (read its `AGENTS.md`); `omnesis desktop ui` serves it
+desktop/               the native Linux (GTK 4) and Windows (WinUI 3) applications in C#, their end-to-end journeys, and `parity/`, which keeps them and macOS the same
 extension/             Chrome MV3 browser-capture extension — pairs as a `browser` device with a `write:web` token and pushes visited pages to the gateway-hosted `web` source; experimental Tell Omnesis notes and Find search require gateway `OMNESIS_EXPERIMENTAL=1` and use separately issued create-only and read credentials with independent capability discovery; store listing and privacy declarations under `extension/store/`, packaging in `extension/scripts/` (see docs/releasing.md); `extension/src/safari` is the same capture code built for Safari on iPhone, where it reaches the gateway only through the app (`npm --prefix extension run build:safari` writes the committed bundle under `ios/Sources/OmnesisSafariExtension/Resources/`)
 scripts/runtime/       assemble the compiled runtime and qualify installed gateways and collectors
 scripts/distribution/  package those archives for npm, Homebrew and Debian. Keep user setup in packages/cli/src/setup and scripts/install.sh.
@@ -364,6 +366,14 @@ Synthetic-data fixtures (cast, per-source fixtures, replay-agent scenarios, seed
 iOS-specific rules — XcodeGen, device deploy, the mandatory SwiftUI preview + snapshot self-critique loop, TestFlight — live in `ios/CLAUDE.md` (symlinked as `ios/AGENTS.md`). Read it before touching anything under `ios/`.
 
 On a host without Xcode (e.g. the Linux dev box), `scripts/ios-snapshot.sh` bridges the snapshot self-critique loop to a configured macOS build host: set `OMNESIS_EPIC_MACOS_HOST` (unset → a clear error, never a guessed alias), and it rsyncs your **uncommitted** `ios/` tree to a dedicated scratch checkout on the host (hard-fails if that path is the primary checkout or a `_work` runner clone), runs the snapshot suite over `ssh` with code-signing disabled, and rsyncs the PNGs back to `/tmp/omnesis-snapshots/` for you to `Read`. See `ios/AGENTS.md` → "Bridging the snapshot loop from a non-macOS box".
+
+## Desktop applications: one change, three systems
+
+macOS is a SwiftUI application (`macos-experimental/`). Linux (GTK) and Windows (WinUI) are native shells in
+`desktop/` that draw the screens of `packages/desktop-ui`. A change to what one of them does or says is made
+in all of them, in the same pull request. `npm run desktop:parity` compares them and runs on every pull
+request; read `desktop/parity/README.md` before you change either side, and do not write a note there to
+avoid the work: a `pending` note blocks the next release.
 
 ## Portal development workflow
 
