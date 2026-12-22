@@ -829,7 +829,7 @@ export class WhatsAppProvider implements Provider {
       // Reconstruct a minimal proto.IWebMessageInfo for downloadMediaMessage
       const fakeProto: proto.IWebMessageInfo = {
         key: {
-          remoteJid: msg.chatJid,
+          remoteJid: msg.addressJid ?? msg.chatJid,
           id: msg.id,
           fromMe: msg.fromMe,
         },
@@ -1537,10 +1537,11 @@ export class WhatsAppProvider implements Provider {
       // as `system` messages the normalizer already skips.
       if (type !== "notify" && type !== "append") return;
 
-      const stored = messages
-        .map((m) => extractMessage(m))
-        .filter((m): m is NonNullable<typeof m> => m !== null);
-      this.store.addMessages(stored);
+      const stored = this.store.addMessages(
+        messages
+          .map((m) => extractMessage(m))
+          .filter((m): m is NonNullable<typeof m> => m !== null),
+      );
 
       // Grab fresh media now, while the sender's upload is freshest and the CDN
       // blob is guaranteed present — so the drain reads cached bytes instead of

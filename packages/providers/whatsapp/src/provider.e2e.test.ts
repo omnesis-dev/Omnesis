@@ -1935,6 +1935,46 @@ describe("Identity Capture", () => {
     expect(store.lidPhoneMap.get(LID_BARE)).toBe(LID_PHONE);
   });
 
+  test("history re-sent under the phone JID after a new link joins the live chat", async () => {
+    const { emitter, source } = await createConnectedProvider();
+    const phoneJid = "12025550123@s.whatsapp.net";
+    const at = Date.parse("2026-03-02T12:00:00Z") / 1000;
+    const live = { id: "live-1", timestamp: at, text: "see you at six" };
+    emitter.emit(
+      "messages.upsert",
+      makeMessageUpsertEvent([makeWAMessage({ ...live, remoteJid: LID_SENDER })]),
+    );
+    const first = await source.sync(null);
+    expect(first.documents.map((d) => d.externalId)).toEqual([`${LID_SENDER}:2026-03-02`]);
+
+    emitter.emit(
+      "messaging-history.set",
+      makeHistorySyncEvent({
+        chats: [{ id: phoneJid, name: "Maya Reeves" }],
+        lidPnMappings: [{ lid: LID_SENDER, pn: "12025550123:0@s.whatsapp.net" }],
+        messages: [
+          makeWAMessage({ ...live, remoteJid: phoneJid }),
+          makeWAMessage({
+            id: "older-1",
+            timestamp: at - 60,
+            text: "are you coming",
+            remoteJid: phoneJid,
+          }),
+        ],
+        isLatest: true,
+      }),
+    );
+    const second = await source.sync(first.cursor);
+    expect(second.documents.map((d) => d.externalId)).toEqual([`${LID_SENDER}:2026-03-02`]);
+    expect(second.documents[0].content.match(/see you at six/g)).toHaveLength(1);
+    expect(second.documents[0].content).toContain("are you coming");
+    expect(second.deletedExternalIds).toEqual([]);
+    // A revoke naming either id removes the one stored copy.
+    emitter.emit("messages.delete", { keys: [{ id: "live-1", remoteJid: phoneJid }] });
+    const third = await source.sync(second.cursor);
+    expect(third.documents[0].content).not.toContain("see you at six");
+  });
+
   test("end-to-end: lid-only roster member gets its phone via bulk backfill", async () => {
     const { emitter, source, store } = await createConnectedProvider({
       accountId: "+12025559999",
