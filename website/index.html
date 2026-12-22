@@ -3127,39 +3127,66 @@
       /* ================================================================
        DATA SHOWCASE — what Omnesis can know (#sources)
        ================================================================ */
+      /* Three wide cards carry the longest lists, so every row fills and the
+         short cards beside them keep no empty space. */
       .data-grid {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 14px;
+        grid-auto-flow: row dense;
+        gap: 16px;
         margin-top: 48px;
       }
-      .data-card {
-        display: flex;
-        flex-direction: column;
-        background: var(--bg-card);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 20px 20px 18px;
-        transition: border-color 0.2s;
-      }
-      .data-card:hover {
-        border-color: var(--text-muted);
-      }
       /* Per-card hue set via --dc on the element. */
+      .data-card {
+        --wash: 7%;
+        display: grid;
+        grid-template-columns: 36px minmax(0, 1fr);
+        column-gap: 12px;
+        align-content: start;
+        background:
+          linear-gradient(
+            180deg,
+            color-mix(in srgb, var(--dc) var(--wash), transparent),
+            transparent 110px
+          ),
+          var(--bg-card);
+        border: 1px solid color-mix(in srgb, var(--dc) 14%, var(--border));
+        border-radius: 16px;
+        padding: 22px;
+        transition:
+          border-color 0.2s,
+          box-shadow 0.2s;
+      }
+      :root[data-theme="light"] .data-card {
+        --wash: 4%;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+      }
+      .data-card--wide {
+        grid-column: span 2;
+      }
+      @media (hover: hover) {
+        .data-card:hover,
+        :root[data-theme="light"] .data-card:hover {
+          border-color: color-mix(in srgb, var(--dc) 50%, var(--border));
+          box-shadow: 0 8px 28px -14px color-mix(in srgb, var(--dc) 45%, transparent);
+        }
+      }
+      .data-card > :not(.data-icon, h3) {
+        grid-column: 1 / -1;
+      }
       .data-icon {
-        width: 34px;
-        height: 34px;
-        border-radius: 9px;
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
         display: flex;
         align-items: center;
         justify-content: center;
-        margin-bottom: 12px;
         color: var(--dc);
-        background: color-mix(in srgb, var(--dc) 13%, transparent);
+        background: color-mix(in srgb, var(--dc) 15%, transparent);
       }
       .data-icon svg {
-        width: 18px;
-        height: 18px;
+        width: 19px;
+        height: 19px;
         stroke: currentColor;
         fill: none;
         stroke-width: 2;
@@ -3167,42 +3194,73 @@
         stroke-linejoin: round;
       }
       .data-card h3 {
-        font-size: 15.5px;
+        align-self: center;
+        font-size: 17px;
         font-weight: 600;
+        line-height: 1.25;
         letter-spacing: -0.01em;
       }
       .data-card > p {
-        margin: 5px 0 13px;
-        font-size: 13.5px;
-        line-height: 1.55;
+        margin: 12px 0 16px;
+        max-width: 72ch;
+        text-wrap: pretty;
+        font-size: 14px;
+        line-height: 1.5;
         color: var(--text-secondary);
       }
-      /* Chips pin to the card's bottom edge so rows share a baseline. */
       .data-tags {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
-        margin-top: auto;
+        gap: 8px;
       }
       .data-tag {
-        font-size: 11.5px;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-height: 32px;
+        padding: 5px 12px 5px 9px;
+        font-size: 13px;
         font-weight: 500;
-        padding: 2px 10px;
-        border: 1px solid var(--border-subtle);
-        border-radius: 999px;
-        color: var(--text-muted);
+        line-height: 1.3;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        color: var(--text-primary);
         background: var(--surface-raised);
-        white-space: nowrap;
       }
-      /* Sits between two chip rows: networks reached through another app. */
+      /* "And more": not a source of its own, so no icon and no fill. */
+      .data-tag--more {
+        padding-inline: 12px;
+        border-style: dashed;
+        color: var(--text-secondary);
+        background: transparent;
+      }
+      .data-tag picture {
+        display: flex;
+        flex: none;
+      }
+      .data-tag img {
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+        object-fit: contain;
+      }
+      /* One pill, many marks: they flow with the label when it wraps. */
+      .data-tag--banks {
+        flex-wrap: wrap;
+        gap: 5px;
+        padding-left: 12px;
+      }
+      .data-tag-icons {
+        display: contents;
+      }
+      /* Introduces the chips of networks reached through another app. */
       .data-via {
-        margin: 12px 0 7px;
-        font-size: 11.5px;
+        margin: 16px 0 10px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+        font-size: 13px;
         font-weight: 500;
-        color: var(--text-muted);
-      }
-      .data-via + .data-tags {
-        margin-top: 0;
+        color: var(--text-secondary);
       }
       .data-foot {
         margin-top: 36px;
@@ -3224,19 +3282,18 @@
       }
       @media (max-width: 600px) {
         .data-grid {
-          gap: 10px;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
           margin-top: 36px;
         }
+        .data-card--wide {
+          grid-column: auto;
+        }
         .data-card {
-          padding: 14px 14px 13px;
+          padding: 18px;
         }
         .data-card > p {
-          font-size: 12.5px;
-        }
-        /* A long chip wraps instead of running past its narrow card. */
-        .data-tag {
-          white-space: normal;
-          border-radius: 12px;
+          margin: 10px 0 14px;
         }
       }
 
@@ -4123,6 +4180,22 @@
                   <img
                     width="24"
                     height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM1ODY1RjIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMjIgNy04Ljk5MSA1LjcyN2EyIDIgMCAwIDEtMi4wMDkgMEwyIDciLz48cmVjdCB4PSIyIiB5PSI0IiB3aWR0aD0iMjAiIGhlaWdodD0iMTYiIHJ4PSIyIi8+PC9zdmc+"
+                    alt="IMAP Email"
+                    title="IMAP Email"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxNEI4QTYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cG9seWxpbmUgcG9pbnRzPSIyMiAxMiAxNiAxMiAxNCAxNSAxMCAxNSA4IDEyIDIgMTIiLz48cGF0aCBkPSJNNS40NSA1LjExIDIgMTJ2NmEyIDIgMCAwIDAgMiAyaDE2YTIgMiAwIDAgMCAyLTJ2LTZsLTMuNDUtNi44OUEyIDIgMCAwIDAgMTYuNzYgNEg3LjI0YTIgMiAwIDAgMC0xLjc5IDEuMTF6Ii8+PC9zdmc+"
+                    alt="Maildir"
+                    title="Maildir"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
                     src="https://static.whatsapp.net/rsrc.php/y1/r/FJbTMJqMap7.svg"
                     alt="WhatsApp"
                     title="WhatsApp"
@@ -4134,6 +4207,78 @@
                     src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzNEM3NTkiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMjIgMTdhMiAyIDAgMCAxLTIgMkg2LjgyOGEyIDIgMCAwIDAtMS40MTQuNTg2bC0yLjIwMiAyLjIwMkEuNzEuNzEgMCAwIDEgMiAyMS4yODZWNWEyIDIgMCAwIDEgMi0yaDE2YTIgMiAwIDAgMSAyIDJ6Ii8+PC9zdmc+"
                     alt="Apple iMessage"
                     title="Apple iMessage"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSIjMkFBQkVFIiBkPSJNMi42IDExLjEgMjAuNCAzLjdjLjktLjQgMS44LjQgMS42IDEuM2wtMy4yIDE1Yy0uMiAxLTEuMyAxLjQtMi4xLjhsLTQuNi0zLjQtMi40IDIuM2MtLjQuNC0xLjEuMS0xLjEtLjV2LTMuNmw4LTcuMy05LjggNi4xLTQuMi0xLjRjLS45LS4zLS45LTEuNiAwLTEuOVoiLz48L3N2Zz4="
+                    alt="Telegram"
+                    title="Telegram"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjIuOCAxMjIuOCI+PHBhdGggZmlsbD0iI0UwMUU1QSIgZD0iTTI1LjggNzcuNmMwIDcuMS01LjggMTIuOS0xMi45IDEyLjlTMCA4NC43IDAgNzcuNnM1LjgtMTIuOSAxMi45LTEyLjloMTIuOXYxMi45em02LjUgMGMwLTcuMSA1LjgtMTIuOSAxMi45LTEyLjlzMTIuOSA1LjggMTIuOSAxMi45djMyLjNjMCA3LjEtNS44IDEyLjktMTIuOSAxMi45cy0xMi45LTUuOC0xMi45LTEyLjlWNzcuNnoiLz48cGF0aCBmaWxsPSIjMzZDNUYwIiBkPSJNNDUuMiAyNS44Yy03LjEgMC0xMi45LTUuOC0xMi45LTEyLjlTMzguMSAwIDQ1LjIgMHMxMi45IDUuOCAxMi45IDEyLjl2MTIuOUg0NS4yem0wIDYuNWM3LjEgMCAxMi45IDUuOCAxMi45IDEyLjlzLTUuOCAxMi45LTEyLjkgMTIuOUgxMi45QzUuOCA1OC4xIDAgNTIuMyAwIDQ1LjJzNS44LTEyLjkgMTIuOS0xMi45aDMyLjN6Ii8+PHBhdGggZmlsbD0iIzJFQjY3RCIgZD0iTTk3IDQ1LjJjMC03LjEgNS44LTEyLjkgMTIuOS0xMi45czEyLjkgNS44IDEyLjkgMTIuOS01LjggMTIuOS0xMi45IDEyLjlIOTdWNDUuMnptLTYuNSAwYzAgNy4xLTUuOCAxMi45LTEyLjkgMTIuOXMtMTIuOS01LjgtMTIuOS0xMi45VjEyLjlDNjQuNyA1LjggNzAuNSAwIDc3LjYgMHMxMi45IDUuOCAxMi45IDEyLjl2MzIuM3oiLz48cGF0aCBmaWxsPSIjRUNCMjJFIiBkPSJNNzcuNiA5N2M3LjEgMCAxMi45IDUuOCAxMi45IDEyLjlzLTUuOCAxMi45LTEyLjkgMTIuOS0xMi45LTUuOC0xMi45LTEyLjlWOTdoMTIuOXptMC02LjVjLTcuMSAwLTEyLjktNS44LTEyLjktMTIuOXM1LjgtMTIuOSAxMi45LTEyLjloMzIuM2M3LjEgMCAxMi45IDUuOCAxMi45IDEyLjlzLTUuOCAxMi45LTEyLjkgMTIuOUg3Ny42eiIvPjwvc3ZnPg=="
+                    alt="Slack"
+                    title="Slack"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzU4NjVGMiI+PHBhdGggZD0iTTIwLjMxNyA0LjM2OThhMTkuNzkxMyAxOS43OTEzIDAgMDAtNC44ODUxLTEuNTE1Mi4wNzQxLjA3NDEgMCAwMC0uMDc4NS4wMzcxYy0uMjExLjM3NTMtLjQ0NDcuODY0OC0uNjA4MyAxLjI0OTUtMS44NDQ3LS4yNzYyLTMuNjgtLjI3NjItNS40ODY4IDAtLjE2MzYtLjM5MzMtLjQwNTgtLjg3NDItLjYxNzctMS4yNDk1YS4wNzcuMDc3IDAgMDAtLjA3ODUtLjAzNyAxOS43MzYzIDE5LjczNjMgMCAwMC00Ljg4NTIgMS41MTUuMDY5OS4wNjk5IDAgMDAtLjAzMjEuMDI3N0MuNTMzNCA5LjA0NTgtLjMxOSAxMy41Nzk5LjA5OTIgMTguMDU3OGEuMDgyNC4wODI0IDAgMDAuMDMxMi4wNTYxYzIuMDUyOCAxLjUwNzYgNC4wNDEzIDIuNDIyOCA1Ljk5MjkgMy4wMjk0YS4wNzc3LjA3NzcgMCAwMC4wODQyLS4wMjc2Yy40NjE2LS42MzA0Ljg3MzEtMS4yOTUyIDEuMjI2LTEuOTk0MmEuMDc2LjA3NiAwIDAwLS4wNDE2LS4xMDU3Yy0uNjUyOC0uMjQ3Ni0xLjI3NDMtLjU0OTUtMS44NzIyLS44OTIzYS4wNzcuMDc3IDAgMDEtLjAwNzYtLjEyNzdjLjEyNTgtLjA5NDMuMjUxNy0uMTkyMy4zNzE4LS4yOTE0YS4wNzQzLjA3NDMgMCAwMS4wNzc2LS4wMTA1YzMuOTI3OCAxLjc5MzMgOC4xOCAxLjc5MzMgMTIuMDYxNCAwYS4wNzM5LjA3MzkgMCAwMS4wNzg1LjAwOTVjLjEyMDIuMDk5LjI0Ni4xOTgxLjM3MjguMjkyNGEuMDc3LjA3NyAwIDAxLS4wMDY2LjEyNzYgMTIuMjk4NiAxMi4yOTg2IDAgMDEtMS44NzMuODkxNC4wNzY2LjA3NjYgMCAwMC0uMDQwNy4xMDY3Yy4zNjA0LjY5OC43NzE5IDEuMzYyOCAxLjIyNSAxLjk5MzJhLjA3Ni4wNzYgMCAwMC4wODQyLjAyODZjMS45NjEtLjYwNjcgMy45NDk1LTEuNTIxOSA2LjAwMjMtMy4wMjk0YS4wNzcuMDc3IDAgMDAuMDMxMy0uMDU1MmMuNTAwNC01LjE3Ny0uODM4Mi05LjY3MzktMy41NDg1LTEzLjY2MDRhLjA2MS4wNjEgMCAwMC0uMDMxMi0uMDI4NnpNOC4wMiAxNS4zMzEyYy0xLjE4MjUgMC0yLjE1NjktMS4wODU3LTIuMTU2OS0yLjQxOSAwLTEuMzMzMi45NTU1LTIuNDE4OSAyLjE1Ny0yLjQxODkgMS4yMTA4IDAgMi4xNzU3IDEuMDk1MiAyLjE1NjggMi40MTkgMCAxLjMzMzItLjk1NTUgMi40MTg5LTIuMTU2OSAyLjQxODl6bTcuOTc0OCAwYy0xLjE4MjUgMC0yLjE1NjktMS4wODU3LTIuMTU2OS0yLjQxOSAwLTEuMzMzMi45NTU0LTIuNDE4OSAyLjE1NjktMi40MTg5IDEuMjEwOCAwIDIuMTc1NyAxLjA5NTIgMi4xNTY4IDIuNDE5IDAgMS4zMzMyLS45NDYgMi40MTg5LTIuMTU2OCAyLjQxODlaIi8+PC9zdmc+"
+                    alt="Discord"
+                    title="Discord"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAyNCIgaGVpZ2h0PSIxMDI0IiB2aWV3Qm94PSIwIDAgMTAyNCAxMDI0IiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxyZWN0IHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiIHJ4PSIyODgiIGZpbGw9IiNFREZDNDciLz48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTI0MyAzMzhDMzA5LjE2NiAzMzggMzYyIDM5MC45NjggMzYyIDQ1OFY1NjZDMzYyIDYwOC43MTkgMzQwLjU0IDY0NS43MjQgMzA3Ljg0OSA2NjYuOTQ5TDMwOCA2NjdDMzI1Ljk1NCA2NzMuMTE5IDM0Ni42MDkgNjc4IDM3OCA2NzhIMzg0TDM2NCA3NDJIMzU2QzI5NC4zMDggNzQyIDI3MS42NDIgNzE2IDIwOSA3MTZIMjAxTDIxMS43MTYgNjgxLjkwMUMxNjAuOTM3IDY2OC4yNTggMTI0IDYyMi4wNDUgMTI0IDU2NlY0NThDMTI0IDM5MC45NjggMTc2LjgzOCAzMzggMjQzIDMzOFpNMjQzIDQwM0MyMTIuNTM4IDQwMyAxODkgNDI2LjU3NCAxODkgNDU3VjU2N0MxODkgNTk3LjQyNiAyMTIuNTM4IDYyMSAyNDMgNjIxQzI3My40NjcgNjIxIDI5NyA1OTcuNDI2IDI5NyA1NjdWNDU3QzI5NyA0MjYuNTc0IDI3My40NjcgNDAzIDI0MyA0MDNaIiBmaWxsPSIjMEEwQTBDIi8+PHBhdGggZD0iTTQ1OCA1NjdDNDU4IDU5Ny4zOSA0ODEuNTMzIDYyMSA1MTIgNjIxQzU0Mi40NjIgNjIxIDU2NiA1OTcuMzkgNTY2IDU2N1YzNDZINjMxVjU2NkM2MzEgNjMyLjk1NCA1NzguMTYyIDY4NiA1MTIgNjg2QzQ0NS44MzQgNjg2IDM5MyA2MzIuOTU0IDM5MyA1NjZWMzQ2SDQ1OFY1NjdaIiBmaWxsPSIjMEEwQTBDIi8+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik03ODEgMzM4Qzg0Ny4xNjYgMzM4IDkwMCAzOTAuOTY4IDkwMCA0NThWNTY2QzkwMCA2MzMuMDMyIDg0Ny4xNjYgNjg2IDc4MSA2ODZDNzE0LjgzOCA2ODYgNjYyIDYzMy4wMzIgNjYyIDU2NlY0NThDNjYyIDM5MC45NjggNzE0LjgzOCAzMzggNzgxIDMzOFpNNzgxIDQwM0M3NTAuNTM4IDQwMyA3MjcgNDI2LjU3NCA3MjcgNDU3VjU2N0M3MjcgNTk3LjQyNiA3NTAuNTM4IDYyMSA3ODEgNjIxQzgxMS40NjcgNjIxIDgzNSA1OTcuNDI2IDgzNSA1NjdWNDU3QzgzNSA0MjYuNTc0IDgxMS40NjcgNDAzIDc4MSA0MDNaIiBmaWxsPSIjMEEwQTBDIi8+PC9zdmc+"
+                    alt="Quo"
+                    title="Quo"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiM0QTNGRDYiLz48cGF0aCBmaWxsPSIjQTlBM0YwIiBkPSJNMzAgMTBoMThhNiA2IDAgMCAxIDYgNnY5YTYgNiAwIDAgMS02IDZoLTF2NWwtNi01SDMwYTYgNiAwIDAgMS02LTZ2LTlhNiA2IDAgMCAxIDYtNnoiLz48cGF0aCBmaWxsPSIjRkZGRkZGIiBkPSJNMTQgMjRoMjRhNiA2IDAgMCAxIDYgNnYxMmE2IDYgMCAwIDEtNiA2SDI2bC04IDd2LTdoLTRhNiA2IDAgMCAxLTYtNlYzMGE2IDYgMCAwIDEgNi02eiIvPjxwYXRoIGZpbGw9IiM0QTNGRDYiIGQ9Ik0xNiAzMmgyMHYzSDE2em0wIDZoMTN2M0gxNnoiLz48L3N2Zz4="
+                    alt="Beeper"
+                    title="Beeper"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="https://www.google.com/s2/favicons?domain=instagram.com&amp;sz=128"
+                    alt="Instagram"
+                    title="Instagram"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="https://www.google.com/s2/favicons?domain=messenger.com&amp;sz=128"
+                    alt="Messenger"
+                    title="Messenger"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMyRDZDREYiLz48cGF0aCBmaWxsPSIjRkZGRkZGIiBkPSJNMTQgMTZoMjZhNiA2IDAgMCAxIDYgNnYxMmE2IDYgMCAwIDEtNiA2SDI2bC04IDd2LTdoLTRhNiA2IDAgMCAxLTYtNlYyMmE2IDYgMCAwIDEgNi02eiIvPjxwYXRoIGZpbGw9IiNCRkQ0RjgiIGQ9Ik00OSAyNmgxYTYgNiAwIDAgMSA2IDZ2MTBhNiA2IDAgMCAxLTYgNmgtMnY2bC03LTZoLTlhNiA2IDAgMCAxLTUtM2gxM2E5IDkgMCAwIDAgOS05eiIvPjwvc3ZnPg=="
+                    alt="LinkedIn"
+                    title="LinkedIn"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="https://www.google.com/s2/favicons?domain=x.com&amp;sz=128"
+                    alt="X"
+                    title="X"
                     loading="lazy"
                   />
                   <img
@@ -4179,9 +4324,17 @@
                   <img
                     width="24"
                     height="24"
-                    src="https://www.granola.ai/favicon/apple-touch-icon.png"
+                    src="https://www.google.com/s2/favicons?domain=granola.ai&amp;sz=128"
                     alt="Granola"
                     title="Granola"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM0QjU1NjMiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMiAxMHYzIi8+PHBhdGggZD0iTTYgNnYxMSIvPjxwYXRoIGQ9Ik0xMCAzdjE4Ii8+PHBhdGggZD0iTTE0IDh2NyIvPjxwYXRoIGQ9Ik0xOCA1djEzIi8+PHBhdGggZD0iTTIyIDEwdjMiLz48L3N2Zz4="
+                    alt="Plaud"
+                    title="Plaud"
                     loading="lazy"
                   />
                   <img
@@ -4206,6 +4359,14 @@
                     src="https://openai.gallerycdn.vsassets.io/extensions/openai/chatgpt/26.5818.41705/1787379434402/Microsoft.VisualStudio.Services.Icons.Default"
                     alt="Codex Sessions"
                     title="Codex Sessions"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="/media/antigravity.svg"
+                    alt="Antigravity Sessions"
+                    title="Antigravity Sessions"
                     loading="lazy"
                   />
                   <img
@@ -4275,6 +4436,22 @@
                   <img
                     width="24"
                     height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM2NDc0OEIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMjAgNWEyIDIgMCAwIDEgMiAydjdhMiAyIDAgMCAxLTIgMkg5YTIgMiAwIDAgMS0yLTJWNWEyIDIgMCAwIDEgMi0yaDIuNWExLjUgMS41IDAgMCAxIDEuMi42bC42LjhhMS41IDEuNSAwIDAgMCAxLjIuNnoiLz48cGF0aCBkPSJNMyA4LjI2OGEyIDIgMCAwIDAtMSAxLjczOFYxOWEyIDIgMCAwIDAgMiAyaDExYTIgMiAwIDAgMCAxLjczMi0xIi8+PC9zdmc+"
+                    alt="Local Files"
+                    title="Local Files"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/src-ui/src/apple-touch-icon.png"
+                    alt="Paperless-ngx"
+                    title="Paperless-ngx"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
                     src="https://www.google.com/chrome/static/images/favicons/android-icon-192x192.png"
                     alt="Chrome Bookmarks"
                     title="Chrome Bookmarks"
@@ -4318,6 +4495,14 @@
                     src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMwQTg0RkYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB3aWR0aD0iMTgiIGhlaWdodD0iMTgiIHg9IjMiIHk9IjMiIHJ4PSIyIiByeT0iMiIvPjxjaXJjbGUgY3g9IjkiIGN5PSI5IiByPSIyIi8+PHBhdGggZD0ibTIxIDE1LTMuMDg2LTMuMDg2YTIgMiAwIDAgMC0yLjgyOCAwTDYgMjEiLz48L3N2Zz4="
                     alt="Photos &amp; Screenshots"
                     title="Photos &amp; Screenshots"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3OTIgNzkyIj48cGF0aCBmaWxsPSIjRkEyOTIxIiBkPSJNMzc1LjQ4LDI2Ny42M2MzOC42NCwzNC4yMSw2OS43OCw3MC44Nyw4OS44MiwxMDUuNDJjMzQuNDItNjEuNTYsNTcuNDItMTM0LjcxLDU3LjcxLTE4MS4zIGMwLTAuMzMsMC0wLjYzLDAtMC45MWMwLTY4Ljk0LTY4Ljc3LTk1Ljc3LTEyOC4wMS05NS43N3MtMTI4LjAxLDI2LjgzLTEyOC4wMSw5NS43N2MwLDAuOTQsMCwyLjIsMCwzLjcyIEMzMDAuMDEsMjA5LjI0LDMzOS4xNSwyMzUuNDcsMzc1LjQ4LDI2Ny42M3oiLz48cGF0aCBmaWxsPSIjRUQ3OUI1IiBkPSJNMTY0LjcsNDU1LjYzYzI0LjE1LTI2Ljg3LDYxLjItNTUuOTksMTAzLjAxLTgwLjYxYzQ0LjQ4LTI2LjE4LDg4Ljk3LTQ0LjQ3LDEyOC4wMi01Mi44NCBjLTQ3LjkxLTUxLjc2LTExMC4zNy05Ni4yNC0xNTQuNi0xMTAuOTFjLTAuMzEtMC4xLTAuNi0wLjE5LTAuODYtMC4yOGMtNjUuNTctMjEuMy0xMTIuMzQsMzUuODEtMTMwLjY0LDkyLjE1IGMtMTguMyw1Ni4zNC0xNC4wNCwxMzAuMDQsNTEuNTMsMTUxLjM0QzE2Mi4wNSw0NTQuNzcsMTYzLjI1LDQ1NS4xNiwxNjQuNyw0NTUuNjN6Ii8+PHBhdGggZmlsbD0iI0ZGQjQwMCIgZD0iTTY4MS4wNywzMDIuMTljLTE4LjMtNTYuMzQtNjUuMDctMTEzLjQ1LTEzMC42NC05Mi4xNWMtMC45LDAuMjktMi4xLDAuNjgtMy41NCwxLjE1IGMtMy43NSwzNS45My0xNi42LDgxLjI3LTM1Ljk2LDEyNS43NmMtMjAuNTksNDcuMzItNDUuODQsODguMjctNzIuNTEsMTE4YzY5LjE4LDEzLjcyLDE0NS44NiwxMi45OCwxOTAuMjYtMS4xNCBjMC4zMS0wLjEsMC42LTAuMiwwLjg2LTAuMjhDNjk1LjExLDQzMi4yMiw2OTkuMzcsMzU4LjUyLDY4MS4wNywzMDIuMTl6Ii8+PHBhdGggZmlsbD0iIzFFODNGNyIgZD0iTTMzNi41NCw1MTAuNzFjLTExLjE1LTUwLjM5LTE0LjgtOTguMzYtMTAuNy0xMzguMDhjLTY0LjAzLDI5LjU3LTEyNS42Myw3NS4yMy0xNTMuMjYsMTEyLjc2IGMtMC4xOSwwLjI2LTAuMzcsMC41MS0wLjUzLDAuNzNjLTQwLjUyLDU1Ljc4LTAuNjYsMTE3LjkxLDQ3LjI3LDE1Mi43MmM0Ny45MiwzNC44MiwxMTkuMzMsNTMuNTQsMTU5Ljg2LTIuMjQgYzAuNTYtMC43NiwxLjMtMS43OCwyLjE5LTMuMDFDMzYzLjI4LDYwMi4zMiwzNDcuMDIsNTU4LjA4LDMzNi41NCw1MTAuNzF6Ii8+PHBhdGggZmlsbD0iIzE4QzI0OSIgZD0iTTYxNy41Nyw0ODIuNTJjLTM1LjMzLDcuNTQtODIuNDIsOS4zMy0xMzAuNzIsNC42NmMtNTEuMzctNC45Ni05OC4xMS0xNi4zMi0xMzQuNjMtMzIuNSBjOC4zMyw3MC4wMywzMi43MywxNDIuNzMsNTkuODgsMTgwLjZjMC4xOSwwLjI2LDAuMzcsMC41MSwwLjUzLDAuNzNjNDAuNTIsNTUuNzgsMTExLjkzLDM3LjA2LDE1OS44NiwyLjI0IGM0Ny45Mi0zNC44Miw4Ny43OS05Ni45NSw0Ny4yNy0xNTIuNzJDNjE5LjIsNDg0Ljc3LDYxOC40Niw0ODMuNzUsNjE3LjU3LDQ4Mi41MnoiLz48L3N2Zz4="
+                    alt="Immich"
+                    title="Immich"
                     loading="lazy"
                   />
                   <img
@@ -4403,7 +4588,15 @@
                   <img
                     width="24"
                     height="24"
-                    src="data:image/png;base64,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"
+                    src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cmVjdCB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSI1IiBmaWxsPSIjMTExMTExIi8+PGcgZmlsbD0iI0ZGRkZGRiI+PHBhdGggZD0iTTEyIDMuMDUgMjEuMiA4LjE1SDIuOHoiLz48cmVjdCB4PSIzLjQiIHk9IjkuMTUiIHdpZHRoPSIxNy4yIiBoZWlnaHQ9IjEuOCIgcng9Ii4zIi8+PHJlY3QgeD0iNS44IiB5PSIxMS44NSIgd2lkdGg9IjIuNCIgaGVpZ2h0PSI2LjEiIHJ4PSIuMyIvPjxyZWN0IHg9IjEwLjgiIHk9IjExLjg1IiB3aWR0aD0iMi40IiBoZWlnaHQ9IjYuMSIgcng9Ii4zIi8+PHJlY3QgeD0iMTUuOCIgeT0iMTEuODUiIHdpZHRoPSIyLjQiIGhlaWdodD0iNi4xIiByeD0iLjMiLz48cmVjdCB4PSIzLjQiIHk9IjE4Ljg1IiB3aWR0aD0iMTcuMiIgaGVpZ2h0PSIyLjEiIHJ4PSIuMyIvPjwvZz48L3N2Zz4="
+                    alt="Plaid"
+                    title="Plaid"
+                    loading="lazy"
+                  />
+                  <img
+                    width="24"
+                    height="24"
+                    src="/media/omnesis-logo.png"
                     alt="Omnesis Chat"
                     title="Omnesis Chat"
                     loading="lazy"
@@ -4430,7 +4623,7 @@
                   <span style="background: #d2a8ff; opacity: 1"></span>
                   <span style="background: #ffa657; opacity: 0.5"></span>
                 </div>
-                <div class="arch-caption">Supports 40+ sources</div>
+                <div class="arch-caption">Supports 50+ sources</div>
               </div>
             </div>
 
@@ -4826,13 +5019,49 @@
               <h3>Email</h3>
               <p>Every message you&#8217;ve sent or received &#8212; attachments included.</p>
               <div class="data-tags">
-                <span class="data-tag">Gmail</span>
-                <span class="data-tag">Outlook</span>
-                <span class="data-tag">Any IMAP mailbox</span>
-                <span class="data-tag">Maildir</span>
+                <span class="data-tag" data-icon="Gmail"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://fonts.gstatic.com/s/i/productlogos/gmail_2020q4/v10/192px.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Gmail</span
+                >
+                <span class="data-tag" data-icon="Outlook Email"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/Outlook-Icon-FY26?resMode=sharp2&amp;op_usm=1.5,0.65,15,0&amp;wid=128&amp;hei=128&amp;qlt=100&amp;fmt=png-alpha&amp;fit=constrain"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Outlook</span
+                >
+                <span class="data-tag" data-icon="IMAP Email"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM1ODY1RjIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMjIgNy04Ljk5MSA1LjcyN2EyIDIgMCAwIDEtMi4wMDkgMEwyIDciLz48cmVjdCB4PSIyIiB5PSI0IiB3aWR0aD0iMjAiIGhlaWdodD0iMTYiIHJ4PSIyIi8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Any IMAP mailbox</span
+                >
+                <span class="data-tag" data-icon="Maildir"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxNEI4QTYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cG9seWxpbmUgcG9pbnRzPSIyMiAxMiAxNiAxMiAxNCAxNSAxMCAxNSA4IDEyIDIgMTIiLz48cGF0aCBkPSJNNS40NSA1LjExIDIgMTJ2NmEyIDIgMCAwIDAgMiAyaDE2YTIgMiAwIDAgMCAyLTJ2LTZsLTMuNDUtNi44OUEyIDIgMCAwIDAgMTYuNzYgNEg3LjI0YTIgMiAwIDAgMC0xLjc5IDEuMTF6Ii8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Maildir</span
+                >
               </div>
             </div>
-            <div class="data-card" style="--dc: var(--color-chat)">
+            <div class="data-card data-card--wide" style="--dc: var(--color-chat)">
               <div class="data-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" /></svg>
               </div>
@@ -4841,21 +5070,120 @@
                 Group chats, text messages, voice notes, and the plans you actually made in them.
               </p>
               <div class="data-tags">
-                <span class="data-tag">WhatsApp</span>
-                <span class="data-tag">iMessage + SMS</span>
-                <span class="data-tag">Telegram</span>
-                <span class="data-tag">Slack</span>
-                <span class="data-tag">Discord</span>
-                <span class="data-tag">Quo</span>
+                <span class="data-tag" data-icon="WhatsApp"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://static.whatsapp.net/rsrc.php/y1/r/FJbTMJqMap7.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >WhatsApp</span
+                >
+                <span class="data-tag" data-icon="Apple iMessage"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzNEM3NTkiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMjIgMTdhMiAyIDAgMCAxLTIgMkg2LjgyOGEyIDIgMCAwIDAtMS40MTQuNTg2bC0yLjIwMiAyLjIwMkEuNzEuNzEgMCAwIDEgMiAyMS4yODZWNWEyIDIgMCAwIDEgMi0yaDE2YTIgMiAwIDAgMSAyIDJ6Ii8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >iMessage + SMS</span
+                >
+                <span class="data-tag" data-icon="Telegram"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSIjMkFBQkVFIiBkPSJNMi42IDExLjEgMjAuNCAzLjdjLjktLjQgMS44LjQgMS42IDEuM2wtMy4yIDE1Yy0uMiAxLTEuMyAxLjQtMi4xLjhsLTQuNi0zLjQtMi40IDIuM2MtLjQuNC0xLjEuMS0xLjEtLjV2LTMuNmw4LTcuMy05LjggNi4xLTQuMi0xLjRjLS45LS4zLS45LTEuNiAwLTEuOVoiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Telegram</span
+                >
+                <span class="data-tag" data-icon="Slack"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjIuOCAxMjIuOCI+PHBhdGggZmlsbD0iI0UwMUU1QSIgZD0iTTI1LjggNzcuNmMwIDcuMS01LjggMTIuOS0xMi45IDEyLjlTMCA4NC43IDAgNzcuNnM1LjgtMTIuOSAxMi45LTEyLjloMTIuOXYxMi45em02LjUgMGMwLTcuMSA1LjgtMTIuOSAxMi45LTEyLjlzMTIuOSA1LjggMTIuOSAxMi45djMyLjNjMCA3LjEtNS44IDEyLjktMTIuOSAxMi45cy0xMi45LTUuOC0xMi45LTEyLjlWNzcuNnoiLz48cGF0aCBmaWxsPSIjMzZDNUYwIiBkPSJNNDUuMiAyNS44Yy03LjEgMC0xMi45LTUuOC0xMi45LTEyLjlTMzguMSAwIDQ1LjIgMHMxMi45IDUuOCAxMi45IDEyLjl2MTIuOUg0NS4yem0wIDYuNWM3LjEgMCAxMi45IDUuOCAxMi45IDEyLjlzLTUuOCAxMi45LTEyLjkgMTIuOUgxMi45QzUuOCA1OC4xIDAgNTIuMyAwIDQ1LjJzNS44LTEyLjkgMTIuOS0xMi45aDMyLjN6Ii8+PHBhdGggZmlsbD0iIzJFQjY3RCIgZD0iTTk3IDQ1LjJjMC03LjEgNS44LTEyLjkgMTIuOS0xMi45czEyLjkgNS44IDEyLjkgMTIuOS01LjggMTIuOS0xMi45IDEyLjlIOTdWNDUuMnptLTYuNSAwYzAgNy4xLTUuOCAxMi45LTEyLjkgMTIuOXMtMTIuOS01LjgtMTIuOS0xMi45VjEyLjlDNjQuNyA1LjggNzAuNSAwIDc3LjYgMHMxMi45IDUuOCAxMi45IDEyLjl2MzIuM3oiLz48cGF0aCBmaWxsPSIjRUNCMjJFIiBkPSJNNzcuNiA5N2M3LjEgMCAxMi45IDUuOCAxMi45IDEyLjlzLTUuOCAxMi45LTEyLjkgMTIuOS0xMi45LTUuOC0xMi45LTEyLjlWOTdoMTIuOXptMC02LjVjLTcuMSAwLTEyLjktNS44LTEyLjktMTIuOXM1LjgtMTIuOSAxMi45LTEyLjloMzIuM2M3LjEgMCAxMi45IDUuOCAxMi45IDEyLjlzLTUuOCAxMi45LTEyLjkgMTIuOUg3Ny42eiIvPjwvc3ZnPg=="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Slack</span
+                >
+                <span class="data-tag" data-icon="Discord"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzU4NjVGMiI+PHBhdGggZD0iTTIwLjMxNyA0LjM2OThhMTkuNzkxMyAxOS43OTEzIDAgMDAtNC44ODUxLTEuNTE1Mi4wNzQxLjA3NDEgMCAwMC0uMDc4NS4wMzcxYy0uMjExLjM3NTMtLjQ0NDcuODY0OC0uNjA4MyAxLjI0OTUtMS44NDQ3LS4yNzYyLTMuNjgtLjI3NjItNS40ODY4IDAtLjE2MzYtLjM5MzMtLjQwNTgtLjg3NDItLjYxNzctMS4yNDk1YS4wNzcuMDc3IDAgMDAtLjA3ODUtLjAzNyAxOS43MzYzIDE5LjczNjMgMCAwMC00Ljg4NTIgMS41MTUuMDY5OS4wNjk5IDAgMDAtLjAzMjEuMDI3N0MuNTMzNCA5LjA0NTgtLjMxOSAxMy41Nzk5LjA5OTIgMTguMDU3OGEuMDgyNC4wODI0IDAgMDAuMDMxMi4wNTYxYzIuMDUyOCAxLjUwNzYgNC4wNDEzIDIuNDIyOCA1Ljk5MjkgMy4wMjk0YS4wNzc3LjA3NzcgMCAwMC4wODQyLS4wMjc2Yy40NjE2LS42MzA0Ljg3MzEtMS4yOTUyIDEuMjI2LTEuOTk0MmEuMDc2LjA3NiAwIDAwLS4wNDE2LS4xMDU3Yy0uNjUyOC0uMjQ3Ni0xLjI3NDMtLjU0OTUtMS44NzIyLS44OTIzYS4wNzcuMDc3IDAgMDEtLjAwNzYtLjEyNzdjLjEyNTgtLjA5NDMuMjUxNy0uMTkyMy4zNzE4LS4yOTE0YS4wNzQzLjA3NDMgMCAwMS4wNzc2LS4wMTA1YzMuOTI3OCAxLjc5MzMgOC4xOCAxLjc5MzMgMTIuMDYxNCAwYS4wNzM5LjA3MzkgMCAwMS4wNzg1LjAwOTVjLjEyMDIuMDk5LjI0Ni4xOTgxLjM3MjguMjkyNGEuMDc3LjA3NyAwIDAxLS4wMDY2LjEyNzYgMTIuMjk4NiAxMi4yOTg2IDAgMDEtMS44NzMuODkxNC4wNzY2LjA3NjYgMCAwMC0uMDQwNy4xMDY3Yy4zNjA0LjY5OC43NzE5IDEuMzYyOCAxLjIyNSAxLjk5MzJhLjA3Ni4wNzYgMCAwMC4wODQyLjAyODZjMS45NjEtLjYwNjcgMy45NDk1LTEuNTIxOSA2LjAwMjMtMy4wMjk0YS4wNzcuMDc3IDAgMDAuMDMxMy0uMDU1MmMuNTAwNC01LjE3Ny0uODM4Mi05LjY3MzktMy41NDg1LTEzLjY2MDRhLjA2MS4wNjEgMCAwMC0uMDMxMi0uMDI4NnpNOC4wMiAxNS4zMzEyYy0xLjE4MjUgMC0yLjE1NjktMS4wODU3LTIuMTU2OS0yLjQxOSAwLTEuMzMzMi45NTU1LTIuNDE4OSAyLjE1Ny0yLjQxODkgMS4yMTA4IDAgMi4xNzU3IDEuMDk1MiAyLjE1NjggMi40MTkgMCAxLjMzMzItLjk1NTUgMi40MTg5LTIuMTU2OSAyLjQxODl6bTcuOTc0OCAwYy0xLjE4MjUgMC0yLjE1NjktMS4wODU3LTIuMTU2OS0yLjQxOSAwLTEuMzMzMi45NTU0LTIuNDE4OSAyLjE1NjktMi40MTg5IDEuMjEwOCAwIDIuMTc1NyAxLjA5NTIgMi4xNTY4IDIuNDE5IDAgMS4zMzMyLS45NDYgMi40MTg5LTIuMTU2OCAyLjQxODlaIi8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Discord</span
+                >
+                <span class="data-tag" data-icon="Quo"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAyNCIgaGVpZ2h0PSIxMDI0IiB2aWV3Qm94PSIwIDAgMTAyNCAxMDI0IiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxyZWN0IHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiIHJ4PSIyODgiIGZpbGw9IiNFREZDNDciLz48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTI0MyAzMzhDMzA5LjE2NiAzMzggMzYyIDM5MC45NjggMzYyIDQ1OFY1NjZDMzYyIDYwOC43MTkgMzQwLjU0IDY0NS43MjQgMzA3Ljg0OSA2NjYuOTQ5TDMwOCA2NjdDMzI1Ljk1NCA2NzMuMTE5IDM0Ni42MDkgNjc4IDM3OCA2NzhIMzg0TDM2NCA3NDJIMzU2QzI5NC4zMDggNzQyIDI3MS42NDIgNzE2IDIwOSA3MTZIMjAxTDIxMS43MTYgNjgxLjkwMUMxNjAuOTM3IDY2OC4yNTggMTI0IDYyMi4wNDUgMTI0IDU2NlY0NThDMTI0IDM5MC45NjggMTc2LjgzOCAzMzggMjQzIDMzOFpNMjQzIDQwM0MyMTIuNTM4IDQwMyAxODkgNDI2LjU3NCAxODkgNDU3VjU2N0MxODkgNTk3LjQyNiAyMTIuNTM4IDYyMSAyNDMgNjIxQzI3My40NjcgNjIxIDI5NyA1OTcuNDI2IDI5NyA1NjdWNDU3QzI5NyA0MjYuNTc0IDI3My40NjcgNDAzIDI0MyA0MDNaIiBmaWxsPSIjMEEwQTBDIi8+PHBhdGggZD0iTTQ1OCA1NjdDNDU4IDU5Ny4zOSA0ODEuNTMzIDYyMSA1MTIgNjIxQzU0Mi40NjIgNjIxIDU2NiA1OTcuMzkgNTY2IDU2N1YzNDZINjMxVjU2NkM2MzEgNjMyLjk1NCA1NzguMTYyIDY4NiA1MTIgNjg2QzQ0NS44MzQgNjg2IDM5MyA2MzIuOTU0IDM5MyA1NjZWMzQ2SDQ1OFY1NjdaIiBmaWxsPSIjMEEwQTBDIi8+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik03ODEgMzM4Qzg0Ny4xNjYgMzM4IDkwMCAzOTAuOTY4IDkwMCA0NThWNTY2QzkwMCA2MzMuMDMyIDg0Ny4xNjYgNjg2IDc4MSA2ODZDNzE0LjgzOCA2ODYgNjYyIDYzMy4wMzIgNjYyIDU2NlY0NThDNjYyIDM5MC45NjggNzE0LjgzOCAzMzggNzgxIDMzOFpNNzgxIDQwM0M3NTAuNTM4IDQwMyA3MjcgNDI2LjU3NCA3MjcgNDU3VjU2N0M3MjcgNTk3LjQyNiA3NTAuNTM4IDYyMSA3ODEgNjIxQzgxMS40NjcgNjIxIDgzNSA1OTcuNDI2IDgzNSA1NjdWNDU3QzgzNSA0MjYuNTc0IDgxMS40NjcgNDAzIDc4MSA0MDNaIiBmaWxsPSIjMEEwQTBDIi8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Quo</span
+                >
               </div>
               <div class="data-via">Via Beeper (experimental)</div>
               <div class="data-tags">
-                <span class="data-tag">Instagram</span>
-                <span class="data-tag">Messenger</span>
-                <span class="data-tag">LinkedIn</span>
-                <span class="data-tag">Signal</span>
-                <span class="data-tag">X</span>
-                <span class="data-tag">+ more networks</span>
+                <span class="data-tag" data-icon="Instagram"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://www.google.com/s2/favicons?domain=instagram.com&amp;sz=128"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Instagram</span
+                >
+                <span class="data-tag" data-icon="Messenger"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://www.google.com/s2/favicons?domain=messenger.com&amp;sz=128"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Messenger</span
+                >
+                <span class="data-tag" data-icon="LinkedIn"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMyRDZDREYiLz48cGF0aCBmaWxsPSIjRkZGRkZGIiBkPSJNMTQgMTZoMjZhNiA2IDAgMCAxIDYgNnYxMmE2IDYgMCAwIDEtNiA2SDI2bC04IDd2LTdoLTRhNiA2IDAgMCAxLTYtNlYyMmE2IDYgMCAwIDEgNi02eiIvPjxwYXRoIGZpbGw9IiNCRkQ0RjgiIGQ9Ik00OSAyNmgxYTYgNiAwIDAgMSA2IDZ2MTBhNiA2IDAgMCAxLTYgNmgtMnY2bC03LTZoLTlhNiA2IDAgMCAxLTUtM2gxM2E5IDkgMCAwIDAgOS05eiIvPjwvc3ZnPg=="
+                      alt=""
+                      loading="lazy" /></picture
+                  >LinkedIn</span
+                >
+                <span class="data-tag" data-icon="Signal"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiM0QTNGRDYiLz48cGF0aCBmaWxsPSIjQTlBM0YwIiBkPSJNMzAgMTBoMThhNiA2IDAgMCAxIDYgNnY5YTYgNiAwIDAgMS02IDZoLTF2NWwtNi01SDMwYTYgNiAwIDAgMS02LTZ2LTlhNiA2IDAgMCAxIDYtNnoiLz48cGF0aCBmaWxsPSIjRkZGRkZGIiBkPSJNMTQgMjRoMjRhNiA2IDAgMCAxIDYgNnYxMmE2IDYgMCAwIDEtNiA2SDI2bC04IDd2LTdoLTRhNiA2IDAgMCAxLTYtNlYzMGE2IDYgMCAwIDEgNi02eiIvPjxwYXRoIGZpbGw9IiM0QTNGRDYiIGQ9Ik0xNiAzMmgyMHYzSDE2em0wIDZoMTN2M0gxNnoiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Signal</span
+                >
+                <span class="data-tag" data-icon="X"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://www.google.com/s2/favicons?domain=x.com&amp;sz=128"
+                      alt=""
+                      loading="lazy" /></picture
+                  >X</span
+                >
+                <span class="data-tag data-tag--more">+ more networks</span>
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-note)">
@@ -4871,10 +5199,46 @@
               <h3>Notes</h3>
               <p>The ideas you wrote down somewhere &#8212; notes, pages, and drafts.</p>
               <div class="data-tags">
-                <span class="data-tag">Apple Notes</span>
-                <span class="data-tag">Notion</span>
-                <span class="data-tag">Obsidian</span>
-                <span class="data-tag">Omnesis Notes</span>
+                <span class="data-tag" data-icon="Apple Notes"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkNDMDAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTMuNCAySDZhMiAyIDAgMCAwLTIgMnYxNmEyIDIgMCAwIDAgMiAyaDEyYTIgMiAwIDAgMCAyLTJ2LTcuNCIvPjxwYXRoIGQ9Ik0yIDZoNCIvPjxwYXRoIGQ9Ik0yIDEwaDQiLz48cGF0aCBkPSJNMiAxNGg0Ii8+PHBhdGggZD0iTTIgMThoNCIvPjxwYXRoIGQ9Ik0yMS4zNzggNS42MjZhMSAxIDAgMSAwLTMuMDA0LTMuMDA0bC01LjAxIDUuMDEyYTIgMiAwIDAgMC0uNTA2Ljg1NGwtLjgzNyAyLjg3YS41LjUgMCAwIDAgLjYyLjYybDIuODctLjgzN2EyIDIgMCAwIDAgLjg1NC0uNTA2eiIvPjwvc3ZnPg=="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Apple Notes</span
+                >
+                <span class="data-tag" data-icon="Notion"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://www.notion.so/images/logo-ios.png"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Notion</span
+                >
+                <span class="data-tag" data-icon="Obsidian"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://obsidian.md/images/obsidian-logo-gradient.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Obsidian</span
+                >
+                <span class="data-tag" data-icon="Omnesis Notes"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="/media/omnesis-logo.png"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Omnesis Notes</span
+                >
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-file)">
@@ -4890,10 +5254,46 @@
                 Contracts, slides, scans, and spreadsheets &#8212; found by what&#8217;s in them.
               </p>
               <div class="data-tags">
-                <span class="data-tag">Google Drive</span>
-                <span class="data-tag">OneDrive</span>
-                <span class="data-tag">Local folders</span>
-                <span class="data-tag">Paperless-ngx</span>
+                <span class="data-tag" data-icon="Google Drive"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://www.gstatic.com/images/branding/productlogos/drive_2020q4/v10/192px.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Google Drive</span
+                >
+                <span class="data-tag" data-icon="OneDrive"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/OneDrive-Icon-FY26?resMode=sharp2&amp;op_usm=1.5,0.65,15,0&amp;wid=128&amp;hei=128&amp;qlt=100&amp;fmt=png-alpha&amp;fit=constrain"
+                      alt=""
+                      loading="lazy" /></picture
+                  >OneDrive</span
+                >
+                <span class="data-tag" data-icon="Local Files"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM2NDc0OEIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMjAgNWEyIDIgMCAwIDEgMiAydjdhMiAyIDAgMCAxLTIgMkg5YTIgMiAwIDAgMS0yLTJWNWEyIDIgMCAwIDEgMi0yaDIuNWExLjUgMS41IDAgMCAxIDEuMi42bC42LjhhMS41IDEuNSAwIDAgMCAxLjIuNnoiLz48cGF0aCBkPSJNMyA4LjI2OGEyIDIgMCAwIDAtMSAxLjczOFYxOWEyIDIgMCAwIDAgMiAyaDExYTIgMiAwIDAgMCAxLjczMi0xIi8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Local folders</span
+                >
+                <span class="data-tag" data-icon="Paperless-ngx"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/src-ui/src/apple-touch-icon.png"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Paperless-ngx</span
+                >
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-event)">
@@ -4908,9 +5308,36 @@
               <h3>Calendar</h3>
               <p>Where you were and what&#8217;s next &#8212; every event, going back years.</p>
               <div class="data-tags">
-                <span class="data-tag">Google Calendar</span>
-                <span class="data-tag">Apple Calendar</span>
-                <span class="data-tag">Outlook Calendar</span>
+                <span class="data-tag" data-icon="Google Calendar"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://www.gstatic.com/images/branding/productlogos/calendar_2020q4/v13/192px.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Google Calendar</span
+                >
+                <span class="data-tag" data-icon="Apple Calendar"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRjNCMzAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNOCAydjQiLz48cGF0aCBkPSJNMTYgMnY0Ii8+PHJlY3Qgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB4PSIzIiB5PSI0IiByeD0iMiIvPjxwYXRoIGQ9Ik0zIDEwaDE4Ii8+PHBhdGggZD0iTTggMTRoLjAxIi8+PHBhdGggZD0iTTEyIDE0aC4wMSIvPjxwYXRoIGQ9Ik0xNiAxNGguMDEiLz48cGF0aCBkPSJNOCAxOGguMDEiLz48cGF0aCBkPSJNMTIgMThoLjAxIi8+PHBhdGggZD0iTTE2IDE4aC4wMSIvPjwvc3ZnPg=="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Apple Calendar</span
+                >
+                <span class="data-tag" data-icon="Outlook Calendar"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMwMDc4RDQiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNOCAydjQiLz48cGF0aCBkPSJNMTYgMnY0Ii8+PHJlY3Qgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB4PSIzIiB5PSI0IiByeD0iMiIvPjxwYXRoIGQ9Ik0zIDEwaDE4Ii8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Outlook Calendar</span
+                >
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-task)">
@@ -4929,8 +5356,26 @@
                 forgotten.
               </p>
               <div class="data-tags">
-                <span class="data-tag">Apple Reminders</span>
-                <span class="data-tag">Things 3</span>
+                <span class="data-tag" data-icon="Apple Reminders"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRjk1MDAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTMgNWg4Ii8+PHBhdGggZD0iTTEzIDEyaDgiLz48cGF0aCBkPSJNMTMgMTloOCIvPjxwYXRoIGQ9Im0zIDE3IDIgMiA0LTQiLz48cGF0aCBkPSJtMyA3IDIgMiA0LTQiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Apple Reminders</span
+                >
+                <span class="data-tag" data-icon="Things 3"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/29/d8/3e/29d83ed0-f721-1dd2-292b-835ef84156a6/AppIcon-0-0-85-220-0-0-5-0-2x.png/512x512bb.png"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Things 3</span
+                >
               </div>
             </div>
             <div class="data-card" style="--dc: var(--accent)">
@@ -4948,9 +5393,27 @@
                 and handles.
               </p>
               <div class="data-tags">
-                <span class="data-tag">Google Contacts</span>
-                <span class="data-tag">Apple Contacts</span>
-                <span class="data-tag">+ everything above</span>
+                <span class="data-tag" data-icon="Google Contacts"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://fonts.gstatic.com/s/i/productlogos/contacts/v9/web-96dp/logo_contacts_color_2x_web_96dp.png"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Google Contacts</span
+                >
+                <span class="data-tag" data-icon="Apple Contacts"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRjZCNkIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTYgMnYyIi8+PHBhdGggZD0iTTE3LjkxNSAyMmE2IDYgMCAwIDAtMTIgMCIvPjxwYXRoIGQ9Ik04IDJ2MiIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjQiLz48cmVjdCB4PSIzIiB5PSI0IiB3aWR0aD0iMTgiIGhlaWdodD0iMTgiIHJ4PSIyIi8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Apple Contacts</span
+                >
+                <span class="data-tag data-tag--more">+ everything above</span>
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-health)">
@@ -4965,9 +5428,46 @@
               <h3>Health &amp; movement</h3>
               <p>Sleep, workouts, heart rate &#8212; and the runs and rides you went on.</p>
               <div class="data-tags">
-                <span class="data-tag">Apple Health</span>
-                <span class="data-tag">Health Connect</span>
-                <span class="data-tag">Strava</span>
+                <span class="data-tag" data-icon="Apple Health"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRjJENTUiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTkgMTRjMS40OS0xLjQ2IDMtMy4yMSAzLTUuNUE1LjUgNS41IDAgMCAwIDE2LjUgM2MtMS43NiAwLTMgLjUtNC41IDItMS41LTEuNS0yLjc0LTItNC41LTJBNS41IDUuNSAwIDAgMCAyIDguNWMwIDIuMjkgMS41MSA0LjA0IDMgNS41bDcgN1oiLz48cGF0aCBkPSJNMy4yMiAxMkg5LjVsLjUtMSAyIDQuNSAyLTcgMS41IDMuNWg1LjI3Ii8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Apple Health</span
+                >
+                <span class="data-tag" data-icon="Health Connect"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzRERDODQiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTkgMTRjMS40OS0xLjQ2IDMtMy4yMSAzLTUuNUE1LjUgNS41IDAgMCAwIDE2LjUgM2MtMS43NiAwLTMgLjUtNC41IDItMS41LTEuNS0yLjc0LTItNC41LTJBNS41IDUuNSAwIDAgMCAyIDguNWMwIDIuMjkgMS41MSA0LjA0IDMgNS41bDcgN1oiLz48cGF0aCBkPSJNMy4yMiAxMkg5LjVsLjUtMSAyIDQuNSAyLTcgMS41IDMuNWg1LjI3Ii8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Health Connect</span
+                >
+                <span class="data-tag" data-icon="Strava"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://d3nn82uaxijpm6.cloudfront.net/icon-strava-chrome-192.png?v=dLlWydWlG8"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Strava</span
+                >
+                <span class="data-tag" data-icon="Activity Segments"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzMEQxNTgiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNCAxNnYtMi4zOEM0IDExLjUgMi45NyAxMC41IDMgOGMuMDMtMi43MiAxLjQ5LTYgNC41LTZDOS4zNyAyIDEwIDMuOCAxMCA1LjVjMCAzLjExLTIgNS42Ni0yIDguNjhWMTZhMiAyIDAgMSAxLTQgMFoiLz48cGF0aCBkPSJNMjAgMjB2LTIuMzhjMC0yLjEyIDEuMDMtMy4xMiAxLTUuNjItLjAzLTIuNzItMS40OS02LTQuNS02QzE0LjYzIDYgMTQgNy44IDE0IDkuNWMwIDMuMTEgMiA1LjY2IDIgOC42OFYyMGEyIDIgMCAxIDAgNCAwWiIvPjxwYXRoIGQ9Ik0xNiAxN2g0Ii8+PHBhdGggZD0iTTQgMTNoNCIvPjwvc3ZnPg=="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Activity Segments</span
+                >
               </div>
             </div>
             <div class="data-card" style="--dc: var(--purple)">
@@ -4981,11 +5481,29 @@
               <h3>Meetings</h3>
               <p>Summaries and full transcripts of the meetings you sat through.</p>
               <div class="data-tags">
-                <span class="data-tag">Granola</span>
-                <span class="data-tag">Plaud (experimental)</span>
+                <span class="data-tag" data-icon="Granola"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://www.google.com/s2/favicons?domain=granola.ai&amp;sz=128"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Granola</span
+                >
+                <span class="data-tag" data-icon="Plaud"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM0QjU1NjMiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMiAxMHYzIi8+PHBhdGggZD0iTTYgNnYxMSIvPjxwYXRoIGQ9Ik0xMCAzdjE4Ii8+PHBhdGggZD0iTTE0IDh2NyIvPjxwYXRoIGQ9Ik0xOCA1djEzIi8+PHBhdGggZD0iTTIyIDEwdjMiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Plaud (experimental)</span
+                >
               </div>
             </div>
-            <div class="data-card" style="--dc: var(--color-note)">
+            <div class="data-card data-card--wide" style="--dc: var(--color-note)">
               <div class="data-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24">
                   <path d="m18 16 4-4-4-4" />
@@ -4996,13 +5514,86 @@
               <h3>Code &amp; agents</h3>
               <p>What you built, and every session with the agents that helped you build it.</p>
               <div class="data-tags">
-                <span class="data-tag">GitHub</span>
-                <span class="data-tag">Claude Code</span>
-                <span class="data-tag">Codex</span>
-                <span class="data-tag">Antigravity</span>
-                <span class="data-tag">Pi</span>
-                <span class="data-tag">OpenClaw</span>
-                <span class="data-tag">Hermes</span>
+                <span class="data-tag" data-icon="GitHub"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://github.com/fluidicon.png"
+                      alt=""
+                      loading="lazy" /></picture
+                  >GitHub</span
+                >
+                <span class="data-tag" data-icon="Claude Code Sessions"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="/media/claude-code.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Claude Code</span
+                >
+                <span class="data-tag" data-icon="Codex Sessions"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://openai.gallerycdn.vsassets.io/extensions/openai/chatgpt/26.5818.41705/1787379434402/Microsoft.VisualStudio.Services.Icons.Default"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Codex</span
+                >
+                <span class="data-tag" data-icon="Antigravity Sessions"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="/media/antigravity.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Antigravity</span
+                >
+                <span class="data-tag" data-icon="Pi Sessions"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://pi.dev/favicon.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Pi</span
+                >
+                <span class="data-tag" data-icon="OpenClaw"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="/media/openclaw.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >OpenClaw</span
+                >
+                <span class="data-tag" data-icon="Hermes"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="/media/hermes.svg"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Hermes</span
+                >
+                <span class="data-tag" data-icon="Omnesis Chat"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="/media/omnesis-logo.png"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Omnesis Chat</span
+                >
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-photo)">
@@ -5019,9 +5610,36 @@
                 themselves never leave your phone or server.
               </p>
               <div class="data-tags">
-                <span class="data-tag">iPhone</span>
-                <span class="data-tag">Android</span>
-                <span class="data-tag">Immich</span>
+                <span class="data-tag" data-icon="iPhone"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM4RThFOTMiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB3aWR0aD0iMTQiIGhlaWdodD0iMjAiIHg9IjUiIHk9IjIiIHJ4PSIyIiByeT0iMiIvPjxwYXRoIGQ9Ik0xMiAxOGguMDEiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >iPhone</span
+                >
+                <span class="data-tag" data-icon="Android"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIj4KICA8cGF0aCBmaWxsPSIjM0REQzg0IiBkPSJNMTguNDM5NSA1LjU1ODZjLS42NzUgMS4xNjY0LTEuMzUyIDIuMzMxOC0yLjAyNzQgMy40OTgtLjAzNjYtLjAxNTUtLjA3NDItLjAyODYtLjExMTMtLjA0My0xLjgyNDktLjY5NTctMy40ODQtLjgtNC40Mi0uNzg3LTEuODU1MS4wMTg1LTMuMzU0NC40NjQzLTQuMjU5Ny44MjAzLS4wODQtLjE0OTQtMS43NTI2LTMuMDIxLTIuMDIxNS0zLjQ4NjRhMS4xNDUxIDEuMTQ1MSAwIDAgMC0uMTQwNi0uMTkxNGMtLjMzMTItLjM2NC0uOTA1NC0uNDg1OS0xLjM3OS0uMjAzLS40NzUuMjgyLS43MTM2LjkzNjEtLjM4ODYgMS41MDE5IDEuOTQ2NiAzLjM2OTYtLjA5NjYtLjIxNTggMS45NDczIDMuMzU5My4wMTcyLjAzMS0uNDk0Ni4yNjQyLTEuMzkyNiAxLjAxNzdDMi44OTg3IDEyLjE3Ni40NTIgMTQuNzcyIDAgMTguOTkwMmgyNGMtLjExOS0xLjExMDgtLjM2ODYtMi4wOTktLjc0NjEtMy4wNjgzLS43NDM4LTEuOTExOC0xLjg0MzUtMy4yOTI4LTIuNzQwMi00LjE4MzZhMTIuMTA0OCAxMi4xMDQ4IDAgMCAwLTIuMTMwOS0xLjY4NzVjLjY1OTQtMS4xMjIgMS4zMTItMi4yNTU5IDEuOTY0OS0zLjM4NDguMjA3Ny0uMzYxNS4xODg2LS43OTU2LS4wMDc5LTEuMTE5MWExLjEwMDEgMS4xMDAxIDAgMCAwLS44NTE1LS41MzMyYy0uNTIyNS0uMDUzNi0uOTM5Mi4zMTI4LTEuMDQ4OC41NDQ5em0tLjAzOTEgOC40NjFjLjM5NDQuNTkyNi4zMjQgMS4zMzA2LS4xNTYzIDEuNjUwMy0uNDc5OS4zMTk3LTEuMTg4LjA5ODUtMS41ODItLjQ5NDEtLjM5NDQtLjU5MjctLjMyNC0xLjMzMDcuMTU2My0xLjY1MDQuNDcyNy0uMzE1IDEuMTgxMi0uMTA4NiAxLjU4Mi40OTQxek03LjIwNyAxMy41MjczYy40ODAzLjMxOTcuNTUwNiAxLjA1NzcuMTU2MyAxLjY1MDQtLjM5NC41OTI2LTEuMTAzOC44MTM4LTEuNTg0LjQ5NDEtLjQ4LS4zMTk3LS41NTAzLTEuMDU3Ny0uMTU2My0xLjY1MDQuNDAwOC0uNjAyMSAxLjEwODctLjgxMDYgMS41ODQtLjQ5NDF6Ii8+Cjwvc3ZnPgo="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Android</span
+                >
+                <span class="data-tag" data-icon="Immich"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3OTIgNzkyIj48cGF0aCBmaWxsPSIjRkEyOTIxIiBkPSJNMzc1LjQ4LDI2Ny42M2MzOC42NCwzNC4yMSw2OS43OCw3MC44Nyw4OS44MiwxMDUuNDJjMzQuNDItNjEuNTYsNTcuNDItMTM0LjcxLDU3LjcxLTE4MS4zIGMwLTAuMzMsMC0wLjYzLDAtMC45MWMwLTY4Ljk0LTY4Ljc3LTk1Ljc3LTEyOC4wMS05NS43N3MtMTI4LjAxLDI2LjgzLTEyOC4wMSw5NS43N2MwLDAuOTQsMCwyLjIsMCwzLjcyIEMzMDAuMDEsMjA5LjI0LDMzOS4xNSwyMzUuNDcsMzc1LjQ4LDI2Ny42M3oiLz48cGF0aCBmaWxsPSIjRUQ3OUI1IiBkPSJNMTY0LjcsNDU1LjYzYzI0LjE1LTI2Ljg3LDYxLjItNTUuOTksMTAzLjAxLTgwLjYxYzQ0LjQ4LTI2LjE4LDg4Ljk3LTQ0LjQ3LDEyOC4wMi01Mi44NCBjLTQ3LjkxLTUxLjc2LTExMC4zNy05Ni4yNC0xNTQuNi0xMTAuOTFjLTAuMzEtMC4xLTAuNi0wLjE5LTAuODYtMC4yOGMtNjUuNTctMjEuMy0xMTIuMzQsMzUuODEtMTMwLjY0LDkyLjE1IGMtMTguMyw1Ni4zNC0xNC4wNCwxMzAuMDQsNTEuNTMsMTUxLjM0QzE2Mi4wNSw0NTQuNzcsMTYzLjI1LDQ1NS4xNiwxNjQuNyw0NTUuNjN6Ii8+PHBhdGggZmlsbD0iI0ZGQjQwMCIgZD0iTTY4MS4wNywzMDIuMTljLTE4LjMtNTYuMzQtNjUuMDctMTEzLjQ1LTEzMC42NC05Mi4xNWMtMC45LDAuMjktMi4xLDAuNjgtMy41NCwxLjE1IGMtMy43NSwzNS45My0xNi42LDgxLjI3LTM1Ljk2LDEyNS43NmMtMjAuNTksNDcuMzItNDUuODQsODguMjctNzIuNTEsMTE4YzY5LjE4LDEzLjcyLDE0NS44NiwxMi45OCwxOTAuMjYtMS4xNCBjMC4zMS0wLjEsMC42LTAuMiwwLjg2LTAuMjhDNjk1LjExLDQzMi4yMiw2OTkuMzcsMzU4LjUyLDY4MS4wNywzMDIuMTl6Ii8+PHBhdGggZmlsbD0iIzFFODNGNyIgZD0iTTMzNi41NCw1MTAuNzFjLTExLjE1LTUwLjM5LTE0LjgtOTguMzYtMTAuNy0xMzguMDhjLTY0LjAzLDI5LjU3LTEyNS42Myw3NS4yMy0xNTMuMjYsMTEyLjc2IGMtMC4xOSwwLjI2LTAuMzcsMC41MS0wLjUzLDAuNzNjLTQwLjUyLDU1Ljc4LTAuNjYsMTE3LjkxLDQ3LjI3LDE1Mi43MmM0Ny45MiwzNC44MiwxMTkuMzMsNTMuNTQsMTU5Ljg2LTIuMjQgYzAuNTYtMC43NiwxLjMtMS43OCwyLjE5LTMuMDFDMzYzLjI4LDYwMi4zMiwzNDcuMDIsNTU4LjA4LDMzNi41NCw1MTAuNzF6Ii8+PHBhdGggZmlsbD0iIzE4QzI0OSIgZD0iTTYxNy41Nyw0ODIuNTJjLTM1LjMzLDcuNTQtODIuNDIsOS4zMy0xMzAuNzIsNC42NmMtNTEuMzctNC45Ni05OC4xMS0xNi4zMi0xMzQuNjMtMzIuNSBjOC4zMyw3MC4wMywzMi43MywxNDIuNzMsNTkuODgsMTgwLjZjMC4xOSwwLjI2LDAuMzcsMC41MSwwLjUzLDAuNzNjNDAuNTIsNTUuNzgsMTExLjkzLDM3LjA2LDE1OS44NiwyLjI0IGM0Ny45Mi0zNC44Miw4Ny43OS05Ni45NSw0Ny4yNy0xNTIuNzJDNjE5LjIsNDg0Ljc3LDYxOC40Niw0ODMuNzUsNjE3LjU3LDQ4Mi41MnoiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Immich</span
+                >
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-bookmark)">
@@ -5035,26 +5653,46 @@
               <h3>The web you read</h3>
               <p>Pages you visited, saved, and kept coming back to.</p>
               <div class="data-tags">
-                <span class="data-tag">Browsing history</span>
-                <span class="data-tag">Chrome Bookmarks</span>
-                <span class="data-tag">Web pages via browser extension</span>
-                <span class="data-tag">Safari on iPhone</span>
-              </div>
-            </div>
-            <div class="data-card" style="--dc: var(--color-money)">
-              <div class="data-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24">
-                  <path
-                    d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"
-                  />
-                  <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
-                </svg>
-              </div>
-              <h3>Money</h3>
-              <p>Where it went &#8212; accounts, transactions, balances, and holdings.</p>
-              <div class="data-tags">
-                <span class="data-tag">Bank accounts</span>
-                <span class="data-tag">Coinbase</span>
+                <span class="data-tag" data-icon="Browser History"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMwMDdBRkYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Ik0xMiAyYTE0LjUgMTQuNSAwIDAgMCAwIDIwIDE0LjUgMTQuNSAwIDAgMCAwLTIwIi8+PHBhdGggZD0iTTIgMTJoMjAiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Browsing history</span
+                >
+                <span class="data-tag" data-icon="Safari"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxRjg4RkYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Im0xNi4yNCA3Ljc2LTEuODA0IDUuNDExYTIgMiAwIDAgMS0xLjI2NSAxLjI2NUw3Ljc2IDE2LjI0bDEuODA0LTUuNDExYTIgMiAwIDAgMSAxLjI2NS0xLjI2NXoiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Safari on iPhone</span
+                >
+                <span class="data-tag" data-icon="Chrome Bookmarks"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://www.google.com/chrome/static/images/favicons/android-icon-192x192.png"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Chrome Bookmarks</span
+                >
+                <span class="data-tag" data-icon="Web Pages"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMwRUE1RTkiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Ik0xMiAyYTE0LjUgMTQuNSAwIDAgMCAwIDIwIDE0LjUgMTQuNSAwIDAgMCAwLTIwIi8+PHBhdGggZD0iTTIgMTJoMjAiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Web pages via browser extension</span
+                >
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-device)">
@@ -5069,10 +5707,161 @@
                 Which apps ate your evening, who called and when &#8212; the rhythm of your days.
               </p>
               <div class="data-tags">
-                <span class="data-tag">Screen Time</span>
-                <span class="data-tag">App Usage</span>
-                <span class="data-tag">Call Log</span>
-                <span class="data-tag">Apple Voicemail</span>
+                <span class="data-tag" data-icon="Screen Time"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM1ODU2RDYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNSAyMmgxNCIvPjxwYXRoIGQ9Ik01IDJoMTQiLz48cGF0aCBkPSJNMTcgMjJ2LTQuMTcyYTIgMiAwIDAgMC0uNTg2LTEuNDE0TDEyIDEybC00LjQxNCA0LjQxNEEyIDIgMCAwIDAgNyAxNy44MjhWMjIiLz48cGF0aCBkPSJNNyAydjQuMTcyYTIgMiAwIDAgMCAuNTg2IDEuNDE0TDEyIDEybDQuNDE0LTQuNDE0QTIgMiAwIDAgMCAxNyA2LjE3MlYyIi8+PC9zdmc+"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Screen Time</span
+                >
+                <span class="data-tag" data-icon="App Usage"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzRERDODQiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48bGluZSB4MT0iMTgiIHkxPSIyMCIgeDI9IjE4IiB5Mj0iMTAiLz48bGluZSB4MT0iMTIiIHkxPSIyMCIgeDI9IjEyIiB5Mj0iNCIvPjxsaW5lIHgxPSI2IiB5MT0iMjAiIHgyPSI2IiB5Mj0iMTQiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >App Usage</span
+                >
+                <span class="data-tag" data-icon="Call Log"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzMEQxNTgiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTMgMmE5IDkgMCAwIDEgOSA5Ii8+PHBhdGggZD0iTTEzIDZhNSA1IDAgMCAxIDUgNSIvPjxwYXRoIGQ9Ik0xNC4wNSAyYTEzIDEzIDAgMCAxIDggOCIvPjxwYXRoIGQ9Ik0yMiAxNi45MnYzYTIgMiAwIDAgMS0yLjE4IDIgMTkuNzkgMTkuNzkgMCAwIDEtOC42My0zLjA3IDE5LjUgMTkuNSAwIDAgMS02LTYgMTkuNzkgMTkuNzkgMCAwIDEtMy4wNy04LjY3QTIgMiAwIDAgMSA0LjExIDJoM2EyIDIgMCAwIDEgMiAxLjcyIDEyLjg0IDEyLjg0IDAgMCAwIC43IDIuODEgMiAyIDAgMCAxLS40NSAyLjExTDguMDkgOS45MWExNiAxNiAwIDAgMCA2IDZsMS4yNy0xLjI3YTIgMiAwIDAgMSAyLjExLS40NSAxMi44NCAxMi44NCAwIDAgMCAyLjgxLjdBMiAyIDAgMCAxIDIyIDE2LjkyeiIvPjwvc3ZnPg=="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Call Log</span
+                >
+                <span class="data-tag" data-icon="Apple Voicemail"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMzMEQxNTgiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSI2IiBjeT0iMTIiIHI9IjQiLz48Y2lyY2xlIGN4PSIxOCIgY3k9IjEyIiByPSI0Ii8+PHBhdGggZD0iTTYgMTZoMTIiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Apple Voicemail</span
+                >
+              </div>
+            </div>
+            <div class="data-card data-card--wide" style="--dc: var(--color-money)">
+              <div class="data-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path
+                    d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"
+                  />
+                  <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+                </svg>
+              </div>
+              <h3>Money</h3>
+              <p>Where it went &#8212; accounts, transactions, balances, and holdings.</p>
+              <div class="data-tags">
+                <span class="data-tag data-tag--banks"
+                  >Bank accounts
+                  <span
+                    class="data-tag-icons"
+                    data-icon="Chase|Bank of America|Wells Fargo|Capital One|Revolut|N26|BNP Paribas|Barclays|Santander|ING|Monzo|American Express"
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=chase.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=bankofamerica.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=wellsfargo.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=capitalone.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=revolut.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=n26.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=bnpparibas.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=barclays.co.uk&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=santander.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=ing.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=monzo.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture
+                    ><picture
+                      ><img
+                        width="18"
+                        height="18"
+                        src="https://www.google.com/s2/favicons?domain=americanexpress.com&amp;sz=128"
+                        alt=""
+                        loading="lazy" /></picture></span
+                  >&#8230;</span
+                >
+                <span class="data-tag" data-icon="Coinbase"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="https://www.coinbase.com/apple-touch-icon.png"
+                      alt=""
+                      loading="lazy" /></picture
+                  >Coinbase</span
+                >
               </div>
             </div>
             <div class="data-card" style="--dc: var(--accent)">
@@ -5088,8 +5877,26 @@
                 your iPhone.
               </p>
               <div class="data-tags">
-                <span class="data-tag">Location Visits</span>
-                <span class="data-tag">iPhone</span>
+                <span class="data-tag" data-icon="Location Visits"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRjlGMEEiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMjAgMTBjMCA0Ljk5My01LjUzOSAxMC4xOTMtNy4zOTkgMTEuNzk5YTEgMSAwIDAgMS0xLjIwMiAwQzkuNTM5IDIwLjE5MyA0IDE0Ljk5MyA0IDEwYTggOCAwIDAgMSAxNiAwIi8+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMCIgcj0iMyIvPjwvc3ZnPg=="
+                      alt=""
+                      loading="lazy" /></picture
+                  >Location Visits</span
+                >
+                <span class="data-tag" data-icon="iPhone"
+                  ><picture
+                    ><img
+                      width="18"
+                      height="18"
+                      src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM4RThFOTMiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB3aWR0aD0iMTQiIGhlaWdodD0iMjAiIHg9IjUiIHk9IjIiIHJ4PSIyIiByeT0iMiIvPjxwYXRoIGQ9Ik0xMiAxOGguMDEiLz48L3N2Zz4="
+                      alt=""
+                      loading="lazy" /></picture
+                  >iPhone</span
+                >
               </div>
             </div>
           </div>
