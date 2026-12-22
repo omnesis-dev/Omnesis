@@ -676,7 +676,9 @@ export class SetupFlow extends Model {
         );
       }
       const source = this.#existing(account);
-      await this.#access(descriptor, signal, account, source?.id);
+      // A computer that does not collect the source yet is checked for what was chosen on it here.
+      const collected = source && this.#collectsHere(source) ? source.id : undefined;
+      await this.#access(descriptor, signal, account, collected);
       if (source) paused = (await this.#reuse(descriptor, source, signal)) || paused;
       else if (target) {
         throw new OwnerError("This source was removed in the meantime. Add it again from Sources.");
