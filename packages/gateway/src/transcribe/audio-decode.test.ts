@@ -630,7 +630,7 @@ test("real ffmpeg reports random bytes as unreadable audio", async (context) => 
 });
 
 // A synthetic tone exercises the real demuxer without retaining anyone's audio.
-test("decodes CAF with a trailing packet table through stdin", async (context) => {
+test("decodes CAF with a trailing packet table or padding through stdin", async (context) => {
   const ffmpegPath = await resolveFfmpegPath();
   if (!ffmpegPath) return context.skip();
   const path = join(dir, "tone.caf");
@@ -645,6 +645,19 @@ test("decodes CAF with a trailing packet table through stdin", async (context) =
   const pcm = await decodeToPcm16kMono(bytes, { ffmpegPath });
   expect(pcm.length).toBeGreaterThan(1000);
   expect(pcm.some((sample) => Math.abs(sample) > 0.01)).toBe(true);
+
+  // The layout macOS's afconvert writes: table first, then padding.
+  const streamable = Buffer.from(streamableCaf(bytes));
+  const dataAt = streamable.indexOf("data", 0, "ascii");
+  const padding = Buffer.alloc(12 + 3500);
+  padding.write("free");
+  padding.writeBigInt64BE(3500n, 4);
+  const padded = Buffer.concat([
+    streamable.subarray(0, dataAt),
+    padding,
+    streamable.subarray(dataAt),
+  ]);
+  expect(await decodeToPcm16kMono(padded, { ffmpegPath })).toEqual(pcm);
 });
 
 describe("audio decoder startup readiness", () => {

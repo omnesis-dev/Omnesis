@@ -506,14 +506,13 @@
               <tr>
                 <td>
                   Chats via Beeper<br /><span class="pill">any collector</span>
-                  <span class="pill">OAuth</span> <span class="pill">Experimental</span>
+                  <span class="pill">OAuth</span>
                 </td>
                 <td>
                   The chat networks connected in Beeper (LinkedIn, Instagram, Messenger, WhatsApp
                   and more), read from the Beeper app's local API. Each network is a source of its
                   own, such as <em>LinkedIn via Beeper</em>; each chat's day is one conversation
-                  document, and the people you message feed the people graph. Offered only when the
-                  collector runs with <code>OMNESIS_EXPERIMENTAL=1</code> — see
+                  document, and the people you message feed the people graph. See
                   <a href="#beeper">Beeper</a>.
                 </td>
               </tr>
@@ -800,11 +799,6 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         </ul>
 
         <h3 id="beeper">Chats via Beeper</h3>
-        <p>
-          Beeper is <strong>experimental</strong>: it appears in the source picker only when the
-          collector runs with <code>OMNESIS_EXPERIMENTAL=1</code>, and its behavior may change
-          between releases.
-        </p>
         <p>
           <a href="https://www.beeper.com">Beeper</a> is a chat app that connects your accounts on
           many networks (LinkedIn, Instagram, Messenger, WhatsApp, iMessage, Telegram, Signal,
