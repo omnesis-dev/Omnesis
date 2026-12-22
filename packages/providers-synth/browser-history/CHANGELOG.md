@@ -1,5 +1,14 @@
 # @omnesis/provider-browser-history-synth
 
+## 0.10.3
+
+### Patch Changes
+
+- @omnesis/providers-synth-common@0.10.3
+  - @omnesis/provider-browser-history@0.10.3
+  - @omnesis/source-sdk@0.10.3
+  - @omnesis/types@0.10.3
+
 ## 0.10.2
 
 ### Patch Changes
