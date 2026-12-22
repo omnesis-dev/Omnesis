@@ -278,22 +278,21 @@ describe("the list", () => {
 
   it("shows nothing older than what every list is known to reach", () => {
     const entry = (id: string, at: number) => ({ source: "answer", id, at }) as never;
+    interface Stream {
+      entries: never[];
+      next: string | undefined;
+    }
+    const streams = (answer: Stream, direct: Stream) =>
+      new Map<"answer" | "direct", Stream>([
+        ["answer", answer],
+        ["direct", direct],
+      ]);
     const answers = { entries: [entry("a", 9), entry("b", 5)], next: "more" };
     const direct = { entries: [entry("c", 7), entry("d", 2)], next: undefined };
-    const window = auditWindow(
-      new Map([
-        ["answer", answers],
-        ["direct", direct],
-      ]),
-    );
+    const window = auditWindow(streams(answers, direct));
     expect(window.entries.map(({ id }) => id)).toEqual(["a", "c"]);
     expect(window.next).toEqual(["answer"]);
-    const empty = auditWindow(
-      new Map([
-        ["answer", { entries: [], next: "more" }],
-        ["direct", direct],
-      ]),
-    );
+    const empty = auditWindow(streams({ entries: [], next: "more" }, direct));
     expect(empty).toEqual({ entries: [], next: ["answer"] });
   });
 });
