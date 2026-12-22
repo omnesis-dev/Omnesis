@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { createNativeDependencyFilter } from "./native-dependency-assets.mjs";
+import { CUDA_PACKAGES, createNativeDependencyFilter } from "./native-dependency-assets.mjs";
 import { copyProductionDependencies } from "./runtime-assets.mjs";
 import { inventoryBundle } from "./native-inventory.mjs";
 
@@ -271,6 +271,18 @@ test("leaves out the llama.cpp builds npm installs for another processor on Linu
         expect.arrayContaining(expected),
       );
       for (const path of shipped) expect(path).toContain(`-${architecture}`);
+      expect(shipped.some((path) => path.includes("cuda"))).toBe(architecture === "x64");
+
+      // The desktop packages go without the CUDA builds, and keep every other one.
+      const desktop = createNativeDependencyFilter("/input", lock, architecture, platform, {
+        omit: CUDA_PACKAGES,
+      });
+      expect(
+        installed
+          .filter((path) => desktop(join("/input", path)))
+          .map((path) => path.slice(prefix.length))
+          .sort(),
+      ).toEqual(expected);
     }
   }
 });

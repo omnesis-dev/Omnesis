@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assembleRuntime, checkHelperPolicy } from "../../runtime/assemble-runtime.mjs";
 import { parseArguments } from "../arguments.mjs";
+import { CUDA_PACKAGES } from "../native-dependency-assets.mjs";
 import {
   readRuntimeManifest,
   smokePackagedRuntime,
@@ -53,7 +54,7 @@ export async function prepareLinuxRuntime({
   if (!process.report.getReport().header.glibcVersionRuntime)
     throw new Error("The Linux runtime requires a glibc build host");
   return assembleRuntime(
-    { output, cache, build, tailscaleHelper },
+    { output, cache, build, tailscaleHelper, omitPackages: CUDA_PACKAGES },
     async ({ target, distribution, node, env, staged, tailscaleHelperPresent }) => {
       const gateway = join(target, "packages/gateway");
       execFileSync(node, [join(gateway, "duckdb-extensions.mjs"), "--package-dir", gateway], {

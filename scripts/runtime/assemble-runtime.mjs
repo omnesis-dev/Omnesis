@@ -62,9 +62,10 @@ function buildEnvironment(bin) {
  * Stage the same locked CLI, collector and gateway on a native build host.
  * Keep the isolated npm tree alive through finalization so Desktop can use it
  * for analytics restore probes, without bundling workspace sources or tooling.
+ * `omitPackages` names optional native packages this runtime goes without.
  */
 export async function assembleRuntime(
-  { output, cache, build = true, tailscaleHelper = "required" },
+  { output, cache, build = true, tailscaleHelper = "required", omitPackages = [] },
   finalize,
 ) {
   checkHelperPolicy(tailscaleHelper);
@@ -156,7 +157,9 @@ export async function assembleRuntime(
       inline: windows,
     });
     const directoryOf = (name) => workspaceDirectory(dependencyPlan, name);
-    const nativeFilter = createNativeDependencyFilter(input, lock, architecture, platform);
+    const nativeFilter = createNativeDependencyFilter(input, lock, architecture, platform, {
+      omit: omitPackages,
+    });
     if (build) compileRuntimeClosure(entries);
     const staged = stageRuntime(target, entries);
     ownsTarget = true;
