@@ -77,6 +77,37 @@ public sealed class WindowTests
         kit.Window.Destroy();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhatATileHoldsStandsUnderItsWords(bool square)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        Gtk.Widget? tile = null;
+        tree.RootChanged += view => tile = ((GtkView?)view)?.Widget;
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"tile","parent":0,"slot":"children","index":0,"props":{"title":"Connect an assistant","square":SQUARE}},
+              {"op":"create","node":2,"kind":"stack","parent":1,"slot":"children","index":0,"props":{"direction":"horizontal"}},
+              {"op":"create","node":3,"kind":"icon","parent":2,"slot":"children","index":0,"name":"logo","props":{"size":24,"icon":{"symbol":"chat"}}}
+            ]
+            """.Replace("SQUARE", square ? "true" : "false", StringComparison.Ordinal))!.AsArray(), 0);
+        kit.Window.SetContent(tile);
+        Run();
+        (double titleStart, double titleMiddle) = Place(All(tile!).First(part => part is Gtk.Label label && label.GetText() == "Connect an assistant"));
+        (double logoStart, double logoMiddle) = Place(All(tile!).First(part => part.GetName() == "logo"));
+        if (square) Assert.Equal(titleMiddle, logoMiddle, 1.0);
+        else Assert.Equal(titleStart, logoStart, 1.0);
+        kit.Window.Destroy();
+
+        (double Start, double Middle) Place(Gtk.Widget part)
+        {
+            Assert.True(part.ComputeBounds(tile!, out Graphene.Rect area));
+            return (area.GetX(), area.GetX() + (area.GetWidth() / 2));
+        }
+    }
+
     private static (Kit Kit, GtkViewFactory Factory) Open()
     {
         Adw.ApplicationWindow window = Adw.ApplicationWindow.New(Adw.Application.New(null, Gio.ApplicationFlags.NonUnique));
@@ -95,12 +126,14 @@ public sealed class WindowTests
         return (kit, new GtkViewFactory(kit, new Tray(null, "")));
     }
 
-    private static IEnumerable<string> Words(Gtk.Widget widget)
+    private static IEnumerable<string> Words(Gtk.Widget widget) => All(widget).OfType<Gtk.Label>().Select(label => label.GetText());
+
+    private static IEnumerable<Gtk.Widget> All(Gtk.Widget widget)
     {
-        if (widget is Gtk.Label label) yield return label.GetText();
+        yield return widget;
         for (Gtk.Widget? child = widget.GetFirstChild(); child is not null; child = child.GetNextSibling())
         {
-            foreach (string words in Words(child)) yield return words;
+            foreach (Gtk.Widget part in All(child)) yield return part;
         }
     }
 
