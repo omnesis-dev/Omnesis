@@ -1529,6 +1529,7 @@ export {
   managedDesktopDataOperationInvocation,
   managedDesktopDataConsumerInvocation,
   managedDesktopCatalogDiscoveryInvocation,
+  managedRuntimeLauncherContext,
   managedDesktopSnapshotGcInvocation,
   assertManagedDesktopSnapshotGcAuthority,
   assertManagedDesktopDataAuthority,

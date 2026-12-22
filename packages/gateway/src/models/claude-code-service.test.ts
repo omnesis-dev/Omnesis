@@ -491,7 +491,7 @@ describe("managed desktop subscription isolation", () => {
       models: [],
     });
     expect(() => instance.createBackend({ model: "sonnet" })).toThrow(
-      "independent filesystem and Keychain",
+      "independent protection in the system’s secret store",
     );
     expect(existsSync(sentinel)).toBe(false);
     expect(existsSync(join(root, "claude-code-workspace"))).toBe(false);
