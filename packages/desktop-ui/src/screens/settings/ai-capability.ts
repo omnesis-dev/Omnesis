@@ -39,6 +39,8 @@ export class CapabilityScreen extends Screen {
   #all = false;
   /** Whether the model in use answered the last check. */
   #answered = false;
+  /** The model the owner chose that is still downloading. */
+  #awaited: string | undefined;
 
   constructor(app: App, ai: AiSettings, role: string, service?: string) {
     super();
@@ -46,7 +48,12 @@ export class CapabilityScreen extends Screen {
     this.#ai = ai;
     this.#role = role;
     this.#service = service;
-    this.own(ai.subscribe(() => this.changed()));
+    this.own(
+      ai.subscribe(() => {
+        this.#useDownloaded();
+        this.changed();
+      }),
+    );
   }
 
   override shown(): void {
@@ -112,7 +119,11 @@ export class CapabilityScreen extends Screen {
           ? this.#answered
             ? { status: { kind: "ready" as const, label: "It answered" } }
             : {}
-          : { status: { kind: "attention" as const, label: "Not responding" } }),
+          : {
+              status: this.#ai.starting(this.#role)
+                ? { kind: "working" as const, label: "Starting" }
+                : { kind: "attention" as const, label: "Not responding" },
+            }),
         trailing: [
           Boolean(display.confidential) && privateMark(),
           checkable &&
@@ -379,6 +390,7 @@ export class CapabilityScreen extends Screen {
       choice.download && !download
         ? `${this.#app.formats.bytes(choice.download)} to download`
         : undefined,
+      local && choice.download === undefined && !inUse ? "Downloaded" : undefined,
     ].filter((note) => note !== undefined);
     if (download) return this.#downloading(choice, download.progress ?? undefined);
     return ui.row({
@@ -426,10 +438,12 @@ export class CapabilityScreen extends Screen {
         name: `download-cancel-${choice.model}`,
         title: "Cancel",
         busy: this.#work.is(`cancel-${choice.id}`),
-        onActivate: () =>
+        onActivate: () => {
+          this.#awaited = undefined;
           void this.#work.run(`cancel-${choice.id}`, "The download didn’t stop. Try again.", () =>
             this.#ai.cancelDownload(choice.model),
-          ),
+          );
+        },
       }),
     );
   }
@@ -494,11 +508,14 @@ export class CapabilityScreen extends Screen {
   async #choose(choice: ModelChoice, service: ModelService): Promise<void> {
     if (this.#work.busy) return;
     if (choice.download !== undefined) {
-      await this.#work.run(
+      const started = await this.#work.run(
         choice.id,
         "The download didn’t start. Check the free space on your library’s computer and try again.",
         () => this.#ai.download(choice.model),
       );
+      if (!started) return;
+      this.#awaited = choice.id;
+      this.#useDownloaded();
       return;
     }
     if (!(await this.#agrees(choice, service))) return;
@@ -510,6 +527,17 @@ export class CapabilityScreen extends Screen {
     await this.#work.run(choice.id, "Omnesis couldn’t change this model. Try again.", () =>
       this.#ai.use(this.#role, choice),
     );
+  }
+
+  /** Choosing a model that has to be downloaded first means using it once it is here. */
+  #useDownloaded(): void {
+    const { overview } = this.#ai;
+    if (this.#awaited === undefined || !overview || this.#work.busy) return;
+    const service = servicesFor(this.#role, overview).find(({ key }) => key === "local");
+    const choice = service?.choices.find(({ id }) => id === this.#awaited);
+    if (!service || !choice || choice.download !== undefined) return;
+    this.#awaited = undefined;
+    void this.#choose(choice, service);
   }
 
   async #agrees(choice: ModelChoice, service: ModelService): Promise<boolean> {

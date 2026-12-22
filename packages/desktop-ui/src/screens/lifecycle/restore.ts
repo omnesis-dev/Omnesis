@@ -58,6 +58,7 @@ export class RestoreScreen extends Screen {
                 ? "Working on your library…"
                 : "Working on the backup…",
           }),
+        flow.busy && flow.step === "select" && flow.file && this.#cancel(),
       ),
     );
   }
@@ -126,7 +127,6 @@ export class RestoreScreen extends Screen {
               }),
             }),
           ),
-          flow.busy && flow.file && this.#cancel(),
         ];
       case "unlock":
         return this.#unlock();
@@ -230,7 +230,7 @@ export class RestoreScreen extends Screen {
         amount("Sources", summary.sources),
         amount("Watches", summary.watches),
         amount("Analytics rows", summary.analyticsRows),
-        preview.includedData.map((title) => ui.row({ title })),
+        preview.includedData.map((title) => ui.row({ title, icon: { symbol: "check" } })),
       ),
       preview.consequences.length > 0 &&
         ui.group(
