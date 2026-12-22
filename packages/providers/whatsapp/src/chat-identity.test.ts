@@ -128,6 +128,20 @@ describe("a message arriving under the chat's other id", () => {
     expect(store.getMessageById(LID, "v")?.transcript).toBe("hello");
   });
 
+  test.each([
+    ["the same id", LID],
+    ["the other id", PN],
+  ])("history re-sent under %s undoes neither an edit nor a deletion", (_name, jid) => {
+    store.addMessages([msg("a", LID), msg("b", LID)]);
+    store.updateMessage(LID, "a", "corrected");
+    store.markDeleted(LID, "b", ts(DAY));
+    store.addMessages([msg("a", jid), msg("b", jid)]);
+    expect(store.getMessageById(LID, "a")).toMatchObject({ text: "corrected", edited: true });
+    expect(store.getMessageById(LID, "b")?.deleted).toBe(true);
+    store.addMessages([msg("a", jid, { text: "corrected again", edited: true })]);
+    expect(store.getMessageById(LID, "a")?.text).toBe("corrected again");
+  });
+
   test("an imported backup counts it as already present", () => {
     store.addMessages([msg("a", LID)]);
     expect(store.importMessages([msg("a", PN), msg("b", PN)])).toEqual({ imported: 1, merged: 1 });

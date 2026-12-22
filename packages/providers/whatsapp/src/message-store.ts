@@ -875,7 +875,8 @@ export class MessageStore {
       // downloadable media starts `pending`, due immediately) but deliberately
       // left OUT of the DO UPDATE SET clause: a re-delivery / edit of an existing
       // message must NOT reset its media lifecycle (that's owned by
-      // `recordMediaOutcome` / `resetMediaForResync`).
+      // `recordMediaOutcome` / `resetMediaForResync`). Nor may re-sent history,
+      // which can predate them, undo an edit or a deletion.
       insertMessage: this.db.prepare(`
         INSERT INTO messages (chat_jid, id, sender_jid, sender_name, from_me, ts, type, text,
           media_json, reaction_emoji, reaction_target_id, quoted_text, quoted_sender, quoted_id,
@@ -885,12 +886,15 @@ export class MessageStore {
           @mentioned_json, @edited, @deleted, @media_state, @media_next_attempt, @address_jid)
         ON CONFLICT(chat_jid, id) DO UPDATE SET
           sender_jid = excluded.sender_jid, sender_name = excluded.sender_name,
-          from_me = excluded.from_me, ts = excluded.ts, type = excluded.type, text = excluded.text,
+          from_me = excluded.from_me, ts = excluded.ts, type = excluded.type,
+          text = CASE WHEN messages.edited = 1 AND excluded.edited = 0
+            THEN messages.text ELSE excluded.text END,
           media_json = excluded.media_json, reaction_emoji = excluded.reaction_emoji,
           reaction_target_id = excluded.reaction_target_id, quoted_text = excluded.quoted_text,
           quoted_sender = excluded.quoted_sender, quoted_id = excluded.quoted_id,
           mentioned_json = excluded.mentioned_json, address_jid = excluded.address_jid,
-          edited = MAX(messages.edited, excluded.edited), deleted = excluded.deleted
+          edited = MAX(messages.edited, excluded.edited),
+          deleted = MAX(messages.deleted, excluded.deleted)
       `),
       // Insert-if-absent for the backup import: a colliding id is left
       // untouched so a sparse imported row never clobbers a richer live row.
