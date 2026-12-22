@@ -220,7 +220,17 @@ internal sealed class SidebarView : WinView<SidebarProps>
     /// <summary>A node that is no entry, in the only other thing the pane accepts.</summary>
     public static NavigationViewItemHeader Wrapped(WinView child) => Wrappers.GetValue(
         child,
-        view => new NavigationViewItemHeader { Content = view.Element, Style = Look.Named("OmnesisPaneContentStyle"), Margin = new Thickness(16, 4, 12, 4) });
+        view => NewPaneContent(view.Element, new Thickness(16, 4, 12, 4)));
+
+    /// <summary>Holds something in the pane that is not an entry.</summary>
+    public static NavigationViewItemHeader NewPaneContent(UIElement content, Thickness margin)
+    {
+        NavigationViewItemHeader holder = new() { Content = content, Style = Look.Named("OmnesisPaneContentStyle"), Margin = margin };
+        // The pane turns headings off, and with them every control inside.
+        holder.IsEnabledChanged += (_, _) => holder.IsEnabled = true;
+        holder.IsEnabled = true;
+        return holder;
+    }
 
     private void Select()
     {
@@ -327,7 +337,7 @@ internal sealed class NavSectionView : WinView<NavSectionProps>
         StackPanel box = new();
         box.Children.Add(line);
         box.Children.Add(search);
-        header = new NavigationViewItemHeader { Content = box, Style = Look.Named("OmnesisPaneContentStyle"), Margin = new Thickness(16, 12, 4, 0) };
+        header = SidebarView.NewPaneContent(box, new Thickness(16, 12, 4, 0));
 
         searchButton.Click += (_, _) => Open(search.Visibility == Visibility.Collapsed);
         search.KeyDown += (_, key) =>
