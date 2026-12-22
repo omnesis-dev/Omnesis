@@ -1373,15 +1373,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           remain in the persistent config directory. For existing installer-managed Docker projects,
           <a href="updating#docker-update"><code>omnesis update</code></a> repairs affected homes
           before recreating the containers. Rerunning the installer with the same Docker options
-          also regenerates Compose and recreates the services.
-        </p>
-        <p>
-          When the Mac app hosts your library, it sets up Apple Vision automatically to read text in
-          images and scans on this Mac. It needs no download or developer tools. If Vision is
-          unavailable, Omnesis checks for an installed copy of Tesseract. Choosing another model or
-          turning image reading off overrides automatic setup. The <code>ocr</code> role has three
-          local runtimes: <code>apple-vision</code> (macOS, with the Swift toolchain for a headless
-          install), <code>tesseract</code> (with the <code>tesseract</code> binary installed), and
+          also regenerates Compose and recreates the services. The <code>ocr</code> role has three
+          local runtimes: <code>apple-vision</code> (macOS, with the Swift toolchain installed),
+          <code>tesseract</code> (with the <code>tesseract</code> binary installed), and
           <code>gguf</code>, a llama.cpp vision model you supply, run through
           <code>llama-mtmd-cli</code> with its model and projector paths set under
           <code>inference.ocr.gguf</code>. Each image gets 120 seconds of OCR by default; for a

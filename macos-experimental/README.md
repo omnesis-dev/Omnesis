@@ -330,6 +330,11 @@ choose an AI service and browse its models. Longer lists have a search field.
 Choosing a service only filters the list. Choosing a remote model still asks
 for confirmation.
 
+When this Mac hosts the library, Omnesis automatically uses Apple Vision to read
+text in images and scans. It needs no download or developer tools. If Vision is
+unavailable, Omnesis checks for an installed copy of Tesseract. Choosing another
+model or turning image reading off overrides automatic setup.
+
 Settings → Privacy shows the installation reporting preference for the library
 and a read-only summary of which tasks may share data with each external AI service.
 Change model assignments in Settings → AI and privacy policies in Assistants.
