@@ -107,6 +107,7 @@ export const nodes = {
       title: required(string),
       selected: optional(boolean),
       pinned: optional(boolean),
+      unread: optional(boolean, "Holds an answer the owner has not seen."),
       busy: optional(boolean),
       menu: optional(list(menuItem)),
     },
@@ -194,9 +195,17 @@ export const nodes = {
   }),
   split: node({
     doc: "Two panes side by side that stack when the window is narrow.",
-    props: { ratio: optional(number, "Share of the width the first pane takes.") },
-    events: {},
+    props: {
+      ratio: optional(number, "Share of the width the first pane takes."),
+      secondaryTitle: optional(
+        string,
+        "Present when the second pane leaves a narrow window and opens over the first under this title.",
+      ),
+      secondaryOpen: optional(boolean, "Whether it is open there. No effect in a wide window."),
+    },
+    events: { toggle: boolean },
     slots: ["children", "secondary"],
+    edits: { property: "secondaryOpen", event: "toggle" },
   }),
   grid: node({
     doc: "Equal tiles in as many columns as fit.",
@@ -555,7 +564,7 @@ export const nodes = {
     slots: ["children"],
   }),
   timelineItem: node({
-    doc: "One event.",
+    doc: "One event. Its actions follow the title directly.",
     props: {
       title: required(string),
       subtitle: optional(string),
@@ -566,8 +575,21 @@ export const nodes = {
       expanded: optional(boolean, "Present when the children can be hidden."),
     },
     events: { activate: null, toggle: boolean },
-    slots: ["children"],
+    slots: ["children", "actions"],
     edits: { property: "expanded", event: "toggle" },
+  }),
+  quotation: node({
+    doc: "Words taken from an item, with who wrote them.",
+    props: {
+      text: required(string),
+      author: optional(string),
+      authorColor: optional(string, "Tells the authors of one timeline apart, as #RRGGBB."),
+      own: optional(boolean, "The owner wrote it."),
+      spoken: optional(boolean, "Said in a conversation: drawn as a chat bubble."),
+      note: optional(string, "Why it was quoted."),
+    },
+    events: {},
+    slots: [],
   }),
   diff: node({
     doc: "The difference between two texts.",
@@ -594,6 +616,12 @@ export const nodes = {
     slots: [],
   }),
 
+  landing: node({
+    doc: "The start of a new conversation: the product mark and a title over the composer, in the middle of the page.",
+    props: { title: required(string), message: optional(string) },
+    events: {},
+    slots: ["caption", "children"],
+  }),
   transcript: node({
     doc: "A conversation that stays at its end while it grows, unless the reader scrolled away.",
     props: { conversation: required(string, "A new value starts again from the top.") },
@@ -613,11 +641,14 @@ export const nodes = {
     slots: [],
   }),
   answer: node({
-    doc: "One answer, with its activity before the text and its sources after it.",
+    doc: "One answer. While it is written its children grow at the end, a paragraph or list each.",
     props: {
       blocks: required(list(block)),
       streaming: optional(boolean),
-      thinking: optional(boolean, "Nothing to show yet: three quiet dots."),
+      thinking: optional(
+        boolean,
+        "Nothing shows the work under way: three quiet dots after the rest.",
+      ),
     },
     events: { link: string },
     slots: ["activity", "children", "sources", "actions"],
@@ -628,6 +659,9 @@ export const nodes = {
       title: required(string),
       detail: optional(string),
       icon: optional(icon),
+      scope: optional(icon, "The one source it is limited to, before the detail."),
+      current: optional(string, "One line of what it found. A new one slides over the last."),
+      currentIcon: optional(icon),
       state: required(oneOf("ActivityState", "running", "done", "failed")),
       fading: optional(boolean, "About to disappear."),
       expanded: optional(boolean, "Present when the children can be hidden."),

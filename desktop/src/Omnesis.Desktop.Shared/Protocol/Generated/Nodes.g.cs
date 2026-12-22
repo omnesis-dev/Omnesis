@@ -13,6 +13,7 @@ public static class Slots
     public const string Actions = "actions";
     public const string Activity = "activity";
     public const string Banner = "banner";
+    public const string Caption = "caption";
     public const string Children = "children";
     public const string Details = "details";
     public const string Footer = "footer";
@@ -54,7 +55,7 @@ public interface INodeViewFactory
     /// <summary>Children one after another.</summary>
     INodeView<StackProps> Stack();
     /// <summary>Two panes side by side that stack when the window is narrow.</summary>
-    INodeView<SplitProps> Split();
+    INodeView<SplitProps> Split(SplitEvents events);
     /// <summary>Equal tiles in as many columns as fit.</summary>
     INodeView<GridProps> Grid();
     /// <summary>A choice or an item in a grid.</summary>
@@ -117,19 +118,23 @@ public interface INodeViewFactory
     INodeView<TableProps> Table(TableEvents events);
     /// <summary>Events in order. Children are timelineItem nodes.</summary>
     INodeView<TimelineProps> Timeline();
-    /// <summary>One event.</summary>
+    /// <summary>One event. Its actions follow the title directly.</summary>
     INodeView<TimelineItemProps> TimelineItem(TimelineItemEvents events);
+    /// <summary>Words taken from an item, with who wrote them.</summary>
+    INodeView<QuotationProps> Quotation();
     /// <summary>The difference between two texts.</summary>
     INodeView<DiffProps> Diff();
     /// <summary>Parts of a whole.</summary>
     INodeView<MeterProps> Meter(MeterEvents events);
     /// <summary>Amounts along a scale.</summary>
     INodeView<HistogramProps> Histogram();
+    /// <summary>The start of a new conversation: the product mark and a title over the composer, in the middle of the page.</summary>
+    INodeView<LandingProps> Landing();
     /// <summary>A conversation that stays at its end while it grows, unless the reader scrolled away.</summary>
     INodeView<TranscriptProps> Transcript(TranscriptEvents events);
     /// <summary>What the owner wrote.</summary>
     INodeView<UserMessageProps> UserMessage(UserMessageEvents events);
-    /// <summary>One answer, with its activity before the text and its sources after it.</summary>
+    /// <summary>One answer. While it is written its children grow at the end, a paragraph or list each.</summary>
     INodeView<AnswerProps> Answer(AnswerEvents events);
     /// <summary>One thing the assistant did while answering.</summary>
     INodeView<ToolActivityProps> ToolActivity(ToolActivityEvents events);
@@ -168,7 +173,7 @@ public static class NodeBindings
         "stack" => new NodeBinding<StackProps>(
             events, factory.Stack(), ProtocolJson.Default.StackProps, null),
         "split" => new NodeBinding<SplitProps>(
-            events, factory.Split(), ProtocolJson.Default.SplitProps, null),
+            events, factory.Split(new SplitEvents(events)), ProtocolJson.Default.SplitProps, new NodeEdit("secondaryOpen", "toggle")),
         "grid" => new NodeBinding<GridProps>(
             events, factory.Grid(), ProtocolJson.Default.GridProps, null),
         "tile" => new NodeBinding<TileProps>(
@@ -233,12 +238,16 @@ public static class NodeBindings
             events, factory.Timeline(), ProtocolJson.Default.TimelineProps, null),
         "timelineItem" => new NodeBinding<TimelineItemProps>(
             events, factory.TimelineItem(new TimelineItemEvents(events)), ProtocolJson.Default.TimelineItemProps, new NodeEdit("expanded", "toggle")),
+        "quotation" => new NodeBinding<QuotationProps>(
+            events, factory.Quotation(), ProtocolJson.Default.QuotationProps, null),
         "diff" => new NodeBinding<DiffProps>(
             events, factory.Diff(), ProtocolJson.Default.DiffProps, null),
         "meter" => new NodeBinding<MeterProps>(
             events, factory.Meter(new MeterEvents(events)), ProtocolJson.Default.MeterProps, null),
         "histogram" => new NodeBinding<HistogramProps>(
             events, factory.Histogram(), ProtocolJson.Default.HistogramProps, null),
+        "landing" => new NodeBinding<LandingProps>(
+            events, factory.Landing(), ProtocolJson.Default.LandingProps, null),
         "transcript" => new NodeBinding<TranscriptProps>(
             events, factory.Transcript(new TranscriptEvents(events)), ProtocolJson.Default.TranscriptProps, null),
         "userMessage" => new NodeBinding<UserMessageProps>(
@@ -308,6 +317,8 @@ public sealed record ConversationItemProps
     public required string Title { get; init; }
     public bool? Selected { get; init; }
     public bool? Pinned { get; init; }
+    /// <summary>Holds an answer the owner has not seen.</summary>
+    public bool? Unread { get; init; }
     public bool? Busy { get; init; }
     public IReadOnlyList<MenuItem>? Menu { get; init; }
 }
@@ -435,6 +446,17 @@ public sealed record SplitProps
 {
     /// <summary>Share of the width the first pane takes.</summary>
     public double? Ratio { get; init; }
+    /// <summary>Present when the second pane leaves a narrow window and opens over the first under this title.</summary>
+    public string? SecondaryTitle { get; init; }
+    /// <summary>Whether it is open there. No effect in a wide window.</summary>
+    public bool? SecondaryOpen { get; init; }
+}
+
+public sealed class SplitEvents(NodeEvents events)
+{
+    public bool HasToggle => events.Has("toggle");
+    public void Toggle(bool value) =>
+        events.Raise("toggle", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.Boolean));
 }
 
 /// <summary>Equal tiles in as many columns as fit.</summary>
@@ -925,7 +947,7 @@ public sealed record TimelineProps
     public required string Label { get; init; }
 }
 
-/// <summary>One event.</summary>
+/// <summary>One event. Its actions follow the title directly.</summary>
 public sealed record TimelineItemProps
 {
     public required string Title { get; init; }
@@ -946,6 +968,21 @@ public sealed class TimelineItemEvents(NodeEvents events)
     public bool HasToggle => events.Has("toggle");
     public void Toggle(bool value) =>
         events.Raise("toggle", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.Boolean));
+}
+
+/// <summary>Words taken from an item, with who wrote them.</summary>
+public sealed record QuotationProps
+{
+    public required string Text { get; init; }
+    public string? Author { get; init; }
+    /// <summary>Tells the authors of one timeline apart, as #RRGGBB.</summary>
+    public string? AuthorColor { get; init; }
+    /// <summary>The owner wrote it.</summary>
+    public bool? Own { get; init; }
+    /// <summary>Said in a conversation: drawn as a chat bubble.</summary>
+    public bool? Spoken { get; init; }
+    /// <summary>Why it was quoted.</summary>
+    public string? Note { get; init; }
 }
 
 /// <summary>The difference between two texts.</summary>
@@ -978,6 +1015,13 @@ public sealed record HistogramProps
     public required string Label { get; init; }
     public required IReadOnlyList<Bar> Bars { get; init; }
     public double? Height { get; init; }
+}
+
+/// <summary>The start of a new conversation: the product mark and a title over the composer, in the middle of the page.</summary>
+public sealed record LandingProps
+{
+    public required string Title { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>A conversation that stays at its end while it grows, unless the reader scrolled away.</summary>
@@ -1013,12 +1057,12 @@ public sealed class UserMessageEvents(NodeEvents events)
         events.Raise("attachment", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));
 }
 
-/// <summary>One answer, with its activity before the text and its sources after it.</summary>
+/// <summary>One answer. While it is written its children grow at the end, a paragraph or list each.</summary>
 public sealed record AnswerProps
 {
     public required IReadOnlyList<Block> Blocks { get; init; }
     public bool? Streaming { get; init; }
-    /// <summary>Nothing to show yet: three quiet dots.</summary>
+    /// <summary>Nothing shows the work under way: three quiet dots after the rest.</summary>
     public bool? Thinking { get; init; }
 }
 
@@ -1035,6 +1079,11 @@ public sealed record ToolActivityProps
     public required string Title { get; init; }
     public string? Detail { get; init; }
     public Icon? Icon { get; init; }
+    /// <summary>The one source it is limited to, before the detail.</summary>
+    public Icon? Scope { get; init; }
+    /// <summary>One line of what it found. A new one slides over the last.</summary>
+    public string? Current { get; init; }
+    public Icon? CurrentIcon { get; init; }
     public required ActivityState State { get; init; }
     /// <summary>About to disappear.</summary>
     public bool? Fading { get; init; }
