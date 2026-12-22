@@ -45,12 +45,16 @@ interface OpenAlert {
 
 type AlertActions = readonly ValueOf<typeof alertAction>[];
 
-/** Which place is in front, the pages opened from it, and the dialogs over them. */
+/**
+ * Which place is in front, the pages opened from it, and the dialogs over them. Before a library
+ * opens there is no place, and pages open over the setup page instead.
+ */
 export class Navigator extends Model {
   readonly #create: (place: Place) => Screen;
   readonly #keys = new WeakMap<Screen, number>();
   #nextKey = 1;
   #place: Place = "ask";
+  #rooted = false;
   #stack: Screen[] = [];
   #dialogs: Screen[] = [];
   #alerts: OpenAlert[] = [];
@@ -76,6 +80,7 @@ export class Navigator extends Model {
   show(place: Place, first: Screen = this.#create(place)): void {
     this.#clear();
     this.#place = place;
+    this.#rooted = true;
     this.#open(this.#stack, first);
   }
 
@@ -84,7 +89,7 @@ export class Navigator extends Model {
   }
 
   back(): void {
-    if (this.#stack.length < 2) return;
+    if (this.#stack.length <= this.#base) return;
     this.#stack.pop()!.dispose();
     this.changed();
     this.top?.shown();
@@ -99,10 +104,16 @@ export class Navigator extends Model {
       return;
     }
     const index = this.#stack.indexOf(screen);
-    if (index < 1) return;
+    if (index < this.#base) return;
     for (const closed of this.#stack.splice(index)) closed.dispose();
     this.changed();
     this.top?.shown();
+  }
+
+  /** Takes a page off the stack without ending it, for the application to show by itself. */
+  detach(screen: Screen): void {
+    this.#stack = this.#stack.filter((open) => open !== screen);
+    this.changed();
   }
 
   present(screen: Screen): void {
@@ -167,12 +178,18 @@ export class Navigator extends Model {
   /** Drops every page, when the library they belong to closes. */
   close(): void {
     this.#clear();
+    this.#rooted = false;
     this.changed();
   }
 
   override dispose(): void {
     this.#clear();
     super.dispose();
+  }
+
+  /** Pages at the bottom of the stack that stay there. */
+  get #base(): number {
+    return this.#rooted ? 1 : 0;
   }
 
   #open(into: Screen[], screen: Screen): void {

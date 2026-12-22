@@ -26,6 +26,7 @@ import {
   icon,
   menuItem,
   option,
+  rowChoice,
   segment,
   span,
   status,
@@ -552,7 +553,8 @@ export const nodes = {
     events: {
       activate: string,
       sort: string,
-      menu: string,
+      menu: rowChoice,
+      link: rowChoice,
       reachEnd: null,
     },
     slots: [],

@@ -935,8 +935,11 @@ public sealed class TableEvents(NodeEvents events)
     public void Sort(string value) =>
         events.Raise("sort", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));
     public bool HasMenu => events.Has("menu");
-    public void Menu(string value) =>
-        events.Raise("menu", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));
+    public void Menu(RowChoice value) =>
+        events.Raise("menu", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.RowChoice));
+    public bool HasLink => events.Has("link");
+    public void Link(RowChoice value) =>
+        events.Raise("link", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.RowChoice));
     public bool HasReachEnd => events.Has("reachEnd");
     public void ReachEnd() => events.Raise("reachEnd", null);
 }

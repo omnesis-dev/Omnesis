@@ -11,6 +11,7 @@ import {
 } from "../../app/lifecycle.js";
 import { setupSteps, setupTitle, type AccountProgress } from "../../app/progress.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { removalScreen, restoreScreen, updatesScreen } from "../lifecycle/index.js";
 import { interactionContent, interactionTitle } from "../interaction.js";
 import type { App } from "../../app/app.js";
 
@@ -147,11 +148,17 @@ class SetupScreen extends Screen {
               title: "Omnesis is finishing a restore",
               subtitle: "Your library is safe. Finish the restore to keep collecting.",
               body: null,
+              buttons: this.#primary("pending-restore", "Review Restore", () =>
+                this.#app.nav.push(restoreScreen(this.#app)),
+              ),
             }
           : {
               title: "Omnesis is finishing an update",
               subtitle: "Your library is safe. Review the update to keep collecting.",
               body: null,
+              buttons: this.#primary("pending-update", "Review Update", () =>
+                this.#app.nav.push(updatesScreen(this.#app)),
+              ),
             };
       case "pairingRepair":
         return {
@@ -657,13 +664,20 @@ class SetupScreen extends Screen {
             ? "It won’t open in the background. Your removal choice is kept."
             : "Your phone, the browser extension and your assistants can’t reach your library until you start it. Nothing collects meanwhile.",
         }),
-        buttons:
+        buttons: [
+          state.retired &&
+            ui.button({
+              name: "waiting-review-removal",
+              title: "Review Removal",
+              onActivate: () => this.#app.nav.push(removalScreen(this.#app)),
+            }),
           (!state.retired || canReturn) &&
-          this.#primary(
-            "waiting-stopped-start",
-            state.retired ? "Set Up Omnesis Again" : "Start Omnesis",
-            () => session.command("connect"),
-          ),
+            this.#primary(
+              "waiting-stopped-start",
+              state.retired ? "Set Up Omnesis Again" : "Start Omnesis",
+              () => session.command("connect"),
+            ),
+        ],
       };
     }
     if (state.pendingSignIn) {

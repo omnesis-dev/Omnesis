@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { spawn, type ChildProcess } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { createLogger, resolveSubprocessEntry } from "@omnesis/core";
+import { startDesktopKeeper } from "./background-service.js";
+import { DESKTOP_CODE_CHANGED_EXIT } from "./installed-runtime.js";
+import { requestDesktopChildStop } from "./parent-lifetime.js";
+import {
+  desktopRestoreActivationArguments,
+  type DesktopRestoreActivation,
+} from "./restore-start-arguments.js";
+import type { DesktopProfile } from "./environment.js";
+
+const log = createLogger("cli:desktop:keeper");
+const RETRY_MIN_MS = 1_000;
+const RETRY_MAX_MS = 60_000;
+const STABLE_MS = 60_000;
+const STOP_TIMEOUT_MS = 75_000;
+
+interface KeeperDependencies {
+  spawn(activation?: DesktopRestoreActivation): ChildProcess;
+  relaunch: typeof startDesktopKeeper;
+  sleep(ms: number, signal: AbortSignal): Promise<void>;
+  now(): number;
+}
+const defaults: KeeperDependencies = {
+  spawn: (activation) => {
+    const entry = resolveSubprocessEntry("../index.ts", import.meta.url);
+    return spawn(
+      entry.command,
+      [...entry.args, "desktop", "daemon", ...desktopRestoreActivationArguments(activation)],
+      // The channel ends the daemon with its keeper; on Windows the process job does so as well.
+      { env: process.env, stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true },
+    );
+  },
+  relaunch: startDesktopKeeper,
+  sleep: async (ms, signal) => {
+    await delay(ms, undefined, { signal });
+  },
+  now: Date.now,
+};
+
+/**
+ * Runs the daemon until it stops on purpose, restarting it with a growing wait when it fails.
+ * After new application code was installed, a keeper from that code replaces this one.
+ */
+export async function keepDesktopDaemon(
+  profile: DesktopProfile,
+  options: { signal: AbortSignal; activation?: DesktopRestoreActivation },
+  overrides: Partial<KeeperDependencies> = {},
+): Promise<void> {
+  const deps = { ...defaults, ...overrides };
+  let attempt = 0;
+  let activation = options.activation;
+  while (!options.signal.aborted) {
+    const started = deps.now();
+    const code = await runOnce(deps.spawn(activation), options.signal);
+    activation = undefined;
+    if (code === 0 || options.signal.aborted) return;
+    if (code === DESKTOP_CODE_CHANGED_EXIT) {
+      await deps.relaunch(profile);
+      return;
+    }
+    if (deps.now() - started >= STABLE_MS) attempt = 0;
+    const wait = Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.min(attempt++, 6));
+    log.warn(`Background service ended (${code ?? "no exit code"}); starting it in ${wait} ms`);
+    await deps.sleep(wait, options.signal).catch(() => undefined);
+  }
+}
+
+function runOnce(child: ChildProcess, signal: AbortSignal): Promise<number | null> {
+  return new Promise((resolve) => {
+    let deadline: NodeJS.Timeout | undefined;
+    const stop = () => {
+      requestDesktopChildStop(child);
+      deadline = setTimeout(() => child.kill("SIGKILL"), STOP_TIMEOUT_MS);
+    };
+    const settle = (code: number | null) => {
+      signal.removeEventListener("abort", stop);
+      clearTimeout(deadline);
+      resolve(code);
+    };
+    child.once("error", () => {
+      if (child.pid === undefined) settle(null);
+    });
+    child.once("exit", settle);
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+  });
+}
+
+/** Runs in the background process the app or the login starts. */
+export async function runDesktopKeeperEntry(
+  profile: DesktopProfile,
+  activation?: DesktopRestoreActivation,
+): Promise<void> {
+  const stop = new AbortController();
+  const abort = () => stop.abort();
+  process.once("SIGINT", abort);
+  process.once("SIGTERM", abort);
+  try {
+    await keepDesktopDaemon(profile, { signal: stop.signal, activation });
+  } finally {
+    process.off("SIGINT", abort);
+    process.off("SIGTERM", abort);
+  }
+}

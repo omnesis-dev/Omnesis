@@ -24,6 +24,8 @@ import {
 const log = createLogger("cli:desktop:ui");
 /** How long the helper may take to end its work before it is stopped. */
 const CLOSE_TIMEOUT_MS = 10_000;
+/** The helper refuses requests past 65,536; an idle one is replaced well before that. */
+const MAX_HELPER_REQUESTS = 50_000;
 
 interface Pending {
   readonly helper: ChildProcess;
@@ -53,10 +55,13 @@ export class BridgeLifecycle implements Lifecycle {
   readonly #pending = new Map<string, Pending>();
   #helper: ChildProcess | undefined;
   #folder: string | undefined;
+  readonly #maxRequests: number;
+  #sent = 0;
   #closed = false;
 
-  constructor(command: BridgeCommand = bridgeCommand()) {
+  constructor(command: BridgeCommand = bridgeCommand(), maxRequests = MAX_HELPER_REQUESTS) {
     this.#command = command;
+    this.#maxRequests = maxRequests;
   }
 
   async request(command: string, params?: Record<string, unknown>): Promise<unknown> {
@@ -64,6 +69,10 @@ export class BridgeLifecycle implements Lifecycle {
     if (command === "prepare" && params?.mode === "home") {
       if (this.#folder !== undefined) await this.#moveTo(this.#folder);
       return this.#send(command, { name: hostname(), ...params });
+    }
+    // Only between operations: a helper remembers what the owner reviewed for the next request.
+    if (command === "status" && this.#sent >= this.#maxRequests && this.#pending.size === 0) {
+      void this.#stop();
     }
     return this.#send(command, params);
   }
@@ -98,6 +107,7 @@ export class BridgeLifecycle implements Lifecycle {
   #send(command: string, params?: Record<string, unknown>): Promise<unknown> {
     const helper = (this.#helper ??= this.#start());
     const id = randomUUID();
+    this.#sent++;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { helper, resolve, reject });
       helper.stdin!.write(
@@ -107,31 +117,33 @@ export class BridgeLifecycle implements Lifecycle {
   }
 
   #start(): ChildProcess {
+    this.#sent = 0;
     const helper = spawn(this.#command.file, this.#command.args, {
       stdio: ["pipe", "pipe", "inherit"],
       windowsHide: true,
       env: { ...process.env, OMNESIS_LOG_FILE: join(desktopLogDirectory(), "bridge.log") },
     });
     const ended = (reason: string) => {
-      if (this.#helper === helper) this.#helper = undefined;
+      const expected = this.#helper !== helper;
+      if (!expected) this.#helper = undefined;
       for (const [id, pending] of this.#pending) {
         if (pending.helper !== helper) continue;
         this.#pending.delete(id);
         pending.reject(new LifecycleError("ENDED", "Omnesis stopped unexpectedly. Try again."));
       }
-      if (!this.#closed) log.warn(`The lifecycle helper ended: ${reason}`);
+      if (!expected) log.warn(`The lifecycle helper ended: ${reason}`);
     };
     helper.once("error", (error) => ended(error.message));
     helper.once("close", (code, signal) => ended(signal ?? `code ${code}`));
     // A helper that has ended is reported by its close event.
     helper.stdin!.on("error", () => {});
     createInterface({ input: helper.stdout!, crlfDelay: Infinity }).on("line", (line) =>
-      this.#receive(line),
+      this.#receive(helper, line),
     );
     return helper;
   }
 
-  #receive(line: string): void {
+  #receive(helper: ChildProcess, line: string): void {
     let message: {
       id?: string | null;
       ok?: boolean;
@@ -155,17 +167,22 @@ export class BridgeLifecycle implements Lifecycle {
       for (const listener of this.#listeners) listener(interaction.data);
       return;
     }
-    const pending = message.id ? this.#pending.get(message.id) : undefined;
-    if (!pending) return;
-    this.#pending.delete(message.id!);
-    if (message.ok) pending.resolve(message.result);
-    else {
-      pending.reject(
-        new LifecycleError(
-          message.error?.code ?? "UNKNOWN",
-          message.error?.message ?? "Omnesis could not finish this step.",
-        ),
-      );
+    // A request the helper could not read is refused without its id, so nothing waiting is certain.
+    const settled =
+      message.id === null
+        ? [...this.#pending].filter(([, pending]) => pending.helper === helper)
+        : [...this.#pending].filter(([id]) => id === message.id);
+    for (const [id, pending] of settled) {
+      this.#pending.delete(id);
+      if (message.ok) pending.resolve(message.result);
+      else {
+        pending.reject(
+          new LifecycleError(
+            message.error?.code ?? "UNKNOWN",
+            message.error?.message ?? "Omnesis could not finish this step.",
+          ),
+        );
+      }
     }
   }
 

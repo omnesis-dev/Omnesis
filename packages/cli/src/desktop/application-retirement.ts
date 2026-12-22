@@ -3,6 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { readDesktopInstall, withDesktopInstallLease } from "./bootstrap.js";
+import { unregisterDesktopBackgroundService } from "./background-service.js";
 import { stopDesktopDaemon } from "./daemon-control.js";
 import { desktopRestoreBlocked } from "./restore-intent.js";
 import {
@@ -20,7 +21,10 @@ import type { DesktopProfile } from "./environment.js";
 export async function retireDesktopApplication(
   profile: DesktopProfile,
   signal: AbortSignal,
-  operations: { stop?: typeof stopDesktopDaemon } = {},
+  operations: {
+    stop?: typeof stopDesktopDaemon;
+    unregister?: typeof unregisterDesktopBackgroundService;
+  } = {},
 ): Promise<"absent" | "stopped" | "retired"> {
   // Avoid creating installation state merely because an unused shell was moved to Trash.
   if (!(await readDesktopInstall(profile)) && !(await readDesktopRetirement(profile)))
@@ -52,6 +56,7 @@ export async function retireDesktopApplication(
     }
     signal.throwIfAborted();
     const stopped = await (operations.stop ?? stopDesktopDaemon)(profile, signal);
+    await (operations.unregister ?? unregisterDesktopBackgroundService)(profile);
     const leases = await acquireDesktopRuntimeLeases(profile, {
       signal,
       expectedRoot: root,

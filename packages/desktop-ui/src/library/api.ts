@@ -24,6 +24,14 @@ export interface LibraryRequest {
   readonly timeoutMs?: number;
   /** An event stream is open, though it may still be quiet. */
   readonly onOpen?: () => void;
+  /** Sends the owner's session, or no credential, in place of this computer's own. */
+  readonly credential?: OwnerCredential | "none";
+}
+
+/** A session the library opened for its owner, which some changes need. */
+export interface OwnerCredential {
+  readonly cookie: string;
+  readonly csrfToken: string;
 }
 
 export interface LibraryEvent {
@@ -34,6 +42,9 @@ export interface LibraryEvent {
 
 const REQUEST_TIMEOUT_MS = 70_000;
 const MAX_JSON_BYTES = 32 * 1024 * 1024;
+
+/** A refusal some routes give as the reason alone, such as "level-in-use". */
+const REASON = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** One path segment or query value. "." and ".." would name another path, so they are refused. */
 export function pathPart(value: string): string {
@@ -97,20 +108,20 @@ export class LibraryApi {
     schema: T,
     options: LibraryRequest = {},
   ): Promise<z.output<T>> {
-    const response = await this.#open(method, path, "application/json", options);
+    const response = await this.open(method, path, "application/json", options);
     return schema.parse(JSON.parse((await readAll(response, MAX_JSON_BYTES)).toString("utf8")));
   }
 
   /** For a change whose answer carries nothing the caller needs. */
   async send(method: string, path: string, options: LibraryRequest = {}): Promise<void> {
-    (await this.#open(method, path, "application/json", options)).resume();
+    (await this.open(method, path, "application/json", options)).resume();
   }
 
   async file(
     path: string,
     options: LibraryRequest & { readonly maxBytes?: number } = {},
   ): Promise<{ mime: string; data: Buffer; name: string | undefined }> {
-    const response = await this.#open("GET", path, "*/*", options);
+    const response = await this.open("GET", path, "*/*", options);
     const mime = (response.headers["content-type"] ?? "application/octet-stream").split(";")[0]!;
     const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(
       response.headers["content-disposition"] ?? "",
@@ -124,7 +135,7 @@ export class LibraryApi {
 
   /** The raw answer, for a download written straight to disk. */
   download(path: string, options: LibraryRequest = {}): Promise<IncomingMessage> {
-    return this.#open("GET", path, "*/*", options);
+    return this.open("GET", path, "*/*", options);
   }
 
   /** Server-sent events until the library ends the stream or the signal aborts. */
@@ -133,7 +144,7 @@ export class LibraryApi {
     path: string,
     options: LibraryRequest = {},
   ): AsyncGenerator<LibraryEvent> {
-    const response = await this.#open(method, path, "text/event-stream", options);
+    const response = await this.open(method, path, "text/event-stream", options);
     options.onOpen?.();
     response.setEncoding("utf8");
     let pending = "";
@@ -163,7 +174,8 @@ export class LibraryApi {
     }
   }
 
-  #open(
+  /** The answer as it starts to arrive, for a caller that needs its headers. */
+  open(
     method: string,
     path: string,
     accept: string,
@@ -189,7 +201,7 @@ export class LibraryApi {
       agent: this.#agent,
       signal,
       headers: {
-        authorization: `Bearer ${this.connection.token}`,
+        ...this.#credential(options.credential),
         accept,
         ...(body
           ? {
@@ -209,17 +221,19 @@ export class LibraryApi {
           return;
         }
         readAll(response, 1024 * 1024).then((data) => {
-          let refusal: { error?: unknown; code?: unknown } = {};
+          let refusal: { error?: unknown; code?: unknown; message?: unknown } = {};
           try {
             refusal = JSON.parse(data.toString("utf8")) as typeof refusal;
           } catch {
             // The status says enough.
           }
+          const reason = typeof refusal.error === "string" ? refusal.error : undefined;
+          const named = reason !== undefined && REASON.test(reason);
+          const text = typeof refusal.message === "string" ? refusal.message : undefined;
           const message =
-            typeof refusal.error === "string"
-              ? refusal.error
-              : `Omnesis could not complete this request (${status}).`;
-          const code = typeof refusal.code === "string" ? refusal.code : undefined;
+            (named ? text : (reason ?? text)) ??
+            `Omnesis could not complete this request (${status}).`;
+          const code = typeof refusal.code === "string" ? refusal.code : named ? reason : undefined;
           reject(new LibraryRefusal(status, code, message, refusal));
         }, reject);
       });
@@ -230,6 +244,12 @@ export class LibraryApi {
       outgoing.on("error", reject);
       outgoing.end(body);
     });
+  }
+
+  #credential(credential: LibraryRequest["credential"]): Record<string, string> {
+    if (credential === "none") return {};
+    if (credential === undefined) return { authorization: `Bearer ${this.connection.token}` };
+    return { cookie: credential.cookie, "x-omnesis-csrf": credential.csrfToken };
   }
 }
 

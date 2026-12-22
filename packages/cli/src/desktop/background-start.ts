@@ -7,6 +7,7 @@ import {
   resolveSubprocessEntry,
   spawnOwnedChildProcess,
 } from "@omnesis/core";
+import { desktopBackgroundService } from "./background-service.js";
 import { desktopComponentLog, desktopEnvironment, type DesktopProfile } from "./environment.js";
 import {
   desktopRestoreActivationArguments,
@@ -19,12 +20,15 @@ export async function startDesktopBackgroundDaemon(
   activation?: DesktopRestoreActivation,
   signal?: AbortSignal,
   dependencies: {
+    service?: typeof desktopBackgroundService;
     invocation?: typeof managedDesktopBackgroundStartInvocation;
     owned?: typeof spawnOwnedChildProcess;
     sourceSpawn?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
   } = {},
 ): Promise<void> {
   signal?.throwIfAborted();
+  const service = await (dependencies.service ?? desktopBackgroundService)();
+  if (service) return service.start(profile, activation);
   const invocation = (dependencies.invocation ?? managedDesktopBackgroundStartInvocation)(
     profile,
     activation,

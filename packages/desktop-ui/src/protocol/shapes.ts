@@ -280,6 +280,11 @@ export const dataRow = shape("DataRow", {
   selected: optional(boolean),
 });
 export type DataRow = ShapeOf<(typeof dataRow)["fields"]>;
+export const rowChoice = shape("RowChoice", {
+  row: required(string),
+  choice: required(string, "The chosen menu item, or the link of the cell."),
+});
+export type RowChoice = ShapeOf<(typeof rowChoice)["fields"]>;
 
 export const segment = shape("Segment", {
   id: required(string),

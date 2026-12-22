@@ -4,17 +4,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { rm, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import {
-  acquireGatewayLock,
-  invalidateSecretFileKeyCache,
-  assertManagedDesktopDataAuthority,
-} from "@omnesis/core";
+import { acquireGatewayLock, invalidateSecretFileKeyCache } from "@omnesis/core";
 import { purgeConfigDirKeyring, type KeyringPurgeResult } from "../uninstall/keyring-purge.js";
 import { runDesktopEraseOperation } from "./removal-operation.js";
 import { removeDesktopRestoreStaging } from "./restore-staging.js";
 import { acquireDesktopRestoreSessionLease } from "./restore-owner.js";
 import { assertDesktopProcessAuthority } from "./process-authority.js";
 import { readDesktopInstall, withDesktopInstallLease } from "./bootstrap.js";
+import { assertDesktopDataAuthority } from "./data-authority.js";
+import { unregisterDesktopBackgroundService } from "./background-service.js";
 import { acquireDesktopRuntimeLeases } from "./runtime-leases.js";
 import { stopDesktopDaemon } from "./daemon-control.js";
 import { purgeDesktopCodexKeyring } from "./codex-keyring.js";
@@ -45,6 +43,7 @@ export interface DesktopRemovalResult {
 export interface DesktopRemovalDependencies {
   readInstall: typeof readDesktopInstall;
   stopDaemon: typeof stopDesktopDaemon;
+  unregister: typeof unregisterDesktopBackgroundService;
   lock: typeof acquireGatewayLock;
   removeData(profile: DesktopProfile): Promise<void>;
   purge(profile: DesktopProfile): Promise<KeyringPurgeResult>;
@@ -54,13 +53,14 @@ export interface DesktopRemovalDependencies {
     signal: AbortSignal,
     dependencies: Partial<DesktopRemovalDependencies>,
   ): Promise<DesktopRemovalResult>;
-  authorize: typeof assertManagedDesktopDataAuthority;
+  authorize: typeof assertDesktopDataAuthority;
 }
 const defaults: DesktopRemovalDependencies = {
   executeErase: runDesktopEraseOperation,
-  authorize: assertManagedDesktopDataAuthority,
+  authorize: assertDesktopDataAuthority,
   readInstall: readDesktopInstall,
   stopDaemon: stopDesktopDaemon,
+  unregister: unregisterDesktopBackgroundService,
   lock: acquireGatewayLock,
   removeData: (profile) =>
     rm(profile.configDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
@@ -165,6 +165,7 @@ export async function removeDesktopInstall(
         await writeDesktopRetirement(profile, record);
         options.signal.throwIfAborted();
         const stopped = await deps.stopDaemon(profile, options.signal);
+        await deps.unregister(profile);
         if (mode === "erase-data") return { operationId: record.operationId };
         if (!state.root || !state.install)
           throw new Error("The retained library's ownership cannot be verified");
