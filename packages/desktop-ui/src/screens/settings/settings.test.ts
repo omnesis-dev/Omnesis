@@ -186,6 +186,7 @@ describe("resetting this computer", () => {
     const { ui } = await openReset(state);
     const question = ui.get("settings-reset-confirm").props;
     expect(question.message).toContain("Your library on the other computer");
+    expect(question.message).toContain("stays in your library’s Devices list until you remove it");
     expect(question.message).not.toContain("backup");
     expect(JSON.stringify(question.actions)).toContain("Reset This Computer");
   });
