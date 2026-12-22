@@ -1,5 +1,47 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
-  "renamed": {},
-  "macosOnly": []
+  "renamed": {
+    "document-item-author": "document-item-author-*",
+    "document-item-reply": "document-item-reply-*",
+    "document-item-other-reply": "document-item-other-reply-*",
+    "merge-rule-card-*": "merge-rule-expand-*",
+    "person-alias-*": "person-aliases",
+    "search-example-week": "search-suggestions",
+    "chat-stop": "chat-input",
+    "chat-send": "chat-input",
+    "chat-citations": "chat-citations-*",
+    "ask-tool-activity": "ask-tool-activity-*"
+  },
+  "macosOnly": [
+    {
+      "reason": "The title and the line under it are properties of the page itself, not controls.",
+      "controls": ["chat-document-title", "document-metadata-line"]
+    },
+    {
+      "reason": "The inspector is the second side of the page's split, which has no name of its own.",
+      "controls": ["document-inspector"]
+    },
+    {
+      "reason": "The page scrolls by itself, so a long search error needs no scroll area of its own.",
+      "controls": ["library-search-error-scroll"]
+    },
+    {
+      "reason": "The list loads more by itself; the button appears only to try again after a failure, under a name built by listEnd.",
+      "controls": ["merge-candidates-more"]
+    },
+    {
+      "reason": "The native `split`, `transcript` and `answer` controls draw these themselves.",
+      "controls": [
+        "chat-evidence",
+        "chat-sources-title",
+        "chat-sources-close",
+        "chat-jump-latest",
+        "chat-working"
+      ]
+    },
+    {
+      "reason": "The sidebar and its title are the native window's own.",
+      "controls": ["library-brand-title", "library-sidebar"]
+    }
+  ]
 }
