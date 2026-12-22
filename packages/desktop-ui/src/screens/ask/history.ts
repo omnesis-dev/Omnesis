@@ -50,6 +50,8 @@ export interface ResearcherPart {
 export type Part = TextPart | ThinkingPart | ToolPart | ResearcherPart;
 
 export interface Turn {
+  /** Names it on the page, and stays when the library gives the turn its own identifier. */
+  key: string;
   id: string;
   readonly role: "user" | "assistant";
   /** What the owner wrote. Empty for an answer. */
@@ -65,6 +67,7 @@ export interface Turn {
 }
 
 export const newTurn = (role: Turn["role"], id: string, text = ""): Turn => ({
+  key: id,
   id,
   role,
   text,

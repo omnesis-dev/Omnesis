@@ -74,6 +74,8 @@ export class TestApplication {
   /** Results of host calls by name; a missing one returns nothing. */
   readonly results = new Map<HostCallName, unknown>();
   readonly errors: unknown[] = [];
+  /** Every change sent to the window, for checks of how much work one takes. */
+  readonly operations: PatchOperation[] = [];
   readonly runtime: UiRuntime;
   #root: ShownNode | undefined;
   #sequence = 0;
@@ -142,6 +144,7 @@ export class TestApplication {
 
   #receive(message: ToApplication): void {
     if (message.type === "patch") {
+      this.operations.push(...message.operations);
       for (const operation of message.operations) this.#apply(operation);
     } else if (message.type === "host") {
       this.calls.push({ method: message.method, params: message.params });

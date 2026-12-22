@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { Model } from "../runtime/model.js";
-import { isAbort, pathPart, query, type LibraryApi } from "./api.js";
+import { isAbort, LibraryRefusal, pathPart, query, type LibraryApi } from "./api.js";
 
 const conversationRow = z.looseObject({
   id: z.string(),
@@ -20,6 +20,7 @@ const page = z.object({
 });
 
 const REFRESH_MS = 30_000;
+const WORKING_CHECK_MS = 3_000;
 const SEARCH_DELAY_MS = 250;
 const PAGE_SIZE = 50;
 
@@ -31,6 +32,8 @@ export class Conversations extends Model {
   readonly #api: LibraryApi;
   /** What was typed and not sent, by conversation. The one being started is "". */
   readonly drafts = new Map<string, string>();
+  /** A question for a new conversation that no model could answer yet. The next one sends it. */
+  held: string | undefined;
   #rows: readonly ConversationRow[] | undefined;
   #matches: readonly ConversationRow[] | undefined;
   #cursor: string | undefined;
@@ -39,8 +42,12 @@ export class Conversations extends Model {
   #loadingMore = false;
   #failed = false;
   #moreFailed = false;
+  #changeFailed = false;
   #searchTimer: NodeJS.Timeout | undefined;
   #search: AbortController | undefined;
+  #open: string | undefined;
+  /** Conversations with an answer under way, as far as this computer knows. */
+  readonly #working = new Set<string>();
   /** Goes up with every change made here, so an answer from before it is not shown. */
   #revision = 0;
 
@@ -55,6 +62,7 @@ export class Conversations extends Model {
 
   start(): void {
     this.every(REFRESH_MS, () => this.refresh());
+    this.every(WORKING_CHECK_MS, () => this.#checkWorking());
   }
 
   /** What the sidebar shows: the matches while searching. Undefined until first read. */
@@ -78,6 +86,34 @@ export class Conversations extends Model {
   /** The next older ones could not be read. */
   get moreFailed(): boolean {
     return this.#moreFailed && !this.#query.trim();
+  }
+
+  /** The last pin or deletion was not saved. */
+  get changeFailed(): boolean {
+    return this.#changeFailed;
+  }
+
+  /** The conversation on the page in front. Undefined for a new one that has no question yet. */
+  get open(): string | undefined {
+    return this.#open;
+  }
+
+  setOpen(id: string | undefined): void {
+    if (id === this.#open) return;
+    this.#open = id;
+    this.changed();
+  }
+
+  /** An answer is being written in this conversation, open or not. */
+  isWorking(id: string): boolean {
+    return this.#working.has(id);
+  }
+
+  setWorking(id: string, working: boolean): void {
+    if (working === this.#working.has(id)) return;
+    if (working) this.#working.add(id);
+    else this.#working.delete(id);
+    this.changed();
   }
 
   title(id: string): string | undefined {
@@ -165,10 +201,12 @@ export class Conversations extends Model {
 
   async pin(id: string, pinned: boolean): Promise<void> {
     const before = this.#find(id)?.pinned ?? false;
+    this.#changeFailed = false;
     this.#update(id, { pinned });
     try {
       await this.#api.send("PATCH", `/agent/conversations/${pathPart(id)}`, { body: { pinned } });
     } catch (error) {
+      this.#changeFailed = true;
       this.#update(id, { pinned: before });
       throw error;
     }
@@ -176,7 +214,14 @@ export class Conversations extends Model {
   }
 
   async delete(id: string): Promise<void> {
-    await this.#api.send("DELETE", `/agent/conversations/${pathPart(id)}`);
+    this.#changeFailed = false;
+    try {
+      await this.#api.send("DELETE", `/agent/conversations/${pathPart(id)}`);
+    } catch (error) {
+      this.#changeFailed = true;
+      this.changed();
+      throw error;
+    }
     this.#revision++;
     this.#rows = this.#rows?.filter((row) => row.id !== id);
     this.#matches = this.#matches?.filter((row) => row.id !== id);
@@ -194,6 +239,26 @@ export class Conversations extends Model {
     this.#rows = this.#rows?.map(apply);
     this.#matches = this.#matches?.map(apply);
     this.changed();
+  }
+
+  /** An answer goes on after its page closed, so its end has to be asked for. */
+  async #checkWorking(): Promise<void> {
+    const left = [...this.#working].filter((id) => id !== this.#open);
+    for (const id of left) {
+      let working: boolean;
+      try {
+        const path = `/agent/sessions/${pathPart(id)}/controls`;
+        const answer = await this.#api.json("GET", path, z.looseObject({ busy: z.boolean() }));
+        working = answer.busy;
+      } catch (error) {
+        if (isAbort(error) || this.disposed) return;
+        // A conversation the library let go of has no answer under way.
+        working = !(error instanceof LibraryRefusal);
+      }
+      if (working || id === this.#open) continue;
+      this.setWorking(id, false);
+      await this.refresh();
+    }
   }
 
   async #runSearch(): Promise<void> {

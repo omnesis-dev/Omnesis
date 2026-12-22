@@ -54,7 +54,7 @@ public interface INodeViewFactory
     INodeView<GroupProps> Group();
     /// <summary>Children one after another.</summary>
     INodeView<StackProps> Stack();
-    /// <summary>Two panes side by side that stack when the window is narrow.</summary>
+    /// <summary>Two panes side by side that stack when the window is narrow. Alone, the first takes it all.</summary>
     INodeView<SplitProps> Split(SplitEvents events);
     /// <summary>Equal tiles in as many columns as fit.</summary>
     INodeView<GridProps> Grid();
@@ -441,12 +441,12 @@ public sealed record StackProps
     public bool? Wrap { get; init; }
 }
 
-/// <summary>Two panes side by side that stack when the window is narrow.</summary>
+/// <summary>Two panes side by side that stack when the window is narrow. Alone, the first takes it all.</summary>
 public sealed record SplitProps
 {
     /// <summary>Share of the width the first pane takes.</summary>
     public double? Ratio { get; init; }
-    /// <summary>Present when the second pane leaves a narrow window and opens over the first under this title.</summary>
+    /// <summary>Present when the second pane leaves a narrow window and opens over the first under this title. The window then shows a button with it, and one to close the pane.</summary>
     public string? SecondaryTitle { get; init; }
     /// <summary>Whether it is open there. No effect in a wide window.</summary>
     public bool? SecondaryOpen { get; init; }

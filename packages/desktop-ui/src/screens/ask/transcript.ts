@@ -139,7 +139,7 @@ export class Transcript extends Model {
     for (const [index, turn] of this.#turns.entries()) {
       const before = shown[index];
       if (before?.role !== turn.role || before.text !== turn.text) break;
-      turn.id = before.id;
+      turn.key = before.key;
       turn.revision = before.revision + 1;
     }
     this.#busy = options.busy;
