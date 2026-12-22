@@ -22,6 +22,8 @@ export interface LibraryRequest {
   readonly signal?: AbortSignal;
   readonly headers?: Readonly<Record<string, string>>;
   readonly timeoutMs?: number;
+  /** An event stream is open, though it may still be quiet. */
+  readonly onOpen?: () => void;
 }
 
 export interface LibraryEvent {
@@ -132,6 +134,7 @@ export class LibraryApi {
     options: LibraryRequest = {},
   ): AsyncGenerator<LibraryEvent> {
     const response = await this.#open(method, path, "text/event-stream", options);
+    options.onOpen?.();
     response.setEncoding("utf8");
     let pending = "";
     let event = "message";

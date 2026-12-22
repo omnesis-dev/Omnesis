@@ -4,6 +4,8 @@
 import { z } from "zod";
 import { Model } from "../runtime/model.js";
 import { isAbort, type LibraryApi } from "./api.js";
+import { SourceCatalog } from "./catalog.js";
+import { Conversations } from "./conversations.js";
 
 export const sourceRow = z.looseObject({
   id: z.string(),
@@ -35,6 +37,9 @@ const REFRESH_MS = 30_000;
 /** One open library: its connection and what every page needs to know about it. */
 export class Library extends Model {
   readonly api: LibraryApi;
+  /** Names and icons of the sources. */
+  readonly catalog: SourceCatalog;
+  readonly conversations: Conversations;
   #sources: readonly SourceRow[] | undefined;
   #devices: readonly DeviceRow[] | undefined;
   #failure: string | undefined;
@@ -43,10 +48,13 @@ export class Library extends Model {
     super();
     this.api = api;
     this.own(() => api.close());
+    this.catalog = this.adopt(new SourceCatalog(api));
+    this.conversations = this.adopt(new Conversations(api));
   }
 
   start(): void {
     this.every(REFRESH_MS, () => this.refresh());
+    this.conversations.start();
   }
 
   /** Undefined until they are first read. */
