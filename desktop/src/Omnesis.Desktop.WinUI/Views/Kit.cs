@@ -11,6 +11,12 @@ namespace Omnesis.Desktop.WinUI.Views;
 /// <summary>What the views reach outside their own element.</summary>
 internal sealed class Kit
 {
+    /// <summary>
+    /// The timers that still have to run. Windows keeps a running timer but not its .NET side, and the
+    /// application ends with an error when one goes off after that side was collected.
+    /// </summary>
+    private static readonly HashSet<DispatcherQueueTimer> Waiting = [];
+
     private readonly List<Action> afterPatch = [];
     private WindowLayout layout = WindowLayout.Setup;
     private bool narrow;
@@ -98,9 +104,18 @@ internal sealed class Kit
         DispatcherQueueTimer timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         timer.Interval = time;
         timer.IsRepeating = false;
-        timer.Tick += (_, _) => work();
+        timer.Tick += (_, _) =>
+        {
+            Waiting.Remove(timer);
+            work();
+        };
+        Waiting.Add(timer);
         timer.Start();
-        return timer.Stop;
+        return () =>
+        {
+            timer.Stop();
+            Waiting.Remove(timer);
+        };
     }
 
     /// <summary>A path for a file that only has to last until the application ends.</summary>

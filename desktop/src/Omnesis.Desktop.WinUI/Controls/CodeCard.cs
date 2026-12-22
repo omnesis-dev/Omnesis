@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Automation;
+using Omnesis.Desktop.WinUI.Views;
 
 namespace Omnesis.Desktop.WinUI.Controls;
 
@@ -14,10 +14,7 @@ internal sealed class CopyButton
 
     public CopyButton(Action copy)
     {
-        DispatcherQueueTimer timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-        timer.Interval = ConfirmationTime;
-        timer.IsRepeating = false;
-        timer.Tick += (_, _) => icon.Glyph = Symbols.GlyphOf(SymbolName.Copy);
+        Action? forget = null;
         Element = new Button { Content = icon, Width = 32, Height = 32, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top };
         Element.Wear("SubtleButtonStyle");
         AutomationProperties.SetName(Element, "Copy");
@@ -26,7 +23,8 @@ internal sealed class CopyButton
         {
             copy();
             icon.Glyph = Symbols.GlyphOf(SymbolName.Check);
-            timer.Start();
+            forget?.Invoke();
+            forget = Kit.After(ConfirmationTime, () => icon.Glyph = Symbols.GlyphOf(SymbolName.Copy));
         };
     }
 
