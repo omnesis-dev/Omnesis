@@ -28,6 +28,7 @@ import {
   setIndexedDocument,
   upsertChunks,
 } from "../indexer/db.js";
+import { vectorCodesStep } from "../indexer/vector-codes.js";
 import { UsearchReadRegistry } from "../indexer/usearch-read-registry.js";
 import { SearchWorkerPool } from "../workers/search-pool.js";
 import { SearchPipeline } from "./pipeline.js";
@@ -634,6 +635,31 @@ describe("search worker — real thread parity", () => {
     } finally {
       registry.close();
     }
+  });
+
+  test("a worker with row readers answers like the in-process search, and stops with its pool", async () => {
+    const writer = createIndexDatabase(dbPath);
+    while (vectorCodesStep(writer, { enabled: true, batchSize: 10 }) !== "idle");
+    writer.close();
+    const reading = new SearchWorkerPool({
+      indexDbPath: dbPath,
+      configDir,
+      concurrency: 1,
+      workerUrl: WORKER_URL,
+      workerExecArgv: ["--import", LOADER_URL],
+      rowReaders: 2,
+    });
+    try {
+      await reading.start();
+      const req = noEmbedderRequest();
+      const local = runCandidateGen({ indexDb: inProcDb }, req);
+      for (let i = 0; i < 3; i++) {
+        expect((await reading.candidateGen(req)).results).toEqual(local.results);
+      }
+    } finally {
+      await reading.dispose();
+    }
+    expect(reading.isReady).toBe(false);
   });
 
   test("worker candidate-gen == in-process candidate-gen (byte-identical pool + hashes)", async () => {
