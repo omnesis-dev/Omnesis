@@ -245,6 +245,21 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
   };
 }
 
+test("newly installed code starts a running library, never one Omnesis was removed from", async () => {
+  const f = fixture("home");
+  const adoptInstalled = vi.fn(() => Promise.resolve("adopted" as const));
+  const coordinator = new DesktopCoordinator(f.profile, { ...f.deps, adoptInstalled });
+  const status = () =>
+    coordinator.handle({ version: 1, id: "adopt", command: "status" }, f.context);
+  f.setRetirement({ mode: "keep-data", phase: "complete" } as DesktopRetirement);
+  await status();
+  expect(adoptInstalled).toHaveBeenCalled();
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+  f.setRetirement(null);
+  await status();
+  expect(f.deps.startDaemon).toHaveBeenCalled();
+});
+
 test("a command-line installation only changes first-run guidance and is never adopted", async () => {
   const first = fixture();
   first.deps.hasCommandLineSetup.mockResolvedValueOnce(true);

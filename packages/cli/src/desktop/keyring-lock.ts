@@ -66,6 +66,8 @@ async function promptToUnlock(
 
 async function secretTool(args: string[], signal: AbortSignal): Promise<void> {
   const operation = execute("secret-tool", args, { signal, timeout: PROMPT_TIMEOUT_MS });
+  // A child that ends before it reads is reported by its exit, not by the broken pipe.
+  operation.child.stdin?.on("error", () => {});
   operation.child.stdin?.end("unlock\n");
   await operation;
 }
