@@ -352,9 +352,10 @@
                   nothing when they expire; a message deleted for everyone or for you leaves the
                   index. The add flow shows a QR code; scan it under WhatsApp
                   <strong>Settings → Linked Devices → Link a Device</strong>, and the collector
-                  starts syncing without a restart. WhatsApp may unlink a device after roughly two
-                  weeks without activity; run
-                  <code>omnesis sources reauth whatsapp:&lt;account&gt;</code> and scan a new QR
+                  starts syncing without a restart. If WhatsApp accepts the scan but Omnesis cannot
+                  save the link, remove just that new entry from Linked Devices before scanning a
+                  fresh code. WhatsApp may unlink a device after roughly two weeks without activity;
+                  run <code>omnesis sources reauth whatsapp:&lt;account&gt;</code> and scan a new QR
                   code to reconnect it. A lost connection is retried with a growing delay. When
                   WhatsApp refuses the link itself, the collector stops at once and the source says
                   why: an unlinked device, or an account WhatsApp refuses (which can mean it is
