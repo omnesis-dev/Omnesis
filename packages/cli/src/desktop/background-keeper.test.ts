@@ -2,8 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { EventEmitter } from "node:events";
-import { expect, it, vi } from "vitest";
-import { keepDesktopDaemon } from "./background-keeper.js";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setLogFile } from "@omnesis/core";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { keepDesktopDaemon, runDesktopKeeperEntry } from "./background-keeper.js";
+import { desktopLogDirectory } from "./environment.js";
 import { DESKTOP_CODE_CHANGED_EXIT } from "./installed-runtime.js";
 import type { ChildProcess } from "node:child_process";
 import type { DesktopProfile } from "./environment.js";
@@ -61,4 +66,23 @@ it("drains the daemon when it is stopped itself", async () => {
   stop.abort();
   await kept;
   expect(deps.sleep).not.toHaveBeenCalled();
+});
+
+it("keeps the background log when a login starts it without one", async () => {
+  const home = mkdtempSync(join(tmpdir(), "omnesis-keeper-"));
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("LOCALAPPDATA", home);
+  vi.stubEnv("OMNESIS_LOG_FILE", undefined);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    setLogFile(null);
+    rmSync(home, { recursive: true, force: true });
+  });
+  const log = join(desktopLogDirectory(), "background.log");
+  const inherited: unknown[] = [];
+  const deps = keeper([1, 0]);
+  deps.sleep.mockImplementation(async () => void inherited.push(process.env.OMNESIS_LOG_FILE));
+  await runDesktopKeeperEntry(profile, undefined, deps);
+  expect(inherited).toEqual([log]);
+  expect(readFileSync(log, "utf8")).toContain("Background service ended (1)");
 });

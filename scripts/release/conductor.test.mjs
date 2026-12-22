@@ -230,7 +230,7 @@ test("manual desktop recovery cannot bypass same-run policy, both architectures 
 test("recovery fetches the Debian packages exactly when the run's policy published them", () => {
   const mac = { ...desktopRecoveryBinding, format: 1, enabled: true, linux: false };
   const linuxJobs = ["arm64", "x64"].map((arch) => ({
-    name: `desktop-linux (${arch})`,
+    name: `desktop-linux / package (${arch})`,
     conclusion: "success",
   }));
   const both = [...completedReleaseJobs, ...linuxJobs];

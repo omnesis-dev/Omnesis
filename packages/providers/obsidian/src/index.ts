@@ -123,6 +123,7 @@ export default defineSource({
     return vaultIdentity(canonical).id;
   },
   unitName: "notes",
+  catalogRank: 90,
   contract: {
     outputRevision: 1,
     // The host resolves the stored bookmark against this before `sync` runs,

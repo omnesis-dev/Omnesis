@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Input;
 using Omnesis.Desktop.WinUI.Host;
 #if AUTOMATION
 using Omnesis.Desktop.Shared.Automation;
+using Omnesis.Desktop.WinUI.Automation;
 #endif
 
 namespace Omnesis.Desktop.WinUI.Views;
@@ -368,6 +369,10 @@ internal sealed class NavSectionView : WinView<NavSectionProps>
     }
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Stage.Part(searchButton, "search", null, search.Visibility == Visibility.Visible);
+#endif
 
     private void Open(bool open)
     {

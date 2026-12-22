@@ -4,6 +4,11 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
+#if AUTOMATION
+using Omnesis.Desktop.Shared.Automation;
+using Omnesis.Desktop.WinUI.Automation;
+using Windows.Foundation;
+#endif
 
 namespace Omnesis.Desktop.WinUI.Controls;
 
@@ -27,6 +32,9 @@ internal sealed class SpanLabel
         Element.Type(ramp, tone);
         Element.Blocks.Add(paragraph);
         Element.ActualThemeChanged += (_, _) => Highlight();
+#if AUTOMATION
+        Labels.Add(Element, this);
+#endif
     }
 
     public RichTextBlock Element { get; }
@@ -59,6 +67,35 @@ internal sealed class SpanLabel
         Highlight();
         AutomationProperties.SetName(Element, string.Concat(next.Select(span => span.Text)));
     }
+
+#if AUTOMATION
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RichTextBlock, SpanLabel> Labels = [];
+
+    public static SpanLabel? Of(RichTextBlock element) => Labels.TryGetValue(element, out SpanLabel? label) ? label : null;
+
+    /// <summary>Where each link starts, as `link:` and what it opens.</summary>
+    public IEnumerable<AutomationPart> Links()
+    {
+        foreach ((Span span, Docs.Inline inline) in pieces)
+        {
+            if (span.Link is not { } link) continue;
+            if (inline is Docs.InlineUIContainer { Child: FrameworkElement citation })
+            {
+                foreach (AutomationPart part in Stage.Part(citation, $"link:{link}", span.Text)) yield return part;
+                continue;
+            }
+
+            Rect first = inline.ContentStart.GetCharacterRect(Docs.LogicalDirection.Forward);
+            Rect last = inline.ContentEnd.GetCharacterRect(Docs.LogicalDirection.Backward);
+            // A link that goes on in the next line is reached on its first characters.
+            double width = last.Y == first.Y ? last.Right - first.X : Math.Min(Element.FontSize, Element.ActualWidth - first.X);
+            if (width > 0 && Stage.Place(Element, new Rect(first.X, first.Y, width, first.Height)) is { } bounds)
+            {
+                yield return new AutomationPart($"link:{link}", span.Text, bounds, true, false);
+            }
+        }
+    }
+#endif
 
     public static string PlainText(IReadOnlyList<Span> spans) => string.Concat(spans.Select(span => span.Text));
 

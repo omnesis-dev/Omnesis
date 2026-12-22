@@ -563,7 +563,8 @@ export function readDesktopRecoveryRun(
   return { run, evidence };
 }
 
-const desktopReleaseJob = (job) => /^desktop(?:-linux)? \((?:arm64|x64)\)$/u.test(job.name);
+const desktopReleaseJob = (job) =>
+  /^desktop(?:-linux \/ package)? \((?:arm64|x64)\)$/u.test(job.name);
 
 /** The installers this run published, as the release folders and artifact names they have. */
 export function desktopRecoveryArtifacts(jobs, policy, { version, sha }) {

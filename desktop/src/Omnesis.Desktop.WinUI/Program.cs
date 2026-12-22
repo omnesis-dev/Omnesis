@@ -41,7 +41,8 @@ internal static class Program
         {
             // The next process must find no first instance.
             first.UnregisterKey();
-            System.Diagnostics.Process.Start(Environment.ProcessPath!).Dispose();
+            // The program at this path is the installed one, even when an installer replaced it since this one started.
+            System.Diagnostics.Process.Start(Environment.ProcessPath!, application.StaysHidden ? [BackgroundArgument] : []).Dispose();
         }
 
         return 0;

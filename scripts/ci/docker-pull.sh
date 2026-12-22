@@ -19,7 +19,7 @@ pull() {
   local delays=(0 15 45)
   if [[ $ci == true ]]; then
     # Never send arbitrary registry or private repository names to the cache.
-    if [[ $image =~ ^(node|golang|docker|ubuntu|registry):[a-zA-Z0-9_.-]+$ ]]; then
+    if [[ $image =~ ^(node|golang|docker|debian|ubuntu|registry):[a-zA-Z0-9_.-]+$ ]]; then
       mirror="mirror.gcr.io/library/$image"
     elif [[ $image =~ ^(semgrep/semgrep|verdaccio/verdaccio)@sha256:[a-f0-9]{64}$ ]]; then
       mirror="mirror.gcr.io/$image"

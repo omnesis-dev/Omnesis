@@ -39,6 +39,10 @@ internal sealed class TextView(TextEvents events) : WinView<TextProps>
         block.IsTextSelectionEnabled = props.Selectable == true;
     }
 
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Stage.Links(Element);
+#endif
+
     /// <summary>The steps of the Fluent type ramp.</summary>
     private static void Dress(RichTextBlock block, TextStyle style, TextTone? tone)
     {
@@ -83,6 +87,10 @@ internal sealed class RichTextView : WinView<RichTextProps>
         blocks.Compact(props.Compact == true);
         blocks.Show(props.Blocks);
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Stage.Links(Element);
+#endif
 }
 
 internal sealed class ImageView : WinView<ImageProps>

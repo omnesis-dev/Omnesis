@@ -35,6 +35,9 @@ internal sealed class DesktopApplication(bool startsHidden)
     /// <summary>Whether to start the application again once this one has ended.</summary>
     public bool StartsAgain { get; private set; }
 
+    /// <summary>The next start stays in the notification area, as this one was when it ended.</summary>
+    public bool StaysHidden { get; private set; }
+
     public static string Version =>
         typeof(DesktopApplication).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
@@ -71,6 +74,7 @@ internal sealed class DesktopApplication(bool startsHidden)
         if (leaving) return;
         leaving = true;
         StartsAgain = startAgain;
+        StaysHidden = !window.IsShown;
         window.Leave();
         tray.Dispose();
         if (process is { } running) await running.Stop(StopPatience);

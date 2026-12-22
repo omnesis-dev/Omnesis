@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { valid } from "semver";
 import { assessUpdate } from "../update/detect.js";
+import { desktopRuntimeReplaced } from "./installed-runtime.js";
 import { desktopPlatform } from "./platform/index.js";
 import { desktopUpdateMetadataSchema } from "./update-plan.js";
 import { readDesktopPrivateRecord, writeDesktopPrivateRecord } from "./private-record.js";
@@ -59,15 +60,21 @@ export async function writeDesktopActiveRuntime(
 /**
  * Whether the code a library last ran may give way to the code this process runs. The app hands
  * over between its own bundles through a recorded update. An installer has already replaced the
- * code by the time any of it starts, so there the new code takes over unless it is older.
+ * code by the time any of it starts, so there the new code takes over unless it is older. A
+ * process still running the replaced code never does.
  */
 export async function desktopRuntimeMayFollow(
   active: DesktopActiveRuntime,
   epoch: string | null,
+  installed: {
+    replaced(epoch: string): boolean;
+    metadata(): Promise<{ productVersion: string }>;
+  } = { replaced: desktopRuntimeReplaced, metadata: readCurrentDesktopMetadata },
 ): Promise<boolean> {
   if (active.epoch === epoch) return true;
   if (epoch === null || desktopPlatform.codeOwner === "application") return false;
-  const { productVersion } = await readCurrentDesktopMetadata();
+  if (installed.replaced(epoch)) return false;
+  const { productVersion } = await installed.metadata();
   return assessUpdate(active.productVersion, productVersion).direction !== "downgrade";
 }
 export async function readCurrentDesktopMetadata() {

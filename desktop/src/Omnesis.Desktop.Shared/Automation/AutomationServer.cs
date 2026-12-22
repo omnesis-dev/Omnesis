@@ -23,7 +23,8 @@ public sealed record AutomationState(
 
 /// <param name="X">Where the content starts on the screen, for a system that tells. A maximized window needs none.</param>
 public sealed record AutomationWindow(
-    string State, bool Active, double Width, double Height, double Scale, double ScreenWidth, double ScreenHeight, double? X = null, double? Y = null);
+    string State, bool Active, double Width, double Height, double Scale, double ScreenWidth, double ScreenHeight,
+    double? X = null, double? Y = null);
 
 /// <summary>Implemented by every native view of an automation build.</summary>
 public interface IAutomationView

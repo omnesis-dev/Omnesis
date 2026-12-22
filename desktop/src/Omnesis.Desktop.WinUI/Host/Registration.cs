@@ -12,7 +12,7 @@ internal static class Registration
     private const string Name = "Omnesis";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    // Here the owner's choice in the settings of Windows is kept, whatever the first key says.
+    // Here Windows keeps what the owner chose on its page for apps at sign-in. Only the owner changes it.
     private const string ApprovalKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     private static string Program => Environment.ProcessPath!;
@@ -25,6 +25,7 @@ internal static class Registration
         JumpList.Show();
     }
 
+    /// <summary>Whether Windows will start the application, which the owner can have turned off on Windows' own page.</summary>
     public static bool OpensAtLogin()
     {
         using RegistryKey? run = Registry.CurrentUser.OpenSubKey(RunKey);
@@ -34,20 +35,17 @@ internal static class Registration
         return approval?.GetValue(Name) is not byte[] { Length: > 0 } state || (state[0] & 1) == 0;
     }
 
+    /// <summary>Asks Windows to start the application. An application the owner turned off there stays off.</summary>
     public static void SetOpensAtLogin(bool enabled)
     {
         if (enabled)
         {
             WriteRunKey();
-        }
-        else
-        {
-            using RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKey);
-            run.DeleteValue(Name, throwOnMissingValue: false);
+            return;
         }
 
-        using RegistryKey approval = Registry.CurrentUser.CreateSubKey(ApprovalKey);
-        approval.DeleteValue(Name, throwOnMissingValue: false);
+        using RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKey);
+        run.DeleteValue(Name, throwOnMissingValue: false);
     }
 
     private static void WriteRunKey()

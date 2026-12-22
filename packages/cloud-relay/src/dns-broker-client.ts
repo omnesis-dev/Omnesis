@@ -290,6 +290,14 @@ export async function readBrokerMarker(
 }
 
 /**
+ * How long, and how often, an order waits for DNS to show the CAA record just published. A caching
+ * resolver asked once too early repeats "no such record" for the zone's negative TTL, far longer
+ * than an order may take, so this only covers ordinary propagation.
+ */
+const CAA_WAIT_MS = 10_000;
+const CAA_WAIT_LOOKUPS = 10;
+
+/**
  * DNS-01 cooperation through the broker when it serves this gateway, else through the relay as
  * before the broker existed. Once the gateway has used the broker it never goes back: a broker
  * that can't be reached then fails the renewal instead of handing challenges to the relay.
@@ -336,13 +344,18 @@ export function brokerOrRelayPresenter(options: {
         await savePrivateJson(options.markerFile, { ...marker, accountUri });
       }
       const lookup = options.caaLookup ?? lookupCaa;
-      for (let count = 0; count < 60; count++) {
-        const issue = await lookup(options.broker.hostname, signal);
-        if (issue && caaBinding(issue, accountUri) === "bound") return;
-        await (options.delay ?? ((ms, abort) => delay(ms, undefined, { signal: abort })))(
-          1000,
-          signal,
-        );
+      const pause = options.delay ?? ((ms, abort) => delay(ms, undefined, { signal: abort }));
+      const wait = AbortSignal.any([signal, AbortSignal.timeout(CAA_WAIT_MS)]);
+      try {
+        for (let count = 0; count < CAA_WAIT_LOOKUPS; count++) {
+          const issue = await lookup(options.broker.hostname, wait);
+          if (issue && caaBinding(issue, accountUri) === "bound") return;
+          await pause(1000, wait);
+        }
+      } catch (error) {
+        // The end of this wait is not a failure; the caller giving up, or anything else, is.
+        signal.throwIfAborted();
+        if (!wait.aborted) throw error;
       }
       // Still not visible here: the CA reads the authoritative answer, and the order is
       // checked again against what DNS shows before it is placed.

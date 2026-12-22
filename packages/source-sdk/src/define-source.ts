@@ -688,6 +688,8 @@ export interface SourceDefinition<
   unitName?: string;
   /** See `SourceDescriptor.primaryCount`. */
   primaryCount?: "documents" | "analytics";
+  /** See `SourceDescriptor.catalogRank`. */
+  catalogRank?: number;
   /** See `SourceDescriptor.gatewayHosted`. */
   gatewayHosted?: boolean;
   /** See `SourceDescriptor.setupGuide`. */
@@ -1053,6 +1055,8 @@ export interface ProviderSourceEntry<
   unitName?: string;
   /** See `SourceDescriptor.primaryCount`. */
   primaryCount?: "documents" | "analytics";
+  /** See `SourceDescriptor.catalogRank`. */
+  catalogRank?: number;
   /** See `SourceDescriptor.gatewayHosted`. */
   gatewayHosted?: boolean;
   /** See `SourceDescriptor.setupGuide`. */

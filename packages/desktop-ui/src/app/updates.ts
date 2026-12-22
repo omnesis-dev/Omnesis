@@ -17,6 +17,7 @@ const updateState = z.looseObject({
     "available",
     "application-replaced",
     "application-older",
+    "application-relaunch",
     "verified",
     "stopping",
     "quiesced",
@@ -58,6 +59,7 @@ const schedule = z.object({
   failedAt: z.number().optional(),
   /** The version the owner has already been told about. */
   noticed: z.string().optional(),
+  relaunchedAt: z.number().optional(),
 });
 type Schedule = z.infer<typeof schedule>;
 
@@ -75,6 +77,8 @@ const CONSIDER_MS = 60_000;
 const CHECK_MS = 24 * 3_600_000;
 const RETRY_MS = 3_600_000;
 const STATUS_ATTEMPTS = 3;
+/** An application that has just been opened again is not opened again by itself. */
+const RELAUNCH_MS = 5 * 60_000;
 
 /** The one step that carries an update forward, when the owner can take it. */
 export function nextUpdateStep(
@@ -125,6 +129,8 @@ export function updateProgressText(progress: UpdateProgress | undefined, formats
 export interface UpdatesHost {
   /** Hands a downloaded and verified installer to the operating system. */
   openInstaller(path: string): Promise<void>;
+  /** Opens the application again, on the files that are installed now. */
+  relaunch(): Promise<void>;
   /** Whether the owner is looking at the window, when a check would hold up what they do. */
   inUse(): boolean;
 }
@@ -139,6 +145,7 @@ export class Updates extends Model {
   #releaseChecked = false;
   #running: UpdateCommand | undefined;
   #statusAttempts = 0;
+  #relaunching = false;
   #finished: string | undefined;
 
   constructor(session: Session, preferences: Preferences, host: UpdatesHost) {
@@ -158,7 +165,12 @@ export class Updates extends Model {
 
   start(): void {
     this.every(CONSIDER_MS, () => this.consider());
-    this.own(this.#session.subscribe(() => void this.consider()));
+    this.own(
+      this.#session.subscribe(() => {
+        this.#followReplacement();
+        void this.consider();
+      }),
+    );
   }
 
   get update(): UpdateState | undefined {
@@ -225,11 +237,33 @@ export class Updates extends Model {
     }
   }
 
+  /** Opens the application again on the version that replaced it. */
+  async relaunch(): Promise<void> {
+    this.#save({ relaunchedAt: Date.now() });
+    try {
+      await this.#host.relaunch();
+    } catch (error) {
+      this.#session.fail(error);
+    }
+  }
+
+  /**
+   * The library already runs on the files that replaced this application, which can do nothing
+   * more until it is opened again.
+   */
+  #followReplacement(): void {
+    if (this.#session.state?.pending !== "relaunch" || this.#relaunching) return;
+    this.#relaunching = true;
+    const { relaunchedAt } = this.#schedule;
+    const since = relaunchedAt === undefined ? Infinity : Date.now() - relaunchedAt;
+    if (since < 0 || since >= RELAUNCH_MS) void this.relaunch();
+  }
+
   /** Does whatever is due without being asked: reading the state, a daily check, the last step. */
   async consider(now = Date.now()): Promise<void> {
     const { state, library, busy, interaction, account } = this.#session;
     if (busy || interaction || account || this.disposed) return;
-    const held = state?.pending !== undefined && state.pending !== "restore";
+    const held = state?.pending !== undefined && !["restore", "relaunch"].includes(state.pending);
     if (!library && !held) return;
     try {
       if (!this.#update) {

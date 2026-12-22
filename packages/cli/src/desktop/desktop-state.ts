@@ -116,9 +116,10 @@ export interface DesktopState {
   stopped?: true;
   /**
    * The library stays stopped until a version change finishes: an update, including a newer copy
-   * of the app placed in Applications, or a backup restore.
+   * of the app placed in Applications, or a backup restore. With `relaunch` it already runs under a
+   * newly installed version, and only this open app, whose files that replaced, has to start again.
    */
-  pending?: "update" | "restore";
+  pending?: "update" | "restore" | "relaunch";
   /** Whether this Mac collects for the library; a joined Mac may only use it. */
   collecting?: boolean;
 }

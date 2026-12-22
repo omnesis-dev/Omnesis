@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
+import { joined, settingsTests } from "../../testing/settings.js";
 import {
   quotaBytes,
   retentionBars,
@@ -11,7 +12,6 @@ import {
   sourceBytes,
   storageSnapshot,
 } from "./storage-model.js";
-import { joined, settingsTests } from "./testing.js";
 
 const tests = settingsTests();
 

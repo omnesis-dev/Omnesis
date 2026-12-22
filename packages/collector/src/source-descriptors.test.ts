@@ -441,6 +441,37 @@ describe("extractDescriptors — primaryCount headline plane", () => {
   });
 });
 
+describe("extractDescriptors — catalogRank", () => {
+  const create = async () => ({
+    sync: async () => ({ documents: [], cursor: {}, hasMore: false }),
+  });
+
+  it("travels from a source, and from one source of a provider, to what clients read", () => {
+    const alone = defineSource({
+      id: "ranked-source",
+      name: "Ranked Source",
+      description: "suggested early",
+      authType: "local",
+      catalogRank: 10,
+      authFlow: async () => "acct-1",
+      create,
+    });
+    expect(serializeDescriptor(extractDescriptors(alone)[0]).catalogRank).toBe(10);
+    const several = defineProvider({
+      provider: { id: "ranked-provider", name: "Ranked Provider" },
+      authType: "local",
+      authFlow: async () => "acct-1",
+      sources: [
+        { id: "first", name: "First", description: "ranked", catalogRank: 20, create },
+        { id: "second", name: "Second", description: "not ranked", create },
+      ],
+    });
+    expect(
+      extractDescriptors(several).map((each) => serializeDescriptor(each).catalogRank),
+    ).toEqual([20, undefined]);
+  });
+});
+
 describe("extractDescriptors — acceptsAuthCode capability", () => {
   it("a defineSource acceptsAuthCode flag travels to the descriptor and serializes to true", () => {
     const def = defineSource({

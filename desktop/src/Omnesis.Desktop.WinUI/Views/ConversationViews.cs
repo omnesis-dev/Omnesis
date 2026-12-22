@@ -348,6 +348,10 @@ internal sealed class AnswerView : WinView<AnswerProps>
         Slots.Children => children,
         _ => base.Slot(name),
     };
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Stage.Links(blocks.Element);
+#endif
 }
 
 internal sealed class ToolActivityView : WinView<ToolActivityProps>

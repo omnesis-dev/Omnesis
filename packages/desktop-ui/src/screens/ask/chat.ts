@@ -599,6 +599,13 @@ export class Chat extends Model {
   /** Follows the agent's events, joining again wherever the stream was left. */
   async #listen(): Promise<void> {
     while (!this.disposed) {
+      if (this.#model !== undefined && !this.usable) {
+        // Without a model the library has no agent to follow.
+        await delay(RECONNECT_MS, undefined, { signal: this.#closed.signal }).catch(
+          () => undefined,
+        );
+        continue;
+      }
       this.#stream = new AbortController();
       const signal = AbortSignal.any([this.#stream.signal, this.#closed.signal]);
       try {

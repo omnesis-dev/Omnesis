@@ -125,7 +125,7 @@ internal sealed class RowView : CardRowView<RowProps>
     }
 
 #if AUTOMATION
-    protected override IEnumerable<AutomationPart> Parts() => more.Parts();
+    protected override IEnumerable<AutomationPart> Parts() => [.. more.Parts(), .. Stage.Links(Card)];
 #endif
 }
 
@@ -196,6 +196,10 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
     }
 
     private void ShowEnd() => header.Content = end.IsEmpty ? null : end.Element;
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Stage.Part(header, "toggle", null, expanded);
+#endif
 
     private static FrameworkElement AsRow(WinView child)
     {
@@ -615,6 +619,7 @@ internal sealed class SliderRowView : CardRowView<SliderRowProps>
     private double value;
     private Action? pending;
     private bool held;
+    private bool updating;
 
     public SliderRowView(SliderRowEvents events, Kit kit)
         : base(kit)
@@ -627,7 +632,7 @@ internal sealed class SliderRowView : CardRowView<SliderRowProps>
         Card.Content = end;
         slider.ValueChanged += (_, change) =>
         {
-            if (Math.Abs(change.NewValue - value) < 1e-9) return;
+            if (updating || Math.Abs(change.NewValue - value) < 1e-9) return;
             value = change.NewValue;
             events.Change(value);
             pending?.Invoke();
@@ -649,14 +654,15 @@ internal sealed class SliderRowView : CardRowView<SliderRowProps>
         label.Show(props.ValueLabel);
         AutomationProperties.SetName(slider, props.Title);
         value = Math.Clamp(props.Value, props.Min, Math.Max(props.Min, props.Max));
-        double before = value;
+        // New limits can move the slider for a moment, which is not the owner's doing.
+        updating = true;
         slider.Minimum = props.Min;
         slider.Maximum = props.Max;
         slider.StepFrequency = props.Step > 0 ? props.Step : (props.Max - props.Min) / 100;
         slider.SmallChange = slider.StepFrequency;
         slider.LargeChange = Math.Max(slider.StepFrequency, (props.Max - props.Min) / 10);
-        value = before;
         if (Math.Abs(slider.Value - value) > 1e-9) slider.Value = value;
+        updating = false;
     }
 
     private void Release()
@@ -664,6 +670,10 @@ internal sealed class SliderRowView : CardRowView<SliderRowProps>
         held = false;
         Commit();
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Stage.Part(slider, "slider", null);
+#endif
 
     private void Commit()
     {

@@ -10,7 +10,12 @@ import type { DesktopRetirement } from "./retirement.js";
 
 type Operations = Pick<
   CoordinatorDependencies,
-  "readRetirement" | "readInstall" | "resumeRetirement" | "updateBlocked" | "restoreBlocked"
+  | "readRetirement"
+  | "readInstall"
+  | "resumeRetirement"
+  | "updateBlocked"
+  | "restoreBlocked"
+  | "runtimeReplaced"
 >;
 
 export async function readDesktopLifecycleBlock(
@@ -25,11 +30,17 @@ export async function readDesktopLifecycleBlock(
   }
   if (await operations.updateBlocked(profile)) {
     await close();
-    return (await operations.restoreBlocked(profile))
+    if (await operations.restoreBlocked(profile))
+      return {
+        phase: "waiting",
+        pending: "restore",
+        message: "Finish restoring your backup before starting this library.",
+      };
+    return desktopPlatform.codeOwner === "installer" && operations.runtimeReplaced()
       ? {
           phase: "waiting",
-          pending: "restore",
-          message: "Finish restoring your backup before starting this library.",
+          pending: "relaunch",
+          message: new DesktopUpdateFailure("UPDATE_RELAUNCH").message,
         }
       : {
           phase: "waiting",

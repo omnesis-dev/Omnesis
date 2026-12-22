@@ -13,15 +13,33 @@ internal static class Stage
 {
     public static AutomationBounds? BoundsOf(FrameworkElement element)
     {
-        if (!element.IsLoaded || element.XamlRoot is null || element.ActualWidth <= 0 || element.ActualHeight <= 0) return null;
-        Rect bounds = element.TransformToVisual(null).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
-        return new AutomationBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        if (element.ActualWidth <= 0 || element.ActualHeight <= 0) return null;
+        return BoundsOf(element, new Rect(0, 0, element.ActualWidth, element.ActualHeight));
     }
 
     /// <summary>A pointer at the middle of the element would reach it.</summary>
-    public static bool IsOnScreen(FrameworkElement element)
+    public static bool IsOnScreen(FrameworkElement element) => BoundsOf(element) is { } bounds && Reaches(element, bounds);
+
+    /// <summary>A place inside an element, when it is on the screen.</summary>
+    public static AutomationBounds? Place(FrameworkElement element, Rect place) =>
+        BoundsOf(element, place) is { } bounds && Reaches(element, bounds) ? bounds : null;
+
+    /// <summary>The links of all texts inside an element.</summary>
+    public static IEnumerable<AutomationPart> Links(DependencyObject root)
     {
-        if (BoundsOf(element) is not { } bounds) return false;
+        if (root is RichTextBlock text) return SpanLabel.Of(text)?.Links() ?? [];
+        return Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).SelectMany(index => Links(VisualTreeHelper.GetChild(root, index)));
+    }
+
+    private static AutomationBounds? BoundsOf(FrameworkElement element, Rect place)
+    {
+        if (!element.IsLoaded || element.XamlRoot is null) return null;
+        Rect bounds = element.TransformToVisual(null).TransformBounds(place);
+        return new AutomationBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+    }
+
+    private static bool Reaches(FrameworkElement element, AutomationBounds bounds)
+    {
         Point middle = new(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2));
         Size window = element.XamlRoot.Size;
         if (middle.X < 0 || middle.Y < 0 || middle.X >= window.Width || middle.Y >= window.Height) return false;

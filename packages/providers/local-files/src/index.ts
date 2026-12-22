@@ -522,6 +522,7 @@ export default defineSource({
   },
   authType: "local",
   unitName: "files",
+  catalogRank: 60,
   readsAttachments: true,
   singleInstance: true,
   // Pinned at creation: each machine observes a genuinely distinct stream,
