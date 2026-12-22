@@ -69,6 +69,20 @@ describe("the tray", () => {
     expect(ui.find("tray")).toBeUndefined();
   });
 
+  it("follows a desktop that starts and stops showing it", async () => {
+    await open();
+    const shows = async (value: boolean): Promise<void> => {
+      ui.runtime.receive({ type: "app", name: "tray", value });
+      await ui.settle();
+    };
+    await shows(true);
+    expect(item("status")).toBeDefined();
+    await shows(false);
+    expect(ui.find("tray")).toBeUndefined();
+    await shows(true);
+    expect(item("status")).toBeDefined();
+  });
+
   it("says how collecting goes and asks every source for what is new", async () => {
     await open({ hasTray: true });
     expect(item("status")?.title).toBe("Last sync complete · 1,200 items");
@@ -116,6 +130,52 @@ describe("the tray", () => {
     ).toEqual(["open", "settings", "quit"]);
     await ui.act("tray", "choose", "quit");
     expect(ui.calls.at(-1)?.method).toBe("quit");
+  });
+});
+
+describe("a connection that ends and comes back", () => {
+  const away = async (installationId = "home-1"): Promise<void> => {
+    const { connection: _, ...rest } = readyState;
+    app.session.accept({ ...rest, installationId: "home-1", phase: "waiting" });
+    await ui.settle();
+    app.session.accept({ ...readyState, installationId });
+    await ui.settle();
+  };
+
+  it("returns to the place, with the question that was being written", async () => {
+    await open();
+    await ui.act("chat-input", "change", "When is the race?");
+    app.show("sources");
+    await ui.settle();
+    await away();
+    expect(app.nav.place).toBe("sources");
+    app.show("ask");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("When is the race?");
+  });
+
+  it("starts afresh when another library opens", async () => {
+    await open();
+    await ui.act("chat-input", "change", "When is the race?");
+    app.show("sources");
+    await away("home-2");
+    expect(app.nav.place).toBe("ask");
+    expect(ui.get("chat-input").props.value).not.toBe("When is the race?");
+  });
+
+  it("answers a question that was open with its cancellation", async () => {
+    await open();
+    const agreed = app.nav.confirm({ title: "Delete it?", action: "Delete" });
+    await away();
+    await expect(agreed).resolves.toBe(false);
+  });
+
+  it("reads again when the owner asks", async () => {
+    await open();
+    const reads = library.to("GET", "/admin/sources").length;
+    ui.runtime.receive({ type: "app", name: "command", value: "refresh" });
+    await ui.settle();
+    expect(library.to("GET", "/admin/sources").length).toBeGreaterThan(reads);
   });
 });
 

@@ -242,8 +242,23 @@ describe("speaking a note", () => {
     await vi.waitFor(() => expect(existsSync(path)).toBe(false));
   });
 
+  it("keeps what was recorded before the microphone went away", async () => {
+    const { ui } = await open();
+    const path = recorded(ui);
+    await ui.act("notes-dictate");
+    ui.runtime.receive({ type: "app", name: "recordingFailed", value: "ENODEV 0x13" });
+    await ui.settle();
+    expect(ui.calls.at(-1)).toEqual({ method: "stopRecording", params: { discard: false } });
+    expect(ui.get("notes-save-failed").props.title).toContain("still save what it recorded");
+    expect(existsSync(path)).toBe(true);
+    await ui.act("notes-retry-previous");
+    await sent(ui);
+    expect(library.to("POST", "/notes/voice")).toHaveLength(1);
+  });
+
   it("says why recording stopped", async () => {
     const { ui } = await open();
+    ui.results.set("stopRecording", []);
     await ui.act("notes-dictate");
     ui.runtime.receive({ type: "app", name: "recordingFailed", value: "ENODEV 0x13" });
     await ui.settle();

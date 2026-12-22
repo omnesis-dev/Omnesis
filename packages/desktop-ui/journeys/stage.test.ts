@@ -6,7 +6,7 @@ import { createServer, type Server } from "node:net";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Automation, type SeenNode } from "./automation.js";
 import { characterKeys, type Input } from "./input.js";
 import { journeys } from "./journeys/index.js";
@@ -24,6 +24,8 @@ class FakeApplication implements Input {
   readonly dead = new Set<string>();
   state = "normal";
   scrolled = 0;
+  /** How often someone looked at what is shown. */
+  looks = 0;
   #typing: SeenNode | undefined;
   #all = false;
 
@@ -48,6 +50,7 @@ class FakeApplication implements Input {
   answer(request: { method: string; after?: number; state?: string }): object {
     switch (request.method) {
       case "snapshot":
+        this.looks++;
         return {
           window: {
             state: this.state,
@@ -223,7 +226,8 @@ describe("the journey stage", () => {
     const waiting = stage.front("Sources").then(() => {
       arrived = true;
     });
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    const looked = application.looks;
+    await vi.waitFor(() => expect(application.looks).toBeGreaterThan(looked + 2));
     expect(arrived).toBe(false);
     before.visible = false;
     await waiting;

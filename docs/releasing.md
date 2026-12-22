@@ -1284,6 +1284,11 @@ The Windows wrapper rejects the unmodified prebuilt binding. This preparation
 is separate from package installation; it does not provide a Windows installer
 or change the supported package-release matrix above.
 
+On Windows on ARM, `npm-ci.mjs` installs without running install scripts, applies the
+patches, and then builds the packages that need it. `ffmpeg-static` publishes no
+Windows ARM binary, so its installer downloads the x64 one, which Windows 11 runs in
+emulation; Omnesis finds it beside the package.
+
 `@mtcute/node` (the experimental Telegram provider) declares `better-sqlite3@^12`.
 A root `overrides` entry resolves it to the workspace's 13, so the lockfile holds
 one `better-sqlite3` and no second native build; mtcute only calls

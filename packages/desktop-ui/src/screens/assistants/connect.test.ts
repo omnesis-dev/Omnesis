@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerRule, connection, level, MCP, overview, relay } from "../../testing/access.js";
 import { StubApprovals } from "../../testing/approvals-stub.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
@@ -283,10 +283,10 @@ describe("an assistant that asks to connect", () => {
       credentials: [{ ...signIn, lastUsedAt: now }],
     });
     library.on("GET", "/admin/access", overview({ principals: [joined] }));
-    await new Promise((resolve) => setTimeout(resolve, 3_050));
-    await ui.settle();
-    expect(states()).toEqual(["done", "done", "done"]);
-  });
+    await vi.waitFor(() => expect(states()).toEqual(["done", "done", "done"]), {
+      timeout: 20_000,
+    });
+  }, 30_000);
 });
 
 describe("a security hold", () => {

@@ -24,16 +24,21 @@ const WORKING_CHECK_MS = 3_000;
 const SEARCH_DELAY_MS = 250;
 const PAGE_SIZE = 50;
 
+/** Questions the owner wrote and has not sent. They outlive a connection that was lost. */
+export class Unsent {
+  /** By conversation. The one being started is "". */
+  readonly drafts = new Map<string, string>();
+  /** A question for a new conversation that no model could answer yet. The next one sends it. */
+  held: string | undefined;
+}
+
 export const conversationTitle = (row: ConversationRow): string =>
   row.title?.trim() || "New conversation";
 
 /** The conversations of a library, newest first, as the sidebar lists and searches them. */
 export class Conversations extends Model {
   readonly #api: LibraryApi;
-  /** What was typed and not sent, by conversation. The one being started is "". */
-  readonly drafts = new Map<string, string>();
-  /** A question for a new conversation that no model could answer yet. The next one sends it. */
-  held: string | undefined;
+  readonly unsent: Unsent;
   #rows: readonly ConversationRow[] | undefined;
   #matches: readonly ConversationRow[] | undefined;
   #cursor: string | undefined;
@@ -51,9 +56,10 @@ export class Conversations extends Model {
   /** Goes up with every change made here, so an answer from before it is not shown. */
   #revision = 0;
 
-  constructor(api: LibraryApi) {
+  constructor(api: LibraryApi, unsent = new Unsent()) {
     super();
     this.#api = api;
+    this.unsent = unsent;
     this.own(() => {
       clearTimeout(this.#searchTimer);
       this.#search?.abort();

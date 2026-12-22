@@ -146,6 +146,7 @@ export class Approvals extends Model {
   readonly #stop = new AbortController();
   #features: LibraryFeatures = noFeatures;
   #featuresRead = 0;
+  #featuresFailed = false;
   #live = false;
   #timer: NodeJS.Timeout | undefined;
 
@@ -214,7 +215,7 @@ export class Approvals extends Model {
 
   /** The requests could not be checked, so an empty list does not mean that nothing waits. */
   get failed(): boolean {
-    return this.#failed.size > 0;
+    return this.#failed.size > 0 || this.#featuresFailed;
   }
 
   get features(): LibraryFeatures {
@@ -457,13 +458,15 @@ export class Approvals extends Model {
       const status = await this.#api.json("GET", "/status", libraryStatus);
       const capabilities = status.capabilities ?? {};
       this.#featuresRead = Date.now();
+      this.#featuresFailed = false;
       this.#features = {
         tailscale: status.tailscaleEmbed === true,
         watches: status.lab?.watches === true,
         has: (capability) => Object.hasOwn(capabilities, capability),
       };
-    } catch {
-      // The features known before stay in force; the next read asks again.
+    } catch (error) {
+      // The features known before stay in force. Without any, some requests were never looked for.
+      if (!isAbort(error) && this.#features === noFeatures) this.#featuresFailed = true;
     }
   }
 
@@ -489,9 +492,18 @@ export class Approvals extends Model {
 }
 
 const sameDevice = (now: DeviceRequest, shown: DeviceRequest): boolean =>
-  (["kind", "name", "verificationCode", "signIn", "signInEmail", "revokedDevice"] as const).every(
-    (field) => (now[field] ?? undefined) === (shown[field] ?? undefined),
-  );
+  (
+    [
+      "kind",
+      "name",
+      "verificationCode",
+      "signIn",
+      "signInEmail",
+      "otherGoogleAccount",
+      "canTrustSignIn",
+      "revokedDevice",
+    ] as const
+  ).every((field) => (now[field] ?? undefined) === (shown[field] ?? undefined));
 
 /** A request under the key it waits by. */
 export function item<K extends WaitingKind>(

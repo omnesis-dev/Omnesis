@@ -19,9 +19,10 @@ import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { linuxDesktop } from "../../../packages/cli/src/desktop/platform/linux.js";
 import { APPLICATION_ID, buildDesktopPackage, controlFile } from "./package.mjs";
-import { readRuntimeManifest, writeRuntimeManifest } from "./prepare-runtime.mjs";
+import { readRuntimeManifest, writeRuntimeManifest } from "../packaged-runtime.mjs";
 import { publishArguments, publishShell } from "./publish-shell.mjs";
-import { assertTreeArchitecture, listTree } from "./tree.mjs";
+import { listTree } from "../tree.mjs";
+import { assertElfTree } from "./elf.mjs";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const data = join(repository, "desktop/packaging/linux");
@@ -183,23 +184,25 @@ describe("a tree of files", () => {
   test("may not hold links that leave it, or no binary at all", () => {
     write(folder, "tree/readme", "invented");
     write(folder, "outside", "invented");
-    expect(() => assertTreeArchitecture(join(folder, "tree"), "arm64")).toThrow(/No arm64/u);
+    expect(() => assertElfTree(join(folder, "tree"), "arm64")).toThrow(/No arm64/u);
     symlinkSync("../outside", join(folder, "tree/link"));
     expect(() => listTree(join(folder, "tree"))).toThrow(/leaves the package: link/u);
   });
 
   test("names a processor nobody ships for", () => {
     write(folder, "tree/lib.so", binary("riscv"));
-    expect(() => assertTreeArchitecture(join(folder, "tree"), "arm64")).toThrow(/unsupported-243/u);
+    expect(() => assertElfTree(join(folder, "tree"), "arm64")).toThrow(/unsupported-243/u);
   });
 });
 
 describe("the runtime manifest", () => {
   test("changes with any file, so a running service notices an upgrade of the same version", async () => {
     const { runtime } = await inputs();
-    const before = await readRuntimeManifest(runtime);
+    const before = await readRuntimeManifest(runtime, "linux");
     write(runtime, "packages/cli/dist/index.js", "// invented, changed\n");
-    await expect(readRuntimeManifest(runtime)).rejects.toThrow(/changed after it was built/u);
+    await expect(readRuntimeManifest(runtime, "linux")).rejects.toThrow(
+      /changed after it was built/u,
+    );
     rmSync(join(runtime, "desktop-runtime.json"));
     const details = {
       format: 1,
@@ -208,7 +211,7 @@ describe("the runtime manifest", () => {
       productVersion: VERSION,
     };
     await writeRuntimeManifest(runtime, details);
-    const after = await readRuntimeManifest(runtime);
+    const after = await readRuntimeManifest(runtime, "linux");
     expect(after.contentSha256).not.toBe(before.contentSha256);
   });
 

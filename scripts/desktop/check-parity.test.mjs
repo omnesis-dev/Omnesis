@@ -188,6 +188,7 @@ describe("controls", () => {
       "row-*",
       "plain",
     ]);
+    expect([...sharedNames('kind: "failed", x === "home"; field("a-b")')]).toEqual(["a-b"]);
   });
 });
 

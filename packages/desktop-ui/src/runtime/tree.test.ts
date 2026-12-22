@@ -125,6 +125,16 @@ describe("Tree", () => {
     expect(() => new Tree().render(rows("a", "a"))).toThrow(/share the key "a"/);
   });
 
+  it("starts the application's tree again after a comparison that ended halfway", () => {
+    const tree = new Tree();
+    tree.render(rows("a", "b"));
+    expect(() => tree.render(rows("c", "c"))).toThrow();
+    const operations = tree.render(rows("b", "d"));
+    expect(operations.map(({ op, node }) => [op, node])[0]).toEqual(["remove", 1]);
+    expect(operations.slice(1).map(({ op }) => op)).toEqual(["create", "create", "create"]);
+    expect(tree.render(rows("b", "d"))).toEqual([]);
+  });
+
   it("does not send back what the owner typed", () => {
     const tree = new Tree();
     let value = "";

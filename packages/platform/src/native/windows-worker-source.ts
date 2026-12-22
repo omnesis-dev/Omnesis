@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createHash } from "node:crypto";
+import { WINDOWS_CLAIM_GUARD_NATIVE_SOURCE } from "./windows-claim-guard-source.js";
 import { WINDOWS_CREDENTIAL_NATIVE_SOURCE } from "./windows-credential-source.js";
 import { WINDOWS_DIRECTORY_FLAGS_NATIVE_SOURCE } from "./windows-directory-flags-source.js";
 import { WINDOWS_JOB_NATIVE_SOURCE } from "./windows-job-source.js";
@@ -70,6 +72,15 @@ public static class WindowsWorker {
     long pid=Convert.ToInt64(value);if(pid<=0 || pid>UInt32.MaxValue) throw new InvalidDataException();
     return (uint)pid;
   }
+  // The record names the holder this claim may replace. One that cannot be read names nobody.
+  static IEnumerable<uint> ClaimPids(uint owner,string record) {
+    List<uint> pids=new List<uint>();pids.Add(owner);
+    try {
+      string text=File.ReadAllText(record);
+      if(text.Length<=65536) pids.Add(ProcessId(Object(Json().DeserializeObject(text))["pid"]));
+    } catch(Exception) {}
+    return pids;
+  }
   static int Filesystem() {
     Dictionary<string,object> data=Object(Json().DeserializeObject(OmnesisPrivateFile.Configuration()));
     string action=Text(data,"action",null);
@@ -94,6 +105,11 @@ public static class WindowsWorker {
       OmnesisCredential.Write(Text(data,"target",null),Text(data,"user",null),Text(data,"value",null),Flag(data,"replace",false));
     } else if(action=="credential-delete") {
       OmnesisCredential.Delete(Text(data,"target",null));
+    } else if(action=="claim-guard") {
+      string record=Text(data,"record",null);uint owner=ProcessId(data["pid"]);
+      OmnesisClaimGuard.Hold(Text(data,"path",null),delegate() {return ClaimPids(owner,record);},delegate(Dictionary<string,object> births) {
+        Console.Out.Write("ready:"+Json().Serialize(births)+"\n");Console.Out.Flush();
+      });
     } else if(action=="volume") {
       Console.Out.Write(Json().Serialize(OmnesisVolume.Describe(Text(data,"path",null))));
     } else if(action=="directory-flags") {
@@ -151,6 +167,11 @@ public static class WindowsWorker {
   public static int Main(string[] args) {
     Console.OutputEncoding=new UTF8Encoding(false);
     try {
+      if(args.Length==2 && args[0]=="birth") {
+        uint pid; if(!UInt32.TryParse(args[1],out pid) || pid==0) throw new InvalidDataException();
+        string ticks=OmnesisProcessMetadata.CreationTicks(pid); if(ticks==null) return 1;
+        Console.Out.Write(ticks);return 0;
+      }
       if(args.Length==2 && args[0]=="filesystem") {
         int parent; if(!Int32.TryParse(args[1],out parent) || parent<=0) throw new InvalidDataException();
         return OmnesisProcessJob.Filesystem(parent,Filesystem);
@@ -182,7 +203,15 @@ export const WINDOWS_WORKER_SOURCE =
   namespace(WINDOWS_PRIVATE_FILE_NATIVE_SOURCE) +
   namespace(WINDOWS_REGULAR_FILE_NATIVE_SOURCE) +
   namespace(WINDOWS_PROCESS_NATIVE_SOURCE) +
+  namespace(WINDOWS_CLAIM_GUARD_NATIVE_SOURCE) +
   namespace(WINDOWS_CREDENTIAL_NATIVE_SOURCE) +
   namespace(WINDOWS_VOLUME_NATIVE_SOURCE) +
   namespace(WINDOWS_DIRECTORY_FLAGS_NATIVE_SOURCE) +
   namespace(ENTRY);
+
+/** Names one generation of the helper: its code, its configuration and its manifest. */
+export const WINDOWS_WORKER_SOURCE_HASH = createHash("sha256")
+  .update(
+    WINDOWS_WORKER_SOURCE + "\0" + WINDOWS_WORKER_CONFIG + "\0" + WINDOWS_WORKER_MANIFEST + "\0v1",
+  )
+  .digest("hex");

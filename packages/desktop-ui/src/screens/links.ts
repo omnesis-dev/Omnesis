@@ -29,7 +29,7 @@ export const askQuestion = (app: App, question: string): void =>
   app.nav.show("ask", askScreen(app, undefined, question));
 /** Starts a conversation with a question written but not sent. */
 export function draftQuestion(app: App, question: string): void {
-  app.library.conversations.drafts.set("", question);
+  app.library.conversations.unsent.drafts.set("", question);
   app.nav.show("ask");
 }
 export const showSearch = (app: App, query: string): void =>

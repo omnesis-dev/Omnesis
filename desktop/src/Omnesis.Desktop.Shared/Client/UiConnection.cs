@@ -109,6 +109,10 @@ public sealed class UiConnection
                     Required(message, "id"),
                     new Asset(Required(message, "mime"), Convert.FromBase64String(Required(message, "data"))));
                 break;
+            case "release":
+                foreach (JsonNode? id in message["ids"] as JsonArray ?? throw new ProtocolException("A release names no images."))
+                    Assets.Remove((string?)id ?? throw new ProtocolException("A released image has no name."));
+                break;
             case "host":
                 _ = Invoke((int?)message["call"] ?? 0, Required(message, "method"), message["params"]);
                 break;

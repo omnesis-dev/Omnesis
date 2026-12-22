@@ -4,8 +4,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { hashFile } from "../native-inventory.mjs";
-import { elfArchitecture } from "./elf.mjs";
+import { hashFile } from "./native-inventory.mjs";
 
 const byName = (one, other) => (one < other ? -1 : 1);
 
@@ -34,12 +33,15 @@ export function listTree(root) {
   return entries;
 }
 
-/** Refuses a tree holding a binary for another processor. Returns how many binaries it has. */
-export function assertTreeArchitecture(root, architecture) {
+/**
+ * Refuses a tree holding a binary for another processor. `architectureOf` reads one file and
+ * answers null for anything that is not a binary. Returns how many binaries the tree has.
+ */
+export function assertTreeArchitecture(root, architecture, architectureOf) {
   let binaries = 0;
   for (const { path, link } of listTree(root)) {
     if (link !== undefined) continue;
-    const found = elfArchitecture(join(root, path));
+    const found = architectureOf(join(root, path));
     if (found === null) continue;
     if (found !== architecture)
       throw new Error(`${path} is built for ${found}, not for ${architecture}`);

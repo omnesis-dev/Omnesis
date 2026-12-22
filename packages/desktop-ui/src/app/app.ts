@@ -5,7 +5,7 @@ import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { interactionContent, interactionTitle } from "../screens/interaction.js";
 import { ChecklistReadiness } from "../screens/checklist/index.js";
 import { ApprovalNotices } from "../screens/assistants/index.js";
-import { askQuestion, draftQuestion } from "../screens/links.js";
+import { askQuestion, draftQuestion, showConversation } from "../screens/links.js";
 import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
 import { sidebar } from "../screens/sidebar.js";
@@ -21,6 +21,7 @@ import { Updates } from "./updates.js";
 import type { Lifecycle } from "./lifecycle.js";
 import type { UiRuntime } from "../runtime/runtime.js";
 import type { Hello, HostCallName, HostParams, HostResult } from "../protocol/host.js";
+import type { Unsent } from "../library/conversations.js";
 import type { Library } from "../library/library.js";
 
 export interface AppOptions {
@@ -37,6 +38,12 @@ interface HeldQuestion {
   readonly expiry: NodeJS.Timeout;
 }
 
+interface Left {
+  readonly unsent: Unsent;
+  readonly place: Place;
+  readonly conversation: string | undefined;
+}
+
 /** Everything a screen can reach. */
 export class App {
   readonly runtime: UiRuntime;
@@ -49,7 +56,9 @@ export class App {
   readonly updates: Updates;
   /** Whether this computer is set up to do its part. */
   readonly readiness: ChecklistReadiness;
-  readonly #tray: Tray | undefined;
+  /** Kept once made, because it also ends a pause the owner chose there. */
+  #tray: Tray | undefined;
+  #showsTray = false;
   readonly #notices: ApprovalNotices;
   #setup: Screen | undefined;
   #library: Library | undefined;
@@ -59,6 +68,8 @@ export class App {
   /** Asked before a library was open. After a while it is no longer sent by itself. */
   #held: HeldQuestion | undefined;
   #sendsHeld = false;
+  /** Where the owner was when the connection to a library ended. */
+  #left: Left | undefined;
 
   constructor(runtime: UiRuntime, hello: Hello, lifecycle: Lifecycle, options: AppOptions = {}) {
     this.runtime = runtime;
@@ -70,7 +81,7 @@ export class App {
       presentWindow: () => this.present(),
       record: (error) => options.onError?.(error),
     });
-    this.preferences = new Preferences(options.preferencesPath);
+    this.preferences = new Preferences(options.preferencesPath, options.onError);
     this.#visible = hello.hidden !== true;
     this.updates = new Updates(this.session, this.preferences, {
       openInstaller: (path) => this.call("openInstaller", { path }),
@@ -80,10 +91,6 @@ export class App {
     this.updates.subscribe(runtime.invalidate);
     this.readiness = new ChecklistReadiness(this);
     this.readiness.subscribe(runtime.invalidate);
-    if (hello.hasTray) {
-      this.#tray = new Tray(this, (error) => options.onError?.(error));
-      this.#tray.subscribe(runtime.invalidate);
-    }
     this.nav = new Navigator((place) => placeScreens[place](this));
     this.nav.subscribe(runtime.invalidate);
     this.session.subscribe(() => {
@@ -91,6 +98,16 @@ export class App {
       runtime.invalidate();
     });
     this.#notices = new ApprovalNotices(this);
+    const showTray = (shows: boolean): void => {
+      this.#showsTray = shows;
+      if (shows && !this.#tray) {
+        this.#tray = new Tray(this, (error) => options.onError?.(error));
+        this.#tray.subscribe(runtime.invalidate);
+      }
+      runtime.invalidate();
+    };
+    showTray(hello.hasTray === true);
+    runtime.on("tray", showTray);
     runtime.on("command", (command) => this.#command(command));
     runtime.on("visibility", (visible) => (this.#visible = visible));
     runtime.on("focus", (focused) => (this.#focused = focused));
@@ -176,7 +193,11 @@ export class App {
         title: "Omnesis",
         layout: open ? "library" : "setup",
         sidebar: open && sidebar(this),
-        overlays: [this.#tray?.render(), open && this.#question(), ...this.nav.overlays()],
+        overlays: [
+          this.#showsTray && this.#tray?.render(),
+          open && this.#question(),
+          ...this.nav.overlays(),
+        ],
       },
       ui.pageStack(
         { key: open ? "library" : "setup", onBack: () => this.nav.back() },
@@ -230,19 +251,31 @@ export class App {
   #follow(): void {
     const library = this.session.library;
     if (library === this.#library && (library || this.#setup)) return;
-    const wasOpen = this.#library !== undefined;
+    const previous = this.#library;
+    if (previous) {
+      const { unsent, open } = previous.conversations;
+      this.#left = { unsent, place: this.nav.place, conversation: open };
+    }
+    // Pages still reach their own library while they close.
+    if (previous && !library) this.nav.close();
     this.#library = library;
     this.#tray?.libraryChanged();
     if (library) {
       this.#setup?.dispose();
       this.#setup = undefined;
-      // A new connection starts every page again, in the place the owner was in.
       if (this.#held) this.#takeHeld(this.#held);
-      else this.nav.show(wasOpen ? this.nav.place : "ask");
+      else this.#return(library);
       return;
     }
-    if (wasOpen) this.nav.close();
     this.#asking();
+  }
+
+  /** A new connection starts every page again, in the place the owner was in. */
+  #return(library: Library): void {
+    const left = this.#left?.unsent === library.conversations.unsent ? this.#left : undefined;
+    if (left?.place === "ask" && left.conversation !== undefined) {
+      showConversation(this, left.conversation);
+    } else this.nav.show(left?.place ?? "ask");
   }
 
   #ask(text: string): void {
@@ -272,6 +305,14 @@ export class App {
     this.#sendsHeld = false;
   }
 
+  /** Reads everything in view again, as the timers do by themselves in a while. */
+  #refresh(): void {
+    if (!this.#library) return;
+    const { conversations, health, approvals } = this.#library;
+    for (const part of [this.#library, conversations, health, approvals]) void part.refresh();
+    this.nav.top?.shown();
+  }
+
   #command(command: string): void {
     switch (command) {
       case "newConversation":
@@ -282,6 +323,8 @@ export class App {
         return this.show("notes");
       case "settings":
         return this.show("settings");
+      case "refresh":
+        return this.#refresh();
       case "back":
         return this.nav.back();
       case "quit":
