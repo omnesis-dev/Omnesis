@@ -21,6 +21,7 @@ import { withDocIdRestriction } from "./docid-filter.js";
 import { visibleChunkClause } from "./visible-chunks.js";
 import { createLogger } from "@omnesis/core";
 import type { SearchCandidate, SearchFilters } from "./types.js";
+import type { RowReaders } from "./vector-bounds.js";
 import { analyze, type LexicalVersion } from "./lexical-versions.js";
 import { activeLexicalRules } from "../indexer/lexical-index-store.js";
 
@@ -379,6 +380,8 @@ export function bm25Search(
     wordsOnly?: boolean;
     /** In-memory ranker used in place of FTS5 ranking when it can serve the query. */
     ranker?: LexicalRanker;
+    /** Reads ahead of the ranked rows' join on several threads. */
+    readers?: RowReaders;
   },
 ): Bm25SearchResult {
   const docIds = opts?.documentIds;
@@ -413,6 +416,7 @@ export function bm25Search(
             }
           : buildLexicalFilter(filters),
         opts?.wordsOnly,
+        opts?.readers,
       );
       if (rows) {
         return {
@@ -511,6 +515,7 @@ function rankWithRanker(
   prefixLastToken: boolean | undefined,
   lexicalFilter: LexicalFilter | null,
   wordsOnly?: boolean,
+  readers?: RowReaders,
 ): ScoredRow[] | null {
   for (let k = Math.max(RANK_FIRST_MIN_K, limit * 4); ; k *= RANK_FIRST_GROWTH) {
     const window = Math.min(k, RANK_FIRST_MAX_K);
@@ -529,7 +534,7 @@ function rankWithRanker(
       return null;
     }
     if (!ranked) return null;
-    const rows = joinRanked(db, ranked, filter, limit);
+    const rows = joinRanked(db, ranked, filter, limit, readers);
     // Enough rows survived, or the ranking was exhaustive (fewer than `window`
     // chunks match at all), so a wider window cannot add anything.
     if (rows.length === limit || ranked.length < window) return rows;
@@ -577,32 +582,46 @@ export function joinRankedCandidates(
   return joinRanked(db, ranked, buildMetadataFilter(filters, "c"), limit).map(toCandidate);
 }
 
-/** The ranked rowids' `chunks` rows that are visible and pass `filter`, best first, at most `limit`. */
+/** Ranked rows read at a time: more than most searches keep, so one read is usually enough. */
+const JOIN_BATCH = 64;
+
+/**
+ * The ranked rowids' `chunks` rows that are visible and pass `filter`, best
+ * first, at most `limit`. Rows are read in rank order, a batch at a time, so
+ * those ranked after the last one kept are not read.
+ */
 function joinRanked(
   db: Db,
   ranked: readonly RankedChunk[],
   filter: MetadataFilter,
   limit: number,
+  readers?: RowReaders,
 ): ScoredRow[] {
   if (ranked.length === 0) return [];
   return withDocIdRestriction(db, "c.document_id", undefined, ({ clause, params }) => {
-    const byRowid = new Map(
-      db
-        .prepare<(string | number)[], Omit<Bm25Row, "bm25_score">>(
-          `SELECT ${CHUNK_COLUMNS}
+    const read = db.prepare<(string | number)[], Omit<Bm25Row, "bm25_score">>(
+      `SELECT ${CHUNK_COLUMNS}
          FROM chunks c
          WHERE c.rowid IN (SELECT value FROM json_each(?))
            AND ${visibleChunkClause("c")}
            AND ${filter.clause}${clause}`,
-        )
-        .all(JSON.stringify(ranked.map((r) => r.rowid)), ...filter.params, ...params)
-        .map((row) => [row.rowid, row]),
     );
     const rows: ScoredRow[] = [];
-    for (const r of ranked) {
-      const row = byRowid.get(r.rowid);
-      if (row) rows.push({ ...row, score: r.score });
-      if (rows.length === limit) break;
+    const size = Math.max(limit, JOIN_BATCH);
+    for (let from = 0; from < ranked.length; from += size) {
+      const batch = ranked.slice(from, from + size);
+      const rowids = batch.map((r) => r.rowid);
+      readers?.warm(db, "metadata", rowids);
+      const byRowid = new Map(
+        read
+          .all(JSON.stringify(rowids), ...filter.params, ...params)
+          .map((row) => [row.rowid, row]),
+      );
+      for (const r of batch) {
+        const row = byRowid.get(r.rowid);
+        if (row) rows.push({ ...row, score: r.score });
+        if (rows.length === limit) return rows;
+      }
     }
     return rows;
   });

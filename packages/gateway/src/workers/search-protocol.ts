@@ -52,6 +52,8 @@ export type SearchInit = {
    * ranker's default.
    */
   lexicalDeltaMaxPostings?: number;
+  /** Row-reader threads to start (`search.vector.compactReaders`); omitted, the worker reads alone. */
+  rowReaders?: number;
   /**
    * One `Int32` the pool sets to 1 when it starts shutting down, shared by
    * every worker it spawns. A call the worker takes off its queue after that

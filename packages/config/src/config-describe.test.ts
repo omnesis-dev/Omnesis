@@ -399,6 +399,8 @@ const EXPECTED_INVENTORY = [
   "/search/temporal/enabled [boolean]",
   "/search/temporal/weight [number]",
   "/search/vector/alwaysOverFetch [boolean]",
+  "/search/vector/compactReaders [number]",
+  "/search/vector/compactRerank [boolean]",
   "/search/vector/filteredAnnMaxCandidates [number]",
   "/search/vector/filteredMinSimilarity [number]",
   "/search/vector/hnswOverFetch [number]",

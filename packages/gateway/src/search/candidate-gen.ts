@@ -41,9 +41,10 @@ import { rrfFuse, singleStageFuse } from "./fusion.js";
 import { hydrateChunkText } from "./hydrate-chunks.js";
 import { applyBoostPass } from "./stages/boost-stage.js";
 import { diversityIsEnabled, diversityReorder } from "./stages/diversity-stage.js";
-import { hnswSearchCandidates } from "./vector-hnsw.js";
+import { hnswSearchCandidates, type VectorSearchCost } from "./vector-hnsw.js";
 import { boundedExactVectorCandidates } from "./vector-bounded-exact.js";
 import { temporalLaneCandidates, type TemporalLaneRequest } from "./temporal-lane.js";
+import type { RowReaders } from "./vector-bounds.js";
 import type { VectorReadSource } from "../indexer/usearch-index.js";
 import type { ResolvedDiversityConfig, ResolvedSearchSettings } from "./search-config.js";
 import type {
@@ -85,6 +86,8 @@ export interface CandidateGenResources {
   usearchRead?: VectorReadSource;
   /** In-memory BM25 ranker; when absent (or unable to serve a query) FTS5 ranks. */
   lexicalRanker?: LexicalRanker;
+  /** Bounds and reads candidate rows on several threads; absent, every row is read on this one. */
+  rowReaders?: RowReaders;
 }
 
 /**
@@ -234,6 +237,7 @@ function runScopedCandidateGen(
         prefixLastToken: req.prefixLastToken,
         wordsOnly: req.wordsOnly,
         ranker: res.lexicalRanker,
+        readers: res.rowReaders,
       },
     );
     const bm25Candidates = candidates;
@@ -360,6 +364,7 @@ function runVector(
   let candidates: SearchCandidate[];
   let engine = "hnsw";
   let activeModelId: string | null;
+  const cost: VectorSearchCost = { rowsRead: 0, graphMs: 0, boundsMs: 0, readMs: 0 };
   try {
     // Follow the active generation BEFORE comparing model identities. If the
     // pointer just flipped, checking the old handle first would report a model
@@ -405,6 +410,8 @@ function runVector(
           documentIds: req.allowedDocumentIds,
           hnswOverFetch,
           alwaysOverFetch,
+          readers: res.rowReaders,
+          cost,
           ...(req.scopeAuthorization
             ? {
                 expectedModelId: req.queryModelId ?? activeModelId,
@@ -447,12 +454,25 @@ function runVector(
     embedMs: req.embedMs,
     sqlMs,
     engine,
+    // A source-filtered or exact search reads outside the path these describe.
+    ...(cost.rowsRead > 0
+      ? {
+          rowsRead: cost.rowsRead,
+          graphMs: tenths(cost.graphMs),
+          boundsMs: tenths(cost.boundsMs),
+          readMs: tenths(cost.readMs),
+        }
+      : {}),
   };
   log.info(
     `Vector: ${candidates.length} candidates in ${durationMs}ms ` +
       `(embed=${req.embedMs}ms sql=${sqlMs}ms engine=${engine})`,
   );
   return { candidates, degraded: false, modelId: req.queryModelId ?? activeModelId };
+}
+
+function tenths(ms: number): number {
+  return Math.round(ms * 10) / 10;
 }
 
 /** The temporal lane: candidates from the query's time windows, with its stage report. */

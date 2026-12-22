@@ -61,7 +61,7 @@
 
 import { parentPort } from "node:worker_threads";
 
-import { assertNever } from "@omnesis/core";
+import { assertNever, resolveWorkerEntry } from "@omnesis/core";
 import { registerFilterSqlFunctions } from "../access/filter-people.js";
 import { runCandidateGen } from "../search/candidate-gen.js";
 import {
@@ -72,6 +72,7 @@ import {
 import { LexicalIndexFollower } from "../search/lexical-index-follower.js";
 import { openIndexDb } from "../indexer/db.js";
 import { UsearchReadRegistry } from "../indexer/usearch-read-registry.js";
+import { ThreadedRowReaders } from "./row-readers.js";
 import { deprioritizeBackgroundWorker } from "./worker-priority.js";
 import type { LexicalIndexData } from "../search/lexical-index-data.js";
 
@@ -139,6 +140,8 @@ let state: {
   usearchRead: UsearchReadRegistry;
   /** The in-memory lexical ranker, kept current between calls. */
   lexical: LexicalIndexFollower;
+  /** Helper threads for candidate rows, when `search.vector.compactRerank` is on. */
+  rowReaders: ThreadedRowReaders | undefined;
   heartbeatInterval: ReturnType<typeof setInterval>;
   shuttingDown: boolean;
 } | null = null;
@@ -172,7 +175,20 @@ async function handleInit(init: SearchInit): Promise<void> {
         ? { maxDeltaPostings: init.lexicalDeltaMaxPostings }
         : {}),
     });
-    state = { indexDb, usearchRead, lexical, heartbeatInterval, shuttingDown: false };
+    const rowReaders =
+      init.rowReaders === undefined
+        ? undefined
+        : new ThreadedRowReaders(
+            init.rowReaders,
+            resolveWorkerEntry("./row-reader-worker.ts", import.meta.url, "./register-tsx.mjs"),
+            {
+              indexDbPath: init.indexDbPath,
+              backgroundWorkerNice: init.backgroundWorkerNice,
+              ...(init.indexDbKeyHex ? { indexDbKeyHex: init.indexDbKeyHex } : {}),
+            },
+            (reason) => log("warn", "search-worker", `row reader stopped: ${reason}`),
+          );
+    state = { indexDb, usearchRead, lexical, rowReaders, heartbeatInterval, shuttingDown: false };
     if (pendingLexical) attachLexicalIndex(pendingLexical);
 
     // Yield CPU to real-time work under contention. Search candidate-gen is
@@ -330,6 +346,7 @@ async function handleShutdown(): Promise<void> {
 
   clearInterval(state.heartbeatInterval);
   state.lexical.stop();
+  await state.rowReaders?.close();
   try {
     state.usearchRead.close();
   } catch {
@@ -359,6 +376,7 @@ parentPort.on("message", (msg: MainToSearch) => {
             indexDb: live.indexDb,
             usearchRead: live.usearchRead,
             lexicalRanker: live.lexical.ranker,
+            rowReaders: live.rowReaders,
           },
           request,
           checkpoint,

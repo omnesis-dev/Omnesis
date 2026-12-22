@@ -286,6 +286,21 @@ const searchVector = z
         "Apply the HNSW over-fetch multiplier to every query, not just filtered ones. Default true.",
       )
       .optional(),
+    compactRerank: z
+      .boolean()
+      .describe(
+        "Keep a one-byte-per-dimension copy of every stored vector in index.db and use it to skip candidate rows that cannot reach the results. Results are identical; a search reads less. Costs about 1.3 KB of disk per chunk at 1024 dimensions. Default false. Read at startup.",
+      )
+      .optional(),
+    compactReaders: z
+      .number()
+      .int()
+      .min(0)
+      .max(16)
+      .describe(
+        "Threads each search worker reads candidate rows with while compactRerank is on. More help a drive that serves parallel reads; each holds a few tens of megabytes. Default 4. Read at startup.",
+      )
+      .optional(),
   })
   .strict();
 

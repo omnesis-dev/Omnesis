@@ -258,6 +258,12 @@ export interface SearchStageReport {
   embedMs?: number;
   /** ms spent in vector search and its SQLite reads (vector stage only). */
   sqlMs?: number;
+  /** Candidate rows read to score them exactly (vector stage only). */
+  rowsRead?: number;
+  /** The parts of `sqlMs`: the graph, the compact codes' bounds, and the candidate rows. */
+  graphMs?: number;
+  boundsMs?: number;
+  readMs?: number;
   /** Engine that ranked: "hnsw" or bounded "exact" for the vector stage; "memory" or "fts5" for BM25. */
   engine?: string;
   /**

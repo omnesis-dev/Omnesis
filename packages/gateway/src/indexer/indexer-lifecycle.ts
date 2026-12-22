@@ -759,6 +759,7 @@ export class IndexerLifecycle {
       indexerBetweenPageSleepMs: this.deps.runtime.indexerBetweenPageSleepMs,
       indexerCatchUp: this.deps.runtime.indexerCatchUp,
       lexicalRebuild: this.deps.runtime.lexicalRebuild,
+      vectorCodes: this.deps.runtime.compactRerank.enabled,
       ...(this.deps.isUserActive ? { isUserActive: this.deps.isUserActive } : {}),
       reindexMissingAtBoot: this.deps.runtime.reindexMissingAtBoot,
       chunkerChunkSize: this.deps.runtime.chunkerChunkSize,

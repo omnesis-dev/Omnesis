@@ -1308,6 +1308,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       onLexicalIndexAlert: (alert, worker) =>
         lexicalIndexService?.report(alert, `search worker ${worker}`),
       lexicalDeltaMaxPostings,
+      ...(runtime.compactRerank.enabled ? { rowReaders: runtime.compactRerank.readers } : {}),
     });
     searchWorkerPool = pool;
     searchPipeline.setSearchPool(pool);

@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { closeTempDb } from "../search/test-utils.js";
+import {
+  createIndexDatabase,
+  deleteChunksByDocument,
+  upsertChunks,
+  type ChunkUpsertInput,
+} from "./db.js";
+import { clearVectorCodes, encodeVector, vectorCodesStep } from "./vector-codes.js";
+import type Database from "better-sqlite3";
+
+const DIM = 16;
+let db: Database.Database;
+
+beforeEach(() => {
+  db = createIndexDatabase(join(tmpdir(), `omnesis-vector-codes-${randomUUID()}.db`));
+});
+afterEach(() => closeTempDb(db));
+
+function vector(seed: number): Float32Array {
+  return Float32Array.from({ length: DIM }, (_, i) => Math.sin(seed * 7.3 + i * 1.7));
+}
+
+function chunk(doc: string, embedding: Float32Array | null): ChunkUpsertInput {
+  return {
+    id: `${doc}-0`,
+    documentId: doc,
+    chunkIndex: 0,
+    content: doc,
+    embedding,
+    sourceId: "gmail",
+    documentType: "email",
+    title: doc,
+    sourceCreatedAt: "2026-03-10T00:00:00Z",
+  };
+}
+
+function rowid(doc: string): number {
+  return db.prepare("SELECT rowid FROM chunks WHERE document_id = ?").pluck().get(doc) as number;
+}
+
+function run(enabled = true, batchSize = 2): string[] {
+  const steps: string[] = [];
+  for (let i = 0; i < 100; i++) {
+    const step = vectorCodesStep(db, { enabled, batchSize });
+    if (step === "idle") return steps;
+    steps.push(step);
+  }
+  throw new Error("the codes never settled");
+}
+
+/** Every stored vector has exactly its own code, and nothing else has one. */
+function expectCodesMatchVectors(): void {
+  const codes = db
+    .prepare("SELECT chunk_rowid, residual, code FROM vector_codes ORDER BY chunk_rowid")
+    .all();
+  const expected = (
+    db
+      .prepare("SELECT rowid, embedding FROM chunks WHERE embedding IS NOT NULL ORDER BY rowid")
+      .all() as Array<{ rowid: number; embedding: Buffer }>
+  ).map((row) => ({ chunk_rowid: row.rowid, ...encodeVector(row.embedding)! }));
+  expect(codes).toEqual(
+    expected.map(({ chunk_rowid, residual, code }) => ({ chunk_rowid, residual, code })),
+  );
+}
+
+const codeCount = () => db.prepare("SELECT count(*) FROM vector_codes").pluck().get() as number;
+const tables = () =>
+  db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'vector_codes%'").pluck().all();
+
+describe("compact vector codes", () => {
+  test("nothing is created while the feature is off", () => {
+    upsertChunks(db, [chunk("a", vector(1))]);
+    expect(run(false)).toEqual([]);
+    expect(tables()).toEqual([]);
+  });
+
+  test("covers the vectors already stored, a batch at a time", () => {
+    upsertChunks(db, [
+      ...[1, 2, 3, 4, 5].map((n) => chunk(`doc-${n}`, vector(n))),
+      chunk("no-vector", null),
+      chunk("zero", new Float32Array(DIM)),
+    ]);
+    const steps = run();
+    expect(steps[0]).toBe("created");
+    expect(steps.at(-1)).toBe("fill-complete");
+    expect(codeCount()).toBe(5);
+  });
+
+  test("a changed vector loses its code at once and gets a new one", () => {
+    upsertChunks(db, [chunk("a", vector(1)), chunk("b", vector(2))]);
+    run();
+    db.prepare("UPDATE chunks SET embedding = ? WHERE document_id = 'a'").run(
+      Buffer.from(vector(9).buffer),
+    );
+    expect(db.prepare("SELECT chunk_rowid FROM vector_codes").pluck().all()).toEqual([rowid("b")]);
+    run();
+    expectCodesMatchVectors();
+  });
+
+  test("a chunk that takes over a deleted chunk's rowid never has its code", () => {
+    upsertChunks(db, [chunk("a", vector(1)), chunk("b", vector(2))]);
+    run();
+    const reused = rowid("b");
+    deleteChunksByDocument(db, "b");
+    expect(codeCount()).toBe(1);
+    upsertChunks(db, [chunk("c", vector(3))]);
+    expect(rowid("c")).toBe(reused);
+    expect(codeCount()).toBe(1);
+    run();
+    expectCodesMatchVectors();
+  });
+
+  test("REPLACE, which fires no delete trigger, leaves no stale code", () => {
+    upsertChunks(db, [chunk("a", vector(1))]);
+    run();
+    db.prepare(
+      `INSERT OR REPLACE INTO chunks
+         (rowid, id, document_id, chunk_index, content, source_id, title, source_created_at, embedding)
+       VALUES (?, 'a-0', 'a', 0, 'a', 'gmail', 'a', '2026-03-10T00:00:00Z', ?)`,
+    ).run(rowid("a"), Buffer.from(vector(5).buffer));
+    expect(codeCount()).toBe(0);
+    run();
+    expectCodesMatchVectors();
+  });
+
+  test("chunks written while the first fill runs are covered", () => {
+    upsertChunks(
+      db,
+      [1, 2, 3, 4].map((n) => chunk(`doc-${n}`, vector(n))),
+    );
+    vectorCodesStep(db, { enabled: true, batchSize: 2 });
+    vectorCodesStep(db, { enabled: true, batchSize: 2 });
+    upsertChunks(db, [chunk("doc-1", vector(11)), chunk("late", vector(12))]);
+    deleteChunksByDocument(db, "doc-4");
+    run();
+    expectCodesMatchVectors();
+    expect(codeCount()).toBe(4);
+  });
+
+  test("clearing the codes before a rewrite of every vector leaves them all queued", () => {
+    upsertChunks(db, [chunk("a", vector(1)), chunk("b", vector(2))]);
+    run();
+    db.transaction(() => {
+      clearVectorCodes(db);
+      db.prepare("UPDATE chunks SET embedding = ?").run(Buffer.from(vector(8).buffer));
+    })();
+    expect(codeCount()).toBe(0);
+    run();
+    expectCodesMatchVectors();
+    expect(codeCount()).toBe(2);
+  });
+
+  test("turned off, the codes stop being readable at once and are then removed", () => {
+    upsertChunks(
+      db,
+      [1, 2, 3].map((n) => chunk(`doc-${n}`, vector(n))),
+    );
+    run();
+    expect(vectorCodesStep(db, { enabled: false, batchSize: 2 })).toBe("retired");
+    expect(() => codeCount()).toThrow(/no such table/);
+    // Nothing maintains the codes now; turned on again, they are rebuilt, not reused.
+    upsertChunks(db, [chunk("doc-1", vector(20))]);
+    run();
+    expectCodesMatchVectors();
+    run(false);
+    expect(tables()).toEqual([]);
+  });
+});

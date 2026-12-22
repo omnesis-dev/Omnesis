@@ -23,6 +23,7 @@ import {
   deleteFilterCopySource,
 } from "./filter-copy.js";
 import { withScanPageCache } from "./scan-page-cache.js";
+import { clearVectorCodes } from "./vector-codes.js";
 
 const log = createLogger("indexer:db");
 
@@ -1050,6 +1051,7 @@ export function flipActiveIndexVersion(
 ): void {
   const now = new Date().toISOString();
   const txn = db.transaction(() => {
+    clearVectorCodes(db);
     db.exec(
       `UPDATE chunks
           SET embedding = (
@@ -1248,6 +1250,7 @@ export function wipeAndRecreateVectorIndex(
     // old-model vectors when the replacement model shares the old dimension.
     // The chunk rows themselves are replaced document by document as the
     // re-embed walks the corpus (`upsertChunksAndMarkIndexedBatch`).
+    clearVectorCodes(db);
     db.exec("UPDATE chunks SET embedding = NULL");
     db.exec(
       `UPDATE indexed_documents

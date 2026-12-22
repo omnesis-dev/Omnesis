@@ -96,6 +96,7 @@ export interface IndexerWorkerOptions {
   indexerBetweenPageSleepMs: number;
   indexerCatchUp: IndexerCatchUpSettings;
   lexicalRebuild: { batchSize: number; pauseMs: number };
+  vectorCodes?: boolean;
   /**
    * Whether a user request is in flight on the gateway. Polled on the main
    * thread; a change is posted to the worker, whose scan returns to its
@@ -309,6 +310,7 @@ export class IndexerWorkerProxy implements Embedder {
       indexerBetweenPageSleepMs: opts.indexerBetweenPageSleepMs,
       indexerCatchUp: opts.indexerCatchUp,
       lexicalRebuild: opts.lexicalRebuild,
+      vectorCodes: opts.vectorCodes,
       reindexMissingAtBoot: opts.reindexMissingAtBoot,
       chunkerChunkSize: opts.chunkerChunkSize,
       chunkerOverlap: opts.chunkerOverlap,

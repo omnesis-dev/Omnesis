@@ -85,6 +85,7 @@ import {
   readLexicalIndexState,
   switchLexicalIndex,
 } from "../indexer/lexical-index-store.js";
+import { vectorCodesStep, type VectorCodesStep } from "../indexer/vector-codes.js";
 import { computeRatePerSec, type IndexRateSample } from "./indexer-rate.js";
 import { shouldRunIndexCycle } from "./indexer-disk-guard.js";
 import { applyPendingPurges } from "./pending-source-purges.js";
@@ -311,6 +312,9 @@ let state: {
   /** Next tick of the keyword-index rebuild (see {@link runLexicalRebuildTick}). */
   lexicalTimer: ReturnType<typeof setTimeout> | null;
   lexicalRebuild: { batchSize: number; pauseMs: number };
+  /** Next tick of the compact vector codes (see {@link runVectorCodesTick}). */
+  vectorCodesTimer: ReturnType<typeof setTimeout> | null;
+  vectorCodes: boolean;
   heartbeatInterval: ReturnType<typeof setInterval>;
   /**
    * Single in-flight gate shared by all three indexer jobs (cycle,
@@ -976,6 +980,8 @@ async function handleInit(init: IndexerInit): Promise<void> {
       reindexMissingTimer: null,
       lexicalTimer: null,
       lexicalRebuild: init.lexicalRebuild,
+      vectorCodesTimer: null,
+      vectorCodes: init.vectorCodes ?? false,
       heartbeatInterval,
       inFlightWork: null,
       pendingSourcePurges: new Set(listPendingSourceIndexPurges(indexDb)),
@@ -1258,6 +1264,7 @@ async function handleInit(init: IndexerInit): Promise<void> {
     armReconcile();
     armReindexMissing();
     armLexicalRebuild(0);
+    armVectorCodes(0);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     startupIndexResources = null;
@@ -1540,6 +1547,58 @@ async function runLexicalRebuildTick(): Promise<number> {
   return userActive ? Math.max(pauseMs, LEXICAL_BUSY_PAUSE_MS) : pauseMs;
 }
 
+/** Chunks per batch: about 20 ms of the index write lock. */
+const VECTOR_CODES_BATCH = 500;
+const VECTOR_CODES_PAUSE_MS = 50;
+/** Pause between batches while a user request is in flight. */
+const VECTOR_CODES_BUSY_PAUSE_MS = 500;
+/** Check for changed vectors this often once every code is written. */
+const VECTOR_CODES_IDLE_MS = 5_000;
+
+function armVectorCodes(delayMs: number): void {
+  if (!state || state.shuttingDown) return;
+  if (state.vectorCodesTimer) clearTimeout(state.vectorCodesTimer);
+  state.vectorCodesTimer = setTimeout(() => {
+    if (state) state.vectorCodesTimer = null;
+    void runVectorCodesTick().then(armVectorCodes, (err: unknown) => {
+      log(
+        "error",
+        "indexer-worker",
+        `compact vector codes step failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      armVectorCodes(LEXICAL_IDLE_MS);
+    });
+  }, delayMs);
+}
+
+/**
+ * One batch of the compact vector codes (see indexer/vector-codes.ts), run as an
+ * exclusive indexer job like a keyword-index rebuild tick; returns the delay
+ * before the next. Searches read a chunk's row for as long as it has no code.
+ */
+async function runVectorCodesTick(): Promise<number> {
+  if (!state || state.shuttingDown) return LEXICAL_IDLE_MS;
+  if (state.paused || !diskOkForCycle()) return LEXICAL_RETRY_MS * 5;
+  const step = await runExclusive((): Promise<VectorCodesStep> => {
+    try {
+      return Promise.resolve(
+        vectorCodesStep(state!.indexDb, {
+          enabled: state!.vectorCodes,
+          batchSize: VECTOR_CODES_BATCH,
+        }),
+      );
+    } finally {
+      drainPendingWake();
+    }
+  });
+  if (step === "skipped") return LEXICAL_RETRY_MS;
+  if (step === "idle") return state?.vectorCodes ? VECTOR_CODES_IDLE_MS : LEXICAL_IDLE_MS;
+  if (step !== "filled-batch" && step !== "deleted-batch") {
+    log("info", "indexer-worker", `compact vector codes: ${step}`);
+  }
+  return userActive ? VECTOR_CODES_BUSY_PAUSE_MS : VECTOR_CODES_PAUSE_MS;
+}
+
 /** Switch the backfilled keyword-index build in, between the worker's other jobs. */
 async function handleLexicalSwitch(id: number, version: number): Promise<void> {
   for (;;) {
@@ -1789,6 +1848,7 @@ async function handleShutdown(): Promise<void> {
   if (state.reconcileTimer) clearTimeout(state.reconcileTimer);
   if (state.reindexMissingTimer) clearTimeout(state.reindexMissingTimer);
   if (state.lexicalTimer) clearTimeout(state.lexicalTimer);
+  if (state.vectorCodesTimer) clearTimeout(state.vectorCodesTimer);
   clearInterval(state.heartbeatInterval);
   state.indexer.stop();
   // The indexer checks for a stop between pages, and one page is a single

@@ -120,6 +120,8 @@ export type IndexerInit = {
   indexerCatchUp: IndexerCatchUpSettings;
   /** Keyword-index rebuild pacing. See `indexer.lexicalRebuild`. */
   lexicalRebuild: { batchSize: number; pauseMs: number };
+  /** Keep compact vector codes (`search.vector.compactRerank`); omitted, any there are removed. */
+  vectorCodes?: boolean;
   /** Whether to run the heavy reindexMissing scan once at boot. */
   reindexMissingAtBoot: boolean;
   /** Chunker max chunk length, chars. See `indexer.chunker.chunkSize`. */

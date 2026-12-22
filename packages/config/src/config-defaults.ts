@@ -213,6 +213,8 @@ export const CONFIG_DEFAULTS = {
       filteredAnnMaxCandidates: 25_000,
       hnswOverFetch: 10,
       alwaysOverFetch: true,
+      compactRerank: false,
+      compactReaders: 4,
     },
     // Mirrors DEFAULT_TEMPORAL_ENABLED / DEFAULT_TEMPORAL_WEIGHT in the gateway's search-config.
     temporal: {

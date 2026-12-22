@@ -121,6 +121,8 @@ export interface SearchWorkerPoolOptions {
   onLexicalIndexAlert?: (alert: LexicalIndexAlert, worker: number) => void;
   /** Each worker's lexical delta cap (see `SearchInit.lexicalDeltaMaxPostings`). */
   lexicalDeltaMaxPostings?: number;
+  /** Row-reader threads per worker (see `SearchInit.rowReaders`). */
+  rowReaders?: number;
 }
 
 interface Pending {
@@ -218,13 +220,18 @@ export class SearchWorkerPool {
   private readonly opts: Required<
     Omit<
       SearchWorkerPoolOptions,
-      "indexDbKeyHex" | "cacheSizeBytes" | "onLexicalIndexAlert" | "lexicalDeltaMaxPostings"
+      | "indexDbKeyHex"
+      | "cacheSizeBytes"
+      | "onLexicalIndexAlert"
+      | "lexicalDeltaMaxPostings"
+      | "rowReaders"
     >
   > & {
     indexDbKeyHex: string | undefined;
     cacheSizeBytes: number | undefined;
     onLexicalIndexAlert: SearchWorkerPoolOptions["onLexicalIndexAlert"];
     lexicalDeltaMaxPostings: number | undefined;
+    rowReaders: number | undefined;
   };
 
   constructor(opts: SearchWorkerPoolOptions) {
@@ -254,6 +261,7 @@ export class SearchWorkerPool {
       filteredTimeoutMs: opts.filteredTimeoutMs ?? 30_000,
       onLexicalIndexAlert: opts.onLexicalIndexAlert,
       lexicalDeltaMaxPostings: opts.lexicalDeltaMaxPostings,
+      rowReaders: opts.rowReaders,
     };
     this.readyPromise = new Promise<void>((resolve, reject) => {
       this.resolveReady = resolve;
@@ -614,6 +622,7 @@ export class SearchWorkerPool {
       ...(this.opts.lexicalDeltaMaxPostings !== undefined
         ? { lexicalDeltaMaxPostings: this.opts.lexicalDeltaMaxPostings }
         : {}),
+      ...(this.opts.rowReaders !== undefined ? { rowReaders: this.opts.rowReaders } : {}),
     };
     worker.postMessage(init);
     if (this.lexicalIndex) {
