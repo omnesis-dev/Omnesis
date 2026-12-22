@@ -539,19 +539,19 @@
     <string name="document_part_of">%2$d개 중 %1$d번째 부분</string>
     <string name="document_part_previous">이전 부분</string>
     <string name="document_part_next">다음 부분</string>
+    <!-- Models built into the operating system of the gateway's Mac. -->
+    <string name="models_native_built_in">gateway의 Mac에 내장됨</string>
+    <string name="models_native_needs_setup">설정 필요</string>
+    <string name="models_native_back">뒤로</string>
+    <string name="models_native_use">%1$s 사용</string>
+    <string name="models_native_about_vision">macOS에 내장된 텍스트 인식으로 이미지와 스캔한 PDF의 텍스트를 읽습니다. gateway의 Mac에서 실행되므로 외부로 전송되는 것이 없으며 다운로드할 모델도 없습니다.</string>
+    <string name="models_native_about_speech">macOS에 내장된 음성 모델로 음성 메모를 받아씁니다. 오디오는 gateway의 Mac 밖으로 나가지 않습니다. 그 Mac의 macOS에 설정된 선호 언어 중 처음 세 개를 인식하며, macOS는 각 언어가 처음 필요할 때 해당 언어를 다운로드합니다. 다른 언어로 된 녹음에는 Whisper 모델을 사용하세요.</string>
+    <string name="models_native_macos_too_old">%1$s을(를) 사용하려면 gateway의 Mac에 macOS 26 이상이 필요합니다.</string>
+    <string name="models_native_tools_missing">%1$s을(를) 사용하려면 Apple의 Command Line Tools가 필요합니다. gateway의 Mac에서 터미널을 열어 이 명령을 실행한 후 여기로 돌아오세요:</string>
+    <string name="models_native_tools_too_old">%1$s을(를) 사용하려면 최신 Command Line Tools가 필요합니다. gateway의 Mac에서 시스템 설정 → 일반 → 소프트웨어 업데이트로 업데이트한 후 여기로 돌아오세요.</string>
+    <string name="models_native_cannot_run">%1$s을(를) 아직 gateway에서 실행할 수 없습니다.</string>
     <string name="models_inherited">%1$s 모델 사용 중</string>
     <string name="models_override">개별 설정</string>
     <string name="models_use_default">%1$s 모델 사용</string>
     <string name="models_clear_assignment">할당 해제</string>
-    <!-- Models built into the operating system of the gateway's Mac. -->
-    <string name="models_native_built_in">게이트웨이 Mac에 내장됨</string>
-    <string name="models_native_needs_setup">설정 필요</string>
-    <string name="models_native_back">뒤로</string>
-    <string name="models_native_use">%1$s 사용</string>
-    <string name="models_native_about_vision">macOS에 내장된 텍스트 인식 기능으로 이미지와 스캔한 PDF의 텍스트를 읽습니다. 게이트웨이 Mac에서 처리하며 외부로 데이터를 전송하지 않습니다. 모델을 다운로드할 필요가 없습니다.</string>
-    <string name="models_native_about_speech">macOS에 내장된 음성 모델로 음성 메모를 텍스트로 변환합니다. 오디오는 게이트웨이 Mac에 유지됩니다. 해당 Mac의 macOS에 설정된 선호 언어 중 상위 3개 언어를 인식하며, macOS가 각 언어를 처음 필요할 때 다운로드합니다. 다른 언어로 녹음한 경우 Whisper 모델을 사용하세요.</string>
-    <string name="models_native_macos_too_old">%1$s을(를) 사용하려면 게이트웨이 Mac에 macOS 26 이상이 필요합니다.</string>
-    <string name="models_native_tools_missing">%1$s에 Apple의 Command Line Tools가 필요합니다. 게이트웨이 Mac의 터미널에서 다음 명령을 실행한 후 여기로 돌아오세요.</string>
-    <string name="models_native_tools_too_old">%1$s에 최신 버전의 Command Line Tools가 필요합니다. 게이트웨이 Mac에서 시스템 설정 → 일반 → 소프트웨어 업데이트로 이동해 업데이트한 후 여기로 돌아오세요.</string>
-    <string name="models_native_cannot_run">아직 게이트웨이에서 %1$s을(를) 실행할 수 없습니다.</string>
 </resources>

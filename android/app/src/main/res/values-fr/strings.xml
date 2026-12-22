@@ -551,19 +551,19 @@
     <string name="document_part_of">Partie %1$d sur %2$d</string>
     <string name="document_part_previous">Partie précédente</string>
     <string name="document_part_next">Partie suivante</string>
+    <!-- Models built into the operating system of the gateway's Mac. -->
+    <string name="models_native_built_in">Intégré au Mac du gateway</string>
+    <string name="models_native_needs_setup">Configuration requise</string>
+    <string name="models_native_back">Retour</string>
+    <string name="models_native_use">Utiliser %1$s</string>
+    <string name="models_native_about_vision">Lit le texte des images et des PDF numérisés avec la reconnaissance de texte intégrée à macOS. S’exécute sur le Mac du gateway : rien n’est envoyé ailleurs et aucun modèle n’est à télécharger.</string>
+    <string name="models_native_about_speech">Transcrit les notes vocales avec les modèles vocaux intégrés à macOS. L’audio reste sur le Mac du gateway. Il reconnaît les trois premières langues préférées définies dans macOS sur ce Mac, et macOS télécharge chaque langue la première fois qu’elle est nécessaire. Pour les enregistrements dans d’autres langues, utilisez un modèle Whisper.</string>
+    <string name="models_native_macos_too_old">%1$s nécessite macOS 26 ou version ultérieure sur le Mac du gateway.</string>
+    <string name="models_native_tools_missing">%1$s nécessite les Command Line Tools d’Apple. Exécutez cette commande dans Terminal sur le Mac du gateway, puis revenez ici :</string>
+    <string name="models_native_tools_too_old">%1$s nécessite des Command Line Tools plus récents. Mettez-les à jour dans Réglages Système → Général → Mise à jour de logiciels sur le Mac du gateway, puis revenez ici.</string>
+    <string name="models_native_cannot_run">%1$s ne peut pas encore fonctionner sur le gateway.</string>
     <string name="models_inherited">Utilise le modèle de %1$s</string>
     <string name="models_override">Modèle personnalisé</string>
     <string name="models_use_default">Utiliser le modèle de %1$s</string>
     <string name="models_clear_assignment">Supprimer l’affectation</string>
-    <!-- Models built into the operating system of the gateway's Mac. -->
-    <string name="models_native_built_in">Intégré au Mac de la passerelle</string>
-    <string name="models_native_needs_setup">Configuration requise</string>
-    <string name="models_native_back">Retour</string>
-    <string name="models_native_use">Utiliser %1$s</string>
-    <string name="models_native_about_vision">Lit le texte des images et des PDF numérisés grâce à la reconnaissance de texte intégrée à macOS. Tout se passe sur le Mac de la passerelle. Aucune donnée n’est envoyée et aucun modèle n’est à télécharger.</string>
-    <string name="models_native_about_speech">Transcrit les notes vocales avec les modèles vocaux intégrés à macOS. L’audio reste sur le Mac de la passerelle. La reconnaissance utilise les trois premières langues préférées définies dans macOS sur ce Mac. macOS télécharge chaque langue à la première utilisation. Pour les enregistrements dans d’autres langues, utilisez un modèle Whisper.</string>
-    <string name="models_native_macos_too_old">%1$s nécessite macOS 26 ou une version ultérieure sur le Mac de la passerelle.</string>
-    <string name="models_native_tools_missing">%1$s nécessite les Command Line Tools d’Apple. Exécutez cette commande dans Terminal sur le Mac de la passerelle, puis revenez ici :</string>
-    <string name="models_native_tools_too_old">%1$s nécessite une version plus récente des Command Line Tools. Mettez-les à jour dans Réglages Système → Général → Mise à jour de logiciels sur le Mac de la passerelle, puis revenez ici.</string>
-    <string name="models_native_cannot_run">%1$s ne peut pas encore s’exécuter sur la passerelle.</string>
 </resources>

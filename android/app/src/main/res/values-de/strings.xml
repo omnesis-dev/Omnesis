@@ -551,19 +551,19 @@
     <string name="document_part_of">Teil %1$d von %2$d</string>
     <string name="document_part_previous">Voriger Teil</string>
     <string name="document_part_next">Nächster Teil</string>
+    <!-- Models built into the operating system of the gateway's Mac. -->
+    <string name="models_native_built_in">In den Mac des Gateways integriert</string>
+    <string name="models_native_needs_setup">Einrichtung erforderlich</string>
+    <string name="models_native_back">Zurück</string>
+    <string name="models_native_use">%1$s verwenden</string>
+    <string name="models_native_about_vision">Liest Text in Bildern und gescannten PDFs mit der in macOS integrierten Texterkennung. Läuft auf dem Mac des Gateways: Es wird nichts nach außen gesendet und es muss kein Modell heruntergeladen werden.</string>
+    <string name="models_native_about_speech">Transkribiert Sprachnotizen mit den in macOS integrierten Sprachmodellen. Das Audio bleibt auf dem Mac des Gateways. Erkannt werden die ersten drei dort in macOS eingestellten bevorzugten Sprachen; macOS lädt jede Sprache herunter, wenn sie zum ersten Mal benötigt wird. Verwenden Sie für Aufnahmen in anderen Sprachen ein Whisper-Modell.</string>
+    <string name="models_native_macos_too_old">%1$s erfordert macOS 26 oder neuer auf dem Mac des Gateways.</string>
+    <string name="models_native_tools_missing">%1$s erfordert die Command Line Tools von Apple. Führen Sie dies im Terminal auf dem Mac des Gateways aus und kehren Sie dann hierher zurück:</string>
+    <string name="models_native_tools_too_old">%1$s erfordert neuere Command Line Tools. Aktualisieren Sie sie unter Systemeinstellungen → Allgemein → Softwareupdate auf dem Mac des Gateways und kehren Sie dann hierher zurück.</string>
+    <string name="models_native_cannot_run">%1$s kann noch nicht auf dem Gateway ausgeführt werden.</string>
     <string name="models_inherited">Verwendet das Modell von %1$s</string>
     <string name="models_override">Eigene Auswahl</string>
     <string name="models_use_default">Modell von %1$s verwenden</string>
     <string name="models_clear_assignment">Zuweisung entfernen</string>
-    <!-- Models built into the operating system of the gateway's Mac. -->
-    <string name="models_native_built_in">Im Gateway-Mac integriert</string>
-    <string name="models_native_needs_setup">Einrichtung erforderlich</string>
-    <string name="models_native_back">Zurück</string>
-    <string name="models_native_use">%1$s verwenden</string>
-    <string name="models_native_about_vision">Liest Text in Bildern und gescannten PDFs mit der integrierten Texterkennung von macOS. Alles läuft auf dem Gateway-Mac. Es werden keine Daten versendet und du musst kein Modell herunterladen.</string>
-    <string name="models_native_about_speech">Transkribiert Sprachnotizen mit den integrierten Sprachmodellen von macOS. Das Audio bleibt auf dem Gateway-Mac. Die Erkennung verwendet die ersten drei bevorzugten Sprachen, die dort in macOS eingestellt sind. macOS lädt jede Sprache bei der ersten Verwendung herunter. Verwende für Aufnahmen in anderen Sprachen ein Whisper-Modell.</string>
-    <string name="models_native_macos_too_old">%1$s benötigt macOS 26 oder neuer auf dem Gateway-Mac.</string>
-    <string name="models_native_tools_missing">%1$s benötigt die Command Line Tools von Apple. Führe diesen Befehl im Terminal auf dem Gateway-Mac aus und kehre dann hierher zurück:</string>
-    <string name="models_native_tools_too_old">%1$s benötigt neuere Command Line Tools. Aktualisiere sie auf dem Gateway-Mac unter Systemeinstellungen → Allgemein → Softwareupdate und kehre dann hierher zurück.</string>
-    <string name="models_native_cannot_run">%1$s kann noch nicht auf dem Gateway ausgeführt werden.</string>
 </resources>

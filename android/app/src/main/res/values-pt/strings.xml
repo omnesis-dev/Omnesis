@@ -551,19 +551,19 @@
     <string name="document_part_of">Parte %1$d de %2$d</string>
     <string name="document_part_previous">Parte anterior</string>
     <string name="document_part_next">Próxima parte</string>
-    <string name="models_inherited">Usa o modelo de %1$s</string>
-    <string name="models_override">Modelo específico</string>
-    <string name="models_use_default">Usar o modelo de %1$s</string>
-    <string name="models_clear_assignment">Remover atribuição</string>
     <!-- Models built into the operating system of the gateway's Mac. -->
     <string name="models_native_built_in">Integrado ao Mac do gateway</string>
     <string name="models_native_needs_setup">Requer configuração</string>
     <string name="models_native_back">Voltar</string>
     <string name="models_native_use">Usar %1$s</string>
-    <string name="models_native_about_vision">Lê o texto de imagens e PDFs digitalizados com o reconhecimento de texto integrado ao macOS. Tudo é processado no Mac do gateway. Nenhum dado é enviado e não é preciso baixar um modelo.</string>
-    <string name="models_native_about_speech">Transcreve notas de voz com os modelos de voz integrados ao macOS. O áudio permanece no Mac do gateway. Reconhece os três primeiros idiomas preferidos definidos no macOS desse Mac. O macOS baixa cada idioma na primeira vez em que é necessário. Para gravações em outros idiomas, use um modelo Whisper.</string>
-    <string name="models_native_macos_too_old">%1$s requer o macOS 26 ou posterior no Mac do gateway.</string>
-    <string name="models_native_tools_missing">%1$s precisa das Command Line Tools da Apple. Execute este comando no Terminal do Mac do gateway e volte aqui:</string>
-    <string name="models_native_tools_too_old">%1$s precisa de uma versão mais recente das Command Line Tools. Atualize-as em Ajustes do Sistema → Geral → Atualização de Software no Mac do gateway e volte aqui.</string>
-    <string name="models_native_cannot_run">Ainda não é possível executar %1$s no gateway.</string>
+    <string name="models_native_about_vision">Lê o texto de imagens e PDFs escaneados com o reconhecimento de texto integrado ao macOS. Roda no Mac do gateway: nada é enviado para lugar nenhum e não há modelo para baixar.</string>
+    <string name="models_native_about_speech">Transcreve notas de voz com os modelos de fala integrados ao macOS. O áudio fica no Mac do gateway. Ele reconhece os três primeiros idiomas preferidos definidos no macOS desse Mac, e o macOS baixa cada idioma na primeira vez em que ele é necessário. Para gravações em outros idiomas, use um modelo Whisper.</string>
+    <string name="models_native_macos_too_old">%1$s requer macOS 26 ou posterior no Mac do gateway.</string>
+    <string name="models_native_tools_missing">%1$s requer as Command Line Tools da Apple. Execute isto no Terminal do Mac do gateway e depois volte aqui:</string>
+    <string name="models_native_tools_too_old">%1$s requer Command Line Tools mais recentes. Atualize-as em Ajustes do Sistema → Geral → Atualização de Software no Mac do gateway e depois volte aqui.</string>
+    <string name="models_native_cannot_run">%1$s ainda não pode ser executado no gateway.</string>
+    <string name="models_inherited">Usa o modelo de %1$s</string>
+    <string name="models_override">Modelo específico</string>
+    <string name="models_use_default">Usar o modelo de %1$s</string>
+    <string name="models_clear_assignment">Remover atribuição</string>
 </resources>

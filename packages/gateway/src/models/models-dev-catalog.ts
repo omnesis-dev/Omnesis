@@ -30,6 +30,7 @@ import {
   type ResolvedAssignment,
 } from "@omnesis/core";
 import { supportsModelReasoningControl } from "@omnesis/agent";
+import { bundledLogo } from "./bundled-logos.js";
 import type { OmnesisConfig } from "@omnesis/config";
 
 const log = createLogger("gateway:models-dev");
@@ -709,7 +710,11 @@ export class ModelsDevCatalog {
             ? "ollama-cloud"
             : requested;
     const providerId = this.providerId(logoProvider);
-    if (!providerId) throw new Error("unknown Models.dev provider");
+    if (!providerId) {
+      const bundled = bundledLogo(logoProvider);
+      if (bundled) return bundled;
+      throw new Error("unknown Models.dev provider");
+    }
     const inMemory = this.logoMemory.get(providerId);
     if (inMemory) return inMemory;
     const path = join(this.cacheDir, "logos", `${providerId}.svg`);
