@@ -72,3 +72,11 @@ it("refuses a key type a browser would not accept", () => {
   const options = { key: privateKey, commonName: "x", dnsNames: ["localhost"], days: 1 };
   expect(() => issueSelfSignedCertificate(options)).toThrow(/RSA or P-256/);
 });
+
+it("refuses an address that is not one", () => {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const options = { key: privateKey, commonName: "x", dnsNames: ["localhost"], days: 1 };
+  expect(() =>
+    issueSelfSignedCertificate({ ...options, ipAddresses: ["gateway.example.com"] }),
+  ).toThrow(/must be an IP address/);
+});

@@ -115,9 +115,8 @@ export function issueSelfSignedCertificate(options: SelfSignedCertificateOptions
       signatureValue: new Uint8Array(signature).buffer,
     }),
   );
-  const lines =
-    Buffer.from(der)
-      .toString("base64")
-      .match(/.{1,64}/gu) ?? [];
-  return `-----BEGIN CERTIFICATE-----\n${lines.join("\n")}\n-----END CERTIFICATE-----\n`;
+  const body = Buffer.from(der)
+    .toString("base64")
+    .replace(/.{64}(?=.)/gu, "$&\n");
+  return `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`;
 }
