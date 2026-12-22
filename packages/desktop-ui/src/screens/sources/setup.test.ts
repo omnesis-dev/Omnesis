@@ -534,6 +534,26 @@ describe("an account that is already in the library", () => {
     expect(added()).toEqual([]);
   });
 
+  it.each([
+    { members: [THERE], names: undefined },
+    { members: [THERE, HERE], names: "notes:local" },
+  ])("checks access as a source of this computer only when it is one: $names", async (known) => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.kinds = [kind("notes", "Notes", { permissionRequirements: [{}] })];
+    library.sources = [
+      source("notes", { deviceId: THERE, multiDeviceMode: "replicated", members: known.members }),
+    ];
+    library.on("POST", "/admin/sources/permissions", {
+      status: "readable",
+      requirements: [{ kind: "selected-folder", summary: "Read the folder", blocking: true }],
+    });
+    library.on("POST", "/admin/sources/notes:local/members", {});
+    await open("notes");
+    await ui.act("source-setup-continue");
+    const asked = library.to("POST", "/admin/sources/permissions").at(-1)!.body;
+    expect((asked as { sourceId?: string }).sourceId).toBe(known.names);
+  });
+
   it("moves here only after the owner agrees, against the version they saw", async () => {
     library.on("GET", "/admin/sources/notes:local", () => ({
       source: library.sources[0],
