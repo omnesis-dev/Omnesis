@@ -6,11 +6,12 @@ import { CountsMonitor, type MemberHealth, type SourceHealth } from "../../libra
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { policyOf, SourceActions } from "./actions.js";
 import {
+  problemKind,
   progressFraction,
   progressLabel,
   reports,
-  sourceProblems,
   sourceStatus,
+  spokenNotices,
 } from "./health.js";
 import { accountLabel, deviceInSentence, deviceName, sourceIcon, sourceName } from "./identity.js";
 import { chooseInMenu, joinSource } from "./menu.js";
@@ -30,6 +31,11 @@ const tones: { readonly [K in Status["kind"]]?: TextTone } = {
   working: "accent",
   info: "secondary",
   off: "secondary",
+};
+
+const noticeKinds: Readonly<Record<string, Status["kind"]>> = {
+  error: "failed",
+  warning: "attention",
 };
 
 /** One source: what it needs, what it holds, its settings, its computers, and what to do with it. */
@@ -153,6 +159,11 @@ export class SourceScreen extends Screen {
           kind: "failed",
           title,
           message,
+          actions: ui.button({
+            name: "source-settings-action-retry",
+            title: "Try again",
+            onActivate: () => this.#actions.retry(id),
+          }),
           onClose: () => this.#actions.dismiss(id),
         }),
       ),
@@ -231,14 +242,12 @@ export class SourceScreen extends Screen {
     );
   }
 
-  /** Collection under way on the one computer, and what it wants to say when nothing is wrong. */
+  /** Collection under way on the one computer, and what each device without a problem wants to say. */
   #collection(source: SourceRow, policy: SourcePolicy, health: SourceHealth | undefined): Children {
     if (!health || !source.enabled || policy.historical) return null;
     const app = this.#app;
     const all = reports(health);
     const [only] = all;
-    const notices =
-      sourceProblems(source, health).length === 0 ? all.flatMap((one) => one.notices ?? []) : [];
     return [
       all.length === 1 &&
         only?.state === "syncing" &&
@@ -247,14 +256,23 @@ export class SourceScreen extends Screen {
           label: progressLabel(app, only),
           value: progressFraction(only),
         }),
-      notices.map((notice, index) =>
-        ui.statusCard({
-          key: `notice-${index}`,
-          kind: "info",
-          title: notice.title,
-          message: notice.detail ?? undefined,
-        }),
-      ),
+      // The card about a device's problem already speaks for that device.
+      all
+        .filter((report) => problemKind(report) === undefined)
+        .flatMap((report) =>
+          spokenNotices(report).map(({ severity, title, detail, steps }, index) => {
+            const { deviceId } = report;
+            return ui.statusCard({
+              name: `source-settings-notice-${deviceId ?? source.deviceId}-${index}`,
+              kind: noticeKinds[severity] ?? "info",
+              title:
+                all.length > 1 && deviceId
+                  ? `On ${deviceInSentence(app, deviceId)}: ${title}`
+                  : title,
+              message: [detail, ...(steps ?? [])].filter(Boolean).join(" ") || undefined,
+            });
+          }),
+        ),
     ];
   }
 

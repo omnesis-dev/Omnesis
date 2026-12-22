@@ -166,6 +166,11 @@ export class SourcesScreen extends Screen {
           kind: "failed",
           title,
           message,
+          actions: ui.button({
+            name: `source-failure-retry-${id}`,
+            title: "Try again",
+            onActivate: () => actions.retry(id),
+          }),
           onClose: () => actions.dismiss(id),
         }),
       ),

@@ -94,6 +94,8 @@ export interface SignInRequest {
   readonly params: Readonly<Record<string, string>>;
   readonly credentials?: Readonly<Record<string, string>> | undefined;
   readonly accountId?: string | undefined;
+  /** The account is in the library already, and its sign-in ran out. */
+  readonly again: boolean;
 }
 
 interface Question {
@@ -281,10 +283,10 @@ export class SignIn extends Model {
       case "qr":
         return this.#qr(asked.data ?? "", asked);
       case "wait":
-        return this.#waiting(asked.title);
+        return this.#notice(asked);
       case "code":
       case "fields":
-        return expectsAnswer ? this.#questions(asked) : this.#waiting(asked.title);
+        return expectsAnswer ? this.#questions(asked) : this.#notice(asked);
       case "widget":
         return this.#elsewhere();
       default:
@@ -300,22 +302,49 @@ export class SignIn extends Model {
     return ui.progress({ name: "source-auth-waiting", label });
   }
 
+  /** A step that goes on by itself once the owner did what it says, somewhere else. */
+  #notice(asked: Challenge): Children {
+    return [
+      this.#waiting(asked.title),
+      asked.instructions && prose(this.#app, asked.instructions),
+      this.#browserButton(asked, "suggested"),
+    ];
+  }
+
+  /** The page a step refers to. Unlike a redirect, it opens only when the owner asks. */
+  #browserButton({ url }: Challenge, style: "suggested" | "normal"): UiNode | false {
+    return (
+      url != null &&
+      isBrowsable(url) &&
+      ui.button({
+        name: "source-auth-browse",
+        title: "Open in browser",
+        symbol: "external",
+        style,
+        onActivate: () => this.#app.run(this.#app.call("openUrl", { url })),
+      })
+    );
+  }
+
   /** The provider's own sign-in window only works inside a web page. */
   #elsewhere(): UiNode {
+    const { again, descriptor } = this.#request;
     return ui.statusCard({
       name: "source-auth-browser",
       kind: "info",
       title: "Finish this sign-in in your browser",
-      message:
-        "This provider signs you in with a window of its own. Add the source on your library’s page, and it appears here.",
+      message: again
+        ? "This provider signs you in with a window of its own. Sign in again on your library’s page, and collection resumes by itself."
+        : "This provider signs you in with a window of its own. Add the source on your library’s page, and it appears here.",
       actions: ui.button({
         name: "source-auth-portal",
         title: "Open your library’s page",
         symbol: "external",
         style: "suggested",
         onActivate: () => {
-          const type = pathPart(this.#request.descriptor.id);
-          const url = this.#library.api.webPage(`/portal/sources/add/${type}`);
+          // The list of sources there asks for the sign-ins that ran out.
+          const page = again ? "/portal/sources" : `/portal/sources/add/${pathPart(descriptor.id)}`;
+          const url = this.#library.api.webPage(page);
           this.#app.run(this.#app.call("openUrl", { url }));
         },
       }),
@@ -382,6 +411,7 @@ export class SignIn extends Model {
         style: "heading",
       }),
       asked?.instructions && prose(this.#app, asked.instructions),
+      asked && this.#browserButton(asked, "normal"),
       ui.qr({
         name: "source-auth-qr",
         modules: qrModules(data),
@@ -411,6 +441,7 @@ export class SignIn extends Model {
           }),
         ),
       ),
+      this.#browserButton(asked, "normal"),
       this.#sendButton(blank),
     ];
   }

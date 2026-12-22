@@ -14,6 +14,7 @@ import type { SourceRow } from "../../library/library.js";
 
 const recoveries: { readonly [R in Recovery]: { name: string; title: string } } = {
   retry: { name: "source-recovery-sign-in", title: "Try again" },
+  finish: { name: "source-recovery-registration", title: "Try again" },
   credentials: { name: "source-recovery-credentials", title: "Check your access key" },
   account: { name: "source-recovery-account", title: "Use another account" },
 };

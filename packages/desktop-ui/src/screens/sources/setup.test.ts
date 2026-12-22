@@ -394,6 +394,82 @@ describe("a source with accounts", () => {
     expect(modules.every((line) => line.length === modules.length)).toBe(true);
   });
 
+  it("says what to do in a step that waits, and opens its page when asked", async () => {
+    library.kinds = [mail()];
+    const wait = (more: object) => ({
+      state: "pending",
+      pendingChallenge: {
+        id: "c6",
+        expectsAnswer: false,
+        challenge: {
+          kind: "wait",
+          title: "Open Example in a tab",
+          instructions: "Open the inbox; the sign-in continues on its own.",
+          ...more,
+        },
+      },
+    });
+    const flow = signIn(wait({ url: "https://inbox.example.com/" }));
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-auth-waiting").props.label).toBe("Open Example in a tab");
+    expect(ui.text()).toContain("Open the inbox; the sign-in continues on its own.");
+    expect(opened()).toEqual([]);
+    await ui.act("source-auth-browse");
+    expect(opened()).toEqual(["https://inbox.example.com/"]);
+    await flow.say(wait({ url: "file:///etc/hosts" }));
+    expect(ui.find("source-auth-browse")).toBeUndefined();
+  });
+
+  it("offers the page that a question refers to", async () => {
+    library.kinds = [mail()];
+    signIn({
+      state: "pending",
+      pendingChallenge: {
+        id: "c7",
+        expectsAnswer: true,
+        challenge: { kind: "code", title: "Enter the code", url: "https://code.example.com/" },
+      },
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await ui.act("source-auth-browse");
+    expect(opened()).toEqual(["https://code.example.com/"]);
+    expect(ui.find("source-auth-answer")).toBeDefined();
+  });
+
+  it("only adds the source again when that failed after the sign-in worked", async () => {
+    library.kinds = [mail()];
+    const flow = signIn(redirect());
+    library.on("POST", ADD, () => {
+      throw refusal(502);
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    expect(ui.get("source-auth-attention").props.title).toBe("Couldn’t finish connecting Mail");
+    library.on("POST", ADD, {});
+    await ui.act("source-recovery-registration");
+    expect(library.to("POST", "/admin/auth-flows")).toHaveLength(1);
+    expect(added()).toHaveLength(2);
+    expect(added()[1]).toMatchObject({ accountIds: ["maya@example.com"] });
+    expect(ui.page.props.title).toBe("Mail is connected");
+  });
+
+  it("signs in anew after the owner changed what they entered", async () => {
+    library.kinds = [mail()];
+    const flow = signIn(redirect());
+    library.on("POST", ADD, () => {
+      throw refusal(502);
+    });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    await ui.act("source-setup-form");
+    await ui.act("source-setup-continue");
+    expect(library.to("POST", "/admin/auth-flows")).toHaveLength(2);
+  });
+
   it("opens the library’s page for a sign-in that only works inside a browser", async () => {
     library.kinds = [mail()];
     signIn({
@@ -611,6 +687,33 @@ describe("signing in again", () => {
     await flow.say({ state: "completed", resolvedAccountId: "other@example.com" });
     expect(ui.get("source-auth-attention").props.message).toContain("a different account");
     expect(library.to("POST", "/admin/sources/reauth-finalize")).toEqual([]);
+    await flow.say(redirect());
+    await ui.act("source-recovery-sign-in");
+    expect(library.to("POST", "/admin/auth-flows")).toHaveLength(2);
+  });
+
+  it("only restores the source again when that failed after the sign-in worked", async () => {
+    const flow = signIn(redirect());
+    await again();
+    library.on("POST", "/admin/sources/reauth-finalize", () => {
+      throw refusal(502);
+    });
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+    library.on("POST", "/admin/sources/reauth-finalize", {});
+    await ui.act("source-recovery-registration");
+    expect(library.to("POST", "/admin/auth-flows")).toHaveLength(1);
+    expect(library.to("POST", "/admin/sources/reauth-finalize")).toHaveLength(2);
+    expect(ui.find("source-setup-added")).toBeDefined();
+  });
+
+  it("leads to the library’s list of sources for a sign-in that only works in a browser", async () => {
+    signIn({ state: "awaiting-user", widget: { kind: "example", payload: {} } });
+    await again();
+    expect(ui.get("source-auth-browser").props.message).toContain(
+      "Sign in again on your library’s page",
+    );
+    await ui.act("source-auth-portal");
+    expect(opened()).toEqual(["https://library.example.com/portal/sources"]);
   });
 });
 

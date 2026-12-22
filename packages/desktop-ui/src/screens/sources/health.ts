@@ -56,6 +56,28 @@ export function waitsForConnection(health: MemberHealth, now = Date.now()): bool
   );
 }
 
+const RETRYING: HealthNotice = {
+  kind: "error",
+  severity: "info",
+  title: "Waiting for a connection",
+  detail: "The device couldn’t connect. Sync will retry automatically.",
+};
+
+/** What a device says about its collection. A library that sends no notices may still report a wait. */
+export function spokenNotices(health: MemberHealth): readonly HealthNotice[] {
+  const waits = waitsForConnection(health);
+  if (!health.notices) return waits ? [RETRYING] : [];
+  return health.notices.map((notice) =>
+    waits && notice.kind === "error" && notice.detail === health.errorMessage
+      ? RETRYING
+      : {
+          ...notice,
+          title: spokenError(notice.title),
+          detail: notice.detail && spokenError(notice.detail),
+        },
+  );
+}
+
 export const failed = (health: MemberHealth): boolean =>
   health.state === "stale" || (health.state === "error" && !waitsForConnection(health));
 
@@ -148,6 +170,8 @@ export interface SourceProblem {
   readonly deviceId: string;
   /** What is wrong, in one sentence. */
   readonly summary: string;
+  /** What the device reported, when the summary is a remedy that may not work. */
+  readonly technical: string | undefined;
   readonly steps: readonly string[];
   /** The program to allow, for a system that asks which one. */
   readonly program: string | undefined;
@@ -162,19 +186,27 @@ function steps(health: MemberHealth, notice: HealthNotice | undefined): string[]
     : [...list];
 }
 
+export function problemKind(report: MemberHealth): SourceProblem["kind"] | undefined {
+  if (needsAccess(report)) return "access";
+  if (needsSignIn(report)) return "signIn";
+  if (failed(report)) return "failure";
+  return signInExpires(report) ? "expiring" : undefined;
+}
+
+function technicalText({ remediation, notices, errorMessage }: MemberHealth): string | undefined {
+  if (!remediation) return undefined;
+  const notice = notices?.find(({ severity }) => severity === "error");
+  // The library's own notice repeats the remedy as its title.
+  const other = notice?.title === remediation.summary ? undefined : notice?.title;
+  const text = notice?.detail ?? other ?? errorMessage;
+  return text && text !== remediation.summary ? spokenError(text) : undefined;
+}
+
 /** What stops a source, for each device where it does. */
 export function sourceProblems(source: SourceRow, health: SourceHealth): SourceProblem[] {
   if (!source.enabled) return [];
   return reports(health).flatMap((report): SourceProblem[] => {
-    const kind = needsAccess(report)
-      ? "access"
-      : needsSignIn(report)
-        ? "signIn"
-        : failed(report)
-          ? "failure"
-          : signInExpires(report)
-            ? "expiring"
-            : undefined;
+    const kind = problemKind(report);
     if (!kind) return [];
     const notice =
       report.notices?.find(({ severity }) => severity === "error") ?? report.notices?.[0];
@@ -189,6 +221,7 @@ export function sourceProblems(source: SourceRow, health: SourceHealth): SourceP
             report.errorMessage ??
             "Omnesis couldn’t collect it the last time it tried.",
         ),
+        technical: technicalText(report),
         steps: steps(report, notice),
         program: report.remediation?.executable ?? undefined,
         signIn: report.providerId ?? undefined,
