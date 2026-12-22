@@ -9,11 +9,30 @@ import {
   type SupportedLocale,
 } from "@omnesis/core/i18n";
 import { en, type ExtensionCatalog, type ExtensionI18nKey } from "./en.js";
+import { de } from "./de.js";
+import { es } from "./es.js";
+import { fr } from "./fr.js";
 import { it } from "./it.js";
+import { ja } from "./ja.js";
+import { ko } from "./ko.js";
+import { pt } from "./pt.js";
+import { ru } from "./ru.js";
+import { zh } from "./zh.js";
 
 export type { ExtensionI18nKey } from "./en.js";
 
-const CATALOGS: Record<SupportedLocale, ExtensionCatalog> = { en, it };
+const CATALOGS: Record<SupportedLocale, ExtensionCatalog> = {
+  en,
+  de,
+  es,
+  fr,
+  it,
+  ja,
+  ko,
+  pt,
+  ru,
+  zh,
+};
 
 export function resolveExtensionLocale(): SupportedLocale {
   const globalOverride = (globalThis as { __OMNESIS_EXTENSION_LOCALE__?: string })

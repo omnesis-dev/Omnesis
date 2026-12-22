@@ -25,7 +25,15 @@ options:
   developmentLanguage: en
   knownRegions:
     - en
+    - de
+    - es
+    - fr
     - it
+    - ja
+    - ko
+    - pt-BR
+    - ru
+    - zh-Hans
 
 settings:
   base:

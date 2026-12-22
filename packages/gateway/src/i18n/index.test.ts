@@ -44,7 +44,7 @@ describe("gateway i18n catalogs", () => {
 
   test("resolveRequestLocale negotiates Accept-Language with gateway fallback", () => {
     expect(resolveRequestLocale("it-CH,it;q=0.9,en;q=0.8")).toBe("it");
-    expect(resolveRequestLocale("fr-FR,fr;q=0.9", "it")).toBe("it");
+    expect(resolveRequestLocale("nl-NL,nl;q=0.9", "it")).toBe("it");
     expect(resolveRequestLocale(undefined, "it")).toBe("it");
     expect(resolveRequestLocale(undefined, "auto")).toBe("en");
   });
