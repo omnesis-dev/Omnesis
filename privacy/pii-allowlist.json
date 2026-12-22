@@ -14733,6 +14733,31 @@
       "value": "Newly Named",
       "paths": ["packages/gateway/src/access/filter-names.test.ts"],
       "reason": "Invented name in the tests of the names stored for the filter people picker; never personal corpus data."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/desktop-ui/src/screens/library/document.test.ts",
+        "packages/desktop-ui/src/screens/library/snippet.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts"
+      ],
+      "reason": "Invented example name from CLAUDE.md in a desktop interface test."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": [
+        "packages/desktop-ui/src/screens/library/search.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts"
+      ],
+      "reason": "Invented example name from CLAUDE.md in a desktop interface test."
+    },
+    {
+      "value": "David Lin",
+      "paths": [
+        "packages/desktop-ui/src/screens/library/document.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts"
+      ],
+      "reason": "Invented example name from CLAUDE.md in a desktop interface test."
     }
   ],
   "secretFixtures": [

@@ -16,6 +16,7 @@ import { defaultExecRunner, type ExecRunner } from "../service/supervisor.js";
 import { systemdEnvLine } from "../service/units.js";
 import { desktopDaemonListening } from "./daemon-control.js";
 import { desktopEnvironment, desktopLogDirectory, type DesktopProfile } from "./environment.js";
+import { DESKTOP_CODE_CHANGED_EXIT } from "./installed-runtime.js";
 import { desktopPlatform, desktopPlatformTestEnvironment } from "./platform/index.js";
 import {
   desktopRestoreActivationArguments,
@@ -69,11 +70,15 @@ export function desktopSystemdUnit(
     "[Service]",
     "Type=exec",
     // Present only for the start that finishes a restore; expands to no argument otherwise.
+    systemdEnvLine(ACTIVATION_VARIABLE, ""),
     `EnvironmentFile=-%t/${desktopUnitName(profile)}.start`,
     `ExecStart=${[command.command, ...command.args].map(systemdEscapeArg).join(" ")} $${ACTIVATION_VARIABLE}`,
     ...Object.entries(environment).map(([key, value]) => systemdEnvLine(key, value)),
     "UMask=0077",
     "Restart=on-failure",
+    // Ending to run newly installed code is no failure, but still starts it again.
+    `SuccessExitStatus=${DESKTOP_CODE_CHANGED_EXIT}`,
+    `RestartForceExitStatus=${DESKTOP_CODE_CHANGED_EXIT}`,
     "RestartSec=1",
     "RestartSteps=6",
     "RestartMaxDelaySec=60",
@@ -158,11 +163,12 @@ export class SystemdDesktopService implements DesktopBackgroundService {
   async #recordActivation(unit: string, activation: DesktopRestoreActivation): Promise<string> {
     if (!this.#deps.runtimeDirectory) throw new Error("The user session has no runtime directory");
     const path = join(this.#deps.runtimeDirectory, `${unit}.start`);
-    await atomicWriteFile(
-      path,
-      `${ACTIVATION_VARIABLE}=${desktopRestoreActivationArguments(activation).join(" ")}\n`,
-      { mode: 0o600 },
-    );
+    // systemd unquotes twice, reading this file and splitting the variable into arguments. The
+    // arguments are identifiers in JSON, which never holds a single quote.
+    const words = desktopRestoreActivationArguments(activation).map((word) => `'${word}'`);
+    await atomicWriteFile(path, `${ACTIVATION_VARIABLE}=${JSON.stringify(words.join(" "))}\n`, {
+      mode: 0o600,
+    });
     return path;
   }
 

@@ -190,6 +190,7 @@ test
             ),
             HOME: join(root, "home"),
             USERPROFILE: join(root, "home"),
+            OMNESIS_DESKTOP_TEST_PLATFORM: "darwin",
           },
         },
       );

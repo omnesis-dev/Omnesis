@@ -73,7 +73,7 @@ describe("updates", () => {
       }),
     });
     expect(ui.get("available-update").props.title).toBe("Omnesis 1.3.0 is available");
-    await ui.act("available-update-review");
+    await ui.act("available-update-action");
     expect(ui.page.props.title).toBe("Updates");
     expect(ui.find("available-update")).toBeUndefined();
     await ui.act("update-primary");

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<interface>
+  <object class="GtkShortcutsWindow" id="shortcuts">
+    <property name="modal">True</property>
+    <child>
+      <object class="GtkShortcutsSection">
+        <property name="section-name">shortcuts</property>
+        <child>
+          <object class="GtkShortcutsGroup">
+            <property name="title">Asking</property>
+            <child><object class="GtkShortcutsShortcut"><property name="title">New conversation</property><property name="accelerator">&lt;Control&gt;n</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Tell Omnesis something</property><property name="accelerator">&lt;Control&gt;&lt;Shift&gt;n</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Send</property><property name="accelerator">Return</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">New line</property><property name="accelerator">&lt;Shift&gt;Return</property></object></child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkShortcutsGroup">
+            <property name="title">Finding your way</property>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Search</property><property name="accelerator">&lt;Control&gt;f</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Go to a place in the sidebar</property><property name="accelerator">&lt;Alt&gt;1...9</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Back</property><property name="accelerator">&lt;Alt&gt;Left</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Refresh</property><property name="accelerator">F5</property></object></child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkShortcutsGroup">
+            <property name="title">General</property>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Settings</property><property name="accelerator">&lt;Control&gt;comma</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Open the menu of an item</property><property name="accelerator">&lt;Shift&gt;F10</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Keyboard shortcuts</property><property name="accelerator">&lt;Control&gt;question</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Close the window</property><property name="accelerator">&lt;Control&gt;w</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Quit</property><property name="accelerator">&lt;Control&gt;q</property></object></child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>

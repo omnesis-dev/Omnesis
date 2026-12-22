@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { z } from "zod";
+import { friendlyDate } from "../../app/friendly-date.js";
+import { Screen } from "../../app/navigator.js";
+import { plainFailure } from "../../app/plain-failure.js";
+import { isAbort } from "../../library/api.js";
+import { sourceIdentity } from "../../library/catalog.js";
+import { Pictures, previewRef } from "../../library/pictures.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { openDocument, showAddSource, showSettings } from "../links.js";
+import { suggestions, syntaxNote, topics } from "./search-guide.js";
+import { snippetSpans } from "./snippet.js";
+import { SourcePicker } from "./source-picker.js";
+import type { App } from "../../app/app.js";
+import type { Span } from "../../protocol/shapes.js";
+
+const PAGE = 30;
+const MOST = 210;
+const READINESS_MS = 4000;
+
+const searchResult = z.looseObject({
+  documentId: z.string(),
+  sourceId: z.string(),
+  title: z.string().nullish(),
+  sourceCreatedAt: z.string().nullish(),
+  author: z.string().nullish(),
+  chunkText: z.string().nullish(),
+  preview: previewRef.nullish(),
+});
+const stage = z.looseObject({ status: z.string().nullish(), candidates: z.number().nullish() });
+const searchAnswer = z.looseObject({
+  results: z.array(searchResult),
+  notices: z.array(z.looseObject({ level: z.string(), message: z.string() })).nullish(),
+  timing: z.looseObject({ totalMs: z.number().nullish() }).nullish(),
+  stages: z.record(z.string(), stage).nullish(),
+  models: z.looseObject({ embedding: z.string().nullish() }).nullish(),
+});
+type SearchAnswer = z.infer<typeof searchAnswer>;
+
+const readiness = z.looseObject({
+  indexer: z
+    .looseObject({
+      status: z.string(),
+      progress: z.number().nullish(),
+      reason: z.string().nullish(),
+      keywordIndexingActive: z.boolean().nullish(),
+    })
+    .nullish(),
+});
+type Readiness = z.infer<typeof readiness>["indexer"];
+
+interface Shown {
+  /** What the owner typed, for the highlights and the page's own sentences. */
+  readonly query: string;
+  /** The whole request, so more of the same results can be asked for. */
+  readonly text: string;
+  readonly answer: SearchAnswer;
+  /** The library had no more than it returned. */
+  readonly complete: boolean;
+}
+
+/** Search over the whole library or some of its sources. */
+export class SearchScreen extends Screen {
+  readonly #app: App;
+  readonly #pictures: Pictures;
+  readonly #sources = new Set<string>();
+  #query: string;
+  #shown: Shown | undefined;
+  #searching: AbortController | undefined;
+  #more = false;
+  #moreFailed = false;
+  #failure: string | undefined;
+  #diagnostics = false;
+  #guide = false;
+  #readiness: Readiness;
+  #readinessOpen = false;
+
+  constructor(app: App, query = "") {
+    super();
+    this.#app = app;
+    this.#query = query;
+    this.#pictures = this.adopt(new Pictures(app));
+    this.own(app.library.subscribe(() => this.changed()));
+    this.own(() => this.#searching?.abort());
+    this.every(READINESS_MS, () => this.#checkReadiness());
+    if (query.trim()) void this.#search();
+  }
+
+  /** The library may still be loading what it needs to find items by meaning. */
+  async #checkReadiness(): Promise<void> {
+    if (this.#readiness?.status === "ready") return;
+    try {
+      const { indexer } = await this.#app.library.api.json("GET", "/search/readiness", readiness);
+      if (this.disposed || JSON.stringify(indexer) === JSON.stringify(this.#readiness)) return;
+      this.#readiness = indexer ?? { status: "ready" };
+      this.changed();
+    } catch {
+      // Searching says for itself when it does not work.
+    }
+  }
+
+  /** The request: the owner's words, then one filter for each chosen source. */
+  get #text(): string {
+    const filters = [...this.#sources].sort().map((type) => `source:${type}`);
+    return [this.#query.trim(), ...filters].filter(Boolean).join(" ");
+  }
+
+  async #request(text: string, limit: number, signal: AbortSignal): Promise<SearchAnswer> {
+    return this.#app.library.api.json("POST", "/search", searchAnswer, {
+      body: { text, limit, verbose: this.#diagnostics, timeZone: this.#app.hello.timeZone },
+      signal,
+    });
+  }
+
+  async #search(): Promise<void> {
+    const text = this.#text;
+    if (!text) return;
+    this.#searching?.abort();
+    const request = new AbortController();
+    this.#searching = request;
+    this.#failure = undefined;
+    this.#more = this.#moreFailed = false;
+    const query = this.#query.trim();
+    this.changed();
+    try {
+      const answer = await this.#request(text, PAGE, request.signal);
+      if (this.disposed || this.#searching !== request) return;
+      this.#shown = { query, text, answer, complete: answer.results.length < PAGE };
+      this.#pictures.load(answer.results.map((result) => result.preview));
+      const count = answer.results.length;
+      this.#app.run(this.#app.call("announce", { text: this.#countLabel(count) }));
+    } catch (error) {
+      if (isAbort(error) || this.disposed || this.#searching !== request) return;
+      this.#shown = undefined;
+      this.#failure = plainFailure(error, "Search could not finish. Try again.");
+    }
+    this.#searching = undefined;
+    this.changed();
+  }
+
+  /** The library ranks a longer list each time; what is already on the page keeps its place. */
+  async #loadMore(): Promise<void> {
+    const shown = this.#shown;
+    if (!shown || shown.complete || this.#more || this.#searching) return;
+    const limit = shown.answer.results.length + PAGE;
+    this.#more = true;
+    this.#moreFailed = false;
+    const request = new AbortController();
+    this.#searching = request;
+    this.changed();
+    try {
+      const answer = await this.#request(shown.text, limit, request.signal);
+      if (this.disposed || this.#searching !== request) return;
+      const known = new Set(shown.answer.results.map((result) => result.documentId));
+      const added = answer.results.filter((result) => !known.has(result.documentId));
+      this.#shown = {
+        ...shown,
+        answer: { ...shown.answer, results: [...shown.answer.results, ...added] },
+        complete: added.length === 0 || answer.results.length < limit || limit >= MOST,
+      };
+      this.#pictures.load(added.map((result) => result.preview));
+    } catch (error) {
+      if (isAbort(error) || this.disposed || this.#searching !== request) return;
+      this.#moreFailed = true;
+    }
+    this.#more = false;
+    this.#searching = undefined;
+    this.changed();
+  }
+
+  #edit(query: string): void {
+    this.#query = query;
+    if (query.trim() === "") this.#reset();
+    this.changed();
+  }
+
+  #reset(): void {
+    this.#searching?.abort();
+    this.#searching = undefined;
+    this.#shown = undefined;
+    this.#failure = undefined;
+    this.#more = this.#moreFailed = false;
+  }
+
+  #try(query: string): void {
+    this.#query = query;
+    void this.#search();
+  }
+
+  /** Sources apply at once to the search on the page, and start one that has no words yet. */
+  #changeSources(change: () => void): void {
+    const active = this.#shown || this.#searching || this.#failure || !this.#query.trim();
+    change();
+    if (active && this.#text) void this.#search();
+    else if (!this.#text) this.#reset();
+    this.changed();
+  }
+
+  #toggleSource(type: string): void {
+    this.#changeSources(() => {
+      if (!this.#sources.delete(type)) this.#sources.add(type);
+    });
+  }
+
+  #clearSources(): void {
+    this.#changeSources(() => this.#sources.clear());
+  }
+
+  #countLabel(count: number): string {
+    return count === 1 ? "1 result" : `${this.#app.formats.number(count)} results`;
+  }
+
+  render(): UiNode {
+    const app = this.#app;
+    if (app.library.sources?.length === 0 && !this.#shown && !this.#searching) {
+      return ui.page(
+        { title: "Search" },
+        ui.empty(
+          {
+            name: "search-no-sources",
+            title: "Search your mail, notes and files",
+            message: "Add a source, and everything in it can be found here.",
+            symbol: "search",
+          },
+          ui.button({
+            name: "search-add-source",
+            title: "Add a Source",
+            style: "suggested",
+            onActivate: () => showAddSource(app),
+          }),
+        ),
+      );
+    }
+    return ui.page(
+      { title: "Search", width: "wide", onReachEnd: () => void this.#loadMore() },
+      ui.searchField({
+        name: "library-search-input",
+        value: this.#query,
+        placeholder: "Search your library",
+        focus: true,
+        busy: this.#searching !== undefined && !this.#more,
+        onChange: (value) => this.#edit(value),
+        onSubmit: (value) => {
+          this.#query = value;
+          void this.#search();
+        },
+        trailing: ui.button({
+          name: "library-search-submit",
+          title: "Search",
+          style: "suggested",
+          disabled: this.#text === "",
+          onActivate: () => void this.#search(),
+        }),
+      }),
+      this.#filters(),
+      this.#readinessCard(),
+      this.#content(),
+    );
+  }
+
+  #filters(): UiNode {
+    const selected = [...this.#sources]
+      .map((type) => ({ type, ...sourceIdentity(this.#app, type) }))
+      .sort((left, right) => left.name.localeCompare(right.name));
+    return ui.chips({
+      name: "search-sources",
+      label: "Sources to search",
+      items: selected.map(({ type, name, icon }) => ({
+        id: type,
+        title: name,
+        icon,
+        selected: true,
+        removable: true,
+      })),
+      onRemove: (type) => this.#toggleSource(type),
+      trailing: [
+        ui.button({
+          name: "library-search-sources",
+          title: selected.length > 0 ? "Choose Sources" : "All Sources",
+          symbol: selected.length > 0 ? "more" : "filter",
+          iconOnly: selected.length > 0,
+          style: "pill",
+          tooltip: "Choose which sources to search",
+          onActivate: () =>
+            this.#app.nav.present(
+              new SourcePicker(
+                this.#app,
+                () => this.#sources,
+                (type) => this.#toggleSource(type),
+              ),
+            ),
+        }),
+        selected.length > 1 &&
+          ui.button({
+            name: "search-clear-sources",
+            title: "Clear All",
+            style: "link",
+            onActivate: () => this.#clearSources(),
+          }),
+      ],
+    });
+  }
+
+  /** Says why results may miss items that use other words, and what to do about it. */
+  #readinessCard(): Children {
+    const state = this.#readiness;
+    if (!state || state.status === "ready") return null;
+    const starting = state.status === "spawning" || state.status === "loading-model";
+    if (starting) {
+      return ui.statusCard(
+        {
+          name: "search-readiness",
+          kind: "working",
+          title: "Search is still starting",
+          message: "For now it only finds items that contain your exact words.",
+        },
+        typeof state.progress === "number" && ui.progress({ value: state.progress }),
+      );
+    }
+    const failed = state.status === "failed";
+    return ui.statusCard({
+      name: "search-readiness",
+      kind: failed ? "attention" : "info",
+      title: "Search only finds your exact words",
+      message: failed
+        ? "Finding items by meaning could not start. Restarting Omnesis usually fixes this."
+        : "Choose a search model to also find items by meaning.",
+      ...(state.reason
+        ? {
+            detailsTitle: "Technical details",
+            expanded: this.#readinessOpen,
+            onToggle: (open: boolean) => {
+              this.#readinessOpen = open;
+              this.changed();
+            },
+            details: ui.text({ style: "mono", selectable: true, text: state.reason }),
+          }
+        : {}),
+      actions:
+        !failed &&
+        ui.button({
+          name: "search-choose-model",
+          title: "Choose a Model",
+          onActivate: () => showSettings(this.#app, "ai"),
+        }),
+    });
+  }
+
+  #content(): Children {
+    if (this.#failure) {
+      return ui.statusCard({
+        key: "failure",
+        name: "library-search-error",
+        kind: "failed",
+        title: this.#failure,
+        actions: ui.button({
+          name: "search-retry",
+          title: "Try Again",
+          onActivate: () => void this.#search(),
+        }),
+      });
+    }
+    // The results of the search before stay while the next one runs.
+    if (this.#shown) return this.#results(this.#shown);
+    if (this.#searching) return ui.skeleton({ key: "searching", shape: "rows", count: 6 });
+    return this.#start();
+  }
+
+  #start(): Children {
+    return [
+      ui.empty(
+        {
+          key: "start",
+          title: "Find something in your data",
+          message: "Start with a few words, a person or a date. Use filters to narrow the results.",
+          symbol: "search",
+        },
+        ui.chips({
+          name: "search-suggestions",
+          label: "Searches to try",
+          items: suggestions.map(({ label, query }) => ({
+            id: query,
+            title: label,
+            tooltip: query,
+          })),
+          onSelect: (query) => this.#try(query),
+        }),
+      ),
+      this.#syntax(),
+    ];
+  }
+
+  #syntax(): UiNode {
+    return ui.group(
+      { key: "syntax" },
+      ui.expander(
+        {
+          name: "search-guide-toggle",
+          title: "Search filters and syntax",
+          icon: { symbol: "info" },
+          expanded: this.#guide,
+          onToggle: (open) => {
+            this.#guide = open;
+            this.changed();
+          },
+        },
+        this.#guide &&
+          topics.map((topic) =>
+            ui.stack(
+              { key: topic.title, gap: "tight" },
+              ui.text({ style: "heading", text: topic.title }),
+              ui.text({ tone: "secondary", text: topic.detail }),
+              ui.chips({
+                name: `search-examples-${topic.title.toLowerCase().replaceAll(" ", "-")}`,
+                label: `Examples: ${topic.title}`,
+                items: topic.examples.map((example) => ({ id: example, title: example })),
+                onSelect: (query) => this.#try(query),
+              }),
+            ),
+          ),
+        this.#guide && ui.text({ key: "note", tone: "secondary", text: syntaxNote }),
+      ),
+    );
+  }
+
+  #results(shown: Shown): Children {
+    const results = shown.answer.results.filter((result) =>
+      this.#app.library.hasDocument(result.documentId),
+    );
+    const notices = (shown.answer.notices ?? []).filter((notice) => notice.level === "error");
+    if (results.length === 0) {
+      const filtered = this.#sources.size > 0;
+      return [
+        ui.empty(
+          {
+            key: "nothing",
+            name: "search-nothing",
+            title: shown.query ? `No results for “${shown.query}”` : "Nothing in these sources yet",
+            message: this.#nothingAdvice(shown, filtered),
+            symbol: "search",
+          },
+          filtered &&
+            shown.query !== "" &&
+            ui.button({
+              name: "search-every-source",
+              title: "Search Every Source",
+              onActivate: () => this.#clearSources(),
+            }),
+        ),
+        notices.length > 0 && this.#syntax(),
+        this.#diagnosticsRow(shown.answer),
+      ];
+    }
+    return [
+      ui.group(
+        {
+          key: "results",
+          name: "search-results",
+          title: shown.complete
+            ? this.#countLabel(results.length)
+            : `First ${this.#countLabel(results.length)}`,
+          busy: this.#searching !== undefined && !this.#more,
+        },
+        results.map((result) => this.#result(result, shown.query)),
+      ),
+      this.#more && ui.skeleton({ key: "more", shape: "rows", count: 3 }),
+      this.#moreFailed &&
+        ui.statusCard({
+          key: "more-failed",
+          name: "search-more-failed",
+          kind: "failed",
+          title: "More results could not be loaded.",
+          actions: ui.button({
+            name: "search-more-retry",
+            title: "Try Again",
+            onActivate: () => void this.#loadMore(),
+          }),
+        }),
+      this.#diagnosticsRow(shown.answer),
+    ];
+  }
+
+  #nothingAdvice(shown: Shown, filtered: boolean): string {
+    if (/(?:^|\s)(?:from|to|with|by):me\b/i.test(shown.query) && shown.answer.notices?.length) {
+      return "Omnesis doesn’t know which person is you yet. Tell it in People.";
+    }
+    return filtered
+      ? "Try fewer words, or search every source."
+      : "Try fewer or different words, or a person’s name.";
+  }
+
+  #result(result: SearchAnswer["results"][number], query: string): UiNode {
+    const { name, icon } = sourceIdentity(this.#app, result.sourceId);
+    const { preview } = result;
+    const snippet = snippetSpans(result.chunkText ?? "", query);
+    const subtitle: Span[] = [
+      { text: [name, result.author].filter(Boolean).join(" · "), tone: "secondary" },
+      ...(snippet.length > 0 ? [{ text: "\n" }, ...snippet] : []),
+    ];
+    return ui.row({
+      name: `search-document-${result.documentId}`,
+      title: result.title || "Untitled",
+      subtitleSpans: subtitle,
+      maxLines: 3,
+      icon,
+      value: friendlyDate(this.#app.formats, result.sourceCreatedAt),
+      onActivate: () => openDocument(this.#app, result.documentId),
+      trailing:
+        preview &&
+        !this.#pictures.failed(preview) &&
+        ui.image({
+          asset: this.#pictures.asset(preview),
+          description: `Preview of ${result.title || "this item"}`,
+          ...(preview.width && preview.height
+            ? { aspectRatio: preview.width / preview.height }
+            : {}),
+          maxHeight: 64,
+          rounded: true,
+        }),
+    });
+  }
+
+  #diagnosticsRow(answer: SearchAnswer): UiNode {
+    return ui.group(
+      { key: "diagnostics" },
+      ui.checkRow({
+        name: "library-search-diagnostics",
+        title: "Show search diagnostics",
+        subtitle: this.#diagnostics ? this.#diagnosticsLine(answer) : undefined,
+        value: this.#diagnostics,
+        onChange: (value) => {
+          this.#diagnostics = value;
+          this.changed();
+        },
+      }),
+    );
+  }
+
+  #diagnosticsLine(answer: SearchAnswer): string {
+    const { formats } = this.#app;
+    const matches = (name: string, label: string): string | undefined => {
+      const candidates = answer.stages?.[name]?.candidates;
+      return typeof candidates === "number" ? `${formats.number(candidates)} ${label}` : undefined;
+    };
+    const parts = [
+      typeof answer.timing?.totalMs === "number" && `${formats.number(answer.timing.totalMs)} ms`,
+      matches("bm25", "keyword matches"),
+      matches("vector", "semantic matches"),
+      answer.models?.embedding,
+    ].filter(Boolean);
+    return parts.length > 0 ? parts.join(" · ") : "No diagnostics were returned.";
+  }
+}

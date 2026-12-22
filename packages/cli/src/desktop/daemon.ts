@@ -33,6 +33,7 @@ import { desktopEpochMayStart, desktopUpdateBlocked } from "./update-admission.j
 import { claimDesktopUpdateEpoch } from "./update-claim.js";
 import { probeDesktopRemoteProtection, watchDesktopRemoteProtection } from "./remote-protection.js";
 import { startDesktopDaemonControl } from "./daemon-control.js";
+import { waitForDesktopKeyring } from "./keyring-lock.js";
 import { desktopCollectorNearbyParent } from "./collector-nearby-channel.js";
 import { readDesktopRuntime } from "./runtime-state.js";
 import {
@@ -78,6 +79,7 @@ interface DaemonDependencies {
   encrypted(profile: DesktopProfile): boolean;
   paired(profile: DesktopProfile): Promise<boolean>;
   pairingStamp(profile: DesktopProfile): Promise<string | null>;
+  keyring: typeof waitForDesktopKeyring;
   control: typeof startDesktopDaemonControl;
   spawn(
     component: DesktopComponent,
@@ -140,6 +142,7 @@ const defaults: DaemonDependencies = {
     });
     return token?.trim() ? createHash("sha256").update(token.trim()).digest("hex") : null;
   },
+  keyring: waitForDesktopKeyring,
   control: startDesktopDaemonControl,
   spawn: (component, env, restoreActivation, nearby) => {
     const entry = resolveSubprocessEntry("./component-process.ts", import.meta.url);
@@ -277,6 +280,12 @@ export async function runDesktopDaemon(
         collectorRestart.request(AbortSignal.any([signal, requestSignal])),
     });
     const env = { ...desktopEnvironment(profile), OMNESIS_GATEWAY_PORT: String(runtime.port) };
+    try {
+      await deps.keyring(profile, signal);
+    } catch (error) {
+      if (signal.aborted) return "stopped";
+      throw error;
+    }
     if (install.mode === "joined" && collects && !(await deps.paired(profile))) return "stopped";
     if (
       (await deps.retired(profile)) ||
@@ -297,6 +306,7 @@ export async function runDesktopDaemon(
       while (!signal.aborted) {
         const started = deps.now();
         try {
+          await deps.keyring(profile, signal);
           await superviseHome(
             profile,
             env,

@@ -7,6 +7,6 @@
     "noEmit": true,
     "rootDir": "."
   },
-  "include": ["src/**/*.test.ts", "scripts/**/*.ts"],
+  "include": ["src/**/*.test.ts", "src/**/*.d.ts", "scripts/**/*.ts", "journeys/**/*.ts"],
   "exclude": []
 }

@@ -106,8 +106,8 @@ test("a login keyring entry is refused before a write, and a missing one is stor
     if (command === "busctl")
       return {
         code: 0,
-        stdout: args.includes("Locked")
-          ? "b false\n"
+        stdout: args.includes("org.freedesktop.Secret.Collection")
+          ? 'a{sv} 1 "Locked" b false\n'
           : 'ao 1 "/org/freedesktop/secrets/collection/login"\n',
         stderr: "",
       };

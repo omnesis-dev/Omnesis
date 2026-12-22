@@ -1,0 +1,715 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+using Omnesis.Desktop.Gnome.Controls;
+using Omnesis.Desktop.Shared.Protocol;
+#if AUTOMATION
+using Omnesis.Desktop.Shared.Automation;
+#endif
+
+namespace Omnesis.Desktop.Gnome.Views;
+
+/// <summary>The end of a row: badge, state, value, controls and what a click does.</summary>
+internal sealed class RowSuffix
+{
+    private readonly BadgeLabel badge = new();
+    private readonly StatusMark status = new();
+    private readonly Gtk.Label value = Gtk.Label.New(null);
+    private readonly BusyMark busy = new();
+    private readonly Gtk.Image arrow = Gtk.Image.New();
+
+    public RowSuffix(Action<string>? menu = null)
+    {
+        value.AddCssClass("dim-label");
+        value.SetEllipsize(Pango.EllipsizeMode.End);
+        value.SetMaxWidthChars(32);
+        value.SetXalign(1);
+        arrow.AddCssClass("dim-label");
+        arrow.SetAccessibleHidden();
+        Trailing = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, 6));
+        Trailing.Box.SetValign(Gtk.Align.Center);
+        Widget.SetValign(Gtk.Align.Center);
+        Widget.Append(badge.Widget);
+        Widget.Append(status.Widget);
+        Widget.Append(value);
+        Widget.Append(Trailing.Box);
+        Widget.Append(busy.Widget);
+        if (menu is not null)
+        {
+            More = new MoreButton(menu);
+            Widget.Append(More.Widget);
+        }
+
+        Widget.Append(arrow);
+    }
+
+    public Gtk.Box Widget { get; } = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
+
+    public BoxSlot Trailing { get; }
+
+    public MoreButton? More { get; }
+
+    public void Show(string? badgeText, Status? state, string? valueText, bool working, string? arrowName)
+    {
+        badge.Show(badgeText);
+        status.Show(state);
+        value.SetVisible(valueText is not null);
+        value.SetText(valueText ?? "");
+        value.SetTooltipText(valueText is { Length: > 32 } ? valueText : null);
+        busy.Show(working);
+        arrow.SetVisible(arrowName is not null && !working);
+        if (arrowName is not null) arrow.SetFromIconName(arrowName);
+    }
+}
+
+internal sealed class RowView : GtkView<RowProps>
+{
+    private readonly RowEvents events;
+    private readonly Kit kit;
+    private readonly Adw.ActionRow row = Adw.ActionRow.New();
+    private readonly IconImage icon;
+    private readonly RowSuffix suffix;
+    private readonly ContextMenu context;
+    private RowProps? shown;
+    private bool linked;
+
+    public RowView(RowEvents events, Kit kit)
+    {
+        this.events = events;
+        this.kit = kit;
+        icon = IconImage.ForRow(kit);
+        AtEnd(icon.Dispose);
+        suffix = new RowSuffix(events.Menu);
+        context = new ContextMenu(row, events.Menu);
+        AtEnd(context.Close);
+        kit.Appearance.Changed += ShowSubtitle;
+        AtEnd(() => kit.Appearance.Changed -= ShowSubtitle);
+        row.AddPrefix(icon.Widget);
+        row.AddSuffix(suffix.Widget);
+    }
+
+    public override Gtk.Widget Widget => row;
+
+    public override bool IsRow => true;
+
+    public override void RowActivated() => events.Activate();
+
+    public override void EventsChanged() => ShowEnd();
+
+    public override void Update(RowProps props, PropertyChanges changes)
+    {
+        shown = props;
+        row.SetTitle(Markup.Escape(props.Title));
+        if (changes.Has(nameof(RowProps.Icon))) icon.Show(props.Icon);
+        row.SetSubtitleLines(props.MaxLines ?? 0);
+        ShowSubtitle();
+        row.SetSensitive(props.Disabled != true);
+        row.SetClass("omn-destructive", props.Destructive == true);
+        row.SetClass("omn-chosen-row", props.Selected == true);
+        row.SetAccessibleSelected(props.Selected == true);
+        ShowEnd();
+        if (!changes.Has(nameof(RowProps.Menu))) return;
+        suffix.More!.Show(props.Menu);
+        context.Show(props.Menu);
+    }
+
+    protected override ISlot Slot(string name) => name == Slots.Trailing ? suffix.Trailing : base.Slot(name);
+
+    private void ShowSubtitle()
+    {
+        if (shown is null) return;
+        row.SetSubtitle(shown.SubtitleSpans is { } spans
+            ? Markup.From(spans, kit.Appearance.ColorOf)
+            : Markup.Escape(shown.Subtitle ?? ""));
+        if (linked || shown.SubtitleSpans?.Any(span => span.Link is not null) != true || SubtitleOf(row) is not { } label) return;
+        linked = true;
+        label.OnActivateLink += (_, link) =>
+        {
+            events.Link(link.Uri);
+            return true;
+        };
+    }
+
+    private void ShowEnd()
+    {
+        if (shown is null) return;
+        bool opens = events.HasActivate && shown.Disabled != true;
+        row.SetActivatable(opens);
+        string? arrow = !events.HasActivate || shown.Destructive == true || shown.Selected is not null ? null
+            : shown.External == true ? "omnesis-external-symbolic" : "go-next-symbolic";
+        suffix.Show(shown.Badge, shown.Status, shown.Value, shown.Busy == true, arrow);
+    }
+
+    private static Gtk.Label? SubtitleOf(Gtk.Widget widget)
+    {
+        if (widget is Gtk.Label label && label.HasCssClass("subtitle")) return label;
+        for (Gtk.Widget? child = widget.GetFirstChild(); child is not null; child = child.GetNextSibling())
+        {
+            if (SubtitleOf(child) is { } found) return found;
+        }
+
+        return null;
+    }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => [.. suffix.More!.Parts(), .. Automation.Geometry.Menu(context)];
+#endif
+}
+
+internal sealed class ExpanderView : GtkView<ExpanderProps>
+{
+    private readonly Adw.ExpanderRow row = Adw.ExpanderRow.New();
+    private readonly IconImage icon;
+    private readonly RowSuffix suffix = new();
+    private readonly List<(GtkView View, Gtk.Widget Row)> rows = [];
+    private readonly CustomSlot children;
+    private bool updating;
+
+    public ExpanderView(ExpanderEvents events, Kit kit)
+    {
+        icon = IconImage.ForRow(kit);
+        AtEnd(icon.Dispose);
+        row.AddPrefix(icon.Widget);
+        row.AddSuffix(suffix.Widget);
+        row.OnNotify += (_, change) =>
+        {
+            if (!updating && change.Pspec.GetName() == "expanded") events.Toggle(row.GetExpanded());
+        };
+        children = new CustomSlot(
+            (index, child) => Rearrange(index, () => rows.Insert(index, (child, AsRow(child)))),
+            (index, _) => Rearrange(index, () =>
+            {
+                Gtk.Widget gone = rows[index].Row;
+                rows.RemoveAt(index);
+                if (gone.HasCssClass("omn-holder")) ((Gtk.ListBoxRow)gone).SetChild(null);
+            }),
+            (from, to, _) => Rearrange(Math.Min(from, to), () =>
+            {
+                (GtkView, Gtk.Widget) moved = rows[from];
+                rows.RemoveAt(from);
+                rows.Insert(to, moved);
+            }));
+    }
+
+    public override Gtk.Widget Widget => row;
+
+    public override bool IsRow => true;
+
+    public override void Update(ExpanderProps props, PropertyChanges changes)
+    {
+        row.SetTitle(Markup.Escape(props.Title));
+        row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
+        if (changes.Has(nameof(ExpanderProps.Icon))) icon.Show(props.Icon);
+        suffix.Show(null, props.Status, props.Value, working: false, arrowName: null);
+        updating = true;
+        if (row.GetExpanded() != props.Expanded) row.SetExpanded(props.Expanded);
+        updating = false;
+    }
+
+    protected override ISlot Slot(string name) => name switch
+    {
+        Slots.Children => children,
+        Slots.Trailing => suffix.Trailing,
+        _ => base.Slot(name),
+    };
+
+    /// <summary>The row only adds at its end, so the rows after a change are added again.</summary>
+    private void Rearrange(int from, Action change)
+    {
+        foreach ((_, Gtk.Widget old) in rows.Skip(from)) row.Remove(old);
+        change();
+        foreach ((_, Gtk.Widget next) in rows.Skip(from)) row.AddRow(next);
+    }
+
+    private static Gtk.Widget AsRow(GtkView child)
+    {
+        if (child.IsRow)
+        {
+            if (child.Widget is Adw.ActionRow inner) inner.OnActivated += (_, _) => child.RowActivated();
+            return child.Widget;
+        }
+
+        Gtk.ListBoxRow holder = Gtk.ListBoxRow.New();
+        holder.SetActivatable(false);
+        holder.SetFocusable(false);
+        holder.AddCssClass("omn-holder");
+        holder.SetChild(child.Widget);
+        return holder;
+    }
+}
+
+internal sealed class SwitchRowView : GtkView<SwitchRowProps>
+{
+    private readonly Adw.SwitchRow row = Adw.SwitchRow.New();
+    private readonly IconImage icon;
+    private readonly BusyMark busy = new();
+    private bool updating;
+
+    public SwitchRowView(SwitchRowEvents events, Kit kit)
+    {
+        icon = IconImage.ForRow(kit);
+        AtEnd(icon.Dispose);
+        row.AddPrefix(icon.Widget);
+        row.AddSuffix(busy.Widget);
+        row.OnNotify += (_, change) =>
+        {
+            if (!updating && change.Pspec.GetName() == "active") events.Change(row.GetActive());
+        };
+    }
+
+    public override Gtk.Widget Widget => row;
+
+    public override bool IsRow => true;
+
+    public override void Update(SwitchRowProps props, PropertyChanges changes)
+    {
+        row.SetTitle(Markup.Escape(props.Title));
+        row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
+        if (changes.Has(nameof(SwitchRowProps.Icon))) icon.Show(props.Icon);
+        row.SetSensitive(props.Disabled != true);
+        busy.Show(props.Busy == true);
+        updating = true;
+        if (row.GetActive() != props.Value) row.SetActive(props.Value);
+        updating = false;
+    }
+}
+
+internal sealed class CheckRowView : GtkView<CheckRowProps>
+{
+    private readonly Adw.ActionRow row = Adw.ActionRow.New();
+    private readonly Gtk.CheckButton check = Gtk.CheckButton.New();
+    private readonly IconImage icon;
+    private bool updating;
+
+    public CheckRowView(CheckRowEvents events, Kit kit)
+    {
+        icon = IconImage.ForRow(kit);
+        AtEnd(icon.Dispose);
+        check.SetValign(Gtk.Align.Center);
+        row.AddPrefix(icon.Widget);
+        row.AddPrefix(check);
+        row.SetActivatableWidget(check);
+        check.OnToggled += (_, _) =>
+        {
+            if (!updating) events.Change(check.GetActive());
+        };
+    }
+
+    public override Gtk.Widget Widget => row;
+
+    public override bool IsRow => true;
+
+    public override void Update(CheckRowProps props, PropertyChanges changes)
+    {
+        row.SetTitle(Markup.Escape(props.Title));
+        row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
+        check.SetAccessibleLabel(props.Title);
+        if (changes.Has(nameof(CheckRowProps.Icon))) icon.Show(props.Icon);
+        row.SetSensitive(props.Disabled != true);
+        updating = true;
+        if (check.GetActive() != props.Value) check.SetActive(props.Value);
+        updating = false;
+    }
+}
+
+/// <summary>
+/// A combo row whose options can carry an explanation, an icon and a heading, and can be disabled,
+/// which the one of libadwaita cannot show.
+/// </summary>
+internal sealed class SelectRowView : GtkView<SelectRowProps>
+{
+    private readonly SelectRowEvents events;
+    private readonly Kit kit;
+    private readonly Adw.ActionRow row = Adw.ActionRow.New();
+    private readonly IconImage icon;
+    private readonly Gtk.Label value = Gtk.Label.New(null);
+    private readonly BusyMark busy = new();
+    private readonly Gtk.Image arrow = Gtk.Image.NewFromIconName("pan-down-symbolic");
+    private readonly Gtk.Popover popover = Gtk.Popover.New();
+    private readonly Gtk.SearchEntry search = Gtk.SearchEntry.New();
+    private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
+    private readonly Gtk.ListBox list = Gtk.ListBox.New();
+    private readonly List<(Option Option, Gtk.ListBoxRow Row, IconImage Icon)> choices = [];
+    private SelectRowProps? shown;
+
+    public SelectRowView(SelectRowEvents events, Kit kit)
+    {
+        this.events = events;
+        this.kit = kit;
+        icon = IconImage.ForRow(kit);
+        AtEnd(icon.Dispose);
+        value.SetEllipsize(Pango.EllipsizeMode.End);
+        value.SetMaxWidthChars(28);
+        value.SetXalign(1);
+        row.AddPrefix(icon.Widget);
+        row.AddSuffix(value);
+        row.AddSuffix(busy.Widget);
+        row.AddSuffix(arrow);
+        row.SetActivatable(true);
+
+        list.SetSelectionMode(Gtk.SelectionMode.None);
+        list.AddCssClass("omn-options");
+        list.OnRowActivated += (_, activated) =>
+        {
+            Option? option = choices.Find(choice => choice.Row == activated.Row).Option;
+            popover.Popdown();
+            if (option is null || option.Value == shown?.Value) return;
+            value.SetText(option.Title);
+            value.RemoveCssClass("dim-label");
+            events.Change(option.Value);
+        };
+        list.SetFilterFunc(candidate => choices.Find(choice => choice.Row == candidate).Option is not { } option || Matches(option));
+        list.SetHeaderFunc(ShowHeading);
+
+        scroller.SetPolicy(Gtk.PolicyType.Never, Gtk.PolicyType.Automatic);
+        scroller.SetPropagateNaturalHeight(true);
+        scroller.SetPropagateNaturalWidth(true);
+        scroller.SetMaxContentHeight(360);
+        scroller.SetChild(list);
+        search.OnSearchChanged += (_, _) => list.InvalidateFilter();
+        search.OnActivate += (_, _) => choices.Find(choice => choice.Option.Disabled != true && Matches(choice.Option)).Row?.Activate();
+        search.OnStopSearch += (_, _) => popover.Popdown();
+        search.SetPlaceholderText("Search");
+        Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Vertical, 6);
+        content.Append(search);
+        content.Append(scroller);
+        popover.SetChild(content);
+        popover.AddCssClass("omn-options-popover");
+        popover.SetParent(arrow);
+        popover.OnClosed += (_, _) => row.RemoveCssClass("has-open-popup");
+        AtEnd(() =>
+        {
+            popover.Unparent();
+            DropChoices();
+        });
+    }
+
+    public override Gtk.Widget Widget => row;
+
+    public override bool IsRow => true;
+
+    public override void RowActivated()
+    {
+        search.SetText("");
+        row.AddCssClass("has-open-popup");
+        popover.Popup();
+        if (shown?.Searchable == true) search.GrabFocus();
+        else choices.Find(choice => choice.Option.Value == shown?.Value).Row?.GrabFocus();
+    }
+
+    public override void Update(SelectRowProps props, PropertyChanges changes)
+    {
+        shown = props;
+        row.SetTitle(Markup.Escape(props.Title));
+        row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
+        if (changes.Has(nameof(SelectRowProps.Icon))) icon.Show(props.Icon);
+        string? chosen = props.Options.FirstOrDefault(option => option.Value == props.Value)?.Title;
+        value.SetText(chosen ?? props.Placeholder ?? "");
+        value.SetClass("dim-label", chosen is null);
+        if (chosen is not null || props.Placeholder is not null) row.SetAccessibleDescription(chosen ?? props.Placeholder!);
+        row.SetSensitive(props.Disabled != true);
+        busy.Show(props.Busy == true);
+        search.SetVisible(props.Searchable == true);
+        if (changes.HasAny(nameof(SelectRowProps.Options), nameof(SelectRowProps.Value))) ShowChoices(props);
+    }
+
+    private bool Matches(Option option)
+    {
+        string query = search.GetText().Trim();
+        return option.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            || option.Detail?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true;
+    }
+
+    private void ShowHeading(Gtk.ListBoxRow candidate, Gtk.ListBoxRow? before)
+    {
+        string? group = choices.Find(choice => choice.Row == candidate).Option?.Group;
+        string? previous = before is null ? null : choices.Find(choice => choice.Row == before).Option?.Group;
+        if (group is null || group == previous)
+        {
+            candidate.SetHeader(null);
+            return;
+        }
+
+        Gtk.Label heading = Gtk.Label.New(group);
+        heading.SetXalign(0);
+        heading.AddCssClass("caption-heading");
+        heading.AddCssClass("dim-label");
+        heading.AddCssClass("omn-option-heading");
+        candidate.SetHeader(heading);
+    }
+
+    private void ShowChoices(SelectRowProps props)
+    {
+        DropChoices();
+        foreach (Option option in props.Options)
+        {
+            (Gtk.Box content, IconImage picture) = OptionContent.New(option, kit);
+            Gtk.Image check = Gtk.Image.NewFromIconName("object-select-symbolic");
+            check.SetOpacity(option.Value == props.Value ? 1 : 0);
+            content.Append(check);
+            Gtk.ListBoxRow candidate = Gtk.ListBoxRow.New();
+            candidate.SetChild(content);
+            candidate.SetSensitive(option.Disabled != true);
+            candidate.SetAccessibleSelected(option.Value == props.Value);
+            choices.Add((option, candidate, picture));
+            list.Append(candidate);
+        }
+    }
+
+    private void DropChoices()
+    {
+        (Option, Gtk.ListBoxRow Row, IconImage Icon)[] old = [.. choices];
+        choices.Clear();
+        foreach ((_, Gtk.ListBoxRow candidate, IconImage picture) in old)
+        {
+            picture.Dispose();
+            list.Remove(candidate);
+        }
+    }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() =>
+        choices.SelectMany(choice => Automation.Geometry.Part(choice.Row, choice.Option.Value, choice.Option.Title, choice.Option.Value == shown?.Value));
+#endif
+}
+
+internal static class OptionContent
+{
+    public static (Gtk.Box Content, IconImage Icon) New(Option option, Kit kit)
+    {
+        IconImage icon = new(kit.Assets, kit.Appearance, 16, 20);
+        icon.Show(option.Icon);
+        Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
+        words.SetHexpand(true);
+        words.SetValign(Gtk.Align.Center);
+        Gtk.Label title = Gtk.Label.New(option.Title);
+        title.SetXalign(0);
+        title.SetEllipsize(Pango.EllipsizeMode.End);
+        words.Append(title);
+        if (option.Detail is not null)
+        {
+            Gtk.Label detail = Gtk.Label.New(option.Detail);
+            detail.SetXalign(0);
+            detail.SetWrap(true);
+            detail.SetMaxWidthChars(40);
+            detail.AddCssClass("caption");
+            detail.AddCssClass("dim-label");
+            words.Append(detail);
+        }
+
+        BadgeLabel badge = new();
+        badge.Show(option.Badge);
+        Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
+        content.Append(icon.Widget);
+        content.Append(words);
+        content.Append(badge.Widget);
+        return (content, icon);
+    }
+}
+
+internal sealed class RadioGroupView : GtkView<RadioGroupProps>
+{
+    private readonly RadioGroupEvents events;
+    private readonly Kit kit;
+    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
+    private readonly List<Choice> choices = [];
+    private bool updating;
+
+    public RadioGroupView(RadioGroupEvents events, Kit kit)
+    {
+        this.events = events;
+        this.kit = kit;
+        AtEnd(DropChoices);
+    }
+
+    public override Gtk.Widget Widget => box;
+
+    public override void Update(RadioGroupProps props, PropertyChanges changes)
+    {
+        box.SetAccessibleLabel(props.Label);
+        box.SetSensitive(props.Disabled != true);
+        updating = true;
+        if (!props.Options.Select(Shape).SequenceEqual(choices.Select(choice => Shape(choice.Option)))) Build(props.Options);
+        foreach ((Choice choice, Option option) in choices.Zip(props.Options))
+        {
+            choice.Row.SetTitle(Markup.Escape(option.Title));
+            choice.Row.SetSubtitle(Markup.Escape(option.Detail ?? ""));
+            choice.Row.SetSensitive(option.Disabled != true);
+            choice.Icon.Show(option.Icon);
+            choice.Badge.Show(option.Badge);
+            choice.Check.SetAccessibleLabel(option.Title);
+            choice.Check.SetActive(option.Value == props.Value);
+        }
+
+        updating = false;
+    }
+
+    private static (string, string?) Shape(Option option) => (option.Value, option.Group);
+
+    private void Build(IReadOnlyList<Option> options)
+    {
+        DropChoices();
+        while (box.GetFirstChild() is { } old) box.Remove(old);
+        Adw.PreferencesGroup? group = null;
+        // Without a chosen value no button may be on, and only buttons in a group look like radio buttons.
+        Gtk.CheckButton none = Gtk.CheckButton.New();
+        foreach (Option option in options)
+        {
+            if (group is null || option.Group != choices[^1].Option.Group)
+            {
+                group = Adw.PreferencesGroup.New();
+                if (option.Group is not null) group.SetTitle(Markup.Escape(option.Group));
+                box.Append(group);
+            }
+
+            Choice choice = new(option, IconImage.ForRow(kit), none);
+            choice.Check.OnToggled += (_, _) =>
+            {
+                if (!updating && choice.Check.GetActive()) events.Change(option.Value);
+            };
+            choices.Add(choice);
+            group.Add(choice.Row);
+        }
+    }
+
+    private void DropChoices()
+    {
+        foreach (Choice choice in choices) choice.Icon.Dispose();
+        choices.Clear();
+    }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() =>
+        choices.SelectMany(choice => Automation.Geometry.Part(choice.Row, choice.Option.Value, choice.Option.Title, choice.Check.GetActive()));
+#endif
+
+    private sealed class Choice
+    {
+        public Choice(Option option, IconImage icon, Gtk.CheckButton group)
+        {
+            Option = option;
+            Icon = icon;
+            Check.SetGroup(group);
+            Check.SetValign(Gtk.Align.Center);
+            Row.AddPrefix(icon.Widget);
+            Row.AddPrefix(Check);
+            Row.AddSuffix(Badge.Widget);
+            Row.SetActivatableWidget(Check);
+        }
+
+        public Option Option { get; }
+
+        public IconImage Icon { get; }
+
+        public Adw.ActionRow Row { get; } = Adw.ActionRow.New();
+
+        public Gtk.CheckButton Check { get; } = Gtk.CheckButton.New();
+
+        public BadgeLabel Badge { get; } = new();
+    }
+}
+
+internal sealed class SliderRowView : GtkView<SliderRowProps>
+{
+    private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(500);
+    private readonly SliderRowEvents events;
+    private readonly Adw.ActionRow row = Adw.ActionRow.New();
+    private readonly Gtk.Label value = Gtk.Label.New(null);
+    private readonly Gtk.Scale scale = Gtk.Scale.NewWithRange(Gtk.Orientation.Horizontal, 0, 1, 1);
+    private SliderRowProps? shown;
+    private Action? pending;
+    private bool held;
+    private bool updating;
+
+    public SliderRowView(SliderRowEvents events)
+    {
+        this.events = events;
+        value.AddCssClass("dim-label");
+        value.AddCssClass("numeric");
+        scale.SetSizeRequest(200, -1);
+        scale.SetValign(Gtk.Align.Center);
+        scale.SetDrawValue(false);
+        scale.OnValueChanged += (_, _) => Change();
+        Gtk.EventControllerLegacy pointer = Gtk.EventControllerLegacy.New();
+        pointer.SetPropagationPhase(Gtk.PropagationPhase.Capture);
+        pointer.OnEvent += (_, happened) =>
+        {
+            Gdk.EventType kind = happened.Event.GetEventType();
+            if (kind is Gdk.EventType.ButtonPress or Gdk.EventType.TouchBegin) held = true;
+            if (kind is Gdk.EventType.ButtonRelease or Gdk.EventType.TouchEnd or Gdk.EventType.TouchCancel)
+            {
+                held = false;
+                // The scale handles the release after this.
+                if (pending is not null) MainLoop.Soon(Commit);
+            }
+
+            return false;
+        };
+        scale.AddController(pointer);
+        row.AddSuffix(value);
+        row.AddSuffix(scale);
+        AtEnd(() => pending?.Invoke());
+    }
+
+    public override Gtk.Widget Widget => row;
+
+    public override bool IsRow => true;
+
+    public override void Update(SliderRowProps props, PropertyChanges changes)
+    {
+        shown = props;
+        row.SetTitle(Markup.Escape(props.Title));
+        row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
+        row.SetSensitive(props.Disabled != true);
+        value.SetVisible(props.ValueLabel is not null);
+        value.SetText(props.ValueLabel ?? "");
+        scale.SetAccessibleLabel(props.Title);
+        updating = true;
+        if (changes.HasAny(nameof(SliderRowProps.Min), nameof(SliderRowProps.Max), nameof(SliderRowProps.Step)))
+        {
+            scale.SetRange(props.Min, Math.Max(props.Max, props.Min + double.Epsilon));
+            scale.SetIncrements(props.Step, Math.Max(props.Step, (props.Max - props.Min) / 10));
+        }
+
+        if (Math.Abs(scale.GetValue() - props.Value) > 1e-9) scale.SetValue(props.Value);
+        updating = false;
+    }
+
+    private double Current()
+    {
+        double step = shown!.Step;
+        return step <= 0 ? scale.GetValue() : Math.Clamp(shown.Min + (Math.Round((scale.GetValue() - shown.Min) / step) * step), shown.Min, shown.Max);
+    }
+
+    private void Change()
+    {
+        if (updating || shown is null) return;
+        double current = Current();
+        if (Math.Abs(current - scale.GetValue()) > 1e-9)
+        {
+            updating = true;
+            scale.SetValue(current);
+            updating = false;
+        }
+
+        if (Math.Abs(current - shown.Value) > 1e-9)
+        {
+            shown = shown with { Value = current };
+            events.Change(current);
+        }
+
+        pending?.Invoke();
+        pending = MainLoop.After(Pause, () =>
+        {
+            if (!held) Commit();
+        });
+    }
+
+    private void Commit()
+    {
+        if (pending is null) return;
+        pending();
+        pending = null;
+        events.Commit(Current());
+    }
+}

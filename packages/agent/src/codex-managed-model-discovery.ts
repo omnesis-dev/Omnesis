@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { lstat, mkdir, realpath, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -9,6 +10,7 @@ import {
   atomicWriteFile,
   fsyncDir,
   managedDesktopCatalogDiscoveryInvocation,
+  managedRuntimeLauncherContext,
   ownedProcessCleanupReceipt,
   type ManagedDesktopDataScope,
   type NodeCommandInvocation,
@@ -73,6 +75,42 @@ const platform: ManagedCatalogPlatform = {
   },
 };
 
+/**
+ * macOS alone ships a launcher that records the cache a discovery starts from. Elsewhere this
+ * process records it itself, under the discovery lock it already holds.
+ */
+function launchesDirectly(): boolean {
+  return process.platform !== "darwin" && !managedRuntimeLauncherContext();
+}
+
+/** How a discovery that only lists models, and prepares no catalog, starts. */
+export function managedCatalogInvocation(
+  command: string,
+  args: readonly string[],
+  nonce: string,
+): NodeCommandInvocation {
+  return launchesDirectly()
+    ? { command, args: [...args] }
+    : managedDesktopCatalogDiscoveryInvocation(command, args, nonce);
+}
+
+function directPlatform(home: string): ManagedCatalogPlatform {
+  let previous: string | null = null;
+  return {
+    invocation(command, args) {
+      try {
+        const bytes = readFileSync(join(home, "models_cache.json"));
+        previous = createHash("sha256").update(bytes).digest("hex");
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+        previous = null;
+      }
+      return { command, args: [...args] };
+    },
+    previousSha256: async () => previous,
+  };
+}
+
 async function privateDirectory(path: string): Promise<void> {
   const file = await lstat(path);
   if (
@@ -108,7 +146,7 @@ export async function prepareManagedCodexModelCatalog(options: {
   timeoutMs: number;
   signal?: AbortSignal;
   open(invocation: NodeCommandInvocation): Promise<ManagedCatalogDiscoveryClient>;
-  /** Explicit OS seam for source fixtures; production always uses the native adapter. */
+  /** Explicit OS seam for source fixtures. */
   platform?: ManagedCatalogPlatform;
 }): Promise<PreparedManagedCodexCatalog> {
   const home = join(options.scope.configDir, "codex-home", options.scope.instance);
@@ -129,7 +167,7 @@ export async function prepareManagedCodexModelCatalog(options: {
     signal: options.signal,
     waitMs: options.timeoutMs,
   });
-  const os = options.platform ?? platform;
+  const os = options.platform ?? (launchesDirectly() ? directPlatform(home) : platform);
   let cleanupConfirmed = true;
   try {
     for (let attempt = 0; attempt < 2; attempt++) {

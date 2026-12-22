@@ -15,7 +15,7 @@ export async function seedRestoreHistory(source: DesktopRuntimeFixture, sourceId
     const {AnalyticsDb}=await import(${JSON.stringify(gatewayModule("analytics-db"))});
     const {initializeRestoredWatchSchema}=await import(${JSON.stringify(gatewayModule("restore/auxiliary-watch"))});
     const {FsConversationStore}=await import(${JSON.stringify(gatewayModule("agent/conversation-store"))});
-    const options={configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'};
+    const options={configDir:profile.configDir,service:profile.secretService,backend:secretBackend};
     const keys={};
     for(const name of ['main-db','analytics-db','watch2-db']){
       keys[name]=await readStorageKey(name,options);
@@ -59,7 +59,7 @@ export async function restoredWorkState(target: DesktopRuntimeFixture, finishRec
     const {join}=await import('node:path');
     const {readStorageKey}=await import('@omnesis/core');
     const {openEncryptedSqlite}=await import(${JSON.stringify(gatewayModule("sqlite-encryption"))});
-    const options={configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'};
+    const options={configDir:profile.configDir,service:profile.secretService,backend:secretBackend};
     const key=await readStorageKey('watch2-db',options);
     const watch=openEncryptedSqlite(join(profile.configDir,'watch.db'),{key,migratePlaintext:false});
     let result;

@@ -111,6 +111,7 @@ export {
 
 export { HttpAgentBackend, type HttpAgentBackendOptions } from "./http-agent-backend.js";
 export {
+  CODEX_CREDENTIAL_STORE,
   managedCodexAuth,
   managedCodexArgs,
   assertNoManagedCodexAuthFile,

@@ -33,6 +33,7 @@ import { readDesktopRetirement } from "./retirement.js";
 import { restartDesktopCollector, stopDesktopDaemon } from "./daemon-control.js";
 import { prepareDesktopRuntime } from "./runtime-state.js";
 import { readDesktopConnection, requestDesktopGateway } from "./gateway-access.js";
+import { unlockDesktopKeyring } from "./keyring-lock.js";
 import { desktopEnvironment, type DesktopProfile } from "./environment.js";
 import { startDesktopBackgroundDaemon } from "./background-start.js";
 import { DesktopNearbyHints } from "./nearby-hints.js";
@@ -99,6 +100,7 @@ export interface CoordinatorDependencies {
   readToken: typeof readSecretTextFile;
   saveToken: typeof writeSecretTextFile;
   protected(profile: DesktopProfile): Promise<boolean>;
+  unlockKeyring: typeof unlockDesktopKeyring;
   localCollectorDeviceId(profile: DesktopProfile): Promise<string | undefined>;
   /** Gives the app on a home library its own device; see `app-device.ts`. */
   appDevice(
@@ -153,6 +155,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   savePair: savePairedDeviceFile,
   readToken: readSecretTextFile,
   saveToken: writeSecretTextFile,
+  unlockKeyring: unlockDesktopKeyring,
   protected: async (profile) => {
     if (
       !secretFileEncryptionRequired(profile.configDir) ||

@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { z } from "zod";
+import { isSecureUrl } from "../../app/lifecycle.js";
+import { OwnerError } from "../../app/plain-failure.js";
+import { Model } from "../../runtime/model.js";
+import { ui, type Children } from "../../runtime/element.js";
+import { deviceInSentence } from "./identity.js";
+import { prose } from "./prose.js";
+import { matches } from "./settings-editing.js";
+import type { App } from "../../app/app.js";
+import type { SourceCredentials, SourceDescriptor } from "../../library/descriptors.js";
+
+/** Stands for the public address of the library in a provider's own instructions. */
+const ORIGIN = "{gatewayOrigin}";
+
+type Field = SourceCredentials["fields"][number];
+
+export type CredentialValues = Readonly<Record<string, string>>;
+
+/** "Client ID and Client secret". */
+function fieldNames(fields: readonly Field[]): string {
+  const labels = fields.filter(({ required }) => required !== false).map(({ label }) => label);
+  if (labels.length < 2) return labels[0] ?? "details";
+  return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+}
+
+/** Walks the owner through getting an access key from a provider, then takes it. */
+export class CredentialsStep extends Model {
+  readonly #app: App;
+  readonly #descriptor: SourceDescriptor;
+  readonly #spec: SourceCredentials;
+  readonly #deviceId: string;
+  readonly #origin: string | undefined;
+  readonly #onDone: (values: CredentialValues) => void;
+  readonly #values = new Map<string, string>();
+  readonly #opened = new Set<number>();
+  #step = 0;
+  /** Problems show once the owner tried to go on, not while they paste. */
+  #tried = false;
+  #sent = false;
+
+  constructor(
+    app: App,
+    options: {
+      readonly descriptor: SourceDescriptor;
+      readonly spec: SourceCredentials;
+      readonly deviceId: string;
+      readonly origin: string | undefined;
+      /** The owner has the key already and only needs to check it. */
+      readonly fieldsOnly: boolean;
+      readonly onDone: (values: CredentialValues) => void;
+    },
+  ) {
+    super();
+    this.#app = app;
+    this.#descriptor = options.descriptor;
+    this.#spec = options.spec;
+    this.#deviceId = options.deviceId;
+    this.#origin = options.origin;
+    this.#onDone = options.onDone;
+    if (options.fieldsOnly) this.#step = this.#steps.length;
+    for (const field of this.#spec.fields) {
+      if (field.default) this.#values.set(field.name, this.#expand(field.default));
+    }
+  }
+
+  get #steps() {
+    return this.#spec.wizard?.steps ?? [];
+  }
+
+  #expand(text: string): string {
+    return this.#origin === undefined ? text : text.replaceAll(ORIGIN, this.#origin);
+  }
+
+  render(): Children {
+    return this.#step < this.#steps.length ? this.#instruction() : this.#form();
+  }
+
+  #go(step: number): void {
+    this.#step = step;
+    this.changed();
+  }
+
+  #instruction(): Children {
+    const wizard = this.#spec.wizard!;
+    const index = this.#step;
+    const step = this.#steps[index]!;
+    const last = index === this.#steps.length - 1;
+    const url = step.kind === "open-url" && step.url ? this.#expand(step.url) : undefined;
+    const link = url !== undefined && isSecureUrl(url) ? url : undefined;
+    const waits = link !== undefined && !this.#opened.has(index);
+    return [
+      index === 0 &&
+        ui.stack(
+          { name: "source-credentials-why", gap: "tight" },
+          ui.text({ text: this.#expand(wizard.intro), style: "heading" }),
+          prose(this.#app, this.#expand(wizard.why), "secondary"),
+        ),
+      ui.stack(
+        { key: `step-${index}`, name: "source-credentials-step", gap: "normal" },
+        ui.progress({
+          label: `Step ${index + 1} of ${this.#steps.length}`,
+          detail: index === 0 ? `About ${wizard.estMinutes} minutes in all` : undefined,
+          value: (index + 1) / this.#steps.length,
+        }),
+        ui.text({ text: this.#expand(step.title), style: "heading" }),
+        prose(this.#app, this.#expand(step.body)),
+      ),
+      ui.stack(
+        { direction: "horizontal", gap: "normal", justify: "end" },
+        index > 0 &&
+          ui.button({
+            name: "source-credentials-back",
+            title: "Previous step",
+            onActivate: () => this.#go(index - 1),
+          }),
+        link !== undefined &&
+          ui.button({
+            name: "source-credentials-open",
+            title: waits ? `Open ${new URL(link).hostname.replace(/^www\./, "")}` : "Open it again",
+            symbol: "external",
+            ...(waits ? { style: "suggested" as const } : {}),
+            onActivate: () => {
+              this.#opened.add(index);
+              this.changed();
+              this.#app.run(this.#app.call("openUrl", { url: link }));
+            },
+          }),
+        ui.button({
+          name: "source-credentials-next",
+          title: last ? `I have the ${fieldNames(this.#spec.fields)}` : "Next",
+          ...(waits ? {} : { style: "suggested" as const, isDefault: true }),
+          onActivate: () => this.#go(index + 1),
+        }),
+      ),
+    ];
+  }
+
+  #form(): Children {
+    const { fields, wizard } = this.#spec;
+    const provider = this.#descriptor.provider?.name ?? this.#descriptor.name;
+    const where = deviceInSentence(this.#app, this.#deviceId);
+    const from = wizard ? `the window ${provider} showed when you created it` : provider;
+    return [
+      ui.group(
+        {
+          title: `Paste your ${fieldNames(fields)}`,
+          description: `Copy it from ${from}. Omnesis keeps it on ${where}.`,
+        },
+        fields.map((field) =>
+          ui.textRow({
+            name: `source-credentials-${field.name}`,
+            label: field.required === false ? `${field.label} (optional)` : field.label,
+            value: this.#values.get(field.name) ?? "",
+            placeholder: field.placeholder ? this.#expand(field.placeholder) : undefined,
+            help: field.patternHint ?? undefined,
+            error: this.#tried ? this.#problem(field) : undefined,
+            input: field.secret ? "secret" : "text",
+            disabled: this.#sent,
+            onChange: (value) => {
+              this.#values.set(field.name, value);
+              this.changed();
+            },
+            onSubmit: () => this.#finish(),
+          }),
+        ),
+      ),
+      ui.stack(
+        { direction: "horizontal", gap: "normal", justify: "end" },
+        this.#steps.length > 0 &&
+          ui.button({
+            name: "source-credentials-steps",
+            title: "Show the steps again",
+            disabled: this.#sent,
+            onActivate: () => this.#go(0),
+          }),
+        ui.button({
+          name: "source-credentials-connect",
+          title: "Connect",
+          style: "suggested",
+          isDefault: true,
+          busy: this.#sent,
+          disabled: this.#sent,
+          onActivate: () => this.#finish(),
+        }),
+      ),
+    ];
+  }
+
+  #problem(field: Field): string | undefined {
+    const value = this.#values.get(field.name)?.trim() ?? "";
+    if (value === "") {
+      return field.required === false ? undefined : `Enter the ${field.label}.`;
+    }
+    return matches(field.pattern, value)
+      ? undefined
+      : `This doesn’t look like the ${field.label}. Copy it again.`;
+  }
+
+  #finish(): void {
+    this.#tried = true;
+    if (!this.#sent && this.#spec.fields.every((field) => !this.#problem(field))) {
+      this.#sent = true;
+      this.#onDone(
+        Object.fromEntries(
+          this.#spec.fields.map(({ name }) => [name, this.#values.get(name)?.trim() ?? ""]),
+        ),
+      );
+    }
+    this.changed();
+  }
+}
+
+const needsOrigin = (spec: SourceCredentials): boolean => JSON.stringify(spec).includes(ORIGIN);
+
+const configuration = z.looseObject({
+  config: z.looseObject({
+    gateway: z.looseObject({ publicBaseUrl: z.string().nullish() }).nullish(),
+  }),
+});
+const account = z.looseObject({
+  publicOrigin: z.string().nullish(),
+  account: z.looseObject({ linked: z.boolean() }).nullish(),
+});
+
+/** The library's public address, for a provider that asks for it. */
+export async function publicOrigin(
+  app: App,
+  spec: SourceCredentials,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  if (!needsOrigin(spec)) return undefined;
+  const { api } = app.library;
+  const { config } = await api.json("GET", "/admin/config", configuration, { signal });
+  let address = config.gateway?.publicBaseUrl;
+  if (!address) {
+    const relay = await api.json("GET", "/admin/cloud-relay", account, { signal });
+    if (relay.account?.linked) address = relay.publicOrigin;
+  }
+  if (!address || !isSecureUrl(address)) {
+    throw new OwnerError(
+      "This provider needs an address of your library that works on the internet. Connect your Omnesis account in Settings, then come back.",
+    );
+  }
+  return new URL(address).origin;
+}

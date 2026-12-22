@@ -191,3 +191,31 @@ test(platformTestNames.existingCache, async () => {
     await rm(f.root, { recursive: true, force: true });
   }
 });
+
+test.runIf(process.platform === "linux")(
+  "without a native launcher the SDK starts directly and an unchanged cache is still discovered again",
+  async () => {
+    const f = await fixture();
+    try {
+      await writeFile(f.cache, f.bytes, { mode: 0o600 });
+      const opened: unknown[] = [];
+      const descriptor = await prepareManagedCodexModelCatalog({
+        ...f.options,
+        open: async (invocation) => {
+          opened.push(invocation);
+          return {
+            request: async () => {
+              if (opened.length === 2) await writeFile(f.cache, f.bytes, { mode: 0o600 });
+              return { data: [{ model: "fixture-model" }] };
+            },
+            dispose: async () => {},
+          };
+        },
+      });
+      expect(opened).toEqual(Array(2).fill({ command: "/example/sdk", args: ["app-server"] }));
+      expect(descriptor.slugs).toEqual(["fixture-model"]);
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
+  },
+);

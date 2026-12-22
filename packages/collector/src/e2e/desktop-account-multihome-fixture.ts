@@ -91,7 +91,7 @@ export async function joinedRoleMetadata(fixture: DesktopRuntimeFixture) {
     const {join}=await import('node:path');
     const {lstat}=await import('node:fs/promises');
     const {desktopCoordinatorDefaults:defaults}=await import(${JSON.stringify(module)});
-    const options={configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'};
+    const options={configDir:profile.configDir,service:profile.secretService,backend:secretBackend};
     const result={};
     for(const [role,file] of [['interactive','cli-device.json'],['collector','collector-device.json']]){
       const path=join(profile.configDir,'cloud-relay',file);

@@ -58,6 +58,8 @@ function imageOf(uri: string | null | undefined): CatalogImage | undefined {
 /** The name and icon of every source, as the library's source registry gives them. */
 export class SourceCatalog extends Model {
   #entries: Readonly<Record<string, CatalogEntry>> = {};
+  /** What the kinds of source say about themselves, for those the library holds nothing of yet. */
+  #declared: Readonly<Record<string, CatalogEntry>> = {};
   readonly #described = new Map<string, Described>();
   #loaded = false;
 
@@ -81,16 +83,23 @@ export class SourceCatalog extends Model {
     });
   }
 
+  declare(entries: Readonly<Record<string, CatalogEntry>>): void {
+    this.#declared = entries;
+    this.#described.clear();
+    this.changed();
+  }
+
   /** An account's own entry, such as the bank behind a connection, comes before that of its type. */
   describe(sourceId: string): Described {
     const known = this.#described.get(sourceId);
     if (known) return known;
-    const entry = this.#entries[sourceId] ?? this.#entries[sourceTypeOf(sourceId)];
+    const type = sourceTypeOf(sourceId);
+    const entry = this.#entries[sourceId] ?? this.#entries[type] ?? this.#declared[type];
     const image = imageOf(entry?.icon);
     const color = colour(entry?.accentColor);
     const background = colour(entry?.bgColor);
     const described: Described = {
-      name: entry?.label || readableType(sourceTypeOf(sourceId)),
+      name: entry?.label || readableType(type),
       image,
       icon: {
         symbol: "source",
