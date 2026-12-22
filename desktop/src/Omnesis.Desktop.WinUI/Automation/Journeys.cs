@@ -38,6 +38,8 @@ internal sealed class Journeys(MainWindow window) : IAutomationHost
 
     public IReadOnlyList<string> Problems => Trouble.Problems;
 
+    public bool IsMoving => Stage.IsMoving(window.Window.Content);
+
     public static async void Serve(UiConnection connection, MainWindow window, Action<Action> post, CancellationToken cancellation)
     {
         if (Environment.GetEnvironmentVariable(AutomationServer.Variable) is not { Length: > 0 } place) return;

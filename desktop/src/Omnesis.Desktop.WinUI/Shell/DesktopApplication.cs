@@ -21,7 +21,9 @@ internal sealed class DesktopApplication(bool startsHidden)
     // Shared code that worked for a while and then ended is worth one more start without asking.
     private static readonly TimeSpan Settled = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan QuitPatience = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(3);
+
+    // The shared code gives its own helpers ten seconds to finish, and nothing it does may be cut short.
+    private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(15);
     private readonly string scratch = Folders.NewScratch();
     private readonly AssetStore assets = new();
     private DispatcherQueue queue = null!;
@@ -79,16 +81,7 @@ internal sealed class DesktopApplication(bool startsHidden)
         tray.Dispose();
         if (process is { } running) await running.Stop(StopPatience);
         notifications.Dispose();
-        try
-        {
-            Directory.Delete(scratch, recursive: true);
-        }
-        catch (IOException error)
-        {
-            // Another program still has a file open. Windows empties the folder in its own time.
-            Console.Error.WriteLine(error.Message);
-        }
-
+        Folders.Remove(scratch);
         Microsoft.UI.Xaml.Application.Current.Exit();
     }
 
@@ -126,10 +119,20 @@ internal sealed class DesktopApplication(bool startsHidden)
     /// <summary>Does what another start of the application asked for: a task of the taskbar, or just the window.</summary>
     private void Follow(AppActivationArguments activation, bool again)
     {
+        if (leaving)
+        {
+            // The owner opened the application while it was still finishing.
+            if (activation.Data is not ILaunchActivatedEventArgs { Arguments: var words } || !words.Contains(Program.QuitArgument, StringComparison.Ordinal)) (StartsAgain, StaysHidden) = (true, false);
+            return;
+        }
+
         switch (activation.Data)
         {
             case Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs notification:
                 notifications.Answer(notification);
+                break;
+            case ILaunchActivatedEventArgs launch when again && launch.Arguments.Contains(Program.QuitArgument, StringComparison.Ordinal):
+                AskToQuit();
                 break;
             case ILaunchActivatedEventArgs launch when JumpList.CommandOf(launch.Arguments) is { } command:
                 Present();
@@ -197,6 +200,8 @@ internal sealed class DesktopApplication(bool startsHidden)
         await listening.CancelAsync();
 #endif
         connection = null;
+        // Nobody is left to stop the microphone.
+        await recorder.Discard();
         if (leaving) return;
         UiProcess ended = process;
         await ended.Stop(StopPatience);

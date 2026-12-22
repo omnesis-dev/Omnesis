@@ -89,6 +89,16 @@ describe("setup", () => {
     expect(lifecycle.requests.at(-1)?.params).toMatchObject({ intent: "existing" });
   });
 
+  it("lets a library without an account be kept or erased instead of connected", async () => {
+    const { ui, app } = await open(accountRequired);
+    await ui.act("account-review-removal");
+    expect(ui.page.props.title).toBe("Remove Omnesis");
+    expect(ui.get("removal-choice").props.value).toBe("keep");
+    app.nav.back();
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Create your Omnesis account");
+  });
+
   it("joins in two approvals and opens each sign-in page once", async () => {
     const { ui, lifecycle } = await open({ phase: "welcome" });
     await ui.act("find-library");

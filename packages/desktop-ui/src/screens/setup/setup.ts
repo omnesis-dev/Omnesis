@@ -50,6 +50,8 @@ interface StepView {
   readonly body: Children;
   /** Replaces the buttons at the end of the page. */
   readonly buttons?: Children;
+  /** A way out of setup, apart from its buttons. */
+  readonly leave?: UiNode;
 }
 
 /** First run and every state before the library opens: one decision for each page. */
@@ -94,6 +96,7 @@ class SetupScreen extends Screen {
           { gap: "loose" },
           view.body,
           view.buttons && this.#buttons(view.buttons),
+          view.leave,
           this.#app.holdsQuestion &&
             ui.text({
               name: "held-question-notice",
@@ -570,6 +573,17 @@ class SetupScreen extends Screen {
           !accepted,
         ),
       ],
+      // A library waits behind this page, chosen by mistake or unlinked from its account.
+      leave: ui.stack(
+        { direction: "horizontal", justify: "center" },
+        ui.button({
+          name: "account-review-removal",
+          title: "Remove Omnesis…",
+          style: "flat",
+          disabled: session.busy,
+          onActivate: () => this.#app.nav.push(removalScreen(this.#app)),
+        }),
+      ),
     };
   }
 
