@@ -357,4 +357,14 @@ enum ModelsPreviewData {
     }
 }
 
+@available(iOS 17.0, *)
+#Preview("ModelPickerSheet — privacy override") {
+    ModelPickerSheet(
+        cap: ModelsPreviewData.capabilities.first { $0.role == "privacy-reviewer" }!,
+        overview: ModelsPreviewData.overview(reviewerOverride: true),
+        system: ModelsPreviewData.systemInfo(),
+        currentlyConfigured: true
+    )
+}
+
 #endif

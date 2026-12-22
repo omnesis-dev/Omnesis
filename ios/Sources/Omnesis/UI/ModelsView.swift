@@ -155,8 +155,7 @@ struct ModelsView: View {
         return "\(option.label) assigned."
     }
 
-    /// Clear one capability’s explicit model (`PATCH /admin/config` with a null assignment),
-    /// then reload. Returns the banner text or throws.
+    /// Clear the explicit model and reload the effective assignment.
     private func clear(role: String) async throws -> String {
         guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
         try await client.assignCapability(role: role, assignment: nil)
@@ -1263,11 +1262,8 @@ enum ModelCapabilityIcon {
 @available(iOS 17.0, *)
 #Preview("ModelsView — privacy review using Agent") {
     NavigationStack {
-        ModelsView(
-            previewOverview: ModelsPreviewData.overview(),
-            previewSystem: ModelsPreviewData.systemInfo()
-        )
-        .environment(AppStore.preview())
+        ModelsView(previewOverview: ModelsPreviewData.overview(), previewSystem: ModelsPreviewData.systemInfo())
+            .environment(AppStore.preview())
     }
     .preferredColorScheme(.dark)
 }
@@ -1288,16 +1284,6 @@ enum ModelCapabilityIcon {
             .environment(AppStore.preview())
     }
     .preferredColorScheme(.dark)
-}
-
-@available(iOS 17.0, *)
-#Preview("ModelPickerSheet — privacy override") {
-    ModelPickerSheet(
-        cap: ModelsPreviewData.capabilities.first { $0.role == "privacy-reviewer" }!,
-        overview: ModelsPreviewData.overview(reviewerOverride: true),
-        system: ModelsPreviewData.systemInfo(),
-        currentlyConfigured: true
-    )
 }
 
 @available(iOS 17.0, *)
