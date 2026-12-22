@@ -91,7 +91,8 @@ export class AiPanel extends Panel {
       title: words.title,
       subtitle: words.detail,
       icon: display?.configured ? this.#ai.icon(display.providerId) : { symbol: words.symbol },
-      value: this.#using(display) ?? (setup ? "Setting up…" : "Not set up"),
+      value:
+        this.#using(display) ?? (setup && setup.state !== "off" ? "Setting up…" : "Not set up"),
       trailing: Boolean(display?.confidential) && privateMark(),
       ...(display?.configured && !display.available
         ? {
