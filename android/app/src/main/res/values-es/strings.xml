@@ -551,4 +551,15 @@
     <string name="document_part_of">Parte %1$d de %2$d</string>
     <string name="document_part_previous">Parte anterior</string>
     <string name="document_part_next">Parte siguiente</string>
+    <!-- Models built into the operating system of the gateway's Mac. -->
+    <string name="models_native_built_in">Integrado en el Mac del gateway</string>
+    <string name="models_native_needs_setup">Requiere configuración</string>
+    <string name="models_native_back">Atrás</string>
+    <string name="models_native_use">Usar %1$s</string>
+    <string name="models_native_about_vision">Lee el texto de imágenes y PDF escaneados con el reconocimiento de texto integrado en macOS. Se ejecuta en el Mac del gateway: no se envía nada a ningún sitio y no hay ningún modelo que descargar.</string>
+    <string name="models_native_about_speech">Transcribe notas de voz con los modelos de voz integrados en macOS. El audio se queda en el Mac del gateway. Reconoce los tres primeros idiomas preferidos configurados allí en macOS, y macOS descarga cada idioma la primera vez que se necesita. Para grabaciones en otros idiomas, usa un modelo Whisper.</string>
+    <string name="models_native_macos_too_old">%1$s requiere macOS 26 o posterior en el Mac del gateway.</string>
+    <string name="models_native_tools_missing">%1$s requiere las Command Line Tools de Apple. Ejecuta esto en Terminal en el Mac del gateway y luego vuelve aquí:</string>
+    <string name="models_native_tools_too_old">%1$s requiere unas Command Line Tools más recientes. Actualízalas en Ajustes del Sistema → General → Actualización de software en el Mac del gateway y luego vuelve aquí.</string>
+    <string name="models_native_cannot_run">%1$s todavía no puede ejecutarse en el gateway.</string>
 </resources>
