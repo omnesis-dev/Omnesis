@@ -199,6 +199,9 @@ const DISPLAYED_INTERACTION_KINDS = new Set(["accountConnect", "ended"]);
  * replaced by fakes.
  */
 export type FixtureSystem = "darwin" | "linux";
+/** For a suite that runs once per system in a container of its own. */
+export const DEFAULT_SYSTEM: FixtureSystem =
+  process.env.OMNESIS_E2E_DESKTOP_SYSTEM === "linux" ? "linux" : "darwin";
 /** Runs the Linux fixtures against the session's real Secret Service instead of the fakes. */
 const REAL_SECRET_SERVICE = process.env.OMNESIS_E2E_REAL_SECRET_SERVICE === "1";
 const PROFILE_VARIABLES = /^(?:OMNESIS_|XDG_)/u;
@@ -385,7 +388,7 @@ export class DesktopRuntimeFixture {
       throw new Error(
         "The source desktop fixture requires Linux and its fake OS keyring; use the native macOS qualification separately",
       );
-    const system = options.system ?? "darwin";
+    const system = options.system ?? DEFAULT_SYSTEM;
     const root = await realpath(await mkdtemp(join(tmpdir(), "omnesis-managed-desktop-e2e-")));
     const relay = createServer((request, response) => {
       response.setHeader("content-type", "application/json");
