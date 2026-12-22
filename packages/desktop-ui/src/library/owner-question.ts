@@ -82,6 +82,8 @@ export class OwnerQuestion extends Model {
   }
 
   async load(): Promise<void> {
+    // The library may not have caught up with an answer it just took.
+    if (this.#state.kind === "saved") return;
     const { api } = this.#app.library;
     try {
       const stats = await api.json(
@@ -90,7 +92,7 @@ export class OwnerQuestion extends Model {
         z.looseObject({ selfDetected: z.boolean() }),
       );
       if (stats.selfDetected) {
-        if (this.#state.kind !== "saved") this.#state = { kind: "answered" };
+        this.#state = { kind: "answered" };
       } else {
         const { candidate } = await api.json("GET", "/admin/self/candidate", suggestion);
         this.#state = { kind: "asking", candidate: candidate?.email };

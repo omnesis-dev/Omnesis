@@ -7,13 +7,14 @@ import { Screen } from "../../app/navigator.js";
 import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { isAbort } from "../../library/api.js";
 import { sourceIdentity, sourceTypeOf } from "../../library/catalog.js";
+import { OwnerQuestion } from "../../library/owner-question.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { compareRoles, roleLabel, typeLabel } from "../library/document-facts.js";
 import { annotationDetail } from "../library/document-inspector.js";
 import { openDocument, openPerson } from "../links.js";
+import { OwnerChooserScreen } from "../owner-question.js";
 import { MergePicker } from "./merge-picker.js";
-import { OwnerChooser, OwnerQuestion } from "./owner.js";
 import {
   personAnnotations,
   personDocuments,
@@ -212,7 +213,7 @@ export class PersonScreen extends Screen {
 
   #changeOwner(): void {
     this.#app.nav.push(
-      new OwnerChooser(this.#app, this.#owner, this.#id, (owner) => {
+      new OwnerChooserScreen(this.#app, this.#owner, this.#id, (owner) => {
         void this.#load();
         if (owner !== this.#id) openPerson(this.#app, owner);
       }),
