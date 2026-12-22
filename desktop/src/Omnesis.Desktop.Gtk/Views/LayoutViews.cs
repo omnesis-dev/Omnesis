@@ -31,6 +31,7 @@ internal sealed class GroupView : GtkView<GroupProps>
     public override void Update(GroupProps props, PropertyChanges changes)
     {
         group.SetTitle(Markup.Escape(props.Title ?? ""));
+        children.ListName = props.Title;
         group.SetDescription(props.Description is null ? null : Markup.Escape(props.Description));
         busy.Show(props.Busy == true);
         ShowHeader();
@@ -513,6 +514,7 @@ internal sealed class TabsView : GtkView<TabsProps>
             tab.Icon.Show(item.Icon);
             tab.Count.SetVisible(item.Count is not null);
             tab.Count.SetText(item.Count?.ToString(CultureInfo.CurrentCulture) ?? "");
+            tab.Button.SetAccessibleLabel(item.Count is { } count ? $"{item.Title}, {count}" : item.Title);
             tab.Button.SetActive(item.Id == props.Selected);
         }
 

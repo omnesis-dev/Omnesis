@@ -153,7 +153,6 @@ export const appEvents = {
   focus: { doc: "The window gained or lost the focus.", value: boolean },
   resume: { doc: "The computer woke up.", value: null },
   network: { doc: "The network became available or unavailable.", value: boolean },
-  open: { doc: "The owner opened an omnesis: address.", value: string },
   ask: { doc: "The owner asked a question from the desktop shell.", value: string },
   command: {
     doc: "A menu item or keyboard shortcut.",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Omnesis.Desktop.Gnome.Controls;
 using Omnesis.Desktop.Gnome.Host;
@@ -53,6 +54,51 @@ public sealed class WindowTests
         Assert.Contains("Opening your library…", words);
         Assert.Contains("title: \"Omnesis is starting…\"", setup, StringComparison.Ordinal);
         Assert.Contains("#starting(\"Opening your library…\")", setup, StringComparison.Ordinal);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void AScreenReaderHasANameForEveryTabAndList()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"stack","parent":0,"slot":"children","index":0,"props":{}},
+              {"op":"create","node":2,"kind":"tabs","parent":1,"slot":"children","index":0,"events":["select"],
+               "props":{"selected":"a","items":[{"id":"a","title":"General"},{"id":"b","title":"Requests","count":3}]}},
+              {"op":"create","node":3,"kind":"group","parent":1,"slot":"children","index":1,"props":{"title":"Your library"}},
+              {"op":"create","node":4,"kind":"row","parent":3,"slot":"children","index":0,"props":{"title":"On this computer"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget[] widgets = [.. All(kit.Window)];
+        Gtk.ToggleButton[] tabs = [.. widgets.OfType<Gtk.ToggleButton>().Where(button => button.HasCssClass("omn-tab"))];
+        Assert.Equal(2, tabs.Length);
+        AssertNamed("General", tabs[0]);
+        AssertNamed("Requests, 3", tabs[1]);
+        AssertNamed("Your library", Assert.Single(widgets.OfType<Gtk.ListBox>(), list => list.GetMapped()));
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void AScreenReaderHearsWhatAnAlertAsks()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"setup"}},
+              {"op":"create","node":2,"kind":"alert","parent":1,"slot":"overlays","index":0,"events":["choose"],
+               "props":{"title":"Delete this note?","message":"Omnesis forgets it.","actions":[{"id":"no","title":"Cancel","style":"cancel"}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget dialog = Assert.IsAssignableFrom<Gtk.Widget>(kit.Window.GetVisibleDialog());
+        AssertNamed("Delete this note?", dialog);
+        AssertDescribed("Omnesis forgets it.", dialog);
         kit.Window.Destroy();
     }
 
@@ -125,6 +171,16 @@ public sealed class WindowTests
         };
         return (kit, new GtkViewFactory(kit, new Tray(null, "")));
     }
+
+    /// <remarks>GTK says what differs, and nothing when the name is the one expected.</remarks>
+    private static void AssertNamed(string name, Gtk.Widget widget) =>
+        Assert.Equal(0, CheckText(widget.Handle.DangerousGetHandle(), (int)Gtk.AccessibleProperty.Label, name));
+
+    private static void AssertDescribed(string description, Gtk.Widget widget) =>
+        Assert.Equal(0, CheckText(widget.Handle.DangerousGetHandle(), (int)Gtk.AccessibleProperty.Description, description));
+
+    [DllImport("libgtk-4.so.1", EntryPoint = "gtk_test_accessible_check_property")]
+    private static extern nint CheckText(nint accessible, int property, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
 
     private static IEnumerable<string> Words(Gtk.Widget widget) => All(widget).OfType<Gtk.Label>().Select(label => label.GetText());
 

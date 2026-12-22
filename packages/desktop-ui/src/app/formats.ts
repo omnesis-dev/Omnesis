@@ -52,7 +52,10 @@ export class Formats {
   relative(value: Date | number | string, now: number = Date.now()): string {
     const seconds = Math.round((new Date(value).getTime() - now) / 1000);
     const size = Math.abs(seconds);
-    if (size < 45) return this.#relative.format(0, "second");
+    if (size < 45) {
+      // English "now" doesn't complete a sentence such as "Backed up now".
+      return this.#locale.startsWith("en") ? "just now" : this.#relative.format(0, "second");
+    }
     if (size < 3600) return this.#relative.format(Math.round(seconds / 60), "minute");
     if (size < 86_400) return this.#relative.format(Math.round(seconds / 3600), "hour");
     if (size < 7 * 86_400) return this.#relative.format(Math.round(seconds / 86_400), "day");

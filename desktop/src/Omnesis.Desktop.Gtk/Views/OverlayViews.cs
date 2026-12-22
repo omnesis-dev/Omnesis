@@ -129,6 +129,8 @@ internal sealed class AlertView : GtkView<AlertProps>, IOverlay
     {
         dialog.SetHeading(props.Title);
         dialog.SetBody(props.Message ?? "");
+        dialog.SetAccessibleLabel(props.Title);
+        dialog.SetAccessibleDescription(props.Message ?? "");
         if (!changes.Has(nameof(AlertProps.Actions))) return;
         foreach (string gone in known.Except(props.Actions.Select(action => action.Id)).ToArray())
         {

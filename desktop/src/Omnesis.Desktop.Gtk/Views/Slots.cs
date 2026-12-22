@@ -75,10 +75,22 @@ internal sealed class ListSlot : ISlot
 
     private readonly Func<Gtk.ListBox> createList;
     private readonly bool hideWhenEmpty;
+    private string? listName;
 
     public Gtk.Box Box { get; }
 
     public IEnumerable<GtkView> Children => children.Select(child => child.View);
+
+    /// <summary>What a screen reader calls the lists here: the title written above them.</summary>
+    public string? ListName
+    {
+        set
+        {
+            if (value == listName) return;
+            listName = value;
+            foreach (Gtk.ListBox list in children.Select(child => child.List).OfType<Gtk.ListBox>().Distinct()) list.SetAccessibleLabel(value ?? "");
+        }
+    }
 
     public event Action? Changed;
 
@@ -116,6 +128,7 @@ internal sealed class ListSlot : ISlot
     private Gtk.ListBox CreateList()
     {
         Gtk.ListBox list = createList();
+        if (listName is not null) list.SetAccessibleLabel(listName);
         list.OnRowActivated += (_, activated) => Children.FirstOrDefault(child => child.Widget == activated.Row)?.RowActivated();
         return list;
     }
