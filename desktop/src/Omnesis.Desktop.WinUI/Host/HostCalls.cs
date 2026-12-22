@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using Microsoft.Windows.Storage.Pickers;
+using Omnesis.Desktop.Shared.Host;
 using Omnesis.Desktop.WinUI.Shell;
 using Omnesis.Desktop.WinUI.Views;
 using Windows.System;
@@ -16,7 +17,9 @@ internal sealed class HostCalls(DesktopApplication application, MainWindow windo
 
     private Kit Kit => window.Kit;
 
-    public Task OpenUrl(OpenUrlParams parameters) => Launch(new Uri(parameters.Url), "No application opened the address.");
+    public Task OpenUrl(OpenUrlParams parameters) => SafeLink.Check(parameters.Url) is { } address
+        ? Launch(new Uri(address), "No application opened the address.")
+        : throw new InvalidOperationException("Omnesis does not open addresses of this kind.");
 
     public Task OpenPath(OpenPathParams parameters)
     {
@@ -130,9 +133,8 @@ internal sealed class HostCalls(DesktopApplication application, MainWindow windo
 
     public async Task<IReadOnlyList<string>> StopRecording(StopRecordingParams parameters)
     {
-        string path = await recorder.Stop();
-        if (parameters.Discard != true) return [path];
-        File.Delete(path);
+        if (parameters.Discard != true) return await recorder.Stop() is { } path ? [path] : [];
+        await recorder.Discard();
         return [];
     }
 

@@ -14,4 +14,18 @@ internal static class Folders
     /// <summary>A folder for files that last as long as the application. Only this user can read it.</summary>
     public static string NewScratch() =>
         Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"omnesis-desktop-{Environment.ProcessId}")).FullName;
+
+    /// <summary>Removes a scratch folder. What cannot be removed must not keep the application from ending.</summary>
+    public static void Remove(string scratch)
+    {
+        try
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Another program still has a file open. Windows empties the folder in its own time.
+            Console.Error.WriteLine(error.Message);
+        }
+    }
 }
