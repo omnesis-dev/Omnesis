@@ -90,6 +90,10 @@ export type {
   ResolvedAssignment,
   ResolvedLocal,
   OcrNativeRuntime,
+  TranscriberNativeRuntime,
+  NativeRuntime,
+  NativeRuntimeIssue,
+  NativeRuntimeStatus,
   ResolvedHttp,
   CapabilityVerdict,
   ResolvedAnthropic,
@@ -234,7 +238,12 @@ export {
 export type { HttpRateLimitRetryOptions } from "./http-rate-limit-retry.js";
 
 export type { ProviderBrand, ModelDisplay } from "./provider-brands.js";
-export { PROVIDER_BRANDS, getProviderBrand, resolveModelDisplay } from "./provider-brands.js";
+export {
+  NATIVE_RUNTIME_NAMES,
+  PROVIDER_BRANDS,
+  getProviderBrand,
+  resolveModelDisplay,
+} from "./provider-brands.js";
 
 export { classifyModelRoles, classifyModels } from "./model-roles.js";
 

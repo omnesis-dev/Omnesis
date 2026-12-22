@@ -114,3 +114,26 @@ it("keeps offering a model whose verdict was inconclusive or for another role", 
   expect(host.textContent).not.toContain("cannot serve transcriber");
   expect([...host.querySelectorAll("button")].some((b) => b.textContent.trim() === "Use")).toBe(true);
 });
+
+const onMac = (runtime) => {
+  const data = overview({});
+  data.inference.nativeRuntimes = [{ id: "apple-speech", role: "transcriber", name: "Apple Speech", ...runtime }];
+  return data;
+};
+
+it("selects the Mac's own speech models from their card", async () => {
+  const pick = vi.fn();
+  await act(async () => render(modal(onMac({ available: true }), { onPickNative: pick }), host));
+  await act(async () => click("Apple Speech"));
+  expect(host.textContent).toContain("Audio stays on this Mac");
+  await act(async () => click("Use Apple Speech"));
+  expect(pick).toHaveBeenCalledWith(expect.objectContaining({ id: "apple-speech" }));
+});
+
+it("says how to set the Mac up instead of offering a runtime that cannot run", async () => {
+  await act(async () => render(modal(onMac({ available: false, issue: "tools-missing" })), host));
+  await act(async () => click("Apple Speech"));
+  expect(host.textContent).toContain("Run this in Terminal");
+  expect(host.textContent).toContain("xcode-select --install");
+  expect([...host.querySelectorAll("button")].some((b) => b.textContent.includes("Use Apple Speech"))).toBe(false);
+});

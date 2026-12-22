@@ -535,8 +535,10 @@ export const settings = {
   "settings.models.cap.disable": "Disattiva",
   "settings.models.cap.useAgentModel": "Usa il modello Agente",
   "settings.models.cap.embedderHint": "Cambiare l'embedder ricostruisce l'indice vettoriale senza interruzioni — la ricerca resta attiva sul modello attuale e passa automaticamente al nuovo quando l'indice è pronto. Un cambio immediato (proposto al cambio) ferma subito il vecchio modello, lasciando solo la ricerca per parole chiave fino al completamento.",
-  "settings.models.cap.transcriberHint1": "Un trascrittore è un modello Whisper locale oppure un backend HTTP che serve l'API OpenAI di trascrizione audio ({endpoint}): {whisperServer} di whisper.cpp, speaches, vLLM, llama-server o Ollama con un modello vocale come Qwen3-ASR, oppure OpenAI. AssemblyAI è supportato tramite la propria API. Un modello di chat o embedding non può trascrivere, qualsiasi cosa elenchi il server; Omnesis verifica il backend prima di assegnarlo.",
+  "settings.models.cap.transcriberHint1": "Un trascrittore è un modello Whisper locale, Apple Speech su un Mac con macOS 26 o successivo, oppure un backend HTTP che serve l'API OpenAI di trascrizione audio ({endpoint}): {whisperServer} di whisper.cpp, speaches, vLLM, llama-server o Ollama con un modello vocale come Qwen3-ASR, oppure OpenAI. AssemblyAI è supportato tramite la propria API. Un modello di chat o embedding non può trascrivere, qualsiasi cosa elenchi il server; Omnesis verifica il backend prima di assegnarlo.",
   "settings.models.cap.transcriberHint2": "Le note vocali vengono trascritte durante la sincronizzazione delle sorgenti. Le note vocali già acquisite {not} vengono ritrascritte automaticamente; risincronizza una sorgente per rielaborarla.",
+  "settings.models.cap.nativeSuggestion": "{name} è integrato in questo Mac e può farlo senza inviare nulla all'esterno.",
+  "settings.models.nowUses": "{capability} ora usa {name}.",
   "settings.models.cap.ocrHint": "Immagini e PDF scansionati vengono elaborati con OCR durante la sincronizzazione delle sorgenti. Gli allegati già acquisiti {not} vengono rielaborati automaticamente; risincronizza una sorgente per rielaborarli.",
   "settings.models.cap.notWord": "non",
 
@@ -597,6 +599,8 @@ export const settings = {
 
   "settings.modelCfg.grid.localServer": "Server locale",
   "settings.modelCfg.grid.hostedApi": "API in cloud",
+  "settings.modelCfg.grid.nativeSub": "Integrato in questo Mac",
+  "settings.modelCfg.grid.nativeSetup": "Da configurare",
   "settings.modelCfg.grid.localModel": "Modello locale",
   "settings.modelCfg.grid.localSub": "{models} da eseguire su questa macchina",
   "settings.modelCfg.grid.configured": "Configurato",
@@ -655,6 +659,12 @@ export const settings = {
   "settings.modelCfg.select.noSpeech": "Nessun modello vocale supportato disponibile.",
   "settings.modelCfg.select.noSuggested": "Nessun modello suggerito per questa capacità — cerca, mostra altri modelli o scrivi un id qui sotto.",
 
+  "settings.modelCfg.native.aboutVision": "Legge il testo nelle immagini e nei PDF scansionati con il riconoscimento del testo integrato in macOS. Funziona su questo Mac: nulla viene inviato altrove e non c'è alcun modello da scaricare.",
+  "settings.modelCfg.native.aboutSpeech": "Trascrive le note vocali con i modelli vocali integrati in macOS. L'audio resta su questo Mac. Riconosce le prime tre lingue preferite impostate in macOS, che scarica ogni lingua la prima volta che serve. Per registrazioni in altre lingue, usa un modello Whisper.",
+  "settings.modelCfg.native.use": "Usa {name}",
+  "settings.modelCfg.native.macosTooOld": "{name} richiede macOS 26 o successivo sul Mac del gateway.",
+  "settings.modelCfg.native.toolsMissing": "{name} richiede i Command Line Tools di Apple. Esegui questo comando nel Terminale sul Mac del gateway, poi torna qui:",
+  "settings.modelCfg.native.toolsTooOld": "{name} richiede Command Line Tools più recenti. Aggiornali in Impostazioni di Sistema → Generali → Aggiornamento Software sul Mac del gateway, poi torna qui.",
   "settings.modelCfg.local.title": "Modelli locali",
   "settings.modelCfg.local.recommended": "Consigliato",
   "settings.modelCfg.local.fitWarn": "⚠ memoria",

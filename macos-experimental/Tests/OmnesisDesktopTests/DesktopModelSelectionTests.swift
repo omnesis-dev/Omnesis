@@ -40,6 +40,34 @@ final class DesktopModelSelectionTests: XCTestCase {
         XCTAssertEqual(DesktopModelSelection.choices(for: "embedder", overview: overview).map(\.id), ["saved-api/embed"])
     }
 
+    func testModelsBuiltIntoMacOSAreOfferedFirstForTheirRoleOnlyWhileTheyCanRun() throws {
+        func overview(available: Bool) -> ModelsOverview {
+            ModelsOverview(assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(
+                backends: ["saved-api": BackendStatus(
+                    type: "http", status: "ok", url: "https://model.example.com",
+                    models: ["speech"], modelRoles: ["speech": ["transcriber"]]
+                )],
+                assignments: [:],
+                nativeRuntimes: [NativeRuntimeStatus(
+                    id: "apple-speech", role: "transcriber", name: "Apple Speech", available: available,
+                    issue: available ? nil : "macos-too-old"
+                )]
+            ), catalog: [], installed: [])
+        }
+        let choices = DesktopModelSelection.choices(for: "transcriber", overview: overview(available: true))
+        XCTAssertEqual(choices.map(\.id), ["apple-speech", "saved-api/speech"])
+        let speech = try XCTUnwrap(choices.first)
+        XCTAssertTrue(speech.onHost)
+        XCTAssertEqual(speech.apply, .assign("apple-speech"))
+        let groups = DesktopModelSelection.groups(choices)
+        let assigned = ResolvedAssignment(kind: "local", available: true, nativeRuntime: "apple-speech")
+        XCTAssertEqual(DesktopModelSelection.selectedGroup(groups, selected: nil, assignment: assigned)?.id, "apple-speech")
+        XCTAssertEqual(
+            DesktopModelSelection.choices(for: "transcriber", overview: overview(available: false)).map(\.id), ["saved-api/speech"]
+        )
+        XCTAssertTrue(DesktopModelSelection.choices(for: "ocr", overview: overview(available: true)).isEmpty)
+    }
+
     func testSavedSubscriptionCatalogDoesNotOverrideAdvertisedUnavailability() {
         for status in ["unreachable", "probing", "ok"] {
             let overview = ModelsOverview(assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(

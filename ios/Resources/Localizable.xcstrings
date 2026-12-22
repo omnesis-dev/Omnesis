@@ -407,6 +407,64 @@
         }
       }
     },
+    "%@ cannot run on the gateway yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ kann noch nicht auf dem Gateway ausgeführt werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ todavía no puede ejecutarse en el gateway."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ne peut pas encore fonctionner sur le gateway."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ non può ancora funzionare sul gateway."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@はまだgatewayで実行できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 아직 gateway에서 실행할 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ainda não pode ser executado no gateway."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ пока не может работать на gateway."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 暂时无法在 gateway 上运行。"
+          }
+        }
+      }
+    },
     "%@ filter": {
       "localizations": {
         "de": {
@@ -519,6 +577,180 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 个项目无法检查，将被隐藏。"
+          }
+        }
+      }
+    },
+    "%@ needs Apple's Command Line Tools. Run this in Terminal on the gateway's Mac, then come back:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erfordert die Command Line Tools von Apple. Führen Sie dies im Terminal auf dem Mac des Gateways aus und kehren Sie dann hierher zurück:"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requiere las Command Line Tools de Apple. Ejecuta esto en Terminal en el Mac del gateway y luego vuelve aquí:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nécessite les Command Line Tools d’Apple. Exécutez cette commande dans Terminal sur le Mac du gateway, puis revenez ici :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ richiede i Command Line Tools di Apple. Esegui questo comando nel Terminale sul Mac del gateway, poi torna qui:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を使うには、AppleのCommand Line Toolsが必要です。gatewayのMacのターミナルでこのコマンドを実行してから、ここに戻ってください："
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 사용하려면 Apple의 Command Line Tools가 필요합니다. gateway의 Mac에서 터미널을 열어 이 명령을 실행한 후 여기로 돌아오세요:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requer as Command Line Tools da Apple. Execute isto no Terminal do Mac do gateway e depois volte aqui:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для работы %@ нужны Command Line Tools от Apple. Выполните эту команду в Терминале на Mac, где работает gateway, затем вернитесь сюда:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要 Apple 的 Command Line Tools。请在 gateway 所在 Mac 的“终端”中运行以下命令，然后回到这里："
+          }
+        }
+      }
+    },
+    "%@ needs macOS 26 or later on the gateway's Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erfordert macOS 26 oder neuer auf dem Mac des Gateways."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requiere macOS 26 o posterior en el Mac del gateway."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nécessite macOS 26 ou version ultérieure sur le Mac du gateway."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ richiede macOS 26 o successivo sul Mac del gateway."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を使うには、gatewayのMacにmacOS 26以降が必要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 사용하려면 gateway의 Mac에 macOS 26 이상이 필요합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requer macOS 26 ou posterior no Mac do gateway."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для работы %@ нужна macOS 26 или новее на Mac, где работает gateway."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要 gateway 所在的 Mac 运行 macOS 26 或更高版本。"
+          }
+        }
+      }
+    },
+    "%@ needs newer Command Line Tools. Update them in System Settings → General → Software Update on the gateway's Mac, then come back.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erfordert neuere Command Line Tools. Aktualisieren Sie sie unter Systemeinstellungen → Allgemein → Softwareupdate auf dem Mac des Gateways und kehren Sie dann hierher zurück."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requiere unas Command Line Tools más recientes. Actualízalas en Ajustes del Sistema → General → Actualización de software en el Mac del gateway y luego vuelve aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nécessite des Command Line Tools plus récents. Mettez-les à jour dans Réglages Système → Général → Mise à jour de logiciels sur le Mac du gateway, puis revenez ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ richiede Command Line Tools più recenti. Aggiornali in Impostazioni di Sistema → Generali → Aggiornamento Software sul Mac del gateway, poi torna qui."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を使うには、新しいCommand Line Toolsが必要です。gatewayのMacで「システム設定」→「一般」→「ソフトウェアアップデート」からアップデートしてから、ここに戻ってください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 사용하려면 최신 Command Line Tools가 필요합니다. gateway의 Mac에서 시스템 설정 → 일반 → 소프트웨어 업데이트로 업데이트한 후 여기로 돌아오세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requer Command Line Tools mais recentes. Atualize-as em Ajustes do Sistema → Geral → Atualização de Software no Mac do gateway e depois volte aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для работы %@ нужны более новые Command Line Tools. Обновите их в разделе «Системные настройки» → «Основные» → «Обновление ПО» на Mac, где работает gateway, затем вернитесь сюда."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要更新版本的 Command Line Tools。请在 gateway 所在 Mac 的“系统设置”→“通用”→“软件更新”中更新，然后回到这里。"
           }
         }
       }
@@ -5971,6 +6203,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "构建号"
+          }
+        }
+      }
+    },
+    "Built into the gateway's Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Mac des Gateways integriert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integrado en el Mac del gateway"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intégré au Mac du gateway"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integrato nel Mac del gateway"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gatewayのMacに内蔵"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gateway의 Mac에 내장됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integrado ao Mac do gateway"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроено в Mac, где работает gateway"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置于 gateway 所在的 Mac"
           }
         }
       }
@@ -13805,6 +14095,64 @@
         }
       }
     },
+    "Needs setup": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtung erforderlich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requiere configuración"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration requise"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da configurare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定が必要"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 필요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requer configuração"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется настройка"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要设置"
+          }
+        }
+      }
+    },
     "Never used": {
       "localizations": {
         "de": {
@@ -17339,6 +17687,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "阅读此策略"
+          }
+        }
+      }
+    },
+    "Reads text in images and scanned PDFs with the text recognition built into macOS. Runs on the gateway's Mac: nothing is sent anywhere and there is no model to download.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liest Text in Bildern und gescannten PDFs mit der in macOS integrierten Texterkennung. Läuft auf dem Mac des Gateways: Es wird nichts nach außen gesendet und es muss kein Modell heruntergeladen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lee el texto de imágenes y PDF escaneados con el reconocimiento de texto integrado en macOS. Se ejecuta en el Mac del gateway: no se envía nada a ningún sitio y no hay ningún modelo que descargar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lit le texte des images et des PDF numérisés avec la reconnaissance de texte intégrée à macOS. S’exécute sur le Mac du gateway : rien n’est envoyé ailleurs et aucun modèle n’est à télécharger."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legge il testo nelle immagini e nei PDF scansionati con il riconoscimento del testo integrato in macOS. Funziona sul Mac del gateway: nulla viene inviato altrove e non c'è alcun modello da scaricare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOSに内蔵されたテキスト認識で、画像やスキャンPDF内のテキストを読み取ります。gatewayのMac上で動作するため、外部には何も送信されず、モデルのダウンロードも不要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS에 내장된 텍스트 인식으로 이미지와 스캔한 PDF의 텍스트를 읽습니다. gateway의 Mac에서 실행되므로 외부로 전송되는 것이 없으며 다운로드할 모델도 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê o texto de imagens e PDFs escaneados com o reconhecimento de texto integrado ao macOS. Roda no Mac do gateway: nada é enviado para lugar nenhum e não há modelo para baixar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распознаёт текст на изображениях и в отсканированных PDF с помощью встроенного в macOS распознавания текста. Выполняется на Mac, где работает gateway: ничего никуда не отправляется, и скачивать модель не нужно."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 macOS 内置的文本识别读取图片和扫描版 PDF 中的文字。在 gateway 所在的 Mac 上运行：不会向任何地方发送数据，也无需下载模型。"
           }
         }
       }
@@ -23027,6 +23433,64 @@
         }
       }
     },
+    "Transcribes voice notes with the speech models built into macOS. Audio stays on the gateway's Mac. It listens for the first three preferred languages set in macOS there, and macOS downloads each language the first time it is needed. For recordings in other languages, use a Whisper model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkribiert Sprachnotizen mit den in macOS integrierten Sprachmodellen. Das Audio bleibt auf dem Mac des Gateways. Erkannt werden die ersten drei dort in macOS eingestellten bevorzugten Sprachen; macOS lädt jede Sprache herunter, wenn sie zum ersten Mal benötigt wird. Verwenden Sie für Aufnahmen in anderen Sprachen ein Whisper-Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribe notas de voz con los modelos de voz integrados en macOS. El audio se queda en el Mac del gateway. Reconoce los tres primeros idiomas preferidos configurados allí en macOS, y macOS descarga cada idioma la primera vez que se necesita. Para grabaciones en otros idiomas, usa un modelo Whisper."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcrit les notes vocales avec les modèles vocaux intégrés à macOS. L’audio reste sur le Mac du gateway. Il reconnaît les trois premières langues préférées définies dans macOS sur ce Mac, et macOS télécharge chaque langue la première fois qu’elle est nécessaire. Pour les enregistrements dans d’autres langues, utilisez un modèle Whisper."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trascrive le note vocali con i modelli vocali integrati in macOS. L'audio resta sul Mac del gateway. Riconosce le prime tre lingue preferite impostate lì in macOS, che scarica ogni lingua la prima volta che serve. Per registrazioni in altre lingue, usa un modello Whisper."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOSに内蔵された音声モデルで音声メモを文字起こしします。音声はgatewayのMacから出ません。そのMacのmacOSで設定された優先言語の上位3つを認識し、各言語は初めて必要になったときにmacOSがダウンロードします。ほかの言語の録音にはWhisperモデルを使ってください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS에 내장된 음성 모델로 음성 메모를 받아씁니다. 오디오는 gateway의 Mac 밖으로 나가지 않습니다. 그 Mac의 macOS에 설정된 선호 언어 중 처음 세 개를 인식하며, macOS는 각 언어가 처음 필요할 때 해당 언어를 다운로드합니다. 다른 언어로 된 녹음에는 Whisper 모델을 사용하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcreve notas de voz com os modelos de fala integrados ao macOS. O áudio fica no Mac do gateway. Ele reconhece os três primeiros idiomas preferidos definidos no macOS desse Mac, e o macOS baixa cada idioma na primeira vez em que ele é necessário. Para gravações em outros idiomas, use um modelo Whisper."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распознаёт речь в голосовых заметках с помощью встроенных в macOS речевых моделей. Аудио остаётся на Mac, где работает gateway. Распознаются первые три предпочитаемых языка, заданных там в macOS; macOS скачивает каждый язык, когда он впервые понадобится. Для записей на других языках используйте модель Whisper."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 macOS 内置的语音模型转写语音笔记。音频保留在 gateway 所在的 Mac 上。它会识别该 Mac 的 macOS 中设置的前三个偏好语言，macOS 会在首次需要某种语言时下载该语言。其他语言的录音请使用 Whisper 模型。"
+          }
+        }
+      }
+    },
     "Try again": {
       "localizations": {
         "de": {
@@ -23371,6 +23835,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "无标题项目"
+          }
+        }
+      }
+    },
+    "Use %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ verwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を使用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 사용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %@"
           }
         }
       }

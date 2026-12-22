@@ -659,6 +659,8 @@ export function createServer(
     getRecentModels?: (
       capability: import("@omnesis/core").CapabilityRole,
     ) => import("./models/recent-models.js").RecentModelsResult;
+    /** Runtimes the gateway's operating system provides, for the model picker. */
+    getNativeRuntimes?: () => Promise<import("@omnesis/core").NativeRuntimeStatus[]>;
     /** Automatic private-model setup by role, served as `localSetup` on `GET /admin/models`. */
     getLocalModelSetup?: () => Partial<
       Record<
@@ -1841,6 +1843,7 @@ export function createServer(
       refreshClaudeCodeStatus: opts.refreshClaudeCodeStatus,
       setupClaudeCodeAgent: opts.setupClaudeCodeAgent,
       getRecentModels: opts.getRecentModels,
+      getNativeRuntimes: opts.getNativeRuntimes,
       getLocalModelSetup: opts.getLocalModelSetup,
     });
   }

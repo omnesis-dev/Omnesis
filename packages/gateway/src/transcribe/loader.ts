@@ -7,6 +7,8 @@
  *
  * Backends:
  *   - `local`  → whisper.cpp (`smart-whisper`) in an isolated subprocess.
+ *   - `local` + `nativeRuntime` → Apple Speech, on a gateway running macOS 26
+ *                or later.
  *   - `http`   → a backend declared in `inference.backends`, through its
  *                OpenAI-compatible transcription endpoint (a GPU whisper
  *                server, speaches, vLLM, llama-server, Ollama, a hosted API)
@@ -27,6 +29,11 @@ import {
   WhisperTranscriber,
   whisperDepsAvailable,
 } from "./whisper-transcriber.js";
+import {
+  AppleSpeechTranscriber,
+  appleSpeechProblem,
+  type SpeechHelperRunner,
+} from "./apple-speech-transcriber.js";
 import { SyntheticTranscriber } from "./synthetic-transcriber.js";
 import { HttpTranscriber } from "./http-transcriber.js";
 import { ChatAudioTranscriber } from "./chat-audio-transcriber.js";
@@ -58,6 +65,8 @@ export interface LoadTranscriberDeps {
   loadModule?: WhisperModuleLoader;
   /** Injectable worker spawner (tests run without a real subprocess). */
   spawnWorker?: WhisperWorkerSpawner;
+  /** Injectable Apple Speech subprocess runner (tests). */
+  runSpeechHelper?: SpeechHelperRunner;
   /** Injectable audio decoder (tests). */
   decodeAudio?: AudioDecoder;
   /** Resolve the bearer token for an HTTP backend (the registry owns the keys). */
@@ -76,7 +85,13 @@ export async function transcriberRuntimeReadiness(
   resolved: ResolvedAssignment,
   deps: LoadTranscriberDeps = {},
 ): Promise<TranscriberRuntimeReadiness> {
-  if (resolved.kind === "local" && !(await whisperDepsAvailable(deps.loadModule)))
+  if (resolved.kind === "local" && resolved.nativeRuntime) {
+    const reason = await appleSpeechProblem({
+      runHelper: deps.runSpeechHelper,
+      signal: deps.signal,
+    });
+    if (reason) return { runnable: false, reason };
+  } else if (resolved.kind === "local" && !(await whisperDepsAvailable(deps.loadModule)))
     return { runnable: false, reason: LOCAL_WHISPER_UNAVAILABLE };
   if (
     (resolved.kind === "local" || resolved.kind === "http") &&
@@ -133,6 +148,11 @@ async function loadProvider(
         );
         return null;
       }
+      if (resolved.nativeRuntime)
+        return new AppleSpeechTranscriber({
+          runHelper: deps.runSpeechHelper,
+          decodeAudio: deps.decodeAudio,
+        });
       return new WhisperTranscriber({
         modelPath: resolved.modelPath,
         modelId: resolved.catalogId,

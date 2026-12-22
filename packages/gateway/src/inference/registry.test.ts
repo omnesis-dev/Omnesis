@@ -736,6 +736,17 @@ describe("InferenceRegistry.resolve", () => {
     expect(res.available).toBe(process.platform === "darwin");
   });
 
+  it("resolves apple-speech for the transcriber only, on macOS only", () => {
+    const reg = makeRegistry();
+    reg.loadConfig(configWithAssignments({ transcriber: "apple-speech", ocr: "apple-speech" }));
+    expect(reg.resolve("transcriber")).toMatchObject({
+      kind: "local",
+      nativeRuntime: "apple-speech",
+      available: process.platform === "darwin",
+    });
+    expect(reg.resolve("ocr")).not.toHaveProperty("nativeRuntime");
+  });
+
   it("resolves an ocr backend/model string as HTTP (a self-hosted vision server)", () => {
     const reg = makeRegistry();
     reg.loadConfig({
