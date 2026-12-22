@@ -20,7 +20,7 @@ export interface Topic {
 }
 
 /** The filters the search understands, by what the owner wants to narrow. */
-export const topics: readonly Topic[] = [
+export const topics = (source: { id: string; type: string } | undefined): readonly Topic[] => [
   {
     title: "People",
     detail: "A name or an address. “me” is you, and a name of several words needs quotes.",
@@ -43,6 +43,15 @@ export const topics: readonly Topic[] = [
     detail: "A date, or words such as today, yesterday, last month and last year.",
     examples: ['after:"last week"', "before:2026-01-01"],
   },
+  ...(source
+    ? [
+        {
+          title: "Source",
+          detail: "Every account of a source, or one of them by its exact name.",
+          examples: [`source:${source.type}`, `source:${source.id}`],
+        },
+      ]
+    : []),
   { title: "Tags", detail: "The tags an item has in its source.", examples: ["#work", "tag:work"] },
 ];
 

@@ -5,11 +5,12 @@ import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { interactionContent, interactionTitle } from "../screens/interaction.js";
 import { ChecklistReadiness } from "../screens/checklist/index.js";
 import { ApprovalNotices } from "../screens/assistants/index.js";
+import { closedSettingsScreen } from "../screens/settings/index.js";
 import { askQuestion, draftQuestion, showConversation } from "../screens/links.js";
 import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
 import { sidebar } from "../screens/sidebar.js";
-import { strips } from "../screens/strips.js";
+import { failureStrip, strips } from "../screens/strips.js";
 import { Tray } from "../screens/tray.js";
 import { Unsent } from "../library/conversations.js";
 import { ApplicationClosedError, type UiRuntime } from "../runtime/runtime.js";
@@ -45,6 +46,14 @@ interface Left {
   readonly unsent: Unsent;
   readonly place: Place;
   readonly conversation: string | undefined;
+}
+
+/** The strips stand above the page in front. */
+function withBanner(pages: UiNode[], strips: readonly (UiNode | undefined)[]): UiNode[] {
+  const top = pages.at(-1);
+  if (!top) return pages;
+  const banner = [...strips.filter((strip) => strip !== undefined), ...(top.slots.banner ?? [])];
+  return [...pages.slice(0, -1), { ...top, slots: { ...top.slots, banner } }];
 }
 
 /** Everything a screen can reach. */
@@ -165,7 +174,14 @@ export class App {
 
   show(place: Place): void {
     if (this.#library) this.nav.show(place);
+    else if (place === "settings") this.#showClosedSettings();
     this.present();
+  }
+
+  #showClosedSettings(): void {
+    // What the owner has already opened over setup stays as they left it.
+    if (this.#takeover || this.nav.top) return;
+    this.nav.push(closedSettingsScreen(this));
   }
 
   /** Brings the window to the front, opening it again when it was closed. */
@@ -201,20 +217,25 @@ export class App {
         sidebar: open && sidebar(this),
         overlays: [
           this.#showsTray && this.#tray?.render(),
-          open && this.#question(),
+          (open || this.nav.top !== undefined) && !this.#takeover && this.#question(),
           ...this.nav.overlays(),
         ],
       },
       ui.pageStack(
         { key: open ? "library" : "setup", onBack: () => this.nav.back() },
-        open ? this.#withStrips(this.nav.pages()) : this.#closedPages(),
+        open ? withBanner(this.nav.pages(), strips(this)) : this.#closedPages(),
       ),
     );
   }
 
   /** Setup, or the page that took over with setup's sign-in and questions over it. */
   #closedPages(): Children {
-    if (!this.#takeover) return [this.#setup?.render(), ...this.nav.pages()];
+    if (!this.#takeover) {
+      return [
+        this.#setup?.render(),
+        ...withBanner(this.nav.pages(), [failureStrip(this, "page-failure")]),
+      ];
+    }
     const { state, account, interaction, setup } = this.session;
     const asks = account || interaction || setup || state?.phase === "accountRequired";
     return [{ ...this.#takeover.render(), key: "takeover" }, asks && this.#asking().render()];
@@ -243,14 +264,6 @@ export class App {
         interactionContent(this.session, interaction),
       )
     );
-  }
-
-  /** The strips stand above the page in front. */
-  #withStrips(pages: UiNode[]): Children {
-    const top = pages.at(-1);
-    if (!top) return pages;
-    const banner = [...strips(this), ...(top.slots.banner ?? [])];
-    return [...pages.slice(0, -1), { ...top, slots: { ...top.slots, banner } }];
   }
 
   /** Setup and the library replace each other as the library opens and closes. */

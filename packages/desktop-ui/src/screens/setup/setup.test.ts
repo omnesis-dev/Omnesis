@@ -309,3 +309,78 @@ describe("setup", () => {
     });
   });
 });
+
+describe("settings while no library is open", () => {
+  const broken: LifecycleState = {
+    phase: "error",
+    mode: "home",
+    installationId: "home-1",
+    message: "ENOENT: no such file, open '/srv/home/key.json'",
+  };
+
+  it("leads from a library that can't open to the recovery key, a backup and the removal", async () => {
+    const { ui, lifecycle } = await open(broken);
+    lifecycle.answers.set("recoveryStatus", () => ({
+      available: true,
+      hasEnvelope: true,
+      envelopeValid: true,
+    }));
+    await ui.act("setup-settings");
+    expect(ui.page.props.title).toBe("Settings");
+    for (const name of [
+      "settings-restore",
+      "settings-updates",
+      "settings-stop",
+      "settings-reset",
+    ]) {
+      expect(ui.get(name)).toBeDefined();
+    }
+    expect(ui.get("settings-remove")).toBeDefined();
+    await ui.act("settings-recovery-key");
+    await ui.act("recovery-restore");
+    expect(ui.get("recovery-import-choose")).toBeDefined();
+  });
+
+  it("opens from the tray, and keeps the page the owner already has open", async () => {
+    const { app, ui } = await open(broken);
+    app.show("settings");
+    await ui.settle();
+    await ui.act("settings-remove");
+    app.show("settings");
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Remove Omnesis");
+  });
+
+  it("offers no recovery key where the library is kept elsewhere", async () => {
+    const { ui } = await open({ phase: "waiting", mode: "joined", installationId: "joined-1" });
+    await ui.act("setup-settings");
+    expect(ui.find("settings-recovery-key")).toBeUndefined();
+    expect(ui.find("settings-restore")).toBeUndefined();
+  });
+
+  it("returns to setup once Omnesis has stopped", async () => {
+    const { ui, lifecycle } = await open(broken);
+    lifecycle.answers.set(
+      "stop",
+      () => (lifecycle.state = { phase: "waiting", mode: "home", stopped: true }),
+    );
+    await ui.act("setup-settings");
+    await ui.act("settings-stop");
+    await ui.act("settings-stop-confirm", "choose", "confirm");
+    expect(ui.get("waiting-stopped-start")).toBeDefined();
+    expect(ui.find("settings-stop")).toBeUndefined();
+  });
+
+  it("never shows what the system said about a failure", async () => {
+    const { ui } = await open(broken);
+    expect(ui.get("onboarding-error-explanation").props.title).toBe(
+      "Omnesis couldn’t finish this step.",
+    );
+    expect(ui.text()).not.toContain("ENOENT");
+  });
+
+  it("does not offer settings while an ordinary start goes on", async () => {
+    const { ui } = await open({ phase: "preparing", mode: "home" });
+    expect(ui.find("setup-settings")).toBeUndefined();
+  });
+});

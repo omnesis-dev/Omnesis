@@ -282,8 +282,17 @@ describe("search", () => {
     library.on("GET", "/admin/sources", { items: [] });
     const { app, ui } = await open();
     expect(ui.find("library-search-input")).toBeUndefined();
-    await ui.act("search-add-source");
+    await ui.act("library-source-setup");
     expect(app.nav.place).toBe("sources");
+  });
+
+  it("explains how to narrow a search to a source the library has", async () => {
+    const { ui } = await open();
+    await ui.act("search-guide-toggle", "toggle", true);
+    expect(ui.get("search-examples-source").props.items).toMatchObject([
+      { id: "source:mail" },
+      { id: expect.stringMatching(/^source:mail:/) as string },
+    ]);
   });
 
   it("starts with a query another page gave it", async () => {

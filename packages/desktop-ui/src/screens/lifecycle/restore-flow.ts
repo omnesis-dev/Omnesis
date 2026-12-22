@@ -241,6 +241,13 @@ export class RestoreFlow extends Model {
     }
   }
 
+  /** Drops the backup that was read and makes room for another one. */
+  async chooseAnother(): Promise<void> {
+    if (this.busy || this.#replacing) return;
+    await this.cancel();
+    if (!this.#slot && !this.disposed) await this.begin();
+  }
+
   async chooseRecoveryFile(): Promise<void> {
     const [path] = await this.#app.call("pickFiles", {
       title: "Choose the recovery file for this backup",
@@ -257,13 +264,11 @@ export class RestoreFlow extends Model {
   }
 
   unlock(recoveryCode: string): Promise<void> {
-    if (!this.#imported || recoveryCode === "" || recoveryCode.length > MAX_CODE) {
-      return Promise.resolve();
-    }
-    return this.#run(
-      () => this.#review(recoveryCode),
-      "That code didn’t open this backup. Check that it was saved with it.",
-    );
+    if (!this.#imported || recoveryCode === "") return Promise.resolve();
+    return this.#run(() => {
+      if (recoveryCode.length > MAX_CODE) throw new Error("That isn’t a recovery code.");
+      return this.#review(recoveryCode);
+    }, "That code didn’t open this backup. Check that it was saved with it.");
   }
 
   apply(): Promise<void> {

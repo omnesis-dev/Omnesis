@@ -7,6 +7,7 @@ import { updatesScreen } from "../lifecycle/index.js";
 import { AiPanel } from "./ai-panel.js";
 import { AiSettings } from "./ai-settings.js";
 import { BackupsPanel } from "./backups.js";
+import { ClosedSettingsScreen } from "./closed.js";
 import { ConnectionScreen } from "./connection.js";
 import { GeneralPanel } from "./general.js";
 import { PerformancePanel } from "./performance.js";
@@ -106,6 +107,8 @@ class SettingsScreen extends Screen {
   }
 }
 
+/** What Settings offers while no library is open. */
+export const closedSettingsScreen = (app: App): Screen => new ClosedSettingsScreen(app);
 /** Settings, at one section when it is named. */
 export const settingsScreen = (app: App, section?: SettingsSection): Screen =>
   new SettingsScreen(app, section);

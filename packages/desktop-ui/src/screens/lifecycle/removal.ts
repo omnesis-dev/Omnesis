@@ -126,6 +126,12 @@ export class RemovalScreen extends Screen {
       ...this.#problem(),
       ui.stack(
         { direction: "horizontal", justify: "end", gap: "normal" },
+        ui.button({
+          name: "removal-keep",
+          title: "Keep the App",
+          disabled: session.busy,
+          onActivate: () => this.#app.release(this),
+        }),
         finished
           ? ui.button({
               name: "removal-quit",

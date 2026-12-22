@@ -258,4 +258,22 @@ describe("the optional steps", () => {
     await ui.act("setup-library-only");
     expect(ui.page.name).toBe("collecting");
   });
+
+  it("ask about installation reports until the owner has answered", async () => {
+    let acknowledged = false;
+    library.on("GET", "/admin/telemetry", () => ({
+      enabled: true,
+      acknowledged,
+      forcedDisabled: false,
+      runtimeAllowed: true,
+    }));
+    library.on("PATCH", "/admin/config", () => {
+      acknowledged = true;
+      return {};
+    });
+    await open();
+    expect(ui.text()).toContain("Share installation reports");
+    await ui.act("reports-allow");
+    expect(ui.text()).not.toContain("Share installation reports");
+  });
 });

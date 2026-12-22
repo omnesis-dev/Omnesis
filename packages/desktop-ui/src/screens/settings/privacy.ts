@@ -1,23 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { z } from "zod";
 import { providerName } from "../../library/model-names.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { capabilities, isOnHost, wordsForRole } from "./ai-choices.js";
 import { privateMark } from "./ai-marks.js";
+import { InstallationReports } from "./reports.js";
 import { Panel, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings } from "./ai-settings.js";
 import type { ModelsOverview } from "./ai-schema.js";
-
-const telemetry = z.looseObject({
-  enabled: z.boolean(),
-  acknowledged: z.boolean(),
-  forcedDisabled: z.boolean(),
-  runtimeAllowed: z.boolean(),
-});
-type Telemetry = z.infer<typeof telemetry>;
 
 const QUIET_KINDS = new Set(["local", "disabled", "unresolved", "replay"]);
 
@@ -74,39 +66,23 @@ export class PrivacyPanel extends Panel {
   readonly #app: App;
   readonly #ai: AiSettings;
   readonly #work = this.adopt(new Work());
-  #telemetry: Telemetry | undefined;
-  #reads = 0;
-  /** Choices shown while the library saves them. */
+  readonly #reports: InstallationReports;
+  /** The choice shown while the library saves it. */
   #remote: boolean | undefined;
-  #reports: boolean | undefined;
 
   constructor(app: App, ai: AiSettings) {
     super();
     this.#app = app;
     this.#ai = ai;
     this.own(ai.subscribe(() => this.changed()));
-    this.every(60_000, () => this.#loadReports());
-  }
-
-  async #loadReports(): Promise<void> {
-    if (this.#work.is("reports")) return;
-    const read = ++this.#reads;
-    let status: Telemetry | undefined;
-    try {
-      status = await this.#app.library.api.json("GET", "/admin/telemetry", telemetry);
-    } catch {
-      // A switch must never show a guess, so it stays away until the library answers.
-    }
-    if (this.disposed || read !== this.#reads) return;
-    this.#telemetry = status;
-    this.changed();
+    this.#reports = this.adopt(new InstallationReports(app));
   }
 
   render(): Children {
     const overview = this.#ai.overview;
     return [
       this.#work.card(),
-      this.#telemetry && this.#reporting(this.#telemetry),
+      this.#reports.render(),
       overview
         ? this.#services(overview)
         : this.#ai.failed
@@ -185,72 +161,6 @@ export class PrivacyPanel extends Panel {
       this.#ai.allowRemote(allow),
     );
     this.#remote = undefined;
-    this.changed();
-  }
-
-  // Installation reports
-
-  #reporting(status: Telemetry): UiNode {
-    const off = !status.runtimeAllowed || status.forcedDisabled;
-    const asks = !off && status.enabled && !status.acknowledged && this.#reports === undefined;
-    return ui.group(
-      {
-        title: "Installation reports",
-        description:
-          "Omnesis counts active installations using the software version, computer type and an ID that changes monthly. Daily reports never include your library contents or questions.",
-      },
-      off &&
-        ui.row({
-          name: "reports-off",
-          title: "Reports are turned off on your library’s computer",
-          icon: { symbol: "off" },
-        }),
-      asks &&
-        ui.row({
-          title: "Share installation reports",
-          trailing: [
-            ui.button({
-              name: "reports-disable",
-              title: "Turn Off",
-              onActivate: () => void this.#report(false),
-            }),
-            ui.button({
-              name: "reports-allow",
-              title: "Keep On",
-              onActivate: () => void this.#report(undefined),
-            }),
-          ],
-        }),
-      !off &&
-        !asks &&
-        ui.switchRow({
-          name: "reports-toggle",
-          title: "Share installation reports",
-          value: this.#reports ?? status.enabled,
-          onChange: (enabled) => void this.#report(enabled),
-        }),
-    );
-  }
-
-  /** Agreeing to the notice alone sends no choice, so it can't undo one made on another device. */
-  async #report(enabled: boolean | undefined): Promise<void> {
-    if (this.#work.is("reports")) return;
-    this.#reports = enabled ?? this.#telemetry?.enabled;
-    await this.#work.run(
-      "reports",
-      "Omnesis couldn’t confirm your choice about reports. Try again.",
-      async () => {
-        const { api } = this.#app.library;
-        await api.send("PATCH", "/admin/config", {
-          body: {
-            telemetry: { acknowledged: true, ...(enabled === undefined ? {} : { enabled }) },
-          },
-        });
-        this.#reads++;
-        this.#telemetry = await api.json("GET", "/admin/telemetry", telemetry);
-      },
-    );
-    this.#reports = undefined;
     this.changed();
   }
 }
