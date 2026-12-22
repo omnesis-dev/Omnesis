@@ -158,7 +158,7 @@ public sealed class UiConnection
                 await output.FlushAsync(cancellation).ConfigureAwait(false);
             }
         }
-        catch (Exception error) when (error is OperationCanceledException or IOException)
+        catch (Exception error) when (error is OperationCanceledException or IOException or ObjectDisposedException)
         {
             // The reader reports the end of the conversation.
         }

@@ -229,6 +229,22 @@ public class ConnectionTests
     }
 
     private static CancellationToken TestContextToken => new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token;
+
+    [Fact]
+    public async Task EndsQuietlyWhenTheApplicationClosedItsStreamFirst()
+    {
+        // Leaving closes what the shared code reads before the last answer is written.
+        Pipe toApplication = new();
+        MemoryStream closed = new();
+        await closed.DisposeAsync();
+        UiConnection connection = new(
+            toApplication.Reader.AsStream(), closed, FakeFactory.New(), null!, new AssetStore(), work => work());
+        Task running = connection.Run(
+            new Hello { Protocol = 1, Platform = Platform.Windows, AppVersion = "1.0.0", Locale = "en", TimeZone = "Etc/UTC" },
+            CancellationToken.None);
+        await toApplication.Writer.CompleteAsync();
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+    }
 }
 
 public class HostProxy : DispatchProxy
