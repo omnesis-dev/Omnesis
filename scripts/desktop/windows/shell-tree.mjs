@@ -3,8 +3,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { isEntryScript } from "../../lib/is-entry-script.mjs";
 
 const PROGRAM = "Omnesis.exe";
 const ASSEMBLIES = ["Omnesis.dll", "Omnesis.Desktop.Shared.dll"];
@@ -29,7 +29,7 @@ export function assertShellTree(folder) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryScript(import.meta.url)) {
   const folder = process.argv[2];
   if (!folder) throw new Error("Usage: shell-tree.mjs <published application>");
   assertShellTree(folder);
