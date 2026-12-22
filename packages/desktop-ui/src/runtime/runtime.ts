@@ -38,6 +38,13 @@ type AppListener = (value: unknown) => void;
 const FRAME_MS = 16;
 const helloSchema = schemaFor(helloShape);
 
+/** What a request to the application ends with when the application goes first. */
+export class ApplicationClosedError extends Error {
+  constructor() {
+    super("The application has closed.");
+  }
+}
+
 /** Connects the screens to one application: renders, routes events and makes host calls. */
 export class UiRuntime {
   readonly #options: UiRuntimeOptions;
@@ -83,7 +90,7 @@ export class UiRuntime {
   };
 
   call<N extends HostCallName>(method: N, params: HostParams<N>): Promise<HostResult<N>> {
-    if (this.#closed) return Promise.reject(new Error("The application has closed."));
+    if (this.#closed) return Promise.reject(new ApplicationClosedError());
     const call = this.#nextCall++;
     return new Promise((resolve, reject) => {
       this.#calls.set(call, { resolve: resolve as (value: unknown) => void, reject });
@@ -151,7 +158,7 @@ export class UiRuntime {
   close(): void {
     this.#closed = true;
     for (const pending of this.#calls.values()) {
-      pending.reject(new Error("The application has closed."));
+      pending.reject(new ApplicationClosedError());
     }
     this.#calls.clear();
   }

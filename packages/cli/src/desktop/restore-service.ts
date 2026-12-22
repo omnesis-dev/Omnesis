@@ -204,38 +204,33 @@ export class DesktopBackupRestoreService {
               version: manifest.version,
               includedData: [
                 "Documents and library history",
-                ...(draft.archive!.manifest.includesConversationHistory
-                  ? ["Conversation history (inert until manually opened)"]
-                  : []),
-                ...(auxiliary.watches !== undefined ? ["Watch history (paused)"] : []),
-                ...(auxiliary.analyticsRows !== undefined ? ["Analytics history"] : []),
-                "Source settings and backed-up credentials",
+                ...(draft.archive!.manifest.includesConversationHistory ? ["Conversations"] : []),
+                ...(auxiliary.watches !== undefined ? ["Watches and what they noticed"] : []),
+                ...(auxiliary.analyticsRows !== undefined ? ["Analytics"] : []),
+                "Source settings and sign-ins",
                 ...([...draft.archive!.files.keys()].some(
                   (name) =>
                     name.replace(/\.enc$/, "") === "OMNESIS.md" || name.startsWith("sweeps/"),
                 )
-                  ? ["Standing instructions and sweep prose"]
+                  ? ["Your standing instructions"]
                   : []),
               ],
               consequences: [
                 desktopText(
-                  "This Mac's current library data is replaced after a protected recovery copy is created.",
+                  "The backup replaces the library on this Mac. A protected copy of the current one is made first.",
                 ),
                 desktopText(
-                  "This Mac's account, device identities, access policy, certificates, model connections and root key are preserved.",
+                  "This Mac keeps its Omnesis account, connected devices, recovery key and AI model connections.",
                 ),
-                "Restored sources, watches, subscriptions, automated notes and background Lab features remain paused for review.",
-                "Model connections are kept; model assignments pause until you review them in Settings.",
-                "Automatic deletion is paused; review retention settings before enabling it.",
+                "Sources, watches and automatic deletion stay paused until you turn them on again.",
+                "You choose again in Settings which AI models do what.",
                 manifest.includesConversationHistory
-                  ? desktopText(
-                      "Backed-up chats replace this Mac's chat history. Summaries are rebuilt; queued submissions and provider sessions are not restored.",
-                    )
+                  ? desktopText("The conversations in the backup replace the ones on this Mac.")
                   : desktopText(
-                      "This older backup does not include chat history. This Mac's existing chats are kept.",
+                      "This backup is from before Omnesis saved conversations. The ones on this Mac are kept.",
                     ),
-                "Review every source path, credential and device assignment before resuming collection. Derived search indexes are rebuilt.",
-                "The original selected backup remains where you chose it; readable originals are not encrypted or deleted by this import.",
+                "Search may miss some items until Omnesis has prepared the restored library again.",
+                "The backup file stays where it is, unchanged.",
               ],
               summary: {
                 documents: main.documents,

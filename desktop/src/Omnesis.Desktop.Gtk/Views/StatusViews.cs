@@ -134,11 +134,15 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
 internal sealed class ProgressView : GtkView<ProgressProps>
 {
     private const uint PulseInterval = 60;
+
+    /// <summary>Without animations the bar still moves, about once a second: a still one reads as a share done.</summary>
+    private const uint CalmTurns = 16;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 6);
     private readonly Gtk.Label label = Gtk.Label.New(null);
     private readonly Gtk.Label detail = Gtk.Label.New(null);
     private readonly Gtk.ProgressBar bar = Gtk.ProgressBar.New();
     private uint pulse;
+    private uint turn;
     private bool unknown;
 
     public ProgressView()
@@ -183,7 +187,7 @@ internal sealed class ProgressView : GtkView<ProgressProps>
         bar.Pulse();
         pulse = GLib.Functions.TimeoutAdd(GLib.Constants.PRIORITY_DEFAULT, PulseInterval, () =>
         {
-            if (Gtk.Settings.GetDefault()?.GtkEnableAnimations != false) bar.Pulse();
+            if (Gtk.Settings.GetDefault()?.GtkEnableAnimations != false || ++turn % CalmTurns == 0) bar.Pulse();
             return true;
         });
     }
