@@ -34,6 +34,13 @@ const DESKTOP_PLATFORMS = {
     installer: (version, architecture) => `Omnesis-${version}-linux-${architecture}.deb`,
     statement: { platform: "linux" },
   },
+  // No release builds or publishes this one: the installer is not signed.
+  windows: {
+    switched: "windows",
+    folder: (architecture) => `windows-${architecture}`,
+    installer: (version, architecture) => `Omnesis-${version}-windows-${architecture}.exe`,
+    statement: { platform: "windows" },
+  },
 };
 export function desktopReleaseEnabled(value, name = "OMNESIS_DESKTOP_RELEASE") {
   if (value === undefined || value === "" || value === "0") return false;

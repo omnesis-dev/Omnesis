@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Adrien Conrath
+name: Windows desktop
+
+# Builds and checks unsigned installers. Only a caller that asks for them
+# receives them, and nothing here can sign or publish one.
+on:
+  workflow_call:
+    inputs:
+      target_sha:
+        description: Exact 40-character source commit
+        type: string
+        required: true
+      keep_installers:
+        description: Upload each unsigned installer
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      keep_installers:
+        description: Upload each unsigned installer
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: windows-desktop-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.run_id, inputs.target_sha || github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # Each installer is built where it is checked. The runtime inside both is x64.
+  installer:
+    name: installer (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            os: windows-11-arm
+          - arch: x64
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ARCH: ${{ matrix.arch }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - name: Read pinned runtime version
+        id: runtime
+        run: |
+          $node = (Get-Content scripts/desktop/node-runtime.json -Raw | ConvertFrom-Json).version
+          "node=$node" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.runtime.outputs.node }}
+          architecture: x64
+          cache: npm
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: desktop/global.json
+      - name: Install build dependencies
+        run: node scripts/ci/npm-ci.mjs --no-audit --no-fund
+      - name: Assemble the bundled runtime
+        run: node scripts/desktop/windows/prepare-runtime.mjs --out "$env:RUNNER_TEMP/runtime" --cache "$env:RUNNER_TEMP/cache"
+      - name: Publish the application
+        run: node scripts/desktop/windows/publish-shell.mjs --out "$env:RUNNER_TEMP/shell" --arch $env:ARCH
+      - name: Build the installer
+        run: node scripts/desktop/windows/package.mjs --runtime "$env:RUNNER_TEMP/runtime" --shell "$env:RUNNER_TEMP/shell" --out "$env:RUNNER_TEMP/installer" --cache "$env:RUNNER_TEMP/cache" --arch $env:ARCH
+      - name: Install, open, update and remove Omnesis
+        run: node scripts/desktop/windows/verify-installer.mjs --installer (Get-Item "$env:RUNNER_TEMP/installer/*.exe").FullName
+      - name: Show the installer's log
+        if: ${{ failure() }}
+        run: Get-Content "$env:RUNNER_TEMP/installer/*.log" -Tail 200 -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ inputs.keep_installers }}
+        with:
+          name: desktop-unsigned-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/installer/*.exe
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
