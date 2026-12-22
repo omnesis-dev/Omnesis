@@ -62,6 +62,30 @@ for (const signal of ["SIGINT", "SIGTERM"])
     process.exit(1);
   });
 
+// Keep only fixed diagnostic markers. Even a truncated daemon log can contain
+// pairing material, database paths or a recovery key.
+const daemonMarkers = [
+  "Startup page listening",
+  "memory budget:",
+  "Index reconciled",
+  "Cannot start:",
+  "GatewayLockHeldError",
+  "EADDRINUSE",
+  "EACCES",
+  "ENOENT",
+  "ENOSPC",
+  "EMFILE",
+  "ERR_DLOPEN_FAILED",
+  "SQLITE_BUSY",
+  "SQLITE_CANTOPEN",
+  "SQLITE_CORRUPT",
+  "SQLITE_NOTADB",
+  "SQLITE_IOERR",
+  "out of memory",
+  "passphrase",
+];
+const markerOverlap = Math.max(...daemonMarkers.map((marker) => marker.length)) - 1;
+
 function host(role, executable) {
   const home = join(scratch, role);
   const config = join(home, ".config/omnesis");
@@ -108,7 +132,7 @@ function host(role, executable) {
       cwd: home,
       env,
       detached: true,
-      stdio: ["ignore", capture ? "pipe" : "ignore", capture ? "pipe" : "ignore"],
+      stdio: ["ignore", capture ? "pipe" : "ignore", "pipe"],
     });
     children.add(child);
     child.once("close", () => children.delete(child));
@@ -142,6 +166,15 @@ function host(role, executable) {
   }
   const run = (...args) => invoke(cli, args);
   let daemon;
+  let launch = 0;
+  function check() {
+    if (!daemon || (!daemon.failed && children.has(daemon))) return;
+    const reason = daemon.failed
+      ? "spawn failed"
+      : (daemon.signalCode ?? `exit ${daemon.exitCode}`);
+    const facts = [`launch ${launch}`, reason, ...daemon.markers];
+    throw new Error(`${role} daemon stopped unexpectedly (${facts.join(", ")})`);
+  }
   return {
     config,
     home,
@@ -182,17 +215,25 @@ function host(role, executable) {
         ...args,
       ),
     launch() {
-      daemon = start([role, role === "gateway" ? "serve" : "run"], false);
-      daemon.once("error", () => {
-        daemon.failed = true;
+      launch++;
+      const child = start([role, role === "gateway" ? "serve" : "run"], false);
+      daemon = child;
+      child.markers = new Set();
+      // Recognize markers split across pipe reads without buffering entire lines.
+      let carry = "";
+      child.stderr.setEncoding("utf8").on("data", (chunk) => {
+        const text = carry + chunk;
+        for (const marker of daemonMarkers) if (text.includes(marker)) child.markers.add(marker);
+        carry = text.slice(-markerOverlap);
+      });
+      child.once("error", () => {
+        child.failed = true;
       });
     },
-    check() {
-      if (daemon && (daemon.failed || !children.has(daemon)))
-        throw new Error(`${role} daemon stopped unexpectedly`);
-    },
+    check,
     async stop() {
-      if (!daemon || !children.has(daemon)) return;
+      if (!daemon) return;
+      check();
       const timeout = setTimeout(() => kill(daemon, "SIGKILL"), 20_000);
       try {
         kill(daemon, "SIGTERM");
