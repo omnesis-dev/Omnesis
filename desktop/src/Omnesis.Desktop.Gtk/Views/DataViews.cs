@@ -465,6 +465,7 @@ internal sealed class TimelineItemView : GtkView<TimelineItemProps>
     private readonly Gtk.ToggleButton toggle = Gtk.ToggleButton.New();
     private readonly Gtk.Revealer revealer = Gtk.Revealer.New();
     private readonly ListSlot children = new(8);
+    private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 2));
     private bool updating;
 
     public TimelineItemView(TimelineItemEvents events, Kit kit)
@@ -516,7 +517,9 @@ internal sealed class TimelineItemView : GtkView<TimelineItemProps>
             if (!updating) events.Toggle(toggle.GetActive());
         };
         Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 4);
+        actions.Box.SetValign(Gtk.Align.Center);
         line.Append(button);
+        line.Append(actions.Box);
         line.Append(toggle);
         children.Box.AddCssClass("omn-timeline-children");
         revealer.SetChild(children.Box);
@@ -559,7 +562,12 @@ internal sealed class TimelineItemView : GtkView<TimelineItemProps>
         ShowButton();
     }
 
-    protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
+    protected override ISlot Slot(string name) => name switch
+    {
+        Slots.Children => children,
+        Slots.Actions => actions,
+        _ => base.Slot(name),
+    };
 
     private void ShowButton()
     {

@@ -90,6 +90,9 @@ internal sealed class PageView : GtkView<PageProps>
 {
     private const int ReadingWidth = 680;
     private const int WideWidth = 1100;
+
+    // The style sheet leaves this much on both sides together.
+    private const int Margins = 36;
     private readonly Kit kit;
     private readonly Adw.ToolbarView view = Adw.ToolbarView.New();
     private readonly Adw.HeaderBar header = Adw.HeaderBar.New();
@@ -129,6 +132,7 @@ internal sealed class PageView : GtkView<PageProps>
         lowerActions.SetVisible(false);
 
         footer = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
+        footer.Box.AddCssClass("omn-page-footer");
         footerClamp.SetChild(footer.Box);
         view.AddBottomBar(footerClamp);
         view.AddBottomBar(lowerActions);
@@ -151,8 +155,15 @@ internal sealed class PageView : GtkView<PageProps>
 
         kit.ShapeChanged += Follow;
         AtEnd(() => kit.ShapeChanged -= Follow);
+        kit.Pages.Add(this);
+        AtEnd(() => kit.Pages.Remove(this));
         Follow();
     }
+
+    /// <summary>Puts a button for a part of the page into the title bar.</summary>
+    public void AddButton(Gtk.Widget button) => header.PackEnd(button);
+
+    public void RemoveButton(Gtk.Widget button) => header.Remove(button);
 
     public Adw.NavigationPage Page { get; }
 
@@ -174,8 +185,8 @@ internal sealed class PageView : GtkView<PageProps>
         {
             int width = (props.Width ?? PageWidth.Reading) switch
             {
-                PageWidth.Reading => ReadingWidth,
-                PageWidth.Wide => WideWidth,
+                PageWidth.Reading => ReadingWidth + Margins,
+                PageWidth.Wide => WideWidth + Margins,
                 PageWidth.Full => int.MaxValue,
             };
             foreach (Adw.Clamp limit in new[] { clamp, footerClamp })

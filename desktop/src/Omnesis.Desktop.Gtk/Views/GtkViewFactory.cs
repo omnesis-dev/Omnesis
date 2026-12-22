@@ -34,7 +34,7 @@ internal sealed class GtkViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<StackProps> Stack() => new StackView();
 
-    public INodeView<SplitProps> Split() => new SplitView();
+    public INodeView<SplitProps> Split(SplitEvents events) => new SplitView(events, kit);
 
     public INodeView<GridProps> Grid() => new GridView();
 
@@ -99,6 +99,10 @@ internal sealed class GtkViewFactory(Kit kit, Tray tray) : INodeViewFactory
     public INodeView<TimelineProps> Timeline() => new TimelineView(kit);
 
     public INodeView<TimelineItemProps> TimelineItem(TimelineItemEvents events) => new TimelineItemView(events, kit);
+
+    public INodeView<QuotationProps> Quotation() => new QuotationView(kit);
+
+    public INodeView<LandingProps> Landing() => new LandingView();
 
     public INodeView<DiffProps> Diff() => new DiffView(kit);
 
