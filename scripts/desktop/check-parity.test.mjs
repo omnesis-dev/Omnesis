@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   checkDesktopParity,
   macosControls,
+  macosPalette,
   matches,
+  paletteErrors,
   removeSettledNotes,
   sharedNames,
 } from "./check-parity.mjs";
@@ -195,4 +197,35 @@ it("lets a release go once nothing is pending, then drops the settled notes", ()
   expect(errors({ release: true })).toEqual([expect.stringContaining("b.json: notes is not")]);
   expect(removeSettledNotes(root)).toEqual(["desktop/parity/notes/a.json"]);
   expect(existsSync(join(root, "desktop/parity/notes/b.json"))).toBe(true);
+});
+
+describe("the palette", () => {
+  const theme = `
+    enum Landing {
+        static let base = adaptive(0xFFFFFF, 0x070B12)
+    }
+    static let lightCanvas: UInt32 = 0xF4F6F8
+    static let darkCanvas: UInt32 = 0x0D1117
+    static let accent = adaptive(0x075FC4, 0x75B5FF)
+    static let focusRing = accent`;
+  const palette = {
+    canvas: { light: "#F4F6F8", dark: "#0D1117" },
+    accent: { light: "#075FC4", dark: "#75B5FF" },
+    landingBase: { light: "#FFFFFF", dark: "#070B12" },
+  };
+
+  it("is the same in every application", () => {
+    expect(paletteErrors(macosPalette(theme), palette)).toEqual([]);
+  });
+
+  it("names a colour that changed, came or went on one side only", () => {
+    const { canvas, landingBase } = palette;
+    const errors = paletteErrors(macosPalette(theme), {
+      canvas: { ...canvas, dark: "#000000" },
+      landingBase,
+      mint: { light: "#19734B", dark: "#86D9AB" },
+    });
+    expect(errors).toHaveLength(3);
+    expect(errors.join()).toMatch(/"canvas".*"accent".*missing.*"mint"/s);
+  });
 });
