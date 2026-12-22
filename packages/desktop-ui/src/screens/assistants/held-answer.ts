@@ -125,7 +125,9 @@ export function citationRow(app: App, citation: Citation, index: number): UiNode
 }
 
 /** Shows where a link leads beside its words, since the assistant receives the address too. */
-function revealLinks(blocks: ReturnType<typeof markdownBlocks>): ReturnType<typeof markdownBlocks> {
+export function revealLinks(
+  blocks: ReturnType<typeof markdownBlocks>,
+): ReturnType<typeof markdownBlocks> {
   type Spans = NonNullable<(typeof blocks)[number]["spans"]>;
   const reveal = (spans: Spans): Spans =>
     spans.flatMap(({ link, ...span }) =>

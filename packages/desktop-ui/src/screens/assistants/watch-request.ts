@@ -10,6 +10,9 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
 import { passkeyPrompt } from "../passkey.js";
 import { iconOf, nameOf } from "./agents.js";
+import { reviewSchema } from "./audit.js";
+import { findingLabels, modelText, watchCheckText } from "./audit-wording.js";
+import { openPolicy } from "./policy-page.js";
 import { facts, Loaded, OwnerMessage, quoted } from "./shared.js";
 import { RequestScreen } from "./waiting.js";
 import type { App } from "../../app/app.js";
@@ -60,6 +63,7 @@ const detail = z.looseObject({
     .nullish()
     .transform((list) => list ?? []),
   policyRevision: z.string().nullish(),
+  privacyReview: reviewSchema.nullish(),
   resolvedBy: z.string().nullish(),
   deliverTo: taskDestination.nullish(),
   instructions: instructions.nullish(),
@@ -333,6 +337,7 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
         ),
       ),
       ui.group({ title: "Why" }, quoted("watch-request-purpose", value.workflow.purpose)),
+      this.#check(value),
       facts("watch-request-facts", "Request", [
         ["Workflow", value.workflowHandle],
         ["Revision", app.formats.number(value.revision)],
@@ -353,6 +358,36 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
               : "Approve Watch",
         }),
     ];
+  }
+
+  /** What the automatic privacy check said about it, when it ran. */
+  #check({ privacyReview: review, status, resolvedBy }: Detail): Children {
+    if (!review) return undefined;
+    const { app } = this;
+    const policy = review.policyFamilyId;
+    const model = modelText(review);
+    const findings = findingLabels(review);
+    return ui.group(
+      { name: "watch-request-check", title: "Privacy check" },
+      ui.text({ key: "conclusion", text: watchCheckText(review, status, resolvedBy) }),
+      review.rationale?.trim() && quoted("watch-request-check-reason", review.rationale),
+      findings.length > 0 &&
+        ui.stack(
+          { key: "findings", direction: "horizontal", gap: "tight", wrap: true },
+          findings.map((text) => ui.badge({ key: text, text })),
+        ),
+      policy &&
+        review.policyFamilyName &&
+        ui.row({
+          name: "reviewed-under",
+          title: "Reviewed under",
+          value: review.policyFamilyName,
+          icon: { symbol: "privacy" },
+          onActivate: () => openPolicy(app, policy),
+        }),
+      model &&
+        ui.text({ key: "model", style: "caption", tone: "secondary", text: `Checked by ${model}` }),
+    );
   }
 }
 
