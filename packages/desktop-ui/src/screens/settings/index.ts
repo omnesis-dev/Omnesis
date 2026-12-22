@@ -23,9 +23,8 @@ const sections = [
   { id: "memory", title: "Performance", icon: { symbol: "memory" } },
 ] as const;
 type Section = (typeof sections)[number]["id"];
-
-const isSection = (value: string | undefined): value is Section =>
-  sections.some(({ id }) => id === value);
+/** What a link into Settings can name: one of its sections, or the page about updates. */
+export type SettingsSection = Section | "updates";
 
 /** Every setting of the library and of this application, one section at a time. */
 class SettingsScreen extends Screen {
@@ -36,10 +35,10 @@ class SettingsScreen extends Screen {
   #section: Section;
   #opensUpdates: boolean;
 
-  constructor(app: App, section?: string) {
+  constructor(app: App, section: SettingsSection = "general") {
     super();
     this.#app = app;
-    this.#section = isSection(section) ? section : "general";
+    this.#section = section === "updates" ? "general" : section;
     this.#opensUpdates = section === "updates";
     this.own(app.session.subscribe(() => this.changed()));
     this.#open();
@@ -98,5 +97,5 @@ class SettingsScreen extends Screen {
 }
 
 /** Settings, at one section when it is named. */
-export const settingsScreen = (app: App, section?: string): Screen =>
+export const settingsScreen = (app: App, section?: SettingsSection): Screen =>
   new SettingsScreen(app, section);

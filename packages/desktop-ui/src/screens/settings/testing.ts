@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, vi } from "vitest";
 import { openTestApp } from "../../testing/harness.js";
 import { readyState, StubLibrary } from "../../testing/library-stub.js";
-import { settingsScreen } from "./index.js";
+import { settingsScreen, type SettingsSection } from "./index.js";
 import type { App } from "../../app/app.js";
 import type { LifecycleState } from "../../app/lifecycle.js";
 import type { Screen } from "../../app/navigator.js";
@@ -31,7 +31,7 @@ export function settingsTests() {
     opened = [];
     library.restore();
   });
-  const open = async (section?: string, state = home, screen?: (app: App) => Screen) => {
+  const open = async (section?: SettingsSection, state = home, screen?: (app: App) => Screen) => {
     const harness = await openTestApp(state);
     opened.push(harness.app);
     harness.app.nav.show("settings", settingsScreen(harness.app, section));
