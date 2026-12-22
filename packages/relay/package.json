@@ -12,10 +12,10 @@
     "start": "tsx src/main.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@omnesis/core": "*",
     "better-sqlite3": "^13.2.0",
-    "hono": "^5.0.3",
+    "hono": "^5.0.5",
     "tsx": "^4.19.0",
     "zod": "^4.6.7"
   },
