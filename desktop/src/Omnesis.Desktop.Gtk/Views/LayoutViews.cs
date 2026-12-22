@@ -37,7 +37,11 @@ internal sealed class GroupView : GtkView<GroupProps>
     }
 
     /// <summary>A header with anything at its end takes a line of its own, even when that is empty.</summary>
-    private void ShowHeader() => group.SetHeaderSuffix(busy.Widget.GetVisible() || actions.Children.Count > 0 ? suffix : null);
+    private void ShowHeader()
+    {
+        bool wanted = busy.Widget.GetVisible() || actions.Children.Count > 0;
+        if (wanted != (suffix.GetParent() is not null)) group.SetHeaderSuffix(wanted ? suffix : null);
+    }
 
     protected override ISlot Slot(string name) => name switch
     {
