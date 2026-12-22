@@ -51,6 +51,7 @@ import {
   type ModelRole,
   type CapabilityRole,
   type InferenceOverview,
+  type NativeRuntimeStatus,
   type BackendStatus,
   type ClaudeCodeBackendStatus,
   type CodexBackendStatus,
@@ -139,6 +140,8 @@ interface RegisterOptions {
    * answers with no entries and clients hide the section.
    */
   getRecentModels?: (capability: CapabilityRole) => RecentModelsResult;
+  /** Runtimes the gateway's operating system provides; absent or empty off macOS. */
+  getNativeRuntimes?: () => Promise<NativeRuntimeStatus[]>;
   /**
    * Private models this computer is setting up on its own, by role (see
    * `local-model-setup.ts`). Served as `localSetup` so every client shows
@@ -230,6 +233,21 @@ export function inferenceForPreClaudeCodeCli(inference: InferenceOverview): Infe
   return { ...inference, assignments };
 }
 
+/** Offer the runtimes, and show an assigned one that cannot run as unavailable. */
+function withNativeRuntimes(
+  inference: InferenceOverview,
+  nativeRuntimes: NativeRuntimeStatus[],
+): InferenceOverview {
+  if (nativeRuntimes.length === 0) return inference;
+  const assignments = { ...inference.assignments };
+  for (const { id, role, available, reason } of nativeRuntimes) {
+    const assigned = assignments[role];
+    if (!available && assigned?.kind === "local" && assigned.nativeRuntime === id)
+      assignments[role] = { ...assigned, available: false, reason };
+  }
+  return { ...inference, assignments, nativeRuntimes };
+}
+
 export function registerModelRoutes(app: RouteApp, opts: RegisterOptions): void {
   const { modelManager, configStore, getSystemInfo: sysInfo, getInferenceOverview } = opts;
   const modelInferenceOverview = (): InferenceOverview => {
@@ -241,11 +259,12 @@ export function registerModelRoutes(app: RouteApp, opts: RegisterOptions): void 
   app.get("/admin/system-info", scope.admin(), (c) => c.json(sysInfo()));
 
   app.get("/admin/models", scope.admin(), async (c) => {
-    await Promise.all([
+    const [nativeRuntimes] = await Promise.all([
+      opts.getNativeRuntimes?.() ?? [],
       opts.modelsDevCatalog?.refreshIfStale(),
       opts.decisionCatalog?.refreshIfStale(),
     ]);
-    const inference = modelInferenceOverview();
+    const inference = withNativeRuntimes(modelInferenceOverview(), nativeRuntimes);
     const overview = modelManager.getOverview(inference);
     if (opts.decisionCatalog)
       Object.assign(overview, splitPresetViews(opts.decisionCatalog.presets()));
