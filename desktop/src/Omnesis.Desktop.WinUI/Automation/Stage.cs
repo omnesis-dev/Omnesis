@@ -54,6 +54,8 @@ internal static class Stage
         for (DependencyObject? at = VisualTreeHelper.GetParent(element); at is not null; at = VisualTreeHelper.GetParent(at))
         {
             if (at is ScrollViewer or SplitView && BoundsOf((FrameworkElement)at) is { } view && !new Rect(view.X, view.Y, view.Width, view.Height).Contains(middle)) return false;
+            // A pane that is unfolding has its full size from the start and shows a growing part of it.
+            if (at is FrameworkElement { Clip: { } clip } cut && BoundsOf(cut, clip.Transform?.TransformBounds(clip.Rect) ?? clip.Rect) is { } part && !new Rect(part.X, part.Y, part.Width, part.Height).Contains(middle)) return false;
         }
 
         // The highest open popup under the point gets the pointer, then the window itself.

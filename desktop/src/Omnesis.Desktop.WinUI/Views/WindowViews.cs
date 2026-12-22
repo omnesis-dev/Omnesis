@@ -134,7 +134,14 @@ internal sealed class SidebarView : WinView<SidebarProps>
             // The pane marks the entry at once. The shared code can still have stayed where it was.
             Kit.After(AnswerTime, Select);
         };
-        Navigation.Loaded += (_, _) => FillPane(Navigation);
+        // Left to find its first shape by itself, the pane starts folded and then unfolds, and until that
+        // movement ends a click on an entry goes to what is behind the pane.
+        Navigation.PaneDisplayMode = kit.Narrow ? NavigationViewPaneDisplayMode.LeftMinimal : NavigationViewPaneDisplayMode.Left;
+        Navigation.Loaded += (_, _) =>
+        {
+            FillPane(Navigation);
+            Navigation.PaneDisplayMode = NavigationViewPaneDisplayMode.Auto;
+        };
         Navigation.PaneOpening += (_, _) => Fold(false);
         Navigation.PaneClosing += (_, _) => Fold(true);
         Navigation.DisplayModeChanged += (_, _) => Fold(!Navigation.IsPaneOpen);
