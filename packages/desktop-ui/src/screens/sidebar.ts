@@ -3,7 +3,7 @@
 
 import { places } from "../app/navigator.js";
 import { ui, type UiNode } from "../runtime/element.js";
-import { placeTitles } from "./places.js";
+import { placeTitles } from "./titles.js";
 import type { App } from "../app/app.js";
 
 export function sidebar(app: App): UiNode {

@@ -27,6 +27,8 @@ files each area here mirrors.
   Ask only for the fields the page uses, and use `looseObject` so newer gateways keep working.
 - Pages keep themselves current. There is no Refresh button.
 - Data that two areas need belongs in a model under `src/library/`, reached through `Library`.
+- Each area under `src/screens/` exports its first pages from `index.ts`. A page of another area is
+  opened through `src/screens/links.ts`, never by importing that area.
 - Give every control a person acts on a stable `name` (`sources-add`, `person-merge`). Tests, the
   journeys under `desktop/journeys` and assistive technology use it. A name is unique in the window.
 - Give repeated siblings a `key` or a `name`.

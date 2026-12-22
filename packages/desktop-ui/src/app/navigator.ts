@@ -72,11 +72,11 @@ export class Navigator extends Model {
     return this.#stack.at(-1);
   }
 
-  /** Goes to a place, starting it fresh. */
-  show(place: Place): void {
+  /** Goes to a place, starting it fresh: at its first page, or at the one given. */
+  show(place: Place, first: Screen = this.#create(place)): void {
     this.#clear();
     this.#place = place;
-    this.#open(this.#stack, this.#create(place));
+    this.#open(this.#stack, first);
   }
 
   push(screen: Screen): void {
