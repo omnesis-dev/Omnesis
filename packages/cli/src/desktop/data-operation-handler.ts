@@ -3,7 +3,8 @@
 
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { assertManagedDesktopDataAuthority, assertNever } from "@omnesis/core";
+import { assertNever } from "@omnesis/core";
+import { assertDesktopDataAuthority } from "./data-authority.js";
 import { assertDesktopProfileGeneration } from "./generation.js";
 import { finishDesktopErase } from "./removal.js";
 import { restoreUnderDesktopDataAuthority } from "./data-operation-restore.js";
@@ -33,7 +34,7 @@ const requestSchema = z
   .strict();
 const empty = z.object({}).strict();
 const defaults = {
-  authorize: assertManagedDesktopDataAuthority,
+  authorize: assertDesktopDataAuthority,
   erase: finishDesktopErase,
   restore: restoreUnderDesktopDataAuthority,
   rollback: (profile: DesktopDataRequest["profile"], operationId: string, signal: AbortSignal) =>

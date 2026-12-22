@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
 import { defineCommand } from "citty";
 import { desktopProfile } from "../desktop/environment.js";
+import { desktopPlatform } from "../desktop/platform/index.js";
 
 export const desktopCommand = defineCommand({
   meta: { name: "desktop", description: "Manage the native desktop application's private runtime" },
@@ -50,9 +53,24 @@ export const desktopCommand = defineCommand({
             output: process.stdout,
             onError: (error) =>
               log.error(error instanceof Error ? (error.stack ?? error.message) : String(error)),
+            preferencesPath: join(
+              desktopPlatform.settingsDirectory(homedir(), process.env),
+              "window.json",
+            ),
           },
           new BridgeLifecycle(),
         );
+      },
+    }),
+    "system-stop": defineCommand({
+      meta: {
+        name: "system-stop",
+        description: "Stop this application's background service before an installer replaces it",
+      },
+      async run() {
+        const { stopDesktopDaemon } = await import("../desktop/daemon-control.js");
+        // Throws when a running service does not confirm; none running needs nothing.
+        await stopDesktopDaemon(desktopProfile(), AbortSignal.timeout(80_000));
       },
     }),
     "system-retire": defineCommand({
@@ -87,6 +105,11 @@ export const desktopCommand = defineCommand({
           default: false,
           description: "Internal native background-owner entry",
         },
+        keep: {
+          type: "boolean",
+          default: false,
+          description: "Internal entry that restarts the supervisor when it fails",
+        },
       },
       async run({ args }) {
         const { runDesktopDaemonEntry } = await import("../desktop/background-owner.js");
@@ -95,10 +118,18 @@ export const desktopCommand = defineCommand({
         const restoreActivation = readDesktopRestoreActivationArguments(
           args["restore-start"] === undefined ? [] : ["--restore-start", args["restore-start"]],
         );
-        await runDesktopDaemonEntry(desktopProfile(), {
+        if (args.keep) {
+          const { runDesktopKeeperEntry } = await import("../desktop/background-keeper.js");
+          return runDesktopKeeperEntry(desktopProfile(), restoreActivation);
+        }
+        const outcome = await runDesktopDaemonEntry(desktopProfile(), {
           backgroundOwner: args["background-owner"] === true,
           restoreActivation,
         });
+        if (outcome === "replaced") {
+          const { DESKTOP_CODE_CHANGED_EXIT } = await import("../desktop/installed-runtime.js");
+          process.exitCode = DESKTOP_CODE_CHANGED_EXIT;
+        }
       },
     }),
   },

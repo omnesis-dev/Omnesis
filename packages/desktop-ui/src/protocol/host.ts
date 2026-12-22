@@ -46,6 +46,11 @@ export const hostCalls = {
     params: { path: required(string) },
     result: null,
   }),
+  openInstaller: call({
+    doc: "Open a downloaded, verified installer of a new version for the owner to run.",
+    params: { path: required(string) },
+    result: null,
+  }),
   copyText: call({
     doc: "Put text on the clipboard. Sensitive text stays out of clipboard history where possible.",
     params: { text: required(string), sensitive: optional(boolean) },

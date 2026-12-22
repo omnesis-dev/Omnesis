@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { desktopText } from "./platform/index.js";
+import { desktopPlatform, desktopText } from "./platform/index.js";
+import { DesktopUpdateFailure } from "./update-errors.js";
 import type { DesktopState } from "./coordinator.js";
 import type { CoordinatorDependencies } from "./coordinator-runtime.js";
 import type { DesktopProfile } from "./environment.js";
@@ -33,7 +34,10 @@ export async function readDesktopLifecycleBlock(
       : {
           phase: "waiting",
           pending: "update",
-          message: "Finish updating Omnesis before starting this library.",
+          message:
+            desktopPlatform.codeOwner === "installer"
+              ? new DesktopUpdateFailure("UPDATE_OLDER_APPLICATION").message
+              : "Finish updating Omnesis before starting this library.",
         };
   }
   return null;

@@ -16,9 +16,10 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import type { LibraryLocation } from "@omnesis/desktop-ui";
+import { describeWindowsVolume, secureWindowsPrivatePathSync } from "@omnesis/platform";
 import { selectedDesktopDirectory } from "./generation.js";
 import { desktopPlatform } from "./platform/index.js";
+import type { LibraryLocation } from "@omnesis/desktop-ui";
 
 const WRAPPER = "Omnesis Library";
 
@@ -58,6 +59,21 @@ function freeSpace(path: string): { freeBytes?: number } {
   }
 }
 
+async function onUnsuitableDrive(folder: string): Promise<boolean> {
+  if (process.platform === "linux")
+    return unsuitableLinuxFileSystems.has((await statfs(folder)).type >>> 0);
+  if (process.platform !== "win32") return false;
+  if (folder.startsWith("\\\\")) return true;
+  // A drive letter may be a network drive or one whose files anyone can read.
+  const { remote, accessLists } = await describeWindowsVolume(folder);
+  return remote || !accessLists;
+}
+
+/** The mode did this elsewhere; on Windows a new folder takes on its drive's access list. */
+async function restrictToOwner(path: string): Promise<void> {
+  if (process.platform === "win32") secureWindowsPrivatePathSync(path, "directory");
+}
+
 /** Throws, in words for the owner, when a folder cannot hold a library. */
 export async function validateDesktopLibraryParent(folder: string): Promise<void> {
   const info = isAbsolute(folder) ? await lstat(folder).catch(() => undefined) : undefined;
@@ -67,12 +83,7 @@ export async function validateDesktopLibraryParent(folder: string): Promise<void
   await access(folder, constants.W_OK | constants.X_OK).catch(() => {
     throw refused("Choose a folder you can write to.");
   });
-  const network =
-    process.platform === "win32"
-      ? folder.startsWith("\\\\")
-      : process.platform === "linux" &&
-        unsuitableLinuxFileSystems.has((await statfs(folder)).type >>> 0);
-  if (network) {
+  if (await onUnsuitableDrive(folder)) {
     throw refused(
       "Choose a folder on a local disk. Network, FAT and exFAT drives can’t keep a library safe.",
     );
@@ -95,9 +106,12 @@ export async function selectDesktopLibraryLocation(parent: string): Promise<void
   const staging = join(dirname(anchor), `.library-${id}`);
   const record = JSON.stringify({ version: 1, path: wrapper, id });
   await mkdir(dirname(anchor), { recursive: true });
+  // An existing folder of this name is another library's: it fails here and is left as it is.
   await mkdir(wrapper, { mode: 0o700 });
   try {
+    await restrictToOwner(wrapper);
     await mkdir(staging, { mode: 0o700 });
+    await restrictToOwner(staging);
     await writeDurably(join(wrapper, "identity.json"), record);
     await writeDurably(join(staging, "library-location.json"), record);
     await rename(staging, anchor);

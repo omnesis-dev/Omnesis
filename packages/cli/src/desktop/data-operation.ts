@@ -6,8 +6,8 @@ import { readDesktopDataFrame } from "./data-operation-frame.js";
 import { desktopDataOperationEnvironment } from "./environment.js";
 import { DesktopRestoreFailure } from "./restore-errors.js";
 
-// Native runtime-exec chooses this fixed entry and installs the verified FD7
-// authority before evaluation. Never print request data or caught exceptions.
+// Started only through `desktopDataOperationInvocation`, which fixes the operation; on macOS
+// native runtime-exec also installs the verified FD7 authority before evaluation. Never print request data or caught exceptions.
 process.umask(0o077);
 const controller = new AbortController();
 let finished = false;
@@ -50,9 +50,9 @@ try {
     instance: input.profile.instance,
     secretService: input.profile.secretService,
   };
-  const { assertManagedDesktopDataAuthority } = await import("@omnesis/core");
-  // The native environment remains authoritative until its exact private request
-  // has been bound to the captured descriptor and operation tuple.
+  const { assertDesktopDataAuthority } = await import("./data-authority.js");
+  // The inherited environment stays in place until the private request has been
+  // matched with the one operation this process was started for.
   if (
     input.purpose === "erase" ||
     input.purpose === "restore" ||
@@ -60,7 +60,7 @@ try {
     input.purpose === "update-snapshot" ||
     input.purpose === "update-rollback"
   )
-    assertManagedDesktopDataAuthority(profile, input.purpose, input.operationId);
+    assertDesktopDataAuthority(profile, input.purpose, input.operationId);
   else throw new Error("Invalid operation");
   const isolated = desktopDataOperationEnvironment(profile, process.env);
   for (const key of Object.keys(process.env)) if (!(key in isolated)) delete process.env[key];

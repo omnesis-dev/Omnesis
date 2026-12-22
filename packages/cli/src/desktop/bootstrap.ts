@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { lstat, mkdir, readFile, realpath, readdir } from "node:fs/promises";
+import { lstat, readFile, realpath, readdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { omnesisConfigSchema } from "@omnesis/config";
@@ -25,6 +25,7 @@ import {
 } from "./process-authority.js";
 import { assertDesktopMutationAllowed } from "./update-admission.js";
 import { ownerOnlyMode } from "./platform/private-path.js";
+import { assertDesktopPrivateRoot, createPrivateRoot } from "./platform/private-root.js";
 import { desktopSecretBackend, desktopText } from "./platform/index.js";
 
 /** Free space the desktop keeps on its volume before it pauses ingestion and indexing. */
@@ -79,7 +80,7 @@ export async function prepareDesktopInstall(
 
 async function ensureInstallDirectory(profile: DesktopProfile, path: string): Promise<void> {
   if (!profile.localSupportDir && basename(dirname(profile.configDir)) !== "Omnesis Library") {
-    await mkdir(path, { recursive: true, mode: 0o700 });
+    await createPrivateRoot(path, { recursive: true });
   } else {
     if (
       profile.localSupportDir &&
@@ -87,11 +88,7 @@ async function ensureInstallDirectory(profile: DesktopProfile, path: string): Pr
     )
       throw new Error("The selected library location changed");
     // Never recreate missing mount ancestors on the boot volume.
-    try {
-      await mkdir(path, { mode: 0o700 });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
+    await createPrivateRoot(path);
   }
   await assertOwnedDirectory(path);
 }
@@ -259,6 +256,7 @@ async function assertOwnedDirectory(path: string): Promise<void> {
       "The desktop data folder must be private, owned by you and not a symbolic link",
     );
   }
+  assertDesktopPrivateRoot(path);
 }
 
 async function assertPrivateFile(path: string): Promise<void> {
