@@ -26,6 +26,8 @@ export function libraryStatus(app: App): LibraryStatus {
   if (!library) {
     if (failure !== undefined || state?.phase === "error")
       return { kind: "failed", label: "Not running" };
+    if (state?.retired) return { kind: "off", label: "Not set up" };
+    if (state?.stopped) return { kind: "off", label: "Stopped" };
     return { kind: "working", label: state?.phase === "waiting" ? "Connecting…" : "Setting up…" };
   }
   const { readiness } = app;

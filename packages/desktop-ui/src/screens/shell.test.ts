@@ -135,6 +135,18 @@ describe("the tray", () => {
     await ui.act("tray", "choose", "quit");
     expect(ui.calls.at(-1)?.method).toBe("quit");
   });
+
+  it.each([
+    ["Stopped", { stopped: true }],
+    ["Not set up", { stopped: true, retired: true }],
+    ["Connecting…", {}],
+  ])("says %s when that is why no library is open", async (label, state) => {
+    ({ app, ui } = await openTestApp(
+      { phase: "waiting", mode: "home", ...state },
+      { hasTray: true },
+    ));
+    expect(items().find(({ id }) => id === "status")?.title).toBe(label);
+  });
 });
 
 describe("a connection that ends and comes back", () => {
