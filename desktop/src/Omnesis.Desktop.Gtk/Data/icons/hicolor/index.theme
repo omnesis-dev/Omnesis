@@ -1,0 +1,25 @@
+[Icon Theme]
+Name=Hicolor
+Comment=The icons Omnesis brings along
+Directories=scalable/apps,scalable/actions,symbolic/apps
+
+[scalable/apps]
+Size=128
+MinSize=8
+MaxSize=512
+Context=Applications
+Type=Scalable
+
+[scalable/actions]
+Size=16
+MinSize=8
+MaxSize=512
+Context=Actions
+Type=Scalable
+
+[symbolic/apps]
+Size=16
+MinSize=8
+MaxSize=512
+Context=Applications
+Type=Scalable
