@@ -424,7 +424,9 @@ describe("gateway restart durability", () => {
     gate = await startGatedReviewer();
     harness = new SyntheticE2EHarness({
       gatewayMode: "experimental",
-      labFeatures: { brain: true, tasks: true, watches: true },
+      // The index count and first event ID assume no autonomous writes.
+      // Brain would otherwise inherit the replay Agent and add its own records.
+      labFeatures: { brain: false, tasks: true, watches: true },
       // The only e2e universe carrying `agent-demos/`, which the replay agent
       // and the Answer boundary both route through.
       universe: "default",
