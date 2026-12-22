@@ -149,18 +149,29 @@ export function buildSite({ repo, out, tag = null, env = process.env, log = () =
   const channels = configured.filter((name) => name !== "cask");
   const landing = join(outDir, "index.html");
   const html = readFileSync(landing, "utf8");
+  const installer = readFileSync(join(outDir, "install.sh"), "utf8");
   const enabled =
     channels.length > 0 &&
     compareStableVersions(version, "0.10.0") >= 0 &&
-    readFileSync(join(outDir, "install.sh"), "utf8").includes("--method npm|brew|apt");
+    installer.includes("--method npm|brew|apt");
   // Strip unreleased commands even from view-source. An early switch on a
   // maintenance release must never make the package picker appear.
+  // The first package installer needed a preconfigured repository and tap.
+  const automatic = installer.includes("configure_omnesis_apt() (");
   const rendered = enabled
-    ? html.replace('data-packages=""', `data-packages="${[...new Set(channels)].join(",")}"`)
+    ? html.replace(
+        'data-packages=""',
+        `data-packages="${[...new Set(channels)].join(",")}" data-package-setup="${automatic ? "automatic" : "manual"}"`,
+      )
     : html.replace(/ *\/\/ packages-start[\s\S]*?\/\/ packages-end/gu, "");
   if (!enabled && /@omnesis\/omnesis|omnesis-dev\/tap\/omnesis|apt install omnesis/u.test(rendered))
     throw new Error("Unreleased package commands in the homepage");
-  writeFileSync(landing, rendered);
+  writeFileSync(
+    landing,
+    installer.includes("choose_install_method() {")
+      ? rendered.replace('id="install-method"', 'id="install-method" data-source-flag')
+      : rendered,
+  );
 
   const stamp = (tree, fields) =>
     writeFileSync(join(outDir, tree, "release.json"), `${JSON.stringify(fields)}\n`);

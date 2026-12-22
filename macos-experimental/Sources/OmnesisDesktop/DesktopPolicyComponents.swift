@@ -19,26 +19,46 @@ struct DesktopPolicyAffectedList: View {
             DesktopRowGroup {
                 ForEach(Array(affected.levels.enumerated()), id: \.element.id) { index, level in
                     if index > 0 { DesktopRowSeparator() }
-                    DesktopListRow(
-                        title: level.name,
-                        detail: Self.levelDetail(level),
-                        art: DesktopIdentityArt(symbol: "person.badge.key.fill"),
-                        action: { store.destination = level.connections.isEmpty && !level.devices.isEmpty ? .devices : .assistants }
-                    )
+                    levelRow(level)
                 }
-                ForEach(Array(affected.connections.enumerated()), id: \.element.id) { index, connection in
+                ForEach(Array(affected.connections.enumerated()), id: \.offset) { index, connection in
                     if index > 0 || !affected.levels.isEmpty { DesktopRowSeparator() }
                     DesktopListRow(title: connection.name, detail: "Assistant",
-                                   art: DesktopIdentityArt(symbol: "link"), action: { store.destination = .assistants })
+                                   art: DesktopAssistantBrand.art(for: connection.clientName), action: { store.destination = .assistants })
                 }
             }
             .accessibilityIdentifier("policy-affected")
         }
     }
 
-    static func levelDetail(_ level: DesktopPolicyAccess.Affected.AffectedLevel) -> String {
-        let users = (level.connections + level.devices).map(\.name)
-        return users.isEmpty ? "Access level · no assistant uses it yet" : "Access level · " + users.joined(separator: ", ")
+    private func levelRow(_ level: DesktopPolicyAccess.Affected.AffectedLevel) -> some View {
+        let users = level.connections + level.devices
+        return Button {
+            store.destination = level.connections.isEmpty && !level.devices.isEmpty ? .devices : .assistants
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(level.name).font(DesktopDesignTokens.Typography.body.weight(.medium))
+                    DesktopFlowLayout(spacing: 10) {
+                        Text(users.isEmpty ? "Access level · no assistant uses it yet" : "Access level")
+                        ForEach(Array(users.enumerated()), id: \.offset) { _, member in
+                            HStack(spacing: 4) {
+                                DesktopIdentityIcon(art: DesktopAssistantBrand.art(for: member.clientName), size: 16)
+                                    .accessibilityHidden(true)
+                                Text(member.name).lineLimit(1).frame(maxWidth: 240, alignment: .leading).fixedSize()
+                            }
+                            .help(member.name)
+                        }
+                    }
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").foregroundStyle(DesktopTheme.decorative)
+            }
+            .padding(DesktopDesignTokens.Space.medium)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

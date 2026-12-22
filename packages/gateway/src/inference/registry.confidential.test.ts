@@ -35,15 +35,15 @@ let requests: { url: string; auth: string | null }[];
 const originalFetch = globalThis.fetch;
 
 const verifiedDoc = {
-  configRepo: "tinfoilsh/confidential-model-router",
-  enclaveHost: "router.enclave.example.com",
-  releaseTag: "v9.9.9",
-  releaseDigest: "d".repeat(64),
-  codeFingerprint: "c".repeat(96),
-  enclaveFingerprint: "c".repeat(96),
-  securityVerified: true,
-  verifiedAt: "2026-01-02T03:04:05.000Z",
-  steps: { verifyCode: { status: "success" as const } },
+  steps: [{ layer: "provenance", status: "passed" }],
+  verified_facts: {
+    config_repo: "tinfoilsh/confidential-model-router",
+    code_digest: "d".repeat(64),
+    code_tag: "v9.9.9",
+    enclave_measurement: { platform: "sev-snp", launch: "c".repeat(96) },
+    crypto_material: [],
+  },
+  metadata: { verified_at: "2026-01-02T03:04:05.000Z", host: "router.enclave.example.com" },
 };
 
 beforeEach(() => {
@@ -83,7 +83,7 @@ beforeEach(() => {
       },
       attestation: () =>
         summarizeTinfoilVerification(
-          verified ? verifiedDoc : { steps: {} },
+          verified ? verifiedDoc : undefined,
           "tinfoilsh/confidential-model-router",
           error,
         ),

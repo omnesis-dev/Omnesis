@@ -17,8 +17,7 @@ final class DesktopRenderTests: XCTestCase {
         XCTAssertEqual(DesktopSettingsTab(storedId: "backups"), .backups)
         XCTAssertEqual(DesktopSettingsTab(storedId: "storage"), .storage)
         XCTAssertEqual(DesktopSettingsTab(storedId: "no-such-tab"), .general)
-        XCTAssertFalse(DesktopSettingsTab.shown(labAvailable: false).contains(.lab))
-        XCTAssertTrue(DesktopSettingsTab.shown(labAvailable: true).contains(.lab))
+        XCTAssertEqual(DesktopSettingsTab(storedId: "lab"), .general)
     }
 
     func testSettingsGeneralShowsFullStorageAndOpensStorage() async throws {
@@ -272,7 +271,7 @@ final class DesktopRenderTests: XCTestCase {
     func testVerifiedUpdateStillRequiresExplicitInstallConfirmation() async throws {
         let store = DesktopStore.preview()
         store.update = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(
-            #"{"kind":"desktopUpdate","phase":"verified","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"The installer signature was checked. Review the backup and installation before continuing.","confirmationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
+            #"{"kind":"desktopUpdate","phase":"verified","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"The installer signature was checked. Review the installation before continuing.","confirmationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
                 .utf8
         ))
         try await render(DesktopUpdatesView(loadStatus: false).environment(store), name: "update-verified-awaiting-confirmation")
@@ -410,7 +409,7 @@ final class DesktopRenderTests: XCTestCase {
         ) { hosting in
             let window = try XCTUnwrap(hosting.window)
             let content = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("What did I agree to last week?", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Ask Omnesis about your library", in: hosting))
             let title = try DesktopAccessibilityDriver.element("chat-empty-title", in: hosting).accessibilityFrame()
             let input = try DesktopAccessibilityDriver.element("chat-input", in: hosting).accessibilityFrame()
             for frame in [title, input] {

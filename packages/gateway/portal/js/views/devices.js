@@ -8,6 +8,7 @@
 import { DeviceConnectionPill } from "../components/device-connection-pill.js";
 import { t, tRich } from "../lib/i18n.js";
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import QRCode from "qrcode";
 import {
@@ -1911,7 +1912,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
           `}
 
           ${loading
-            ? html`<div class="devices-empty">${t("access.devices.loading")}</div>`
+            ? html`<${Loading} variant="cards" label=${t("access.devices.loading")} />`
             : devices.length === 0
               ? html`<div class="devices-empty">
                   ${t("access.devices.empty")}

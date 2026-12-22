@@ -31,6 +31,7 @@ final class DesktopCollectingTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Just use Omnesis here", in: view))
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("join-sign-in", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("same Omnesis account", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Two steps in your browser", in: view))
             for jargon in ["collector", "client", "gateway"] {
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains(jargon, in: view), "No jargon: \(jargon)")
             }
@@ -167,7 +168,18 @@ final class DesktopCollectingTests: XCTestCase {
         }
     }
 
-    func testAMacThatKeepsTheLibraryOffersItsWebPageQuietly() async throws {
+    func testOneTimeCommandIsVisibleAlongsideCopyAtNarrowWidth() async throws {
+        let pairing = PendingPairing(pairingCode: "TEST123456", expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 600_000)
+        try await DesktopSnapshotRenderer.render(
+            DesktopPairingCodeCard(code: pairing, address: "https://gateway.example.org", command: true) {},
+            name: "pairing-cli-command", size: CGSize(width: 360, height: 280)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("omnesis pair TEST123456 --gateway-url https://gateway.example.org", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy command", in: view))
+        }
+    }
+
+    func testConnectedMacsOfferTheWebPortal() async throws {
         let store = DesktopStore.preview()
         store.state = try state(
             #"{"phase":"ready","mode":"home","encrypted":true,"installationId":"desktop-0000000000000001","connection":{"url":"https://localhost:18601","token":"fixture-only"}}"#
@@ -179,12 +191,15 @@ final class DesktopCollectingTests: XCTestCase {
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-open-portal", in: view))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view), "A Mac that keeps its library always collects")
         }
-        let joined = try usingOnlyStore()
-        joined.settingsTab = "general"
-        try await DesktopSnapshotRenderer.render(
-            DesktopSettingsView().environment(joined), name: "settings-general-joined-no-portal", size: CGSize(width: 720, height: 760)
-        ) { view in
-            XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-open-portal", in: view))
+        for collecting in [true, false] {
+            let joined = try joinedStore(collecting: collecting)
+            joined.settingsTab = "general"
+            try await DesktopSnapshotRenderer.render(
+                DesktopSettingsView().environment(joined), name: "settings-general-joined-portal-\(collecting)", size: CGSize(width: 720, height: 960)
+            ) { view in
+                XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-open-portal", in: view))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("You may need to sign in", in: view))
+            }
         }
     }
 

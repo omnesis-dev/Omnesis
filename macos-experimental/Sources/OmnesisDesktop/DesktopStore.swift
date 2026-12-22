@@ -18,9 +18,9 @@ final class DesktopStore {
 
         var symbol: String {
             switch self {
-            case .ask: "bubble.left.and.bubble.right"
+            case .ask: "square.and.pencil"
             case .search: "magnifyingglass"
-            case .sources: "square.stack.3d.up"
+            case .sources: "square.grid.2x2"
             case .devices: "laptopcomputer.and.iphone"
             case .assistants: "link"
             case .people: "person.2"
@@ -878,9 +878,9 @@ final class DesktopStore {
             if prompt.kind == "desktopUpdateProgress" {
                 if let progress = DesktopUpdateProgress(prompt.payload) {
                     updateProgress = progress
-                    if installingAutomatically, [.download, .verify, .prepare, .backup].contains(progress.stage),
+                    if installingAutomatically, [.download, .verify, .prepare, .pause, .backup].contains(progress.stage),
                        !readyForScheduledUpdates || !DesktopUpdateSchedule.unattended ||
-                       (progress.stage == .backup && !canInstallUnattended) {
+                       ([.pause, .backup].contains(progress.stage) && !canInstallUnattended) {
                         self.command("cancel", params: ["interactionId": .string(prompt.id)])
                         return
                     }

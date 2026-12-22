@@ -22,6 +22,7 @@
  */
 
 import { html } from "htm/preact";
+import { Loading } from "./loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { getCognitionDecisionInput, getKnowledgeDecision } from "../api.js";
 import { internalKnowledgeHref } from "../views/knowledge-claim-markdown.js";
@@ -413,7 +414,7 @@ export function DecisionPayloadLoader({ id, knowledge, load }) {
   }, [open, id, knowledge, load]);
   return html`<details class="cognition-decision-details" onToggle=${(event) => setOpen(event.currentTarget.open)}>
     <summary>${t("agent.decision.payload.summary")}</summary>
-    ${open && (state.loading ? html`<p role="status">${t("agent.decision.payload.loading")}</p>`
+    ${open && (state.loading ? html`<${Loading} variant="detail" label=${t("agent.decision.payload.loading")} />`
       : state.error ? html`<p role="alert">${t("agent.decision.payload.loadError")}</p>`
         : html`<${DecisionInspection} data=${state.data} />`)}
   </details>`;

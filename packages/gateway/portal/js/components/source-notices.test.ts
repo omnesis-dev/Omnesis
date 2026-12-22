@@ -167,6 +167,16 @@ describe("SourceNoticeIcons", () => {
     expect(host.querySelector(".source-notice-entry-detail").textContent).toBe("boom");
   });
 
+  test("keeps the remedy visible and diagnostic text inside a closed disclosure", async () => {
+    await mount([{ ...error, steps: ["Check access."] }]);
+    await act(async () => trigger().click());
+    expect(popover().querySelector(".source-notice-entry-steps").textContent).toContain("Check access.");
+    const disclosure = popover().querySelector("details");
+    expect(disclosure.hasAttribute("open")).toBe(false);
+    expect(disclosure.querySelector("summary").textContent).toBe("Technical details");
+    expect(disclosure.querySelector(".source-notice-entry-detail").textContent).toBe("boom");
+  });
+
   test("Escape closes the notes", async () => {
     await mount([warning]);
     await act(async () => trigger().click());

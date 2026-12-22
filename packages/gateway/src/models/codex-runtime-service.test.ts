@@ -4,7 +4,7 @@
 import { access, chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { CODEX_RUNTIME_COMPAT, CodexAppServerRuntime } from "@omnesis/agent";
 import { z } from "zod";
@@ -585,6 +585,16 @@ describe("Codex JavaScript command lifecycle", () => {
       const command = join(dir, "codex command & $().mjs");
       const pidPath = join(dir, "child.pid");
       const wrapperPidPath = join(dir, "wrapper.pid");
+      const childPath = join(dir, "child.mjs");
+      // The child records its own pid before it prints the login code, so the
+      // file exists by the time the login is pending.
+      await writeFile(
+        childPath,
+        `import { writeFileSync } from 'node:fs';
+if (process.argv.includes('--device-auth')) writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+await import(${JSON.stringify(pathToFileURL(fakeCodexPath).href)});
+`,
+      );
       await writeFile(
         command,
         `#!/usr/bin/env node
@@ -592,9 +602,8 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 if (args.includes("--device-auth")) writeFileSync(${JSON.stringify(wrapperPidPath)}, String(process.pid));
-const child = spawn(process.execPath, [${JSON.stringify(fakeCodexPath)}, ...args], { detached: ${wrapperExits}, stdio: 'inherit' });
-child.once('spawn', () => { if (args.includes('--device-auth')) writeFileSync(${JSON.stringify(pidPath)}, String(child.pid)); });
 process.on('SIGTERM', () => child.kill('SIGTERM'));
+const child = spawn(process.execPath, [${JSON.stringify(childPath)}, ...args], { detached: ${wrapperExits}, stdio: 'inherit' });
 child.on('exit', (code) => process.exit(code ?? 1));
 if (${wrapperExits} && args.includes('--device-auth')) child.once('spawn', () => { child.unref(); process.exit(0); });
 `,

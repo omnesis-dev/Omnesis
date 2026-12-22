@@ -151,7 +151,7 @@ test("a historical copy without actual runtime evidence stays unknown and is nev
     access(desktopUpdateSnapshotPath(f.profile, old.operationId)),
   ).resolves.toBeUndefined();
 });
-test("the shared cap includes a completed restore even when the next operation is an application update", async () => {
+test("a snapshot-free update can retain the last restore in the final slot", async () => {
   const f = await fixture();
   let update: DesktopUpdateState | undefined;
   for (let index = 0; index < 15; index++) {
@@ -182,7 +182,7 @@ test("the shared cap includes a completed restore even when the next operation i
     withDesktopInstallLease(f.profile, signal(), () =>
       retainDesktopUpdateBeforeReplacement(f.profile, update!, signal()),
     ),
-  ).rejects.toMatchObject({ code: "RECOVERY_COPIES_FULL" });
+  ).resolves.toBeUndefined();
   expect((await readDesktopSnapshotRetention(f.profile))?.records).toHaveLength(16);
 });
 test("a rolled-back restore's owned partial stage is reviewed without requiring any application-update journal", async () => {

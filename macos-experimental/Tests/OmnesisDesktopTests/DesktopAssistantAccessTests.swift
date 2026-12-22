@@ -292,7 +292,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
         XCTAssertEqual(usage.levelDevices["l1"], 1)
     }
 
-    func testADeviceSharingTheLevelAlsoOffersAnAssistantOnlyChange() throws {
+    func testADeviceSharingTheLevelIsIncludedInTheScope() throws {
         let overview = try decode(Self.overviewJSON(
             principals: [Self.principal("a1", name: "Maya", level: "l1")],
             levels: #"""
@@ -303,14 +303,8 @@ final class DesktopAssistantAccessTests: XCTestCase {
         ))
         let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))
         XCTAssertEqual(connection.sharers, ["Test integration"])
-        XCTAssertEqual(
-            DesktopAssistantPermissions.plan(connection, appliesToLevel: false, levels: overview.levels),
-            .ownLevel(principalId: "a1", expectedGrantRevision: 4, name: "Maya")
-        )
-        XCTAssertEqual(
-            DesktopAssistantPermissions.plan(connection, appliesToLevel: true, levels: overview.levels),
-            .level(id: "l1", expectedRevision: 3)
-        )
+        let grouped = DesktopAccessGroups(levels: overview.levels, entries: DesktopAssistantEntry.entries(overview))
+        XCTAssertFalse(try XCTUnwrap(grouped.groups.first).canDelete)
     }
 
     func testAnUnlistedLiveGrantStillMakesTheLevelShared() throws {
@@ -322,41 +316,25 @@ final class DesktopAssistantAccessTests: XCTestCase {
         XCTAssertEqual(connection.sharers, ["one other connection"])
     }
 
-    func testSavingChangesTheLevelWhenNoOtherAssistantSharesIt() throws {
-        let overview = try decode(Self.overviewJSON(principals: [Self.principal("a1", name: "Maya", level: "l1")], levels: Self.soloLevels))
-        let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))
-        XCTAssertEqual(connection.sharers, [])
-        XCTAssertEqual(
-            DesktopAssistantPermissions.plan(connection, appliesToLevel: false, levels: overview.levels),
-            .level(id: "l1", expectedRevision: 3)
-        )
-    }
-
-    func testSavingOnASharedLevelChangesEveryoneOrGivesThisAssistantItsOwnLevel() throws {
+    func testLevelsGroupConnectionsByIDAndKeepUnlistedAndUnusedLevelsVisible() throws {
         let overview = try decode(Self.overviewJSON(
-            principals: [Self.principal("a1", name: "Research", level: "l1"), Self.principal("a2", name: "Jamie", level: "l1")],
-            levels: Self.soloLevels
+            principals: [
+                Self.principal("a1", name: "Research", level: "l1"), Self.principal("a2", name: "Jamie", level: "l1"),
+                Self.principal("a3", name: "Other", level: nil), Self.principal("a4", name: "Legacy", level: "missing")
+            ],
+            levels: String(Self.soloLevels.dropLast()) + #",{"id":"l2","name":"Unused","revision":1,"rules":[],"connectionCount":0,"createdAt":1,"updatedAt":1}]"#
         ))
+        let grouped = DesktopAccessGroups(levels: overview.levels, entries: DesktopAssistantEntry.entries(overview))
+        XCTAssertEqual(grouped.groups.map(\.id), ["l1", "l2"])
+        XCTAssertEqual(grouped.groups.first?.connections.map(\.principalId), ["a2", "a1"])
+        XCTAssertEqual(grouped.groups.map(\.canDelete), [false, true])
+        XCTAssertEqual(grouped.others.map(\.principalId), ["a4", "a3"])
         let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))
         XCTAssertEqual(connection.sharers, ["Jamie"])
-        XCTAssertEqual(
-            DesktopAssistantPermissions.plan(connection, appliesToLevel: true, levels: overview.levels),
-            .level(id: "l1", expectedRevision: 3)
-        )
-        XCTAssertEqual(
-            DesktopAssistantPermissions.plan(connection, appliesToLevel: false, levels: overview.levels),
-            .ownLevel(principalId: "a1", expectedGrantRevision: 4, name: "Research 2"),
-            "The new level takes the assistant's name, numbered past a level that already has it"
-        )
-    }
-
-    func testAnAssistantWithoutALevelGetsOneOfItsOwn() throws {
-        let overview = try decode(Self.overviewJSON(principals: [Self.principal("a1", name: "Maya", level: nil)], levels: "[]"))
-        let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))
-        XCTAssertEqual(
-            DesktopAssistantPermissions.plan(connection, appliesToLevel: true, levels: []),
-            .ownLevel(principalId: "a1", expectedGrantRevision: 4, name: "Maya")
-        )
+        XCTAssertEqual(DesktopAssistantPermissions.firstFreeLevelName(connection.principal.name, levels: overview.levels), "Research 2")
+        let stale = DesktopAssistantPermissions(principalId: "a1", grantId: "replaced")
+        stale.apply(DesktopAccessUsage(overview: overview))
+        XCTAssertNil(stale.connection)
     }
 
     func testOnlyALevelNothingElseUsesIsOfferedForDeletion() throws {
@@ -455,30 +433,35 @@ final class DesktopAssistantAccessTests: XCTestCase {
         XCTAssertFalse(model.draft.hasFilters)
     }
 
-    func testSplitSavesAgainstTheNewLevelsRevisionAndRebindsTheFilter() async throws {
+    func testMovingOneConnectionDoesNotEditRulesAndEditingTheCopyUsesItsOwnRevision() async throws {
         let overview = Self.filteredOverview(enabled: true)
         let fixture = try PortalFixture { request in
             switch request.url?.path {
             case "/portal/api/login": .login(cookie: "s1", csrf: "t1")
             case "/admin/access": .json(overview)
-            case "/admin/access/connections/a1/level": .json(#"""
-            {"level":{"id":"copy","name":"Personal","revision":1,"rules":[
-            {"capability":"answer","sources":{"mode":"all","sourceIds":[]},"release":{"mode":"unreviewed"},"filterRevision":1}],
-            "connectionCount":1,"createdAt":1,"updatedAt":1}}
-            """#)
-            case "/admin/access/levels/copy": .json("{}")
+            case "/admin/access/connections/a1/level", "/admin/access/levels/copy": .json("{}")
             default: .status(404)
             }
         }
         defer { fixture.cleanup() }
         let context = DesktopAPIContext(api: fixture.api, id: 1)
-        let model = DesktopAssistantPermissions(principalId: "a1")
-        await model.load(context: context)
-        model.appliesToLevel = false
+        let connection = DesktopAssistantPermissions(principalId: "a1", grantId: "g-a1")
+        await connection.load(context: context)
+        try await connection.move(to: .new(name: "Personal"), context: context)
+        XCTAssertFalse(fixture.requests.contains { $0.httpMethod == "PATCH" })
+        let move = try XCTUnwrap(fixture.requests.first { $0.httpMethod == "PUT" })
+        XCTAssertEqual(move.url?.path, "/admin/access/connections/a1/level")
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(PortalFixture.body(move))) as? [String: Any])
+        XCTAssertEqual(sent["expectedGrantRevision"] as? Int, 4)
+        XCTAssertEqual(sent["newLevel"] as? [String: String], ["name": "Personal"])
+        let copied = try decode(overview.replacingOccurrences(of: "l1", with: "copy")
+            .replacingOccurrences(of: #""revision":3"#, with: #""revision":1"#)
+            .replacingOccurrences(of: #""filterRevision":4"#, with: #""filterRevision":1"#))
+        let model = DesktopAssistantPermissions(level: try XCTUnwrap(copied.levels.first), overview: copied)
         var policy = try XCTUnwrap(model.policy(sourceId: "mail:a", answer: true))
         policy.rules[0].match.append(.membership(field: "group", id: "project"))
         model.setPolicy(policy, sourceId: "mail:a", answer: true)
-        try await model.save(context: context)
+        try await model.saveLevel(name: "Personal", context: context)
         let patch = try XCTUnwrap(fixture.requests.first { $0.httpMethod == "PATCH" })
         XCTAssertEqual(patch.url?.path, "/admin/access/levels/copy")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(PortalFixture.body(patch))) as? [String: Any])
@@ -543,6 +526,29 @@ final class DesktopAssistantAccessTests: XCTestCase {
         XCTAssertEqual(DesktopPrivacyPolicyPicker.label(named, defaultId: "p2"), "Research (default)")
         XCTAssertEqual(DesktopPrivacyPolicyPicker.label(named, defaultId: "p1"), "Research")
         XCTAssertEqual(DesktopPrivacyPolicyPicker.label(named, defaultId: nil), "Research")
+    }
+
+    func testConnectionDetailsSeparateMovingOneConnectionFromEditingSharedAccess() async throws {
+        let overview = try decode(Self.filteredOverview(enabled: true))
+        let model = DesktopAssistantPermissions(principalId: "a1", grantId: "g-a1")
+        model.apply(DesktopAccessUsage(overview: overview))
+        var moving = false
+        var editing: String?
+        let view = DesktopConnectionDetails(
+            connection: try XCTUnwrap(model.connection), overview: overview, draft: model.original,
+            move: { moving = true }, edit: { editing = $0.id }
+        )
+        try await DesktopSnapshotRenderer.render(view, name: "assistant-connection", size: CGSize(width: 580, height: 480)) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Jamie", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Who gets this change", in: hosting))
+            moving = false
+            editing = nil
+            try DesktopAccessibilityDriver.press("assistant-access-move", in: hosting)
+            XCTAssertTrue(moving)
+            XCTAssertNil(editing)
+            try DesktopAccessibilityDriver.press("assistant-edit-level", in: hosting)
+            XCTAssertEqual(editing, "l1")
+        }
     }
 
     func testSavedLevelActionsFitInTheMinimumLibraryWindow() async throws {

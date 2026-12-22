@@ -11,19 +11,21 @@ struct DesktopAnswerText: View {
     let text: String
     /// Prints the address of every link and image after its text, for text nobody has vouched for.
     var showsDestinations = false
+    var streaming = false
     @State private var parse = DesktopAnswerParse()
     @Environment(\.askTranscriptTextRegistration) private var transcriptRow
 
     var body: some View {
         // Asks for the text on every render. Several deltas can land in one frame, and a change handler
         // keyed on the text may see only some of them, which would leave the end of an answer unparsed.
-        let _ = parse.want(text, showsDestinations: showsDestinations)
+        let _ = parse.want(text, showsDestinations: showsDestinations, streaming: streaming)
         let _ = transcriptRow.map { $0.rows.register(parse, text: text, for: $0.rowID) }
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             ForEach(Array(parse.blocks.enumerated()), id: \.offset) { _, block in
                 blockView(block)
             }
         }.font(DesktopDesignTokens.Typography.body).lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
+            .transaction { if streaming { $0.animation = nil } }
             .tint(DesktopTheme.primary)
             .environment(\.openURL, OpenURLAction { url in DesktopAnswerBlock.allowsLink(url) ? .systemAction : .handled })
             .onDisappear { parse.cancel() }
@@ -152,27 +154,36 @@ private struct DesktopAnswerTable: View {
 /// and repeats until the parsed text is the latest text asked for, so the last delta of a stream is always shown.
 @MainActor @Observable
 final class DesktopAnswerParse {
-    private(set) var blocks: [DesktopAnswerBlock] = []
-    private(set) var inline: [String: AttributedString] = [:]
-    /// The text `blocks` and `inline` were parsed from.
-    private(set) var parsed: String?
-    @ObservationIgnored private var wanted: String?
-    @ObservationIgnored private var showsDestinations = false
+    private struct Request: Equatable, Sendable {
+        let text: String
+        let showsDestinations: Bool
+    }
+
+    // Publish blocks and their attributes together. Otherwise a view can render a new block
+    // with the previous lookup table, briefly exposing raw markup and changing its height.
+    private var rendered: (request: Request, answer: DesktopPreparedAnswer)?
+    var blocks: [DesktopAnswerBlock] { rendered?.answer.blocks ?? [] }
+    var inline: [String: AttributedString] { rendered?.answer.inline ?? [:] }
+    var parsed: String? { rendered?.request.text }
+    @ObservationIgnored private var wanted: Request?
+    @ObservationIgnored private var nextFrame: ContinuousClock.Instant?
     @ObservationIgnored private var worker: Task<Void, Never>?
 
-    /// Asks for `text` to be shown; a parse already running is followed by one for the newest text.
-    func want(_ text: String, showsDestinations: Bool = false) {
-        guard wanted != text else { return }
-        self.showsDestinations = showsDestinations
-        wanted = text
-        guard worker == nil, parsed != text else { return }
-        worker = Task { [weak self] in await self?.catchUp() }
+    /// Draw the first fragment immediately. Batch subsequent deltas on a fixed cadence,
+    /// never a debounce that waits for a pause in the stream.
+    func want(_ text: String, showsDestinations: Bool = false, streaming: Bool = false) {
+        let request = Request(text: text, showsDestinations: showsDestinations)
+        guard wanted != request else { return }
+        wanted = request
+        guard worker == nil, rendered?.request != request else { return }
+        worker = Task { [weak self] in await self?.catchUp(streaming: streaming) }
     }
 
     func cancel() {
         worker?.cancel()
         worker = nil
         wanted = nil
+        nextFrame = nil
     }
 
     /// Resolves once the newest asked-for text is parsed, including before a history page restores its viewport.
@@ -180,29 +191,41 @@ final class DesktopAnswerParse {
         await worker?.value
     }
 
-    private func catchUp() async {
-        while let value = wanted, value != parsed, !Task.isCancelled {
-            let showsDestinations = showsDestinations
+    private func catchUp(streaming: Bool) async {
+        // A cancelled worker can finish after the same row has appeared with a new worker.
+        defer { if !Task.isCancelled { worker = nil } }
+        while wanted != rendered?.request, !Task.isCancelled {
+            if streaming, let nextFrame, nextFrame > .now {
+                do { try await Task.sleep(until: nextFrame, clock: .continuous) } catch { return }
+            }
+            guard let request = wanted, request != rendered?.request, !Task.isCancelled else { return }
+            let previous = rendered?.answer
             let prepared = await Task.detached(priority: .userInitiated) {
-                DesktopPreparedAnswer(value, showsDestinations: showsDestinations)
+                DesktopPreparedAnswer(request.text, showsDestinations: request.showsDestinations, previous: previous)
             }.value
-            guard !Task.isCancelled else { break }
-            blocks = prepared.blocks
-            inline = prepared.inline
-            parsed = value
+            guard !Task.isCancelled else { return }
+            rendered = (request, prepared)
+            nextFrame = ContinuousClock.now + .milliseconds(40)
         }
-        worker = nil
     }
 }
 
 struct DesktopPreparedAnswer: Sendable {
     let blocks: [DesktopAnswerBlock]
     var inline: [String: AttributedString] = [:]
-    init(_ text: String, showsDestinations: Bool = false) {
+    private let showsDestinations: Bool
+
+    init(_ text: String, showsDestinations: Bool = false, previous: Self? = nil) {
+        self.showsDestinations = showsDestinations
         blocks = DesktopAnswerBlock.parse(showsDestinations ? withoutDirectionControls(text) : text)
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         func prepare(_ raw: String) {
             guard inline[raw] == nil else { return }
+            // Only carry forward blocks still in this answer, with the same link policy.
+            if let previous, previous.showsDestinations == showsDestinations, let cached = previous.inline[raw] {
+                inline[raw] = cached
+                return
+            }
             var value = (try? AttributedString(markdown: raw, options: options)) ?? AttributedString(raw)
             if showsDestinations { value = markdownShowingDestinations(value) }
             let links = value.runs.compactMap { run in run.link.map { (run.range, $0) } }

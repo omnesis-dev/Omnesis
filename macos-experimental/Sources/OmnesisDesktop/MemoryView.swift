@@ -42,31 +42,35 @@ struct DesktopMemoryView: View {
                     "These limits apply when Omnesis restarts on \(home ? "this Mac" : store.state.homeName ?? "your library computer"). " +
                     "Local AI models and other apps use memory separately."
             ) {
-                DesktopRowGroup {
-                    limitRow(
-                        title: "Library",
-                        detail: "Searching, answering and keeping your information.",
-                        automatic: $automatic,
-                        value: $budget,
-                        label: "Library limit (MiB)"
-                    )
-                    DesktopRowSeparator()
-                    limitRow(
-                        title: "Charts and numbers",
-                        detail: "Health, activity and other measurements.",
-                        automatic: $analyticsAutomatic,
-                        value: $analyticsBudget,
-                        label: "Charts limit (MiB)"
-                    )
-                }
-                .disabled(!loaded || working || store.busy)
-                if !valid { DesktopInlineNotice(tone: .error, text: "Enter at least 256 MiB, or choose Automatic.") }
-                HStack(spacing: DesktopDesignTokens.Space.medium) {
-                    Button(working ? "Saving…" : "Save limits") { context?.run { _ in await save() } }
-                        .buttonStyle(DesktopButtonStyle(primary: !saved))
-                        .disabled(working || store.busy || !loaded || !valid)
-                        .accessibilityIdentifier("memory-save")
-                    if working { ProgressView().controlSize(.small) }
+                if !loaded, problem == nil {
+                    DesktopLoadingRows(count: 2).accessibilityLabel("Loading memory limits")
+                } else {
+                    DesktopRowGroup {
+                        limitRow(
+                            title: "Library",
+                            detail: "Searching, answering and keeping your information.",
+                            automatic: $automatic,
+                            value: $budget,
+                            label: "Library limit (MiB)"
+                        )
+                        DesktopRowSeparator()
+                        limitRow(
+                            title: "Charts and numbers",
+                            detail: "Health, activity and other measurements.",
+                            automatic: $analyticsAutomatic,
+                            value: $analyticsBudget,
+                            label: "Charts limit (MiB)"
+                        )
+                    }
+                    .disabled(!loaded || working || store.busy)
+                    if !valid { DesktopInlineNotice(tone: .error, text: "Enter at least 256 MiB, or choose Automatic.") }
+                    HStack(spacing: DesktopDesignTokens.Space.medium) {
+                        Button(working ? "Saving…" : "Save limits") { context?.run { _ in await save() } }
+                            .buttonStyle(DesktopButtonStyle(primary: !saved))
+                            .disabled(working || store.busy || !loaded || !valid)
+                            .accessibilityIdentifier("memory-save")
+                        if working { DesktopActivityIndicator().controlSize(.small) }
+                    }
                 }
             }
             if saved { restartCard }

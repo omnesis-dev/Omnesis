@@ -101,6 +101,21 @@ macOS packaged-app smoke test remains necessary to prove native module loading,
 service registration, TCC permissions and the user interface. Pure packaging
 units do not prove those properties.
 
+## Installer window
+
+The DMG uses the volume name `Omnesis`. Finder places the app to the left of
+the Applications link, with a directional arrow on a two-resolution background.
+Packaging stages these assets outside the signed bundle and needs no desktop
+session. For a local QA image, place `Omnesis.app` and a symlink named
+`Applications` targeting `/Applications` in a fresh staging directory, then run
+`node scripts/desktop/dmg-layout.mjs "$volume"` before creating the image with
+`hdiutil create -volname Omnesis -srcfolder "$volume" -format UDZO "$output"`.
+
+Only when updating the artwork, regenerate `installer.dsstore` and
+`installer.tiff` with `python3 scripts/desktop/generate-dmg-layout.py` in a
+development environment with Lato Bold, CairoSVG 2.9.0, Pillow 10.2.0,
+ds_store 1.3.1 and mac_alias 2.2.2. Check the mounted image in Finder.
+
 ## Standalone native composition QA
 
 The admitted `--build-only --package` qualification also prepares a portable

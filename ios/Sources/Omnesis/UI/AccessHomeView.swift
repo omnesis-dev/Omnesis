@@ -55,7 +55,7 @@ struct AccessHomeView: View {
             } else if let error {
                 GatewayErrorView(context: "load access levels", error: error, onRetry: { Task { await load() } })
             } else {
-                ProgressView("Loading access…").padding(.top, 24)
+                LoadingSkeleton(style: .cards, label: String(localized: "Loading access…")).page
             }
         } footer: {
             EmptyView()

@@ -1,6 +1,6 @@
 {
   "name": "@omnesis/core",
-  "version": "0.9.0",
+  "version": "0.10.1",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "src/index.ts",
@@ -35,7 +35,7 @@
     "@omnesis/types": "*",
     "bonjour-service": "^1.4.4",
     "libphonenumber-js": "^1.13.18",
-    "tinfoil": "^1.4.0",
+    "tinfoil": "^2.1.0",
     "turndown": "^7.2.5",
     "undici": "^8.14.1",
     "zod": "^4.6.7"

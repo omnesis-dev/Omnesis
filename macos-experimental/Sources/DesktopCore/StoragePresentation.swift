@@ -18,6 +18,13 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
         public struct Source: Decodable, Sendable {
             public let sourceId: String
             public let payloadBytes: Int64
+            public let months: [Month]?
+        }
+
+        public struct Month: Decodable, Sendable {
+            public let month: String?
+            public let payloadBytes: Int64
+            public let trimmableDocuments: Int?
         }
     }
 
@@ -27,6 +34,7 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
         public let sources: [Source]
         public struct Source: Decodable, Sendable {
             public let sourceId: String
+            public let month: String?
             public let textBytes: Int64
             public let embeddingBytes: Int64
         }
@@ -145,5 +153,83 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         return formatter.string(from: date)
+    }
+}
+
+extension DesktopStorageSnapshot {
+    public struct RetentionPreview: Sendable {
+        public struct Point: Sendable {
+            public enum Outcome: Sendable { case kept, removable, uncertain }
+            public let month: String
+            public let bytes: Int64
+            public let outcome: Outcome
+        }
+
+        public let cutoff: Date?
+        public let kept: Int64
+        public let removable: Int64
+        public let uncertain: Int64
+        public let partialIndex: Bool
+        public let points: [Point]
+    }
+
+    /// A rolling window uses elapsed days. Measurement buckets, including the month intersecting
+    /// the cutoff, are UTC calendar months. No assumption about the distribution within a month.
+    public func retentionPreview(sourceId: String, days: Int?, now: Date) -> RetentionPreview? {
+        guard let logical else { return nil }
+        if let days, !(1 ... 36500).contains(days) { return nil }
+        let cutoff = days.map { now.addingTimeInterval(-Double($0) * 86400) }
+        let cutoffMonth = cutoff.map { String(Self.cutoff($0).prefix(7)) }
+        let today = String(Self.cutoff(now).prefix(7))
+        var monthly: [String: Double] = [:]
+        var protected = Set<String>()
+        var uncertain = 0.0
+        let documents = logical.sources.filter { $0.sourceId == sourceId }
+        guard !documents.isEmpty else { return nil }
+        for source in documents {
+            guard let months = source.months, !months.isEmpty || source.payloadBytes == 0 else { return nil }
+            var measured = 0.0
+            for bucket in months {
+                guard bucket.payloadBytes >= 0 else { return nil }
+                let key = bucket.month ?? ""
+                measured += Double(bucket.payloadBytes)
+                monthly[key, default: 0] += Double(bucket.payloadBytes)
+                if bucket.trimmableDocuments == 0 { protected.insert(key) }
+            }
+            guard measured == Double(source.payloadBytes) else { return nil }
+        }
+        // Allocate shared keyword-index pages across the entire library as the portal does.
+        let indexed = index?.sources ?? []
+        let text = indexed.reduce(0.0) { $0 + Double(max(0, $1.textBytes)) }
+        let lexical = index?.lexicalBytes ?? -1
+        for row in indexed where row.sourceId == sourceId {
+            let bytes = Double(max(0, row.textBytes))
+            let share = text > 0 ? Double(max(0, lexical)) * bytes / text : 0
+            monthly[row.month ?? "", default: 0] += bytes + Double(max(0, row.embeddingBytes)) + share
+        }
+
+        var kept = 0.0, removable = 0.0
+        var points: [RetentionPreview.Point] = []
+        guard monthly.values.reduce(0, +) < Double(Int64.max) else { return nil }
+        for month in monthly.keys.sorted() {
+            let amount = monthly[month] ?? 0
+            let dated = month <= today && month.range(of: #"^[0-9]{4}-(0[1-9]|1[0-2])$"#, options: .regularExpression) != nil
+            let outcome: RetentionPreview.Point.Outcome
+            if let cutoffMonth, !protected.contains(month), !dated || month == cutoffMonth {
+                uncertain += amount
+                outcome = .uncertain
+            } else if let cutoffMonth, !protected.contains(month), month < cutoffMonth {
+                removable += amount
+                outcome = .removable
+            } else {
+                kept += amount
+                outcome = .kept
+            }
+            if dated { points.append(.init(month: month, bytes: Int64(amount.rounded()), outcome: outcome)) }
+        }
+        return RetentionPreview(
+            cutoff: cutoff, kept: Int64(kept.rounded()), removable: Int64(removable.rounded()),
+            uncertain: Int64(uncertain.rounded()), partialIndex: lexical < 0, points: points
+        )
     }
 }

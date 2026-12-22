@@ -22,7 +22,7 @@ final class DesktopDesignSystemTests: XCTestCase {
             DesktopNativeColorReference.expectedCanvas(light), appearance: dark
         ))
         try assertColor(DesktopTheme.ink, equals: [32, 36, 43], appearance: light)
-        try assertColor(DesktopTheme.ink, equals: [240, 242, 245], appearance: dark)
+        try assertColor(DesktopTheme.ink, equals: [230, 237, 243], appearance: dark)
     }
 
     func testWindowCanvasValidationRejectsOppositeStaticBackgroundDespiteAmbientAppearance() throws {
@@ -66,6 +66,8 @@ final class DesktopDesignSystemTests: XCTestCase {
             let surfaces = [
                 DesktopTheme.canvas,
                 DesktopTheme.sidebar,
+                DesktopTheme.grouped,
+                DesktopTheme.warningSurface,
                 DesktopTheme.surface,
                 DesktopTheme.elevated,
                 DesktopTheme.hover,
@@ -81,6 +83,10 @@ final class DesktopDesignSystemTests: XCTestCase {
                 for status in [DesktopTheme.success, DesktopTheme.warning, DesktopTheme.danger] {
                     XCTAssertGreaterThanOrEqual(try contrast(status, surface, appearance: appearance), 4.5, name.rawValue)
                 }
+            }
+            XCTAssertGreaterThanOrEqual(try contrast(DesktopTheme.warning, DesktopTheme.warningSurface, appearance: appearance), 4.5)
+            for icon in [DesktopTheme.accent, DesktopTheme.violet, DesktopTheme.mint, DesktopTheme.rose] {
+                XCTAssertGreaterThanOrEqual(try contrast(icon, DesktopTheme.surface, appearance: appearance), 3)
             }
             for fill in [DesktopTheme.primary, DesktopTheme.primaryHover, DesktopTheme.primaryPressed] {
                 XCTAssertGreaterThanOrEqual(try contrast(DesktopTheme.primaryInk, fill, appearance: appearance), 4.5)

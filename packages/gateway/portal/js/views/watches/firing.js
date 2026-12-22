@@ -411,7 +411,7 @@ export function WatchFiringRoute({ ownerId, firingId, recordId = null }) {
 
   return html`<div class="privacy-view">
     <${WatchBreadcrumbs} trail=${trail} />
-    ${state.loading ? html`<${Loading} label=${t("content.watches.firing.loading")} />` : null}
+    ${state.loading ? html`<${Loading} variant="detail" label=${t("content.watches.firing.loading")} />` : null}
     ${auditHref
       ? html`<p class="privacy-banner watch-firing-removed">${t("content.watches.firing.watchRemoved")}
           <a class="watch-link" href=${auditHref} onClick=${plainNavigation(auditHref)}>${t("content.watches.seeInAudit")}</a></p>`

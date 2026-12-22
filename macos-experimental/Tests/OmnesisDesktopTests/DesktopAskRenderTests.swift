@@ -89,6 +89,18 @@ final class DesktopAskRenderTests: XCTestCase {
         )
     }
 
+    func testSelectingAnotherConversationReplacesThePreviousTranscriptImmediately() async throws {
+        let chat = try await conversation(messages(#"[{"role":"user","parts":[{"kind":"text","text":"Previous question"}]}]"#))
+        chat.show(conversation: "another-thread", in: nil)
+        try await render(chat, name: "ask-history-loading") { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("chat-history-loading", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Previous question", in: view))
+            for id in ["chat-input", "chat-transcript", "chat-empty-title", "chat-evidence"] {
+                XCTAssertNil(try? DesktopAccessibilityDriver.element(id, in: view))
+            }
+        }
+    }
+
     func testLiveToolRowsMidAnswer() async throws {
         let chat =
             try await conversation(
@@ -112,6 +124,8 @@ final class DesktopAskRenderTests: XCTestCase {
         }
         chat.busy = true
         try await render(chat, name: "ask-live-tools") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ask-tool-activity", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("chat-working", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("messages received this week", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-stop", in: view))
         }
@@ -141,6 +155,7 @@ final class DesktopAskRenderTests: XCTestCase {
         ]
         """#))
         try await render(chat, name: "ask-answer-citations") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Answer from Omnesis", in: view))
             XCTAssertEqual(try DesktopAccessibilityDriver.element("chat-citations", in: view).accessibilityLabel(), "2 citations")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Nothing else asks for a reply.", in: view))
         }

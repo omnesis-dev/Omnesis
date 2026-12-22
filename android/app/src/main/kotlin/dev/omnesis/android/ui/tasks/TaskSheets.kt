@@ -59,7 +59,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.omnesis.android.designsystem.components.OmSpinner
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -400,9 +401,7 @@ fun TaskHistoryContent(
         Spacer(Modifier.height(OmSpacing.sm))
         val events = history.detail?.history.orEmpty()
         when {
-            history.loading -> Box(Modifier.fillMaxWidth().padding(OmSpacing.xl), contentAlignment = Alignment.Center) {
-                OmSpinner(Modifier.size(24.dp), color = c.textMuted, strokeWidth = 2.dp)
-            }
+            history.loading -> LoadingRows(style = LoadingStyle.List, count = 2)
             history.error != null -> Text(history.error, style = MaterialTheme.typography.bodyMedium, color = c.danger)
             events.isEmpty() -> Text("No changes recorded yet.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
             else -> events.forEachIndexed { index, event ->

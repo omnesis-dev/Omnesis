@@ -46,22 +46,21 @@ function fixture() {
     payloadBytes: 2048,
     applicationBytes: 3072,
     oldApplicationBytes: 4096,
-    backupBytes: 4096,
     freeBytes: 1024 ** 3,
   };
 }
-test("forward migrations require a backup and reserve download, immutable staging and backup headroom", () => {
+test("forward migrations reserve download and immutable staging space without a library copy", () => {
   expect(planDesktopUpdate(fixture())).toMatchObject({
     migration: true,
-    backupRequired: true,
-    requiredFreeBytes: 1024 + 2048 + 3072 + 4096 + 4096 + 512 * 1024 ** 2,
-    recovery: "resume-before-start-or-restore-backup-after-start",
+    backupRequired: false,
+    requiredFreeBytes: 1024 + 2048 + 3072 + 4096 + 512 * 1024 ** 2,
+    recovery: "resume-before-start-only",
   });
 });
 test("separate volumes must each fit their own update files and reserve", () => {
   const options = fixture();
   const reserve = 512 * 1024 ** 2;
-  const freeBytes = options.release.bytes + options.backupBytes + reserve;
+  const freeBytes = options.release.bytes + reserve;
   const separateCodeFreeBytes =
     options.payloadBytes + options.applicationBytes + options.oldApplicationBytes + reserve;
   const split = { ...options, freeBytes, separateCodeFreeBytes };
@@ -77,10 +76,10 @@ test("separate volumes must each fit their own update files and reserve", () => 
   }
 });
 
-test("no-migration updates still protect provider state through mandatory recovery backup", () => {
+test("no-migration updates also skip the automatic copy", () => {
   const options = fixture();
   options.candidate = metadata("1.2.3");
-  expect(planDesktopUpdate(options)).toMatchObject({ migration: false, backupRequired: true });
+  expect(planDesktopUpdate(options)).toMatchObject({ migration: false, backupRequired: false });
 });
 test("a candidate with another keyed migration list migrates although user_version is unchanged", () => {
   const options = fixture();
@@ -89,7 +88,7 @@ test("a candidate with another keyed migration list migrates although user_versi
     head: "2026-02-01-later-example",
     count: 2,
   });
-  expect(planDesktopUpdate(options)).toMatchObject({ migration: true, backupRequired: true });
+  expect(planDesktopUpdate(options)).toMatchObject({ migration: true, backupRequired: false });
 });
 test("metadata built from the core compatibility manifest is accepted", () => {
   const compat = buildCompatManifest({
@@ -160,10 +159,10 @@ test("low disk, missing measurements, and unsafe integer overflow refuse prepara
   const options = fixture();
   for (const changed of [
     { freeBytes: 1 },
-    { backupBytes: -1 },
+    { applicationBytes: -1 },
     { payloadBytes: 0 },
     { payloadBytes: Number.MAX_SAFE_INTEGER },
-    { backupBytes: Number.NaN },
+    { applicationBytes: Number.NaN },
   ]) {
     expect(() => planDesktopUpdate({ ...options, ...changed })).toThrow();
   }
@@ -179,7 +178,7 @@ test("current-application replacement permits only explicit distinct epochs with
   expect(planDesktopCurrentApplicationReplacement(options)).toMatchObject({
     source: "current-application",
     targetVersion: "1.2.2",
-    backupRequired: true,
+    backupRequired: false,
   });
   expect(() => planDesktopUpdate(options)).toThrow(
     expect.objectContaining({ code: "UPDATE_NOT_NEWER" }),

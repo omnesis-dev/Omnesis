@@ -48,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -104,6 +105,19 @@ fun PrivacyExchangeDetailScreen(
                 },
                 refresh = vm::refreshRunningExchange,
             )
+        }
+    }
+    // The running answer's transcript, followed while the screen is in front.
+    // It adds to the re-read above and never replaces it: a gateway with no
+    // feed to offer leaves that re-read as the only source.
+    val liveTaskId = vm.liveAnswerTaskId(state.exchanges)
+    LaunchedEffect(lifecycleOwner, liveTaskId) {
+        if (liveTaskId == null) {
+            vm.dropLiveAnswer()
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.followLiveAnswer(liveTaskId)
         }
     }
     val context = LocalContext.current
@@ -219,7 +233,7 @@ fun PrivacyExchangeDetailContent(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary)) {
             when {
-                state.loading -> LoadingView()
+                state.loading -> LoadingView(style = LoadingStyle.Detail)
                 state.error != null && state.conversation == null -> GatewayErrorView(
                     context = "load privacy activity",
                     error = state.error,
@@ -358,6 +372,7 @@ private fun PrivacyExchangeDetailBody(
                     onOpenPerson = onOpenPerson,
                     onOpenUrl = onOpenUrl,
                     catalog = catalog,
+                    liveTranscript = state.liveTranscript,
                 )
             }
         }
@@ -443,7 +458,7 @@ fun PrivacyApprovalContent(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary)) {
             when {
-                state.loading -> LoadingView()
+                state.loading -> LoadingView(style = LoadingStyle.Detail)
                 state.resolution != null -> Column(
                     Modifier.fillMaxSize().padding(OmSpacing.lg),
                     verticalArrangement = Arrangement.spacedBy(OmSpacing.md),

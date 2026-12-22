@@ -98,8 +98,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
             // A re-read keeps the request on screen; only the first read, with
             // nothing to show yet, is a loading screen.
             if loading, detail == nil {
-                ProgressView("Loading watch request…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingSkeleton(style: .detail, label: "Loading watch request…").page
             } else if let loadError, detail == nil {
                 GatewayErrorView(
                     context: "load the watch request",

@@ -16,6 +16,7 @@
 // decided on Settings → Devices, with every other device waiting for an OK.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { QrCanvas } from "../components/qr-canvas.js";
@@ -562,7 +563,7 @@ export function TailscaleView() {
       </p>
     </header>
     <${ErrorLine} error=${error} />
-    ${!state && !error && html`<${Waiting} hint>${t("access.tailscale.loading")}<//>`}
+    ${!state && !error && html`<${Loading} variant="cards" label=${t("access.tailscale.loading")} />`}
     ${state &&
     html`<div class="tailscale-panel">
         <div aria-live="polite">

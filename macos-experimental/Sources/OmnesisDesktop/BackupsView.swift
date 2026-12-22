@@ -237,7 +237,7 @@ struct DesktopBackupsView: View {
 
     private func downloadProgress(_ artifact: DesktopArtifact) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
-            ProgressView().controlSize(.small)
+            DesktopActivityIndicator().controlSize(.small)
             Text("Saving a copy… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file))")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             Spacer()
@@ -265,7 +265,7 @@ struct DesktopBackupsView: View {
         case .recoveryCopies:
             DesktopSettingsSubpage(
                 title: "Recovery copies",
-                subtitle: "Omnesis keeps protected copies on this Mac before updates and restores. They are separate from your backups."
+                subtitle: "This Mac keeps protected copies from earlier updates and from before restores. They are separate from your backups."
             ) {
                 DesktopRecoveryCopiesSection(context: context)
             }

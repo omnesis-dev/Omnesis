@@ -247,12 +247,6 @@ a.doc-item-author:hover {
   gap: 8px;
 }
 
-.doc-items-pending {
-  margin-bottom: 16px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
 /* The address names an item this document does not hold. */
 .doc-item-missing {
   margin: 0 0 16px;

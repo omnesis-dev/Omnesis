@@ -96,3 +96,34 @@ for (const [ua, preferred, fallback] of [
     await expect(page.locator("#install-guide")).toHaveAttribute("href", commands[fallback][1]);
   });
 }
+
+for (const automatic of [false, true]) {
+  test(`package setup follows the served installer (automatic: ${automatic})`, async ({ page }) => {
+    await page.route("**/*", (route) => route.abort());
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.setContent(
+      landing.replace(
+        'data-packages=""',
+        `data-packages="apt,brew,npm" ${automatic ? "data-source-flag" : ""} data-package-setup="${automatic ? "automatic" : "manual"}"`,
+      ),
+      { waitUntil: "domcontentloaded" },
+    );
+    await page.getByRole("tab", { name: "Manual" }).click();
+    const steps = page.locator("#install-prerequisite");
+    for (const key of ["apt", "brew", "npm", "source", "docker"] as const) {
+      await page.locator("#install-method").selectOption(key);
+      if (!automatic && key === "apt") {
+        await expect(steps).toBeVisible();
+        await expect(steps.getByRole("link")).toHaveAttribute("href", "/docs/install#apt");
+        await expect(steps).toContainText("sudo apt update");
+      } else await expect(steps).toBeHidden();
+      const expected =
+        automatic && key === "source"
+          ? source + " -s -- --source"
+          : automatic && key !== "docker"
+            ? source + " -s -- --method " + key
+            : commands[key][0];
+      await expect(page.locator("#install-pane-manual .install-text")).toHaveText(expected);
+    }
+  });
+}

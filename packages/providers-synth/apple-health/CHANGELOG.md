@@ -1,5 +1,19 @@
 # @omnesis/provider-apple-health-synth
 
+## 0.10.1
+
+### Patch Changes
+
+- @omnesis/providers-synth-common@0.10.1
+  - @omnesis/source-sdk@0.10.1
+
+## 0.10.0
+
+### Patch Changes
+
+- @omnesis/providers-synth-common@0.10.0
+  - @omnesis/source-sdk@0.10.0
+
 ## 0.9.0
 
 ### Patch Changes

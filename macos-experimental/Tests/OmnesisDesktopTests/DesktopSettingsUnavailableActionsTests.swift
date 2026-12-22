@@ -53,17 +53,24 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
     func testAnUpdateWithoutTheRuntimesConfirmationOffersNoStepAndNoEmptyMenu() async throws {
         let store = try store(phase: "ready")
         let valid = String(repeating: "a", count: 64)
-        let cases: [(String?, String, Bool)] = [(valid, "valid", true), ("not-a-confirmation", "invalid", false), (nil, "missing", false)]
-        for (confirmation, label, offered) in cases {
+        let cases: [(String?, String?, String, Bool, Bool)] = [
+            (valid, "snapshot", "legacy", true, true),
+            (valid, "none", "forward-only", true, false),
+            (valid, nil, "unknown-recovery", true, false),
+            ("not-a-confirmation", "snapshot", "invalid", false, false),
+            (nil, "snapshot", "missing", false, false),
+        ]
+        for (confirmation, recovery, label, canFinish, canGoBack) in cases {
             let field = confirmation.map { #","confirmationId":"\#($0)""# } ?? ""
+            let policy = recovery.map { #","recovery":"\#($0)""# } ?? ""
             store.update = try Self.decode(DesktopUpdatePresentation.self, """
             {"kind":"desktopUpdate","phase":"candidate-started","currentVersion":"1.0.0","targetVersion":"1.1.0",
-             "message":"Check the new version."\(field)}
+             "message":"Check the new version."\(field)\(policy)}
             """)
             try await render(DesktopUpdatesView(loadStatus: false), store: store, name: "updates-\(label)") { view in
                 let shown = try self.identifiers(in: view)
-                XCTAssertEqual(shown.contains("update-primary"), offered)
-                XCTAssertEqual(shown.contains("update-actions"), offered, "The go-back menu exists only when its one entry can act")
+                XCTAssertEqual(shown.contains("update-primary"), canFinish)
+                XCTAssertEqual(shown.contains("update-actions"), canGoBack, "The go-back menu exists only when its one entry can act")
             }
         }
     }
@@ -108,6 +115,28 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
                 let ids = try self.identifiers(in: view)
                 XCTAssertEqual(ids.contains("settings-restart"), name != "laptop", "A laptop gets no restart row in Settings")
                 XCTAssertEqual(ids.contains("settings-users-and-groups"), offersUsers)
+            }
+        }
+    }
+
+    func testStoragePreviewShowsBothSidesOfTheCutoffAndKeepsThePartialMonthSeparate() async throws {
+        let store = try store(phase: "ready")
+        let snapshot = try Self.decode(DesktopStorageSnapshot.self, """
+        {"pressure":{"state":"normal"},"policy":{},"cleanupJobs":[],"retention":[],
+         "logical":{"sources":[{"sourceId":"notes","payloadBytes":6000000,"months":[
+         {"month":"2026-01","payloadBytes":3000000},{"month":"2026-02","payloadBytes":1000000},
+         {"month":"2026-03","payloadBytes":2000000}]}]}}
+        """)
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-03-15T12:00:00Z"))
+        let preview = snapshot.retentionPreview(sourceId: "notes", days: 30, now: now)
+        let view = DesktopRetentionPreview(preview: preview, current: "Keep everything", days: 30)
+        try await render(view.padding(24), store: store, name: "storage-preview") { hosting in
+            for label in ["Keep the last 30 days", "Estimated removal", "Uncertain", "Storage by month"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(label, in: hosting), label)
+            }
+            for size: Int64 in [1_000_000, 2_000_000, 3_000_000] {
+                let text = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: hosting), text)
             }
         }
     }

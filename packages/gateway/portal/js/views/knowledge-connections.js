@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getKnowledgeConnections, getDocumentSummariesBulk } from "../api.js";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
@@ -126,7 +127,7 @@ export function KnowledgeConnections({ node, references = {} }) {
           </section>`,
       )}
     </div>`}
-    ${state.loading && html`<p role="status">${t("content.knowledge.loadingConnections")}</p>`}
+    ${state.loading && html`<${Loading} variant="compact" label=${t("content.knowledge.loadingConnections")} />`}
     ${!state.loading &&
     !state.error &&
     !visible.length &&

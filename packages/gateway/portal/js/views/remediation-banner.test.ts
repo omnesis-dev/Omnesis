@@ -4,10 +4,12 @@
 import { describe, expect, test } from "vitest";
 // @ts-expect-error — sibling .js module, no .d.ts in the portal tree.
 import { RemediationCard } from "./remediation-banner.js";
+// @ts-expect-error — portal modules are plain JS.
+import { setSourceMeta } from "../lib/format.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function collectText(vnode: any): string {
-  if (vnode == null || typeof vnode === "boolean") return "";
+  if (vnode == null || typeof vnode === "boolean" || vnode.props?.["aria-hidden"] === "true") return "";
   if (Array.isArray(vnode)) return vnode.map(collectText).join("");
   if (typeof vnode === "string" || typeof vnode === "number") return String(vnode);
   if (typeof vnode.type === "function") return collectText(vnode.type(vnode.props));
@@ -40,6 +42,48 @@ describe("RemediationCard", () => {
     expect(text).toContain("Add the executable.");
     expect(text).toContain("Restart the collector.");
     expect(text).toContain("/opt/example/bin/node");
+  });
+
+  test("keeps only the required action and target device visible until expanded", () => {
+    const card = RemediationCard({
+      group: {
+        deviceId: "desk",
+        affectedSourceIds: ["files:work"],
+        remediation: { summary: "Grant access", steps: ["Open Settings."] },
+      },
+      deviceName: "Studio",
+    });
+    expect(card.type).toBe("details");
+    expect(card.props.open).toBeFalsy();
+    const [heading, explanation] = card.props.children;
+    expect(heading.type).toBe("summary");
+    expect(collectText(heading)).toBe("Grant access on Studio");
+    expect(collectText(explanation)).toContain("Open Settings.");
+  });
+
+  test("keeps one icon per distinct source image in the summary, with every account still listed", () => {
+    setSourceMeta({
+      letters: { icon: "/letters.png", label: "Letters" },
+      "files:one": { icon: "/folder.png", label: "Folder" },
+    });
+    try {
+      const card = RemediationCard({
+        group: {
+          deviceId: "desk",
+          affectedSourceIds: ["letters:a", "letters:b", "files:one"],
+          remediation: { summary: "Grant access", steps: ["Open Settings."] },
+        },
+        deviceName: "Studio",
+      });
+      const [heading, explanation] = card.props.children;
+      const [marks] = heading.props.children;
+      expect(marks.map((mark: any) => mark.props.children.props.src)).toEqual(["/letters.png", "/folder.png"]);
+      expect(collectText(heading)).toBe("Grant access on Studio");
+      expect(collectText(explanation)).toContain("3 sources waiting:");
+      expect(collectText(explanation)).toContain("Letters, Letters, Folder");
+    } finally {
+      setSourceMeta({});
+    }
   });
 
   test("omits the executable and the restart when the remedy has neither", () => {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { formatDate, formatTime, formatNumber } from "../lib/locale-format.js";
 import { annotationLifecycle } from "./knowledge-annotation-state.js";
@@ -118,7 +119,7 @@ export function KnowledgeReviewDecisions({ node }) {
   return html`<section class="kn-review-decisions" aria-label=${t("brain.library.reviewDecisions")}>
     <h3>${t("brain.library.reviewDecisions")}</h3>
     <p class="kn-caption">${t("brain.library.historicalJudgements")}</p>
-    ${state.loading ? html`<p role="status">${t("brain.library.loadingReviewDecisions")}</p>` : state.error ? html`<p role="alert">${t("brain.library.reviewDecisionsError", { error: state.error })}<button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.library.retryReviewDecisions")}</button></p>` : html`<${DecisionList} decisions=${state.data?.items ?? []} layout="full" showSubject=${false} emptyText=${t("brain.library.noReviewJudgements")} />${state.data?.truncated && html`<p class="kn-caption">${t("brain.library.additionalChecks")}</p>`}`}
+    ${state.loading ? html`<${Loading} variant="compact" label=${t("brain.library.loadingReviewDecisions")} />` : state.error ? html`<p role="alert">${t("brain.library.reviewDecisionsError", { error: state.error })}<button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.library.retryReviewDecisions")}</button></p>` : html`<${DecisionList} decisions=${state.data?.items ?? []} layout="full" showSubject=${false} emptyText=${t("brain.library.noReviewJudgements")} />${state.data?.truncated && html`<p class="kn-caption">${t("brain.library.additionalChecks")}</p>`}`}
   </section>`;
 }
 

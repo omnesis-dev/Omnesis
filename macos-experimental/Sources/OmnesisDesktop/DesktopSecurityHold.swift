@@ -63,7 +63,7 @@ struct DesktopSecurityHoldPage: View {
                     confirming = true
                 } label: {
                     HStack(spacing: DesktopDesignTokens.Space.small) {
-                        if working { ProgressView().controlSize(.small) }
+                        if working { DesktopActivityIndicator().controlSize(.small) }
                         Text("Go back to automatic approval")
                     }
                 }

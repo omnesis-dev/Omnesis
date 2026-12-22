@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.NoticeButton
 import dev.omnesis.android.designsystem.components.NoticeGroup
@@ -153,7 +154,7 @@ fun SourcesContent(
         },
     ) { padding ->
         when (state) {
-            Loadable.Loading -> LoadingView(Modifier.padding(padding))
+            Loadable.Loading -> LoadingView(Modifier.padding(padding), style = LoadingStyle.Cards)
             is Loadable.Error -> GatewayErrorView(
                 context = "load sources",
                 error = state.throwable,

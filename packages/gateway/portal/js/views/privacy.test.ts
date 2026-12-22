@@ -667,15 +667,15 @@ describe("the activity feed", () => {
     );
   });
 
-  test("an OAuth caller is drawn with its app's logo, as the Access page draws it", () => {
+  test("the coding client uses the Anthropic mark in the feed, review and exchange", () => {
     const appAsked = {
       ...SHARED_EXCHANGE,
       externalAgent: { displayName: "Research helper", source: "principal", clientName: "claude code" },
     };
-    const logos = (nodes: { tag?: unknown; props?: Record<string, unknown> }[]) =>
-      nodes.filter((node) => node.tag === "img").map((node) => node.props?.src);
-    const claude = "/portal/img/agents/claude.svg";
-    expect(logos(expandToHostNodes(PrivacyFeedRow({ exchange: appAsked })))).toEqual([claude]);
+    const logos = (nodes: { class?: string; props?: Record<string, unknown> }[]) =>
+      nodes.filter((node) => node.class === "provider-icon").map((node) => node.props?.style);
+    const anthropic = expect.stringContaining("/model-logos/anthropic.svg");
+    expect(logos(expandToHostNodes(PrivacyFeedRow({ exchange: appAsked })))).toEqual([anthropic]);
     expect(
       logos(
         expandToHostNodes(
@@ -686,11 +686,11 @@ describe("the activity feed", () => {
           }),
         ),
       ),
-    ).toEqual([claude]);
+    ).toEqual([anthropic]);
     const spineNodes = expandToHostNodes(
       PrivacyExchangeSpine({ exchange: appAsked, events: AUDIT_EVENTS }),
     );
-    expect(logos(spineNodes)).toEqual([claude]);
+    expect(logos(spineNodes)).toEqual([anthropic]);
     expect(spineNodes.map((node) => String(node.class ?? ""))).not.toContain(
       "privacy-glyph privacy-glyph--external",
     );
@@ -1136,6 +1136,68 @@ describe("the exchange spine", () => {
     expect(text).toContain("Agent transcript");
     expect(text).not.toContain("Check the fictional schedule.");
     expect(text).toContain("The fictional review is Thursday.");
+  });
+
+  test("shows the attempt still running under the draft, open, after the stored ones", () => {
+    const running = { status: "running", outcome: "checking", draftAnswer: null, sharedAnswer: null };
+    const live = {
+      provider: "synthetic-provider",
+      model: "synthetic-model",
+      omittedParts: 0,
+      messages: [
+        { role: "user", parts: [{ kind: "text", text: "When is the fictional review?" }] },
+        { role: "assistant", parts: [
+          { kind: "tool_use", toolCallId: "tool-1", tool: "search_documents", args: { query: "fictional review" } },
+        ] },
+      ],
+    };
+    const nodes = expandToHostNodes(PrivacyExchangeSpine({
+      exchange: { ...SHARED_EXCHANGE, ...running },
+      events: AUDIT_EVENTS,
+      liveTranscript: live,
+    }));
+    const text = allText(nodes);
+    expect(text).toContain("Agent transcript");
+    expect(text).toContain("Attempt 1 · synthetic-provider / synthetic-model");
+    expect(text).toContain("running");
+    expect(text).toContain("When is the fictional review?");
+    // The search has not returned: that is not the same as returning nothing.
+    expect(text).toContain("fictional review");
+    expect(text).not.toContain("No result");
+    const attempts = nodes.filter((node) => node.class === "privacy-agent-transcript");
+    expect(attempts.map((node) => node.props.open)).toEqual([true]);
+
+    // Before the turn reaches its model there is nothing to name or show yet.
+    const waiting = allText(expandToHostNodes(PrivacyExchangeSpine({
+      exchange: { ...SHARED_EXCHANGE, ...running },
+      events: AUDIT_EVENTS,
+      liveTranscript: { provider: null, model: null, omittedParts: 0, messages: [] },
+    })));
+    expect(waiting).toContain("Waiting for the first step.");
+    expect(waiting).not.toContain("null");
+
+    // A stored attempt keeps its number and closes; the running one follows it.
+    const second = expandToHostNodes(PrivacyExchangeSpine({
+      exchange: {
+        ...SHARED_EXCHANGE,
+        ...running,
+        agentTraces: [{
+          attempt: 1, provider: "synthetic-provider", model: "synthetic-model",
+          sessionId: "session-example-1", terminalStopReason: "error", messages: [],
+        }],
+      },
+      events: AUDIT_EVENTS,
+      liveTranscript: live,
+    }));
+    expect(allText(second)).toContain("Agent transcripts");
+    expect(allText(second)).toContain("Attempt 2 · synthetic-provider / synthetic-model");
+    expect(second.filter((node) => node.class === "privacy-agent-transcript")
+      .map((node) => node.props.open)).toEqual([false, true]);
+
+    // An exchange that is no longer running shows no live attempt.
+    expect(allText(expandToHostNodes(PrivacyExchangeSpine({
+      exchange: SHARED_EXCHANGE, events: AUDIT_EVENTS, liveTranscript: live,
+    })))).not.toContain("When is the fictional review?");
   });
 
   test("keeps original attempt numbers and explains incomplete bounded transcripts", () => {

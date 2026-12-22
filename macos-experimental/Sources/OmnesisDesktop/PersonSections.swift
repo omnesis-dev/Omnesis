@@ -44,35 +44,60 @@ struct DesktopPersonMergedFromList: View {
     let open: (String, String) -> Void
 
     var body: some View {
-        DesktopSection(title: "Merged into this person",
-                       footnote: "Each was a separate person before. Open one to see its own record.") {
-            DesktopRowList(items: merged) { entry in
-                DesktopListRow(
-                    title: entry.canonicalName, detail: Self.detail(entry, source: store.sourceIdentity),
-                    art: nil, action: { open(entry.id, entry.canonicalName) }
-                ) {
-                    HStack(spacing: 4) {
-                        ForEach(Self.sources(entry, source: store.sourceIdentity), id: \.type) { source in
-                            DesktopIdentityIcon(art: source.art, size: 16).help(source.name)
-                        }
+        let count = merged.count.formatted()
+        DesktopSection(title: merged.count == 1 ? "1 person merged into this profile" : "\(count) people merged into this profile") {
+            Text("Their aliases, documents and interactions are included here.")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            VStack(spacing: 6) {
+                ForEach(merged) { entry in
+                    DesktopMergedProfileRow(entry: entry, sources: Self.sources(entry, catalog: store.sourceArtwork.catalog)) {
+                        open(entry.id, entry.canonicalName)
                     }
                 }
-                .accessibilityIdentifier("person-merged-from-" + entry.id)
             }
         }
         .accessibilityIdentifier("person-merged-from")
     }
 
-    static func sources(_ entry: MergedFromPerson, source: (String) -> DesktopSourceIdentity) -> [DesktopSourceIdentity] {
+    static func sources(_ entry: MergedFromPerson, catalog: DesktopSourceCatalog) -> [DesktopSourceIdentity] {
         var seen = Set<String>()
-        return entry.sourceIds.map(source).filter { seen.insert($0.type).inserted }
+        return entry.sourceIds.map { catalog.identity(sourceId: $0) }
+            .filter { $0.art.image != nil && seen.insert($0.type).inserted }
     }
+}
 
-    /// "maya@example.com, +1 555 010 0101 · merged 3 days ago".
-    static func detail(_ entry: MergedFromPerson, source: (String) -> DesktopSourceIdentity) -> String {
-        let aliases = entry.aliases.filter { $0.aliasType != "name" }.prefix(2).map(\.alias)
-        let when = DesktopFriendlyDate.relative(DesktopFriendlyDate.parse(entry.appliedAt)).map { "merged \($0)" }
-        return (Array(aliases) + [when].compactMap { $0 }).joined(separator: " · ")
+private struct DesktopMergedProfileRow: View {
+    let entry: MergedFromPerson
+    let sources: [DesktopSourceIdentity]
+    let open: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 9) {
+                DesktopAvatar(name: entry.canonicalName, size: 22).accessibilityHidden(true)
+                Text(verbatim: entry.canonicalName).font(DesktopDesignTokens.Typography.secondary.weight(.semibold))
+                    .foregroundStyle(DesktopTheme.accent).underline(hovered).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 4) {
+                    ForEach(sources, id: \.type) { source in
+                        DesktopIdentityIcon(art: source.art, size: 14).help(source.name)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let date = DesktopFriendlyDate.parse(entry.appliedAt) {
+                    Text("Merged \(date.formatted(.dateTime.month(.abbreviated).day().year()))")
+                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(hovered ? DesktopTheme.hover : DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hovered ? DesktopTheme.accent : DesktopTheme.border))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(([entry.canonicalName] + sources.map(\.name)).joined(separator: " · "))
+        .accessibilityIdentifier("person-merged-from-" + entry.id)
     }
 }
 
@@ -100,7 +125,7 @@ struct DesktopPersonRuleList: View {
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.medium)
                 if actions.isWorking(rule.id) {
-                    ProgressView().controlSize(.small).accessibilityLabel("Working")
+                    DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Working")
                 } else {
                     Button(DesktopMergeRuleText.action(rule)) { confirming = rule }
                         .buttonStyle(DesktopButtonStyle())
@@ -134,32 +159,5 @@ struct DesktopPersonRuleList: View {
         if let reason = rule.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty { parts.append(reason) }
         if let date = DesktopFriendlyDate.short(DesktopFriendlyDate.parse(rule.createdAt)) { parts.append(date) }
         return parts.joined(separator: " · ")
-    }
-}
-
-/// How often the owner and this person write to each other, recently and over all time.
-struct DesktopPersonInteractionSection: View {
-    let interaction: DesktopInteraction
-
-    var body: some View {
-        DesktopSection(title: "Interaction",
-                       footnote: "Scores weigh how much you exchange with each other. Recent weighs newer exchanges more: one a year old counts half.") {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                DesktopInspectorField(label: "Exchanges", value: Self.counts(interaction))
-                if let recent = DesktopInteraction.line(interaction.recent) {
-                    DesktopInspectorField(label: "Recent", value: recent)
-                }
-                if let lifetime = DesktopInteraction.line(interaction.lifetime) {
-                    DesktopInspectorField(label: "All time", value: lifetime)
-                }
-            }
-            .padding(.horizontal, DesktopDesignTokens.Space.medium)
-        }
-        .accessibilityIdentifier("person-interaction")
-    }
-
-    /// "12 in · 8 out": documents from them to you, and from you to them.
-    static func counts(_ interaction: DesktopInteraction) -> String {
-        "\(interaction.inboundCount.formatted()) in · \(interaction.outboundCount.formatted()) out"
     }
 }

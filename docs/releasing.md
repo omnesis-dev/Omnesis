@@ -1005,7 +1005,10 @@ gateway and collector as an unprivileged user.
 
 The npm package contains no native payload or install hooks. On first use it
 selects a release archive by platform, verifies its length and SHA-256, then
-unpacks it atomically under `~/.local/share/omnesis/npm`. Every invoking user
+unpacks it atomically under `~/.local/share/omnesis/npm`. If the user's own
+`~/.local` or `~/.local/share` allows group writes, the launcher uses a private
+`~/.omnesis-npm` directory instead. Once created, that directory takes precedence
+so service restarts can reuse the runtime offline. Every invoking user
 needs a supported Node, system tar and enough space for that copy. A new
 launcher path, Node path or runtime digest selects a separate copy. Older
 copies can still be in use by services. To seed a disconnected machine, copy

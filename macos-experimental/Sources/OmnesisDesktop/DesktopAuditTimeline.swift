@@ -1,8 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import AppKit
 import Omnesis
 import SwiftUI
+
+/// Native menu items use the intrinsic image dimensions, ignoring a SwiftUI frame.
+/// Size a copy so the timeline and detail views keep their original artwork.
+@MainActor
+func auditMenuImage(_ art: DesktopIdentityArt) -> NSImage? {
+    guard let source = art.image, let original = DesktopIdentityImageCache.image(for: source),
+          let icon = original.copy() as? NSImage else { return nil }
+    let longest = max(original.size.width, original.size.height)
+    guard longest > 0 else { return nil }
+    icon.size = NSSize(width: original.size.width * 16 / longest, height: original.size.height * 16 / longest)
+    icon.isTemplate = art.template
+    return icon
+}
 
 /// What the Audit page shows of the timeline: the pinned items still waiting for the owner, and
 /// the rest narrowed as the controls ask, as the portal's Audit timeline does.
@@ -61,7 +75,9 @@ struct DesktopAuditView: View {
     /// current library connection.
     private let fixed: AuditTimelineModel?
     @State private var made: AuditTimelineModel?
+    @State private var madeFor: UInt64?
     @State private var filter = AuditTimelineFilter()
+    @State private var openedContext: DesktopAPIContext?
     @State private var openedExchange: PrivacyExchangePresentation?
     @State private var openedSession: DirectAuditSessionSummary?
     @State private var openedReview: PrivacySubscriptionApprovalSummary?
@@ -75,7 +91,7 @@ struct DesktopAuditView: View {
     }
 
     private var timeline: AuditTimelineModel? {
-        fixed ?? made
+        fixed ?? (madeFor == store.apiContextEpoch ? made : nil)
     }
 
     var body: some View {
@@ -95,7 +111,12 @@ struct DesktopAuditView: View {
                 DesktopLoadingRows(count: 5)
             }
         }
-        .desktopPage(item: $openedExchange) { exchange in DesktopAuditExchangeView(exchange: exchange).environment(store) }
+        .desktopPage(item: $openedExchange, onDismiss: {
+            openedContext = nil
+            if !lookingBack { refresh(reset: false) }
+        }) { exchange in
+            DesktopAuditExchangeView(exchange: exchange, context: openedContext).environment(store)
+        }
         .desktopPage(item: $openedSession, onDismiss: { refresh(reset: false) }) { session in
             DesktopDirectSessionView(session: session).environment(store)
         }
@@ -110,15 +131,27 @@ struct DesktopAuditView: View {
             if let context = store.apiContext { await DesktopAssistantMarks.shared.load(context) }
         }
         .task(id: store.apiContextEpoch) {
-            guard fixed == nil, let context = store.apiContext else { return }
-            let api = context.api
-            let model = AuditTimelineModel(loaders: .gateway(
-                privacy: DesktopApprovalCenter.privacy(api),
-                watches: DesktopApprovalCenter.watches(api),
-                watchesEnabled: store.approvals.features.watches
-            ))
-            made = model
-            lookingBack = false
+            guard fixed == nil else { return }
+            guard let context = store.apiContext else {
+                made = nil
+                madeFor = nil
+                return
+            }
+            // Returning from detail must keep the selected page of history and its loaded rows.
+            let model: AuditTimelineModel
+            if let made, madeFor == context.id {
+                model = made
+            } else {
+                model = AuditTimelineModel(loaders: .gateway(
+                    privacy: DesktopApprovalCenter.privacy(context.api),
+                    watches: DesktopApprovalCenter.watches(context.api),
+                    watchesEnabled: store.approvals.features.watches
+                ))
+                made = model
+                madeFor = context.id
+                filter = AuditTimelineFilter()
+                lookingBack = false
+            }
             while !Task.isCancelled, context.isCurrent {
                 if !lookingBack { await model.refresh() }
                 let inFlight = model.exchanges.contains { $0.outcome == .checking || $0.outcome == .needsReview || $0.outcome == .ready }
@@ -135,6 +168,7 @@ struct DesktopAuditView: View {
                let held = store.approvals.answers.first(where: { $0.id == id }) {
                 openedHeld = held
             } else {
+                openedContext = store.apiContext
                 openedExchange = exchange
             }
         case .direct(let session): openedSession = session
@@ -173,10 +207,10 @@ struct DesktopAuditTimelineContent: View {
         let window = timeline.window(for: kind)
         let rows = DesktopAuditFeed.entries(window, filter: narrowing)
         let waiting = DesktopAuditFeed.waiting(timeline)
+        controls
         if !timeline.isLoaded(kind) {
             DesktopLoadingRows(count: 5)
         } else {
-            controls
             failures
             if !waiting.isEmpty {
                 DesktopSection(title: "Waiting for you") {
@@ -208,6 +242,7 @@ struct DesktopAuditTimelineContent: View {
     @ViewBuilder
     private var controls: some View {
         let agents = timeline.agents
+        let marks = agentMarks
         HStack(spacing: DesktopDesignTokens.Space.small) {
             if timeline.kinds.count > 1 {
                 Picker("Show", selection: Binding(get: { kind }, set: { filter.kind = $0 })) {
@@ -221,7 +256,13 @@ struct DesktopAuditTimelineContent: View {
                     Button("All assistants") { filter.agent = nil }
                     Divider()
                     ForEach(agents, id: \.self) { name in
-                        Button { filter.agent = name } label: { Text(name) }
+                        Button { filter.agent = name } label: {
+                            if let art = marks[name], let icon = auditMenuImage(art) {
+                                Label { Text(name) } icon: { Image(nsImage: icon) }
+                            } else {
+                                Text(name)
+                            }
+                        }
                     }
                 } label: {
                     Label(filter.agent ?? "All assistants", systemImage: "person.crop.circle")
@@ -241,9 +282,31 @@ struct DesktopAuditTimelineContent: View {
         }
     }
 
+    private var agentMarks: [String: DesktopIdentityArt] {
+        var marks: [String: DesktopIdentityArt] = [:]
+        for source in timeline.sources {
+            for entry in timeline.stream(source).entries where marks[entry.agent] == nil {
+                let art: DesktopIdentityArt
+                switch entry.value {
+                case .answer(let exchange): art = DesktopAssistantBrand.art(for: exchange.externalAgent)
+                case .direct(let session): art = DesktopAssistantBrand.art(for: session.clientName)
+                case .review(let approval): art = DesktopAssistantBrand.art(for: approval.integration)
+                case .activity(let item): art = DesktopAssistantBrand.art(for: item.connection.externalAgent)
+                }
+                if art.image != nil { marks[entry.agent] = art }
+            }
+        }
+        return marks
+    }
+
     private var failures: some View {
         ForEach(timeline.activeSources(for: kind).filter { timeline.stream($0).error != nil }, id: \.self) { source in
-            DesktopInlineFailure(message: "Your \(Self.label(source)) could not be read. They will be tried again shortly.")
+            HStack {
+                DesktopInlineFailure(message: "Your \(Self.label(source)) could not be read.")
+                DesktopActionButton(title: "Retry", workingTitle: "Retrying…") {
+                    await timeline.refresh(source)
+                }
+            }
         }
     }
 
@@ -274,7 +337,7 @@ struct DesktopAuditTimelineContent: View {
         let loading = window.next.contains { timeline.stream($0).loadingMore }
         return Button { loadOlder(kind) } label: {
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                if loading { ProgressView().controlSize(.small) }
+                if loading { DesktopActivityIndicator().controlSize(.small) }
                 Text(loading ? "Loading older activity…" : "Load Older Activity")
             }
         }
@@ -316,7 +379,8 @@ struct DesktopAuditEntryRow: View {
         case .answer(let exchange):
             DesktopListRow(
                 title: exchange.question,
-                detail: line([showsKind ? "Answer" : nil, exchange.externalAgent.displayName, privacyFeedFiringDetail(exchange)]),
+                detail: line([showsKind ? "Answer" : nil, externalAgentNarrativeName(exchange.externalAgent),
+                              privacyExternalAgentFacts(exchange.externalAgent).connection, privacyFeedFiringDetail(exchange)]),
                 art: DesktopAssistantBrand.art(for: exchange.externalAgent),
                 status: DesktopAuditOutcome.status(exchange.outcome),
                 action: action

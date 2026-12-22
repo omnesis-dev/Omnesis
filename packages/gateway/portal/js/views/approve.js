@@ -6,6 +6,7 @@
 // is the credential, and the gateway checks it for exactly this request, device and code.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { t, tRich } from "../lib/i18n.js";
 import { loadDeviceKey } from "../lib/device-key-store.js";
@@ -75,7 +76,7 @@ export function ApproveView({
         state === "missing"
           ? html`<p class="login-subtitle">${t("content.approve.missing")}</p>`
           : state === "loading"
-            ? html`<p class="login-subtitle" role="status">${t("content.approve.loading")}</p>`
+            ? html`<${Loading} variant="detail" label=${t("content.approve.loading")} />`
             : state === "approved"
               ? html`<p class="login-subtitle" role="status">${t("content.approve.approved", { name: request.name })}</p>`
               : html`

@@ -13,6 +13,13 @@ struct AskComposer: View {
     var focus: FocusState<Bool>.Binding
     var placeholder = "Ask Omnesis…"
 
+    private var landing: Bool { !chat.hasTranscript && !chat.opening && !chat.needsModel }
+    private var fieldBorder: Color {
+        if contrast == .increased { return focus.wrappedValue ? DesktopTheme.focusRing : DesktopTheme.strongBorder }
+        if landing, !focus.wrappedValue { return DesktopTheme.accent.opacity(0.26) }
+        return focus.wrappedValue ? DesktopTheme.focusRing : DesktopTheme.border
+    }
+
     private var controls: ConversationControls? {
         chat.engine.presentedConversationControls
     }
@@ -45,7 +52,7 @@ struct AskComposer: View {
                         .onSubmit { submit() }
                         .focused(focus)
                         .accessibilityLabel("Message to Omnesis")
-                        .frame(minHeight: 32, alignment: .center)
+                        .frame(minHeight: landing ? 52 : 32, alignment: landing ? .topLeading : .leading)
                         .accessibilityIdentifier("chat-input")
                     if chat.busy {
                         if chat.acceptsFollowUp, !question.isEmpty {
@@ -77,10 +84,11 @@ struct AskComposer: View {
                 }
             }
             .padding(DesktopDesignTokens.Space.regular)
-            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.composer))
+            .background(landing ? DesktopTheme.Landing.composer : DesktopTheme.elevated,
+                        in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.composer))
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.composer).strokeBorder(
-                focus.wrappedValue ? DesktopTheme.focusRing : contrast == .increased ? DesktopTheme.strongBorder : DesktopTheme.border,
-                lineWidth: focus.wrappedValue || contrast == .increased ? 2 : 1
+                fieldBorder,
+                lineWidth: (focus.wrappedValue && !landing) || contrast == .increased ? 2 : 1
             ))
             .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
         }

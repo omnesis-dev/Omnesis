@@ -180,7 +180,12 @@ final class DesktopSourceSettingsFlow {
         memberIds = members
         // Collector settings come from the selected collector's own description of the source type; a
         // type no collector describes has none, and its state and lifecycle still load.
-        if !policy.canRepair(selected) || descriptor == nil {
+        // A companion app can have a catalog entry without running a collector. Asking a
+        // browser or phone for a collector descriptor would turn a healthy source into an error.
+        let collector = roster.contains { $0.id == selected && $0.collects }
+        if !policy.canRepair(selected) || descriptor == nil || !collector {
+            selectedDescriptor = nil
+            descriptorDeviceId = nil
             snapshot = global
             selectedDeviceId = selected
             descriptorReady = false

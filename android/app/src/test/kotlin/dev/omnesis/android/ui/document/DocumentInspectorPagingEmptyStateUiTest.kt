@@ -6,6 +6,7 @@ package dev.omnesis.android.ui.document
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.DocumentDetail
@@ -63,6 +64,7 @@ class DocumentInspectorPagingEmptyStateUiTest {
             bundle.value = emptyBundle().copy(graphLoading = true)
         }
         assertNoDefinitiveEmpty()
+        compose.onNodeWithContentDescription("Loading connections…").assertIsDisplayed()
 
         compose.runOnIdle {
             bundle.value = emptyBundle().copy(
@@ -70,6 +72,7 @@ class DocumentInspectorPagingEmptyStateUiTest {
             )
         }
         assertNoDefinitiveEmpty()
+        compose.onNodeWithContentDescription("Loading connections…").assertDoesNotExist()
 
         compose.runOnIdle {
             bundle.value = emptyBundle()

@@ -215,9 +215,7 @@ struct TaskJournalPage: View {
             )
             .frame(minHeight: GatewayErrorView.minScrollHeight)
         } else if page.tasks.isEmpty, page.loading || !page.loaded {
-            ProgressView()
-                .tint(Theme.accent)
-                .frame(maxWidth: .infinity, minHeight: 200)
+            LoadingSkeleton(style: .list)
         } else if TaskJournal.sections(for: view, tasks: page.tasks).isEmpty {
             TaskEmptyState(view: view)
         } else {
@@ -399,8 +397,7 @@ private struct TaskEmptyState: View {
     .environment(AppStore.preview())
 }
 
-// A page beside the one on screen before its read-ahead lands: a spinner,
-// never the empty state, which would claim the view holds nothing.
+// A page beside the one on screen shows placeholder rows until its read-ahead lands.
 @available(iOS 17.0, *)
 #Preview("Journal page — not yet read") {
     TaskJournalPage(

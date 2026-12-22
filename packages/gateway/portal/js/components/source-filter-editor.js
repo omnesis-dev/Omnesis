@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "./loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
@@ -96,7 +97,7 @@ export function SourceFilterEditor({
   const preparation = html`<div class="filter-preparation">
     ${!connected ? profileNotice : fields.error
       ? html`<div class="source-filter-count-error" role="status"><p>${fields.error}</p><button type="button" class="btn-secondary" onClick=${fields.reload}>${retryCountsLabel()}</button></div>`
-      : !editor ? html`<p role="status">${t("filters.common.loading")}</p>` : profileNotice}
+      : !editor ? html`<${Loading} variant="compact" label=${t("filters.common.loading")} />` : profileNotice}
     ${waiting.map((group) => html`<section class="source-filter-field-state" key=${group.key} aria-label=${group.name}>
       <${FilterFieldState} source=${source} state=${group.state} starting=${resync.starting} error=${resync.error} onResync=${() => setConfirming(true)} confirming=${confirming} onCancel=${() => setConfirming(false)} onConfirm=${() => startResync()} />
     </section>`)}

@@ -18,14 +18,14 @@ struct DesktopChecklistRow<Action: View>: View {
         HStack(alignment: .center, spacing: DesktopDesignTokens.Space.medium) {
             Group {
                 if kind == .working {
-                    ProgressView().controlSize(.small)
+                    DesktopActivityIndicator().controlSize(.small)
                 } else {
                     Image(systemName: kind.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(kind.color)
                 }
             }.frame(width: 20, height: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                    .foregroundStyle(kind == .working ? DesktopTheme.secondary : DesktopTheme.ink)
+                Text(title).font(DesktopDesignTokens.Typography.body.weight(kind == .working ? .regular : .medium))
+                    .foregroundStyle(DesktopTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail {
                     Text(detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)

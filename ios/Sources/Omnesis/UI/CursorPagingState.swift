@@ -430,15 +430,7 @@ struct ListPagingFooter: View {
                     .buttonStyle(.bordered)
                     .accessibilityLabel("Retry \(label.lowercased())")
                 } else if isLoading {
-                    HStack(spacing: Theme.Spacing.xs) {
-                        ProgressView().controlSize(.small)
-                        Text(loadingLabel)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textMuted)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(loadingLabel)
+                    LoadingSkeleton(style: .compact, count: 1, label: loadingLabel).frame(minHeight: 24)
                 } else if isTruncated {
                     Label(
                         "More items may be available.",

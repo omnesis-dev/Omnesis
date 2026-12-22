@@ -34,6 +34,51 @@ final class DesktopLibraryRenderTests: XCTestCase {
 
     // MARK: Search
 
+    func testThumbnailDecodePreservesAspectAndRejectsBrokenImages() async throws {
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 80,
+                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let result = await DesktopPreviewDecoder.decode(png, limit: 64)
+        XCTAssertEqual(result?.width, 64)
+        XCTAssertEqual(result?.height, 32)
+        let broken = await DesktopPreviewDecoder.decode(Data(), limit: 64)
+        XCTAssertNil(broken)
+    }
+
+    func testPreviewScopeAndRecapture() async throws {
+        typealias Preview = DesktopPreview<Image, EmptyView>
+        let path = "/documents/doc-1/preview"
+        XCTAssertTrue(Preview.validPath(path))
+        for unsafe in ["https://other.example.org" + path, "/documents/../preview", path + "?x", "/admin/devices"] {
+            XCTAssertFalse(Preview.validPath(unsafe))
+        }
+        let fixture = try PortalFixture { _ in .json("image bytes") }
+        defer { fixture.cleanup() }
+        for capture in ["revision-one", "revision-one", "revision-two"] {
+            let preview = DocumentPreview(url: path, contentType: "image/png", width: 96, height: 48, capturedAt: capture)
+            _ = try await fixture.api.previews.imageData(for: preview)
+        }
+        XCTAssertEqual(fixture.requests.map { $0.url?.path }, [path, path])
+        XCTAssertEqual(fixture.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer invented-token")
+    }
+
+    func testSearchManySourcesUsesPicker() async throws {
+        let store = DesktopStore.preview()
+        store.sources = try (0 ..< 56).map { index in
+            try decode(DesktopSource.self, """
+            {"id":"source-\(index)","type":"collection-\(index)","accountId":"a","enabled":true,"deviceId":"d"}
+            """)
+        }
+        let sources = store.sources.map { store.sourceIdentity(type: $0.type) }
+        XCTAssertEqual(DesktopSearchSourcePicker.matches(sources, filter: " COLLECTION-55 ").map(\.type), ["collection-55"])
+        XCTAssertEqual(DesktopSearchSourcePicker.matches(sources, filter: " "), sources)
+        XCTAssertTrue(DesktopSearchSourcePicker.matches(sources, filter: "missing").isEmpty)
+        try await render(DesktopSearchView(), "library-search-many-filters", store: store) { view in
+            _ = try DesktopAccessibilityDriver.element("library-search-sources", in: view)
+        }
+    }
+
     func testSearchPopulated() async throws {
         let header = #"# Q4 budget review\n\n**Category:** Plan\n**Folder:** Drafts\n\n---\n\n"#
         let results = try decode([SearchResultItem].self, """
@@ -173,7 +218,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
         try await render(DesktopPersonView(selection: DesktopPersonSelection(id: "p0", name: "Alex Example"),
                                            model: DesktopPersonModel(person: person, documents: documents)), "library-person-self") {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-you", in: $0))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("How you appear", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Aliases", in: $0))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("How they appear", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("alex@example.org", in: $0))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-seen-in", in: $0))
@@ -302,15 +347,15 @@ final class DesktopLibraryRenderTests: XCTestCase {
 
     // MARK: Devices
 
-    func testDeviceChooserKeepsCompleteRowsBesideTheSidebar() async throws {
+    func testDeviceChooserSizesAllFiveCardsEquallyBesideTheSidebar() async throws {
         // The sidebar consumes about 216 points of the window before the page margins.
-        for (width, columns) in [(864, 4), (644, 2), (420, 1)] {
+        for (width, columns) in [(1000, 5), (864, 3), (644, 3), (420, 2)] {
             try await DesktopSnapshotRenderer.render(
                 NavigationStack { DesktopAddDeviceView() }.environment(DesktopStore.preview()),
                 name: "library-device-options-\(width)",
                 size: CGSize(width: CGFloat(width), height: 900)
             ) { view in
-                let tiles = try DesktopAddDeviceView.offered.filter { $0 != .cli }.map { kind in
+                let tiles = try DesktopAddDeviceView.offered.map { kind in
                     try DesktopAccessibilityDriver.element("connect-device-\(kind.rawValue)", in: view).accessibilityFrame()
                 }
                 let first = try XCTUnwrap(tiles.first)
@@ -354,7 +399,9 @@ final class DesktopLibraryRenderTests: XCTestCase {
             try self.assertNoRawCopy($0)
         }
         try await render(DesktopAddDeviceView(), "library-add-device") { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Other connections", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Other connections", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Connect an assistant", in: view))
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("connect-device-cli", in: view))
             for kind in DesktopAddDeviceView.offered {
                 XCTAssertNoThrow(try DesktopAccessibilityDriver.element("connect-device-\(kind.rawValue)", in: view))
             }
@@ -425,6 +472,21 @@ final class DesktopLibraryRenderTests: XCTestCase {
         XCTAssertEqual(DesktopAssistantKind.shellQuote("it's"), #"'it'\''s'"#)
     }
 
+    func testAuditMenuBoundsLogosWithoutChangingTheSharedImage() throws {
+        let shape = #"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48"><rect width="96" height="48"/></svg>"#
+        let uri = "data:image/svg+xml;base64," + Data(shape.utf8).base64EncodedString()
+        let original = try XCTUnwrap(DesktopIdentityImageCache.image(for: uri))
+        let size = original.size
+        let menu = try XCTUnwrap(auditMenuImage(DesktopIdentityArt(image: uri, template: true)))
+        XCTAssertEqual(menu.size, NSSize(width: 16, height: 8))
+        XCTAssertTrue(menu.isTemplate)
+        XCTAssertEqual(original.size, size)
+        XCTAssertFalse(menu === original)
+        XCTAssertEqual(DesktopAssistantKind.reported("Claude Code 12")?.mark, .provider("anthropic"))
+        XCTAssertEqual(DesktopAssistantKind.reported("Muse 15")?.mark, .provider("meta"))
+        XCTAssertNil(DesktopAssistantKind.reported("Muse studio"))
+    }
+
     func testAssistantMarksAndAPluginAgentsSteps() async throws {
         let marks = DesktopAssistantMarks.shared
         let shape = ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#D97757"/></svg>"##
@@ -470,13 +532,22 @@ final class DesktopLibraryRenderTests: XCTestCase {
             status: .pending, createdAt: now - 120_000, expiresAt: now + 3_000_000, resolvedAt: nil
         )], connections: [AccessPendingRequest(id: "r1", clientName: "Claude", createdAt: now - 60000, expiresAt: now + 540_000)])
         try await render(DesktopAssistantsView(context: nil, connections: connections), "library-assistants", store: store) {
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("assistant-connect", in: $0))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("assistant-policies", in: $0))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Developer tools and other assistants", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for you", in: $0))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your assistants", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Access levels", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Reviewed answers", in: $0))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your assistants", in: $0))
             try self.assertNoRawCopy($0)
         }
         let empty = DesktopConnections()
         empty.overview = try decode(AccessOverview.self, #"{"principals":[],"sources":[],"policyFamilies":[]}"#)
         try await render(DesktopAssistantsView(context: nil, connections: empty), "library-assistants-empty") { view in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("assistant-connect", in: view))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("assistant-policies", in: view))
+        }
+        try await render(DesktopAssistantPicker(context: nil), "library-assistant-picker", store: store) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Developer tools and other assistants", in: view))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("connect-assistant-chatgpt", in: view))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("connect-assistant-claudeCode", in: view))

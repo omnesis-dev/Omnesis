@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { t } from "../lib/i18n.js";
 import { getBrowserNotesAuthorization, approveBrowserNotesAuthorization, getBrowserFindAuthorization, approveBrowserFindAuthorization } from "../api.js";
@@ -74,7 +75,7 @@ export function BrowserNotesApprovalView({ requestId, feature = "notes" }) {
                 ${busy ? t("content.browserNotes.enabling") : t("content.browserNotes.enableBtn", { label })}
               </button>`
           : !error
-            ? html`<p role="status">${t("content.browserNotes.loadingRequest")}</p>`
+            ? html`<${Loading} variant="detail" label=${t("content.browserNotes.loadingRequest")} />`
             : null}
     </section>
   </div>`;

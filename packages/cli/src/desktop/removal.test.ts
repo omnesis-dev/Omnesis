@@ -198,13 +198,51 @@ describe("owned desktop removal", () => {
     const directory = join(f.profile.configDir, "runtime-owner");
     await mkdir(directory, { mode: 0o700 });
     const lease = await acquireGatewayLock(directory, { waitMs: 0 });
+    const plan = await f.preview(true);
     try {
-      await expect(f.remove(true)).rejects.toThrow();
+      await expect(
+        removeDesktopInstall(
+          f.profile,
+          { eraseData: true, confirmationId: plan.confirmationId!, signal: signal() },
+          {
+            ...f.deps,
+            // The owner never leaves, so waiting for it would only slow the test.
+            lock: (path, options) => acquireGatewayLock(path, { ...options, waitMs: 0 }),
+          },
+        ),
+      ).rejects.toThrow("already owns this configuration directory");
       await expect(access(join(f.profile.configDir, "library.data"))).resolves.toBeUndefined();
       expect(f.purge).not.toHaveBeenCalled();
     } finally {
       lease.release();
     }
+  });
+
+  test("erase waits for a daemon that confirmed its stop but still holds the runtime lease", async () => {
+    const f = await fixture();
+    const directory = join(f.profile.configDir, "runtime-owner");
+    await mkdir(directory, { mode: 0o700 });
+    const daemon = await acquireGatewayLock(directory, { waitMs: 0 });
+    // The controller's request stops the daemon; by the erase step its control listener is gone.
+    f.stop.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const plan = await f.preview(true);
+    const waited = vi.fn(() => daemon.release());
+    try {
+      expect(
+        await removeDesktopInstall(
+          f.profile,
+          { eraseData: true, confirmationId: plan.confirmationId!, signal: signal() },
+          {
+            ...f.deps,
+            lock: (path, options) => acquireGatewayLock(path, { ...options, onWaiting: waited }),
+          },
+        ),
+      ).toMatchObject({ status: "retired", data: "erased", keyring: "cleared" });
+    } finally {
+      daemon.release();
+    }
+    expect(waited).toHaveBeenCalledOnce();
+    expect(f.stop).toHaveBeenCalledTimes(2);
   });
 
   test("confirmation cannot apply to a replacement installation at the same path", async () => {

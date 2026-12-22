@@ -146,12 +146,12 @@ export class DesktopCodeCleanup {
         state.candidateEpoch !== current
       )
         throw new Error("Verify the replacement application before cleaning up old code");
-      if (!state.backup) throw new Error("The previous verified app needs its recovery snapshot");
-      await this.dependencies.verifySnapshot(this.profile, {
-        operationId: state.operationId,
-        manifestSha256: state.backup.manifestSha256,
-        signal,
-      });
+      if (state.backup)
+        await this.dependencies.verifySnapshot(this.profile, {
+          operationId: state.operationId,
+          manifestSha256: state.backup.manifestSha256,
+          signal,
+        });
       const restore = await readDesktopRestoreIntent(this.profile);
       const protectedEpochs = new Set([
         current,

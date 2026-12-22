@@ -42,6 +42,49 @@ final class StorageSourceSizeTests: XCTestCase {
         XCTAssertEqual(partial.sourceBytes()?["mail"], 1350)
     }
 
+    func testRetentionEstimatesWholeMonthsAndIncludesTheLibraryWideIndexShare() throws {
+        let measured = try snapshot("""
+        ,"logical":{"sources":[{"sourceId":"mail","payloadBytes":1000,"months":[
+            {"month":"2026-01","payloadBytes":500,"trimmableDocuments":3},
+            {"month":"2026-02","payloadBytes":200,"trimmableDocuments":1},
+            {"month":"2026-03","payloadBytes":100},
+            {"month":"2025-12","payloadBytes":50,"trimmableDocuments":0},
+            {"month":"unknown","payloadBytes":100},
+            {"month":"2040-01","payloadBytes":50}]}]},
+        "index":{"lexicalBytes":400,"sources":[
+            {"sourceId":"mail","month":"2026-01","textBytes":300,"embeddingBytes":50},
+            {"sourceId":"notes","month":"2026-01","textBytes":100,"embeddingBytes":20}]}
+        """)
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-03-15T08:30:00Z"))
+        let short = try XCTUnwrap(measured.retentionPreview(sourceId: "mail", days: 30, now: now))
+        XCTAssertEqual(short.cutoff, now.addingTimeInterval(-30 * 86400))
+        XCTAssertEqual(short.removable, 1150)
+        XCTAssertEqual(short.kept, 150)
+        XCTAssertEqual(short.uncertain, 350)
+        XCTAssertFalse(short.partialIndex)
+        XCTAssertEqual(short.points.map(\.month), ["2025-12", "2026-01", "2026-02", "2026-03"])
+        XCTAssertEqual(short.points.map(\.outcome), [.kept, .removable, .uncertain, .kept])
+        let longer = try XCTUnwrap(measured.retentionPreview(sourceId: "mail", days: 90, now: now))
+        XCTAssertEqual(longer.removable, 0)
+        let all = try XCTUnwrap(measured.retentionPreview(sourceId: "mail", days: nil, now: now))
+        XCTAssertEqual(all.kept, 1650)
+        XCTAssertEqual(all.removable, 0)
+        XCTAssertEqual(all.uncertain, 0)
+    }
+
+    func testRetentionNeedsAnActualMonthlyMeasurementAndAValidWindow() throws {
+        let legacy = try snapshot(#","logical":{"sources":[{"sourceId":"mail","payloadBytes":100}]}"#)
+        let empty = try snapshot(#","logical":{"sources":[{"sourceId":"mail","payloadBytes":0,"months":[]}]}"#)
+        let now = Date()
+        XCTAssertNil(legacy.retentionPreview(sourceId: "mail", days: 30, now: now))
+        XCTAssertNil(empty.retentionPreview(sourceId: "other", days: 30, now: now))
+        XCTAssertNil(empty.retentionPreview(sourceId: "mail", days: 0, now: now))
+        XCTAssertNil(empty.retentionPreview(sourceId: "mail", days: 36501, now: now))
+        let preview = try XCTUnwrap(empty.retentionPreview(sourceId: "mail", days: 30, now: now))
+        XCTAssertEqual(preview.removable, 0)
+        XCTAssertTrue(preview.partialIndex)
+    }
+
     func testTheDiskRuleNamesTheLibrarysOwnThresholds() throws {
         let measured = try snapshot("")
         let rule = try XCTUnwrap(measured.diskRule)

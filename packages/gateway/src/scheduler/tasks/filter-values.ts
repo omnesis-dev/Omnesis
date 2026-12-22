@@ -12,7 +12,8 @@
  * the next; otherwise a batch of queued records read and cut on the io worker
  * and applied by the writer, or, once the queue is empty, the next batch of
  * an account's records put on it. Until an account's rows are done, readers
- * decide its records from the records themselves.
+ * decide its records from the records themselves. With nothing of that left,
+ * one pass per start stores the names of the records that have none.
  */
 
 import { runBackfillTick, isIdleResult, type IdleResult } from "./backfill-helpers.js";
@@ -22,10 +23,13 @@ import type { WriteGate } from "../../write-gate.js";
 import type { PeriodicTask } from "../types.js";
 
 export interface FilterValuesTaskOpts {
-  ioGate: Pick<IoGate, "filterValueWork" | "filterPostingLevelToMerge">;
+  ioGate: Pick<IoGate, "filterValueWork" | "filterNameWork" | "filterPostingLevelToMerge">;
   writeGate: Pick<
     WriteGate,
-    "applyFilterValueWork" | "advanceFilterValuePasses" | "mergeFilterPostings"
+    | "applyFilterValueWork"
+    | "applyFilterNameWork"
+    | "advanceFilterValuePasses"
+    | "mergeFilterPostings"
   >;
   log: Logger;
   /** Whether filter indexing is on (`access/filter-indexing.ts`); idle while it is off. */
@@ -44,6 +48,8 @@ export function createFilterValuesTask(
   const name = "filterValues.tick";
   const batchSize = opts.batchSize ?? 500;
   let cut = 0;
+  /** The last record the names pass looked at; `null` once it is over. */
+  let namesAfter: number | null = 0;
   return {
     name,
     runner: "main",
@@ -71,7 +77,12 @@ export function createFilterValuesTask(
           opts.log.info(`Filter rows cut for ${cut} record${cut === 1 ? "" : "s"}`);
           cut = 0;
         }
-        return { idle: !pass.changed };
+        if (pass.changed) return { idle: false };
+        if (namesAfter === null) return { idle: true };
+        const names = await opts.ioGate.filterNameWork(namesAfter, batchSize);
+        if (names.work.length > 0) await opts.writeGate.applyFilterNameWork(names.work);
+        namesAfter = names.next;
+        return { idle: namesAfter === null };
       });
     },
   };

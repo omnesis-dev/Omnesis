@@ -66,7 +66,7 @@ final class DesktopActionRunner: ObservableObject {
 }
 
 /// A button whose action calls the library: while it runs the label shows a
-/// spinner and `workingTitle` and further clicks are ignored; success shows
+/// progress indicator and `workingTitle` and further clicks are ignored; success shows
 /// `doneTitle` with a check for a moment; failure shows the error under the button.
 struct DesktopActionButton: View {
     let title: String
@@ -101,7 +101,7 @@ struct DesktopActionButton: View {
         HStack(spacing: DesktopDesignTokens.Space.small) {
             switch runner.phase() {
             case .working:
-                ProgressView().controlSize(.small)
+                DesktopActivityIndicator().controlSize(.small)
                 Text(workingTitle ?? title)
             case .done:
                 Image(systemName: "checkmark").foregroundStyle(DesktopTheme.success)

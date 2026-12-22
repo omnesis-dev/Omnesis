@@ -17,10 +17,6 @@ import SwiftUI
 /// rhythm so the moment reads as "this conversation is loading", not "empty".
 @available(iOS 17.0, *)
 struct AgentTranscriptSkeleton: View {
-    /// Drives the highlight sweep. Animated on appear; a static mid-sweep
-    /// value is perfectly legible in snapshot renders.
-    @State private var shimmerPhase: CGFloat = -0.6
-
     var body: some View {
         GeometryReader { geo in
             let width = max(geo.size.width - Theme.Spacing.md * 2, 0)
@@ -39,11 +35,7 @@ struct AgentTranscriptSkeleton: View {
         .allowsHitTesting(false)
         .accessibilityElement()
         .accessibilityLabel("Loading conversation")
-        .onAppear {
-            withAnimation(.linear(duration: 1.25).repeatForever(autoreverses: false)) {
-                shimmerPhase = 1.3
-            }
-        }
+        .modifier(LoadingShimmer())
     }
 
     /// A leading-aligned stack of placeholder lines — an assistant reply.
@@ -71,9 +63,6 @@ struct AgentTranscriptSkeleton: View {
         }
     }
 
-    /// One shimmering placeholder bar. The base fill keeps the shape visible
-    /// at every animation phase (and in a static snapshot); a soft highlight
-    /// strip sweeps across it left-to-right.
     private func bar(
         width: CGFloat,
         height: CGFloat = 13,
@@ -81,20 +70,9 @@ struct AgentTranscriptSkeleton: View {
         cornerRadius: CGFloat = Theme.Radius.medium
     )
         -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius)
-        return shape
+        RoundedRectangle(cornerRadius: cornerRadius)
             .fill(tint)
             .frame(width: width, height: height)
-            .overlay(
-                LinearGradient(
-                    colors: [.clear, Color.white.opacity(0.22), .clear],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .frame(width: max(width * 0.4, 1))
-                .offset(x: shimmerPhase * width)
-            )
-            .clipShape(shape)
     }
 }
 

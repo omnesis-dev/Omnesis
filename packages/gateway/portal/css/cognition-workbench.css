@@ -171,7 +171,7 @@
   .brain-workbench .debug-section-heading h1, .brain-workbench .kn-header h1 { font-size: 22px; }
 }
 @container (max-width: 900px) {
-  .brain-section-runs .has-selection > :is(.brain-run-health, .cognition-filters, .cognition-run-kind-description, .debug-operations-count, .debug-loading, .debug-error) { display: none; }
+  .brain-section-runs .has-selection > :is(.brain-run-health, .cognition-filters, .cognition-run-kind-description, .debug-operations-count, .skeleton, .debug-error) { display: none; }
   .brain-section-runs .has-selection .debug-operations-back { padding-top: 0; }
 }
 

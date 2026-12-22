@@ -303,12 +303,24 @@ final class DesktopStoreRefreshTests: XCTestCase {
             name: "setup-remote-only-and-phone-repair", size: CGSize(width: 1080, height: 1000)
         ) { view in
             let sources = try DesktopAccessibilityDriver.element("setup-sources", in: view)
-            XCTAssertEqual(sources.accessibilityTextValue(), "Mail, messages, notes and more")
+            XCTAssertEqual(sources.accessibilityTextValue(), "2 sources in your library")
             let phone = try DesktopAccessibilityDriver.element("setup-iphone", in: view)
             XCTAssertEqual(phone.accessibilityTextValue(), "A phone needs to reconnect")
         }
 
-        store.devices.removeLast()
+        store.devices = try JSONDecoder().decode([DesktopDevice].self, from: Data("""
+        [{"id":"offline","kind":"ios","name":"Phone","online":false}]
+        """.utf8))
+        try await DesktopSnapshotRenderer.render(
+            DesktopSetupChecklist(loadStatus: false).environment(store),
+            name: "setup-offline-phone", size: CGSize(width: 1080, height: 1000)
+        ) { view in
+            let phone = try DesktopAccessibilityDriver.element("setup-iphone", in: view)
+            XCTAssertEqual(phone.accessibilityTextValue(), "Paired, currently offline")
+        }
+        store.devices = try JSONDecoder().decode([DesktopDevice].self, from: Data("""
+        [{"id":"phone","kind":"android","name":"Phone","online":true}]
+        """.utf8))
         store.sources += try JSONDecoder().decode([DesktopSource].self, from: Data("""
         [{"id":"shared","type":"example","accountId":"files","enabled":true,"deviceId":"there","members":["there","here"]}]
         """.utf8))
@@ -317,7 +329,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
             name: "setup-shared-source-and-online-phone", size: CGSize(width: 1080, height: 1000)
         ) { view in
             let sources = try DesktopAccessibilityDriver.element("setup-sources", in: view)
-            XCTAssertEqual(sources.accessibilityTextValue(), "1 source on this Mac")
+            XCTAssertEqual(sources.accessibilityTextValue(), "3 sources in your library")
             let phone = try DesktopAccessibilityDriver.element("setup-iphone", in: view)
             XCTAssertEqual(phone.accessibilityTextValue(), "Connected")
         }

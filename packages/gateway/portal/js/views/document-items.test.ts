@@ -653,7 +653,7 @@ describe("opening at an item", () => {
     const first = blocks().length;
     expect(first).toBeGreaterThan(0);
     expect(first).toBeLessThanOrEqual(400);
-    expect(host.querySelector(".doc-items-pending")!.getAttribute("role")).toBe("status");
+    expect(host.querySelector(".skeleton-detail")!.getAttribute("role")).toBe("status");
     for (let pass = 0; pass < 40 && blocks().length < 2500; pass += 1) {
       await act(async () => {
         // stability-ok: one step of a bounded poll that ends when every item is painted
@@ -661,7 +661,7 @@ describe("opening at an item", () => {
       });
     }
     expect(blocks()).toHaveLength(2500);
-    expect(host.querySelector(".doc-items-pending")).toBeNull();
+    expect(host.querySelector(".skeleton-detail")).toBeNull();
     expect(blocks()[2499]!.querySelector(".doc-item-body")!.textContent).toBe("Message 2499");
     // One list for the run, however many passes filled it.
     expect(host.querySelectorAll("ol.doc-items")).toHaveLength(1);

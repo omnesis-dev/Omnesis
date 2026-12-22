@@ -21,6 +21,10 @@ struct DesktopMergeCandidatesView: View {
         _model = State(initialValue: model ?? DesktopMergeCandidatesModel())
     }
 
+    private var request: DesktopPeopleRequest {
+        DesktopPeopleRequest(contextID: context?.id, query: query, filter: status.rawValue)
+    }
+
     var body: some View {
         DesktopPage(title: "Possible duplicates", subtitle: subtitle) {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -30,7 +34,8 @@ struct DesktopMergeCandidatesView: View {
                 Picker("Show", selection: $status) {
                     ForEach(DesktopMergeStatus.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .pickerStyle(.segmented).controlSize(.large).labelsHidden().fixedSize()
+                .frame(height: DesktopDesignTokens.Control.height)
                 .accessibilityIdentifier("merge-candidates-status")
                 Spacer()
                 Button("Merge Decisions…") { showingRules = true }
@@ -39,13 +44,18 @@ struct DesktopMergeCandidatesView: View {
             if let notice = model.notice {
                 DesktopStatusCard(kind: .ready, title: notice).accessibilityIdentifier("merge-candidates-notice")
             }
-            if let failure = model.failure { DesktopInlineFailure(message: failure) }
-            if !model.loaded {
-                DesktopLoadingRows(count: 3)
+            if !model.matches(request) {
+                DesktopLoadingRows(count: 3, style: .people)
+                    .accessibilityIdentifier("merge-clusters-loading")
+            } else if let failure = model.failure, model.clusters.isEmpty {
+                DesktopInlineFailure(message: failure)
             } else if model.clusters.isEmpty {
                 empty
             } else {
-                ForEach(model.clusters) { cluster in clusterCard(cluster) }
+                if let failure = model.failure { DesktopInlineFailure(message: failure) }
+                LazyVStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                    ForEach(model.clusters) { cluster in clusterCard(cluster) }
+                }
                 if model.hasMore {
                     DesktopActionButton(title: "Load More", workingTitle: "Loading…") {
                         guard let context else { return }
@@ -55,7 +65,7 @@ struct DesktopMergeCandidatesView: View {
                 }
             }
         }
-        .task(id: "\(store.apiContextEpoch):\(status.rawValue):\(query)") {
+        .task(id: request) {
             guard let context else { return }
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
             guard !Task.isCancelled else { return }
@@ -105,7 +115,7 @@ struct DesktopMergeCandidatesView: View {
                         Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.danger)
                     }
                     Spacer()
-                    if actions.isWorking(key) { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+                    if actions.isWorking(key) { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Working") }
                     Button("Not the Same") { decide(cluster, same: false) }.buttonStyle(DesktopButtonStyle())
                         .help("These won’t be suggested as one person again.")
                         .accessibilityIdentifier("merge-candidate-dismiss-" + key)

@@ -176,7 +176,7 @@ struct DocumentPreviewThumbnail: View {
                             .scaledToFill()
                     }
                 case .loading:
-                    EmptyView()
+                    Theme.bgTertiary.modifier(LoadingShimmer())
                 case .failed:
                     Image(systemName: "photo")
                         .font(.system(size: 13))
@@ -250,8 +250,7 @@ struct DocumentPreviewBanner: View {
                         .resizable()
                         .scaledToFill()
                 case .loading:
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Theme.bgTertiary.modifier(LoadingShimmer())
                 case .failed:
                     EmptyView()
                 }
@@ -300,7 +299,11 @@ struct DocumentPreviewFullScreen: View {
                             .onTapGesture(count: 2) { reset() }
                             .accessibilityLabel("Preview image")
                     case .loading:
-                        ProgressView().tint(.white)
+                        Color(white: 0.12)
+                            .aspectRatio(CGFloat(preview.aspectRatio ?? DocumentPreviewBanner.defaultAspectRatio), contentMode: .fit)
+                            .modifier(LoadingShimmer())
+                            .environment(\.colorScheme, .dark)
+                            .accessibilityLabel("Loading…")
                     case .failed:
                         VStack(spacing: 8) {
                             Image(systemName: "photo")

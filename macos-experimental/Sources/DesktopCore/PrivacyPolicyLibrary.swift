@@ -302,6 +302,7 @@ public struct DesktopPolicyAccess: Decodable, Equatable, Sendable {
     public struct Member: Decodable, Equatable, Identifiable, Sendable {
         public let id: String
         public let name: String
+        public let clientName: String?
     }
 
     public struct Level: Decodable, Equatable, Identifiable, Sendable {
@@ -327,11 +328,19 @@ public struct DesktopPolicyAccess: Decodable, Equatable, Sendable {
         public let expiresAt: Int64?
         public let revokedAt: Int64?
 
-        private enum CodingKeys: String, CodingKey { case rules, capabilities, levelId, expiresAt, revokedAt }
+        private struct Credential: Decodable {
+            let clientName: String?
+            let revokedAt: Int64?
+        }
+
+        public let clientName: String?
+        private enum CodingKeys: String, CodingKey { case rules, capabilities, levelId, expiresAt, revokedAt, credentials }
 
         public init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             rules = try DesktopPolicyAccess.rules(values, .rules, .capabilities)
+            let credentials = try values.decodeIfPresent([Credential].self, forKey: .credentials) ?? []
+            clientName = credentials.first { $0.revokedAt == nil && $0.clientName != nil }?.clientName
             levelId = try values.decodeIfPresent(String.self, forKey: .levelId)
             expiresAt = try values.decodeIfPresent(Int64.self, forKey: .expiresAt)
             revokedAt = try values.decodeIfPresent(Int64.self, forKey: .revokedAt)
@@ -405,7 +414,7 @@ public struct DesktopPolicyAccess: Decodable, Equatable, Sendable {
         let live: [(member: Member, grant: Grant)] = principals.filter { $0.revokedAt == nil }.flatMap { principal in
             principal.grants
                 .filter { $0.revokedAt == nil && !($0.expiresAt.map { $0 <= now } ?? false) }
-                .map { (member: Member(id: principal.id, name: principal.name), grant: $0) }
+                .map { (member: Member(id: principal.id, name: principal.name, clientName: $0.clientName), grant: $0) }
         }
         let known = Set(levels.map(\.id))
         let sortedLevels = levels.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

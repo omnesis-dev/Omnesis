@@ -4,6 +4,7 @@
 import AppKit
 import DesktopCore
 import Foundation
+import SwiftUI
 @testable import OmnesisDesktop
 import XCTest
 
@@ -94,13 +95,19 @@ final class DesktopStatusMenuTests: XCTestCase {
         XCTAssertEqual(button.accessibilityIdentifier(), "Omnesis")
         XCTAssertEqual(button.image?.size, NSSize(width: 18, height: 18))
         XCTAssertEqual(button.imagePosition, .imageOnly)
-        XCTAssertTrue(item.menu === controller.menu)
+        XCTAssertNil(item.menu, "The status button handles primary and secondary clicks")
+        XCTAssertTrue(button.target === controller)
+        XCTAssertNotNil(button.action)
+        XCTAssertEqual(controller.popover.behavior, .transient)
         controller.install()
         XCTAssertTrue(controller.statusItem === item)
         controller.invalidate()
         controller.invalidate()
         XCTAssertNil(controller.statusItem)
         XCTAssertNil(item.menu)
+        XCTAssertNil(button.action)
+        XCTAssertFalse(controller.popover.isShown)
+        XCTAssertNil(controller.popover.contentViewController)
         controller.install()
         XCTAssertNil(controller.statusItem, "An invalidated owner cannot recreate its status item")
     }
@@ -109,7 +116,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         let controller = try DesktopStatusMenu(store: .preview(), actions: Probe().actions, pause: isolatedPause())
         controller.install()
         defer { controller.invalidate() }
-        for title in ["Tell Omnesis…", "Ask Omnesis…", "Sync Now", "Open Omnesis", "Settings…", "Quit Omnesis"] {
+        for title in ["Tell Omnesis…", "Ask Omnesis…", "Search anything…", "Sync Now", "Open Omnesis", "Settings…", "Quit Omnesis"] {
             let matches = controller.menu.items.filter { $0.title == title }
             XCTAssertEqual(matches.count, 1)
             let item = try XCTUnwrap(matches.first)
@@ -131,7 +138,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         XCTAssertNil(controller.menu.item(withTitle: "Review setup"))
         controller.menuWillOpen(controller.menu)
         let status = try XCTUnwrap(controller.menu.item(at: 0))
-        XCTAssertEqual(status.title, "Up to date")
+        XCTAssertEqual(status.title, "Library ready")
         XCTAssertNotNil(status.image, "The status item carries a coloured dot")
         XCTAssertFalse(status.isEnabled, "A ready library is information only")
         probe.startup = .disabled
@@ -172,6 +179,10 @@ final class DesktopStatusMenuTests: XCTestCase {
     }
 
     func testActualMenuActionsUseTheirCallbacksAndRecheckAvailabilityAtDispatch() async throws {
+        let router = DesktopActionRouter.shared
+        let previous = router.pending
+        defer { router.pending = previous }
+        router.pending = nil
         let probe = Probe()
         let (store, session) = try await readyStore(probe)
         defer { session.invalidateAndCancel() }
@@ -181,6 +192,14 @@ final class DesktopStatusMenuTests: XCTestCase {
         for (title, destination) in [("Ask Omnesis…", DesktopStore.Destination.ask), ("Tell Omnesis…", .notes)] {
             try press(title, in: controller)
             XCTAssertEqual(store.destination, destination)
+            if destination == .ask {
+                let request = try XCTUnwrap(router.pending)
+                XCTAssertNil(request.question)
+                XCTAssertFalse(request.sends)
+                XCTAssertTrue(router.consume(request))
+            } else {
+                XCTAssertNil(router.pending)
+            }
         }
         XCTAssertEqual(probe.main, 2)
         try press("Settings…", in: controller)
@@ -192,6 +211,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         try press("Ask Omnesis…", in: controller)
         XCTAssertEqual(probe.main, 2)
         XCTAssertEqual(store.destination, .notes)
+        XCTAssertNil(router.pending)
         try press("Open Omnesis", in: controller)
         XCTAssertEqual(probe.main, 3)
         let queuedItem = try XCTUnwrap(controller.menu.item(withTitle: "Open Omnesis"))
@@ -200,6 +220,48 @@ final class DesktopStatusMenuTests: XCTestCase {
         XCTAssertNil(queuedItem.action)
         XCTAssertTrue(NSApp.sendAction(queuedAction, to: controller, from: queuedItem))
         XCTAssertEqual(probe.main, 3, "A queued owned action cannot dispatch after its controller is invalidated")
+    }
+
+    func testPopoverExposesLibraryScopeAndRoutesSearchThroughTheSameWindow() async throws {
+        let probe = Probe()
+        let (store, session) = try await readyStore(probe)
+        defer { session.invalidateAndCancel() }
+        let controller = try DesktopStatusMenu(store: store, actions: probe.actions, pause: isolatedPause())
+        controller.install()
+        defer { controller.invalidate() }
+        let panel = try DesktopStatusPopover(model: XCTUnwrap(controller.model), perform: controller.perform)
+        try await DesktopSnapshotRenderer.render(panel, name: "status-popover-joined", size: CGSize(width: 336, height: 400)) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connected to remote library", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("No sources added", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your library stays on the other computer.", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.element("menu-sync", in: view).isAccessibilityEnabled())
+            for id in ["ask", "tell", "open", "settings", "quit"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.element("menu-" + id, in: view).isAccessibilityEnabled())
+            }
+            let before = probe.main
+            try DesktopAccessibilityDriver.press("menu-search", in: view)
+            XCTAssertEqual(store.destination, .search)
+            XCTAssertEqual(probe.main, before + 1)
+        }
+        store.state = DesktopState(phase: .waiting)
+        let before = probe.main
+        controller.perform(.search)
+        XCTAssertEqual(probe.main, before, "A stale popover cannot navigate into a closed library")
+    }
+
+    func testPopoverShowsLocalSourceHealthAndOnlyOffersPauseWhereSupported() async throws {
+        let model = DesktopStatusMenuModel(.init(
+            library: DesktopLibraryStatus(kind: .ready, label: "Ready"), libraryOpen: true,
+            itemCount: 128, sourceCount: 4, enabledCount: 3, synced: true, localSources: 2
+        ))
+        let panel = DesktopStatusPopover(model: model) { _ in }
+        try await DesktopSnapshotRenderer.render(panel, name: "status-popover-local", size: CGSize(width: 336, height: 430)) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Running locally", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Last sync complete", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("4 sources · 3 enabled", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("menu-sync", in: view).isAccessibilityEnabled())
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("menu-pause", in: view).isAccessibilityEnabled())
+        }
     }
 
     func testDelegateInstallsOnceForEitherConfigurationLaunchOrderWithoutRootAppearance() throws {

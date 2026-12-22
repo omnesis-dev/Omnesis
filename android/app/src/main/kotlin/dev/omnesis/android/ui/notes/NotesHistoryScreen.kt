@@ -43,7 +43,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import dev.omnesis.android.designsystem.components.OmSpinner
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
+import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.notes.PendingNote
 import dev.omnesis.android.transport.dto.NoteEntryDto
@@ -148,7 +150,7 @@ fun NotesHistoryContent(
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
-                        state.loading -> OmSpinner()
+                        state.loading -> LoadingView(style = LoadingStyle.Cards)
                         state.error != null -> GatewayErrorView("load notes", state.error, onRefresh, onOpenSettings)
                         else -> NotesEmptyState(captureLabel, onCapture)
                     }
@@ -168,7 +170,7 @@ fun NotesHistoryContent(
                 }
                 if (state.cursor != null) item {
                     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                        if (state.paging) OmSpinner(Modifier.padding(16.dp))
+                        if (state.paging) LoadingRows(count = 2)
                         else TextButton(onClick = onLoadMore) { Text("Load older notes", fontSize = 13.sp) }
                     }
                 }

@@ -8,6 +8,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -299,6 +300,30 @@ test.skipIf(!supported.includes(platform))(
       delete env.OMNESIS_RUNTIME_ARCHIVE;
       expect((await run()).stdout).toEqual(a.stdout);
       rmSync(cache, { recursive: true });
+      // Ubuntu can create these parents with umask 002. Never execute from
+      // that chain or change its permissions to make it usable.
+      const local = join(root, ".local");
+      const fallback = join(root, ".omnesis-npm");
+      for (const parent of [local, join(local, "share")]) {
+        chmodSync(parent, 0o775);
+        env.OMNESIS_RUNTIME_ARCHIVE = seed;
+        const runs = await Promise.all([run(), run()]);
+        expect(runs.map((result) => result.stdout)).toEqual([a.stdout, a.stdout]);
+        expect(lstatSync(parent).mode & 0o777).toBe(0o775);
+        expect(existsSync(cache)).toBe(false);
+        expect(lstatSync(fallback).mode & 0o777).toBe(0o700);
+        expect(readdirSync(fallback)).toHaveLength(1);
+        chmodSync(parent, 0o700);
+        delete env.OMNESIS_RUNTIME_ARCHIVE;
+        expect((await run()).stdout).toEqual(a.stdout);
+        expect(existsSync(cache)).toBe(false);
+        chmodSync(fallback, 0o775);
+        await expect(run()).rejects.toThrow(/\.omnesis-npm for the npm runtime cache/);
+        rmSync(fallback, { recursive: true });
+      }
+      symlinkSync(root, fallback);
+      await expect(run()).rejects.toThrow(/\.omnesis-npm for the npm runtime cache/);
+      rmSync(fallback);
       const file = packages.get(name).versions[version];
       file.dist.integrity = "sha512-incorrect";
       await expect(publish("mismatch")).rejects.toThrow(/different artifact/);
@@ -311,8 +336,7 @@ test.skipIf(!supported.includes(platform))(
       await expect(run()).rejects.toThrow(/exceeds/);
       expect(readdirSync(cache)).toEqual([]);
       rmSync(cache, { recursive: true });
-      const local = join(root, ".local");
-      chmodSync(local, 0o775);
+      chmodSync(local, 0o777);
       await expect(run()).rejects.toThrow(/\.local for the npm runtime cache/);
       expect(existsSync(cache)).toBe(false);
       chmodSync(local, 0o700);

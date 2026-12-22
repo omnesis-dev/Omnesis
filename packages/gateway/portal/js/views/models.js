@@ -19,6 +19,7 @@
 // or backend probe is in flight.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   getModelsOverview,
@@ -325,11 +326,10 @@ function HttpBackendRow({ backendKey: key, status, overview, testButton, onChang
 }
 
 const ATTESTATION_STEP_KEYS = {
-  fetchDigest: "settings.models.enclave.fetchDigest",
-  verifyCode: "settings.models.enclave.verifyCode",
-  verifyEnclave: "settings.models.enclave.verifyEnclave",
-  compareMeasurements: "settings.models.enclave.compareMeasurements",
-  verifyCertificate: "settings.models.enclave.verifyCertificate",
+  envelope: "settings.models.enclave.envelope",
+  provenance: "settings.models.enclave.provenance",
+  quote: "settings.models.enclave.quote",
+  policy: "settings.models.enclave.policy",
 };
 
 const shortHash = (value) => (value && value.length > 20 ? `${value.slice(0, 12)}…${value.slice(-8)}` : value);
@@ -1635,7 +1635,7 @@ export function ModelsView({ section, onModelsRefresh }) {
     return html`<div class="config-view"><div class="config-banner error">${t("settings.models.loadError", { error })}</div></div>`;
   }
   if (!overview) {
-    return html`<div class="config-view"><p class="config-empty">${t("settings.models.loading")}</p></div>`;
+    return html`<div class="config-view"><${Loading} variant="cards" label=${t("settings.models.loading")} /></div>`;
   }
 
   return html`

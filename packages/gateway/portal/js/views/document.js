@@ -184,7 +184,7 @@ export function DocumentView({ id, itemId = null }) {
     return () => controller.abort();
   }, [id]);
 
-  if (loading) return html`<${Loading} label=${t("content.document.loading")} />`;
+  if (loading) return html`<${Loading} variant="detail" label=${t("content.document.loading")} />`;
   if (error) return html`<${PageState} title=${error.status === 404 ? t("content.document.notFoundTitle") : t("content.document.loadErrorTitle")} message=${error.status === 404 ? t("content.document.notFoundMessage") : t("content.document.loadErrorMessage")} error=${error} onRetry=${() => setReloadNonce((n) => n + 1)} action=${html`<a class="btn-secondary" href="/portal/search">${t("content.document.backToSearch")}</a>`} />`;
   if (!doc) return html`<div class="empty-state"><h2>${t("content.document.notFoundTitle")}</h2></div>`;
 

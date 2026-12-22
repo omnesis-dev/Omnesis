@@ -268,6 +268,7 @@ const SAFE_TABLES = new Set([
   // to be cut. Derived from the documents: a clone starts with none and the
   // background pass cuts its own.
   "document_filter_levels",
+  "document_filter_names",
   "document_filter_postings",
   "document_filter_record_counts",
   "document_filter_records",
@@ -493,6 +494,7 @@ const SAFE_ROW_FILTERS = new Map([
   // source version are rebuilt from the documents themselves.
   ["document_filter_index_queue", "0"],
   ["document_filter_levels", "0"],
+  ["document_filter_names", "0"],
   ["document_filter_postings", "0"],
   ["document_filter_record_counts", "0"],
   ["document_filter_records", "0"],

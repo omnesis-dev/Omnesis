@@ -10,19 +10,41 @@ final class DesktopStatusMenuModelTests: XCTestCase {
     private let ready = DesktopLibraryStatus(kind: .ready, label: "Ready")
 
     private func model(_ change: (inout DesktopStatusMenuModel.Facts) -> Void = { _ in }) -> DesktopStatusMenuModel {
-        var facts = DesktopStatusMenuModel.Facts(library: ready, libraryOpen: true, localSources: 2)
+        var facts = DesktopStatusMenuModel.Facts(library: ready, libraryOpen: true, sourceCount: 2, enabledCount: 2, synced: true, localSources: 2)
         change(&facts)
         return DesktopStatusMenuModel(facts)
     }
 
-    func testAHealthyLibrarySaysUpToDateWithItsItemCount() {
+    func testAHealthyLibraryShowsItsLastSyncAndItemCount() {
         let quiet = model()
-        XCTAssertEqual(quiet.status, "Up to date")
+        XCTAssertEqual(quiet.status, "Last sync complete")
         XCTAssertNil(quiet.statusTarget, "A calm status is information only")
         XCTAssertFalse(quiet.needsYou)
         XCTAssertTrue(quiet.canSync)
-        XCTAssertEqual(model { $0.itemCount = 12400 }.status, "Up to date · \(12400.formatted()) items")
-        XCTAssertEqual(model { $0.itemCount = 1 }.status, "Up to date · 1 item")
+        XCTAssertEqual(model { $0.itemCount = 12400 }.status, "Last sync complete · \(12400.formatted()) items")
+        XCTAssertEqual(model { $0.itemCount = 1 }.status, "Last sync complete · 1 item")
+    }
+
+    func testUnavailableAndPendingMetadataNeverClaimSuccessfulSyncOrZeroSources() {
+        let loading = model {
+            $0.sourceCount = nil
+            $0.enabledCount = nil
+            $0.synced = false
+        }
+        XCTAssertEqual(loading.sourceSummary, "Checking sources…")
+        XCTAssertFalse(loading.canSync)
+        XCTAssertEqual(loading.status, "Library ready")
+        let unavailable = model {
+            $0.sourceCount = nil
+            $0.enabledCount = nil
+            $0.sourceMetadataFailed = true
+        }
+        XCTAssertEqual(unavailable.sourceSummary, "Source count unavailable")
+        XCTAssertEqual(unavailable.statusTarget, .sources)
+        XCTAssertTrue(unavailable.needsYou)
+        let closed = model { $0.libraryOpen = false }
+        XCTAssertNil(closed.sourceSummary)
+        XCTAssertFalse(closed.canSync)
     }
 
     func testCollectingNamesTheSourceOrCountsThem() {

@@ -8,6 +8,7 @@
 // device. The page then returns to the app, which collects it with its own credential.
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { t, tRich } from "../lib/i18n.js";
 import { confirmAppStepUp, GatewayPasskeyError, PASSKEY_HINT } from "../lib/gateway-passkey.js";
@@ -73,7 +74,7 @@ export function StepUpView({
         state === "missing"
           ? html`<p class="login-subtitle">${t("content.stepUp.missing")}</p>`
           : state === "loading"
-            ? html`<p class="login-subtitle" role="status">${t("content.stepUp.loading")}</p>`
+            ? html`<${Loading} variant="detail" label=${t("content.stepUp.loading")} />`
             : state === "confirmed"
               ? html`<p class="login-subtitle" role="status">${t("content.stepUp.confirmed")}</p>
                   ${back && html`<a class="login-button" href=${back}>${t("content.stepUp.returnToApp")}</a>`}`

@@ -56,6 +56,7 @@ import { PrivacyCitationList, sameCitations } from "./citations.js";
 import { ExchangeBackNav } from "./exchange-back.js";
 import { ExchangeWatchFiring } from "./watch-firing-link.js";
 import { chatMessagesToTurns } from "../agent-reducer.js";
+import { useLiveAnswerTranscript } from "./live-transcript.js";
 import {
   PRIVACY_PROSE_QUOTE_CLASS,
   PrivacyActor,
@@ -85,11 +86,23 @@ const PRIVACY_CROSSING_KINDS = new Set(["released", "egress"]);
 const RUNNING_EXCHANGE_REFRESH_MS = 2000;
 const TRANSCRIPT_NOOP = () => {};
 
-function PrivacyTracePart({ part, index }) {
-  return renderPart(part, index, [], TRANSCRIPT_NOOP, null, false, false, true);
+/**
+ * One part of a transcript. In the attempt still running (`live`), a call
+ * without a result has not returned yet, and is drawn as running.
+ */
+function PrivacyTracePart({ part, index, live = false }) {
+  const shown = live && part.kind === "tool" && part.result == null
+    ? { ...part, pending: true }
+    : part;
+  return renderPart(shown, index, [], TRANSCRIPT_NOOP, null, false, false, true);
 }
 
-function PrivacyAgentTranscript({ trace, open }) {
+/**
+ * One attempt's transcript. A stored attempt ends on its stop reason; the
+ * attempt still running (`live`) is marked as such and may have no messages
+ * yet.
+ */
+function PrivacyAgentTranscript({ trace, open, live = false }) {
   const messages = (trace.messages ?? []).filter(
     (message) => message && Array.isArray(message.parts)
       && (message.role === "user" || message.role === "assistant"),
@@ -101,22 +114,37 @@ function PrivacyAgentTranscript({ trace, open }) {
   });
   return html`<details class="privacy-agent-transcript" open=${open}>
     <summary>
-      ${t("access.audit.detail.attemptSummary", { attempt: trace.attempt ?? "" })} · ${trace.provider} / ${trace.model}
+      ${t("access.audit.detail.attemptSummary", { attempt: trace.attempt ?? "" })}${trace.model
+        ? ` · ${trace.provider} / ${trace.model}`
+        : ""}
       ${trace.terminalStopReason ? ` · ${trace.terminalStopReason}` : ""}
+      ${live
+        ? html`<span class="privacy-agent-transcript-live">
+            <${ThinkingDots} /> ${t("access.audit.detail.attemptRunning")}
+          </span>`
+        : null}
     </summary>
     <div class="cognition-transcript-formatted privacy-agent-transcript-body">
       ${turns.length === 0
-        ? html`<p class="privacy-card-muted">${t("access.audit.detail.noTranscriptMessages")}</p>`
+        ? html`<p class="privacy-card-muted">
+            ${live
+              ? t("access.audit.detail.liveTranscriptWaiting")
+              : t("access.audit.detail.noTranscriptMessages")}
+          </p>`
         : turns.map((turn) => html`<div key=${turn.id} class=${`agent-msg agent-msg-${turn.role}`}>
             <div class="agent-msg-body">
               ${turn.parts.map((part, index) => html`<${PrivacyTracePart}
                 key=${`${turn.id}-${index}`}
                 part=${part}
                 index=${index}
+                live=${live}
               />`)}
             </div>
           </div>`)}
-      ${truncated
+      ${live && trace.omittedParts > 0
+        ? html`<p class="privacy-card-muted">${t("access.audit.detail.liveTranscriptFull")}</p>`
+        : null}
+      ${truncated && !live
         ? html`<p class="privacy-card-muted">
             ${trace.omittedParts > 0
               ? (trace.omittedParts === 1
@@ -129,10 +157,16 @@ function PrivacyAgentTranscript({ trace, open }) {
   </details>`;
 }
 
-function PrivacyAgentTranscripts({ traces = [], omittedAttempts = 0 }) {
-  if (traces.length === 0 && omittedAttempts === 0) return null;
+/**
+ * The attempts' transcripts. `live` is the transcript of the attempt still
+ * running, when the gateway is serving one: it follows the stored attempts
+ * and is the one shown open.
+ */
+function PrivacyAgentTranscripts({ traces = [], omittedAttempts = 0, live = null }) {
+  if (traces.length === 0 && omittedAttempts === 0 && !live) return null;
+  const attempts = traces.length + (live ? 1 : 0);
   return html`<div class="privacy-agent-transcripts">
-    <h3>${traces.length === 1 ? t("access.audit.detail.transcriptHeadingOne") : t("access.audit.detail.transcriptHeadingMany")}</h3>
+    <h3>${attempts === 1 ? t("access.audit.detail.transcriptHeadingOne") : t("access.audit.detail.transcriptHeadingMany")}</h3>
     <p>${t("access.audit.detail.transcriptLead")}</p>
     ${omittedAttempts > 0
       ? html`<p class="privacy-card-muted">
@@ -144,8 +178,19 @@ function PrivacyAgentTranscripts({ traces = [], omittedAttempts = 0 }) {
     ${traces.map((trace, index) => html`<${PrivacyAgentTranscript}
       key=${`${trace.sessionId || "attempt"}-${trace.createdAt ?? index}-${index}`}
       trace=${trace}
-      open=${index === 0}
+      open=${index === 0 && !live}
     />`)}
+    ${live
+      ? html`<${PrivacyAgentTranscript}
+          key="live"
+          trace=${{
+            ...live,
+            attempt: (traces.at(-1)?.attempt ?? omittedAttempts) + 1,
+          }}
+          open=${true}
+          live=${true}
+        />`
+      : null}
   </div>`;
 }
 
@@ -375,6 +420,7 @@ export function PrivacyExchangeSpine({
   actionError = null,
   onApprove,
   onDeny,
+  liveTranscript = null,
 }) {
   const agentName = externalAgentNarrativeName(exchange);
   const connectionName = externalAgentConnectionName(exchange);
@@ -577,6 +623,7 @@ export function PrivacyExchangeSpine({
                 <${PrivacyAgentTranscripts}
                   traces=${exchange.agentTraces ?? []}
                   omittedAttempts=${exchange.agentTraceOmittedAttempts ?? 0}
+                  live=${exchange.status === "running" ? liveTranscript : null}
                 />
               `
             : item.kind === "check"
@@ -761,10 +808,16 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
   const shown = taskId
     ? exchanges.filter((exchange) => exchange.taskId === taskId)
     : exchanges;
-  const hasRunningExchange = shown.some((exchange) => exchange.status === "running");
+  const runningTaskId = shown.find((exchange) => exchange.status === "running")?.taskId ?? null;
   useVisiblePoll(refreshRunningExchange, RUNNING_EXCHANGE_REFRESH_MS, {
-    enabled: hasRunningExchange,
+    enabled: runningTaskId !== null,
   });
+  // The exchange carries the transcript once the turn ends, so it is read then.
+  const liveTranscript = useLiveAnswerTranscript(
+    runningTaskId,
+    runningTaskId !== null,
+    refreshRunningExchange,
+  );
 
   async function resolve(approvalId, action) {
     if (busy) return;
@@ -807,7 +860,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
     <div class="privacy-view">
       <${ExchangeBackNav} />
 
-      ${loading ? html`<${Loading} label=${t("access.audit.detail.loadingExchange")} />` : null}
+      ${loading ? html`<${Loading} variant="detail" label=${t("access.audit.detail.loadingExchange")} />` : null}
       ${!loading && error
         ? html`<div class="privacy-banner error" role="alert">${t("access.audit.detail.loadExchangeFailed", { error })}</div>`
         : null}
@@ -844,6 +897,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
                       actionError=${single ? actionError : null}
                       onApprove=${() => approvalId && resolve(approvalId, "approve")}
                       onDeny=${() => approvalId && resolve(approvalId, "deny")}
+                      liveTranscript=${exchange.taskId === runningTaskId ? liveTranscript : null}
                     />
                   </section>`;
                 })}

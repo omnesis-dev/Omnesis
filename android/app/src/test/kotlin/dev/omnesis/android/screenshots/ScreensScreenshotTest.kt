@@ -358,6 +358,21 @@ class ScreensScreenshotTest {
     }
 
     @Test
+    fun drawer_loading_dark() = capture("drawer_loading_dark", dark = true) { loadingDrawer() }
+
+    @Test
+    fun drawer_loading_light() = capture("drawer_loading_light", dark = false) { loadingDrawer() }
+
+    @Composable
+    private fun loadingDrawer() {
+        MainMenuDrawer(
+            currentRoute = "agent", conversations = emptyList(), conversationsLoading = true,
+            onNewConversation = {}, onNavigate = {}, onResumeConversation = {},
+            onDeleteConversation = {}, onOpenSettings = {},
+        )
+    }
+
+    @Test
     fun main_menu_drawer_empty_dark() = capture("main_menu_drawer_empty_dark", dark = true) {
         MainMenuDrawer(
             currentRoute = "agent",

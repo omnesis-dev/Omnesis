@@ -14,9 +14,13 @@
  * someone left out was on it: it is hidden under every person filter, even
  * one sharing only its sender, and counted as one that can't be matched. An
  * attachment is decided by its message.
+ *
+ * The names on that mail are stored beside it for the editor's people picker;
+ * a gateway started on a store without them stores them again by itself.
  */
 
 import "./synth-env.js";
+import SqliteDatabase from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { buildAttachmentDocuments } from "@omnesis/core";
 import {
@@ -36,12 +40,14 @@ import {
   providerIdOf,
   pushAtVersion,
   readRecords,
+  readStore,
   saveFilters,
   sourceFilter,
   typedIdentifier,
   type RecordSet,
 } from "./filter-e2e-reads.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { AuthorizedMcpClient, PortalSession } from "./mcp-oauth-helper.js";
 
 const QUERY = "zqfilter";
@@ -167,4 +173,32 @@ describe("person filters on mail naming more people than the source keeps", () =
     });
     await expectDirectReads(harness, agent, mail, ["atlas", "billing", "both"], QUERY);
   }, 300_000);
+
+  test(
+    "a gateway started on a store that lacks the names on its mail stores them from the records",
+    async () => {
+      const storedNames = () =>
+        readStore(
+          harness,
+          (db) =>
+            db.prepare("SELECT seq, names FROM document_filter_names ORDER BY seq").all() as Array<{
+              seq: number;
+              names: string;
+            }>,
+        );
+      await harness.stopSyncLoopsAndDrain();
+      const before = storedNames();
+      expect(before.length).toBeGreaterThanOrEqual(mail.size);
+      expect(before.map((row) => row.names).join("\n")).toContain("jamie lopez");
+      await harness.restartGateway({
+        whileStopped: () => {
+          const db = new SqliteDatabase(harness.getDbPath());
+          db.exec("DELETE FROM document_filter_names");
+          db.close();
+        },
+      });
+      await expect.poll(storedNames, { timeout: 60_000, interval: 500 }).toEqual(before);
+    },
+    gatewayBootBudgetMs() + 90_000,
+  );
 });

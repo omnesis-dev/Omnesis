@@ -10,9 +10,12 @@ struct DesktopSearchView: View {
     let context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
     @Environment(\.desktopLibraryNavigator) private var navigator
+    @State private var choosingSources = false
     @State private var query = ""
     @State private var results: [SearchResultItem] = []
     @State private var searching = false
+    @State private var verbose = false
+    @State private var diagnostics: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var searchAttempt: UUID?
     @State private var error: String?
@@ -62,6 +65,17 @@ struct DesktopSearchView: View {
         .background(DesktopTheme.canvas)
         .navigationTitle("Search")
         .onAppear { searchFocused = true }
+        .onChange(of: trimmedQuery) {
+            if trimmedQuery.isEmpty {
+                searchAttempt = nil
+                searchTask?.cancel()
+                searching = false
+                results = []
+                completedQuery = nil
+                diagnostics = nil
+                error = nil
+            }
+        }
         .toolbar {
             Button("Focus search", systemImage: "magnifyingglass") { searchFocused = true }.keyboardShortcut("f").help("Focus search")
         }
@@ -83,28 +97,49 @@ struct DesktopSearchView: View {
                     .disabled(searching || trimmedQuery.isEmpty)
                     .accessibilityIdentifier("library-search-submit")
             }
-            if !sourceTypes.isEmpty {
-                // Keep the field and results reachable when many source families wrap.
-                ViewThatFits(in: .vertical) {
-                    sourceFilters.fixedSize(horizontal: false, vertical: true)
-                    ScrollView {
-                        sourceFilters
-                    }.accessibilityIdentifier("library-search-filters-scroll")
-                }
-                .frame(maxHeight: 112, alignment: .top)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                if !sourceTypes.isEmpty || !selectedTypes.isEmpty { sourceFilters }
+                Spacer(minLength: 0)
+                Toggle("Show search diagnostics", isOn: $verbose)
+                    .toggleStyle(.checkbox).font(DesktopDesignTokens.Typography.metadata)
+                    .accessibilityIdentifier("library-search-diagnostics")
+                    .onChange(of: verbose) {
+                        diagnostics = nil
+                        if completedQuery == trimmedQuery || searching { submit() }
+                    }
+            }
+            if let diagnostics, verbose, !searching, error == nil {
+                Text(diagnostics).font(DesktopDesignTokens.Typography.metadata)
+                    .foregroundStyle(DesktopTheme.secondary).textSelection(.enabled)
             }
         }
     }
 
     private var sourceFilters: some View {
-        DesktopFlowLayout(spacing: 6) {
-            ForEach(sourceTypes, id: \.type) { source in
-                DesktopFilterChip(title: source.name, art: source.art, selected: selectedTypes.contains(source.type)) {
-                    toggle(source.type)
+        HStack(spacing: 8) {
+            Button("Sources", systemImage: "line.3.horizontal.decrease") { choosingSources = true }
+                .buttonStyle(DesktopButtonStyle())
+                .accessibilityIdentifier("library-search-sources")
+                .popover(isPresented: $choosingSources, arrowEdge: .bottom) {
+                    DesktopSearchSourcePicker(sources: sourceTypes, selected: selectedTypes, toggle: toggle)
+                }
+            if !selectedTypes.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(selectedTypes.sorted(), id: \.self) { type in
+                            let source = store.sourceIdentity(type: type)
+                            DesktopFilterChip(title: source.name, art: source.art, selected: true, removable: true) {
+                                toggle(type)
+                            }.accessibilityLabel("Remove \(source.name)")
+                        }
+                    }
+                }.frame(height: 32)
+                if selectedTypes.count > 1 {
+                    Button("Clear all") { select([]) }.buttonStyle(.link)
+                        .accessibilityLabel("Clear all source filters")
                 }
             }
-        }.accessibilityElement(children: .contain).accessibilityLabel("Only search in")
+        }
     }
 
     @ViewBuilder
@@ -129,7 +164,7 @@ struct DesktopSearchView: View {
                 .padding(.bottom, DesktopDesignTokens.Layout.pageMargin)
                 .frame(maxWidth: .infinity)
             }.accessibilityIdentifier("library-search-error-scroll")
-        } else if searching, results.isEmpty {
+        } else if searching {
             DesktopLoadingRows(count: 5)
                 .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth)
                 .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
@@ -146,8 +181,7 @@ struct DesktopSearchView: View {
                 ) {
                     if !selectedTypes.isEmpty {
                         Button("Search every source") {
-                            selectedTypes = []
-                            submit()
+                            select([])
                         }.buttonStyle(DesktopButtonStyle())
                     }
                 }
@@ -162,13 +196,11 @@ struct DesktopSearchView: View {
                     DesktopSourceSetupAction()
                 }
             } else {
-                DesktopEmptyState(
-                    symbol: "magnifyingglass",
-                    title: "Find anything in your library",
-                    message: sourceTypes.isEmpty
-                        ? "Type a few words, a name or a date, then press Return."
-                        : "Type a few words, a name or a date, then press Return. Choose a source above to search only there."
-                )
+                DesktopSearchGuide(source: store.sources.first) { example in
+                    query = example
+                    searchFocused = true
+                    submit()
+                }
             }
         } else {
             ScrollView {
@@ -177,7 +209,7 @@ struct DesktopSearchView: View {
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                         .padding(.leading, DesktopDesignTokens.Space.xSmall)
                     DesktopRowList(items: results) { result in
-                        DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId)) {
+                        DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId), context: context) {
                             navigator?.open(.document(DesktopDocumentSelection(
                                 id: result.documentId,
                                 title: result.title,
@@ -196,7 +228,11 @@ struct DesktopSearchView: View {
     }
 
     private func toggle(_ type: String) {
-        if selectedTypes.contains(type) { selectedTypes.remove(type) } else { selectedTypes.insert(type) }
+        select(selectedTypes.symmetricDifference([type]))
+    }
+
+    private func select(_ types: Set<String>) {
+        selectedTypes = types
         // A search already shown or still running is repeated with the new choice of sources.
         if completedQuery != nil || searching, !trimmedQuery.isEmpty { submit() }
     }
@@ -212,8 +248,17 @@ struct DesktopSearchView: View {
         ([query] + types.sorted().map { "source:\($0)" }).joined(separator: " ")
     }
 
+    static func report(_ response: SearchResponse) -> String {
+        var lines: [String] = []
+        if let ms = response.timing?.totalMs { lines.append("\(ms.formatted(.number.precision(.fractionLength(0...1)))) ms") }
+        if let count = response.timing?.bm25Candidates { lines.append("\(count.formatted()) keyword matches") }
+        if let count = response.timing?.vectorCandidates { lines.append("\(count.formatted()) semantic matches") }
+        if let model = response.models?.embedding ?? response.model { lines.append(model) }
+        return lines.isEmpty ? "No diagnostics were returned." : lines.joined(separator: " · ")
+    }
+
     private func search() async {
-        guard let context, context.isCurrent else { return }
+        guard !Task.isCancelled, let context, context.isCurrent else { return }
         let searched = trimmedQuery
         guard !searched.isEmpty else { return }
         let attempt = UUID()
@@ -223,11 +268,13 @@ struct DesktopSearchView: View {
         defer { if searchAttempt == attempt { searching = false } }
         do {
             let text = Self.request(query: searched, types: selectedTypes)
+            let detailed = verbose
             let response = try await context.perform { api in
                 let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-                return try await client.search(text: text, limit: 30, verbose: false)
+                return try await client.search(text: text, limit: 30, verbose: detailed)
             }
             guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent else { return }
+            diagnostics = detailed ? Self.report(response) : nil
             results = response.results
             completedQuery = searched
             completedTerms = DesktopHighlight.terms(searched)
@@ -245,6 +292,7 @@ struct DesktopSearchResultRow: View {
     let result: SearchResultItem
     let terms: [String]
     let source: DesktopSourceIdentity
+    var context: DesktopAPIContext?
     let open: () -> Void
     @State private var hovered = false
 
@@ -270,6 +318,7 @@ struct DesktopSearchResultRow: View {
                     Text(metadata).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary).lineLimit(1)
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.small)
+                DesktopPreviewThumbnail(preview: result.preview, context: context) { EmptyView() }
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
                     .padding(.top, 6).accessibilityHidden(true)
             }
@@ -331,5 +380,70 @@ struct DesktopFlowLayout: Layout {
         }
         if !current.indices.isEmpty { rows.append(current) }
         return rows
+    }
+}
+
+/// A query example runs through the same field, source chips and transport as a typed search.
+private struct DesktopSearchGuide: View {
+    let source: DesktopSource?
+    let search: (String) -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+                Text("Find something in your data").font(DesktopDesignTokens.Typography.pageTitle)
+                Text("Start with a few words, a person or a date. Use filters to narrow the results.")
+                    .foregroundStyle(DesktopTheme.secondary)
+                DesktopFlowLayout(spacing: 8) {
+                    Button("From last week") { search(#"after:"last week""#) }
+                        .accessibilityIdentifier("search-example-week")
+                    Button("From me") { search("from:me") }
+                    Button("Your notes") { search("type:note") }
+                }.buttonStyle(DesktopButtonStyle())
+                Divider()
+                Button { expanded.toggle() } label: {
+                    Label("Search filters and syntax", systemImage: expanded ? "chevron.down" : "chevron.right")
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(DesktopTheme.secondary)
+                .accessibilityIdentifier("search-guide-toggle")
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                if expanded { filters }
+            }
+            .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
+            .padding(DesktopDesignTokens.Layout.pageMargin)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var filters: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            example("from:Maya", "Match part of a sender’s name, ignoring case.")
+            example("from:maya@example.com", "Match an exact email address, phone number or the word me.")
+            example("to:me", "Find messages sent to you and events you were invited to.")
+            example(#"with:"Maya Reeves""#, "Match any role, including mentions. Quote names with spaces.")
+            example("from:Maya to:Jamie", "Find messages Maya sent to Jamie.")
+            example("type:email", "Try event, note, conversation, file, attachment, task, contact, bookmark, webpage, " +
+                "browsing-history, activity, document, reminder or project.")
+            if let source {
+                example("source:" + source.id, "Search one source by its exact ID.")
+                example("source:" + source.type, "Search all accounts of this type. A provider name includes all its sources.")
+            }
+            example(#"after:"last week""#, "Also try today, yesterday, “last month” or “last year”.")
+            example("before:2026-01-01", "Use a date in YYYY-MM-DD format without a time or time zone.")
+            example("#work", "Match a tag. You can also write tag:work.")
+            Text("Repeat a filter to match either value. Different filters must all match. Quote a phrase for an exact match. " +
+                "The words AND, OR and NOT aren’t supported as operators.")
+                .foregroundStyle(DesktopTheme.secondary)
+        }
+    }
+
+    private func example(_ query: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Button { search(query) } label: { Text(verbatim: query).monospaced() }
+                .buttonStyle(.plain).foregroundStyle(DesktopTheme.accent)
+            Text(detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+        }
     }
 }

@@ -120,8 +120,7 @@ struct DevicesView: View {
     @ViewBuilder
     private var content: some View {
         if loading, devices.isEmpty, loadError == nil {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingSkeleton(style: .cards).page
         } else if let loadError, devices.isEmpty {
             GatewayErrorView(
                 context: "load devices",

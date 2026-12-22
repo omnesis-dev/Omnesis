@@ -167,7 +167,7 @@ private struct DesktopFilterResults: View {
             if let problem {
                 DesktopInlineFailure(message: problem, retryTitle: "Try Again") { generation += 1 }
             } else if loading || page == nil {
-                ProgressView("Loading matches…").controlSize(.small).padding()
+                DesktopLoadingRows(count: 3, style: .compact).accessibilityLabel("Loading matches").padding()
             } else if let next = page?.nextCursor {
                 Button("Load More") {
                     cursor = next
@@ -279,7 +279,7 @@ private struct DesktopFilterIdentifierEntry: View {
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
-                        if pending != nil { ProgressView().controlSize(.small) }
+                        if pending != nil { DesktopActivityIndicator().controlSize(.small) }
                         Spacer()
                         Button("Cancel") { presented = false }.keyboardShortcut(.cancelAction)
                         Button("Add", action: submit).keyboardShortcut(.defaultAction)

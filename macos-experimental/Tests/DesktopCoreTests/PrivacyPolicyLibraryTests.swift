@@ -121,7 +121,8 @@ final class PrivacyPolicyLibraryTests: XCTestCase {
          ],
          "principals":[
            {"id":"p-maya","name":"Maya's assistant","kind":"oauth","revokedAt":null,"grants":[
-             {"id":"g1","levelId":"lvl-family","rules":[],"credentials":[],"expiresAt":null,"revokedAt":null}]},
+             {"id":"g1","levelId":"lvl-family","rules":[],"credentials":[
+              {"clientName":"Expired","revokedAt":1},{"clientName":"Studio","revokedAt":null}],"expiresAt":null,"revokedAt":null}]},
            {"id":"p-loose","name":"Research desk","kind":"oauth","revokedAt":null,"grants":[
              {"id":"g2","levelId":null,"capabilities":[{"capability":"answer","sources":{"mode":"all","sourceIds":[]},
               "release":{"mode":"reviewed","policyFamilyId":"\(household)"}}],"credentials":[],"expiresAt":null,"revokedAt":null}]},
@@ -140,6 +141,8 @@ final class PrivacyPolicyLibraryTests: XCTestCase {
         XCTAssertEqual(affected.levels[0].connections.map(\.name), ["Maya's assistant"], "revoked principals don't count")
         XCTAssertEqual(affected.levels[0].devices.map(\.name), ["Kitchen speaker"])
         XCTAssertEqual(affected.connections.map(\.name), ["Research desk"], "expired grants don't count")
+        XCTAssertEqual(affected.levels[0].connections.first?.clientName, "Studio")
+        XCTAssertNil(affected.connections.first?.clientName)
         XCTAssertEqual(affected.connectionCount, 2)
         XCTAssertEqual(affected.deviceCount, 1)
         XCTAssertEqual(affected.users.map(\.name), ["Kitchen speaker", "Maya's assistant", "Research desk"])

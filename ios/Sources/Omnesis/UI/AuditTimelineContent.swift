@@ -15,6 +15,7 @@ import SwiftUI
 struct AuditTimelineContent<Pinned: View, Requests: View>: View {
     let model: AuditTimelineModel
     @Binding var filter: AuditTimelineFilter
+    @State private var choosingAgent = false
     let pinned: Pinned
     let watchRequests: Requests
     let onRetry: (AuditTimelineSource) -> Void
@@ -27,7 +28,7 @@ struct AuditTimelineContent<Pinned: View, Requests: View>: View {
             controls(kind)
             errorBanners(kind)
             if !model.isLoaded(kind), failedSources(kind).isEmpty {
-                PrivacyLoadingRow(label: "Loading audit activity…")
+                LoadingSkeleton(style: .list, label: "Loading audit activity…")
             } else if failedSources(kind).count < model.activeSources(for: kind).count {
                 timeline(kind)
             }
@@ -65,15 +66,15 @@ struct AuditTimelineContent<Pinned: View, Requests: View>: View {
     }
 
     private var agentMenu: some View {
-        Menu {
-            Picker("Agent", selection: $filter.agent) {
-                Text("All agents").tag(String?.none)
-                ForEach(model.agents, id: \.self) { name in
-                    Text(name).tag(String?.some(name))
-                }
-            }
+        let choices = model.agentChoices
+        return Button {
+            choosingAgent = true
         } label: {
             HStack(spacing: 4) {
+                if let choice = choices.first(where: { $0.name == filter.agent }) {
+                    AgentLogoMark(clientName: choice.clientName, deviceKind: choice.deviceKind)
+                        .id(choice)
+                }
                 Text(filter.agent ?? "All agents")
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
@@ -84,6 +85,10 @@ struct AuditTimelineContent<Pinned: View, Requests: View>: View {
             .foregroundStyle(Theme.textSecondary)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+        }
+        .popover(isPresented: $choosingAgent) {
+            AuditAgentPicker(choices: choices, selection: $filter.agent)
+                .presentationCompactAdaptation(.popover)
         }
         .accessibilityLabel("Agent")
         .accessibilityValue(filter.agent ?? "All agents")
@@ -292,4 +297,74 @@ func auditActivityRoute(_ item: WatchAgentActivity) -> PrivacyRoute? {
     return .watch(watchId: watch.watchId, name: label.isEmpty ? watch.condition : label)
 }
 
+/// A SwiftUI popover keeps gateway-backed logo views alive while they load.
+@available(iOS 17.0, *)
+struct AuditAgentPicker: View {
+    let choices: [AuditAgentChoice]
+    @Binding var selection: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                row(nil)
+                ForEach(choices) { choice in row(choice) }
+            }
+        }
+        .frame(width: 284, height: min(CGFloat(choices.count + 1) * 48, 390))
+        .background(Theme.bgPrimary)
+    }
+
+    private func row(_ choice: AuditAgentChoice?) -> some View {
+        let selected = selection == choice?.name
+        return Button {
+            selection = choice?.name
+            dismiss()
+        } label: {
+            HStack(spacing: Theme.Spacing.sm) {
+                if let choice {
+                    AgentLogoMark(clientName: choice.clientName, deviceKind: choice.deviceKind, size: 18)
+                        .id(choice)
+                } else {
+                    Image(systemName: "person.2")
+                        .frame(width: 18)
+                        .accessibilityHidden(true)
+                }
+                Text(choice?.name ?? "All agents")
+                    .scaledFont(size: 15)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+#if DEBUG
+extension AuditAgentPicker {
+    static var preview: some View {
+        AuditAgentPicker(choices: [
+            AuditAgentChoice(name: "Claude Code", clientName: "Claude Code 14", deviceKind: nil),
+            AuditAgentChoice(name: "Muse", clientName: "Muse 8", deviceKind: nil),
+            AuditAgentChoice(name: "Terminal", clientName: nil, deviceKind: "cli"),
+        ], selection: .constant("Muse"))
+            .environment(AppStore.preview())
+            .omnesisColorScheme()
+    }
+}
+
+#Preview("Audit agent filter") {
+    AuditAgentPicker.preview
+}
+#endif
 #endif

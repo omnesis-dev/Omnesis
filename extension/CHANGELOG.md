@@ -1,5 +1,25 @@
 # @omnesis/extension
 
+## 0.10.1
+
+### Patch Changes
+
+- @omnesis/core@0.10.1
+  - @omnesis/provider-web@0.10.1
+  - @omnesis/types@0.10.1
+
+## 0.10.0
+
+### Patch Changes
+
+- 8238b8a: Recheck sensitive fields and typing inside open shadow roots before taking a page screenshot, including when retrying a previously captured page. Clarify that screenshot screening is best effort and images are not redacted.
+
+  Restore capture in already-open eligible HTTPS tabs after an extension update without re-pairing or reloading the page. Repeated injection keeps one live capture controller.
+
+- @omnesis/core@0.10.0
+  - @omnesis/provider-web@0.10.0
+  - @omnesis/types@0.10.0
+
 ## 0.9.0
 
 ### Patch Changes

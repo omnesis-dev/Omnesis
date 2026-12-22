@@ -170,12 +170,8 @@ struct SourcePermissionHealthView: View {
                 )
                 .listRowBackground(Color.clear)
             case .loading:
-                HStack {
-                    Spacer()
-                    ProgressView("Checking permissions…")
-                    Spacer()
-                }
-                .listRowBackground(Color.clear)
+                LoadingSkeleton(style: .list, label: "Checking permissions…")
+                    .listRowBackground(Color.clear)
             case .evaluated where focusedSourceId != nil && visibleProblems.isEmpty:
                 ContentUnavailableView(
                     "Permission issue cleared",

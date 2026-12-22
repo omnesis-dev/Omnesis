@@ -3,6 +3,7 @@
 
 import { getUncheckedFilterRecords } from "../api.js";
 import { html } from "htm/preact";
+import { Loading } from "./loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { t, tRich } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
@@ -120,7 +121,7 @@ function UncheckedRecords({ sourceId, policy }) {
       <a href=${`/portal/doc/${encodeURIComponent(item.id)}`} target="_blank" rel="noopener">${item.title || t("filters.unchecked.untitled")}</a>
       <span>${t(item.reason === "older" ? "filters.unchecked.older" : "filters.unchecked.unknown")}</span>
     </li>`)}</ul>` : null}
-    ${pending ? html`<p>${t("filters.unchecked.loading")}</p>` : error
+    ${pending ? html`<${Loading} variant="compact" label=${t("filters.unchecked.loading")} />` : error
       ? html`<p role="alert">${error} <button type="button" class="btn-secondary" onClick=${() => setAttempt((n) => n + 1)}>${retryCountsLabel()}</button></p>`
       : !items.length ? html`<p>${t("filters.unchecked.empty")}</p>` : null}
     ${!pending && !error && nextCursor ? html`<button type="button" class="btn-secondary" onClick=${() => setPage(nextCursor)}>${t("filters.unchecked.more")}</button>` : null}

@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.DeleteDocumentDialog
 import dev.omnesis.android.designsystem.components.FileTypePill
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.MarkdownText
 import dev.omnesis.android.designsystem.components.SourceIcon
@@ -293,7 +294,7 @@ fun DocumentDetailContent(
         },
     ) { padding ->
         when (state) {
-            Loadable.Loading -> LoadingView(Modifier.padding(padding))
+            Loadable.Loading -> LoadingView(Modifier.padding(padding), style = LoadingStyle.Detail)
             is Loadable.Error -> GatewayErrorView(
                 context = "load this document",
                 error = state.throwable,

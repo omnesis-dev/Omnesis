@@ -78,7 +78,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.omnesis.android.designsystem.components.OmSpinner
+import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.ConversationSummary
@@ -149,7 +149,8 @@ fun MainMenuDrawer(
         // indicator follows the coordinator's own in-flight flag, so it retires when the fetch
         // settles whether or not the list came back different.
         PullToRefresh(
-            refreshing = conversationsLoading,
+            refreshing = conversationsLoading && conversations.isNotEmpty(),
+            enabled = !conversationsLoading || conversations.isNotEmpty(),
             onRefresh = onRefreshConversations,
             modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
         ) {
@@ -293,7 +294,7 @@ fun MainMenuDrawer(
 
             // --- conversations body ---
             when {
-                conversations.isEmpty() && conversationsLoading -> item { ConvLoading() }
+                conversations.isEmpty() && conversationsLoading -> item { LoadingRows(Modifier.padding(16.dp)) }
                 conversations.isEmpty() && conversationsError != null -> item {
                     ConversationLoadError(
                         message = conversationsError,
@@ -648,16 +649,6 @@ private fun ConversationDrawerRow(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ConvLoading() {
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 200.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        OmSpinner(color = OmTheme.colors.accent)
     }
 }
 

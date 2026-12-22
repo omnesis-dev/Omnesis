@@ -49,7 +49,7 @@ struct NotesHistoryScreen: View {
                 if model.entries.isEmpty, let error = model.error {
                     GatewayErrorView(context: "load notes", error: error) { Task { await model.load() } }
                 } else if model.entries.isEmpty, model.loading {
-                    ProgressView("Loading notes…").tint(Theme.accent)
+                    LoadingSkeleton(style: .list, label: "Loading notes…").page
                 } else if model.entries.isEmpty {
                     emptyState
                 } else {

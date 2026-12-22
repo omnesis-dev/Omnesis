@@ -62,8 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.FileTypeIcon
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.PersonAvatar
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.theme.OmRadius
@@ -392,7 +393,9 @@ private fun LazyListScope.graphPaneItems(
                 bundle.outboundRefsPaging.canShowDefinitiveEmpty &&
                 bundle.inboundRefsPaging.canShowDefinitiveEmpty &&
                 bundle.nearDupesPaging.canShowDefinitiveEmpty
-        if (graphIsDefinitivelyEmpty) {
+        if (bundle.graphLoading) {
+            item("graph-loading") { LoadingRows(style = LoadingStyle.List, label = stringResource(R.string.document_connections_loading)) }
+        } else if (graphIsDefinitivelyEmpty) {
             item("graph-empty") { GraphEmptyState() }
         }
         item("graph-outbound-paging") {
@@ -753,7 +756,7 @@ private fun TimelinePane(
             .padding(bottom = OmSpacing.lg),
     ) {
         when (val t = trail) {
-            Loadable.Loading -> TimelineLoading()
+            Loadable.Loading -> LoadingRows(Modifier.padding(top = OmSpacing.xl), style = LoadingStyle.List)
             is Loadable.Error -> TimelineEmpty() // an empty trail and a fetch miss both read "nothing to thread"
             is Loadable.Content -> if (t.value.events.isEmpty()) {
                 TimelineEmpty()
@@ -769,20 +772,6 @@ private fun TimelinePane(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun TimelineLoading() {
-    val c = OmTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(top = OmSpacing.xl),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OmSpinner(Modifier.size(18.dp), color = c.accent, strokeWidth = 2.dp)
-        Spacer(Modifier.width(10.dp))
-        Text("Building timeline…", fontSize = 13.sp, color = c.textSecondary)
     }
 }
 

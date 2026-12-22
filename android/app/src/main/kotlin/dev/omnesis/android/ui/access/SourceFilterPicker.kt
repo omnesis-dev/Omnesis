@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.annotation.StringRes
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.ResyncNotOffered
 import dev.omnesis.android.transport.dto.*
@@ -200,7 +201,7 @@ internal fun SourceFilterPicker(
                             AccessGap(4.dp)
                         }
                         picker.error?.let { Text(it, style = AccessType.RowSecondary, color = colors.danger); AccessTextAction(stringResource(R.string.access_action_try_again)) { page.retry++ } }
-                        if (picker.loading && picker.options == null) Box(Modifier.padding(vertical = 12.dp)) { AccessProgressLine(stringResource(R.string.access_state_loading)) }
+                        if (picker.loading && picker.options == null) Box(Modifier.padding(vertical = 12.dp)) { LoadingRows(label = stringResource(R.string.access_state_loading)) }
                         val options = picker.options?.items.orEmpty()
                         val current = opened
                         val more = picker.options?.nextCursor
@@ -254,7 +255,7 @@ internal fun FilterPreparation(loaded: FilterEditorState, session: FilterEditorS
     }
     if (editor == null) {
         val failure = loaded.failure
-        if (failure == null) AccessProgressLine(stringResource(R.string.access_state_loading))
+        if (failure == null) LoadingRows(label = stringResource(R.string.access_state_loading))
         else {
             AccessNotice(accessManagementError(failure, reading = true), error = true)
             AccessTextAction(stringResource(R.string.access_action_try_again), onClick = loaded.retry)

@@ -109,9 +109,9 @@ describe("Who can read this?", () => {
     api.getDocumentAccess.mockReturnValue(new Promise((done) => (resolve = done)));
     await show();
     expect(host.querySelector("h1")?.textContent).toBe("Who can read this?");
-    expect(host.querySelector(".doc-access-loading")?.textContent).toBe("Checking each access level…");
+    expect(host.querySelector(".skeleton-compact .sr-only")?.textContent).toBe("Checking each access level…");
     await act(async () => resolve(audit));
-    expect(host.querySelector(".doc-access-loading")).toBeNull();
+    expect(host.querySelector(".skeleton-compact")).toBeNull();
 
     api.getDocumentAccess.mockRejectedValue(Object.assign(new Error("gone"), { status: 404 }));
     await show("doc-gone");

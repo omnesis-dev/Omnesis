@@ -10,7 +10,7 @@ import XCTest
 @MainActor
 final class DesktopSettingsTabBarLayoutTests: XCTestCase {
     func testTabsAreSizedToTheirContentWithOneConstantGap() async throws {
-        let tabs = DesktopSettingsTab.shown(labAvailable: true)
+        let tabs = DesktopSettingsTab.allCases
         try await DesktopSnapshotRenderer.render(
             DesktopSettingsTabBar(tabs: tabs, selection: .ai) { _ in }.padding(24).omnesisTheme(),
             name: "settings-tab-bar",

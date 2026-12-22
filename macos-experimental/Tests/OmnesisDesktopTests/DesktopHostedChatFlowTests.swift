@@ -110,7 +110,7 @@ final class DesktopHostedChatFlowTests: XCTestCase {
             (try? DesktopAccessibilityDriver.element("sidebar-conversation-fixture-conversation", in: hosting)) != nil
         }
         XCTAssertTrue(try DesktopAccessibilityDriver.contains("Fictional conversation", in: hosting))
-        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Conversations", in: hosting))
+        XCTAssertNotNil(try DesktopAccessibilityDriver.element("sidebar-conversations-search", in: hosting))
         XCTAssertNil(try? DesktopAccessibilityDriver.element("chat-history", in: hosting), "The sidebar replaces the history button")
         stage = "checking setup banner reserves space above the brand and the conversation list"
         DesktopSnapshotRenderer.assertOwnedWindowChrome(window)
@@ -245,6 +245,24 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         XCTAssertTrue(status.messages
             .contains { $0.role == "user" && $0.parts.contains { $0.text == "Summarize the fictional fixture" } })
         try await capture(window, name: "hosted-chat-cancelled")
+
+        stage = "returning to the new conversation page"
+        DesktopActionRouter.shared.enqueue(question: nil)
+        try await wait { (try? DesktopAccessibilityDriver.element("chat-empty-title", in: hosting)) != nil }
+        // Simulate a lost page attachment while the home page remains mounted. Selecting the
+        // fixture's only saved row must recover without navigating to another place first.
+        chat.detach()
+        stage = "opening saved history directly from the home page"
+        let row = try DesktopSidebarDriver.sidebarRow("sidebar-conversation-fixture-conversation", in: hosting)
+        try DesktopSidebarDriver.choose(row, in: hosting)
+        try await wait {
+            guard chat.conversationId == "fixture-conversation", !chat.opening else { return false }
+            return try DesktopAccessibilityDriver.contains("Example reference: PROJECT-42", in: hosting)
+        }
+        let resumed = try await fixture.status()
+        XCTAssertEqual(resumed.creates, 2)
+        XCTAssertEqual(resumed.sends, 2)
+        try await capture(window, name: "hosted-chat-reopened")
     }
 
     private enum PresentationPhase: String { case open, closed, docked, document, documentDismissed }

@@ -125,15 +125,15 @@ struct ModelsView: View {
     }
 
     private var loadingState: some View {
-        VStack {
-            ProgressView()
-                .tint(Theme.accent)
-            Text("Loading models…")
-                .scaledFont(size: 13)
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.top, Theme.Spacing.sm)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                LoadingSkeleton(style: .compact, count: 2)
+                    .accessibilityHidden(true)
+                LoadingSkeleton(style: .cards, label: "Loading models…")
+            }
+            .padding(Theme.Spacing.lg)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bgPrimary)
     }
 
     /// Assign one capability, then reload the overview so the new state shows.

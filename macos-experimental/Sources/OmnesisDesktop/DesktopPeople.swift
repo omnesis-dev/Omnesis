@@ -9,6 +9,14 @@ struct DesktopPersonSelection: Identifiable, Hashable {
     let name: String
 }
 
+/// Only show rows matching the active query, even during debounce. Back navigation can
+/// keep the same results visible during revalidation, scoped to the originating library.
+struct DesktopPeopleRequest: Equatable {
+    let contextID: UInt64?
+    let query: String
+    var filter: String = ""
+}
+
 // MARK: - People list
 
 @MainActor @Observable
@@ -18,18 +26,25 @@ final class DesktopPeopleModel {
     var loaded = false
     var failure: String?
     private var nextCursor: String?
-    private var loadingMore = false
+    private(set) var loadingMore = false
+    private var displayed: DesktopPeopleRequest?
     private var generation = UUID()
 
     init(people: [PersonSummary] = [], stats: PeopleStats? = nil, loaded: Bool = false) {
         self.people = people
         self.stats = stats
         self.loaded = loaded
+        if loaded { displayed = DesktopPeopleRequest(contextID: nil, query: "") }
+    }
+
+    func matches(query: String, context: DesktopAPIContext?) -> Bool {
+        loaded && displayed == DesktopPeopleRequest(contextID: context?.id, query: query)
     }
 
     func load(query: String, context: DesktopAPIContext) async {
         let current = UUID()
         generation = current
+        let request = DesktopPeopleRequest(contextID: context.id, query: query)
         do {
             let (page, stats) = try await context.perform { api in
                 let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
@@ -44,16 +59,20 @@ final class DesktopPeopleModel {
             nextCursor = page.pageInfo.nextCursor
             if let stats { self.stats = stats }
             failure = nil
-            loaded = true
         } catch {
-            guard generation == current, !DesktopPlainFailure.isCancellation(error) else { return }
+            guard generation == current, !Task.isCancelled, context.isCurrent, !DesktopPlainFailure.isCancellation(error) else { return }
+            if displayed != request {
+                people = []
+                nextCursor = nil
+            }
             failure = DesktopPlainFailure.message(error, fallback: "People could not be loaded.")
-            loaded = true
         }
+        displayed = request
+        loaded = true
     }
 
     func loadMore(query: String, context: DesktopAPIContext) async {
-        guard let cursor = nextCursor, !loadingMore else { return }
+        guard matches(query: query, context: context), let cursor = nextCursor, !loadingMore else { return }
         let current = generation
         loadingMore = true
         defer { loadingMore = false }
@@ -62,7 +81,7 @@ final class DesktopPeopleModel {
                 let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
                 return try await client.listPeoplePage(query: query, limit: 60, cursor: cursor)
             }
-            guard generation == current else { return }
+            guard generation == current, !Task.isCancelled, context.isCurrent else { return }
             let known = Set(people.map(\.id))
             people += page.items.filter { !known.contains($0.id) }
             nextCursor = page.pageInfo.nextCursor
@@ -128,10 +147,10 @@ struct DesktopPeopleView: View {
                         .accessibilityIdentifier("people-review-duplicates")
                 }
             }
-            if let failure = model.failure, model.people.isEmpty {
+            if !model.matches(query: query, context: context) {
+                DesktopLoadingRows(count: 6, style: .people)
+            } else if let failure = model.failure, model.people.isEmpty {
                 DesktopInlineFailure(message: failure)
-            } else if !model.loaded {
-                DesktopLoadingRows(count: 6)
             } else if model.people.isEmpty {
                 if query.isEmpty {
                     DesktopEmptyState(
@@ -146,14 +165,21 @@ struct DesktopPeopleView: View {
                                       message: "Try part of a name, an email address or a phone number.")
                 }
             } else {
-                DesktopRowList(items: listed) { person in
-                    DesktopPersonRow(person: person, sources: sourceArt(person.sourceIds ?? [])) {
-                        navigator?.open(.person(DesktopPersonSelection(id: person.id, name: person.canonicalName)))
-                    }
-                    .onAppear {
-                        if person.id == model.people.last?.id, let context {
-                            context.run { scope in await model.loadMore(query: query, context: scope) }
+                let rows = listed
+                DesktopRowGroup {
+                    LazyVStack(spacing: 0) {
+                        ForEach(rows) { person in
+                            DesktopPersonRow(person: person, sources: sourceArt(person.sourceIds ?? [])) {
+                                navigator?.open(.person(DesktopPersonSelection(id: person.id, name: person.canonicalName)))
+                            }
+                            .onAppear {
+                                if person.id == rows.last?.id, let context {
+                                    context.run { scope in await model.loadMore(query: query, context: scope) }
+                                }
+                            }
+                            if person.id != rows.last?.id { DesktopRowSeparator() }
                         }
+                        if model.loadingMore { DesktopLoadingRows(count: 2, style: .compact).padding() }
                     }
                 }
             }
@@ -273,7 +299,6 @@ struct DesktopPersonIdentities {
         let value: String
         let detail: String
         let symbol: String
-        let sourceId: String?
     }
 
     let kinds: [Kind]
@@ -303,7 +328,7 @@ struct DesktopPersonIdentities {
                 let kind = Self.kindLabel(alias.aliasType)
                 let detail = alias.sourceId.map { "\(kind) · seen in \(source($0).name)" } ?? kind
                 let symbol = Self.order.first { $0.type == alias.aliasType }?.symbol ?? "number"
-                return Alias(id: alias.id, value: alias.alias, detail: detail, symbol: symbol, sourceId: alias.sourceId)
+                return Alias(id: alias.id, value: alias.alias, detail: detail, symbol: symbol)
             }
         var seen = Set<String>()
         let ids = person.aliases.compactMap(\.sourceId) + documents.compactMap(\.sourceId)
@@ -347,8 +372,10 @@ struct DesktopMergePickerView: View {
             }
             if case let .failed(message) = actions.phase("merge") { DesktopInlineFailure(message: message) }
             let candidates = model.people.filter { $0.id != person.id }
-            if !model.loaded {
-                DesktopLoadingRows(count: 5)
+            if !model.matches(query: query, context: context) {
+                DesktopLoadingRows(count: 5, style: .people)
+            } else if let failure = model.failure {
+                DesktopInlineFailure(message: failure)
             } else if candidates.isEmpty {
                 DesktopEmptyState(symbol: "person.2.slash", title: "No one to merge with", message: "Try another name or address.")
             } else {

@@ -4,7 +4,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { DesktopGatewayRefusal, requestDesktopGateway } from "./gateway-access.js";
-import type { DesktopEnrollmentUI, DesktopGatewayChoice } from "./enrollment.js";
+import type {
+  DesktopEnrollmentRole,
+  DesktopEnrollmentUI,
+  DesktopGatewayChoice,
+} from "./enrollment.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopProtocolContext, DesktopShownInteraction } from "./protocol.js";
 
@@ -258,6 +262,7 @@ export function chooseDesktopHome(
 export function desktopEnrollmentUI(
   context: DesktopProtocolContext,
 ): DesktopEnrollmentUI & { finish(): void } {
+  let approvalRole: DesktopEnrollmentRole | undefined;
   let code: { code: string; connectUrl: string } | undefined;
   let shown: DesktopShownInteraction | undefined;
   const finish = () => {
@@ -273,6 +278,7 @@ export function desktopEnrollmentUI(
         : undefined;
     },
     openBrowser: async (url, signal, role) => {
+      approvalRole = role;
       finish();
       shown = context.interactions.show(
         "accountConnect",
@@ -298,6 +304,7 @@ export function desktopEnrollmentUI(
         "compareCode",
         {
           code: value.verificationCode,
+          ...(approvalRole ? { role: approvalRole } : {}),
           message:
             "Approve this Mac on the device you already use, and check that these codes match.",
         },

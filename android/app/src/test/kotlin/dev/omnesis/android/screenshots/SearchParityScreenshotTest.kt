@@ -200,7 +200,13 @@ class SearchParityScreenshotTest {
     }
 
     @Test
-    fun search_loading_dark() = capture("search_parity_loading_dark", dark = true) {
+    fun search_loading_dark() = capture("search_parity_loading_dark", dark = true) { loadingContent() }
+
+    @Test
+    fun search_loading_light() = capture("search_parity_loading_light", dark = false) { loadingContent() }
+
+    @androidx.compose.runtime.Composable
+    private fun loadingContent() {
         searchContent(
             SearchViewModel.State(
                 query = "budget review", lastQuery = "budget review", hasSearched = true,

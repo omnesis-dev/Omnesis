@@ -11,6 +11,13 @@ import XCTest
 /// Diagnostic references share one actual window and the existing capture pipeline.
 @MainActor
 final class DesktopColorReferenceTests: XCTestCase {
+    func testToolbarCanvasResolvesTheSelectedSchemeRegardlessOfSystemAppearance() throws {
+        let light = try XCTUnwrap(NSColor(DesktopTheme.toolbarCanvas(.light)).usingColorSpace(.sRGB))
+        let dark = try XCTUnwrap(NSColor(DesktopTheme.toolbarCanvas(.dark)).usingColorSpace(.sRGB))
+        XCTAssertEqual(light.redComponent, 244.0 / 255, accuracy: 0.01)
+        XCTAssertEqual(dark.redComponent, 13.0 / 255, accuracy: 0.01)
+    }
+
     private enum Patch: String, CaseIterable {
         case appKitExplicit, swiftUILiteral, swiftUIWrapped, themeCanvas, nativeBlack, nativeWhite, nativeInk
     }
@@ -261,11 +268,11 @@ enum DesktopNativeColorReference {
     static let accuracy = 0.01
     /// Independent specified palette values: never derive expected pixels from DesktopTheme.
     nonisolated static func expectedCanvas(_ appearance: NSAppearance) -> NSColor {
-        expected(appearance, light: 0xFAFAFB, dark: 0x13161B)
+        expected(appearance, light: 0xF4F6F8, dark: 0x0D1117)
     }
 
     nonisolated static func expectedInk(_ appearance: NSAppearance) -> NSColor {
-        expected(appearance, light: 0x20242B, dark: 0xF0F2F5)
+        expected(appearance, light: 0x20242B, dark: 0xE6EDF3)
     }
 
     private nonisolated static func expected(_ appearance: NSAppearance, light: UInt32, dark: UInt32) -> NSColor {

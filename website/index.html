@@ -965,6 +965,9 @@
         line-height: 1.5;
         color: var(--text-secondary);
       }
+      #install-prerequisite {
+        margin: 0 0 10px;
+      }
       .install-alt a {
         color: var(--text-primary);
         text-decoration: underline;
@@ -991,6 +994,7 @@
         flex: none;
       }
       .install-text {
+        text-wrap: balance;
         flex: 1;
         min-width: 0;
         color: var(--text-primary);
@@ -3525,6 +3529,11 @@
                       <option value="docker">Docker</option>
                     </select>
                   </label>
+                  <div id="install-prerequisite" class="install-alt" hidden>
+                    <strong>1.</strong> <a>Add the signed Omnesis repository</a> and run
+                    <code>sudo apt update</code> once on this computer. <br /><strong>2.</strong>
+                    Install Omnesis and start setup.
+                  </div>
                   <div class="install-code">
                     <span class="install-glyph" aria-hidden="true">&#10095;</span>
                     <code class="install-text">curl -fsSL https://omnesis.dev/install.sh | sh</code>
@@ -6694,8 +6703,17 @@
         const method = card.querySelector("#install-method");
         const command = card.querySelector("#install-pane-manual .install-text");
         const source = command.textContent.trim();
+        const automatic = method.dataset.packageSetup === "automatic";
         const choices = new Map([
-          ["source", ["Source", source, "Build on macOS or Linux.", "/docs/install"]],
+          [
+            "source",
+            [
+              "Source",
+              method.hasAttribute("data-source-flag") ? source + " -s -- --source" : source,
+              "Build on macOS or Linux.",
+              "/docs/install",
+            ],
+          ],
           [
             "docker",
             [
@@ -6710,7 +6728,9 @@
             "npm",
             [
               "npm",
-              "npm install -g @omnesis/omnesis && omnesis setup",
+              automatic
+                ? source + " -s -- --method npm"
+                : "npm install -g @omnesis/omnesis && omnesis setup",
               "Requires a supported Node version. Linux needs glibc 2.35 or later.",
               "/docs/install#packages",
             ],
@@ -6719,8 +6739,12 @@
             "apt",
             [
               "APT (Debian, Ubuntu)",
-              "sudo apt install omnesis && omnesis setup",
-              "Verify the signing key and add the repository first.",
+              automatic
+                ? source + " -s -- --method apt"
+                : "sudo apt install omnesis && omnesis setup",
+              automatic
+                ? "The installer verifies the signing key, adds the repository and updates APT before installing."
+                : "Requires sudo on Debian or Ubuntu.",
               "/docs/install#apt",
             ],
           ],
@@ -6728,7 +6752,9 @@
             "brew",
             [
               "Homebrew",
-              "brew install --formula omnesis-dev/tap/omnesis && omnesis setup",
+              automatic
+                ? source + " -s -- --method brew"
+                : "brew install --formula omnesis-dev/tap/omnesis && omnesis setup",
               "Includes Node. Runs in the background on macOS or Linux.",
               "/docs/install#packages",
             ],
@@ -6788,6 +6814,9 @@
         // packages-end
         const updateCommand = () => {
           const [, text, note, guide] = choices.get(method.value);
+          const prerequisite = card.querySelector("#install-prerequisite");
+          prerequisite.hidden = automatic || method.value !== "apt";
+          if (!prerequisite.hidden) prerequisite.querySelector("a").href = guide;
           command.textContent = text;
           card.querySelector("#install-note").textContent = note;
           card.querySelector("#install-guide").href = guide;

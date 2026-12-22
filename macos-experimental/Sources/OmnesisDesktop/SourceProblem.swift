@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import Foundation
+import SwiftUI
 
 /// What went wrong with one source, in the words its device reported, and which device must act:
 /// the gateway's notice (its title, detail and steps) or the structured remedy a collector sent
@@ -17,8 +17,8 @@ struct DesktopSourceProblem: Equatable {
     /// The first failing report of `health`: a member's when several devices collect the source.
     static func of(_ health: DesktopSourceHealth?, source: DesktopSource) -> Self? {
         guard let health else { return nil }
-        let reports = health.members?.isEmpty == false ? health.members ?? [] : [health]
-        let failing = reports.first { $0.failed || $0.needsAccessRecovery }
+        let reports = health.collectionReports
+        let failing = reports.first { $0.needsAccessRecovery } ?? reports.first { $0.failed }
             ?? reports.first { $0.displayNotices.contains { $0.severity == "error" } }
         guard let report = failing else { return nil }
         let device = report.deviceId ?? (reports.count == 1 ? source.deviceId : nil)
@@ -27,13 +27,13 @@ struct DesktopSourceProblem: Equatable {
             if remediation.restartRequired == true { steps.append("Then restart Omnesis on that computer.") }
             // A composed notice repeats the remedy's summary; one that says something else is its detail.
             var detail: String?
-            if let notice = report.displayNotices.first {
+            if let notice = report.displayNotices.first(where: { $0.severity == "error" }) {
                 detail = notice.title == remediation.summary ? notice.detail : (notice.detail ?? notice.title)
             }
             return Self(
                 deviceId: device,
                 title: remediation.summary,
-                detail: detail,
+                detail: detail ?? report.displayError,
                 steps: steps,
                 executable: remediation.executable
             )
@@ -45,11 +45,127 @@ struct DesktopSourceProblem: Equatable {
         return Self(deviceId: device, title: notice.title, detail: notice.detail, steps: notice.steps ?? [], executable: nil)
     }
 
-    /// One line for a card: what failed and where, e.g. "On Maya’s iPhone: Health access was turned off."
+    /// Never promote a collector's diagnostic dump into the headline.
     func summary(device: String?) -> String {
-        let what = [title, detail].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
-        guard let device else { return what }
-        return "On \(device): \(what)"
+        guard let device else { return title }
+        return "On \(device): \(title)"
+    }
+
+    struct Remedy: Hashable {
+        let device: String
+        let title: String
+        let steps: [String]
+        let executable: String?
+    }
+
+    var remedy: Remedy? {
+        guard let deviceId, !steps.isEmpty else { return nil }
+        return Remedy(device: deviceId, title: title, steps: steps, executable: executable)
+    }
+}
+
+/// Keep per-account actions separate. A shared procedure only needs to appear once on a computer.
+struct DesktopSourceProblemGroup: Identifiable {
+    let first: DesktopSourceRow
+    let problem: DesktopSourceProblem?
+    var others: [DesktopSourceRow] = []
+    var id: String { first.id }
+
+    static func groups(_ rows: [DesktopSourceRow]) -> [Self] {
+        var result: [Self] = []
+        var index: [DesktopSourceProblem.Remedy: Int] = [:]
+        for row in rows where row.status?.needsPerson == true {
+            let problem = DesktopSourceProblem.of(row.health, source: row.source)
+            if row.status?.problem == .failed, let remedy = problem?.remedy {
+                if let match = index[remedy] {
+                    result[match].others.append(row)
+                    continue
+                }
+                index[remedy] = result.count
+            }
+            result.append(Self(first: row, problem: problem))
+        }
+        return result
+    }
+}
+
+struct DesktopSourceProblemCard<Actions: View>: View {
+    let problem: DesktopSourceProblem?
+    let device: String?
+    let name: String
+    let icon: AnyView
+    let attention: Bool
+    let overview: Bool
+    @ViewBuilder var actions: () -> Actions
+
+    @State private var expanded = false
+
+    private var heading: String {
+        let summary = problem?.summary(device: device) ?? "Omnesis will keep trying on its own."
+        return overview ? "\(name) — \(summary)" : summary
+    }
+
+    var body: some View {
+        let kind: DesktopStatusKind = attention ? .attention : .failed
+        HStack(alignment: overview && !expanded ? .center : .top, spacing: overview ? 8 : DesktopDesignTokens.Space.medium) {
+            icon.frame(width: overview ? 20 : 28, height: overview ? 20 : 28).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                if overview {
+                    Button { expanded.toggle() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 10, weight: .semibold)).frame(width: 12).accessibilityHidden(true)
+                            headline
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(heading)
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("source-problem-toggle")
+                    if expanded {
+                        guidance
+                        actions()
+                    }
+                } else {
+                    headline
+                    guidance
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, overview ? 12 : DesktopDesignTokens.Space.regular)
+        .padding(.vertical, overview ? 8 : DesktopDesignTokens.Space.regular)
+        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(kind.color.opacity(0.45)))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var headline: some View {
+        Text(heading).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: overview ? 24 : 28)
+    }
+
+    @ViewBuilder private var guidance: some View {
+        if let problem {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                ForEach(Array(problem.steps.enumerated()), id: \.offset) { index, step in
+                    Text("\(index + 1). \(step)").fixedSize(horizontal: false, vertical: true)
+                }
+                if let executable = problem.executable {
+                    Text("Program to allow: \(executable)").font(DesktopDesignTokens.Typography.secondary.monospaced())
+                }
+                if !overview, let detail = problem.detail, !detail.isEmpty, detail != problem.title {
+                    DisclosureGroup("Technical details") {
+                        Text(detail).foregroundStyle(DesktopTheme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .font(DesktopDesignTokens.Typography.secondary)
+            .textSelection(.enabled)
+            .accessibilityIdentifier("source-settings-steps")
+        }
     }
 }
 

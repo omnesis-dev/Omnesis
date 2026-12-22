@@ -113,7 +113,7 @@ struct DesktopPolicyVersionView: View {
                         .accessibilityIdentifier("policy-version-text")
                 }
             } else {
-                DesktopLoadingRows(count: 3)
+                DesktopLoadingRows(count: 5, style: .detail)
             }
         }
         .alert("Restore version \(version.number)?", isPresented: $confirming) {

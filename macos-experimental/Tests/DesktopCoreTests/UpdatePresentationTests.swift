@@ -61,7 +61,22 @@ final class UpdatePresentationTests: XCTestCase {
         }
     }
 
+    func testOnlyAnAvailableRecoveryOffersGoBack() throws {
+        let token = String(repeating: "a", count: 64)
+        for (phase, recovery, allowed) in [
+            ("installer-opened", "resume", true),
+            ("complete", "snapshot", true),
+            ("candidate-started", "none", false),
+            ("complete", "none", false),
+        ] {
+            let json = #"{"kind":"desktopUpdate","phase":"\#(phase)","currentVersion":"1.0.0","message":"m","confirmationId":"\#(token)","recovery":"\#(recovery)"}"#
+            let value = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
+            XCTAssertEqual(value.canGoBack, allowed)
+        }
+    }
+
     func testProgressNamesEachStepAndCountsTheDownload() throws {
+        XCTAssertEqual(DesktopUpdateProgress(["stage": .string("pause")])?.description, "Pausing collection…")
         XCTAssertEqual(DesktopUpdateProgress(["stage": .string("backup")])?.description, "Backing up your library…")
         XCTAssertEqual(DesktopUpdateProgress(["stage": .string("switch")])?.stage, .switchVersion)
         let download = DesktopUpdateProgress(["stage": .string("download"), "bytes": .number(1_000_000), "totalBytes": .number(4_000_000)])
@@ -91,7 +106,7 @@ final class UpdatePresentationTests: XCTestCase {
         let json = #"{"kind":"desktopUpdate","phase":"application-replaced","currentVersion":"1.0.0","targetVersion":"1.0.0","message":"m"}"#
         let update = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
         XCTAssertEqual(update.heldTitle, "Switch to this copy of Omnesis 1.0.0")
-        XCTAssertTrue(update.heldDetail?.contains("backs up") == true)
+        XCTAssertTrue(update.heldDetail?.contains("Updates don’t create a backup") == true)
         XCTAssertEqual(DesktopUpdateAction(update)?.command, "updateApplyCurrent")
         XCTAssertNil(DesktopUpdateAutomation.finishConfirmation(update, libraryReady: true, attempted: nil))
     }

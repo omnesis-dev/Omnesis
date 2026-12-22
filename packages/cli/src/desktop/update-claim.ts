@@ -63,7 +63,7 @@ export async function claimDesktopUpdateEpoch(
     if (epoch === null) return false;
     const changingCandidate =
       epoch === state.candidateEpoch &&
-      ["backed-up", "installer-opened", "candidate-started"].includes(state.phase);
+      ["quiesced", "backed-up", "installer-opened", "candidate-started"].includes(state.phase);
     const restoringPrevious = epoch === state.oldEpoch && state.phase === "resumed";
     if (
       active &&
@@ -81,13 +81,14 @@ export async function claimDesktopUpdateEpoch(
       );
       return true;
     }
-    if (!state.backup || !sameDesktopRoot(await desktopRootIdentity(profile), state.root))
-      throw new Error("The desktop update's recovery snapshot is unavailable");
-    await verifyDesktopUpdateSnapshot(profile, {
-      operationId: state.operationId,
-      manifestSha256: state.backup.manifestSha256,
-      signal,
-    });
+    if (!sameDesktopRoot(await desktopRootIdentity(profile), state.root))
+      throw new Error("The managed library folder changed before update activation");
+    if (state.backup)
+      await verifyDesktopUpdateSnapshot(profile, {
+        operationId: state.operationId,
+        manifestSha256: state.backup.manifestSha256,
+        signal,
+      });
     signal.throwIfAborted();
     if (!(await claimRestore())) return false;
     await writeDesktopUpdateState(profile, { ...state, phase: "candidate-started" });

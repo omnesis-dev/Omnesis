@@ -306,7 +306,6 @@ final class DesktopChat {
         launch(.stream, binding: binding) { [self] in await listen(binding) }
         // Until a model is known, Send waits on a check this binding owns.
         if model == nil { startModelCheck(binding) }
-        if let id = requestedConversationId, id != conversationId { requestOpen(id, in: context) }
     }
 
     /// Points the conversation list at `api` without opening the event stream, so the sidebar lists conversations
@@ -325,21 +324,33 @@ final class DesktopChat {
         cursor = nil
     }
 
-    /// The conversation the person chose in the sidebar, until it is the one open. It opens as soon as the Ask page
-    /// is attached, so choosing it from another place works the same as from Ask.
-    private(set) var requestedConversationId: String?
-
-    /// The conversation the sidebar shows as selected: the one asked for, else the one open.
-    var selectedConversationId: String? {
-        requestedConversationId ?? conversationId
+    struct SidebarRequest: Equatable {
+        let id: String
+        let token = UUID()
     }
 
-    /// Opens the saved conversation `id`, now when the page is attached, otherwise once it is.
+    private(set) var sidebarRequest: SidebarRequest?
+    @ObservationIgnored private var openingSelection: UUID?
+
+    var selectedConversationId: String? {
+        sidebarRequest?.id ?? conversationId
+    }
+
+    /// Selection can arrive before Ask is attached, or while its old page is disappearing.
+    /// Revoke the previous open immediately, but let the visible page start the new one.
     func show(conversation id: String, in context: DesktopAPIContext?) {
-        guard !id.isEmpty else { return }
-        if id == conversationId, requestedConversationId == nil { return }
-        requestedConversationId = id
-        if action(in: context) != nil { requestOpen(id, in: context) }
+        guard !id.isEmpty, context === boundContext, context?.isCurrent != false, id != selectedConversationId else { return }
+        openGeneration = UUID()
+        failure = nil
+        sidebarRequest = SidebarRequest(id: id)
+        opening = true
+    }
+
+    func resumeSelection(_ request: SidebarRequest, in context: DesktopAPIContext) {
+        guard !Task.isCancelled, context.isCurrent, boundContext === context, sidebarRequest == request else { return }
+        attach(context.api, context: context)
+        guard openingSelection != request.token, requestOpen(request.id, in: context) != nil else { return }
+        openingSelection = request.token
     }
 
     /// The question asked from Spotlight or Siri that this draft sends once a model can answer it. It stops waiting
@@ -382,7 +393,7 @@ final class DesktopChat {
         for owned in work.values where owned.kind == .conversation {
             owned.task.cancel()
         }
-        requestedConversationId = nil
+        sidebarRequest = nil
         draftGeneration = UUID()
         openGeneration = UUID()
         opening = false
@@ -438,7 +449,6 @@ final class DesktopChat {
                 if leaving != session.sessionId { saveDraft() }
                 sessionId = session.sessionId
                 conversationId = session.conversationId ?? session.sessionId
-                if requestedConversationId == id { requestedConversationId = nil }
                 terminalFailure = session.terminalFailure.map { Self.terminalSentence($0.code) }
                 lastAnswerStopped = !session.busy && session.lastTurnFailure?.code == "canceled"
                 busy = session.busy
@@ -446,6 +456,7 @@ final class DesktopChat {
                 await engine.applyHostedSession(session)
                 guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
                 if id != nil, leaving != session.sessionId, input.isEmpty { input = engine.draft(for: engine.composerDraftKey) }
+                if sidebarRequest?.id == id { sidebarRequest = nil }
                 historyRevision += 1
                 if failure == Self.openFailure { failure = nil }
                 return AcceptedSession(
@@ -505,11 +516,11 @@ final class DesktopChat {
                 saveDraft()
                 sessionId = nil
                 conversationId = id
-                if requestedConversationId == id { requestedConversationId = nil }
                 busy = false
                 snapshotCursor = nil
                 lastAnswerStopped = false
                 engine.applyHostedStoredTranscript(page, conversationId: id)
+                if sidebarRequest?.id == id { sidebarRequest = nil }
                 if failure == Self.openFailure { failure = nil }
                 return
             } catch {
@@ -664,6 +675,7 @@ final class DesktopChat {
 
     func detach() {
         attached = false
+        openingSelection = nil
         bindingGeneration = UUID()
         for owned in work.values {
             owned.task.cancel()
@@ -777,7 +789,7 @@ final class DesktopChat {
             if let id = item.id { cursor = id }
             if let sequence = item.id.flatMap(Int.init), let snapshotCursor, sequence <= snapshotCursor { continue }
             if case .resync = item.event {
-                if let id = conversationId ?? sessionId { await open(id) }
+                if sidebarRequest == nil, let id = conversationId ?? sessionId { await open(id) }
             } else if item.event.sessionId == sessionId {
                 await reduce(item.event, binding: binding)
             }

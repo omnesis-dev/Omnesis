@@ -943,7 +943,7 @@ function parseAgentTrace(
   }
 }
 
-function sanitizePresentedTraceMessages(messages: unknown[]): {
+export function sanitizePresentedTraceMessages(messages: unknown[]): {
   messages: unknown[];
   truncated: boolean;
   omittedParts: number | null;

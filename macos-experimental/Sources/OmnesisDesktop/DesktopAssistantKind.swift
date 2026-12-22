@@ -57,7 +57,8 @@ enum DesktopAssistantKind: String, CaseIterable, Identifiable {
     /// for model providers, or one of the agent marks the portal bundles.
     var mark: DesktopAssistantMark? {
         switch self {
-        case .claudeCode, .claude: .bundled("claude.svg")
+        case .claudeCode: .provider("anthropic")
+        case .claude: .bundled("claude.svg")
         case .codex, .chatgpt: .provider("openai")
         case .grok: .provider("xai")
         case .muse: .provider("meta")
@@ -77,11 +78,12 @@ enum DesktopAssistantKind: String, CaseIterable, Identifiable {
     /// Matches the name an assistant reports about itself, never a name the owner gave a connection.
     static func reported(_ name: String?) -> DesktopAssistantKind? {
         let words = (name ?? "").lowercased().split { $0 == " " || $0 == "_" || $0 == "-" }.joined(separator: " ")
+        let base = words.replacingOccurrences(of: #" [0-9]+$"#, with: "", options: .regularExpression)
+        if base == "claude code" || base == "claude cli" { return .claudeCode }
+        if base == "muse" { return .muse }
         switch words {
-        case "claude code", "claude cli": return .claudeCode
         case "codex", "codex cli", "codex cli rs": return .codex
         case "grok", "grok bot", "grokbot": return .grok
-        case "muse": return .muse
         case "hermes agent": return .hermes
         default: break
         }

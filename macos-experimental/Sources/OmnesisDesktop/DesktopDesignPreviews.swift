@@ -41,7 +41,7 @@ private struct DesktopDesignPreview: View {
                 }
                 HStack {
                     Button("Unavailable") {}.disabled(true).buttonStyle(DesktopButtonStyle(primary: true))
-                    ProgressView("Reading the library…").controlSize(.small)
+                    DesktopActivityIndicator("Reading the library…").controlSize(.small)
                 }
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                     Text("Project title").font(DesktopDesignTokens.Typography.secondary.weight(.medium))

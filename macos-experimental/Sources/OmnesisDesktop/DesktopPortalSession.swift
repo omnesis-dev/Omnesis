@@ -3,10 +3,56 @@
 
 import DesktopCore
 import Foundation
+import Omnesis
+
+/// Login carries a token in the body. Never replay it or the session headers at a redirect.
+private final class OwnerRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
 
 /// The owner session this Mac opened with its library, kept for the life of one connection (one
 /// `DesktopAPI`). Concurrent requests share a single sign-in.
 actor DesktopOwnerSessionCache {
+    private var transport: URLSession?
+
+    deinit { transport?.invalidateAndCancel() }
+
+    /// The joined app's loopback proxy admits bearer requests only. Use the paired
+    /// HTTPS identity for cookie requests, including the initial owner sign-in.
+    func data(for request: URLRequest, api: DesktopAPI) async throws -> (Data, URLResponse) {
+        let client: URLSession
+        if let route = api.connection.capture {
+            if let transport {
+                client = transport
+            } else {
+                let pin = route.spkiFingerprint ?? route.fingerprint
+                guard pin.utf8.count == 64, pin.allSatisfy(\.isHexDigit) else { throw URLError(.serverCertificateUntrusted) }
+                let pinned: PinnedSession
+                if let key = route.spkiFingerprint {
+                    let candidates = (route.directCandidates ?? []).map { GatewayDirectCandidate(address: $0.address, port: $0.port) }
+                    let direct = try GatewayDirectRoute.maintained(origin: route.url, candidates: candidates)
+                    pinned = PinnedSession(spkiFingerprint: key, host: route.url.host, directRoute: direct)
+                } else {
+                    pinned = PinnedSession(fingerprintHex: route.fingerprint)
+                }
+                if let injected = api.sessionOverride {
+                    client = injected
+                } else {
+                    client = pinned.session
+                    transport = client
+                }
+            }
+        } else {
+            client = api.session
+        }
+        return try await client.data(for: request, delegate: OwnerRedirectGuard())
+    }
+
     private var session: DesktopPortalSession?
     private var opening: Task<DesktopPortalSession, Error>?
 
@@ -58,7 +104,7 @@ extension DesktopAPI {
                 request.httpBody = payload
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await ownerSession.data(for: request, api: self)
             guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
             if DesktopPortalSession.needsNewSession(status: response.statusCode), !renewed {
                 await ownerSession.forget(owner)
@@ -79,7 +125,7 @@ extension DesktopAPI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["token": connection.token])
         request.timeoutInterval = 30
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await ownerSession.data(for: request, api: self)
         guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200 ..< 300).contains(response.statusCode) else { throw Self.ownerRefusal(response.statusCode, data) }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
@@ -92,9 +138,13 @@ extension DesktopAPI {
     }
 
     private func libraryURL(_ path: String) throws -> URL {
-        guard !path.hasPrefix("/"), !path.contains("://"),
-              let url = URL(string: path, relativeTo: connection.url)?.absoluteURL,
-              url.host == connection.url.host, url.port == connection.url.port, url.scheme == connection.url.scheme else {
+        let base = connection.capture?.url ?? connection.url
+        guard connection.capture == nil || base.scheme == "https",
+              base.host != nil, base.user == nil, base.password == nil, base.query == nil, base.fragment == nil,
+              base.path.isEmpty || base.path == "/",
+              !path.hasPrefix("/"), !path.contains("://"),
+              let url = URL(string: path, relativeTo: base)?.absoluteURL,
+              url.host == base.host, url.port == base.port, url.scheme == base.scheme, url.user == nil, url.password == nil else {
             throw DesktopAPIError.message("Omnesis received an invalid request path.")
         }
         return url

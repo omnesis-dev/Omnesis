@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { useState } from "preact/hooks";
 import { useCursorPage } from "../lib/use-cursor-page.js";
@@ -22,7 +23,7 @@ function DecisionAuditContents({ flat = false } = {}) {
     <select aria-label=${t("brain.activity.audit.type")} value=${purpose} onChange=${(event) => setPurpose(event.target.value)}>
       ${decisionAuditPurposes.map(([value, label]) => html`<option value=${value}>${value ? t(`brain.activity.audit.purpose.${value}`) : t(label)}</option>`)}
     </select></label>
-    ${page.loading && html`<p role="status">${t("brain.activity.audit.loading")}</p>`}
+    ${page.loading && html`<${Loading} label=${t("brain.activity.audit.loading")} />`}
     ${page.error && html`<p role="alert">${t("brain.activity.audit.error")}</p><button class="kn-button" onClick=${page.reload}>${t("brain.activity.audit.retry")}</button>`}
     ${!page.loading && !page.error && !page.items.length && html`<p class="cognition-dim">${t("brain.activity.audit.empty")}</p>`}
     <div class="km-audit-rows">${page.items.map((decision) => html`<${DecisionCard} key=${`${decision.kind}:${decision.id}`} decision=${decision} layout=${flat ? undefined : "compact"} />`)}</div>

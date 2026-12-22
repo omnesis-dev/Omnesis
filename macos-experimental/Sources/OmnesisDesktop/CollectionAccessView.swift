@@ -53,7 +53,7 @@ struct DesktopCollectionAccessCard: View {
             card
             if blocked, !granted {
                 HStack(spacing: DesktopDesignTokens.Space.small) {
-                    ProgressView().controlSize(.small)
+                    DesktopActivityIndicator().controlSize(.small)
                     Text(flow.restarting ? "Restarting collection to pick up the new permission…" : "Waiting for access…")
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }

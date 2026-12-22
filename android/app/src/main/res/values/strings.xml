@@ -381,6 +381,9 @@
     </plurals>
     <!-- Document: who can read it, and the owner's filter details -->
     <string name="document_access_title">Who can read this?</string>
+    <string name="document_preview_loading">Loading document…</string>
+    <string name="document_preview_unavailable">Preview unavailable</string>
+    <string name="document_connections_loading">Loading connections…</string>
     <string name="document_access_checking">Checking each access level…</string>
     <string name="document_access_unreadable">This page could not be loaded. Try again.</string>
     <string name="document_access_no_levels">There are no access levels, so no agent can read this document.</string>
@@ -421,6 +424,7 @@
 
     <!-- A Claude task an agent supplied as its watch's destination, waiting on an approved watch. -->
     <string name="privacy_watch_task_waiting">Waiting for you to confirm it. Until then it receives nothing.</string>
+    <string name="privacy_live_transcript_waiting">Waiting for the first step…</string>
     <string name="privacy_watch_task_confirm">Confirm task</string>
     <string name="privacy_watch_task_remove">Remove</string>
     <string name="privacy_watch_task_cancel">Cancel</string>

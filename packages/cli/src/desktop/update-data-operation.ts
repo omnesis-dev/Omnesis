@@ -3,10 +3,7 @@
 
 import { statfs } from "node:fs/promises";
 import { assertManagedDesktopDataAuthority } from "@omnesis/core";
-import {
-  desktopRestoreReserveBytes,
-  DESKTOP_RESTORE_ENTRY_HEADROOM_BYTES,
-} from "./restore-capacity.js";
+import { desktopRestoreReserveBytes } from "./restore-capacity.js";
 import { runDesktopDataOperation } from "./data-operation-channel.js";
 import { assertDesktopConfigSecretsProtected } from "./config-protection.js";
 import { withDesktopInstallLease } from "./bootstrap.js";
@@ -15,13 +12,7 @@ import { desktopRestoreBlocked } from "./restore-intent.js";
 import { desktopRootIdentity, readDesktopRetirement, sameDesktopRoot } from "./retirement.js";
 import { acquireDesktopRuntimeLeases } from "./runtime-leases.js";
 import { writeDesktopActiveRuntime } from "./update-active.js";
-import {
-  createDesktopUpdateSnapshot,
-  MAX_MANIFEST_BYTES,
-  measureDesktopUpdateSnapshot,
-  restoreDesktopUpdateSnapshot,
-  verifyDesktopUpdateSnapshot,
-} from "./update-snapshot.js";
+import { restoreDesktopUpdateSnapshot, verifyDesktopUpdateSnapshot } from "./update-snapshot.js";
 import {
   desktopUpdateStateSchema,
   readDesktopUpdateState,
@@ -34,8 +25,6 @@ interface UpdateDataOperations {
   authorize: typeof assertManagedDesktopDataAuthority;
   stop: typeof stopDesktopDaemon;
   reserve: typeof acquireDesktopRuntimeLeases;
-  snapshot: typeof createDesktopUpdateSnapshot;
-  measure: typeof measureDesktopUpdateSnapshot;
   available(profile: DesktopProfile): Promise<bigint>;
   restore: typeof restoreDesktopUpdateSnapshot;
   verify: typeof verifyDesktopUpdateSnapshot;
@@ -44,8 +33,6 @@ const defaults: UpdateDataOperations = {
   authorize: assertManagedDesktopDataAuthority,
   stop: stopDesktopDaemon,
   reserve: acquireDesktopRuntimeLeases,
-  snapshot: createDesktopUpdateSnapshot,
-  measure: measureDesktopUpdateSnapshot,
   available: async (profile) => {
     const disk = await statfs(profile.configDir, { bigint: true });
     if (disk.bavail < 0n || disk.bsize <= 0n)
@@ -67,6 +54,8 @@ export async function finishDesktopUpdateSnapshot(
   deps.authorize(profile, "update-snapshot", operationId);
   return withDesktopInstallLease(profile, signal, async () => {
     let state = await operationState(profile, operationId, "stopping");
+    if (state.handoffVersion !== 2)
+      throw new Error("Resume the previous update before switching applications");
     await assertDesktopConfigSecretsProtected(profile, signal);
     const stopped = await deps.stop(profile, signal);
     const leases = await deps.reserve(profile, {
@@ -75,31 +64,14 @@ export async function finishDesktopUpdateSnapshot(
       runtimeWaitMs: stopped ? 5_000 : 0,
     });
     try {
-      // Preview capacity can be stale after collection or unrelated disk use.
-      // Actual EX/store ownership fences this inventory through the first copied byte.
-      const inventory = await deps.measure(profile, signal);
+      // The native "update-snapshot" operation still holds the exclusive descriptor.
+      // Only the write reserve must fit now, regardless of the size of the library.
       const reserve = await desktopRestoreReserveBytes(profile);
       const available = await deps.available(profile);
       signal.throwIfAborted();
-      // Reuse restore's per-entry envelope/allocation bound, plus the actual
-      // manifest ceiling and the snapshot root/owner entries. Tiny files are not free.
-      const copyBytes =
-        inventory.bytes +
-        (inventory.entries + 2) * DESKTOP_RESTORE_ENTRY_HEADROOM_BYTES +
-        MAX_MANIFEST_BYTES;
-      if (
-        ![inventory.bytes, inventory.entries, copyBytes].every(
-          (value) => Number.isSafeInteger(value) && value >= 0,
-        ) ||
-        available < BigInt(copyBytes) + reserve
-      )
-        throw new Error(
-          "Free disk space for the recovery copy and library write reserve before updating",
-        );
-      const backup = await deps.snapshot(profile, { operationId, leases, signal });
-      await deps.verify(profile, { operationId, manifestSha256: backup.manifestSha256, signal });
-      signal.throwIfAborted();
-      state = { ...state, phase: "backed-up", backup };
+      if (available < reserve)
+        throw new Error("Free disk space for the library write reserve before updating");
+      state = { ...state, phase: "quiesced" };
       await writeDesktopUpdateState(profile, state);
       return state;
     } finally {
@@ -136,6 +108,8 @@ export async function finishDesktopUpdateRollback(
       }
       signal.throwIfAborted();
       await writeDesktopActiveRuntime(profile, state.oldEpoch, state.oldVersion);
+      // A pre-claim resume must be readable by the previous application.
+      delete state.handoffVersion;
       state = { ...state, phase: "resumed" };
       await writeDesktopUpdateState(profile, state);
       return state;

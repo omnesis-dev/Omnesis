@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useState, useEffect } from "preact/hooks";
 import { listMergeRuleGroups, deleteMergeRule, deleteMergeRuleGroup, getMergeJudgeDecision } from "../api.js";
 import { DecisionCard } from "../components/decision-card.js";
@@ -244,7 +245,7 @@ export function MergeRulesView() {
         </div>
       `}
 
-      ${page.loading && html`<div class="loading"><span class="spinner"></span> ${t("content.mergeRules.loadingRules")}</div>`}
+      ${page.loading && html`<${Loading} label=${t("content.mergeRules.loadingRules")} />`}
       ${page.error && html`<div class="sql-error">${page.error.message}</div>`}
 
       ${page.loaded && identities.length === 0 && !requestedQuery && triggerFilter === "all" && html`

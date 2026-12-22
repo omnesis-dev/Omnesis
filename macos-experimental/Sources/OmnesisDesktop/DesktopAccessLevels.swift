@@ -10,26 +10,166 @@ struct DesktopLevelSelection: Identifiable {
     let overview: AccessOverview
 }
 
-struct DesktopAccessLevels: View {
+/// Expired connections stay visible. Only live connections and integrations keep a level in use.
+struct DesktopAccessGroups {
+    struct Group: Identifiable {
+        let level: AccessLevelSummary
+        let connections: [DesktopAssistantEntry]
+        var id: String { level.id }
+        var canDelete: Bool {
+            level.connectionCount == 0 && (level.devices ?? []).isEmpty && connections.allSatisfy { $0.state == .ended }
+        }
+    }
+
+    let groups: [Group]
+    let others: [DesktopAssistantEntry]
+
+    init(levels: [AccessLevelSummary], entries: [DesktopAssistantEntry]) {
+        let byLevel = Dictionary(grouping: entries, by: \.levelId)
+        let known = Set(levels.map(\.id))
+        groups = levels.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { Group(level: $0, connections: byLevel[$0.id] ?? []) }
+        others = entries.filter { $0.levelId.map(known.contains) != true }
+    }
+}
+
+/// Use the same terms when previewing a move as on the destination card.
+struct DesktopLevelTerms: View {
+    let draft: DesktopGrantDraft
     let overview: AccessOverview
-    let edit: (AccessLevelSummary?) -> Void
+
+    init(level: AccessLevelSummary, overview: AccessOverview) {
+        self.init(draft: DesktopGrantDraft(rules: level.rules, fallbackPolicyFamilyId: overview.defaultPolicyFamilyId ?? ""), overview: overview)
+    }
+
+    init(draft: DesktopGrantDraft, overview: AccessOverview) {
+        self.draft = draft
+        self.overview = overview
+    }
 
     var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            term("Answers", draft.answer.map { answer in
+                let policy = overview.policyFamilies.first { $0.id == answer.policyFamilyId }?.name ?? "Privacy policy"
+                return (answer.reviewed ? "Reviewed by \(policy)" : "Without review") + " · " +
+                    sources(answer.sources, filters: answer.filters)
+            })
+            term("Originals", draft.direct.map { sources($0, filters: draft.directFilters) })
+            term("Add notes", draft.notes ? "Allowed" : nil)
+        }
+        .font(DesktopDesignTokens.Typography.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DesktopDesignTokens.Space.medium)
+    }
+
+    private func term(_ title: String, _ value: String?) -> some View {
+        GridRow(alignment: .top) {
+            Text(title).foregroundStyle(DesktopTheme.secondary)
+            Label(value ?? "Blocked", systemImage: value == nil ? "minus" : "checkmark")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func sources(_ boundary: AccessSourceBoundary, filters: DesktopGrantDraft.Filters) -> String {
+        let count = boundary.sourceIds.count
+        let listed = count == 1 ? "1 source" : "\(count) sources"
+        let scope = boundary.readsEverySource ? "All sources" : boundary.allowsFutureSources ? "All except \(listed)" : listed
+        return filters.policies.isEmpty ? scope : scope + " · Filtered"
+    }
+}
+
+struct DesktopAccessLevels<Row: View>: View {
+    let overview: AccessOverview
+    let entries: [DesktopAssistantEntry]
+    let context: DesktopAPIContext?
+    let reload: () -> Void
+    let edit: (AccessLevelSummary?) -> Void
+    @ViewBuilder var row: (DesktopAssistantEntry) -> Row
+    @State private var deleting: AccessLevelSummary?
+    @State private var renaming: AccessLevelSummary?
+    @State private var newName = ""
+    @StateObject private var runner = DesktopActionRunner()
+
+    var body: some View {
+        let grouped = DesktopAccessGroups(levels: overview.levels, entries: entries)
         DesktopSection(title: "Access levels") {
-            if !overview.levels.isEmpty {
-                DesktopRowList(items: overview.levels) { level in
-                    DesktopListRow(
-                        title: level.name,
-                        detail: DesktopLevelEditor.usage(level),
-                        art: DesktopIdentityArt(symbol: "person.badge.key"),
-                        action: { edit(level) }
-                    )
-                    .accessibilityIdentifier("access-level-\(level.id)")
-                }
+            HStack {
+                Text("Each level sets the permissions for all connections listed under it.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("New Access Level…") { edit(nil) }
+                    .buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("access-level-create")
             }
-            Button("New Access Level…") { edit(nil) }
-                .buttonStyle(DesktopButtonStyle())
-                .accessibilityIdentifier("access-level-create")
+            ForEach(grouped.groups) { group in card(group) }
+            if !grouped.others.isEmpty {
+                Text("Other connections").font(DesktopDesignTokens.Typography.section)
+                DesktopRowList(items: grouped.others, row: row)
+            }
+        }
+        .alert("Rename access level", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { level in
+            TextField("Access level name", text: $newName)
+            Button("Rename") { change(level, name: newName.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                .disabled(accessLevelNameProblem(newName, id: level.id, levels: overview.levels) != nil)
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Delete the access level “\(deleting?.name ?? "")”?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible, presenting: deleting
+        ) { level in
+            Button("Delete Access Level", role: .destructive) { change(level, name: nil) }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func card(_ group: DesktopAccessGroups.Group) -> some View {
+        let level = group.level
+        return DesktopRowGroup {
+            DesktopListRow(title: level.name, detail: DesktopLevelEditor.usage(level)) {
+                if runner.isWorking(level.id) { DesktopActivityIndicator() }
+                Button("Edit Level…") { edit(level) }
+                    .buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("access-level-\(level.id)")
+                DesktopRowMenu(label: "Actions for access level \(level.name)") {
+                    Button("Rename Level…") {
+                        newName = level.name
+                        renaming = level
+                    }
+                    Button("Delete Level…", role: .destructive) { deleting = level }.disabled(!group.canDelete)
+                }
+            }.disabled(runner.isWorking(level.id))
+            if case .failed(let message) = runner.phase(level.id) { DesktopInlineFailure(message: message) }
+            DesktopRowSeparator()
+            DesktopLevelTerms(level: level, overview: overview)
+            ForEach(group.connections) { entry in
+                DesktopRowSeparator()
+                row(entry)
+            }
+            ForEach(level.devices ?? []) { device in
+                DesktopRowSeparator()
+                DesktopListRow(title: device.name, detail: "Paired integration", art: DesktopIdentityArt(symbol: "desktopcomputer"))
+            }
+        }
+    }
+
+    private func change(_ level: AccessLevelSummary, name: String?) {
+        guard let context else { return }
+        runner.run(level.id) {
+            do {
+                try await context.perform { (api: DesktopAPI) async throws in
+                    let path = "admin/access/levels/\(try pathPart(level.id))"
+                    if let name {
+                        try await api.ownerMutate("PATCH", path, body: ["name": name, "expectedRevision": level.revision])
+                    } else {
+                        try await api.ownerMutate("DELETE", path)
+                    }
+                }
+                reload()
+            } catch {
+                throw DesktopAssistantPermissions.refusal(error, fallback: "Couldn’t update this level. Try again.")
+            }
         }
     }
 }
@@ -66,6 +206,7 @@ struct DesktopLevelEditor: View {
     let reload: () async -> Void
     @State private var model: DesktopAssistantPermissions
     @State private var name: String
+    @State private var models = DesktopAnswerModelProbe()
     @State private var saving = false
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -97,12 +238,13 @@ struct DesktopLevelEditor: View {
                 .accessibilityIdentifier("access-level-name")
             DesktopAssistantPermissionsEditor(
                 model: model, watchesAvailable: store.approvals.features.watches || model.original.answer.map { $0.watches != .off } == true,
-                noModel: false, context: context
+                noModel: models.hasAnswerModel == false, context: context
             )
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actions }
         .frame(minHeight: 0, maxHeight: .infinity)
         .disabled(saving)
+        .task(id: context?.id) { await models.load(context) }
         .onChange(of: context?.id) { dismiss() }
     }
 

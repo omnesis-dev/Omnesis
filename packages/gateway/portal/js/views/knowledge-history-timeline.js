@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { Segmented } from "../components/segmented.js";
 import { t } from "../lib/i18n.js";
 
@@ -78,7 +79,7 @@ export function KnowledgeHistoryTimeline({ timeline, loading, error, onRefresh, 
       ${totals.excluded > 0 && ` ${fmt(totals.excluded)} ${t("content.knowledge.excludedNote")}`}
     </p>
     ${error && html`<p class="debug-error" role="alert">${error}</p>`}
-    ${!timeline && loading ? html`<p role="status">${t("content.knowledge.loadingCoverage")}</p>`
+    ${!timeline && loading ? html`<${Loading} variant="compact" label=${t("content.knowledge.loadingCoverage")} />`
       : totals.total === 0 ? html`<p class="debug-empty">${t("content.knowledge.noImportedDocs")}</p>`
       : html`
         <${CoverageColumns} months=${months} phase=${phase} />

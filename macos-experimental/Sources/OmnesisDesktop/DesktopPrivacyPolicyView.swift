@@ -29,7 +29,7 @@ struct DesktopPrivacyPolicyView: View {
             if model.document != nil {
                 HStack(spacing: DesktopDesignTokens.Space.small) {
                     if model.isDefault { DesktopPolicyDefaultTag() }
-                    if actions.isWorking("policy") { ProgressView().controlSize(.small) }
+                    if actions.isWorking("policy") { DesktopActivityIndicator().controlSize(.small) }
                     DesktopRowMenu(label: "Actions for \(model.name)") { menu }
                         .disabled(actions.isWorking("policy")).accessibilityIdentifier("policy-actions")
                 }

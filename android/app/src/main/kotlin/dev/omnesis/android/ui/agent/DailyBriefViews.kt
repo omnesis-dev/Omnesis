@@ -64,7 +64,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.omnesis.android.designsystem.components.OmSpinner
+import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -336,15 +336,7 @@ fun DailyBriefFooter(
 ) {
     val c = OmTheme.colors
     when (state) {
-        DailyBriefItemsState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-            OmSpinner(Modifier.size(12.dp), color = c.textMuted, strokeWidth = 1.5.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "Loading what this brief was based on…",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textMuted,
-            )
-        }
+        DailyBriefItemsState.Loading -> LoadingRows(count = 2, label = "Loading what this brief was based on…")
         DailyBriefItemsState.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Couldn't load —", style = MaterialTheme.typography.bodySmall, color = c.textMuted)
             Spacer(Modifier.width(4.dp))

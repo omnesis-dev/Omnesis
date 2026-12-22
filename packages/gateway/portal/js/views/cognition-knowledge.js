@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { BrainSplitView, InspectorClose } from "./cognition-layout.js";
@@ -388,10 +389,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                 status=${loopState}
               />`,
           )}${loading &&
-          html`<div class="kn-loading" role="status">
-            <span></span><span></span>
-            <p>${t("brain.library.loadingKnowledge")}</p>
-          </div>`}${!loading &&
+          html`<${Loading} variant="cards" label=${t("brain.library.loadingKnowledge")} />`}${!loading &&
           !error &&
           !filtered.length &&
           html`<div class="kn-empty kn-empty-small">
@@ -467,7 +465,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                         onTab=${selectTab}
                       />${activeTab === "history" &&
                       detail.historyLoading &&
-                      html`<p class="kn-history-status" role="status">${t("brain.library.loadingHistory")}</p>`}${activeTab === "history" &&
+                      html`<${Loading} variant="compact" label=${t("brain.library.loadingHistory")} />`}${activeTab === "history" &&
                       detail.historyError &&
                       html`<p class="kn-history-status" role="alert">${t("brain.library.historyError")}<button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.library.retry")}</button>
                       </p>`}`

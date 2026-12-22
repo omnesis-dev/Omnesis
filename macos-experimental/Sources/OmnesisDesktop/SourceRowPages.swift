@@ -9,6 +9,7 @@ import SwiftUI
 /// The newest items one source collected, newest first. Each opens in the reader.
 struct DesktopSourceRecentPage: View {
     @Environment(DesktopStore.self) private var store
+    @Environment(\.desktopLibraryNavigator) private var navigator
     let source: DesktopSource
     let name: String
     @State private var documents: [RecentDocument]?
@@ -35,8 +36,13 @@ struct DesktopSourceRecentPage: View {
                             title: document.title.isEmpty ? "Untitled" : document.title,
                             detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt)
                                 .map { DesktopSourceText.relative($0) },
-                            action: { reading = DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil) }
-                        ).accessibilityIdentifier("source-recent-\(document.id)")
+                            action: {
+                                let selection = DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil)
+                                if let navigator { navigator.open(.document(selection)) } else { reading = selection }
+                            }
+                        ) {
+                            DesktopPreviewThumbnail(preview: document.preview, context: store.apiContext) { EmptyView() }
+                        }.accessibilityIdentifier("source-recent-\(document.id)")
                     }
                 }
             } else {

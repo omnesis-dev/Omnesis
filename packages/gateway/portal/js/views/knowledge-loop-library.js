@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 import { html } from "htm/preact";
+import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { lazy } from "../lib/lazy.js";
 import { getCognitionLoop } from "../api.js";
@@ -75,7 +76,7 @@ export function LoopContext({ id, refresh = 0, onReady, synthesisText = null, em
   }, [id, refresh, onReady]);
   const className = embedded ? "kn-loop-context kn-loop-context--embedded" : "kn-loop-context";
   if (state.loading)
-    return html`<section class=${className} role="status">${t("content.knowledge.loadingOutcome")}</section>`;
+    return html`<section class=${className}><${Loading} variant="detail" label=${t("content.knowledge.loadingOutcome")} /></section>`;
   if (state.error)
     return html`<section class=${className} role="alert">
       ${t("content.knowledge.outcomeLoadError", { error: state.error })}

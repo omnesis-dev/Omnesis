@@ -183,7 +183,6 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
             "GET /admin/config": ["body": ["config": ["gateway": ["memoryLimitMb": 2048, "analyticsMemoryLimitMb": 512]]]],
             "GET /admin/process-vitals": ["body": ["memory": ["current": ["rssBytes": 314_572_800]]]],
             "GET /admin/storage": ["body": storage],
-            "GET /admin/lab": ["status": 404, "body": ["error": "Not found"]],
             "GET /admin/recordings/restore-review": ["body": [
                 "reviewRequired": false,
                 "hasPendingChunks": false,

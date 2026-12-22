@@ -203,7 +203,7 @@ struct DesktopSourcesView: View {
                     message: "Omnesis keeps trying and updates this page when it’s back."
                 )
             }
-            ForEach(rows.filter { $0.status?.needsPerson == true }) { row in problemCard(row) }
+            ForEach(DesktopSourceProblemGroup.groups(rows)) { group in problemCard(group) }
             if !store.sources.isEmpty {
                 DesktopSourcesTable(lines: rows.map(line), open: { open($0) }) { source in
                     if usesLibraryOnly {
@@ -253,10 +253,11 @@ struct DesktopSourcesView: View {
         .accessibilityElement(children: .combine).accessibilityIdentifier("sources-summary")
     }
 
-    @ViewBuilder private func problemCard(_ row: DesktopSourceRow) -> some View {
+    @ViewBuilder private func problemCard(_ group: DesktopSourceProblemGroup) -> some View {
+        let row = group.first
         let name = row.name
         let art = AnyView(DesktopIdentityIcon(art: row.art, size: 28))
-        let problem = DesktopSourceProblem.of(row.health, source: row.source)
+        let problem = group.problem
         switch row.status?.problem {
         case .access(let device) where collects(device):
             let computer = DesktopSourceText.computer(device, devices: store.devices, localId: store.api?.connection.collectorDeviceId)
@@ -283,15 +284,18 @@ struct DesktopSourcesView: View {
                     .accessibilityIdentifier("source-reauth-\(row.source.id)-\(device)")
             }
         case .access, .failed:
-            // Omnesis retries a background failure itself, and a phone fixes its own access, so the card
-            // says what failed and where; its page shows the steps.
-            DesktopStatusCard(
-                kind: row.status?.kind == .attention ? .attention : .failed,
-                title: row.status?.kind == .attention ? "\(name) needs permission" : "\(name) stopped collecting",
-                message: problem.map { $0.summary(device: deviceName($0.deviceId)) } ?? "Omnesis will keep trying on its own.",
-                icon: art
+            DesktopSourceProblemCard(
+                problem: problem,
+                device: deviceName(problem?.deviceId),
+                name: group.others.isEmpty ? name : "\(group.others.count + 1) sources",
+                icon: AnyView(DesktopIdentityIcon(art: row.art, size: 20)),
+                attention: row.status?.kind == .attention,
+                overview: true
             ) {
-                Button("Details") { open(row.source) }.accessibilityIdentifier("source-details-\(row.source.id)")
+                ForEach([row] + group.others) { item in
+                    Button("Details — \(item.sortKey)") { open(item.source) }
+                        .accessibilityIdentifier("source-details-\(item.id)")
+                }
             }
             .accessibilityIdentifier("source-problem-\(row.source.id)")
         case nil:

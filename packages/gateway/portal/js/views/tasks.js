@@ -592,7 +592,7 @@ function TaskHistory({ id, lastUpdate, onUndo }) {
     return () => { live = false; };
   }, [id, lastUpdate]);
   const undoable = autoAppliedUndoSeq(state.history, state.undoSeq);
-  if (state.loading) return html`<${Loading} label=${t("agent.tasks.loadingHistory")} />`;
+  if (state.loading) return html`<${Loading} variant="compact" label=${t("agent.tasks.loadingHistory")} />`;
   if (state.error) return html`<div class="debug-error">${state.error}</div>`;
   if (state.history.length === 0) return html`<div class="tasks-history-empty">${t("agent.tasks.noHistory")}</div>`;
   return html`<ol class="tasks-history" aria-label=${t("agent.tasks.historyAria")}>

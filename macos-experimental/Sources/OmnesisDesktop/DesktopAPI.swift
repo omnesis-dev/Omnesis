@@ -17,6 +17,8 @@ private struct DesktopAPIRefusal: Decodable {
 final class DesktopAPI: @unchecked Sendable {
     let connection: DesktopConnection
     let session: URLSession
+    let sessionOverride: URLSession?
+    let previews: DocumentPreviewLoader
     let agent: AgentClient
     let admin: AdminClient
     /// The owner session some changes need, opened on first use (`DesktopPortalSession.swift`).
@@ -34,6 +36,7 @@ final class DesktopAPI: @unchecked Sendable {
             throw DesktopAPIError.message("Omnesis requires an encrypted connection to your library.")
         }
         self.connection = connection
+        self.sessionOverride = sessionOverride
         if let sessionOverride {
             pin = nil
             session = sessionOverride
@@ -52,6 +55,9 @@ final class DesktopAPI: @unchecked Sendable {
             pin = nil
             session = URLSession(configuration: .ephemeral)
         }
+        // A joined library can reuse the same local proxy address after a switch.
+        previews = DocumentPreviewLoader(baseURL: connection.url, token: connection.token, session: session,
+                                         cache: DocumentPreviewCache(directory: nil))
         agent = AgentClient(baseURL: connection.url, token: connection.token, session: session)
         admin = AdminClient(baseURL: connection.url, token: connection.token, session: session)
     }

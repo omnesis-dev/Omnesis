@@ -32,6 +32,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
+import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.LoadingStyle
+import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.ui.watches.BackButton
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -83,8 +86,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.components.LoadingView
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -128,6 +129,9 @@ fun PrivacyScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val directState = directVm?.state?.collectAsStateWithLifecycle()?.value ?: DirectAuditUiState(loading = false, unavailable = true)
     val logos by vm.logos.collectAsStateWithLifecycle()
+    LaunchedEffect(vm, state.exchanges, state.subscriptionApprovals, state.watchActivity, directState.sessions) {
+        vm.ensureLogos(state, directState)
+    }
     CompositionLocalProvider(LocalAgentLogos provides logos) {
         PrivacyContent(
             state = state,
@@ -333,7 +337,7 @@ private fun AuditTimelinePane(
     var outcome by rememberSaveable { mutableStateOf(initialOutcome) }
     val view = auditTimelineView(state, directState, kind, agent, outcome)
     // An agent no loaded row names any longer (a refresh dropped it) stops narrowing the timeline.
-    LaunchedEffect(view.agents) { if (agent != null && agent !in view.agents) agent = null }
+    LaunchedEffect(view.agents) { if (agent?.let { it !in view.agents } == true) agent = null }
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
@@ -417,16 +421,7 @@ private fun AuditTimelinePane(
         }
 
         if (!view.loaded && view.errors.isEmpty()) {
-            item("loading") {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = OmSpacing.lg),
-                    horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text("Loading audit activity…", fontSize = 13.sp, color = OmTheme.colors.textSecondary)
-                }
-            }
+            item("loading") { LoadingRows(style = LoadingStyle.List, label = "Loading audit activity…") }
         } else if (view.feed.isEmpty()) {
             item("feed-empty") {
                 val (title, hint) = auditTimelineEmptyCopy(
@@ -537,7 +532,7 @@ private fun AuditTimelineControls(
 
 /** "Agent: All agents ▾" — every agent named by a loaded row, the way the portal's menu offers them. */
 @Composable
-private fun AgentFilterMenu(agents: List<String>, selected: String?, onSelect: (String?) -> Unit) {
+private fun AgentFilterMenu(agents: Map<String, AuditCaller>, selected: String?, onSelect: (String?) -> Unit) {
     val c = OmTheme.colors
     var open by remember { mutableStateOf(false) }
     val current = selected?.takeIf { it in agents }
@@ -552,6 +547,7 @@ private fun AgentFilterMenu(agents: List<String>, selected: String?, onSelect: (
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Agent", fontSize = 13.sp, color = c.textMuted)
+            current?.let { AgentMark(agents.getValue(it)) }
             Text(
                 current ?: "All agents",
                 fontSize = 13.sp,
@@ -564,13 +560,16 @@ private fun AgentFilterMenu(agents: List<String>, selected: String?, onSelect: (
             Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(16.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            (listOf<String?>(null) + agents).forEach { name ->
+            (listOf<String?>(null) + agents.keys).forEach { name ->
                 DropdownMenuItem(
                     text = {
-                        Text(
-                            name ?: "All agents",
-                            fontWeight = if (name == current) FontWeight.SemiBold else FontWeight.Normal,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                            if (name != null) AgentMark(agents.getValue(name))
+                            Text(
+                                name ?: "All agents",
+                                fontWeight = if (name == current) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        }
                     },
                     onClick = {
                         open = false

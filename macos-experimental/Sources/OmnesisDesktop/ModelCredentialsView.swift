@@ -174,7 +174,7 @@ struct DesktopAIKeyPage: View {
                         .keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("model-credential-cancel-" + identifierKey)
                     }
-                    if working { ProgressView().controlSize(.small) }
+                    if working { DesktopActivityIndicator().controlSize(.small) }
                 }
             }
         }
@@ -218,7 +218,7 @@ struct DesktopAIKeyPage: View {
                 .accessibilityIdentifier("ai-replace-key-" + identifierKey)
                 Button("Remove \(provider.name)…", role: .destructive) { confirmingRemoval = true }
             } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 16))
+                DesktopMoreIcon().font(.system(size: 16))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("More actions for \(provider.name)")

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -133,7 +134,7 @@ fun PeopleContent(
             SearchField(query = state.query, onQueryChange = onQueryChange, onSearch = { keyboard?.hide() })
 
             when (val people = state.people) {
-                Loadable.Loading -> LoadingView()
+                Loadable.Loading -> LoadingView(style = LoadingStyle.People)
                 is Loadable.Error -> GatewayErrorView(
                     context = "load people",
                     error = people.throwable,

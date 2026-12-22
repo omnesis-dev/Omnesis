@@ -73,6 +73,22 @@ private actor ScopePickerRetrySession: URLSessionLike {
 @MainActor
 // swiftlint:disable:next type_body_length
 final class PreviewSnapshotTests: XCTestCase {
+    func testLoadingSkeletons() {
+        snapshot(LoadingSkeletonPreview().preferredColorScheme(.light), name: "loading-rows-light")
+        snapshot(
+            LoadingSkeletonPreview().preferredColorScheme(.dark),
+            name: "loading-rows-dark",
+            size: CGSize(width: 320, height: 720)
+        )
+        snapshot(
+            NavigationStack { LabView(preview: true) }.environment(AppStore.preview()),
+            name: "loading-lab"
+        )
+        let controller = UIHostingController(rootView: LoadingSkeleton(style: .compact, count: 1))
+        let size = controller.sizeThatFits(in: CGSize(width: 320, height: 640))
+        XCTAssertEqual(size.height, 10, accuracy: 1, "Paging uses a single line without reserving a whole page")
+    }
+
     func testOmnesisLab() {
         snapshot(
             SettingsView(initialDestination: .lab, previewData: true)
@@ -8877,6 +8893,33 @@ final class PreviewSnapshotTests: XCTestCase {
         }
         .environment(AppStore.preview())
         snapshot(view, name: "111yaa-privacy-spine-drafting", size: CGSize(width: 393, height: 1100))
+    }
+
+    /// The answer still being drafted, with its running attempt shown live:
+    /// the attempt open under the draft card, its title carrying the working
+    /// dots, one settled search and one read still in flight.
+    func testPrivacyExchangeDraftingLiveTranscript() {
+        let view = NavigationStack {
+            PrivacyExchangeDetailView(
+                previewExchange: PreviewMocks.privacyRunningExchange,
+                previewLive: PreviewMocks.privacyLiveAnswer
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111yaa-live-privacy-spine-drafting-live", size: CGSize(width: 393, height: 1300))
+    }
+
+    /// The same attempt before its first tool call: the section is there,
+    /// saying it is waiting, rather than an empty box.
+    func testPrivacyExchangeDraftingLiveTranscriptWaiting() {
+        let view = NavigationStack {
+            PrivacyExchangeDetailView(
+                previewExchange: PreviewMocks.privacyRunningExchange,
+                previewLive: PreviewMocks.privacyLiveAnswerStarting
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111yaa-live-privacy-spine-drafting-waiting", size: CGSize(width: 393, height: 1100))
     }
 
     func testPrivacyExchangeHardStopped() {

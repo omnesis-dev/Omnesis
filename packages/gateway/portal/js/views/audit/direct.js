@@ -168,7 +168,7 @@ function DirectCallItem({ event }) {
     return html`<div ref=${anchor} class="privacy-banner error" role="alert">${error}</div>`;
   }
   if (!loaded) {
-    return html`<div ref=${anchor}><${Loading} label=${t("access.audit.direct.loadingCall")} /></div>`;
+    return html`<div ref=${anchor}><${Loading} variant="detail" label=${t("access.audit.direct.loadingCall")} /></div>`;
   }
   const part = toTranscriptPart(event, payload);
   if (!part || part.result == null) {
@@ -237,7 +237,7 @@ function DirectSessionDetail({ session, onBack, onDeleted }) {
     </header>
     ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
     ${events === null
-      ? (error ? null : html`<${Loading} label=${t("access.audit.direct.loadingTranscript")} />`)
+      ? (error ? null : html`<${Loading} variant="chat" label=${t("access.audit.direct.loadingTranscript")} />`)
       : html`<ol class="privacy-direct-events">
           ${events.map((event) => html`<li key=${event.id}><${DirectCallItem} event=${event} /></li>`)}
         </ol>`}
@@ -304,7 +304,7 @@ export function DirectSessionDetailRoute({ sessionId }) {
   return html`<div class="privacy-view">
     ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
     ${sessions === null || (resolved === null && probe === undefined)
-      ? (error ? null : html`<${Loading} label="Loading transcript…" />`)
+      ? (error ? null : html`<${Loading} variant="chat" label=${t("access.audit.direct.loadingTranscript")} />`)
       : !resolved
         ? html`<div class="privacy-empty-state">
             <strong>${t("access.audit.direct.sessionNotFound")}</strong>

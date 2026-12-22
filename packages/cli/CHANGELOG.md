@@ -1,5 +1,127 @@
 # omnesis
 
+## 0.10.1
+
+### Patch Changes
+
+- a186af0: On a fresh computer, the installer can now add the signed Omnesis repository and refresh APT with `--method apt`. On Homebrew, `--method brew` works without adding the tap first.
+- 4bb0814: On a fresh interactive install, running the installer without arguments now offers the methods available on this machine. Use `--source` to build from source directly.
+- a186af0: The npm launcher now starts on Ubuntu when your `~/.local` or `~/.local/share` allows group writes. It uses a private runtime directory without changing permissions on existing folders.
+- @omnesis/agent@0.10.1
+  - @omnesis/agent-integration@0.10.1
+  - @omnesis/cli-shared@0.10.1
+  - @omnesis/cloud-relay@0.10.1
+  - @omnesis/collector@0.10.1
+  - @omnesis/config@0.10.1
+  - @omnesis/core@0.10.1
+  - @omnesis/eval@0.10.1
+  - @omnesis/gateway@0.10.1
+  - @omnesis/gateway-client@0.10.1
+  - @omnesis/source-sdk@0.10.1
+  - @omnesis/types@0.10.1
+
+## 0.10.0
+
+### Minor Changes
+
+- 1e33fad: Sources can now say where each message, call, note entry or turn sits inside a document, who wrote it, when, and what it replies to. The portal and the iPhone and Android apps use this to show a chat day message by message, with reply links that can lead into another document. A watch can look at each new message on its own, so "when Maya messages me" or "when someone mentions me in a group" fires once per message and judges that message's words, not the whole day. Existing watches that would benefit are recompiled automatically. A chat day, file, email body or attachment over a size limit now continues in further parts, up to 1,000 per document, where it used to be cut or skipped. Collectors and apps from earlier versions keep syncing and reading as before; they show documents as plain text and do not split them. After the update, GitHub threads are read again once in full, so their replies and review comments gain the new structure. The Beeper, Kondo, Slack and Discord profiles now describe their message counts per document, and Slack counts a thread reply on the day it was written, so a watch that reads those sources is held for review once after the update: check it on the Watches view and re-stamp it if it is still the watch you want.
+- b7f253f: Show available package updates in the portal. Run `omnesis update` locally to upgrade user services through Homebrew, APT or global npm.
+- df332f8: Switch a supervised gateway, collector or both between a tagged source checkout, npm, Homebrew and APT with `omnesis update --method`. Prepare the destination first. Omnesis verifies the installation, backs up the gateway and keeps the same profile and paired devices. Updates refuse to move to an older version even with `--force`.
+- ae49624: Add a prebuilt Omnesis runtime for Linux and macOS, with packaging for npm, Homebrew and Debian. Use `omnesis setup` to run a gateway, collector or both. The source installer also accepts `--gateway-only`. Service management checks which installation owns the library before changing it.
+- cc6ac23: A watch can now react to something being removed. When a source reports an item gone, such as a cancelled calendar event or a deleted message, the gateway records what the item last looked like and the watch journal carries it as a `deleted` document event, alongside `created` and `updated`. A watch matches it by source, type, title, metadata and people; it cannot be combined with a semantic match, because nothing is left to compare against. Removing a source or resyncing it from scratch produces no such events.
+
+### Patch Changes
+
+- 8b8a6b3: After a gateway restart, pushed agent conversations now wait for verified storage capacity before restoring search documents from saved turns. A slow or failed first disk check no longer leaves those conversations missing from search until another restart or message.
+- 9da0a17: Android now checks whether the gateway saved sync progress before marking a pass complete. On compatible gateways, a resync can reject progress from an older pass so the phone retries from the new position.
+- e6e24e4: Android reports the Health Connect inventory size limit once without incorrectly prompting a full history read.
+- e245b0b: Display simple embedded HTML tables in Android document text as inert cells with preserved rows and columns. Keep unsupported or malformed tables visible as text, without executing HTML, loading resources, or turning cell text into Markdown links.
+- fa36cfc: The portal's Android app card and the pairing screen offer the stable app on Google Play beside the beta (the tester group and its Google Play opt-in), the same choice the iPhone card offers between the App Store and TestFlight.
+- 2b41e12: Show a safe diagnostic reference when Android pairing fails, identifying device preparation, gateway exchange, credential storage, or session startup. Check that a newly created StrongBox encryption key works before using it, and fall back to the ordinary Android Keystore if it does not. Recover a stranded unusable key from a failed first pairing when no encrypted values or legacy migration remain, preserving keys that protect saved data.
+- 97ef6a7: Omit experimental conversation recording and its microphone foreground service from Google Play builds while preserving ordinary voice notes and dictation.
+- 67b64c4: An answer you approved is now shared once. When an agent asks the same question again, Omnesis reviews it again and asks you again. Before, an agent that reused its own request id, as Claude can do across two chats, got the earlier approved answer back without your approval.
+- 3baa173: Distinguish model-provider outages from invalid Answer requests and gateway capacity, and report failed task reads without implying that generation is still pending. Keep explicit same-request retries and privacy-safe error messages.
+- cefb30c: Restore Apple account discovery when MobileMeAccounts names no account by reading the macOS accounts database with Full Disk Access. Named sources pause without changing indexed data or sync positions when the account is signed out, unavailable, or ambiguous, and resume when it can be verified again. Existing local sources continue syncing with their original document identities when an email is discovered.
+- c076eb8: The approval hook receives every privacy approval an external agent asks for, including watch requests that need the owner's attention, with the reason in the review text, and an agent's task on a watch; device and agent-access approvals stay outside it. A few unreadable older revisions no longer make a stateless watch's firing estimate unknown when they could not push it over the automatic limit. The iOS and Android apps can confirm or remove an agent's task on an approved watch.
+
+  An approval's review text in the approval hook changes on upgrade, so a hook decision on an approval delivered before the upgrade and sent after it is refused with 409, and the hook receives a fresh event to decide instead. Removing an agent's task from the iOS or Android app now names the waiting task, so a task confirmed meanwhile is kept rather than removed.
+
+- af9cfc6: Approve an agent's requests without leaving your conversation. An access level's new "Approve from the agent's app" setting has two switches: cards in chat apps such as ChatGPT and Claude, on by default, and questions in the terminal for agents such as Claude Code, off by default because the agent then waits until you answer there. Either can show the answer itself or only a link to a page in Omnesis, where you read it once you are signed in to the portal or confirm with your passkey. Approving in Omnesis or through your approval service keeps working as before: unless you turn on questions in the terminal, the agent continues as soon as you decide there.
+
+  When a card shows an answer, the agent app receives the held answer and source details before you approve sharing them with the model. Choose a link to keep them on your gateway.
+
+  If you connected ChatGPT before this update, refresh the connection's tools once in ChatGPT's settings and start a new chat to get the cards.
+
+- 0085d8a: See exactly what approving an answer shares. Every place you can approve one now lists the sources released with it, with their titles, dates and links, and shows the answer's formatting instead of raw Markdown.
+
+  The approval hook's review text for an answer is now plain sentences with the question, the reason, the answer and its sources, rather than JSON. The hook also receives a signed `approval.settled` event, without any content, when an approval it was sent is decided elsewhere, expires or changes; a service that does not know the event can refuse it. Because the review text changed, a hook decision on an approval delivered before the upgrade and sent after it is refused with 409, and the hook receives a fresh event to decide instead.
+
+- d3bcbff: The Brain no longer fails knowledge saves after a minute when the `background-agent` role is on Codex or Claude Code. Those backends cut every tool call off at one minute, a limit meant for chat; a knowledge save runs its retrieval checks before it writes and on a large corpus can take longer, so the save failed, its batch stayed unresolved and the run repeated the same work. Background turns on those backends now give a tool thirty minutes, in line with the HTTP and Anthropic backends, which never limited a tool.
+- 0a2eb01: An experimental Beeper source, offered when the collector runs with `OMNESIS_EXPERIMENTAL=1`, indexes the chat networks connected in Beeper (LinkedIn, Instagram, Messenger, WhatsApp and more) from the Beeper app's local API. Beeper is the conduit and each network is a source of its own, such as LinkedIn via Beeper, with its own count, schedule, pause and removal: one conversation per chat per day, labelled with its network as `network`, `bridgeType` and a tag, with Beeper labels as further tags and the people in each chat keyed by their Beeper user id, phone number and email, your own messages resolving to you. It signs in with OAuth in the browser asking for Beeper's `read` permission only (and saying so when Beeper grants more), issues nothing but read requests, and reports a closed Beeper as something to open rather than a sign-in to repeat, continuing where it stopped; a network that needs reconnecting inside Beeper is reported on the source while the others keep syncing. A chat that disappears from Beeper never removes what is indexed.
+- 7096a73: Chats via Beeper now pick up a reply posted only in a thread, as on Slack or Discord, at the next sync. Beeper leaves such a chat's last activity where it was, so these replies used to wait until someone posted in the chat itself. Each reply names the message it answers, including one on an earlier day.
+- b6ff2a5: A collector starting up no longer waits forever on a gateway connection that was accepted but never answered: each start-up check of the gateway gives up after a bounded time and asks again on a fresh connection.
+- b6ff2a5: The browser extension keeps an exclusion, pause or screenshot change it has just made when a refresh of its capture settings that started earlier answers afterwards, instead of reverting its copy, and the options page, to the settings the change replaced.
+- 9709cf8: Keep the browser extension popup's screenshot switch where it was set while the change is being saved, instead of briefly flipping it back when the popup refreshes, and put it back when the change is refused.
+- 33d17d5: Keep source-filter people searches responsive on large accounts by looking up each person's source records through their membership index before reading display names.
+- 17bc8bc: With Source filters turned on in Omnesis Lab, source filters for external agents now cover Local Files, Claude Code, Codex and Pi: share only, or hide, a folder and everything beneath it. Files are filed under the folders inside their configured folder, and coding-agent sessions under the project folder they worked in. A session with no recorded directory, or one that worked in two unrelated directories, is hidden whenever a folder filter applies.
+- 505a586: On iPhone and iPad, keep a resync request from being overwritten by an earlier sync pass. When the gateway rejects outdated progress, the app stops reading and refreshes its position on the next sync. This protection requires a gateway that checks phone progress against the reset.
+- fd64294: On iPhone and iPad, warn before re-pairing that queued source uploads will be discarded and explain how to resync missing Apple Health data in place.
+- b2c9167: Keep iPhone and iPad sync progress intact when the app refreshes a source's name and icon. Reopening the app during a resync no longer replaces the pending reset with an empty cursor or marks the source as synced.
+- d3bcbff: The Brain's knowledge saves no longer stall for minutes on a claim that contains a `#` or a word such as `some_name`. Before a save, each claim's sentence is searched for related knowledge, and that text was read as a typed query. A `#word` in it became a tag filter, which switched off the ranker's narrowing by document type, so the search ranked the whole corpus, widened, and ended in a scan that could not match, because knowledge pages carry no tags. A word that splits into several tokens was read as a phrase, which the in-memory ranker cannot serve, so the whole query fell back to ranking in SQLite. Both held the shared search workers for minutes, and unrelated searches waited behind them. The related-knowledge search now matches its text as it stands, word by word, and any search with a tag filter keeps narrowing by its source, type and date filters while it ranks.
+- 8c39b93: See what Omnesis is doing while an agent waits for an answer. Agent apps that show MCP progress now display the current stage, such as searching your data or checking your privacy policy, without revealing anything the privacy review has not released.
+- d3bcbff: Images are read again when the `ocr` role is assigned to an HTTP backend whose API path is not `/v1`, such as the Google preset (`/v1beta/openai`). The image reader called `/v1/chat/completions` on every HTTP backend, so such a backend answered 404 and the image was stored with no text. It now uses the backend's own API path, as every other role does, and picks up a change to a backend's address without a restart.
+- 0f8bb2e: When a gateway service is stopped, `omnesis update --backup` now follows the database paths in its service settings and .env file. A missing external database stops the update before it can proceed with an incomplete backup.
+- 1eb9cd2: The portal checks that the gateway supports the selected resync mode before sending a request. If the selected device leaves, the dialog closes without resyncing the whole source.
+- d942fa8: The portal can show its interface in Italian as well as English. A browser follows its own language preferences until a language is chosen under Settings → Language, which that browser remembers. The new `locale` config key (`auto`, `en` or `it`) sets the default for every browser that has not chosen and is advertised on `GET /status`. Relative times, dates and numbers in the portal follow the chosen language. Text without a translation stays in English.
+- 17bc8bc: With Source filters turned on in Omnesis Lab, source filters for external agents now cover GitHub and GitHub Commits: share only, or hide, a repository, or an owner together with every repository it holds. Repositories and owners are followed by GitHub's identifiers, so a rename keeps a filter and a transferred repository moves to its new owner.
+- 76936e6: The gateway now rejects stale progress from a phone that sends the sync generation it read before a resync. Older phones can still send progress without a generation.
+- 3a58cc0: The OpenClaw and Hermes conversation sources now describe themselves through the gateway, so their settings offer the age limit to change instead of saying no device has described them, and the apps show their names and icons. "Sync every" now shows the five-minute interval a source syncs at when no interval is set for it, its type or all sources.
+- d3bcbff: A Slack day now records that someone was @-mentioned even when they also posted that day. Each person was listed once, under the first role seen, and everyone who posts is seen first as a participant, so the mention was dropped. The day now carries one entry per person and role; its text is unchanged. A day synced before this update keeps its old entry until one of its messages changes or the source is resynced.
+- 547a2f7: When a collector updates before its gateway, the older gateway may store only the first part of a long Slack day. After the gateway updates, the collector now sends every part again even if no messages changed.
+
+  If the collector has to pause a source while recovering missing document parts, it resumes at the last saved page. Previously a rate limit or timeout could send it back to the start every time.
+
+- 17bc8bc: Access levels get a new editing flow in the portal and the iOS and Android apps, and can now be created and changed from a paired phone. Source filters, which narrow what an access level shares from one account, are an Omnesis Lab experiment: they need experimental mode and Source filters turned on in Settings → Omnesis Lab. Until then the gateway does none of the work filters need: no background indexing, and collectors read no filter lists from your accounts.
+- 603de1d: Show each source only the settings that do something for it. A source a phone or the browser extension pushes no longer offers "Sync every" or attachment settings, only the age limit the gateway applies to what it receives. Sources that also fill analytics tables, such as banking, Slack or Paperless, offer the age limit again, and contacts sources no longer offer one. While a source's collector is offline, its settings are shown as that collector last described them.
+
+  Saving settings now behaves as expected in several cases:
+
+  - "Save and resync" reads every affected device again when shared and per-device settings change together.
+  - A refused or pending resync is reported beside the saved values instead of as a failed save.
+  - A source paused while its settings changed resumes with the new settings.
+  - A source's own interval, such as twelve hours for bank accounts, applies unless one is set for that source or its type, including when an interval is set for all sources; clearing "Sync every" returns to it.
+  - An account no longer borrows a sibling account's interval.
+  - Editing a shared setting of an older source keeps its devices' own folder paths.
+  - Google Calendar and the Omamobile sources honour their own age limit.
+  - "Sync every" requires a unit.
+
+- 5b22d7e: Every source now has one list of settings, shown and changed in the same place while adding it and afterwards: the portal's **Settings…** in the source's menu, `omnesis sources settings <source>` on the command line, and the source's **Settings** on iPhone and Android. Each setting says where its value comes from and what changing it does: it applies from the next sync, it applies to new items (saving then offers **Save and resync**, which reads the source again in place), or it defines the source and cannot be changed once added. The settings Omnesis gives every source — sync interval, age window, attachments and previews — are listed beside the source's own, and a device's own settings, such as a folder path, under each device. The portal's add form and `omnesis sources add --set` take any of them up front. Nothing stored changes on upgrade. A collector older than its gateway still syncs as before; its settings are shown without saying what changing them does, and an add that gives it settings is refused with a request to update it rather than dropping them. The attachment settings appear only for sources that read attachments. A source's changed sync interval now reschedules it on its collector at once, where before it took effect only after the collector restarted. The portal checks each value as it is typed, and the Add form's fields are labelled for screen readers. Source authors declare `change` (`fixed`, `next-sync` or `resync`) on every setting, and `readsAttachments: true` on a source that reads attachments.
+- f75b926: Improve experimental watch body matching, replay estimates, owner approvals, and delivery lifecycle reporting. Keep corpus-derived replay estimates private to owner reviews and watch pages. Include watch delivery in the main Claude Code plugin, unify the portal audit timeline, and strengthen watch approval handling in the iOS and Android apps.
+- cc6ac23: A watch's waits no longer stretch, or stop firing altogether, after an unrelated item dated in the future is indexed. The engine's clock moved to each event's own date and never moves back, so one calendar entry for next week, a scheduled send, or a health reading from a device with a wrong date took the clock there, and every wait armed afterwards had its deadline counted from that date instead of from the event that armed it. A reading dated decades out silenced those waits for good. The clock now follows an event to when it happened but never past when the gateway recorded it. An event still keeps its own date for the wait it arms, so a reminder set relative to an appointment is unchanged, and a replay gives the same result as the live run.
+- 9da4ae6: Experimental watches: `create_watch` answers at once with the new watch's id and a `compiling` status, and its description says compiling can take minutes and how to follow it with `get_watch`. A retried create for the same request returns the watch already being compiled instead of a second one. Changing a watch while it still compiles says so, and a refused change names its real reason instead of a generic error.
+- cc6ac23: A watch on deleted documents that matches literal terms is told those terms can only meet the deleted document's title, since its body is gone. An exact literal match on deletions is refused, because the title alone cannot prove the document contained the term.
+- 1dedec1: Experimental watches: each watch has one home in the portal, with Activity, Instructions & approvals, Delivery and Technical tabs and breadcrumbs, and Debug › Watch keeps only engine-wide state. A firing a connected app keeps says "Waiting for" the app (and when a session was last connected) or "Received by" it, with the app's logo and connection name. Audit says who an approved answer is waiting for. Claude Code is told when the owner decides a held answer about a watch firing, and its status line shows at most three watches.
+- 1dedec1: Experimental watches: a watch still compiling opens on its own page, which shows the compile live and turns into the watch once compiling ends.
+- 1dedec1: Experimental watches: the iOS and Android apps show an agent's requested instruction change and let the owner approve it or keep the current instructions.
+- 1dedec1: Experimental watches: lexical recall accepts `match: "regex"`, run by a linear-time matcher with size limits, so a pattern can never stall the gateway. Unsupported patterns are refused with a message naming the fix.
+- cd8feda: An agent connection can compile several watches at once: up to three of its own and four across all connections, with any further request waiting its turn and told how many wait ahead of it. The Watches page and the compile transcript show a waiting request, and the transcript names the model that ran the compile. In Claude Code, a watch whose instruction change waits for you reads "active · change awaiting your approval", the plugin's session is no longer warned about another session's closed event stream, and a held answer the session has already collected no longer prompts it again once you approve it.
+- 79e147f: Experimental Watches now skip scheduled reminders that fell during a deliberate pause. Missed reminders still run after ordinary gateway downtime.
+- cc6ac23: A watch for mail "from someone other than me" now sees automated mail. Omnesis does not make a person out of an address that identifies nobody, such as a no-reply mailbox, so those messages reached watches with no sender at all and a filter on the sender could never match them. A watch event now keeps every role a document named, with no person attached where none was linked, so the message still counts as sent by someone who is not you.
+- 7ad567c: The WhatsApp source now runs on Baileys 7.2.0, whose Signal-protocol sessions run in a WebAssembly core and read the session state existing pairings already hold, so no re-pairing is needed. Full-history pairing keeps advertising the native macOS platform WhatsApp requires.
+- 7e2f1e7: Prevent false process-cleanup errors on Windows when a delayed event loop has not yet read an already-sent shutdown receipt.
+- @omnesis/agent@0.10.0
+  - @omnesis/agent-integration@0.10.0
+  - @omnesis/cli-shared@0.10.0
+  - @omnesis/cloud-relay@0.10.0
+  - @omnesis/collector@0.10.0
+  - @omnesis/config@0.10.0
+  - @omnesis/core@0.10.0
+  - @omnesis/eval@0.10.0
+  - @omnesis/gateway@0.10.0
+  - @omnesis/gateway-client@0.10.0
+  - @omnesis/source-sdk@0.10.0
+  - @omnesis/types@0.10.0
+
 ## 0.9.0
 
 ### Minor Changes

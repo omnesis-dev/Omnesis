@@ -608,7 +608,7 @@ export function InstalledWatchDetail({
         <header class="privacy-section-head privacy-section-head--count"><h2>${t("content.watches.installed.matchesHeading")}</h2><span>${rows.length}</span></header>
         ${firingsError ? html`<div class="privacy-banner error" role="alert">${t("content.watches.installed.firingsFailed", { error: firingsError })}</div>` : null}
         ${egressError ? html`<div class="privacy-banner error" role="alert">${t("content.watches.installed.egressFailed", { error: egressError })}</div>` : null}
-        ${firingsLoading || egressLoading ? html`<${Loading} label=${t("content.watches.installed.loadingFirings")} />`
+        ${firingsLoading || egressLoading ? html`<${Loading} variant="compact" label=${t("content.watches.installed.loadingFirings")} />`
           : rows.length ? html`<ol class="watch-match-list">${rows.map((row) => html`<${WatchFiringRow}
               key=${row.key} watchId=${watch.id} recordId=${disclosure?.subscriptionId ?? null} row=${row}
               condition=${disclosure?.interpretation || installedWatchRequest(watch)}
