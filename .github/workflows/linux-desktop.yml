@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Adrien Conrath
+name: Linux desktop
+
+# Validation and a release build the same way. Only a caller that asks for the
+# packages receives them, and nothing here can publish.
+on:
+  workflow_call:
+    inputs:
+      target_sha:
+        description: Exact 40-character source commit
+        type: string
+        required: true
+      keep_packages:
+        description: Upload each package with the manifest a release checks
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      keep_packages:
+        description: Upload each package with the manifest a release checks
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: linux-desktop-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.run_id, inputs.target_sha || github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # The oldest supported system builds the native modules, so that newer ones can run them.
+  package:
+    name: package (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            os: ubuntu-24.04-arm
+          - arch: x64
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      ARCH: ${{ matrix.arch }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        run: scripts/ci/production-network.sh isolate
+      - name: Read pinned runtime version
+        id: runtime
+        run: |
+          echo "node=$(python3 -c 'import json; print(json.load(open("scripts/desktop/node-runtime.json"))["version"])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.runtime.outputs.node }}
+          cache: npm
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: desktop/global.json
+      - name: Verify runner architecture
+        run: test "$(node -p process.arch)" = "$ARCH"
+      - name: Install build dependencies
+        run: scripts/ci/npm-ci.sh
+      - name: Install packaging and display tools
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends \
+            appstream dbus desktop-file-utils libglib2.0-bin lintian xvfb
+      - name: Assemble the bundled runtime
+        run: node scripts/desktop/linux/prepare-runtime.mjs --out "$RUNNER_TEMP/runtime" --cache "$RUNNER_TEMP/runtime-cache"
+      - name: Publish the application
+        run: node scripts/desktop/linux/publish-shell.mjs --out "$RUNNER_TEMP/shell"
+      - name: Build the package
+        run: |
+          node scripts/desktop/linux/package.mjs --runtime "$RUNNER_TEMP/runtime" --shell "$RUNNER_TEMP/shell" --out "$RUNNER_TEMP/package"
+          rm -rf "$RUNNER_TEMP/runtime" "$RUNNER_TEMP/runtime-cache" "$RUNNER_TEMP/shell"
+      - name: Check the package against Debian policy
+        run: |
+          lintian --fail-on error,warning --tag-display-limit 0 "$RUNNER_TEMP"/package/*.deb
+          desktop-file-validate desktop/packaging/linux/*.desktop
+      - name: Install, start and remove the package
+        run: scripts/desktop/linux/verify-package.sh "$RUNNER_TEMP"/package/*.deb
+      - name: Repeat on Debian 13
+        run: |
+          image="$(scripts/ci/docker-pull.sh --ci debian:13)"
+          docker run --rm --init --shm-size 512m \
+            --mount "type=bind,src=$PWD,dst=$PWD,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/package,dst=/package,readonly" \
+            --workdir "$PWD" "$image" \
+            sh -ec 'scripts/desktop/linux/verify-package.sh /package/*.deb'
+      - name: Describe the package for a release
+        if: ${{ inputs.keep_packages }}
+        env:
+          RELEASE_SHA: ${{ inputs.target_sha || github.sha }}
+        run: node scripts/release/desktop-artifacts.mjs describe "$RUNNER_TEMP/package" linux "$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ inputs.keep_packages }}
+        with:
+          name: desktop-release-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/package/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        run: scripts/ci/production-network.sh verify

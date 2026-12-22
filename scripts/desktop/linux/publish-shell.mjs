@@ -21,7 +21,7 @@ import { assertTreeArchitecture, listTree } from "./tree.mjs";
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 export const SHELL_PROGRAM = "omnesis-desktop";
 /** Needs a tracing library that no desktop has; .NET runs without it. */
-const UNUSED = ["libcoreclrtraceprovider.so"];
+const UNUSED = ["libcoreclrtraceptprovider.so"];
 
 export function publishArguments({ architecture, version, output }) {
   if (!["arm64", "x64"].includes(architecture)) throw new Error("Unsupported architecture");
@@ -107,7 +107,7 @@ export function publishShell({
     ),
   ).trim();
   copyRuntimeNotices(output, architecture, process.env.OMNESIS_NUGET_PACKAGES ?? packages);
-  for (const name of UNUSED) rmSync(join(output, name), { force: true });
+  for (const name of UNUSED) rmSync(join(output, name));
   assertTreeArchitecture(output, architecture);
   const programs = [SHELL_PROGRAM, "createdump"];
   for (const { path, link } of listTree(output))
