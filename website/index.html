@@ -3194,6 +3194,16 @@
         background: var(--surface-raised);
         white-space: nowrap;
       }
+      /* Sits between two chip rows: networks reached through another app. */
+      .data-via {
+        margin: 12px 0 7px;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--text-muted);
+      }
+      .data-via + .data-tags {
+        margin-top: 0;
+      }
       .data-foot {
         margin-top: 36px;
         text-align: center;
@@ -3222,6 +3232,11 @@
         }
         .data-card > p {
           font-size: 12.5px;
+        }
+        /* A long chip wraps instead of running past its narrow card. */
+        .data-tag {
+          white-space: normal;
+          border-radius: 12px;
         }
       }
 
@@ -4813,6 +4828,8 @@
               <div class="data-tags">
                 <span class="data-tag">Gmail</span>
                 <span class="data-tag">Outlook</span>
+                <span class="data-tag">Any IMAP mailbox</span>
+                <span class="data-tag">Maildir</span>
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-chat)">
@@ -4826,6 +4843,19 @@
               <div class="data-tags">
                 <span class="data-tag">WhatsApp</span>
                 <span class="data-tag">iMessage + SMS</span>
+                <span class="data-tag">Telegram</span>
+                <span class="data-tag">Slack</span>
+                <span class="data-tag">Discord</span>
+                <span class="data-tag">Quo</span>
+              </div>
+              <div class="data-via">Via Beeper (experimental)</div>
+              <div class="data-tags">
+                <span class="data-tag">Instagram</span>
+                <span class="data-tag">Messenger</span>
+                <span class="data-tag">LinkedIn</span>
+                <span class="data-tag">Signal</span>
+                <span class="data-tag">X</span>
+                <span class="data-tag">+ more networks</span>
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-note)">
@@ -4838,13 +4868,32 @@
                   <path d="M16 17H8" />
                 </svg>
               </div>
-              <h3>Notes &amp; files</h3>
-              <p>The ideas you wrote down somewhere &#8212; notes, pages, drafts, and documents.</p>
+              <h3>Notes</h3>
+              <p>The ideas you wrote down somewhere &#8212; notes, pages, and drafts.</p>
               <div class="data-tags">
                 <span class="data-tag">Apple Notes</span>
                 <span class="data-tag">Notion</span>
                 <span class="data-tag">Obsidian</span>
+                <span class="data-tag">Omnesis Notes</span>
+              </div>
+            </div>
+            <div class="data-card" style="--dc: var(--color-file)">
+              <div class="data-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path
+                    d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
+                  />
+                </svg>
+              </div>
+              <h3>Files</h3>
+              <p>
+                Contracts, slides, scans, and spreadsheets &#8212; found by what&#8217;s in them.
+              </p>
+              <div class="data-tags">
                 <span class="data-tag">Google Drive</span>
+                <span class="data-tag">OneDrive</span>
+                <span class="data-tag">Local folders</span>
+                <span class="data-tag">Paperless-ngx</span>
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-event)">
@@ -4861,6 +4910,7 @@
               <div class="data-tags">
                 <span class="data-tag">Google Calendar</span>
                 <span class="data-tag">Apple Calendar</span>
+                <span class="data-tag">Outlook Calendar</span>
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-task)">
@@ -4932,6 +4982,27 @@
               <p>Summaries and full transcripts of the meetings you sat through.</p>
               <div class="data-tags">
                 <span class="data-tag">Granola</span>
+                <span class="data-tag">Plaud (experimental)</span>
+              </div>
+            </div>
+            <div class="data-card" style="--dc: var(--color-note)">
+              <div class="data-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="m18 16 4-4-4-4" />
+                  <path d="m6 8-4 4 4 4" />
+                  <path d="m14.5 4-5 16" />
+                </svg>
+              </div>
+              <h3>Code &amp; agents</h3>
+              <p>What you built, and every session with the agents that helped you build it.</p>
+              <div class="data-tags">
+                <span class="data-tag">GitHub</span>
+                <span class="data-tag">Claude Code</span>
+                <span class="data-tag">Codex</span>
+                <span class="data-tag">Antigravity</span>
+                <span class="data-tag">Pi</span>
+                <span class="data-tag">OpenClaw</span>
+                <span class="data-tag">Hermes</span>
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-photo)">
@@ -4944,12 +5015,13 @@
               </div>
               <h3>Photos &amp; screenshots</h3>
               <p>
-                The text inside them &#8212; receipts, whiteboards, screenshots &#8212; read on your
-                phone, never uploaded.
+                The text and places in them &#8212; receipts, whiteboards, trips. The images
+                themselves never leave your phone or server.
               </p>
               <div class="data-tags">
                 <span class="data-tag">iPhone</span>
                 <span class="data-tag">Android</span>
+                <span class="data-tag">Immich</span>
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-bookmark)">
@@ -4965,7 +5037,8 @@
               <div class="data-tags">
                 <span class="data-tag">Browsing history</span>
                 <span class="data-tag">Chrome Bookmarks</span>
-                <span class="data-tag">Web page capture via Browser extension</span>
+                <span class="data-tag">Web pages via browser extension</span>
+                <span class="data-tag">Safari on iPhone</span>
               </div>
             </div>
             <div class="data-card" style="--dc: var(--color-money)">
