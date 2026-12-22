@@ -1,0 +1,410 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { sourceIdentity } from "../../library/catalog.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { openDocument, showSettings } from "../links.js";
+import { AnswerText } from "./answer-text.js";
+import { fields, words } from "./events.js";
+import { citationsOf } from "./history.js";
+import { toolArgument, toolCard, toolLines, toolScope } from "./tools.js";
+import { latestThought } from "./transcript.js";
+import type { App } from "../../app/app.js";
+import type { ActivityCard, ResearcherPart, TextPart, ToolPart, Turn } from "./history.js";
+
+const COPIED_MS = 1_500;
+
+export const documents = (count: number): string =>
+  count === 1 ? "1 document" : `${count} documents`;
+
+export const researcherStatus = ({ status, documents: read }: ResearcherPart): string => {
+  switch (status) {
+    case "complete":
+    case "completed":
+    case "done":
+      return `Done · ${documents(read.length)}`;
+    case "failed":
+      return "Couldn’t finish";
+    case "budget_exhausted":
+      return "Stopped at its limit";
+    case undefined:
+    case "running":
+      return read.length === 0 ? "Starting…" : `Reading ${documents(read.length)}`;
+    default:
+      return "Stopped";
+  }
+};
+
+export interface TurnActions {
+  edit(text: string): void;
+  askAgain(text: string): void;
+  showSources(): void;
+}
+
+interface Drawn {
+  readonly state: string;
+  readonly node: UiNode;
+}
+
+/** Draws the turns of a conversation. A turn that did not change stays the node it was. */
+export class TurnsView {
+  readonly #app: App;
+  readonly #actions: TurnActions;
+  readonly #changed: () => void;
+  readonly #drawn = new Map<string, Drawn>();
+  /** Failures whose details show, by the turn they belong to. */
+  readonly #expanded = new Set<string>();
+  readonly #texts = new WeakMap<TextPart, AnswerText>();
+  readonly #pieces = new WeakMap<object, UiNode>();
+  #copied: string | undefined;
+  #copiedTimer: NodeJS.Timeout | undefined;
+
+  constructor(app: App, actions: TurnActions, changed: () => void) {
+    this.#app = app;
+    this.#actions = actions;
+    this.#changed = changed;
+  }
+
+  dispose(): void {
+    clearTimeout(this.#copiedTimer);
+  }
+
+  /** The names or icons of sources changed, so every turn is drawn again. */
+  reset(): void {
+    this.#drawn.clear();
+  }
+
+  /** `inWorkspace`: the researchers of the last answer show below it instead. */
+  draw(turns: readonly Turn[], waiting: boolean, inWorkspace: boolean, idle: boolean): UiNode[] {
+    const names = new Set<string>();
+    const nodes = turns.map((turn, index) => {
+      const last = index === turns.length - 1;
+      const question = turns[index - 1];
+      const answers = question?.role === "user" ? question : undefined;
+      // The answer has its place before its first event arrives.
+      const key = answers && turn.role === "assistant" ? `answer-${answers.key}` : turn.key;
+      const again = last && idle ? answers?.text : undefined;
+      const state = [
+        turn.revision,
+        turn.id,
+        turn.done,
+        last && waiting,
+        last && inWorkspace,
+        again !== undefined,
+        this.#copied === key,
+        this.#expanded.has(key),
+      ].join();
+      names.add(key);
+      const known = this.#drawn.get(key);
+      if (known?.state === state) return known.node;
+      const node =
+        turn.role === "user"
+          ? this.#question(key, turn)
+          : this.#answer(key, turn, last && waiting, last && inWorkspace, again);
+      this.#drawn.set(key, { state, node });
+      return node;
+    });
+    for (const key of this.#drawn.keys()) if (!names.has(key)) this.#drawn.delete(key);
+    const tail = turns.at(-1);
+    if (waiting && tail?.role === "user") {
+      nodes.push(
+        ui.answer({ key: `answer-${tail.key}`, blocks: [], streaming: true, thinking: true }),
+      );
+    }
+    return nodes;
+  }
+
+  #question(key: string, turn: Turn): UiNode {
+    return ui.userMessage({
+      key,
+      text: turn.text,
+      menu: [
+        { id: "copy", title: "Copy", symbol: "copy" },
+        { id: "edit", title: "Edit and Resend", symbol: "edit" },
+      ],
+      onMenu: (choice) => {
+        if (choice === "edit") this.#actions.edit(turn.text);
+        else this.#app.run(this.#app.call("copyText", { text: turn.text }));
+      },
+    });
+  }
+
+  #answer(
+    key: string,
+    turn: Turn,
+    waiting: boolean,
+    inWorkspace: boolean,
+    again: string | undefined,
+  ): UiNode {
+    const text = turn.parts
+      .flatMap((part) => (part.kind === "text" ? [part.text] : []))
+      .join("\n\n");
+    return ui.answer(
+      {
+        key,
+        blocks: [],
+        streaming: !turn.done,
+        thinking: waiting,
+        actions: turn.done && [
+          turn.citations > 0 &&
+            ui.button({
+              name: `chat-citations-${key}`,
+              title: turn.citations === 1 ? "1 citation" : `${turn.citations} citations`,
+              symbol: "source",
+              style: "pill",
+              tooltip: "Show the cited documents",
+              onActivate: () => this.#actions.showSources(),
+            }),
+          text !== "" &&
+            ui.button({
+              key: "copy",
+              title: this.#copied === key ? "Copied" : "Copy Answer",
+              symbol: this.#copied === key ? "check" : "copy",
+              style: "flat",
+              iconOnly: true,
+              onActivate: () => this.#copy(key, text),
+            }),
+        ],
+      },
+      turn.parts.map((part, index): Children => {
+        const growing = !turn.done && index === turn.parts.length - 1;
+        switch (part.kind) {
+          case "text":
+            return this.#text(part, index, growing);
+          case "thinking":
+            return ui.toolActivity({
+              key: `part-${index}`,
+              title: "Thinking",
+              detail: latestThought(part.text) || undefined,
+              icon: { symbol: "sparkle" },
+              state: "running",
+            });
+          case "tool":
+            return this.#tool(part);
+          case "researcher":
+            return !inWorkspace && this.#researcher(part);
+        }
+      }),
+      this.#ending(key, turn, again),
+    );
+  }
+
+  #text(part: TextPart, index: number, growing: boolean): UiNode[] {
+    let text = this.#texts.get(part);
+    if (!text) this.#texts.set(part, (text = new AnswerText()));
+    return text.update(part.text, growing).map((piece, at) => {
+      let node = this.#pieces.get(piece);
+      if (!node) {
+        node = ui.richText({
+          key: `part-${index}-${at}`,
+          blocks: piece.blocks,
+          onLink: (url) => this.#app.run(this.#app.call("openUrl", { url })),
+        });
+        this.#pieces.set(piece, node);
+      }
+      return node;
+    });
+  }
+
+  #tool(part: ToolPart): Children {
+    const { presentation, label, symbol } = toolCard(part.tool);
+    if (presentation === "ephemeral") return part.cards.map((card) => this.#activity(card));
+    if (presentation === "citation") {
+      return (
+        !part.result &&
+        ui.toolActivity({
+          key: `tool-${part.id}`,
+          title: `Citing ${documents(citationsOf(part.tool, part.args))}`,
+          icon: { symbol: "source" },
+          state: "running",
+        })
+      );
+    }
+    const key = `tool-${part.id}`;
+    const { result } = part;
+    if (!result) {
+      return ui.toolActivity({
+        key,
+        title: label ?? "Setting up a watch…",
+        icon: { symbol },
+        state: "running",
+      });
+    }
+    const outcome = fields(result);
+    const name = words(outcome.name);
+    if (result.kind === "error") {
+      return ui.toolActivity({
+        key,
+        title: `${label ?? "Setting up a watch"} couldn’t finish. Omnesis carried on without it.`,
+        icon: { symbol: "warning" },
+        state: "failed",
+      });
+    }
+    const verb =
+      result.kind === "trigger.toggled"
+        ? outcome.enabled === true
+          ? "Turned on watch"
+          : "Turned off watch"
+        : result.kind === "watch.upserted" || result.kind === "trigger.upserted"
+          ? outcome.action === "created"
+            ? "Created watch"
+            : "Updated watch"
+          : undefined;
+    if (!verb) {
+      return ui.toolActivity({
+        key,
+        title: label ?? toolArgument(part.args, part.summary),
+        detail: label && toolArgument(part.args, part.summary),
+        icon: { symbol },
+        state: "done",
+      });
+    }
+    return ui.card(
+      { key, padded: true },
+      ui.stack(
+        { direction: "horizontal" },
+        ui.icon({ icon: { symbol: "watch" } }),
+        ui.stack(
+          { gap: "tight" },
+          ui.text({
+            spans: [
+              { text: `${verb} `, tone: "secondary" },
+              { text: name, bold: true },
+            ],
+          }),
+          words(outcome.summary) &&
+            ui.text({ text: words(outcome.summary), tone: "secondary", maxLines: 2 }),
+        ),
+      ),
+    );
+  }
+
+  #activity(card: ActivityCard): UiNode {
+    const { label = "", symbol } = toolCard(card.tool);
+    const scope = toolScope(card.args);
+    const failed = card.result?.kind === "error";
+    const line = card.result && !failed ? toolLines(card.result)[card.line] : undefined;
+    return ui.toolActivity({
+      name: `ask-tool-activity-${card.key}`,
+      title: label,
+      detail: toolArgument(card.args, card.summary) || undefined,
+      icon: { symbol },
+      scope: scope === undefined ? undefined : sourceIdentity(this.#app, scope).icon,
+      state: card.phase === "running" ? "running" : failed ? "failed" : "done",
+      fading: card.phase === "fading" || undefined,
+      current: line?.text,
+      currentIcon:
+        line &&
+        (line.sourceId
+          ? sourceIdentity(this.#app, line.sourceId).icon
+          : line.symbol && { symbol: line.symbol }),
+    });
+  }
+
+  #researcher(part: ResearcherPart): UiNode {
+    const sources = [...new Set(part.documents.flatMap(({ sourceId }) => sourceId ?? []))];
+    return ui.toolActivity(
+      {
+        key: `researcher-${part.id}`,
+        title: part.title,
+        detail: researcherStatus(part),
+        icon: { symbol: "search" },
+        state: part.status === undefined ? "running" : part.status === "failed" ? "failed" : "done",
+      },
+      sources.length > 0 &&
+        ui.stack(
+          { direction: "horizontal", gap: "tight" },
+          sources.slice(0, 5).map((id) => {
+            const { icon, name } = sourceIdentity(this.#app, id);
+            return ui.icon({ key: id, icon, size: 16, description: name });
+          }),
+        ),
+    );
+  }
+
+  #ending(key: string, { ending, failure }: Turn, again: string | undefined): Children {
+    if (failure) {
+      return ui.statusCard({
+        key: "failure",
+        kind: "failed",
+        title: failure.message,
+        ...(failure.details ? { detailsTitle: "Details", expanded: this.#expanded.has(key) } : {}),
+        onToggle: (expanded) => {
+          if (expanded) this.#expanded.add(key);
+          else this.#expanded.delete(key);
+          this.#changed();
+        },
+        details: failure.details && ui.code({ text: failure.details, wrap: true }),
+        actions: failure.needsModel
+          ? ui.button({
+              key: "model",
+              title: "Choose a Model",
+              onActivate: () => showSettings(this.#app, "ai"),
+            })
+          : again !== undefined &&
+            ui.button({
+              name: "chat-ask-again",
+              title: "Ask Again",
+              onActivate: () => this.#actions.askAgain(again),
+            }),
+      });
+    }
+    return (
+      ending &&
+      ui.text({
+        key: "ending",
+        style: "caption",
+        tone: "secondary",
+        text:
+          ending === "stopped"
+            ? "Response stopped. This answer is incomplete."
+            : "This answer reached its length limit and may be incomplete.",
+      })
+    );
+  }
+
+  #copy(key: string, text: string): void {
+    this.#app.run(this.#app.call("copyText", { text }));
+    this.#copied = key;
+    clearTimeout(this.#copiedTimer);
+    this.#copiedTimer = setTimeout(() => {
+      this.#copied = undefined;
+      this.#changed();
+    }, COPIED_MS);
+    this.#changed();
+  }
+}
+
+/** The researchers of a Deep Research question while they read. */
+export const researchView = (app: App, parts: readonly ResearcherPart[]): UiNode =>
+  ui.group(
+    { name: "chat-research", title: "Researching" },
+    ui.grid(
+      { minTileWidth: 240 },
+      parts.map((part) =>
+        ui.tile(
+          {
+            key: part.id,
+            title: part.title,
+            detail: researcherStatus(part),
+            status: {
+              kind:
+                part.status === undefined || part.status === "running"
+                  ? "working"
+                  : researcherStatus(part).startsWith("Done")
+                    ? "ready"
+                    : "attention",
+            },
+          },
+          part.documents.slice(-3).map(({ id, title, sourceId }) =>
+            ui.row({
+              key: id,
+              title,
+              icon: sourceId ? sourceIdentity(app, sourceId).icon : { symbol: "document" },
+              onActivate: () => openDocument(app, id),
+            }),
+          ),
+        ),
+      ),
+    ),
+  );

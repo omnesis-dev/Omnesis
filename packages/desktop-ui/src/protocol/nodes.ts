@@ -195,12 +195,12 @@ export const nodes = {
     slots: ["children"],
   }),
   split: node({
-    doc: "Two panes side by side that stack when the window is narrow.",
+    doc: "Two panes side by side that stack when the window is narrow. Alone, the first takes it all.",
     props: {
       ratio: optional(number, "Share of the width the first pane takes."),
       secondaryTitle: optional(
         string,
-        "Present when the second pane leaves a narrow window and opens over the first under this title.",
+        "Present when the second pane leaves a narrow window and opens over the first under this title. The window then shows a button with it, and one to close the pane.",
       ),
       secondaryOpen: optional(boolean, "Whether it is open there. No effect in a wide window."),
     },

@@ -8,6 +8,7 @@ import { isAbort, LibraryRefusal, pathPart, query } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
 import { Transcript } from "./transcript.js";
 import type { App } from "../../app/app.js";
+import type { Library } from "../../library/library.js";
 import type { AgentEvent, StoredMessage } from "./events.js";
 
 const modelInfo = z.looseObject({
@@ -81,12 +82,27 @@ const CONTROLS_MS = 2_000;
 const CONTROLS_UNSUPPORTED_MS = 60_000;
 const MAX_QUESTION = 10_000;
 
+/** The last answer about the model of each library, so a new page starts from what is known. */
+const knownModels = new WeakMap<Library, ModelInfo>();
+
+/** A question kept until it can be asked, under the identity its turn will have. */
+export interface HeldQuestion {
+  readonly id: string;
+  readonly text: string;
+}
+
+const heldQuestion = (text: string | undefined): HeldQuestion | undefined => {
+  const question = text?.trim().slice(0, MAX_QUESTION);
+  return question ? { id: `sending-${randomUUID()}`, text: question } : undefined;
+};
+
 /**
  * One conversation with the library's agent: a new one until its first question is sent, or a
  * stored one that is opened again. It follows the agent's event stream for as long as it shows.
  */
 export class Chat extends Model {
   readonly #app: App;
+  readonly #library: Library;
   readonly transcript: Transcript;
   readonly #closed = new AbortController();
   /** The place this conversation is shown under, which outlives the arrival of its identifier. */
@@ -107,7 +123,7 @@ export class Chat extends Model {
   #research = false;
   #editing = false;
   /** Sent by itself as soon as the conversation can take it. */
-  #held: string | undefined;
+  #held: HeldQuestion | undefined;
   #controls: Controls | undefined;
   #controlsAt = 0;
   #submitting = false;
@@ -125,15 +141,25 @@ export class Chat extends Model {
   constructor(app: App, conversation?: string, question?: string) {
     super();
     this.#app = app;
+    this.#library = app.library;
     this.#conversation = conversation;
     this.#opening = conversation !== undefined;
-    this.#held = question?.trim() || undefined;
+    this.#held = heldQuestion(question);
+    if (conversation === undefined && !this.#held) {
+      this.#held = heldQuestion(this.#list.held);
+      this.#list.held = undefined;
+    }
+    this.#model = knownModels.get(app.library);
     this.key = conversation ?? randomUUID();
     this.#draft = this.#drafts.get(conversation ?? "") ?? "";
     this.transcript = this.adopt(new Transcript());
+    this.own(this.transcript.subscribe(() => this.#report()));
     this.own(() => {
+      if (this.#held && this.#conversation === undefined) this.#list.held = this.#held.text;
+      else if (this.#held) this.release();
       this.#closed.abort();
       this.#stream.abort();
+      this.#list.setOpen(undefined);
     });
     void this.#watchModel();
     void this.#listen();
@@ -169,6 +195,11 @@ export class Chat extends Model {
     return this.#model !== undefined && !this.usable;
   }
 
+  /** The conversation's own name, once it has one. */
+  get title(): string | undefined {
+    return this.#conversation === undefined ? undefined : this.#list.title(this.#conversation);
+  }
+
   get origin(): Origin | undefined {
     return this.#origin;
   }
@@ -188,6 +219,11 @@ export class Chat extends Model {
       return "Omnesis couldn’t reach your AI model. It will try again in a moment.";
     }
     return this.#interrupted ? "Your connection was interrupted. Reconnecting…" : this.#failure;
+  }
+
+  /** False while Omnesis clears the failure by itself. */
+  get canDismissFailure(): boolean {
+    return !this.#modelFailed && !this.#interrupted && !this.#opening;
   }
 
   get busy(): boolean {
@@ -211,9 +247,9 @@ export class Chat extends Model {
     return this.#editing;
   }
 
-  /** A question is kept until a model can answer it. */
-  get holding(): boolean {
-    return this.#held !== undefined && !this.usable;
+  /** The question that is sent as soon as a model can answer it. */
+  get held(): HeldQuestion | undefined {
+    return this.#held;
   }
 
   get controls(): Controls | undefined {
@@ -240,7 +276,21 @@ export class Chat extends Model {
   }
 
   get #drafts(): Map<string, string> {
-    return this.#app.library.conversations.drafts;
+    return this.#list.drafts;
+  }
+
+  get #list() {
+    return this.#library.conversations;
+  }
+
+  /** Tells the sidebar whether an answer is under way here. */
+  #report(): void {
+    if (this.#conversation !== undefined) this.#list.setWorking(this.#conversation, this.busy);
+  }
+
+  /** The page came to the front. */
+  present(): void {
+    this.#list.setOpen(this.#conversation);
   }
 
   write(text: string): void {
@@ -273,8 +323,29 @@ export class Chat extends Model {
 
   /** Sends a question, or lets it wait behind the answer being written. */
   async send(text: string = this.#draft, interrupt = false): Promise<void> {
-    const question = text.trim().slice(0, MAX_QUESTION);
-    if (!question || !this.canSend) return;
+    const question = heldQuestion(text);
+    if (!question) return;
+    if (!this.canSend) this.#hold(question);
+    else await this.#ask(question, interrupt);
+  }
+
+  /** Keeps a question while no model can answer. Any other reason leaves it in the composer. */
+  #hold(question: HeldQuestion): void {
+    if (this.usable || this.#opening || this.#terminal || this.#missing || this.#held) return;
+    this.#editing = false;
+    this.write("");
+    this.#held = question;
+    void this.#checkModel();
+  }
+
+  /** Puts the question that waits for a model back in the composer. */
+  release(): void {
+    const held = this.#held;
+    this.#held = undefined;
+    if (held) this.write(this.#draft ? `${held.text}\n${this.#draft}` : held.text);
+  }
+
+  async #ask({ id, text: question }: HeldQuestion, interrupt = false): Promise<void> {
     const research = this.#research;
     this.#research = false;
     this.#editing = false;
@@ -285,7 +356,6 @@ export class Chat extends Model {
       await this.#submit(question, interrupt, research, clarification?.id);
       return;
     }
-    const id = `sending-${randomUUID()}`;
     this.#sending = true;
     this.transcript.ask(id, question, research);
     try {
@@ -295,7 +365,7 @@ export class Chat extends Model {
       this.#sending = false;
       this.transcript.confirm(id, receipt.userMessageId);
       if (this.#stopping) await this.#cancel();
-      void this.#app.library.conversations.refresh();
+      void this.#list.refresh();
     } catch (error) {
       this.#sending = false;
       this.#stopping = false;
@@ -378,7 +448,7 @@ export class Chat extends Model {
   }
 
   get #api() {
-    return this.#app.library.api;
+    return this.#library.api;
   }
 
   /** What went wrong with a question that was not answered. */
@@ -435,7 +505,9 @@ export class Chat extends Model {
     });
     this.#drafts.delete("");
     this.#conversation = session.conversationId ?? session.sessionId;
-    this.#app.library.conversations.add(this.#conversation, question.slice(0, 80));
+    this.#list.add(this.#conversation, question.slice(0, 80));
+    if (!this.disposed) this.#list.setOpen(this.#conversation);
+    this.#report();
     this.#attach(session.sessionId, session.eventCursor ?? 0, asked);
     this.changed();
   }
@@ -595,19 +667,18 @@ export class Chat extends Model {
     this.#app.run(this.#app.call("announce", { text }));
     this.#seen();
     void this.#pollControls();
-    void this.#app.library.conversations.refresh();
+    void this.#list.refresh();
   }
 
   #seen(): void {
     if (this.#conversation === undefined) return;
     // An unread mark that stays is not worth interrupting for.
-    this.#app.library.conversations.markSeen(this.#conversation).catch(() => undefined);
+    this.#list.markSeen(this.#conversation).catch(() => undefined);
   }
 
   async #watchModel(): Promise<void> {
     while (!this.disposed) {
       await this.#checkModel();
-      if (this.usable) await this.#sendHeld();
       await delay(this.usable ? MAX_RETRY_MS : MODEL_CHECK_MS, undefined, {
         signal: this.#closed.signal,
       }).catch(() => undefined);
@@ -621,6 +692,7 @@ export class Chat extends Model {
         signal: this.#closed.signal,
       });
       this.#modelFailed = false;
+      knownModels.set(this.#library, this.#model);
     } catch (error) {
       if (isAbort(error) || this.disposed) return;
       this.#modelFailed = !this.usable;
@@ -630,13 +702,18 @@ export class Chat extends Model {
       if (!this.#opening) void this.#openStored();
     }
     this.changed();
+    await this.#sendHeld();
   }
 
   async #sendHeld(): Promise<void> {
     const question = this.#held;
     if (question === undefined || !this.canSend) return;
+    const draft = this.#draft;
     this.#held = undefined;
-    await this.send(question);
+    const sent = this.#ask(question);
+    // What was typed since is the next question.
+    if (draft) this.write(draft);
+    await sent;
   }
 
   async #pollControls(): Promise<void> {
