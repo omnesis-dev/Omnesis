@@ -52,6 +52,48 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertTrue(ModelManagement.verifiableRoles.contains("watch-judge"))
     }
 
+    // MARK: - Models built into the gateway's operating system
+
+    func testNativeRuntimesDecodeAndServeOnlyTheirOwnRole() throws {
+        let json = Data("""
+        {"backends":{},"assignments":{"transcriber":{"kind":"local","nativeRuntime":"apple-speech","available":true}},
+         "nativeRuntimes":[
+          {"id":"apple-vision","role":"ocr","name":"Apple Vision","available":false,"issue":"tools-missing","reason":"x"},
+          {"id":"apple-speech","role":"transcriber","name":"Apple Speech","available":true}]}
+        """.utf8)
+        let inference = try JSONDecoder().decode(InferenceOverview.self, from: json)
+        XCTAssertEqual(inference.assignments["transcriber"]?.nativeRuntime, "apple-speech")
+        let overview = ModelsOverview(
+            assignmentDisplays: [:],
+            capabilities: [],
+            inference: inference,
+            catalog: [],
+            installed: []
+        )
+        let speech = ModelManagement.nativeRuntimes(capabilityRole: "transcriber", overview: overview)
+        XCTAssertEqual(speech.map(\.id), ["apple-speech"])
+        XCTAssertEqual(try ModelManagement.nativeOption(XCTUnwrap(speech.first)).apply, .assign(value: "apple-speech"))
+        XCTAssertNil(speech.first?.setupHint)
+        let vision = try XCTUnwrap(ModelManagement.nativeRuntimes(capabilityRole: "ocr", overview: overview).first)
+        XCTAssertEqual(vision.setupCommand, "xcode-select --install")
+        XCTAssertNotNil(vision.setupHint)
+        XCTAssertTrue(ModelManagement.nativeRuntimes(capabilityRole: "agent", overview: overview).isEmpty)
+        XCTAssertTrue(ModelManagement.nativeRuntimes(capabilityRole: "ocr", overview: self.overview()).isEmpty)
+    }
+
+    func testNativeRuntimeWithAnUnknownIssueShowsTheGatewaysReason() {
+        let runtime = NativeRuntimeStatus(
+            id: "apple-speech",
+            role: "transcriber",
+            name: "Apple Speech",
+            available: false,
+            issue: "something-newer",
+            reason: "Restart the Mac."
+        )
+        XCTAssertEqual(runtime.setupHint, "Restart the Mac.")
+        XCTAssertNil(runtime.setupCommand)
+    }
+
     // MARK: - Picker options
 
     private func overview() -> ModelsOverview {

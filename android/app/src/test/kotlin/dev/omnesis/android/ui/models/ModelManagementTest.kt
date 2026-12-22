@@ -70,6 +70,24 @@ class ModelManagementTest {
         assertEquals(ModelManagement.CapabilityState.ON, ModelManagement.state(ResolvedAssignment("replay")))
     }
 
+    // --- Models built into the gateway's operating system ---
+
+    @Test
+    fun nativeRuntimesDecodeAndServeOnlyTheirOwnRole() {
+        val inference = Json { ignoreUnknownKeys = true }.decodeFromString<InferenceOverview>(
+            """{"backends":{},"assignments":{},"nativeRuntimes":[
+              {"id":"apple-vision","role":"ocr","name":"Apple Vision","available":false,"issue":"tools-missing","reason":"x"},
+              {"id":"apple-speech","role":"transcriber","name":"Apple Speech","available":true}]}""",
+        )
+        val overview = ModelsOverview(inference = inference)
+        val speech = ModelManagement.nativeRuntimes("transcriber", overview).single()
+        assertTrue(speech.available)
+        assertEquals(ModelManagement.Apply.Assign("apple-speech"), ModelManagement.nativeOption(speech).apply)
+        assertEquals("tools-missing", ModelManagement.nativeRuntimes("ocr", overview).single().issue)
+        assertTrue(ModelManagement.nativeRuntimes("agent", overview).isEmpty())
+        assertTrue(ModelManagement.nativeRuntimes("ocr", ModelsOverview()).isEmpty())
+    }
+
     // --- Capability -> catalog role mapping ---
 
     @Test

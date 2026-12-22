@@ -32,6 +32,22 @@ function overview(partial: Record<string, unknown> = {}) {
   };
 }
 
+describe("runtimes of the gateway's operating system", () => {
+  const speech = { id: "apple-speech", role: "transcriber", name: "Apple Speech", available: true };
+  const vision = { id: "apple-vision", role: "ocr", name: "Apple Vision", available: false, issue: "tools-missing" };
+  const onMac = overview({ inference: { backends: {}, nativeRuntimes: [vision, speech] } });
+
+  it("come first in the picker of their own role, runnable or not", () => {
+    expect(buildModelPickerOptions(onMac, "transcriber")[0]).toEqual({ kind: "native", id: "apple-speech", runtime: speech });
+    expect(buildModelPickerOptions(onMac, "ocr")[0]).toEqual({ kind: "native", id: "apple-vision", runtime: vision });
+    expect(buildModelPickerOptions(onMac, "agent").some((o: { kind: string }) => o.kind === "native")).toBe(false);
+  });
+
+  it("are absent on a gateway that reports none", () => {
+    expect(buildModelPickerOptions(overview(), "ocr").some((o: { kind: string }) => o.kind === "native")).toBe(false);
+  });
+});
+
 describe("buildModelPickerOptions", () => {
   it("keeps a custom backend key for selection while using its catalog serving-provider logo", () => {
     const data = overview({

@@ -67,7 +67,7 @@ import { Monogram, ProviderLogo } from "../components/backend-option-card.js";
 import { navigate } from "../lib/router.js";
 import { t, tRich, getLocale } from "../lib/i18n.js";
 import { isEnabled, isConfigured, capabilityCardState } from "../lib/capability-state.js";
-import { CAPABILITY_TO_CATALOG, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole } from "../lib/backend-options.js";
+import { CAPABILITY_TO_CATALOG, nativeRuntimesFor, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole } from "../lib/backend-options.js";
 import {
   ModelConfigModal,
   AddBackendModal,
@@ -621,7 +621,7 @@ function DecisionActiveStatus({ assignment, checks, onVerify }) {
   `;
 }
 
-export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker, onAddBackend, onDisable, onSaveBehavior, onVerifyDecision }) {
+export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker, onUseNative, onAddBackend, onDisable, onSaveBehavior, onVerifyDecision }) {
   const cap = capabilityFor(overview, role);
   const assignment = overview.inference.assignments[role];
   const display = overview.assignmentDisplays?.[role];
@@ -637,6 +637,8 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
   const decisionStatus = isDecisionRole(role) && enabled && (assignment.kind === "decision" || assignment.kind === "typesafe") && onVerifyDecision
     ? html`<${DecisionActiveStatus} assignment=${assignment} checks=${decisionChecks} onVerify=${onVerifyDecision} />`
     : null;
+  // With nothing assigned, a model the Mac already has is one click away.
+  const suggested = configured ? null : nativeRuntimesFor(overview, role).find((runtime) => runtime.available);
   const decisionLocation = assignment?.kind === "decision" ? decisionWhere(overview.inference.backends?.[assignment.backendKey]?.decision) : null;
 
   return html`
@@ -673,11 +675,12 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
               <strong>${t("settings.models.cap.configuredUnavailable")}</strong>
               ${assignment.reason ? html` ${assignment.reason}` : t("settings.models.cap.unreachableFallback")}
             </div>`
-          : html`<div class="cap-detail-off">${t("settings.models.cap.notConfigured", { title: cap?.title ?? role })}</div>`}
+          : html`<div class="cap-detail-off">${t("settings.models.cap.notConfigured", { title: cap?.title ?? role })}${suggested ? html` ${t("settings.models.cap.nativeSuggestion", { name: suggested.name })}` : null}</div>`}
       </div>
 
       <div class="cap-detail-actions">
         <button class="btn-primary" onClick=${onOpenPicker}>${t("settings.models.cap.chooseModel")}</button>
+        ${suggested ? html`<button class="btn-secondary" onClick=${() => onUseNative(suggested)}>${t("settings.modelCfg.native.use", { name: suggested.name })}</button>` : null}
         ${isDecisionRole(role) && overview.inference.decisionChatModels !== true
           ? null
           : html`<button class="btn-secondary" onClick=${onAddBackend}>${t("settings.models.cap.addBackend")}</button>`}
@@ -1454,6 +1457,18 @@ export function ModelsView({ section, onModelsRefresh }) {
     void performActivation(entry, catalogRole);
   };
 
+  const pickNative = async (runtime) => {
+    setShowPicker(false);
+    try {
+      const res = await assignCapability(role, runtime.id);
+      if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? t("settings.models.updateConfigError"));
+      else flashOk(t("settings.models.nowUses", { capability: capabilityFor(overview, role)?.title ?? role, name: runtime.name }));
+      await refresh();
+    } catch (e) {
+      flashErr(e?.message ?? String(e));
+    }
+  };
+
   const pickAnthropic = (entry) => {
     setShowPicker(false);
     void performActivation(entry, CAPABILITY_TO_CATALOG[role]);
@@ -1721,6 +1736,7 @@ export function ModelsView({ section, onModelsRefresh }) {
             role=${role}
             overview=${overview}
             onOpenPicker=${() => setShowPicker(true)}
+            onUseNative=${pickNative}
             onAddBackend=${() => setShowAddBackend(true)}
             onDisable=${onDisable}
             onSaveBehavior=${onSaveBehavior}
@@ -1780,6 +1796,7 @@ export function ModelsView({ section, onModelsRefresh }) {
             claudeCodeRefreshing=${claudeCodeRefreshBusy}
             onClose=${() => setShowPicker(false)}
             onSaveBackend=${saveBackend}
+            onPickNative=${pickNative}
             onPickLocal=${pickLocal}
             onPickAnthropic=${pickAnthropic}
             onPickHttp=${pickHttp}
