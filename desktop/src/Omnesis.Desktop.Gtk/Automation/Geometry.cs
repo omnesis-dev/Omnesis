@@ -23,13 +23,14 @@ internal static partial class Geometry
     }
 
     /// <summary>The middle of the widget can be seen and reached: nothing covers it or scrolled it away.</summary>
-    public static bool IsOnScreen(Gtk.Widget widget) => IsOnScreen(widget, widget.GetWidth() / 2.0, widget.GetHeight() / 2.0);
+    public static bool IsOnScreen(Gtk.Widget widget) => IsOnScreen(widget, null);
 
     /// <summary>The same for one place inside the widget.</summary>
-    private static bool IsOnScreen(Gtk.Widget widget, double x, double y)
+    private static bool IsOnScreen(Gtk.Widget widget, (double X, double Y)? place)
     {
         if (!widget.GetMapped() || widget.GetNative() is not { } native || Within(widget, native) is not { } area) return false;
         Gtk.Widget root = (Gtk.Widget)native;
+        (double x, double y) = place ?? (area.Width / 2, area.Height / 2);
         // A little around it too, so a pointer that lands on a whole pixel does not hit a bar beside it.
         return new[] { -Reach, 0, Reach }.All(near =>
             root.Pick(area.X + x, area.Y + y + near, Gtk.PickFlags.Insensitive | Gtk.PickFlags.NonTargetable) is { } front
@@ -95,7 +96,7 @@ internal static partial class Geometry
             int right = after.Y == first.Y ? after.X : first.X + first.Width;
             (double x, double y) = (left + ((double)first.X / Pango.Constants.SCALE), top + ((double)first.Y / Pango.Constants.SCALE));
             (double width, double height) = ((double)(right - first.X) / Pango.Constants.SCALE, (double)first.Height / Pango.Constants.SCALE);
-            if (!IsOnScreen(label, x + (width / 2), y + (height / 2))) continue;
+            if (!IsOnScreen(label, (x + (width / 2), y + (height / 2)))) continue;
             yield return new AutomationPart(
                 $"link:{WebUtility.HtmlDecode(link.Groups["target"].Value)}", title,
                 new AutomationBounds(bounds.X + x, bounds.Y + y, width, height), label.IsSensitive(), false);

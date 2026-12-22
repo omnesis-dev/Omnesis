@@ -103,8 +103,8 @@ internal sealed class ImageView : GtkView<ImageProps>
         picture.SetCanShrink(true);
         frame.Append(picture);
         button.AddCssClass("omn-image-button");
-        button.SetHalign(Gtk.Align.Start);
         button.OnClicked += (_, _) => events.Activate();
+        bin.SetHalign(Gtk.Align.Start);
         bin.SetChild(frame);
         EventsChanged();
     }
