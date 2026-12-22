@@ -191,7 +191,6 @@ export function xInput(): Input {
   const buttons = { left: "1", middle: "2", right: "3" };
   const move = (x: number, y: number): string[] => [
     "mousemove",
-    "--sync",
     String(Math.round(x)),
     String(Math.round(y)),
   ];

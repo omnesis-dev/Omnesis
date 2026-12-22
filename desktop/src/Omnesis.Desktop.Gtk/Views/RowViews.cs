@@ -124,6 +124,7 @@ internal sealed class RowView : GtkView<RowProps>
             : Markup.Escape(shown.Subtitle ?? ""));
         if (linked || shown.SubtitleSpans?.Any(span => span.Link is not null) != true || SubtitleOf(row) is not { } label) return;
         linked = true;
+        label.AddCssClass("omn-linked");
         label.OnActivateLink += (_, link) =>
         {
             events.Link(link.Uri);
@@ -153,7 +154,8 @@ internal sealed class RowView : GtkView<RowProps>
     }
 
 #if AUTOMATION
-    protected override IEnumerable<AutomationPart> Parts() => [.. suffix.More!.Parts(), .. Automation.Geometry.Menu(context)];
+    protected override IEnumerable<AutomationPart> Parts() =>
+        [.. suffix.More!.Parts(), .. Automation.Geometry.Menu(context), .. Automation.Geometry.Links(row)];
 #endif
 }
 
@@ -237,6 +239,11 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
         holder.SetChild(child.Widget);
         return holder;
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() =>
+        Automation.Geometry.Find(row, "header") is { } header ? Automation.Geometry.Part(header, "toggle", null, row.GetExpanded()) : [];
+#endif
 }
 
 internal sealed class SwitchRowView : GtkView<SwitchRowProps>
@@ -726,4 +733,8 @@ internal sealed class SliderRowView : GtkView<SliderRowProps>
         pending = null;
         events.Commit(Current());
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Automation.Geometry.Part(scale, "slider", null, false);
+#endif
 }

@@ -117,15 +117,25 @@ export class Gallery {
             onReachEnd: this.#log("page reachEnd"),
             actions: [
               ui.button({
+                name: "gallery-open-page",
                 title: "Open a page",
                 symbol: "chevronRight",
                 iconOnly: true,
                 onActivate: () => this.open("pushed"),
               }),
-              ui.button({ title: "Dialog", onActivate: () => this.open("dialog") }),
-              ui.button({ title: "Alert", onActivate: () => this.open("alert") }),
+              ui.button({
+                name: "gallery-open-dialog",
+                title: "Dialog",
+                onActivate: () => this.open("dialog"),
+              }),
+              ui.button({
+                name: "gallery-open-alert",
+                title: "Alert",
+                onActivate: () => this.open("alert"),
+              }),
             ],
             banner: ui.statusCard({
+              name: "gallery-strip",
               kind: "attention",
               title: "A strip above the page",
               onClose: this.#log("strip close"),
@@ -164,6 +174,7 @@ export class Gallery {
         title: "Omnesis",
         subtitle: "Remote library · Study",
         footer: ui.sidebarStatus({
+          name: "gallery-status",
           title: "Finish setup",
           detail: "Two steps left",
           status: { kind: "attention", label: "Needs attention" },
@@ -183,6 +194,7 @@ export class Gallery {
       ),
       ui.navSection(
         {
+          name: "gallery-conversations",
           title: "Conversations",
           searchLabel: "Search conversations",
           query: this.#value("query", ""),
@@ -194,6 +206,7 @@ export class Gallery {
           (title, index) =>
             ui.conversationItem({
               key: title,
+              name: `gallery-conversation-${index}`,
               title,
               selected: index === 0,
               pinned: index === 0,
@@ -259,6 +272,7 @@ export class Gallery {
           onMenu: this.#log("row menu"),
         }),
         ui.row({
+          name: "gallery-linked-row",
           title: "A row with links",
           subtitleSpans: [{ text: "From " }, { text: "Maya Reeves", link: "person:1" }],
           icon: { symbol: "person", color: "#4f7fd9", template: true },
@@ -276,6 +290,7 @@ export class Gallery {
         }),
         ui.expander(
           {
+            name: "gallery-expander",
             title: "More settings",
             subtitle: "Hidden until opened",
             icon: { symbol: "tools" },
@@ -301,6 +316,7 @@ export class Gallery {
           onChange: this.#edit("switch"),
         }),
         ui.checkRow({
+          name: "gallery-check",
           title: "Include archived items",
           subtitle: "Older than a year",
           icon: { symbol: "backup" },
@@ -322,6 +338,7 @@ export class Gallery {
           onChange: this.#edit("select"),
         }),
         ui.sliderRow({
+          name: "gallery-slider",
           title: "Keep for",
           subtitle: "Older items are removed",
           min: 1,
@@ -335,6 +352,7 @@ export class Gallery {
         }),
       ),
       ui.radioGroup({
+        name: "gallery-radio",
         label: "What to share",
         value: this.#value("radio", "a"),
         options,
@@ -394,6 +412,7 @@ export class Gallery {
           onActivate: this.#log("working"),
         }),
         ui.menuButton({
+          name: "gallery-menu",
           title: "More",
           symbol: "more",
           icon: { symbol: "more" },
@@ -424,6 +443,7 @@ export class Gallery {
         }),
       }),
       ui.chips({
+        name: "gallery-chips",
         label: "Filters",
         items: [
           {
@@ -455,6 +475,7 @@ export class Gallery {
         onSelect: this.#edit("tab"),
       }),
       ui.tabs({
+        name: "gallery-tabs",
         items: [
           { id: "all", title: "All" },
           { id: "waiting", title: "Waiting", count: 2 },
@@ -483,12 +504,19 @@ export class Gallery {
         ["normal", "secondary", "tertiary", "accent", "success", "warning", "danger"] as const
       ).map((tone) => ui.text({ key: tone, text: `Tone ${tone}`, tone })),
       ui.text({
+        name: "gallery-text-link",
         spans: [{ text: "Text with " }, { text: "a link", link: "https://example.com" }],
         onLink: this.#log("text link"),
       }),
       ui.divider({}),
-      ui.richText({ blocks, compact: false, onLink: this.#log("rich link") }),
+      ui.richText({
+        name: "gallery-rich-text",
+        blocks,
+        compact: false,
+        onLink: this.#log("rich link"),
+      }),
       ui.image({
+        name: "gallery-image",
         asset: this.#picture,
         description: "A page on a desk",
         aspectRatio: 16 / 9,
@@ -498,6 +526,7 @@ export class Gallery {
       }),
       ui.image({ description: "A picture that is loading", aspectRatio: 16 / 9, maxHeight: 120 }),
       ui.code({
+        name: "gallery-code",
         text: "claude mcp add omnesis https://example.com/mcp",
         label: "Command",
         copyable: true,
@@ -634,6 +663,7 @@ export class Gallery {
           ui.tile(
             {
               key: title,
+              name: `gallery-tile-${index}`,
               title,
               detail: "Two accounts",
               icon: { asset: this.#logo, badge: true },
@@ -653,18 +683,25 @@ export class Gallery {
       ),
       ui.split(
         {
+          name: "gallery-split",
           ratio: 0.5,
           secondaryTitle: "Details",
           secondaryOpen: this.#value("split", false),
           onToggle: this.#edit("split"),
           secondary: ui.card(
-            { tone: "accent", padded: true, onActivate: this.#log("card") },
+            {
+              name: "gallery-card",
+              tone: "accent",
+              padded: true,
+              onActivate: this.#log("card"),
+            },
             ui.text({ text: "A card that opens something" }),
           ),
         },
         ui.card({}, ui.text({ text: "2.4 TB", style: "figure" })),
       ),
       ui.meter({
+        name: "gallery-meter",
         label: "Storage",
         total: 100,
         totalLabel: "100 GB",
@@ -689,6 +726,7 @@ export class Gallery {
         { label: "Activity" },
         ui.timelineItem(
           {
+            name: "gallery-timeline-item",
             title: "Answer sent",
             subtitle: "To the calendar assistant",
             time: "09:12",
@@ -736,8 +774,13 @@ export class Gallery {
 
   #conversation(): Children {
     return ui.transcript(
-      { conversation: "race", onReachStart: this.#log("transcript reachStart") },
+      {
+        name: "gallery-transcript",
+        conversation: "race",
+        onReachStart: this.#log("transcript reachStart"),
+      },
       ui.userMessage({
+        name: "gallery-message",
         text: "When does the race start?",
         time: "09:10",
         pending: false,
@@ -748,11 +791,13 @@ export class Gallery {
       }),
       ui.answer(
         {
+          name: "gallery-answer",
           blocks,
           streaming: false,
           onLink: this.#log("answer link"),
           activity: ui.toolActivity(
             {
+              name: "gallery-activity",
               title: "Searched your library",
               detail: "race start time",
               icon: { symbol: "search" },
@@ -800,18 +845,18 @@ export class Gallery {
       ],
       canAttach: true,
       canRecord: true,
-      recording: false,
+      recording: this.#value("recording", false),
       transcribing: false,
-      sending: false,
+      sending: this.#value("sending", false),
       disabled: false,
       focus: true,
       onChange: this.#edit("composer"),
-      onSubmit: this.#log("composer submit"),
-      onStop: this.#log("composer stop"),
+      onSubmit: () => this.#edit("sending")(true),
+      onStop: () => this.#edit("sending")(false),
       onAttach: this.#log("composer attach"),
       onFiles: this.#log("composer files"),
       onRemoveAttachment: this.#log("composer remove"),
-      onRecord: this.#log("composer record"),
+      onRecord: () => this.#edit("recording")(!this.#value("recording", false)),
       options: ui.menuButton({
         title: "Automatic",
         symbol: "model",

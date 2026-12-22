@@ -21,7 +21,8 @@ public sealed record AutomationState(
     AutomationBounds? Bounds, bool Visible, bool Enabled, bool Focused, IReadOnlyList<AutomationPart> Parts);
 
 public sealed record AutomationWindow(
-    string State, bool Active, double Width, double Height, double Scale, double ScreenWidth, double ScreenHeight);
+    string State, bool Active, double Width, double Height, double Scale, double ScreenWidth, double ScreenHeight,
+    double? X = null, double? Y = null);
 
 /// <summary>Implemented by every native view of an automation build.</summary>
 public interface IAutomationView

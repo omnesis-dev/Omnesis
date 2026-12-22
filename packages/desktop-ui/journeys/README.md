@@ -20,7 +20,7 @@ A target file says how to reach one application:
       "name": "ubuntu",
       "automation": "/tmp/omnesis-automation.sock",
       "input": { "type": "qmp", "socket": "/path/to/qmp.sock", "width": 1440, "height": 900 },
-      "start": { "fresh": ["./start.sh", "fresh"], "library": ["./start.sh", "library"] },
+      "start": { "fresh": ["./start.sh", "fresh"], "library": ["./start.sh", "library"], "gallery": ["./start.sh", "gallery"] },
       "stop": ["./stop.sh"]
     }
 
@@ -28,9 +28,15 @@ A target file says how to reach one application:
 - `input` is `qmp` for a QEMU virtual machine, or `x` for the X display in `DISPLAY` (needs `xdotool`
   and ImageMagick).
 - `start` commands leave the application running and return. `fresh` is a computer that never ran
-  Omnesis; `library` has an open library with invented records. A start that is missing skips its
+  Omnesis; `library` has an open library with invented records; `gallery` runs
+  `packages/desktop-ui/scripts/gallery.ts` as the interface's process. A start that is missing skips its
   journeys. Never use a library someone relies on.
 - `stop` ends the application. It gets the journey's folder as its last argument, for logs.
+
+## The gallery
+
+`gallery-events` draws every page of the gallery and causes every event of every kind of node with the
+pointer and the keyboard. A new event fails it until the journey causes it.
 
 ## Adding one
 
