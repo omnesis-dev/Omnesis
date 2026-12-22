@@ -2997,6 +2997,18 @@
         color: var(--text-primary);
         font-weight: 600;
       }
+      .priv-panel-foot a {
+        color: var(--text-primary);
+        text-decoration: underline;
+        text-decoration-color: var(--text-secondary);
+        text-underline-offset: 3px;
+      }
+      .priv-panel-foot a:hover {
+        text-decoration-color: currentColor;
+      }
+      .priv-panel-foot + .priv-panel-foot {
+        margin-top: 10px;
+      }
 
       /* Segmented Local | Cloud control. A track holds two equal labels with a
          sliding thumb behind the active one. The thumb's position is set
@@ -6727,6 +6739,13 @@
                 Anthropic API support and Codex and Claude Code integrations that run the agent on
                 your ChatGPT or Claude subscription. We recommend using zero data retention
                 inference providers.
+              </p>
+              <p class="priv-panel-foot">
+                <strong>Confidential cloud</strong> covers all four through
+                <a href="https://tinfoil.sh">Tinfoil</a>, which runs models in secure hardware
+                enclaves. Omnesis verifies the enclave, then encrypts every request to it, so not
+                even the provider can read your data.
+                <a href="/docs/operating#confidential-backends">How it works</a>
               </p>
             </div>
 
