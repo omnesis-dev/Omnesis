@@ -99,7 +99,8 @@ public abstract class NodeBinding(NodeEvents events, INodeView view, NodeEdit? e
 
     public INodeView View { get; } = view;
 
-    protected JsonObject Properties { get; private set; } = [];
+    /// <summary>What the view shows, including edits the user made there.</summary>
+    internal JsonObject Properties { get; private set; } = [];
 
     internal void Initialize(JsonObject properties)
     {
