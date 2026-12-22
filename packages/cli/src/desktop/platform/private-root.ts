@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import {
   inspectWindowsPrivatePathSync,
@@ -16,7 +17,7 @@ export async function createPrivateRoot(
 ): Promise<void> {
   if (process.platform === "win32") {
     // Checking takes a helper process, and an open folder's protection outlives this one.
-    if (verified.has(path)) return;
+    if (verified.has(path) && existsSync(path)) return;
     prepareWindowsPrivateStorageDirectorySync(path);
     verified.add(path);
     return;

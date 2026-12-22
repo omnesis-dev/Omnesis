@@ -45,6 +45,7 @@ function keeper(exits: (number | null)[]) {
     sleep: vi.fn(async () => {}),
     relaunch: vi.fn(async () => {}),
     recall: vi.fn(async (): Promise<string | null> => null),
+    recallCheckMs: 5,
     now: () => 0,
   };
 }
@@ -70,6 +71,15 @@ it("gives up its next attempt when it was recalled meanwhile", async () => {
   deps.recall.mockResolvedValueOnce("now");
   await keepDesktopDaemon(profile, { signal: new AbortController().signal }, deps);
   expect(deps.spawn).toHaveBeenCalledTimes(2);
+});
+
+it("stops an attempt that is still starting when it was recalled", async () => {
+  const deps = keeper([]);
+  deps.recall.mockResolvedValueOnce("earlier").mockResolvedValueOnce("earlier");
+  deps.recall.mockResolvedValue("now");
+  await keepDesktopDaemon(profile, { signal: new AbortController().signal }, deps);
+  expect(deps.spawn).toHaveBeenCalledOnce();
+  expect(deps.sleep).not.toHaveBeenCalled();
 });
 
 it("drains the daemon when it is stopped itself", async () => {

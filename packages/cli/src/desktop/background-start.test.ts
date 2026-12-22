@@ -143,10 +143,19 @@ test("the source adapter's daemon logs beside a private bridge log, and nowhere 
 test("stopping gives up the next attempt when no daemon runs to be asked", async () => {
   const signal = new AbortController().signal;
   const cancel = vi.fn(async () => true);
-  const service = async () => ({ start: async () => {}, unregister: async () => {}, cancel });
-  const stop = vi.fn(async () => true);
+  const order: string[] = [];
+  const recall = vi.fn(async () => void order.push("recall"));
+  const service = async () => ({
+    start: async () => {},
+    unregister: async () => {},
+    recall,
+    cancel,
+  });
+  const stop = vi.fn(async () => (order.push("stop"), true));
   expect(await stopDesktopBackgroundDaemon(profile, signal, { service, stop })).toBe(true);
   expect(cancel).not.toHaveBeenCalled();
+  // Another keeper of the same library would start it again.
+  expect(order).toEqual(["recall", "stop"]);
   stop.mockResolvedValue(false);
   expect(await stopDesktopBackgroundDaemon(profile, signal, { service, stop })).toBe(true);
   cancel.mockResolvedValue(false);

@@ -29,6 +29,11 @@ export interface DesktopBackgroundService {
   /** Starts the daemon unless it runs, and arranges for it to start at login. */
   start(profile: DesktopProfile, activation?: DesktopRestoreActivation): Promise<void>;
   /**
+   * Has everything that would start the daemon again after a failure give up. A daemon that runs
+   * goes on, so this comes before it is asked to stop.
+   */
+  recall(profile: DesktopProfile): Promise<void>;
+  /**
    * Gives up the next attempt of a daemon that keeps failing, which nothing can ask to stop
    * meanwhile. Resolves to whether nothing runs and nothing will start it before `start` does.
    */
@@ -146,6 +151,11 @@ export class SystemdDesktopService implements DesktopBackgroundService {
     }
   }
 
+  /** The unit is the only thing that starts it, and stays off once its daemon stopped on purpose. */
+  recall(): Promise<void> {
+    return Promise.resolve();
+  }
+
   async cancel(profile: DesktopProfile): Promise<boolean> {
     const unit = desktopUnitName(profile);
     // An unknown unit is refused, and just as stopped.
@@ -229,22 +239,31 @@ export async function desktopKeeperRecall(profile: DesktopProfile): Promise<stri
   return readFile(keeperRecallPath(profile), "utf8").catch(() => null);
 }
 
-/** Recalls every keeper waiting for its next attempt, and stops an attempt already under way. */
-export async function recallDesktopKeepers(
-  profile: DesktopProfile,
-  signal: AbortSignal,
-  stop: typeof stopDesktopDaemon = stopDesktopDaemon,
-  settleMs = RECALL_SETTLE_MS,
-): Promise<boolean> {
+/**
+ * Recalls every keeper: one waiting for its next attempt gives it up, and one whose attempt is
+ * still starting stops it. Resolves to false without a library, which nothing can keep running.
+ */
+export async function recallDesktopKeepers(profile: DesktopProfile): Promise<boolean> {
   const path = keeperRecallPath(profile);
   try {
     await mkdir(dirname(path), { mode: 0o700 });
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : undefined;
-    if (code === "ENOENT") return true; // No library, so nothing keeps it running.
+    if (code === "ENOENT") return false;
     if (code !== "EEXIST") throw error;
   }
   await atomicWriteFile(path, randomUUID(), { mode: 0o600 });
+  return true;
+}
+
+/** Recalls every keeper, and stops an attempt that began before it could notice. */
+export async function cancelDesktopKeepers(
+  profile: DesktopProfile,
+  signal: AbortSignal,
+  stop: typeof stopDesktopDaemon = stopDesktopDaemon,
+  settleMs = RECALL_SETTLE_MS,
+): Promise<boolean> {
+  if (!(await recallDesktopKeepers(profile))) return true;
   const deadline = Date.now() + settleMs;
   while (Date.now() < deadline) {
     if (await stop(profile, signal)) return true;
@@ -259,8 +278,11 @@ export class DetachedDesktopService implements DesktopBackgroundService {
   start(profile: DesktopProfile, activation?: DesktopRestoreActivation): Promise<void> {
     return this.keeper(profile, activation);
   }
+  async recall(profile: DesktopProfile): Promise<void> {
+    await recallDesktopKeepers(profile);
+  }
   cancel(profile: DesktopProfile, signal: AbortSignal): Promise<boolean> {
-    return recallDesktopKeepers(profile, signal);
+    return cancelDesktopKeepers(profile, signal);
   }
   unregister(): Promise<void> {
     return Promise.resolve();
@@ -313,8 +335,12 @@ export class WindowsDesktopService implements DesktopBackgroundService {
     await this.#deps.keeper(profile, activation);
   }
 
+  async recall(profile: DesktopProfile): Promise<void> {
+    await recallDesktopKeepers(profile);
+  }
+
   cancel(profile: DesktopProfile, signal: AbortSignal): Promise<boolean> {
-    return recallDesktopKeepers(profile, signal);
+    return cancelDesktopKeepers(profile, signal);
   }
 
   async unregister(profile: DesktopProfile): Promise<void> {

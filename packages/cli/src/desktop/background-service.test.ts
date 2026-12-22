@@ -11,7 +11,7 @@ import {
   desktopBackgroundService,
   desktopKeeperRecall,
   desktopSystemdUnit,
-  recallDesktopKeepers,
+  cancelDesktopKeepers,
   windowsLoginCommand,
 } from "./background-service.js";
 import type { ExecRunner } from "../service/supervisor.js";
@@ -150,12 +150,12 @@ describe("keepers", () => {
     const signal = new AbortController().signal;
     expect(await desktopKeeperRecall(library)).toBeNull();
     const stop = vi.fn(async () => false);
-    expect(await recallDesktopKeepers(library, signal, stop, 300)).toBe(true);
+    expect(await cancelDesktopKeepers(library, signal, stop, 300)).toBe(true);
     const first = await desktopKeeperRecall(library);
     expect(first).toBeTruthy();
     stop.mockClear();
     stop.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    expect(await recallDesktopKeepers(library, signal, stop, 60_000)).toBe(true);
+    expect(await cancelDesktopKeepers(library, signal, stop, 60_000)).toBe(true);
     expect(stop).toHaveBeenCalledTimes(2);
     expect(await desktopKeeperRecall(library)).not.toBe(first);
   });
@@ -163,7 +163,7 @@ describe("keepers", () => {
   it("need no recall without a library", async () => {
     library.configDir = join(home, "absent");
     const stop = vi.fn(async () => false);
-    expect(await recallDesktopKeepers(library, new AbortController().signal, stop)).toBe(true);
+    expect(await cancelDesktopKeepers(library, new AbortController().signal, stop)).toBe(true);
     expect(stop).not.toHaveBeenCalled();
     expect(existsSync(library.configDir)).toBe(false);
   });
