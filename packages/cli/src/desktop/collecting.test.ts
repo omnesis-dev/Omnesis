@@ -72,6 +72,7 @@ test("the choice waits for a background service that is still leaving", async ()
   const change = setDesktopCollecting(profile, false, new AbortController().signal).finally(() => {
     settled = true;
   });
+  // stability-ok: a slow runner can only miss a change made too early, never fail.
   await delay(300);
   expect(settled).toBe(false);
   for (const path of desktopCollectorIdentityFiles(profile)) expect(await exists(path)).toBe(true);
