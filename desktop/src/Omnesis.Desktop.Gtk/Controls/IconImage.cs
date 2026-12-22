@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+using Omnesis.Desktop.Shared.Client;
+using Omnesis.Desktop.Shared.Protocol;
+
+namespace Omnesis.Desktop.Gnome.Controls;
+
+/// <summary>Draws an icon of the protocol: a symbol of the theme or an image, optionally on a rounded square.</summary>
+internal sealed class IconImage : IDisposable
+{
+    private readonly AssetStore assets;
+    private readonly Appearance appearance;
+    private readonly Gtk.Image image = Gtk.Image.New();
+    private readonly Gtk.Box frame = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+    private readonly List<string> colorClasses = [];
+    private Icon? icon;
+    private bool drawnOnce;
+    private int size;
+    private int imageSize;
+
+    /// <param name="size">The side of a symbol in logical pixels.</param>
+    /// <param name="imageSize">The side of a picture or logo, and of the rounded square behind either.</param>
+    public IconImage(AssetStore assets, Appearance appearance, int size, int imageSize)
+    {
+        this.assets = assets;
+        this.appearance = appearance;
+        this.size = size;
+        this.imageSize = imageSize;
+        frame.Append(image);
+        frame.SetHalign(Gtk.Align.Center);
+        frame.SetValign(Gtk.Align.Center);
+        frame.SetVisible(false);
+        image.SetHexpand(true);
+        image.SetAccessibleHidden();
+        appearance.Changed += Draw;
+        frame.OnNotify += (_, change) =>
+        {
+            if (change.Pspec.GetName() == "scale-factor") Draw();
+        };
+    }
+
+    public Gtk.Widget Widget => frame;
+
+    public static IconImage ForRow(Views.Kit kit) => new(kit.Assets, kit.Appearance, 16, 28);
+
+    /// <param name="next">Nothing hides the icon and leaves no gap.</param>
+    public void Show(Icon? next)
+    {
+        if (icon == next && drawnOnce) return;
+        drawnOnce = true;
+        icon = next;
+        Draw();
+    }
+
+    public void Show(SymbolName? symbol) => Show(symbol is { } name ? new Icon { Symbol = name } : null);
+
+    public void Resize(int symbol, int image)
+    {
+        size = symbol;
+        imageSize = image;
+        Draw();
+    }
+
+    public void Dispose() => appearance.Changed -= Draw;
+
+    private void Draw()
+    {
+        foreach (string name in colorClasses)
+        {
+            frame.RemoveCssClass(name);
+            image.RemoveCssClass(name);
+        }
+
+        colorClasses.Clear();
+        frame.SetVisible(icon is not null);
+        if (icon is null) return;
+
+        bool badge = icon.Badge == true || icon.Background is not null;
+        frame.SetClass("omn-icon-badge", badge);
+        frame.SetClass("omn-icon-badge-large", badge && imageSize >= 40);
+        int side = badge ? imageSize : -1;
+        frame.SetSizeRequest(side, side);
+        if (icon.Background is { } background) Paint(frame, "background-color", background);
+
+        int drawn = badge ? imageSize * 5 / 8 : imageSize;
+        if ((appearance.Dark ? icon.DarkAsset ?? icon.Asset : icon.Asset) is { } id && assets.Find(id) is { } asset
+            && Textures.Load(asset, drawn * Math.Max(1, frame.GetScaleFactor()), icon.Template == true ? icon.Color ?? SurroundingColor() : null) is { } texture)
+        {
+            image.SetPixelSize(drawn);
+            image.SetFromPaintable(texture);
+            return;
+        }
+
+        image.SetPixelSize(badge ? imageSize / 2 : size);
+        image.SetFromIconName(Symbols.NameOf(icon.Symbol ?? SymbolName.Source));
+        // A symbol on a pale square of its own would disappear in the dark theme's white.
+        if (icon.Color is { } color) Paint(image, "color", color);
+        else if (icon.Background is not null) Paint(image, "color", "#1f2937");
+    }
+
+    private void Paint(Gtk.Widget widget, string property, string color)
+    {
+        string name = appearance.ClassFor(property, color);
+        widget.AddCssClass(name);
+        colorClasses.Add(name);
+    }
+
+    private string SurroundingColor() => appearance.Dark ? "#ffffff" : "#2e2e32";
+}
+
+/// <summary>A state as an icon with an optional word beside it. Never colour alone.</summary>
+internal sealed class StatusMark
+{
+    private static readonly string[] ToneClasses = ["success", "accent", "warning", "error", "dim-label"];
+    private readonly Gtk.Image image = Gtk.Image.New();
+    private readonly Gtk.Spinner spinner = Gtk.Spinner.New();
+    private readonly Gtk.Label label = Gtk.Label.New(null);
+    private readonly bool showsLabel;
+
+    public StatusMark(bool showsLabel = true, int size = 16)
+    {
+        this.showsLabel = showsLabel;
+        Widget = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        Widget.SetValign(Gtk.Align.Center);
+        Widget.Append(image);
+        Widget.Append(spinner);
+        Widget.Append(label);
+        Widget.SetVisible(false);
+        image.SetPixelSize(size);
+        spinner.SetSizeRequest(size, size);
+        label.SetEllipsize(Pango.EllipsizeMode.End);
+        label.AddCssClass("omn-status-label");
+    }
+
+    public Gtk.Box Widget { get; }
+
+    public void Show(Status? status)
+    {
+        Widget.SetVisible(status is not null);
+        spinner.SetSpinning(status?.Kind == StatusKind.Working);
+        if (status is null) return;
+        string? name = Symbols.NameOf(status.Kind);
+        image.SetVisible(name is not null);
+        if (name is not null) image.SetFromIconName(name);
+        image.SetOneClass(ToneClasses, Symbols.ToneClass(status.Kind));
+        spinner.SetVisible(name is null);
+        string words = status.Label ?? Symbols.Describe(status.Kind);
+        bool written = showsLabel && status.Label is not null;
+        label.SetVisible(written);
+        label.SetText(words);
+        Widget.SetTooltipText(written ? null : words);
+        Gtk.Widget speaker = name is null ? spinner : image;
+        speaker.SetAccessibleLabel(words);
+    }
+}
+
+/// <summary>A small spinner that takes no room while nothing is under way.</summary>
+internal sealed class BusyMark
+{
+    public BusyMark(int size = 16)
+    {
+        Widget = Gtk.Spinner.New();
+        Widget.SetSizeRequest(size, size);
+        Widget.SetValign(Gtk.Align.Center);
+        Widget.SetVisible(false);
+        Widget.SetAccessibleLabel("Working");
+    }
+
+    public Gtk.Spinner Widget { get; }
+
+    public void Show(bool busy)
+    {
+        Widget.SetVisible(busy);
+        Widget.SetSpinning(busy);
+    }
+}
