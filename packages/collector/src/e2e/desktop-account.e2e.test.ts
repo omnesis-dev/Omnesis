@@ -24,7 +24,11 @@ import {
 } from "./account-enrollment-harness.js";
 import { closeEnrollmentFixture } from "./enrollment-fixture-cleanup.js";
 import { readDesktopStartupObservations } from "./desktop-node-adapter.js";
-import { DesktopRuntimeFixture, followAccountPages } from "./desktop-runtime-fixture.js";
+import {
+  DEFAULT_SYSTEM,
+  DesktopRuntimeFixture,
+  followAccountPages,
+} from "./desktop-runtime-fixture.js";
 import {
   installDesktopAccountBridge,
   readDesktopPrepareProgress,
@@ -884,11 +888,16 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     expect(await fixture.command("stop")).toMatchObject({ phase: "waiting", mode: "joined" });
   }, 240_000);
 
-  test("a linked populated home finishes an already-installed app update in one action and keeps its library", async () => {
-    if (!linkedReady) throw new Error("The real fixture account was not established");
-    const sources = (await home.request("/admin/sources")) as { items: Array<{ id: string }> };
-    const sourceId = sources.items.find((row) => row.id.startsWith("maildir:"))?.id;
-    if (!sourceId) throw new Error("The independently paired fixture source was not established");
-    await proveHeldDesktopUpdate(home, { linkedReady: true, sourceId });
-  }, 360_000);
+  // The app prepares and switches code itself only on macOS.
+  test.skipIf(DEFAULT_SYSTEM !== "darwin")(
+    "a linked populated home finishes an already-installed app update in one action and keeps its library",
+    async () => {
+      if (!linkedReady) throw new Error("The real fixture account was not established");
+      const sources = (await home.request("/admin/sources")) as { items: Array<{ id: string }> };
+      const sourceId = sources.items.find((row) => row.id.startsWith("maildir:"))?.id;
+      if (!sourceId) throw new Error("The independently paired fixture source was not established");
+      await proveHeldDesktopUpdate(home, { linkedReady: true, sourceId });
+    },
+    360_000,
+  );
 });

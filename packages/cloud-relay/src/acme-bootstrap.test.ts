@@ -53,35 +53,34 @@ test("Windows bootstrap refuses unsafe private key input before using its public
   }
 });
 
-test("managed Windows bootstrap refuses the unsupported private pipe before reading or replacing credentials", async () => {
-  directory = await realpath(directory);
-  const key = join(directory, "retained.key"),
-    certificateFile = join(directory, "not-created.pem");
-  const previous = "invented retained private material";
-  await writeFile(key, previous, { mode: 0o600 });
-  const read = vi.spyOn(core, "readWindowsPrivateFile"),
-    openssl = vi.spyOn(core, "runOpenSslWithPrivateInput");
-  await onWindowsBoundary(async () => {
-    await expect(
-      ensureAcmeBootstrap({
-        publicOrigin: "https://gateway.example.test",
-        certificateFile,
-        privateKeyFile: key,
-        generatePrivateKey: true,
-        secretFileOptions: {
-          configDir: directory,
-          service: "fictional-managed-acme",
-          backend: "file",
-        },
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toThrow("supported private pipe adapter");
-  });
-  expect(read).not.toHaveBeenCalled();
-  expect(openssl).not.toHaveBeenCalled();
-  expect(await readFile(key, "utf8")).toBe(previous);
-  await expect(stat(certificateFile)).rejects.toMatchObject({ code: "ENOENT" });
-});
+test.runIf(process.platform === "win32")(
+  "a managed Windows bootstrap issues its certificate without OpenSSL",
+  async () => {
+    directory = await realpath(directory);
+    const certificateFile = join(directory, "public.pem");
+    const openssl = vi.spyOn(core, "runOpenSslWithPrivateInput");
+    const options = {
+      publicOrigin: "https://gateway.example.test",
+      certificateFile,
+      privateKeyFile: join(directory, "scoped.key"),
+      generatePrivateKey: true,
+      secretFileOptions: {
+        configDir: directory,
+        service: "fictional-managed-acme",
+        backend: "file" as const,
+      },
+      signal: new AbortController().signal,
+    };
+    await core.ensureInstallRootKey(options.secretFileOptions);
+    await ensureAcmeBootstrap(options);
+    expect(openssl).not.toHaveBeenCalled();
+    const pem = await readFile(certificateFile, "utf8");
+    expect(new X509Certificate(pem).checkHost("gateway.example.test")).toBe("gateway.example.test");
+    // The key it was issued for is still the one on disk, so a second start keeps it.
+    await ensureAcmeBootstrap(options);
+    expect(await readFile(certificateFile, "utf8")).toBe(pem);
+  },
+);
 
 test("uncertain certificate publication retains its staged evidence and renewal lock", async () => {
   directory = await realpath(directory);

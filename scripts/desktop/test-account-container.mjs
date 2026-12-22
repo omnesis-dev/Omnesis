@@ -25,7 +25,14 @@ const dependencyAliases = modules.startsWith(root + "/")
   : ["--mount", `type=bind,source=${modules},target=${modules},readonly`];
 // CI can qualify the exact archive extracted for the package checks. Only
 // this mount crosses the boundary, never the host environment or its secrets.
-const { values } = parseArgs({ options: { "headless-peer": { type: "string" } } });
+const { values } = parseArgs({
+  options: {
+    "headless-peer": { type: "string" },
+    // Whose rules the desktop fixtures follow; see `FixtureSystem`.
+    system: { type: "string", default: "darwin" },
+  },
+});
+if (!["darwin", "linux"].includes(values.system)) throw Error("Expected --system darwin or linux");
 const peerMount = [];
 const mountedInputs = [root, modules];
 if (values["headless-peer"] !== undefined) {
@@ -274,6 +281,8 @@ exec timeout --foreground 900 npm run test:e2e -- packages/collector/src/e2e/des
       "OMNESIS_TEST_SCHEDULER_ACTIVE",
       "--env",
       "OMNESIS_E2E_WORKERS=1",
+      "--env",
+      `OMNESIS_E2E_DESKTOP_SYSTEM=${values.system}`,
       imageId,
       "bash",
       "-c",
