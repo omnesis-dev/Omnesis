@@ -11,9 +11,16 @@ internal static class Folders
 
     public static string Assets { get; } = Path.Combine(AppContext.BaseDirectory, "Assets");
 
-    /// <summary>A folder for files that last as long as the application. Only this user can read it.</summary>
-    public static string NewScratch() =>
-        Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"omnesis-desktop-{Environment.ProcessId}")).FullName;
+    /// <summary>
+    /// A folder for files that last as long as the application. Only this user can read it. Only one application runs at
+    /// a time, so what is in it was left by one that could not end properly.
+    /// </summary>
+    public static string NewScratch()
+    {
+        string scratch = Path.Combine(Path.GetTempPath(), "omnesis-desktop");
+        if (Directory.Exists(scratch)) Remove(scratch);
+        return Directory.CreateDirectory(scratch).FullName;
+    }
 
     /// <summary>Removes a scratch folder. What cannot be removed must not keep the application from ending.</summary>
     public static void Remove(string scratch)
