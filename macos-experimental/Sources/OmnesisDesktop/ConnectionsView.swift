@@ -551,9 +551,11 @@ struct DesktopAssistantConsentForm: View {
                         .disabled(overview.policyFamilies.isEmpty)
                         if authorization.reviewedAnswers, overview.policyFamilies.count > 1 {
                             DesktopRowSeparator()
-                            Picker("Privacy policy", selection: $authorization.policyFamilyId) {
-                                ForEach(overview.policyFamilies) { policy in Text(policy.name).tag(policy.id) }
-                            }.padding(DesktopDesignTokens.Space.medium)
+                            DesktopPrivacyPolicyPicker(
+                                policies: overview.policyFamilies,
+                                defaultPolicyFamilyId: overview.defaultPolicyFamilyId,
+                                selection: $authorization.policyFamilyId
+                            )
                         }
                         DesktopRowSeparator()
                         DesktopAssistantApprovalPicker(choice: $authorization.agentAppApprovals)

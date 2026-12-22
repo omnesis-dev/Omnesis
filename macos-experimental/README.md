@@ -47,6 +47,10 @@ selected items or hide them. The available choices depend on the source.
 Preview matches and review unchecked records before saving the level.
 Answer and Direct can use the same filters or separate ones.
 
+In **Sources**, **More connections** suggests missing connections. A paired phone
+or browser counts even when offline. The assistant suggestion appears only when
+the library accepts OAuth connections and has no current assistant.
+
 In **Audit**, open an answer to follow the request from the caller through the
 local draft and privacy check to any recorded release. Expand an agent attempt
 to inspect the stored transcript. The receipt shows the answer the caller

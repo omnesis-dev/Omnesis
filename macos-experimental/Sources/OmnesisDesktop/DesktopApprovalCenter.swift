@@ -88,6 +88,7 @@ struct DesktopApprovalReads {
 @MainActor @Observable
 final class DesktopApprovalCenter {
     private(set) var answers: [PrivacyApprovalSummary] = []
+    private(set) var canConnectFirstAssistant = false
     private(set) var connections: [AccessPendingRequest] = []
     private(set) var deviceRequests: [GatewayPairingApprovalRequest] = []
     private(set) var joinRequests: [DesktopTailscaleJoinRequest] = []
@@ -195,6 +196,7 @@ final class DesktopApprovalCenter {
 
     private func reset() {
         answers = []
+        canConnectFirstAssistant = false
         connections = []
         deviceRequests = []
         joinRequests = []
@@ -332,9 +334,12 @@ final class DesktopApprovalCenter {
         async let watches = topics.contains(.watches) ? Self.readWatches(context, enabled: features.watches) : nil
         let (page, access, devices, joinList, watchLists) = await (answerPage, overview, devicePage, joins, watches)
         guard isCurrent(context) else { return }
+        // Keep the Sources suggestion on the same accepted snapshot as pending assistants.
+        let pending = reads.accept(access.map { $0.overview.pendingRequests ?? [] }, for: .connection, read: read)
+        if pending != nil, let access { canConnectFirstAssistant = access.canConnectFirstAssistant }
         apply(
             answers: reads.accept(page?.approvals, for: .answer, read: read),
-            connections: reads.accept(access.map { $0.overview.pendingRequests ?? [] }, for: .connection, read: read),
+            connections: pending,
             deviceRequests: reads.accept(devices?.items, for: .device, read: read),
             joinRequests: reads.accept(joinList, for: .tailscaleJoin, read: read),
             watchRequests: reads.accept(watchLists?.requests, for: .watchRequest, read: read),
