@@ -128,7 +128,7 @@ public interface INodeViewFactory
     INodeView<MeterProps> Meter(MeterEvents events);
     /// <summary>Amounts along a scale.</summary>
     INodeView<HistogramProps> Histogram();
-    /// <summary>The start of a new conversation: the product mark and a title over the composer, in the middle of the page.</summary>
+    /// <summary>The start of something: the product mark, a title and what comes next, in the middle of the page. Taller content scrolls.</summary>
     INodeView<LandingProps> Landing();
     /// <summary>A conversation that stays at its end while it grows, unless the reader scrolled away.</summary>
     INodeView<TranscriptProps> Transcript(TranscriptEvents events);
@@ -1020,7 +1020,7 @@ public sealed record HistogramProps
     public double? Height { get; init; }
 }
 
-/// <summary>The start of a new conversation: the product mark and a title over the composer, in the middle of the page.</summary>
+/// <summary>The start of something: the product mark, a title and what comes next, in the middle of the page. Taller content scrolls.</summary>
 public sealed record LandingProps
 {
     public required string Title { get; init; }

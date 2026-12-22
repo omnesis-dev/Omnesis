@@ -146,7 +146,8 @@ export class DevicesScreen extends Screen {
       },
     ];
     return ui.row({
-      key: device.id,
+      // A control keeps the name it was made with, and this one carries the device's.
+      key: `${device.id} ${device.name}`,
       name: `device-row-${device.name}`,
       title: device.name,
       subtitle: reconnects
