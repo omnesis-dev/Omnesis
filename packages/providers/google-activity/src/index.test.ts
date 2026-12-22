@@ -40,7 +40,7 @@ test("declares one experimental source with its tables, cursor contract and icon
   expect(source).toMatchObject({
     id: GOOGLE_ACTIVITY_SOURCE_ID,
     experimental: true,
-    unitName: "activities",
+    unitName: "records",
     primaryCount: "analytics",
     urlHub: true,
     contract: { outputRevision: 1, state: googleActivityStateSpec, requires: ["state-envelope"] },
@@ -57,8 +57,10 @@ test("the documents it writes are the ones its profile declares", () => {
   const [doc] = buildDayDocuments({
     product: "maps",
     day: "2026-03-01",
-    sourceId: "google-activity:test" as SourceId,
-    providerId: "google-activity" as ProviderId,
+    ctx: {
+      sourceId: "google-activity:test" as SourceId,
+      providerId: "google-activity" as ProviderId,
+    },
     activities: [
       {
         id: "a1",
@@ -79,7 +81,7 @@ test("the documents it writes are the ones its profile declares", () => {
     expect(doc?.metadata.extra).toHaveProperty(field.path.slice("extra.".length));
   }
   expect(profile?.items).toEqual({
-    noun: "activity",
+    noun: "entry",
     authored: false,
     threaded: false,
     flags: [],

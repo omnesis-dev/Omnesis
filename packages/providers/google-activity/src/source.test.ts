@@ -6,12 +6,12 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { SyncError } from "@omnesis/types";
 import { PortabilityClient } from "./portability-api.js";
-import { GOOGLE_ACTIVITY_TABLE } from "./schemas.js";
 import { GoogleActivitySource } from "./source.js";
 import { STAGE_CHUNK_EVENTS } from "./staging.js";
 import {
   ACCOUNT,
   CLIENT_ID,
+  FakeAnalytics,
   FakeGoogle,
   record,
   removeTempDirs,
@@ -20,10 +20,10 @@ import {
   writeTestGrant,
 } from "./testing/fakes.js";
 import { AccessTokenSource } from "./tokens.js";
-import type { Product } from "./products.js";
+import type { Resource } from "./resources.js";
 import type { GoogleActivityCursor } from "./state.js";
 import type { StoredGrant } from "./tokens.js";
-import type { SourceAnalyticsAccess, StructuredSyncResult } from "@omnesis/source-sdk";
+import type { StructuredSyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/types";
 
 afterEach(removeTempDirs);
@@ -32,51 +32,15 @@ const HOUR = 60 * 60 * 1000;
 
 type Page = StructuredSyncResult<GoogleActivityCursor>;
 
-/** The analytics table, as far as this source reads it back. */
-class FakeTable implements SourceAnalyticsAccess {
-  readonly rows = new Map<string, Record<string, unknown>>();
-
-  write(page: Page): void {
-    const writes = page.analytics;
-    if (!writes) return;
-    for (const write of Array.isArray(writes) ? writes : [writes]) {
-      expect(write.tableName).toBe(GOOGLE_ACTIVITY_TABLE);
-      for (const row of write.records ?? []) this.rows.set(String(row.id), row);
-    }
-  }
-
-  query(sql: string, opts?: { limit?: number }) {
-    const value = (column: string): string => {
-      const match = new RegExp(`${column} = (?:DATE )?'((?:[^']|'')*)'`, "u").exec(sql);
-      if (!match) throw new Error(`query does not filter on ${column}: ${sql}`);
-      return (match[1] as string).replace(/''/gu, "'");
-    };
-    const [account, product, day] = [value("account"), value("product"), value("day")];
-    const rows = [...this.rows.values()]
-      .filter((row) => row.account === account && row.product === product && row.day === day)
-      .sort((a, b) => String(a.time).localeCompare(String(b.time)))
-      .slice(0, opts?.limit)
-      .map((row) => ({
-        id: row.id,
-        at_ms: BigInt(Date.parse(String(row.time))),
-        title: row.title,
-        title_url: row.title_url,
-        subtitle: row.subtitle,
-        detail: row.detail,
-      }));
-    return Promise.resolve({ columns: [], rows });
-  }
-}
-
 async function setup(
-  options: { products?: Product[]; grant?: Partial<StoredGrant>; dataCutoff?: string } = {},
+  options: { resources?: Resource[]; grant?: Partial<StoredGrant>; dataCutoff?: string } = {},
 ) {
   const configDir = tempDir();
   const stateDir = tempDir();
   await writeClient(configDir);
-  await writeTestGrant(configDir, { products: options.products ?? ["search"], ...options.grant });
+  await writeTestGrant(configDir, { resources: options.resources ?? ["search"], ...options.grant });
   const google = new FakeGoogle();
-  const table = new FakeTable();
+  const table = new FakeAnalytics();
   const clock = { now: new Date("2026-12-20T12:00:00.000Z") };
   const now = (): Date => new Date(clock.now);
   const build = (accountId = ACCOUNT): GoogleActivitySource => {
@@ -111,7 +75,7 @@ async function setup(
       const page = await from.syncStructured(
         cursor ? (JSON.parse(JSON.stringify(cursor)) as GoogleActivityCursor) : null,
       );
-      table.write(page);
+      table.write(page.analytics);
       cursor = page.cursor;
       pages.push(page);
       if (!page.hasMore) break;
@@ -146,7 +110,7 @@ async function setup(
 }
 
 test("a first sync asks for a full export and waits for it", async () => {
-  const t = await setup({ products: ["search", "youtube"] });
+  const t = await setup({ resources: ["search", "youtube"] });
   const first = await t.cycle();
   const requests = t.google.requests(":initiate");
   expect(requests.map((call) => call.body)).toEqual([
@@ -157,7 +121,7 @@ test("a first sync asks for a full export and waits for it", async () => {
   expect(first.last.fullReadComplete).toBe(false);
   expect(first.last.progress).toMatchObject({ phase: "bootstrap", coverage: "unknown" });
   expect(first.last.consentExpiresAt).toBe("2027-06-01T00:00:00.000Z");
-  expect(t.cursor().products.search?.job).toMatchObject({ id: "job-1", retries: 0 });
+  expect(t.cursor().resources.search?.job).toMatchObject({ id: "job-1", retries: 0 });
 
   // A sync a minute later neither asks again nor polls: Google is given time.
   const calls = t.google.calls.length;
@@ -211,11 +175,11 @@ test("a finished export becomes rows and one document per day", async () => {
   ]);
   expect(done.last.fullReadComplete).toBe(true);
   expect(done.last.progress).toMatchObject({ phase: "incremental", processed: 3 });
-  const state = t.cursor().products.search;
+  const state = t.cursor().resources.search;
   expect(state).toMatchObject({ storedThrough: "2026-12-20T12:30:00Z" });
   expect(state?.job).toBeUndefined();
   expect(state?.staged).toBeUndefined();
-  expect(t.cursor().pendingDays).toEqual([]);
+  expect(t.cursor().pendingDocuments).toEqual([]);
   // Nothing of the export is left on disk.
   expect(existsSync(join(t.stateDir, "downloads"))).toBe(false);
   expect(readdirSync(join(t.stateDir, "staging"))).toEqual([]);
@@ -272,7 +236,7 @@ test("an export with no new activity moves the window and writes nothing", async
   const done = await t.cycle();
   expect(done.documents).toEqual([]);
   expect(done.pages.every((page) => page.analytics === undefined)).toBe(true);
-  expect(t.cursor().products.search).toMatchObject({ storedThrough: "2026-12-20T12:30:00Z" });
+  expect(t.cursor().resources.search).toMatchObject({ storedThrough: "2026-12-20T12:30:00Z" });
   expect(done.last.fullReadComplete).toBe(true);
 });
 
@@ -293,12 +257,12 @@ test("a large export is stored a page at a time and resumes where it stopped", a
   // without asking Google for anything.
   const page = async (): Promise<Page> => {
     const next = await t.build().syncStructured(t.cursor());
-    t.table.write(next);
+    t.table.write(next.analytics);
     t.setCursor(next.cursor);
     return next;
   };
   await page();
-  expect(t.cursor().products.search?.staged).toMatchObject({ chunks: 3, next: 0 });
+  expect(t.cursor().resources.search?.staged).toMatchObject({ chunks: 3, next: 0 });
   await page();
   expect(t.table.rows.size).toBe(STAGE_CHUNK_EVENTS);
   const calls = t.google.calls.length;
@@ -336,7 +300,7 @@ test("a failed export is run again, and given up on after three tries", async ()
     t.google.jobFor("search").job.state = "FAILED";
     t.advance(HOUR);
     await t.cycle();
-    expect(t.cursor().products.search?.job).toMatchObject({
+    expect(t.cursor().resources.search?.job).toMatchObject({
       id: `job-${attempt + 1}`,
       retries: attempt,
     });
@@ -345,7 +309,7 @@ test("a failed export is run again, and given up on after three tries", async ()
   t.advance(HOUR);
   const gaveUp = await t.cycle();
   expect(t.google.requests(":retry")).toHaveLength(3);
-  expect(t.cursor().products.search?.job).toBeUndefined();
+  expect(t.cursor().resources.search?.job).toBeUndefined();
   expect(gaveUp.issues).toEqual([
     expect.objectContaining({ scope: "partition", subject: "Google Search", count: 1 }),
   ]);
@@ -367,7 +331,7 @@ test("an export Google never finishes is abandoned after a week", async () => {
   await t.cycle();
   t.advance(9 * 24 * HOUR);
   const late = await t.cycle();
-  expect(t.cursor().products.search?.job).toBeUndefined();
+  expect(t.cursor().resources.search?.job).toBeUndefined();
   expect(late.issues[0]?.message).toContain("within a week");
 });
 
@@ -381,8 +345,8 @@ test("an export this version cannot read is reported and not counted as read", a
   job.urls = [url];
   t.advance(HOUR);
   const done = await t.cycle();
-  expect(t.cursor().products.search?.storedThrough).toBeUndefined();
-  expect(done.issues[0]?.message).toContain("no activity file Omnesis can read");
+  expect(t.cursor().resources.search?.storedThrough).toBeUndefined();
+  expect(done.issues[0]?.message).toContain("no file Omnesis can read (it held: export.html)");
   expect(done.last.fullReadComplete).toBe(false);
 });
 
@@ -402,7 +366,7 @@ test("Google refusing an export as too soon is waited out", async () => {
     },
   };
   await t.cycle();
-  expect(t.cursor().products.search).toEqual({ nextExportAt: "2026-12-21T03:00:00.000Z" });
+  expect(t.cursor().resources.search).toEqual({ nextExportAt: "2026-12-21T03:00:00.000Z" });
   t.advance(10 * HOUR);
   await t.cycle();
   expect(t.google.requests(":initiate")).toHaveLength(1);
@@ -435,15 +399,15 @@ test("a single-use consent that is spent, and one Google ended, ask for a new si
 });
 
 test("an outage fails the sync without losing the export already requested", async () => {
-  const t = await setup({ products: ["search", "youtube"] });
+  const t = await setup({ resources: ["search", "youtube"] });
   // Search's export is requested, then Google goes away before YouTube's.
   const first = await t.source.syncStructured(null);
   t.setCursor(first.cursor);
-  expect(first.cursor.products.search?.job?.id).toBe("job-1");
+  expect(first.cursor.resources.search?.job?.id).toBe("job-1");
   t.google.apiFailure = { status: 503, body: {} };
   const outage = await t.cycle().catch((err: unknown) => err);
   expect((outage as SyncError).kind).toBe("transient");
-  expect(t.cursor().products.search?.job?.id).toBe("job-1");
+  expect(t.cursor().resources.search?.job?.id).toBe("job-1");
 
   t.google.apiFailure = undefined;
   await t.cycle();
@@ -465,7 +429,7 @@ test("an interrupted download keeps the job and is fetched again", async () => {
   t.advance(HOUR);
   const failure = await t.cycle().catch((err: unknown) => err);
   expect((failure as SyncError).kind).toBe("transient");
-  expect(t.cursor().products.search?.job?.id).toBe(id);
+  expect(t.cursor().resources.search?.job?.id).toBe(id);
 
   t.google.downloads.set(url, archive);
   t.advance(HOUR);
@@ -514,7 +478,7 @@ test("the owner is told ahead of the consent's end, with where to renew it", asy
 test("two accounts keep their own rows, documents and state", async () => {
   const t = await setup();
   const other = "jamie.lopez@example.com";
-  await writeTestGrant(t.configDir, { products: ["search"] }, other);
+  await writeTestGrant(t.configDir, { resources: ["search"] }, other);
   await t.cycle();
   t.google.complete(
     "search",
@@ -559,4 +523,184 @@ test("a renewal at Google is noticed at the next token refresh", async () => {
   const renewed = await t.cycle();
   expect(renewed.last.consentExpiresAt).toBe("2027-06-18T12:00:00.000Z");
   expect(renewed.issues).toEqual([]);
+});
+
+test("a list is exported whole each day, stored as rows, and shown as one document per list", async () => {
+  const t = await setup({ resources: ["chrome_bookmarks"] });
+  await t.cycle();
+  // Google cannot filter bookmarks by time, so no start is asked for.
+  expect(t.google.jobFor("chrome_bookmarks").job.startTime).toBeUndefined();
+  const bookmarks = (links: string): string =>
+    `<DL><p><DT><H3>Reading</H3><DL><p>${links}</DL><p></DL><p>`;
+  t.google.completeWith(
+    "chrome_bookmarks",
+    {
+      "Chrome/Bookmarks.html": bookmarks(
+        '<DT><A HREF="https://example.org/long" ADD_DATE="1767261600">Long read</A>' +
+          '<DT><A HREF="https://example.com/short">Short read</A>',
+      ),
+    },
+    "2026-12-20T12:30:00Z",
+  );
+  t.advance(HOUR);
+  const first = await t.cycle();
+
+  expect(t.table.table("google_saved_items")).toHaveLength(2);
+  expect(first.documents).toHaveLength(1);
+  const [list] = first.documents;
+  expect(list).toMatchObject({
+    title: "Chrome bookmarks: Reading",
+    metadata: {
+      documentType: "saved-list",
+      tags: ["Chrome bookmarks"],
+      extra: { resource: "chrome_bookmarks", itemCount: 2, collection: "Reading" },
+    },
+    sourceCreatedAt: "2026-01-01T10:00:00.000Z",
+  });
+  expect(list?.content).toContain("- Long read https://example.org/long · saved 2026-01-01");
+  expect(list?.content).toContain("- Short read https://example.com/short");
+  expect(first.last.fullReadComplete).toBe(true);
+
+  // A day later one bookmark is gone at Google and one is new. The whole list
+  // is asked for again; the removed bookmark stays.
+  t.advance(24 * HOUR);
+  await t.cycle();
+  expect(t.google.jobFor("chrome_bookmarks").job.startTime).toBeUndefined();
+  t.google.completeWith(
+    "chrome_bookmarks",
+    {
+      "Chrome/Bookmarks.html": bookmarks(
+        '<DT><A HREF="https://example.com/short">Short read</A>' +
+          '<DT><A HREF="https://example.io/new">New read</A>',
+      ),
+    },
+    "2026-12-21T13:30:00Z",
+  );
+  t.advance(HOUR);
+  const second = await t.cycle();
+  expect(t.table.table("google_saved_items")).toHaveLength(3);
+  expect(second.documents).toHaveLength(1);
+  expect(second.documents[0]?.externalId).toBe(list?.externalId);
+  expect(second.documents[0]?.content).toContain("Long read");
+  expect(second.documents[0]?.content).toContain("New read");
+});
+
+test("a review is one document, and purchases are one document per month", async () => {
+  const t = await setup({ resources: ["maps_reviews", "play_purchases"] });
+  await t.cycle();
+  t.google.completeWith(
+    "maps_reviews",
+    {
+      "Maps/Reviews.json": JSON.stringify({
+        type: "FeatureCollection",
+        features: [
+          {
+            geometry: { type: "Point", coordinates: [11.5, 48.1] },
+            properties: {
+              date: "2025-08-10T18:30:00Z",
+              five_star_rating_published: 4,
+              review_text_published: "Good coffee, slow service.",
+              google_maps_url: "https://maps.google.com/?cid=3",
+              location: { name: "northstar studio", address: "1 Example Road" },
+            },
+          },
+        ],
+      }),
+    },
+    "2026-12-20T12:30:00Z",
+  );
+  t.google.completeWith(
+    "play_purchases",
+    {
+      "Play/purchases.json": JSON.stringify([
+        {
+          purchaseHistory: {
+            invoicePrice: "€3.49",
+            purchaseTime: "2025-11-02T14:00:00Z",
+            doc: { documentType: "Android Apps", title: "trail maps pro" },
+          },
+        },
+        { purchaseHistory: { purchaseTime: "2025-11-20T09:00:00Z", doc: { title: "A Reader" } } },
+        { purchaseHistory: { purchaseTime: "2025-12-24T08:00:00Z", doc: { title: "A Game" } } },
+      ]),
+    },
+    "2026-12-20T12:31:00Z",
+  );
+  t.advance(HOUR);
+  const done = await t.cycle();
+
+  expect(t.table.table("google_place_reviews")).toMatchObject([
+    {
+      account: ACCOUNT,
+      place: "northstar studio",
+      rating: 4,
+      review: "Good coffee, slow service.",
+    },
+  ]);
+  expect(t.table.table("google_play_purchases")).toHaveLength(3);
+
+  const review = done.documents.find((doc) => doc.metadata.documentType === "review");
+  expect(review).toMatchObject({
+    title: "Review of northstar studio",
+    sourceCreatedAt: "2025-08-10T18:30:00.000Z",
+    metadata: { tags: ["Maps reviews"], extra: { resource: "maps_reviews", rating: 4 } },
+  });
+  expect(review?.content).toContain("**Rating:** 4 of 5");
+  expect(review?.content).toContain("Good coffee, slow service.");
+  expect(review?.items?.items).toHaveLength(1);
+
+  const months = done.documents.filter((doc) => doc.metadata.documentType === "purchase-log");
+  expect(months.map((doc) => doc.title).sort()).toEqual([
+    "Google Play purchases — 2025-11",
+    "Google Play purchases — 2025-12",
+  ]);
+  const november = months.find((doc) => doc.title.endsWith("2025-11"));
+  expect(november?.content).toContain("- 2025-11-02 trail maps pro (Android Apps) €3.49");
+  expect(november?.items?.items).toHaveLength(2);
+  // Purchases can be asked for by time, so the next export starts where this one ended.
+  t.advance(24 * HOUR);
+  await t.cycle();
+  expect(t.google.jobFor("play_purchases").job.startTime).toBe("2026-12-20T11:31:00.000Z");
+  expect(t.google.jobFor("maps_reviews").job.startTime).toBeUndefined();
+});
+
+test("Chrome history lands beside the other activity, a document per day", async () => {
+  const t = await setup({ resources: ["chrome"], dataCutoff: "2026-01-01T10:30:00.000Z" });
+  await t.cycle();
+  t.google.completeWith(
+    "chrome",
+    {
+      "Chrome/History.json": JSON.stringify({
+        "Browser History": [
+          { title: "Too old", url: "https://example.com/old", time_usec: 1_767_261_600_000_000 },
+          {
+            title: "ferry times",
+            url: "https://example.org/ferry",
+            time_usec: 1_767_265_200_000_000,
+          },
+        ],
+      }),
+    },
+    "2026-12-20T12:30:00Z",
+  );
+  t.advance(HOUR);
+  const done = await t.cycle();
+  expect(t.table.table("google_activity")).toMatchObject([
+    { product: "chrome", title: "Visited ferry times", title_url: "https://example.org/ferry" },
+  ]);
+  expect(done.documents.map((doc) => doc.title)).toEqual(["Chrome activity — 2026-01-01"]);
+});
+
+test("an export of files this version does not know says what it held", async () => {
+  const t = await setup({ resources: ["saved_collections"] });
+  await t.cycle();
+  t.google.completeWith(
+    "saved_collections",
+    { "Saved/Favourites.json": "{}", "Saved/readme.txt": "hello" },
+    "2026-12-20T12:30:00Z",
+  );
+  t.advance(HOUR);
+  const done = await t.cycle();
+  expect(done.issues[0]?.message).toContain("(it held: Favourites.json, readme.txt)");
+  expect(t.cursor().resources.saved_collections?.storedThrough).toBeUndefined();
 });

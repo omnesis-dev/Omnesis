@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { normalizeActivity, activityId } from "./activity.js";
+import { readCsvTable } from "./csv.js";
+import { savedItemId } from "./saved-items.js";
+import { asRecord, contentId, httpUrl, isoTime, text } from "./values.js";
+import type { ActivityEvent } from "./activity.js";
+import type { EntryReader } from "./archive.js";
+import type { StagedRecord } from "./families.js";
+import type { PlaceReview } from "./place-reviews.js";
+import type { PlayPurchase } from "./play-purchases.js";
+import type { Resource } from "./resources.js";
+import type { SavedItem } from "./saved-items.js";
+
+/** Where a reader puts what it reads. */
+export interface RecordSink {
+  /**
+   * Keep one record. `at` is the instant the record happened, for a resource
+   * the owner's age limit applies to; a record older than the limit is
+   * dropped.
+   */
+  add(record: StagedRecord, at?: string): void;
+  /** Count one entry that was not a record this reader knows. */
+  unreadable(): void;
+}
+
+/**
+ * Reads one resource's export. Google documents what each export holds but
+ * not how its files are named, so a file is chosen by its extension and then
+ * by what is in it, and a file that turns out to hold something else is
+ * passed over.
+ */
+export interface ExportReader {
+  /** The reader for one file, or `null` to pass the file over. */
+  open(fileName: string): EntryReader | null;
+  /** Called once every file is read, for a reader that needs them all first. */
+  finish?(): void;
+}
+
+interface ReaderContext {
+  resource: Resource;
+  account: string;
+  sink: RecordSink;
+}
+
+function extension(fileName: string): string {
+  return /\.([a-z0-9]+)$/iu.exec(fileName)?.[1]?.toLowerCase() ?? "";
+}
+
+/** A file's name without its folders and extension. */
+function baseName(fileName: string): string {
+  const last = fileName.split("/").pop() ?? fileName;
+  return last.replace(/\.[a-z0-9]+$/iu, "");
+}
+
+function parse(json: string): unknown {
+  try {
+    return JSON.parse(json) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A reader of JSON records, each parsed and handed to `read`; `false` counts it unreadable. */
+function jsonRecords(
+  sink: RecordSink,
+  read: (raw: Record<string, unknown>, key: string | null) => boolean,
+): ExportReader {
+  return {
+    open: (fileName) =>
+      extension(fileName) === "json"
+        ? {
+            kind: "records",
+            onRecord: (json, key) => {
+              const raw = asRecord(parse(json));
+              if (!raw || !read(raw, key)) sink.unreadable();
+            },
+          }
+        : null,
+  };
+}
+
+// ── My Activity ─────────────────────────────────────────────────────────
+
+function activityReader({ resource, account, sink }: ReaderContext): ExportReader {
+  return jsonRecords(sink, (raw) => {
+    const event = normalizeActivity(raw, resource, account);
+    if (event) sink.add(event, event.time);
+    return event !== null;
+  });
+}
+
+// ── Chrome ──────────────────────────────────────────────────────────────
+
+/**
+ * Browsing history: an object whose `Browser History` member lists visits,
+ * each with a page title, its address and the time in microseconds. The
+ * file's other members describe typed addresses and open tabs, which are not
+ * visits and are passed over.
+ */
+function chromeHistoryReader({ resource, account, sink }: ReaderContext): ExportReader {
+  return jsonRecords(sink, (raw, key) => {
+    if (key !== null && key.toLowerCase() !== "browser history") return true;
+    const url = httpUrl(raw.url);
+    const micros = Number(raw.time_usec);
+    // Chrome's own pages and local files are not web history.
+    if (!url) return text(raw.url) !== null;
+    if (!Number.isFinite(micros) || micros <= 0) return false;
+    const time = new Date(Math.round(micros / 1000)).toISOString();
+    const title = `Visited ${text(raw.title) ?? url}`;
+    const event: ActivityEvent = {
+      id: activityId(account, resource, time, title, url),
+      product: resource,
+      time,
+      header: "Chrome",
+      title,
+      titleUrl: url,
+      subtitles: [],
+      details: [],
+      description: null,
+    };
+    sink.add(event, time);
+    return true;
+  });
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+function decodeEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/giu, (whole, name: string) => {
+    if (name.startsWith("#")) {
+      const code =
+        name[1]?.toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : whole;
+    }
+    return ENTITIES[name.toLowerCase()] ?? whole;
+  });
+}
+
+function attribute(attributes: string, name: string): string | null {
+  const match = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, "iu").exec(attributes);
+  return match ? decodeEntities(match[1] as string) : null;
+}
+
+/**
+ * Bookmarks, in the page format browsers exchange them in: nested lists,
+ * where a heading names a folder and the list after it holds what is inside.
+ */
+function chromeBookmarksReader({ resource, account, sink }: ReaderContext): ExportReader {
+  return {
+    open: (fileName) =>
+      ["html", "htm"].includes(extension(fileName))
+        ? {
+            kind: "text",
+            onText: (html) => {
+              const folders: string[] = [];
+              let heading: string | null = null;
+              const tags = /<(\/?)(dl|h3|a)\b([^>]*)>(?:([^<]*)<\/(?:h3|a)>)?/giu;
+              for (const [, closing, tag, attributes, inner] of html.matchAll(tags)) {
+                const name = (tag as string).toLowerCase();
+                if (name === "dl") {
+                  if (closing) folders.pop();
+                  else {
+                    // The outermost list has no heading and is no folder.
+                    folders.push(heading ?? "");
+                    heading = null;
+                  }
+                } else if (name === "h3" && !closing) {
+                  heading = decodeEntities(inner ?? "").trim();
+                } else if (name === "a" && !closing) {
+                  const url = httpUrl(attribute(attributes ?? "", "href"));
+                  if (!url) continue;
+                  const collection = folders.filter(Boolean).join(" / ");
+                  const added = Number(attribute(attributes ?? "", "add_date"));
+                  const item: SavedItem = {
+                    id: savedItemId(account, resource, collection, url),
+                    kind: resource,
+                    collection,
+                    title: decodeEntities(inner ?? "").trim() || url,
+                    url,
+                    note: null,
+                    addedAt:
+                      Number.isFinite(added) && added > 0
+                        ? new Date(added * 1000).toISOString()
+                        : null,
+                    address: null,
+                    latitude: null,
+                    longitude: null,
+                  };
+                  sink.add(item);
+                }
+              }
+            },
+          }
+        : null,
+  };
+}
+
+// ── Maps ────────────────────────────────────────────────────────────────
+
+interface Place {
+  name: string;
+  address: string | null;
+  url: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  date: string | null;
+  properties: Record<string, unknown>;
+}
+
+function coordinate(value: unknown): number | null {
+  const number = typeof value === "string" ? Number(value) : value;
+  return typeof number === "number" && Number.isFinite(number) ? number : null;
+}
+
+/**
+ * One place from a GeoJSON feature. Google has written these with several
+ * spellings of the same fields over the years, so each is looked for under
+ * the names it has gone by.
+ */
+function readPlace(feature: Record<string, unknown>): Place | null {
+  const properties = asRecord(feature.properties) ?? asRecord(feature.property) ?? {};
+  const location = asRecord(properties.location) ?? asRecord(properties.Location) ?? {};
+  const address = text(location.address) ?? text(location.Address) ?? text(properties.address);
+  const name =
+    text(location.name) ??
+    text(location["Business Name"]) ??
+    text(properties.name) ??
+    text(properties.Title) ??
+    address;
+
+  let latitude: number | null = null;
+  let longitude: number | null = null;
+  const point = asRecord(feature.geometry)?.coordinates;
+  const named = asRecord(point) ?? asRecord(location["Geo Coordinates"]);
+  if (Array.isArray(point)) {
+    // GeoJSON order: longitude first.
+    longitude = coordinate(point[0]);
+    latitude = coordinate(point[1]);
+  } else if (named) {
+    latitude = coordinate(named.latitude ?? named.Latitude ?? named.lat);
+    longitude = coordinate(named.longitude ?? named.Longitude ?? named.lng);
+  }
+  // Google writes 0,0 for a place it has no position for.
+  if (latitude === null || longitude === null || (latitude === 0 && longitude === 0)) {
+    latitude = null;
+    longitude = null;
+  }
+
+  const title =
+    name ?? (latitude !== null && longitude !== null ? `${latitude}, ${longitude}` : null);
+  if (!title) return null;
+  return {
+    name: title,
+    address,
+    url: httpUrl(properties.google_maps_url) ?? httpUrl(properties["Google Maps URL"]),
+    latitude,
+    longitude,
+    date: isoTime(properties.date) ?? isoTime(properties.Published) ?? isoTime(properties.Updated),
+    properties,
+  };
+}
+
+function isFeatureList(key: string | null): boolean {
+  return key === null || key.toLowerCase() === "features";
+}
+
+function starredPlacesReader({ resource, account, sink }: ReaderContext): ExportReader {
+  return jsonRecords(sink, (raw, key) => {
+    if (!isFeatureList(key)) return true;
+    const place = readPlace(raw);
+    if (!place) return false;
+    const item: SavedItem = {
+      id: savedItemId(account, resource, "", place.url ?? `${place.name}\n${place.address ?? ""}`),
+      kind: resource,
+      collection: "",
+      title: place.name,
+      url: place.url,
+      note: text(place.properties.Comment) ?? text(place.properties.comment),
+      addedAt: place.date,
+      address: place.address,
+      latitude: place.latitude,
+      longitude: place.longitude,
+    };
+    sink.add(item);
+    return true;
+  });
+}
+
+function reviewsReader({ account, sink }: ReaderContext): ExportReader {
+  return jsonRecords(sink, (raw, key) => {
+    if (!isFeatureList(key)) return true;
+    const place = readPlace(raw);
+    if (!place) return false;
+    const { properties } = place;
+    const stars = coordinate(
+      properties.five_star_rating_published ?? properties["Star Rating"] ?? properties.rating,
+    );
+    const review: PlaceReview = {
+      id: contentId(account, "maps_reviews", place.url ?? place.name, place.date),
+      time: place.date,
+      place: place.name,
+      address: place.address,
+      url: place.url,
+      rating: stars !== null && stars >= 1 && stars <= 5 ? Math.round(stars) : null,
+      text:
+        text(properties.review_text_published) ??
+        text(properties["Review Comment"]) ??
+        text(properties.review_text),
+      latitude: place.latitude,
+      longitude: place.longitude,
+    };
+    sink.add(review);
+    return true;
+  });
+}
+
+// ── Lists exported as CSV ───────────────────────────────────────────────
+
+function csvFiles(read: (fileName: string, csv: string) => void): ExportReader["open"] {
+  return (fileName) =>
+    extension(fileName) === "csv" ? { kind: "text", onText: (csv) => read(fileName, csv) } : null;
+}
+
+/**
+ * Saved lists: one file per list, named for the list, with a title, a note
+ * and an address for each entry.
+ */
+function savedCollectionsReader({ resource, account, sink }: ReaderContext): ExportReader {
+  return {
+    open: csvFiles((fileName, csv) => {
+      const table = readCsvTable(csv);
+      if (!table.columns.includes("url") && !table.columns.includes("title")) {
+        sink.unreadable();
+        return;
+      }
+      const collection = baseName(fileName);
+      for (const cell of table.rows) {
+        const url = httpUrl(cell("url"));
+        const title = text(cell("title")) ?? url;
+        if (!title) continue;
+        const note = [cell("note"), cell("comment")].filter(Boolean).join(" · ");
+        const item: SavedItem = {
+          id: savedItemId(account, resource, collection, url ?? title),
+          kind: resource,
+          collection,
+          title,
+          url,
+          note: note || null,
+          addedAt: null,
+          address: null,
+          latitude: null,
+          longitude: null,
+        };
+        sink.add(item);
+      }
+    }),
+  };
+}
+
+function youtubeSubscriptionsReader({ resource, account, sink }: ReaderContext): ExportReader {
+  return {
+    open: csvFiles((_fileName, csv) => {
+      const table = readCsvTable(csv);
+      if (!table.columns.includes("channel id")) {
+        sink.unreadable();
+        return;
+      }
+      for (const cell of table.rows) {
+        const channel = text(cell("channel id"));
+        if (!channel) continue;
+        const item: SavedItem = {
+          id: savedItemId(account, resource, "", channel),
+          kind: resource,
+          collection: "",
+          title: text(cell("channel title")) ?? channel,
+          url: httpUrl(cell("channel url")) ?? `https://www.youtube.com/channel/${channel}`,
+          note: null,
+          addedAt: null,
+          address: null,
+          latitude: null,
+          longitude: null,
+        };
+        sink.add(item);
+      }
+    }),
+  };
+}
+
+/**
+ * Playlists come as one file describing every playlist and one file per
+ * playlist listing its videos by id. A videos file is tied to its playlist by
+ * its name, so the names are settled once every file has been read.
+ *
+ * Google exports a video's id and when it was added, not its title.
+ */
+function youtubePlaylistsReader({ resource, account, sink }: ReaderContext): ExportReader {
+  const titles = new Map<string, string>();
+  const lists: Array<{ name: string; videos: Array<{ id: string; addedAt: string | null }> }> = [];
+  return {
+    open: csvFiles((fileName, csv) => {
+      const table = readCsvTable(csv);
+      if (table.columns.includes("video id")) {
+        lists.push({
+          name: baseName(fileName).replace(/[\s_-]*videos$/iu, ""),
+          videos: table.rows.flatMap((cell) => {
+            const id = text(cell("video id"));
+            return id ? [{ id, addedAt: isoTime(cell("playlist video creation timestamp")) }] : [];
+          }),
+        });
+      } else if (table.columns.includes("playlist id")) {
+        for (const cell of table.rows) {
+          const id = text(cell("playlist id"));
+          const title = text(cell("playlist title (original)")) ?? text(cell("playlist title"));
+          if (id && title) titles.set(id, title);
+        }
+      } else {
+        sink.unreadable();
+      }
+    }),
+    finish: () => {
+      for (const list of lists) {
+        const collection = titles.get(list.name) ?? list.name;
+        for (const video of list.videos) {
+          const item: SavedItem = {
+            id: savedItemId(account, resource, collection, video.id),
+            kind: resource,
+            collection,
+            title: `Video ${video.id}`,
+            url: `https://www.youtube.com/watch?v=${video.id}`,
+            note: null,
+            addedAt: video.addedAt,
+            address: null,
+            latitude: null,
+            longitude: null,
+          };
+          sink.add(item);
+        }
+      }
+    },
+  };
+}
+
+// ── Google Play ─────────────────────────────────────────────────────────
+
+/** Purchases: a list of records, each either the purchase or a wrapper around it. */
+function playPurchasesReader({ account, sink }: ReaderContext): ExportReader {
+  return jsonRecords(sink, (raw) => {
+    const purchase = asRecord(raw.purchaseHistory) ?? raw;
+    const doc = asRecord(purchase.doc) ?? {};
+    const time = isoTime(purchase.purchaseTime);
+    const title = text(doc.title) ?? text(purchase.title);
+    if (!time || !title) return false;
+    const record: PlayPurchase = {
+      id: contentId(account, "play_purchases", time, title),
+      time,
+      title,
+      itemType: text(doc.documentType),
+      price: text(purchase.invoicePrice),
+      paymentMethod: text(purchase.paymentMethodTitle),
+      state: text(purchase.purchaseState),
+    };
+    sink.add(record, time);
+    return true;
+  });
+}
+
+const READERS: Record<Resource, (ctx: ReaderContext) => ExportReader> = {
+  search: activityReader,
+  youtube: activityReader,
+  maps: activityReader,
+  play: activityReader,
+  shopping: activityReader,
+  chrome: chromeHistoryReader,
+  chrome_bookmarks: chromeBookmarksReader,
+  maps_starred: starredPlacesReader,
+  maps_reviews: reviewsReader,
+  saved_collections: savedCollectionsReader,
+  youtube_subscriptions: youtubeSubscriptionsReader,
+  youtube_playlists: youtubePlaylistsReader,
+  play_purchases: playPurchasesReader,
+};
+
+/** The reader for one resource's export. */
+export function readerFor(resource: Resource, account: string, sink: RecordSink): ExportReader {
+  return READERS[resource]({ resource, account, sink });
+}

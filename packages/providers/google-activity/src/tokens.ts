@@ -11,8 +11,8 @@ import {
   writeSecretJsonFile,
 } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
-import { productsFromScope } from "./products.js";
-import type { Product } from "./products.js";
+import { resourcesFromScope } from "./resources.js";
+import type { Resource } from "./resources.js";
 
 /** The key every file this provider keeps is filed under. */
 export const FILE_KEY = "google-activity";
@@ -41,8 +41,8 @@ export interface StoredGrant {
    * reports the new date.
    */
   consentExpiresAt?: string;
-  /** The products the owner left ticked on Google's screen. */
-  products: Product[];
+  /** What the owner left ticked on Google's screen. */
+  resources: Resource[];
   /** When the account was connected, ISO 8601. */
   connectedAt: string;
 }
@@ -118,11 +118,11 @@ export async function removeGrant(configDir: string, accountId: string): Promise
 
 /** A grant's fields as one token response reports them, merged over what was stored. */
 export function applyTokenResponse(
-  previous: Pick<StoredGrant, "refreshToken" | "products" | "connectedAt" | "consentExpiresAt">,
+  previous: Pick<StoredGrant, "refreshToken" | "resources" | "connectedAt" | "consentExpiresAt">,
   response: TokenResponse,
   now: Date,
 ): StoredGrant {
-  const granted = productsFromScope(response.scope);
+  const granted = resourcesFromScope(response.scope);
   return {
     refreshToken: response.refresh_token ?? previous.refreshToken,
     accessToken: response.access_token,
@@ -134,7 +134,7 @@ export function applyTokenResponse(
       typeof response.refresh_token_expires_in === "number"
         ? new Date(now.getTime() + response.refresh_token_expires_in * 1000).toISOString()
         : previous.consentExpiresAt,
-    products: granted.length > 0 ? granted : previous.products,
+    resources: granted.length > 0 ? granted : previous.resources,
     connectedAt: previous.connectedAt,
   };
 }

@@ -1870,10 +1870,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">OAuth</span> <span class="pill">experimental</span>
                 </td>
                 <td>
-                  The activity Google keeps for an account in the European Economic Area,
-                  Switzerland or the United Kingdom: Google Search, YouTube, Maps, Play and
-                  Shopping, as an analytics table plus one document per product and day. Offered
-                  only when the collector runs with <code>OMNESIS_EXPERIMENTAL=1</code>. See
+                  What Google keeps for an account in the European Economic Area, Switzerland or the
+                  United Kingdom: Search, YouTube, Maps, Play and Shopping activity, Chrome history
+                  and bookmarks, starred places and saved lists, Maps reviews, YouTube subscriptions
+                  and playlists, and Play purchases, as analytics tables plus documents. Offered
+                  only when the collector runs with
+                  <code>OMNESIS_EXPERIMENTAL=1</code>. See
                   <a href="#google-activity">Google Activity</a>.
                 </td>
               </tr>
@@ -1883,10 +1885,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="google-activity">Google Activity</h3>
         <p>
-          Google Activity reads what Google's
-          <a href="https://myactivity.google.com/">My Activity</a> holds for your account: what you
-          searched for and opened, the videos you watched, the places you looked up, and the apps
-          and products you viewed. It is experimental, and the collector offers it only with
+          Google Activity reads what Google holds for your account and offers for export. It is
+          experimental, and the collector offers it only with
           <code>OMNESIS_EXPERIMENTAL=1</code>. It uses Google's Data Portability API, which Google
           provides only to accounts in the European Economic Area, Switzerland and the United
           Kingdom, and not to child accounts, accounts in Advanced Protection, or work and school
@@ -1895,6 +1895,51 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <div class="term">
           <pre><span class="t-p">$ </span><span class="t-cmd">omnesis sources add google-activity</span></pre>
         </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>What it reads</th>
+                <th>Analytics table</th>
+                <th>Documents</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  Activity from
+                  <a href="https://myactivity.google.com/">My Activity</a> (Search, YouTube, Maps,
+                  Play, Shopping) and Chrome's browsing history
+                </td>
+                <td><code>google_activity</code></td>
+                <td>One per product and day</td>
+              </tr>
+              <tr>
+                <td>
+                  Chrome bookmarks, starred places, saved lists, YouTube subscriptions and playlists
+                </td>
+                <td><code>google_saved_items</code></td>
+                <td>One per bookmark folder, list or playlist</td>
+              </tr>
+              <tr>
+                <td>Reviews you wrote on Google Maps</td>
+                <td><code>google_place_reviews</code></td>
+                <td>One per review</td>
+              </tr>
+              <tr>
+                <td>Google Play purchases</td>
+                <td><code>google_play_purchases</code></td>
+                <td>One per month</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Google exports a playlist's videos by their ids, without titles, so a playlist lists links
+          to its videos. Google documents what each export contains but not how its files are laid
+          out; when an export holds no file the source can read, the source says so and names the
+          files it found.
+        </p>
         <ul>
           <li>
             <strong>Your own Google Cloud project.</strong> As with Gmail and Calendar, you supply
@@ -1908,8 +1953,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <li>
             <strong>Signing in.</strong> You enter the account's email address, because Google does
             not tell an app which account granted this kind of access. On Google's screen you choose
-            which of the five products to share and for how long. Choose <strong>180 days</strong>.
-            Omnesis refuses a consent for a single export, which could not keep anything up to date.
+            what to share and for how long. Choose <strong>180 days</strong>. To add something you
+            left unticked, sign in again. Omnesis refuses a consent for a single export, which could
+            not keep anything up to date.
           </li>
           <li>
             <strong>Renewal.</strong> Google ends the access on the date you chose, at most 180 days
@@ -1918,17 +1964,20 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             date passes, the source asks you to sign in again; what it already imported stays.
           </li>
           <li>
-            <strong>Freshness.</strong> Google has no way to read activity as it happens. Omnesis
-            asks Google to build an export of each product, which takes from minutes to a few hours
-            and occasionally days, and Google allows one export per product per day. The first
-            export covers everything Google holds, or everything since the source's age limit; later
-            ones cover what was added since. Expect activity to appear about a day after it happens.
+            <strong>Freshness.</strong> Google has no way to read any of this as it happens. Omnesis
+            asks Google to build an export of each kind of data, which takes from minutes to a few
+            hours and occasionally days, and Google allows one export per kind per day. For
+            activity, Chrome history and purchases, the first export covers everything Google holds,
+            or everything since the source's age limit, and later ones cover what was added since.
+            Bookmarks, places, lists, reviews, subscriptions and playlists are exported whole each
+            time. Expect a change to appear about a day after it happens.
           </li>
           <li>
             <strong>What is kept.</strong> Only what Google still holds can be exported: activity
             from before a history setting was turned on, or that Google's auto-delete has removed,
-            is not available. Activity you delete at Google after Omnesis imported it stays in
-            Omnesis until you delete it there or remove the source.
+            is not available. Anything you delete at Google after Omnesis imported it (an activity,
+            a bookmark, a starred place) stays in Omnesis until you delete it there or remove the
+            source.
           </li>
         </ul>
 

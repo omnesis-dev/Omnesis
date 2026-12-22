@@ -38,10 +38,52 @@ test("an empty array is an array with nothing in it", () => {
   expect(split("  [ ]\n", 3)).toEqual({ elements: [], oversized: 0, sawArray: true });
 });
 
-test("a document that is not an array yields nothing and says so", () => {
-  const result = split(JSON.stringify({ not: ["an", "array"] }), 5);
-  expect(result.elements).toEqual([]);
-  expect(result.sawArray).toBe(false);
+test("a document with no array of records yields nothing and says so", () => {
+  for (const text of [
+    '"just text"',
+    "42",
+    JSON.stringify({ type: "none", nested: { a: [{ b: 1 }] } }),
+  ]) {
+    const result = split(text, 5);
+    expect(result.elements).toEqual([]);
+    expect(result.sawArray).toBe(false);
+  }
+});
+
+test("the arrays under an object's members are read, each element with its member's name", () => {
+  const text = JSON.stringify({
+    type: "FeatureCollection",
+    meta: { ignored: [{ not: "a record" }], note: "braces } and [ brackets" },
+    features: [{ id: 1 }, { id: 2, nested: [{ deep: true }] }],
+    "second list": [{ id: 3 }],
+    empty: [],
+  });
+  for (const size of [1, 3, 7, 1000]) {
+    const seen: Array<[unknown, string | null]> = [];
+    const splitter = new JsonArraySplitter(
+      (json, key) => seen.push([JSON.parse(json), key]),
+      1000,
+      () => {},
+    );
+    for (let i = 0; i < text.length; i += size) splitter.write(text.slice(i, i + size));
+    expect(seen).toEqual([
+      [{ id: 1 }, "features"],
+      [{ id: 2, nested: [{ deep: true }] }, "features"],
+      [{ id: 3 }, "second list"],
+    ]);
+    expect(splitter.sawArray).toBe(true);
+  }
+});
+
+test("elements of a top-level array carry no member name", () => {
+  const keys: Array<string | null> = [];
+  const splitter = new JsonArraySplitter(
+    (_json, key) => keys.push(key),
+    1000,
+    () => {},
+  );
+  splitter.write('[{"a":1}]');
+  expect(keys).toEqual([null]);
 });
 
 test("scalars at the top of the array are passed over", () => {

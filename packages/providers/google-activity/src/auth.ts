@@ -7,7 +7,7 @@ import { CredentialPersistError, createLogger, oauthCallbackHost } from "@omnesi
 import { AuthFailure, config as configSchema } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { PortabilityClient } from "./portability-api.js";
-import { ALL_SCOPES, PRODUCTS, productLabel, productResource } from "./products.js";
+import { ALL_SCOPES, RESOURCES, resourceLabel, resourceGroup } from "./resources.js";
 import {
   TOKEN_ENDPOINT,
   applyTokenResponse,
@@ -16,7 +16,7 @@ import {
   readGrant,
   writeGrant,
 } from "./tokens.js";
-import type { Product } from "./products.js";
+import type { Resource } from "./resources.js";
 import type { AuthNotice, AuthResult, AuthSession, FieldsChallenge } from "@omnesis/source-sdk";
 import type { AddressInfo } from "node:net";
 import type { FetchLike, StoredGrant, TokenResponse } from "./tokens.js";
@@ -296,9 +296,9 @@ export async function authenticateWith(
       via: "loopback",
       title: "Authorize Omnesis in Google",
       instructions:
-        `Sign in as ${accountId}. Leave ticked the products whose activity you want, and ` +
+        `Sign in as ${accountId}. Leave ticked everything you want Omnesis to read, and ` +
         "under how long to give access choose **180 days**: with a single export Omnesis " +
-        "could not keep the activity up to date, and refuses the connection.",
+        "could not keep the data up to date, and refuses the connection.",
       url: authUrl,
     });
     // Only one of the two is awaited to completion; the other needs a reader.
@@ -342,15 +342,15 @@ export async function authenticateWith(
   let grant: StoredGrant = applyTokenResponse(
     {
       refreshToken: body.refresh_token,
-      products: [],
+      resources: [],
       connectedAt: previous?.connectedAt ?? now.toISOString(),
     },
     body,
     now,
   );
-  if (grant.products.length === 0) {
-    throw new AuthFailure("denied", "No product was left ticked on Google's screen.", {
-      remedy: "Start the connection again and leave at least one product ticked.",
+  if (grant.resources.length === 0) {
+    throw new AuthFailure("denied", "Nothing was left ticked on Google's screen.", {
+      remedy: "Start the connection again and leave at least one item ticked.",
     });
   }
 
@@ -361,13 +361,13 @@ export async function authenticateWith(
     now: () => session.host.now(),
     ...(deps.apiBaseUrl ? { baseUrl: deps.apiBaseUrl } : {}),
   });
-  let repeatable: Product[];
+  let repeatable: Resource[];
   try {
     const access = await api.accessTypes();
-    repeatable = grant.products.filter((p) => access.timeBased.includes(productResource(p)));
+    repeatable = grant.resources.filter((p) => access.timeBased.includes(resourceGroup(p)));
     if (repeatable.length === 0 && access.oneTime.length === 0) {
       // Google named no kind for anything granted; the first export says.
-      repeatable = grant.products;
+      repeatable = grant.resources;
     }
   } catch (err) {
     throw accessCheckFailure(err);
@@ -379,7 +379,7 @@ export async function authenticateWith(
     await api.resetAuthorization().catch(() => {});
     throw new AuthFailure(
       "credential-rejected",
-      "Google was given access for a single export, which cannot keep activity up to date.",
+      "Google was given access for a single export, which cannot keep the data up to date.",
       {
         remedy:
           "Start the connection again and, where Google asks how long to give access, " +
@@ -387,22 +387,22 @@ export async function authenticateWith(
       },
     );
   }
-  grant = { ...grant, products: repeatable };
+  grant = { ...grant, resources: repeatable };
 
   try {
     await writeGrant(configDir, accountId, grant);
   } catch (err) {
     throw new CredentialPersistError("google-activity", accountId, err);
   }
-  log.info(`Connected Google activity for ${repeatable.length} product(s)`);
+  log.info(`Connected Google activity for ${repeatable.length} kind(s) of data`);
 
   const notices: AuthNotice[] = [];
-  const withheld = PRODUCTS.filter((product) => !repeatable.includes(product));
+  const withheld = RESOURCES.filter((resource) => !repeatable.includes(resource));
   if (withheld.length > 0) {
     notices.push({
-      title: "Some products were not shared.",
+      title: "Some data was not shared.",
       detail:
-        `Activity from ${withheld.map(productLabel).join(", ")} is not included. Connect ` +
+        `Not included: ${withheld.map(resourceLabel).join(", ")}. Connect ` +
         "again and leave them ticked to add it.",
     });
   }

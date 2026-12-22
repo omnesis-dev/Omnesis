@@ -3,7 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, open, readdir, rm } from "node:fs/promises";
+import { mkdir, open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -14,21 +14,35 @@ import type { Entry, ZipFile } from "yauzl";
 import type { FetchLike } from "./tokens.js";
 
 /**
- * One record larger than this is passed over. An activity record is a few
- * hundred bytes; the bound only keeps a malformed file from being buffered
- * whole.
+ * One record larger than this is passed over. A record is a few hundred
+ * bytes; the bound only keeps a malformed file from being buffered whole.
  */
 const MAX_RECORD_CHARS = 1_000_000;
+/** A file read whole (a bookmark page, a list) larger than this is passed over. */
+const MAX_TEXT_BYTES = 64 * 1024 * 1024;
+/** How many unread file names are kept, to say what an unreadable export held. */
+const MAX_OTHER_NAMES = 8;
+
+/**
+ * How one file of an export is read: as a stream of JSON records, each handed
+ * on with the member it sat under, or whole, as text.
+ */
+export type EntryReader =
+  | { kind: "records"; onRecord: (json: string, key: string | null) => void }
+  | { kind: "text"; onText: (text: string) => void };
+
+/** Chooses the reader for a file by its name, or `null` to pass the file over. */
+export type EntryRouter = (fileName: string) => EntryReader | null;
 
 export interface ArchiveReadResult {
-  /** Records handed to the caller. */
-  records: number;
-  /** Records dropped for being implausibly large. */
+  /** Records and files dropped for being implausibly large. */
   oversized: number;
-  /** Files in the archive that held a JSON array. */
-  jsonFiles: number;
-  /** Files that were not read: HTML renderings, images, audio. */
+  /** Files a reader took and found something to read in. */
+  readFiles: number;
+  /** Files that were not read: renderings, images, formats no reader knows. */
   otherFiles: number;
+  /** The names of the first few files that were not read. */
+  otherNames: string[];
 }
 
 function scratchDir(stateDir: string): string {
@@ -56,6 +70,53 @@ async function feed(
   }
 }
 
+async function readText(stream: Readable, signal: AbortSignal | undefined): Promise<string> {
+  stream.setEncoding("utf8");
+  const parts: string[] = [];
+  for await (const chunk of stream) {
+    signal?.throwIfAborted();
+    parts.push(chunk as string);
+  }
+  return parts.join("").replace(/^\uFEFF/u, "");
+}
+
+/** Read one file with the reader its name chose, and count how it went. */
+async function readEntry(options: {
+  fileName: string;
+  size: number;
+  open: () => Promise<Readable>;
+  route: EntryRouter;
+  result: ArchiveReadResult;
+  signal: AbortSignal | undefined;
+  drain: (() => Promise<void>) | undefined;
+}): Promise<void> {
+  const { fileName, result, signal } = options;
+  const pass = (): void => {
+    result.otherFiles++;
+    if (result.otherNames.length < MAX_OTHER_NAMES) result.otherNames.push(fileName);
+  };
+  const reader = options.route(fileName);
+  if (!reader) {
+    pass();
+    return;
+  }
+  if (reader.kind === "text") {
+    if (options.size > MAX_TEXT_BYTES) {
+      result.oversized++;
+      return;
+    }
+    reader.onText(await readText(await options.open(), signal));
+    result.readFiles++;
+    return;
+  }
+  const splitter = new JsonArraySplitter(reader.onRecord, MAX_RECORD_CHARS, () => {
+    result.oversized++;
+  });
+  await feed(await options.open(), splitter, signal, options.drain);
+  if (splitter.sawArray) result.readFiles++;
+  else pass();
+}
+
 function openZip(path: string): Promise<ZipFile> {
   return new Promise((resolve, reject) => {
     yauzl.open(path, { lazyEntries: true, autoClose: false }, (err, zipfile) => {
@@ -76,7 +137,7 @@ function entryStream(zipfile: ZipFile, entry: Entry): Promise<Readable> {
 
 async function readZip(
   path: string,
-  onRecord: (json: string) => void,
+  route: EntryRouter,
   result: ArchiveReadResult,
   signal: AbortSignal | undefined,
   drain: (() => Promise<void>) | undefined,
@@ -88,21 +149,16 @@ async function readZip(
       zipfile.on("end", resolve);
       zipfile.on("entry", (entry: Entry) => {
         void (async () => {
-          if (entry.fileName.endsWith("/") || !/\.json$/iu.test(entry.fileName)) {
-            if (!entry.fileName.endsWith("/")) result.otherFiles++;
-            return;
-          }
-          const splitter = new JsonArraySplitter(
-            (json) => {
-              result.records++;
-              onRecord(json);
-            },
-            MAX_RECORD_CHARS,
-            () => result.oversized++,
-          );
-          await feed(await entryStream(zipfile, entry), splitter, signal, drain);
-          if (splitter.sawArray) result.jsonFiles++;
-          else result.otherFiles++;
+          if (entry.fileName.endsWith("/")) return;
+          await readEntry({
+            fileName: entry.fileName,
+            size: entry.uncompressedSize,
+            open: () => entryStream(zipfile, entry),
+            route,
+            result,
+            signal,
+            drain,
+          });
         })().then(() => zipfile.readEntry(), reject);
       });
       zipfile.readEntry();
@@ -110,6 +166,21 @@ async function readZip(
   } finally {
     zipfile.close();
   }
+}
+
+/**
+ * The name a download that is one bare file is read under. Google names the
+ * files inside an archive; a file delivered alone has only its content to go
+ * by.
+ */
+function bareFileName(head: Buffer): string {
+  const first = head
+    .toString("utf8")
+    .replace(/^\uFEFF/u, "")
+    .trimStart()[0];
+  if (first === "[" || first === "{") return "export.json";
+  if (first === "<") return "export.html";
+  return "export.csv";
 }
 
 async function firstBytes(path: string, count: number): Promise<Buffer> {
@@ -124,28 +195,28 @@ async function firstBytes(path: string, count: number): Promise<Buffer> {
 }
 
 /**
- * Download one file of a finished export and hand each activity record in it
- * to `onRecord`, as JSON text.
+ * Download one file of a finished export and hand what is in it to the
+ * readers `route` chooses.
  *
  * The file is written to a private scratch directory and removed before this
  * returns, whether or not it could be read. It is not kept: what the source
  * keeps is the records, which the caller stores in its own protected form.
- * A ZIP is read entry by entry; a bare JSON file is read as it is.
+ * A ZIP is read entry by entry; a bare file is read as it is.
  */
 export async function readArchiveFile(options: {
   url: string;
   stateDir: string;
   fetch: FetchLike;
-  onRecord: (json: string) => void;
+  route: EntryRouter;
   /** Awaited between reads; resolves once the caller has caught up. */
   drain?: () => Promise<void>;
   signal?: AbortSignal;
 }): Promise<ArchiveReadResult> {
-  const { url, stateDir, onRecord, signal, drain } = options;
+  const { url, stateDir, route, signal, drain } = options;
   const dir = scratchDir(stateDir);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, `${randomUUID()}.download`);
-  const result: ArchiveReadResult = { records: 0, oversized: 0, jsonFiles: 0, otherFiles: 0 };
+  const result: ArchiveReadResult = { oversized: 0, readFiles: 0, otherFiles: 0, otherNames: [] };
   try {
     if (!url.startsWith("https://")) {
       throw new SyncError("unknown", "Google named a download address that is not HTTPS.");
@@ -181,26 +252,24 @@ export async function readArchiveFile(options: {
       throw new SyncError("network", "The export download was interrupted.", { cause: err });
     }
 
-    const head = await firstBytes(path, 4);
+    const head = await firstBytes(path, 64);
     if (head.length >= 2 && head[0] === 0x50 && head[1] === 0x4b) {
-      await readZip(path, onRecord, result, signal, drain);
+      await readZip(path, route, result, signal, drain);
     } else if (head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b) {
       throw new SyncError(
         "unknown",
         "Google delivered the export as a gzip archive, which this version cannot read.",
       );
     } else {
-      const splitter = new JsonArraySplitter(
-        (json) => {
-          result.records++;
-          onRecord(json);
-        },
-        MAX_RECORD_CHARS,
-        () => result.oversized++,
-      );
-      await feed(createReadStream(path), splitter, signal, drain);
-      if (splitter.sawArray) result.jsonFiles++;
-      else result.otherFiles++;
+      await readEntry({
+        fileName: bareFileName(head),
+        size: (await stat(path)).size,
+        open: () => Promise.resolve(createReadStream(path)),
+        route,
+        result,
+        signal,
+        drain,
+      });
     }
     return result;
   } finally {

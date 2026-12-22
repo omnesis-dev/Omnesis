@@ -4,7 +4,7 @@
 import { expect, test } from "vitest";
 import { activityId, dayOf, normalizeActivity, unwrapGoogleRedirect } from "./activity.js";
 import { buildDayDocuments } from "./documents.js";
-import { PRODUCTS, productScope, productsFromScope } from "./products.js";
+import { RESOURCES, resourceScope, resourcesFromScope } from "./resources.js";
 import { activityRow, googleActivitySchema } from "./schemas.js";
 import { googleActivityStateSpec, emptyCursor } from "./state.js";
 import type { ProviderId, SourceId } from "@omnesis/types";
@@ -103,20 +103,21 @@ test("a row carries every column the schema declares", () => {
 });
 
 test("the granted products are read from the scope Google returns", () => {
-  expect(productsFromScope(`${productScope("youtube")} ${productScope("search")} other`)).toEqual([
-    "search",
-    "youtube",
-  ]);
-  expect(productsFromScope(undefined)).toEqual([]);
-  expect(PRODUCTS).toHaveLength(5);
+  expect(
+    resourcesFromScope(`${resourceScope("youtube")} ${resourceScope("search")} other`),
+  ).toEqual(["search", "youtube"]);
+  expect(resourcesFromScope(undefined)).toEqual([]);
+  expect(new Set(RESOURCES.map(resourceScope)).size).toBe(RESOURCES.length);
 });
 
 test("a day is one document with one item per record", () => {
   const documents = buildDayDocuments({
     product: "search",
     day: "2026-03-01",
-    sourceId: "google-activity:test" as SourceId,
-    providerId: "google-activity" as ProviderId,
+    ctx: {
+      sourceId: "google-activity:test" as SourceId,
+      providerId: "google-activity" as ProviderId,
+    },
     activities: [
       {
         id: "a1",
@@ -145,7 +146,7 @@ test("a day is one document with one item per record", () => {
       documentType: "activity-log",
       rollingAggregate: true,
       tags: ["Google Search"],
-      extra: { date: "2026-03-01", product: "search", activityCount: 2 },
+      extra: { date: "2026-03-01", resource: "search", itemCount: 2 },
     },
   });
   expect(doc?.content).toContain("**Total:** 2 activities");
@@ -170,8 +171,10 @@ test("a long day is split into parts that keep every record", () => {
   const documents = buildDayDocuments({
     product: "search",
     day: "2026-03-01",
-    sourceId: "google-activity:test" as SourceId,
-    providerId: "google-activity" as ProviderId,
+    ctx: {
+      sourceId: "google-activity:test" as SourceId,
+      providerId: "google-activity" as ProviderId,
+    },
     activities,
     truncated: true,
   });
@@ -185,22 +188,22 @@ test("a long day is split into parts that keep every record", () => {
 test("the cursor is accepted in its own shape and refused in any other", () => {
   const cursor = {
     ...emptyCursor(),
-    products: {
+    resources: {
       search: {
         job: { id: "job-1", requestedAt: "2026-03-01T00:00:00.000Z", retries: 0 },
         staged: { stageId: "s", chunks: 2, next: 1, coversThrough: "2026-03-01T00:00:00.000Z" },
         storedThrough: "2026-02-28T00:00:00.000Z",
       },
     },
-    pendingDays: ["search|2026-03-01"],
+    pendingDocuments: ["activity|search|2026-03-01"],
     stored: 12,
   };
   expect(googleActivityStateSpec.decode(cursor)).toEqual(cursor);
   expect(googleActivityStateSpec.decode(null)).toBeNull();
-  expect(googleActivityStateSpec.decode({ ...cursor, pendingDays: [1] })).toBeNull();
-  expect(googleActivityStateSpec.decode({ ...cursor, products: { gmail: {} } })).toBeNull();
+  expect(googleActivityStateSpec.decode({ ...cursor, pendingDocuments: [1] })).toBeNull();
+  expect(googleActivityStateSpec.decode({ ...cursor, resources: { gmail: {} } })).toBeNull();
   expect(
-    googleActivityStateSpec.decode({ ...cursor, products: { search: { job: { id: 1 } } } }),
+    googleActivityStateSpec.decode({ ...cursor, resources: { search: { job: { id: 1 } } } }),
   ).toBeNull();
   expect(googleActivityStateSpec.decode({ ...cursor, stored: "12" })).toBeNull();
 });

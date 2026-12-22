@@ -108,9 +108,11 @@ export default defineProvider<GoogleActivityContext>({
       id: GOOGLE_ACTIVITY_SOURCE_ID,
       name: "Google Activity",
       description:
-        "Your Google Search, YouTube, Maps, Play and Shopping activity, exported through " +
-        "Google's Data Portability API (accounts in the EEA, Switzerland and the UK)",
-      unitName: "activities",
+        "Your Google activity (Search, YouTube, Maps, Play, Shopping, Chrome history) and what " +
+        "you kept there (bookmarks, starred places, saved lists, reviews, subscriptions, " +
+        "playlists, Play purchases), exported through Google's Data Portability API (accounts " +
+        "in the EEA, Switzerland and the UK)",
+      unitName: "records",
       primaryCount: "analytics",
       // Regional, on a consent that ends, and unproven against the range of
       // real accounts.
@@ -123,18 +125,19 @@ export default defineProvider<GoogleActivityContext>({
       icon: googleActivityIcon,
       analyticsSchemas: allSchemas,
       documentEventProfile: googleActivityDocumentProfile,
-      // A day of activity is a long list of things looked at, low in signal
-      // next to a message or a note that matches the same query.
+      // A day of activity or a list of bookmarks is a long run of things
+      // looked at or kept, low in signal next to a message or a note that
+      // matches the same query.
       defaultSourcePrior: -0.04,
-      // A day document links to every page and video in it without being
+      // A day or a list links to every page and video in it without being
       // about any of them.
       urlHub: true,
-      // Google builds at most one export per product per day; most syncs only
-      // ask whether one is ready.
+      // Google builds at most one export per kind of data per day; most
+      // syncs only ask whether one is ready.
       defaultSyncInterval: "1h",
       resyncCost:
-        "Google builds a new full export of each product, which can take hours and is " +
-        "limited to one per product per day.",
+        "Google builds a new full export of each kind of data, which can take hours and is " +
+        "limited to one per kind per day.",
       create({ sourceId, providerId, dataCutoff, host }, ctx) {
         const source = new GoogleActivitySource({
           accountId: ctx.accountId,

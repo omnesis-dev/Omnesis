@@ -5,7 +5,7 @@ import { afterEach, expect, test } from "vitest";
 import { MissingCredentialsError, createLogger } from "@omnesis/core";
 import { AuthFailure } from "@omnesis/source-sdk";
 import { authenticateWith } from "./auth.js";
-import { productScope } from "./products.js";
+import { RESOURCES, resourceScope } from "./resources.js";
 import {
   ACCOUNT,
   CLIENT_ID,
@@ -94,7 +94,7 @@ test("connects an account with the products and end date Google granted", async 
   const configDir = tempDir();
   await writeClient(configDir);
   const google = new FakeGoogle();
-  granting(google, `${productScope("search")} ${productScope("youtube")}`);
+  granting(google, `${resourceScope("search")} ${resourceScope("youtube")}`);
   const { session, asked, shown } = scriptedSession({ configDir, answer: byHand });
 
   const result = await authenticateWith(session, { fetch: google.fetch });
@@ -121,7 +121,7 @@ test("connects an account with the products and end date Google granted", async 
   expect(params.redirect_uri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/oauth2callback$/u);
   // Only Data Portability scopes, and no request to fold in earlier grants.
   expect(params.scope?.split(" ").every((scope) => scope.includes("/dataportability."))).toBe(true);
-  expect(params.scope?.split(" ")).toHaveLength(5);
+  expect(params.scope?.split(" ")).toEqual(RESOURCES.map(resourceScope));
   expect(params.include_granted_scopes).toBeUndefined();
 
   const exchange = String(google.calls[0]?.body);
@@ -134,7 +134,7 @@ test("connects an account with the products and end date Google granted", async 
     accessToken: "access-new",
     accessTokenExpiresAt: NOW.getTime() + 3_600_000,
     consentExpiresAt: "2027-06-18T12:00:00.000Z",
-    products: ["search", "youtube"],
+    resources: ["search", "youtube"],
     connectedAt: NOW.toISOString(),
   });
 });
@@ -143,7 +143,7 @@ test("the browser on this machine delivers the code to the loopback listener", a
   const configDir = tempDir();
   await writeClient(configDir);
   const google = new FakeGoogle();
-  granting(google, productScope("search"));
+  granting(google, resourceScope("search"));
   const { session } = scriptedSession({
     configDir,
     supplied: { account: ACCOUNT },
@@ -169,7 +169,7 @@ test("a consent for a single export is handed back and refused", async () => {
   const configDir = tempDir();
   await writeClient(configDir);
   const google = new FakeGoogle();
-  granting(google, productScope("search"));
+  granting(google, resourceScope("search"));
   google.accessTypes = { oneTimeResources: ["myactivity.search"] };
   const { session } = scriptedSession({ configDir, answer: byHand });
 
@@ -183,9 +183,9 @@ test("a consent for a single export is handed back and refused", async () => {
 test("renewing keeps the account's name and the date it was first connected", async () => {
   const configDir = tempDir();
   await writeClient(configDir);
-  await writeTestGrant(configDir, { products: ["search", "maps"] });
+  await writeTestGrant(configDir, { resources: ["search", "maps"] });
   const google = new FakeGoogle();
-  granting(google, productScope("search"), 30 * 24 * 60 * 60);
+  granting(google, resourceScope("search"), 30 * 24 * 60 * 60);
   const { session, asked } = scriptedSession({ configDir, accountId: ACCOUNT, answer: byHand });
 
   const result = await authenticateWith(session, { fetch: google.fetch });
@@ -201,7 +201,7 @@ test("renewing keeps the account's name and the date it was first connected", as
   );
   expect(await readGrant(configDir, ACCOUNT)).toMatchObject({
     refreshToken: "refresh-new",
-    products: ["search"],
+    resources: ["search"],
     connectedAt: "2026-12-01T00:00:00.000Z",
   });
 });
@@ -255,7 +255,7 @@ test("each way the sign-in can go wrong is named for the owner", async () => {
   expect((await run()).code).toBe("denied");
 
   // The API is not enabled in the Cloud project.
-  granting(google, productScope("search"));
+  granting(google, resourceScope("search"));
   google.apiFailure = { status: 403, body: { error: { message: "API has not been used" } } };
   const disabled = await run();
   expect(disabled.code).toBe("unavailable");

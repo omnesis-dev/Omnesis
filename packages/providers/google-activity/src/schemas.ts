@@ -2,7 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { dayOf } from "./activity.js";
-import { PRODUCTS } from "./products.js";
+import { googlePlaceReviewsSchema } from "./place-reviews.js";
+import { googlePlayPurchasesSchema } from "./play-purchases.js";
+import { resourcesOf } from "./resources.js";
+import { googleSavedItemsSchema } from "./saved-items.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
 import type { ActivityEvent } from "./activity.js";
 
@@ -14,7 +17,7 @@ export const googleActivitySchema: AnalyticsTableSchema = {
   displayName: "Google Activity",
   description:
     "Activity recorded by Google for the account: searches, results opened, videos watched, " +
-    "places looked up, apps and products viewed",
+    "places looked up, apps and products viewed, pages visited in Chrome",
   columns: [
     { name: "id", type: "VARCHAR", description: "Stable id derived from the record's content" },
     {
@@ -26,7 +29,7 @@ export const googleActivitySchema: AnalyticsTableSchema = {
       name: "product",
       type: "VARCHAR",
       description: "The Google product the activity was recorded by",
-      allowedValues: [...PRODUCTS],
+      allowedValues: resourcesOf("activity"),
     },
     { name: "time", type: "TIMESTAMPTZ", description: "When the activity happened" },
     { name: "day", type: "DATE", description: "The UTC calendar day of the activity" },
@@ -73,7 +76,12 @@ export const googleActivitySchema: AnalyticsTableSchema = {
   ],
 };
 
-export const allSchemas: AnalyticsTableSchema[] = [googleActivitySchema];
+export const allSchemas: AnalyticsTableSchema[] = [
+  googleActivitySchema,
+  googleSavedItemsSchema,
+  googlePlaceReviewsSchema,
+  googlePlayPurchasesSchema,
+];
 
 /** The stored form of one event. */
 export function activityRow(event: ActivityEvent, account: string): Record<string, unknown> {

@@ -144,14 +144,14 @@ const current: Record<string, unknown> = {
   },
   gmail: { phase: "incremental", historyId: "700", nextPageToken: "page-2" },
   "google-activity": {
-    products: {
+    resources: {
       search: {
         job: { id: "job-2", requestedAt: "2026-01-03T00:00:00.000Z", retries: 0 },
         storedThrough: "2026-01-02T00:00:00.000Z",
         nextExportAt: "2026-01-04T00:00:00.000Z",
       },
     },
-    pendingDays: ["search|2026-01-02"],
+    pendingDocuments: ["activity|search|2026-01-02"],
     stored: 12,
   },
   "google-calendar": { ...calendarLegacy, occurrenceExpansion: false },

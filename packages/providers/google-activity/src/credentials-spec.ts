@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { RESOURCES, resourceGroup, resourceLabel } from "./resources.js";
 import { FILE_KEY } from "./tokens.js";
 import type { ProviderCredentialsSpec } from "@omnesis/core";
+
+/** The scopes to tick on the consent screen, one per line, as the console names them. */
+const SCOPE_LIST = RESOURCES.map(
+  (resource) => `- \`dataportability.${resourceGroup(resource)}\` (${resourceLabel(resource)})`,
+).join("\n");
 
 /**
  * Google Activity credentials spec.
@@ -39,9 +45,10 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
   ],
   wizard: {
     intro:
-      "To read the activity Google keeps for your account (searches, YouTube, Maps, Play and " +
-      "Shopping), Omnesis needs a client ID and a client secret from a Google Cloud project " +
-      "of your own.",
+      "To read what Google keeps for your account (your search, YouTube and Maps activity, " +
+      "Chrome history and bookmarks, saved places and lists, reviews, subscriptions, playlists " +
+      "and Play purchases), Omnesis needs a client ID and a client secret from a Google Cloud " +
+      "project of your own.",
     why:
       "Google offers this data through its Data Portability API, to accounts in the European " +
       "Economic Area, Switzerland and the United Kingdom. An app many people sign in to needs " +
@@ -80,8 +87,11 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
           "Pick **External**, then **Create**. Fill in the app name (e.g. Omnesis) and your " +
           "email. If the project already has a consent screen, keep it.\n\n" +
           "On the **Data access** page (older console: **Scopes**), click **Add or remove " +
-          "scopes**, filter by **Data Portability API**, and tick the five My Activity " +
-          "scopes: Search, YouTube, Maps, Play and Shopping.\n\n" +
+          "scopes**, filter by **Data Portability API**, and tick these thirteen. The name " +
+          "after the last dot of each scope is what to look for:\n\n" +
+          SCOPE_LIST +
+          "\n\nA scope left out here is data Omnesis cannot ask for; Google refuses the " +
+          "sign-in if Omnesis asks for one the consent screen does not list.\n\n" +
           "**Publish the app.** On the **Audience** page, click **Publish app** so the status " +
           "is **In production**. This matters more here than anywhere: for an app left in " +
           "**Testing**, Google ends this access after 7 days whatever you choose when you " +

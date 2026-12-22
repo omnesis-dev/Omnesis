@@ -55,7 +55,7 @@ The Omamobile Messages and Phone sources read the local stores of the omatel app
 
 ### Google Activity
 
-The Google Activity source reads an account's own activity through Google's Data Portability API. It uses the names Google, Google Search, YouTube, Google Maps, Google Play and Google Shopping descriptively, to say which product an activity record came from, and uses none of Google's logos: its icon is a generic [Lucide](https://lucide.dev) `history` glyph (ISC-licensed) tinted blue.
+The Google Activity source reads an account's own data through Google's Data Portability API. It uses the names Google, Google Search, YouTube, Google Maps, Google Play, Google Shopping and Chrome descriptively, to say which product a record came from, and uses none of Google's logos: its icon is a generic [Lucide](https://lucide.dev) `history` glyph (ISC-licensed) tinted blue.
 
 ### Slack
 

@@ -180,7 +180,7 @@ test("a refresh stores the new token and the consent date Google reports", async
     accessToken: "access-2",
     accessTokenExpiresAt: NOW.getTime() + 3_600_000,
     consentExpiresAt: "2027-06-18T12:00:00.000Z",
-    products: ["search"],
+    resources: ["search"],
     connectedAt: "2026-12-01T00:00:00.000Z",
   });
 });

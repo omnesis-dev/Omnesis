@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { createHash } from "node:crypto";
-import type { Product } from "./products.js";
+import { contentId, text } from "./values.js";
+import type { Resource } from "./resources.js";
 
 /**
  * One activity record as this source stores it.
@@ -13,7 +13,7 @@ import type { Product } from "./products.js";
  */
 export interface ActivityEvent {
   id: string;
-  product: Product;
+  product: Resource;
   /** ISO 8601 UTC. */
   time: string;
   /** The card heading Google shows, usually the product or site name. */
@@ -26,10 +26,6 @@ export interface ActivityEvent {
   /** Where the activity came from, when Google says ("From Google Ads"). */
   details: string[];
   description: string | null;
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
 /**
@@ -57,15 +53,12 @@ function link(value: unknown): string | null {
 
 export function activityId(
   account: string,
-  product: Product,
+  product: Resource,
   time: string,
   title: string,
   titleUrl: string | null,
 ): string {
-  return createHash("sha256")
-    .update([account, product, time, title, titleUrl ?? ""].join("\n"))
-    .digest("hex")
-    .slice(0, 32);
+  return contentId(account, product, time, title, titleUrl);
 }
 
 /**
@@ -74,7 +67,7 @@ export function activityId(
  */
 export function normalizeActivity(
   raw: unknown,
-  product: Product,
+  product: Resource,
   account: string,
 ): ActivityEvent | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;

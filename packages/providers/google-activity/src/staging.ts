@@ -4,9 +4,9 @@
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { readSecretJsonFile, writeSecretJsonFile } from "@omnesis/core";
-import type { ActivityEvent } from "./activity.js";
+import type { StagedRecord } from "./families.js";
 
-/** How many events one staged file, and so one sync page, holds. */
+/** How many records one staged file, and so one sync page, holds. */
 export const STAGE_CHUNK_EVENTS = 1000;
 
 /**
@@ -14,7 +14,7 @@ export const STAGE_CHUNK_EVENTS = 1000;
  *
  * An export can hold years of activity, far more than one sync page should
  * carry. So it is read once, straight after the download, into numbered files
- * of normalized events; each later page stores one file and the cursor counts
+ * of normalized records; each later page stores one file and the cursor counts
  * them off. A page that fails is repeated from the same file, and a sync that
  * is cut short resumes where the cursor says, without downloading again.
  *
@@ -39,7 +39,7 @@ export class Staging {
     return join(this.dir(stageId), `chunk-${String(index).padStart(6, "0")}.json`);
   }
 
-  /** A writer that fills numbered files of at most {@link STAGE_CHUNK_EVENTS} events. */
+  /** A writer that fills numbered files of at most {@link STAGE_CHUNK_EVENTS} records. */
   async writer(stageId: string): Promise<StageWriter> {
     await rm(this.dir(stageId), { recursive: true, force: true });
     await mkdir(this.dir(stageId), { recursive: true, mode: 0o700 });
@@ -48,8 +48,8 @@ export class Staging {
     );
   }
 
-  async readChunk(stageId: string, index: number): Promise<ActivityEvent[]> {
-    const events = await readSecretJsonFile<ActivityEvent[]>(this.chunkPath(stageId, index), {
+  async readChunk(stageId: string, index: number): Promise<StagedRecord[]> {
+    const events = await readSecretJsonFile<StagedRecord[]>(this.chunkPath(stageId, index), {
       configDir: this.configDir,
     });
     if (!events) throw new Error(`Staged export ${stageId} is missing part ${index}.`);
@@ -70,17 +70,17 @@ export class Staging {
 }
 
 export class StageWriter {
-  private buffer: ActivityEvent[] = [];
+  private buffer: StagedRecord[] = [];
   private written = 0;
   private pending: Promise<unknown> = Promise.resolve();
   private failure: unknown;
 
   constructor(
-    private readonly writeChunk: (index: number, events: ActivityEvent[]) => Promise<unknown>,
+    private readonly writeChunk: (index: number, events: StagedRecord[]) => Promise<unknown>,
   ) {}
 
-  /** Add one event. Synchronous, so a stream parser can call it per record. */
-  add(event: ActivityEvent): void {
+  /** Add one record. Synchronous, so a stream parser can call it per record. */
+  add(event: StagedRecord): void {
     this.buffer.push(event);
     if (this.buffer.length >= STAGE_CHUNK_EVENTS) this.flush();
   }

@@ -14688,6 +14688,31 @@
         "packages/collector/src/e2e/watch-items-journal.e2e.test.ts"
       ],
       "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Geo Coordinates",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Field name in Google's published places export format, not a person."
+    },
+    {
+      "value": "Channel Id",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Column name in Google's published YouTube subscriptions export, not a person."
+    },
+    {
+      "value": "Channel Url",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Column name in Google's published YouTube subscriptions export, not a person."
+    },
+    {
+      "value": "Playlist Video Creation",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Column name in Google's published YouTube playlist export, not a person."
+    },
+    {
+      "value": "Playlist Visibility",
+      "paths": ["packages/providers/google-activity/src/readers.test.ts"],
+      "reason": "Column name in Google's published YouTube playlist export, not a person."
     }
   ],
   "secretFixtures": [
