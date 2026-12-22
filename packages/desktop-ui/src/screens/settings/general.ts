@@ -12,7 +12,7 @@ import {
 import { isSecureUrl } from "../../app/lifecycle.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openCollecting } from "../links.js";
-import { recoveryScreen, removalScreen, updatesScreen } from "../lifecycle/index.js";
+import { recoveryScreen, removalScreen, resetOmnesis, updatesScreen } from "../lifecycle/index.js";
 import { ConnectionScreen, relayStatus, type RelayStatus } from "./connection.js";
 import { keepsLibraryHere, libraryComputer, Panel, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
@@ -215,6 +215,17 @@ export class GeneralPanel extends Panel {
         onActivate: () => void this.#stop(home),
       }),
       ui.row({
+        name: "settings-reset",
+        title: `Reset ${words.thisComputer}`,
+        subtitle: home
+          ? `Erase the library on ${words.thisComputer} and set up Omnesis again. Save a backup elsewhere first.`
+          : "Disconnect from your library and set up Omnesis again.",
+        icon: { symbol: "reset" },
+        busy: this.#work.is("reset"),
+        disabled: session.busy && !this.#work.is("reset"),
+        onActivate: () => void this.#reset(),
+      }),
+      ui.row({
         name: "settings-remove",
         title: `Remove Omnesis from ${words.thisComputer}`,
         subtitle: "Choose what to keep before anything is removed.",
@@ -259,6 +270,14 @@ export class GeneralPanel extends Panel {
       action: "Stop Omnesis",
     });
     if (agreed) await session.command("stop");
+  }
+
+  async #reset(): Promise<void> {
+    let refusal: string | undefined;
+    await this.#work.run("reset", "The reset didn’t finish. Try again.", async () => {
+      refusal = await resetOmnesis(this.#app);
+    });
+    if (refusal !== undefined) this.#work.fail(refusal);
   }
 
   #openPortal(): void {

@@ -51,6 +51,8 @@ export const sourceHealth = report.extend({ members: z.array(report).nullish() }
 export type SourceHealth = z.infer<typeof sourceHealth>;
 
 const HEALTH_MS = 15_000;
+/** How soon the very first question is asked again: a library that just opened may need a moment. */
+const FIRST_RETRY_MS = 3000;
 const COUNTS_MS = 15_000;
 
 /**
@@ -60,7 +62,8 @@ const COUNTS_MS = 15_000;
 export class HealthMonitor extends Model {
   #reports: ReadonlyMap<string, SourceHealth> | undefined;
   readonly #api: LibraryApi;
-  #failed = false;
+  /** Questions in a row that went unanswered. */
+  #failures = 0;
   #refreshing: Promise<void> | undefined;
 
   constructor(api: LibraryApi) {
@@ -79,7 +82,12 @@ export class HealthMonitor extends Model {
 
   /** The last question went unanswered, so the reports may be out of date. */
   get failed(): boolean {
-    return this.#failed;
+    return this.#failures > 0;
+  }
+
+  /** The library does not answer, which one failure before its first answer does not prove. */
+  get unanswered(): boolean {
+    return this.#failures > (this.loaded ? 0 : 1);
   }
 
   get(sourceId: string): SourceHealth | undefined {
@@ -104,10 +112,14 @@ export class HealthMonitor extends Model {
           return read.success ? [[read.data.sourceId, read.data] as const] : [];
         }),
       );
-      this.#failed = false;
+      this.#failures = 0;
     } catch (error) {
       if (isAbort(error) || this.disposed) return;
-      this.#failed = true;
+      this.#failures += 1;
+      if (!this.loaded && this.#failures === 1) {
+        const retry = setTimeout(() => void this.refresh(), FIRST_RETRY_MS);
+        this.own(() => clearTimeout(retry));
+      }
     }
     this.changed();
   }

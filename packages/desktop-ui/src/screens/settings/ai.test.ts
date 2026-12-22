@@ -454,9 +454,43 @@ describe("privacy", () => {
     withModels(answeringModels());
     tests.library.on("GET", "/admin/telemetry", reports);
     const { ui } = await tests.open("privacy");
-    expect(ui.get("privacy-service-agent").props.subtitle).toBe("Acme AI");
+    expect(ui.get("privacy-service-agent").props).toMatchObject({
+      title: "May send information to Acme AI",
+      subtitle: "Answers questions",
+    });
+    const names = ui.all().map(({ name }) => name);
+    expect(names.indexOf("reports-toggle")).toBeLessThan(names.indexOf("privacy-summary"));
     await ui.act("privacy-remote", "change", false);
     expect(patches()).toEqual([{ inference: { allowRemoteInference: false } }]);
+  });
+
+  it("names each service once, with everything it is used for", async () => {
+    const models = answeringModels();
+    const inference = models.inference as { assignments: Record<string, object> };
+    const displays = models.assignmentDisplays as Record<string, object>;
+    const { agent } = inference.assignments;
+    withModels({
+      ...models,
+      inference: {
+        ...inference,
+        assignments: { agent, transcriber: agent, embedder: { ...agent, available: false } },
+      },
+      assignmentDisplays: {
+        agent: displays.agent,
+        transcriber: displays.agent,
+        embedder: displays.agent,
+      },
+    });
+    const { ui } = await tests.open("privacy");
+    const rows = ui
+      .all()
+      .filter(({ name }) => name?.startsWith("privacy-service-"))
+      .map(({ props }) => props);
+    expect(rows).toHaveLength(2);
+    const [used, idle] = rows.toSorted((a, b) => (String(a.title) < String(b.title) ? 1 : -1));
+    expect(used!.title).toBe("May send information to Acme AI");
+    expect(String(used!.subtitle).split(" · ")).toHaveLength(2);
+    expect(idle!.title).toBe("Acme AI · Unavailable");
   });
 
   it("asks before sending starts again", async () => {

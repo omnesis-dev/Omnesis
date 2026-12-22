@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LifecycleError, type LifecycleState } from "../../app/lifecycle.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
-import { removalFinished } from "./removal.js";
+import { StubLibrary } from "../../testing/library-stub.js";
+import { removalFinished } from "./removing.js";
 import { recoveryScreen, removalScreen, restoreScreen, updatesScreen } from "./index.js";
 import type { App } from "../../app/app.js";
 import type { Screen } from "../../app/navigator.js";
@@ -24,14 +25,17 @@ const home: LifecycleState = {
 
 let folder: string;
 let opened: App | undefined;
+let library: StubLibrary;
 
 beforeEach(() => {
+  library = new StubLibrary();
   folder = mkdtempSync(join(tmpdir(), "omnesis-lifecycle-"));
 });
 afterEach(async () => {
   vi.useRealTimers();
   await opened?.close();
   opened = undefined;
+  library.restore();
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -143,6 +147,14 @@ describe("updates", () => {
     finish({ ...idle, currentVersion: "1.3.0" });
     await ui.settle();
     expect(app.updates.running).toBeUndefined();
+  });
+
+  it("advises a backup only where the library is kept", async () => {
+    const here = await open(home, updatesScreen);
+    expect(here.ui.get("update-backup-advice")).toBeDefined();
+    await here.app.close();
+    const elsewhere = await open({ ...home, mode: "joined" }, updatesScreen);
+    expect(elsewhere.ui.find("update-backup-advice")).toBeUndefined();
   });
 
   it("goes back only after the owner agrees", async () => {

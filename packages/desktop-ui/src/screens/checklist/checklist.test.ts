@@ -14,7 +14,7 @@ import {
   source,
   THERE,
 } from "../../testing/collecting-library.js";
-import { readyState } from "../../testing/library-stub.js";
+import { readyState, refusal } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
 import type { LifecycleState } from "../../app/lifecycle.js";
 
@@ -153,6 +153,41 @@ describe("whether this computer is ready", () => {
     expect(app.readiness.requirements).toMatchObject([{ id: "devices", state: "checking" }]);
     await pass(ui, 90_000);
     expect(app.readiness.title).toBe("This computer needs to reconnect");
+  });
+
+  it("asks again soon before it says that the sources could not be checked", async () => {
+    let down = true;
+    library.sources = [source("notes")];
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
+    library.on("GET", "/admin/sync/status", () => {
+      if (down) throw refusal(503);
+      return { items: library.health };
+    });
+    await open();
+    expect(app.readiness.state).toBe("checking");
+    await pass(ui, 3000);
+    expect(app.readiness.title).toBe("Check your library connection");
+    expect(app.readiness.requirements).toHaveLength(1);
+    down = false;
+    await pass(ui, 15_000);
+    expect(app.readiness.state).toBe("ready");
+    down = true;
+    await pass(ui, 15_000);
+    await ui.act("setup-source-connection");
+    expect(app.nav.place).toBe("sources");
+  });
+
+  it("stays quiet when only the first question went unanswered", async () => {
+    let asked = 0;
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/sync/status", () => {
+      if (++asked === 1) throw refusal(503);
+      return { items: [] };
+    });
+    await open();
+    expect(app.readiness.state).toBe("checking");
+    await pass(ui, 3000);
+    expect(app.readiness.state).toBe("ready");
   });
 
   it("leaves the troubles of another computer to that computer", async () => {

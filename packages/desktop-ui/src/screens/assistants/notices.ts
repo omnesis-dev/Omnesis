@@ -83,9 +83,10 @@ export class ApprovalNotices {
 
   #tell(item: Waiting): void {
     const app = this.#app;
-    // The window in front shows what arrived by itself. A sign-in is the exception: it waits on
-    // the owner, who is usually looking at the assistant.
-    if (this.#focused && item.kind !== "connection") {
+    // The window in front shows what arrived by itself. An assistant that waits for an answer or a
+    // sign-in is the exception: its owner is usually looking at the assistant.
+    const waits = item.kind === "answer" || item.kind === "connection";
+    if (this.#focused && !waits) {
       app.run(app.call("announce", { text: notices[item.kind] }));
       return;
     }
@@ -96,13 +97,13 @@ export class ApprovalNotices {
           id: PREFIX + item.key,
           title: "Omnesis",
           body: notices[item.kind],
-          urgent: item.kind === "connection",
+          urgent: waits,
         },
       }),
     );
     // The owner started this sign-in a moment ago, so its page opens unless another is in use.
     const free = app.nav.overlays().length === 0 && !(app.nav.top instanceof RequestScreen);
-    if (this.#focused && free) openRequest(app, item);
+    if (item.kind === "connection" && this.#focused && free) openRequest(app, item);
   }
 
   #withdraw(key: string): void {

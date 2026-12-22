@@ -5,6 +5,7 @@ import { Screen } from "../../app/navigator.js";
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { CountsMonitor } from "../../library/health.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { kindIcon, suggestedAgents } from "../assistants/agents.js";
 import { connectPhone, openCollecting } from "../links.js";
 import { SourceActions, policyOf } from "./actions.js";
 import { AddSourceScreen, choiceTile, TILE_WIDTH } from "./add.js";
@@ -308,11 +309,23 @@ export class SourcesScreen extends Screen {
     };
   }
 
+  /** The assistants people connect most, once their logos are here. */
+  #assistantLogos(): UiNode | undefined {
+    const logos = suggestedAgents
+      .map((kind) => kindIcon(this.#app, kind))
+      .filter(({ asset }) => asset !== undefined);
+    if (logos.length === 0) return undefined;
+    return ui.stack(
+      { key: "assistant-logos", direction: "horizontal", gap: "tight", align: "center" },
+      logos.map((icon) => ui.icon({ key: icon.asset, icon, size: 16 })),
+    );
+  }
+
   #more(): Children {
     const app = this.#app;
-    const connections = this.#connections;
-    const { browser, offersPhone, assistants } = connections;
-    if (!offersPhone && !browser && assistants !== 0) return null;
+    const { browser, offersPhone, offersAssistant } = this.#connections;
+    // A computer that only uses the library leaves what it collects to the others.
+    if (this.#uses || (!offersPhone && !browser && !offersAssistant)) return null;
     return ui.group(
       { title: "More connections" },
       ui.grid(
@@ -333,14 +346,17 @@ export class SourcesScreen extends Screen {
             icon: sourceIcon(app, { type: browser.id, accountId: "" }),
             onActivate: () => app.nav.push(new SourceSetupScreen(app, browser.id)),
           }),
-        assistants === 0 &&
-          ui.tile({
-            name: "sources-assistant",
-            title: "Connect an assistant",
-            detail: "Let Claude, ChatGPT and others ask Omnesis.",
-            icon: { symbol: "assistants", badge: true },
-            onActivate: () => app.show("assistants"),
-          }),
+        offersAssistant &&
+          ui.tile(
+            {
+              name: "sources-assistant",
+              title: "Connect an assistant",
+              detail: "Let Claude, ChatGPT and others ask Omnesis.",
+              icon: { symbol: "assistants", badge: true },
+              onActivate: () => app.show("assistants"),
+            },
+            this.#assistantLogos(),
+          ),
       ),
     );
   }
