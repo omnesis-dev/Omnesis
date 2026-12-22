@@ -114,8 +114,16 @@ export function catalogProviderForBackend(overview, backendKey) {
 }
 
 /**
+ * The runtimes the gateway's operating system provides for a role (Apple Vision
+ * and Apple Speech on a Mac), runnable or not.
+ */
+export function nativeRuntimesFor(overview, role) {
+  return (overview?.inference?.nativeRuntimes ?? []).filter((runtime) => runtime.role === role);
+}
+
+/**
  * Options for the capability model picker — the grid the user picks a model
- * source from. Ordered: Local, each preset with an OpenAI-compatible API,
+ * source from. Ordered: the operating system's own runtimes, Local, each preset with an OpenAI-compatible API,
  * each other backend that has one, Codex and Claude Code for roles they
  * advertise, Anthropic, then "Other server". A backend or preset that serves
  * only decision models has no card here.
@@ -132,7 +140,7 @@ export function catalogProviderForBackend(overview, backendKey) {
  * probe `status`.
  *
  * @returns {Array<object>} option descriptors keyed by `kind`:
- *   "local" | "preset" | "custom" | "codex" | "claude-code" | "anthropic" |
+ *   "native" | "local" | "preset" | "custom" | "codex" | "claude-code" | "anthropic" |
  *   "add-custom" | "typesafe".
  */
 export function buildModelPickerOptions(overview, role) {
@@ -162,7 +170,7 @@ export function buildModelPickerOptions(overview, role) {
   }
 
 
-  const options = decision ? [{ kind: "typesafe" }] : [];
+  const options = decision ? [{ kind: "typesafe" }] : nativeRuntimesFor(overview, role).map((runtime) => ({ kind: "native", id: runtime.id, runtime }));
   if (decision && overview.inference?.decisionChatModels !== true) return options;
 
   const localCount = localCatalogCount(catalog, catalogRole);

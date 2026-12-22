@@ -19,6 +19,7 @@ import {
   type InferenceOverview,
   type Manifest,
   type ModelsOverview,
+  type NativeRuntimeStatus,
 } from "@omnesis/core";
 
 import { ConfigStore } from "../config-store.js";
@@ -616,6 +617,77 @@ describe("POST /admin/models/activate", () => {
     expect(configStore.get().inference?.assignments).toEqual({
       agent: "anthropic/claude-haiku-4-5-20251001",
     });
+  });
+});
+
+describe("GET /admin/models with runtimes built into the gateway's system", () => {
+  async function overview(nativeRuntimes: NativeRuntimeStatus[]): Promise<InferenceOverview> {
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-native-runtimes-"));
+    try {
+      const configStore = new ConfigStore({ filePath: join(dir, "omnesis.json") });
+      await configStore.load();
+      const saved = await configStore.put({
+        inference: { assignments: { ocr: "apple-vision", transcriber: "apple-speech" } },
+      });
+      if (!saved.ok) throw new Error("test config should be valid");
+      const registry = new InferenceRegistry({
+        modelsDir: dir,
+        configDir: dir,
+        manifest: () => ({ version: 1, models: [] }),
+        hasAnthropicApiKey: () => false,
+      });
+      registry.loadConfig(configStore.get());
+      const app = new Hono<AppEnv>();
+      app.use("*", async (c, next) => {
+        c.set("auth", {
+          authMethod: "bearer",
+          deviceId: "test-device" as DeviceId,
+          tokenId: "test-token" as TokenId,
+          scopes: [SCOPE_ADMIN] as Scope[],
+        });
+        await next();
+      });
+      registerModelRoutes(strictRoute(app), {
+        modelManager: new ModelManager({ modelsDir: dir, catalog: () => [...CATALOG] }),
+        configStore,
+        getSystemInfo: () => getSystemInfo(dir),
+        getInferenceOverview: () => registry.getOverview(),
+        getNativeRuntimes: async () => nativeRuntimes,
+        probeBackend: vi.fn(),
+        verifyModel: vi.fn(),
+      });
+      const response = await app.request("/admin/models");
+      expect(response.status).toBe(200);
+      return ((await response.json()) as ModelsOverview).inference!;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("offers them, and shows an assigned one that cannot run as unavailable", async () => {
+    const runtimes: NativeRuntimeStatus[] = [
+      { id: "apple-vision", role: "ocr", name: "Apple Vision", available: true },
+      {
+        id: "apple-speech",
+        role: "transcriber",
+        name: "Apple Speech",
+        available: false,
+        issue: "macos-too-old",
+        reason: "Apple Speech needs a newer macOS.",
+      },
+    ];
+    const inference = await overview(runtimes);
+    expect(inference.nativeRuntimes).toEqual(runtimes);
+    expect(inference.assignments.ocr).toMatchObject({ nativeRuntime: "apple-vision" });
+    expect(inference.assignments.transcriber).toMatchObject({
+      nativeRuntime: "apple-speech",
+      available: false,
+      reason: "Apple Speech needs a newer macOS.",
+    });
+  });
+
+  test("offers none on a system without them", async () => {
+    expect(await overview([])).not.toHaveProperty("nativeRuntimes");
   });
 });
 

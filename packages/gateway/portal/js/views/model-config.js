@@ -24,12 +24,12 @@ import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getModelCredentialsStatus, getRecentModels, probeBackendDecisionModels, probeDecisionEndpoint } from "../api.js";
 import { CloudInferenceConsentModal } from "../components/cloud-inference-consent.js";
-import { CopyValue } from "../components/copy-button.js";
+import { CopyBlock, CopyValue } from "../components/copy-button.js";
 import { endpointConsent } from "../lib/cloud-inference.js";
 import { Modal } from "../components/modal.js";
 import { t, tRich, getLocale } from "../lib/i18n.js";
 import { ProviderIcon } from "../components/provider-icon.js";
-import { BackendOptionCard, Monogram, ProviderLogo, LOCAL_GLYPH, TYPESAFE_GLYPH, ADD_GLYPH } from "../components/backend-option-card.js";
+import { BackendOptionCard, Monogram, ProviderLogo, LOCAL_GLYPH, NATIVE_GLYPH, TYPESAFE_GLYPH, ADD_GLYPH } from "../components/backend-option-card.js";
 import { ConfidentialShield } from "../components/confidential-shield.js";
 import {
   backendNameError,
@@ -231,6 +231,8 @@ function decisionPresetSubtitle(preset) {
 function renderOption(opt, mode, onSelect, compact = false) {
   const pick = () => onSelect(opt);
   switch (opt.kind) {
+    case "native":
+      return html`<${BackendOptionCard} key=${opt.id} fallbackGlyph=${NATIVE_GLYPH} title=${opt.runtime.name} subtitle=${t(opt.runtime.available ? "settings.modelCfg.grid.nativeSub" : "settings.modelCfg.grid.nativeSetup")} muted=${!opt.runtime.available} onClick=${pick} />`;
     case "local":
       return html`<${BackendOptionCard} key="local" fallbackGlyph=${LOCAL_GLYPH} title=${t("settings.modelCfg.grid.localModel")} subtitle=${t("settings.modelCfg.grid.localSub", { models: plural(opt.count, "model") })} onClick=${pick} />`;
     case "preset":
@@ -661,6 +663,38 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
           <button class="btn-tiny" disabled=${!custom.trim()} onClick=${() => onPick(backendKey, custom.trim())}>${t("settings.modelCfg.select.use")}</button>
         </div>`}
       </div>
+    </div>
+  `;
+}
+
+// ── Models that ship with the gateway's operating system ───────────────────
+
+const NATIVE_ABOUT = {
+  "apple-vision": "settings.modelCfg.native.aboutVision",
+  "apple-speech": "settings.modelCfg.native.aboutSpeech",
+};
+const NATIVE_ISSUE = {
+  "macos-too-old": "settings.modelCfg.native.macosTooOld",
+  "tools-missing": "settings.modelCfg.native.toolsMissing",
+  "tools-too-old": "settings.modelCfg.native.toolsTooOld",
+};
+const INSTALL_TOOLS_COMMAND = "xcode-select --install";
+
+function NativeRuntimePane({ runtime, onPick, onBack }) {
+  const issue = NATIVE_ISSUE[runtime.issue];
+  return html`
+    <div class="picker-pane">
+      <div class="picker-pane-head">
+        <button type="button" class="btn-back" onClick=${onBack}>${t("settings.modelCfg.form.back")}</button>
+        <div class="picker-pane-title">${NATIVE_GLYPH} ${runtime.name}</div>
+      </div>
+      ${NATIVE_ABOUT[runtime.id] ? html`<p class="native-runtime-about">${t(NATIVE_ABOUT[runtime.id])}</p>` : null}
+      ${runtime.available
+        ? html`<div><button class="btn-primary" onClick=${() => onPick(runtime)}>${t("settings.modelCfg.native.use", { name: runtime.name })}</button></div>`
+        : html`<div class="cap-detail-warn">${issue ? t(issue, { name: runtime.name }) : runtime.reason}</div>
+            ${runtime.issue === "tools-missing"
+              ? html`<${CopyBlock} text=${INSTALL_TOOLS_COMMAND} />`
+              : null}`}
     </div>
   `;
 }
@@ -1210,8 +1244,8 @@ function RecentModels({ role, onPick }) {
 
 // ── Choose-model flow ───────────────────────────────────────────────────────
 
-export function ModelConfigModal({ role, capTitle, overview, sys, codexLoginFlow, codexRefreshing, codexRuntimeUpdate, claudeCodeRefreshing, decisionChecks, onClose, onSaveBackend, onPickHttp, onPickLocal, onPickAnthropic, onPickCodex, onPickClaudeCode, onRefreshClaudeCode, onPickTypeSafe, onConfigureTypeSafeKey, onPickRecent, onVerifyDecision, onStartCodexLogin, onCancelCodexLogin, onRefreshCodex, onCodexRuntimeUpdate, onCancelCodexRuntimeUpdate, onDismissCodexRuntimeResult, onInstall, onUninstall, onCancelDownload }) {
-  // step.name: "grid" | "http" | "select" | "local" | "anthropic" | "codex" |
+export function ModelConfigModal({ role, capTitle, overview, sys, codexLoginFlow, codexRefreshing, codexRuntimeUpdate, claudeCodeRefreshing, decisionChecks, onClose, onSaveBackend, onPickHttp, onPickNative, onPickLocal, onPickAnthropic, onPickCodex, onPickClaudeCode, onRefreshClaudeCode, onPickTypeSafe, onConfigureTypeSafeKey, onPickRecent, onVerifyDecision, onStartCodexLogin, onCancelCodexLogin, onRefreshCodex, onCodexRuntimeUpdate, onCancelCodexRuntimeUpdate, onDismissCodexRuntimeResult, onInstall, onUninstall, onCancelDownload }) {
+  // step.name: "grid" | "native" | "http" | "select" | "local" | "anthropic" | "codex" |
   // "claude-code" | "typesafe", and for the Decision model "decision-backend"
   // (one existing backend), "decision-add" (the providers with decisions) and
   // "decision-new" (one provider's form).
@@ -1220,7 +1254,8 @@ export function ModelConfigModal({ role, capTitle, overview, sys, codexLoginFlow
   const decisionPicker = isDecisionRole(role);
 
   const onSelect = (opt) => {
-    if (opt.kind === "local") setStep({ name: "local" });
+    if (opt.kind === "native") setStep({ name: "native", runtime: opt.runtime });
+    else if (opt.kind === "local") setStep({ name: "local" });
     else if (opt.kind === "anthropic") setStep({ name: "anthropic" });
     else if (opt.kind === "codex") setStep({ name: "codex" });
     else if (opt.kind === "claude-code") setStep({ name: "claude-code" });
@@ -1296,6 +1331,8 @@ export function ModelConfigModal({ role, capTitle, overview, sys, codexLoginFlow
     />`;
   } else if (step.name === "select") {
     body = html`<${BackendModelSelect} backendKey=${step.backendKey} role=${role} overview=${overview} onPick=${onPickHttp} onBack=${toGrid} />`;
+  } else if (step.name === "native") {
+    body = html`<${NativeRuntimePane} runtime=${step.runtime} onPick=${onPickNative} onBack=${toGrid} />`;
   } else if (step.name === "local") {
     body = html`<${LocalModelList} role=${role} overview=${overview} sys=${sys} onInstall=${onInstall} onUse=${onPickLocal} onUninstall=${onUninstall} onCancelDownload=${onCancelDownload} onBack=${toGrid} />`;
   } else if (step.name === "anthropic") {

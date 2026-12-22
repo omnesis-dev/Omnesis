@@ -30,6 +30,14 @@ The `transcriber` role resolves to one of:
 
 - a **local Whisper model** from the catalog (`local/whisper-*`), run in a
   worker subprocess through whisper.cpp; audio never leaves the machine;
+- **Apple Speech** (`apple-speech`), the on-device models of macOS 26 and
+  later, through a Swift program the gateway compiles on first use and runs
+  once per chunk (`AppleSpeechTranscriber`). Audio is piped to it. It must be
+  told the language, so without a hint it tries the Mac's first three
+  preferred languages on the loudest half minute and keeps the one it is most
+  confident in; the first chunk with speech decides for the whole recording.
+  It takes no vocabulary hints. Its availability is reported to the model
+  picker by `packages/gateway/src/apple/native-runtimes.ts`;
 - an **HTTP backend** that serves the OpenAI audio transcription API,
   `POST {url}{apiPathPrefix}/audio/transcriptions` (`HttpTranscriber`).
   Known to work: whisper.cpp's `whisper-server` started with

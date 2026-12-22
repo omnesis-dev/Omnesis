@@ -161,6 +161,13 @@ export interface TranscriberReadiness {
   reason?: string;
 }
 
+/** The runtime a readiness probe checks; each has its own prerequisites. */
+function runtimeKindOf(resolved: ResolvedAssignment): string {
+  return resolved.kind === "local" && resolved.nativeRuntime
+    ? resolved.nativeRuntime
+    : resolved.kind;
+}
+
 const LOCAL_RUNTIME_CHECKING = "Checking for the transcription runtime.";
 /** Failed optional-runtime probes retry without making each status poll import it. */
 export const LOCAL_RUNTIME_RETRY_MS = 60_000;
@@ -243,7 +250,8 @@ export class TranscribeService {
   private running = false;
   /** Result of probing the assigned transcription runtime; null until the probe settles. */
   private runtime: TranscriberReadiness | null = null;
-  private runtimeKind: "local" | "http" | null = null;
+  /** Which runtime `runtime` describes: Whisper, a native runtime, or the HTTP decoder. */
+  private runtimeKind: string | null = null;
   private runtimeCheckedAt = 0;
   private runtimeGeneration = 0;
   private probing: Promise<void> | null = null;
@@ -298,7 +306,7 @@ export class TranscribeService {
       });
       if (runtime && (resolved.kind === "local" || resolved.kind === "http")) {
         this.runtimeGeneration++;
-        this.runtimeKind = resolved.kind;
+        this.runtimeKind = runtimeKindOf(resolved);
         this.runtime = runtime;
         this.runtimeCheckedAt = Date.now();
       }
@@ -332,8 +340,8 @@ export class TranscribeService {
     const readiness = assignmentReadiness(resolved);
     if (!readiness.runnable || (resolved.kind !== "local" && resolved.kind !== "http"))
       return readiness;
-    if (this.runtimeKind !== resolved.kind) {
-      this.runtimeKind = resolved.kind;
+    if (this.runtimeKind !== runtimeKindOf(resolved)) {
+      this.runtimeKind = runtimeKindOf(resolved);
       this.runtime = null;
       this.runtimeGeneration++;
     }
@@ -492,7 +500,7 @@ export class TranscribeService {
           this.runtimeGeneration++;
           const resolved = this.resolveAssignment();
           if (resolved.kind === "local" || resolved.kind === "http") {
-            this.runtimeKind = resolved.kind;
+            this.runtimeKind = runtimeKindOf(resolved);
             this.probeRuntime(resolved);
           }
         }

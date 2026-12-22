@@ -45,7 +45,8 @@ import {
   type ResolvedAssignment,
   type ResolvedLocal,
   type ResolvedHttp,
-  type OcrNativeRuntime,
+  type NativeRuntime,
+  NATIVE_RUNTIME_NAMES,
   type ResolvedAnthropic,
   type ResolvedReplay,
   type ResolvedClaudeCode,
@@ -310,13 +311,16 @@ function normalizeBackendConfig(cfg: ChatBackendConfig): ChatBackendConfig {
 }
 
 /**
- * Built-in OCR runtimes selectable by a bare `inference.assignments.ocr`
- * value. They have no catalog/manifest entry (apple-vision and tesseract need
- * no model file; gguf reads its paths from `inference.ocr.gguf`), so the
- * registry resolves them to a `ResolvedLocal` carrying `nativeRuntime` rather
- * than routing through the GGUF catalog path. See `OcrNativeRuntime`.
+ * Built-in runtimes selectable by a bare assignment value, per role. They have
+ * no catalog/manifest entry (gguf reads its paths from `inference.ocr.gguf`;
+ * the others need no model file), so the registry resolves them to a
+ * `ResolvedLocal` carrying `nativeRuntime` rather than routing through the
+ * catalog path. See `NativeRuntime`.
  */
-const NATIVE_OCR_RUNTIMES = new Set<OcrNativeRuntime>(["apple-vision", "tesseract", "gguf"]);
+const NATIVE_RUNTIMES: Partial<Record<CapabilityRole, readonly NativeRuntime[]>> = {
+  ocr: ["apple-vision", "tesseract", "gguf"],
+  transcriber: ["apple-speech"],
+};
 
 /**
  * Roles that can actually run a cloud (Anthropic/Codex/Claude Code) backend. The
@@ -333,10 +337,8 @@ const CLOUD_CAPABLE_ROLES = new Set<CapabilityRole>([
   "entailment-verifier",
 ]);
 
-function asNativeOcrRuntime(value: string): OcrNativeRuntime | undefined {
-  return NATIVE_OCR_RUNTIMES.has(value as OcrNativeRuntime)
-    ? (value as OcrNativeRuntime)
-    : undefined;
+function asNativeRuntime(role: CapabilityRole, value: string): NativeRuntime | undefined {
+  return NATIVE_RUNTIMES[role]?.find((runtime) => runtime === value);
 }
 
 export class InferenceRegistry {
@@ -748,10 +750,8 @@ export class InferenceRegistry {
         }
         return this.resolveReplay(role, undefined);
       }
-      if (role === "ocr") {
-        const runtime = asNativeOcrRuntime(value);
-        if (runtime) return this.resolveNativeOcr(role, runtime);
-      }
+      const runtime = asNativeRuntime(role, value);
+      if (runtime) return this.resolveNative(role, runtime);
       return this.resolveLocalModel(role, value);
     }
 
@@ -1959,15 +1959,15 @@ export class InferenceRegistry {
   }
 
   /**
-   * Resolve a built-in OCR runtime (no catalog model). `apple-vision`
-   * availability is known here (the gateway's own platform); `tesseract` and
-   * `gguf` are reported available and the OCR loader is authoritative — it
-   * returns no capability (and logs why) when the Tesseract binary is absent
-   * or the `inference.ocr.gguf` paths aren't set. `modelPath` is empty; the
-   * loader keys on `nativeRuntime`.
+   * Resolve a built-in runtime (no catalog model). Whether an Apple runtime
+   * is on the right platform is known here; everything else is reported
+   * available and the role's loader is authoritative — it returns no
+   * capability (and logs why) when, say, the Tesseract binary is absent or the
+   * `inference.ocr.gguf` paths aren't set. `modelPath` is empty; the loader
+   * keys on `nativeRuntime`.
    */
-  private resolveNativeOcr(role: CapabilityRole, runtime: OcrNativeRuntime): ResolvedLocal {
-    const appleOnMac = runtime !== "apple-vision" || process.platform === "darwin";
+  private resolveNative(role: CapabilityRole, runtime: NativeRuntime): ResolvedLocal {
+    const appleOnMac = !runtime.startsWith("apple-") || process.platform === "darwin";
     return {
       role,
       kind: "local",
@@ -1976,7 +1976,7 @@ export class InferenceRegistry {
       available: appleOnMac,
       reason: appleOnMac
         ? undefined
-        : "Apple Vision OCR is only available when the gateway runs on macOS",
+        : `${NATIVE_RUNTIME_NAMES[runtime]} is only available when the gateway runs on macOS`,
       nativeRuntime: runtime,
     };
   }

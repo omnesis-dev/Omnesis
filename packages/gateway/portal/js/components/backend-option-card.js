@@ -94,6 +94,8 @@ export function BackendOptionCard({ providerId, fallbackGlyph, title, subtitle, 
 
 /** A neutral "stack" glyph for servers with no provider brand. */
 export const LOCAL_GLYPH = html`<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1" /><rect x="3" y="14" width="18" height="6" rx="1" /></svg>`;
+/** A computer, for a model that ships with the gateway's operating system. */
+export const NATIVE_GLYPH = html`<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4.5" width="16" height="11" rx="1.5" /><path d="M2 19h20" /></svg>`;
 /** TypeSafe has no served provider logo; it wears the Decision model's own glyph. */
 export const TYPESAFE_GLYPH = html`<${CapabilityIcon} icon="scale" size=${22} />`;
 /** A "plus" glyph for the add-custom card. */
