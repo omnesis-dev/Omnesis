@@ -133,7 +133,6 @@
     "assistants": {
       "title": "Assistants, approvals, access levels, privacy policies, audit",
       "macos": [
-        "DesktopCore/CodeCopy.swift",
         "DesktopCore/PrivacyPolicy*.swift",
         "OmnesisDesktop/Assistant*.swift",
         "OmnesisDesktop/Connections*.swift",
@@ -221,6 +220,7 @@
         "DesktopCore/Application*.swift",
         "DesktopCore/Background*.swift",
         "DesktopCore/CanonicalPath.swift",
+        "DesktopCore/CodeCopy.swift",
         "DesktopCore/DataUsageLease.swift",
         "DesktopCore/DesktopDiagnostics.swift",
         "DesktopCore/KeyRecovery*.swift",

@@ -46,7 +46,41 @@
     "pairing-install-extension": "source-guide-link-*",
     "mac-server-power-status": "setup-requirement-*",
     "mac-server-open-settings": "setup-power",
-    "assistant-comparison-code-label": "assistant-comparison-code"
+    "assistant-comparison-code-label": "assistant-comparison-code",
+    "starting-title": "starting-progress",
+    "account-step-*": "account-steps",
+    "account-step-copy-code": "account-step-code",
+    "account-terms-unavailable-explanation": "account-terms-unavailable",
+    "invitation-code-label": "invitation-code",
+    "setup-step-*": "setup-progress",
+    "setup-step-detail": "setup-progress",
+    "onboarding-startup-progress": "starting-progress",
+    "waiting-local-login-items": "waiting-local-prolonged",
+    "home-this-mac": "home-choice",
+    "home-elsewhere": "home-choice",
+    "home-find-library": "home-elsewhere-sign-in",
+    "use-this-mac": "use-this-computer",
+    "library-capacity": "library-location",
+    "join-collect": "join-choice",
+    "join-use-only": "join-choice",
+    "recovery-import-code-label": "recovery-import-code",
+    "recovery-protection-code": "recovery-code",
+    "recovery-protection-confirm": "recovery-confirm",
+    "recovery-protection-content": "recovery",
+    "recovery-protection-error": "recovery-error",
+    "recovery-protection-reveal": "recovery-reveal",
+    "removal-content": "removal",
+    "removal-outcome-message": "removal-outcome",
+    "remove-erase-data": "removal-choice",
+    "restore-backup-code": "restore-code",
+    "restore-backup-code-label": "restore-code",
+    "restore-invitation-code": "invitation-code",
+    "restore-invitation-code-label": "invitation-code",
+    "restore-start-and-verify": "restore-start",
+    "runtime-prompt-content": "runtime-prompt",
+    "background-review-recovery": "pending-restore",
+    "menu-*": "tray",
+    "update-confirm": "update-go-back"
   },
   "macosOnly": [
     {
@@ -146,6 +180,22 @@
     {
       "reason": "Disconnecting returns to the list, where the assistant is gone, so no message repeats it.",
       "controls": ["assistant-notice"]
+    },
+    {
+      "reason": "The macOS application unpacks its own runtime at launch, which can take long enough to cancel; elsewhere the installer put it in place.",
+      "controls": ["starting-cancel"]
+    },
+    {
+      "reason": "The title and subtitle of a setup page belong to its `landing`, not to controls of their own.",
+      "controls": ["onboarding-page-title", "onboarding-page-subtitle"]
+    },
+    {
+      "reason": "The macOS application replaces itself. On Linux and Windows the system's installer does, after the owner agrees, so nothing installs by itself or asks to relaunch.",
+      "controls": ["update-relaunch", "update-install-automatically"]
+    },
+    {
+      "reason": "A login item that has to be repaired before Omnesis can start is a macOS rule.",
+      "controls": ["startup-repair-explanation"]
     }
   ]
 }

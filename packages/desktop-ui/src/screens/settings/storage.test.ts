@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
+import { pass, stopClock } from "../../testing/timers.js";
 import {
   quotaBytes,
   retentionBars,
@@ -269,5 +270,43 @@ describe("the storage section", () => {
     });
     const { ui } = await tests.open("storage");
     expect(ui.get("storage-status").props.kind).toBe("attention");
+  });
+});
+
+describe("recordings from a backup", () => {
+  const review = "/admin/recordings/restore-review";
+
+  it("are said to be paused until the owner chose in the portal", async () => {
+    stopClock();
+    withStorage();
+    tests.library.on("GET", review, { reviewRequired: true });
+    const { ui, commands } = await tests.open("storage");
+    expect(ui.get("recording-review-notice").props.title).toContain("are paused");
+    await ui.act("recording-review-portal");
+    expect(commands()).toContain("openPortal");
+    tests.library.on("GET", review, { reviewRequired: false });
+    await pass(ui, 5000);
+    expect(ui.find("recording-review-notice")).toBeUndefined();
+  });
+
+  it("are not mentioned by a library that does not know of them", async () => {
+    withStorage();
+    tests.library.on("GET", review, () => {
+      throw refusal(404);
+    });
+    const { ui } = await tests.open("storage");
+    expect(ui.find("recording-review-notice")).toBeUndefined();
+  });
+
+  it("stay said to be paused while a later check fails", async () => {
+    stopClock();
+    withStorage();
+    tests.library.on("GET", review, { reviewRequired: true });
+    const { ui } = await tests.open("storage");
+    tests.library.on("GET", review, () => {
+      throw refusal(500);
+    });
+    await pass(ui, 5000);
+    expect(ui.get("recording-review-notice").props.title).toContain("are paused");
   });
 });

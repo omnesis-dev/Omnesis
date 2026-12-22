@@ -225,18 +225,18 @@ export function usageLine(reach: PolicyReach): string {
     : `${others.length + 1} access levels · no assistant yet`;
 }
 
-/** Why a policy cannot be deleted, or nothing. What could not be checked is not offered. */
+/** Why a policy cannot be deleted, in a sentence of its own, or nothing. What could not be checked is not offered. */
 export function deletionBlocked(
   entry: PolicyEntry | undefined,
   access: Access | undefined,
 ): string | undefined {
-  const unsure = "Omnesis couldn’t confirm that nothing uses this policy.";
+  const unsure = "It can’t be deleted until Omnesis can check that nothing uses it.";
   if (!entry || !access) return unsure;
-  if (entry.deletionBlockedReason) return entry.deletionBlockedReason;
-  if (entry.id === access.defaultPolicy) return "It is the default policy.";
+  if (entry.id === access.defaultPolicy) return "The default policy can’t be deleted.";
   if (!reachesNobody(reachOf(access, entry.id))) {
-    return "Assistants or access levels use it. Move them to another policy first.";
+    return "To delete it, first move its assistants and access levels to another policy.";
   }
+  if (entry.deletionBlockedReason) return entry.deletionBlockedReason;
   return "deletionBlockedReason" in entry ? undefined : unsure;
 }
 

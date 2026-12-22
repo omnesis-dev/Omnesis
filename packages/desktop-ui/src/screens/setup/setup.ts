@@ -37,6 +37,8 @@ const PATIENCE_MS = 30_000;
 const RECONNECT_MS = 15_000;
 
 interface StepView {
+  /** Steps with the same key are one page whose words change. */
+  readonly key?: string;
   readonly title: string;
   readonly subtitle?: string | undefined;
   readonly body: Children;
@@ -78,8 +80,19 @@ class SetupScreen extends Screen {
     return ui.page(
       { key: "setup", title: view.title, hidesTitle: true, width: "reading" },
       ui.landing(
-        { key: step, name: `setup-${step}`, title: view.title, message: view.subtitle },
-        ui.stack({ gap: "loose" }, view.body, view.buttons && this.#buttons(view.buttons)),
+        { key: view.key ?? step, name: `setup-${step}`, title: view.title, message: view.subtitle },
+        ui.stack(
+          { gap: "loose" },
+          view.body,
+          view.buttons && this.#buttons(view.buttons),
+          this.#app.holdsQuestion &&
+            ui.text({
+              name: "held-question-notice",
+              tone: "secondary",
+              align: "center",
+              text: "If setup finishes within two minutes, Omnesis will ask your question. After that, you choose when to send it.",
+            }),
+        ),
       ),
     );
   }
@@ -122,7 +135,7 @@ class SetupScreen extends Screen {
     const state = session.state;
     switch (step) {
       case "starting":
-        return { title: "Opening Omnesis", body: ui.skeleton({ shape: "rows", count: 3 }) };
+        return this.#starting("Opening your library…");
       case "account":
         return this.#account(session.account!);
       case "question":
@@ -194,16 +207,19 @@ class SetupScreen extends Screen {
       case "waiting":
         return this.#waiting(state!);
       case "verifying":
-        return {
-          title: "Checking your library",
-          body: ui.statusCard({
-            kind: "working",
-            title: "Checking that your library is protected…",
-          }),
-        };
+        return this.#starting("Checking that your library is protected…");
       case "error":
         return this.#error(state!);
     }
+  }
+
+  /** Every step of an ordinary launch looks the same, so nothing jumps while they pass. */
+  #starting(label: string, note?: Children): StepView {
+    return {
+      key: "opening",
+      title: "Omnesis is starting…",
+      body: [ui.progress({ name: "starting-progress", label }), note],
+    };
   }
 
   #welcome(state: LifecycleState): StepView {
@@ -692,22 +708,16 @@ class SetupScreen extends Screen {
       };
     }
     if (waitsForLocalLibrary(state)) {
-      return {
-        title: "Starting your library",
-        body: this.#prolonged
-          ? ui.statusCard({
-              name: "waiting-local-prolonged",
-              kind: "attention",
-              title: "Your library is taking longer to start",
-              message: "Omnesis keeps checking automatically. Your library is safe.",
-            })
-          : ui.statusCard({
-              name: "waiting-local",
-              kind: "working",
-              title: `Starting your library on ${words.thisComputer}`,
-              message: "This usually takes a moment. Your library is safe.",
-            }),
-      };
+      return this.#starting(
+        `Starting your library on ${words.thisComputer}…`,
+        this.#prolonged &&
+          ui.statusCard({
+            name: "waiting-local-prolonged",
+            kind: "attention",
+            title: "Your library is taking longer to start",
+            message: "Omnesis keeps checking automatically. Your library is safe.",
+          }),
+      );
     }
     return {
       title: "Looking for your library",

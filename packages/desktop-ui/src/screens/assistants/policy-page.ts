@@ -231,7 +231,7 @@ export class PolicyScreen extends Screen {
             ui.group(
               {
                 title: "Used by",
-                ...(blocked ? { description: `It can’t be deleted: ${blocked}` } : {}),
+                ...(blocked ? { description: blocked } : {}),
               },
               reachRows(model),
             ),

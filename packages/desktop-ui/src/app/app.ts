@@ -5,7 +5,7 @@ import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { interactionContent, interactionTitle } from "../screens/interaction.js";
 import { ChecklistReadiness } from "../screens/checklist/index.js";
 import { ApprovalNotices } from "../screens/assistants/index.js";
-import { askQuestion } from "../screens/links.js";
+import { askQuestion, draftQuestion } from "../screens/links.js";
 import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
 import { sidebar } from "../screens/sidebar.js";
@@ -29,6 +29,14 @@ export interface AppOptions {
   readonly onError?: ((error: unknown) => void) | undefined;
 }
 
+/** How long the owner can still be expecting the answer to a question asked before setup. */
+const HELD_QUESTION_MS = 120_000;
+
+interface HeldQuestion {
+  readonly question: string;
+  readonly expiry: NodeJS.Timeout;
+}
+
 /** Everything a screen can reach. */
 export class App {
   readonly runtime: UiRuntime;
@@ -48,8 +56,9 @@ export class App {
   #takeover: Screen | undefined;
   #visible: boolean;
   #focused = false;
-  /** Asked before a library was open. */
-  #heldQuestion: string | undefined;
+  /** Asked before a library was open. After a while it is no longer sent by itself. */
+  #held: HeldQuestion | undefined;
+  #sendsHeld = false;
 
   constructor(runtime: UiRuntime, hello: Hello, lifecycle: Lifecycle, options: AppOptions = {}) {
     this.runtime = runtime;
@@ -97,6 +106,7 @@ export class App {
   }
 
   async close(): Promise<void> {
+    clearTimeout(this.#held?.expiry);
     this.#notices.dispose();
     this.nav.dispose();
     this.#tray?.dispose();
@@ -113,6 +123,11 @@ export class App {
   get library(): Library {
     if (!this.#library) throw new Error("No library is open.");
     return this.#library;
+  }
+
+  /** A question from outside the window is sent as soon as a library opens. */
+  get holdsQuestion(): boolean {
+    return this.#sendsHeld;
   }
 
   call<N extends HostCallName>(method: N, params: HostParams<N>): Promise<HostResult<N>> {
@@ -221,8 +236,8 @@ export class App {
       this.#setup?.dispose();
       this.#setup = undefined;
       // A new connection starts every page again, in the place the owner was in.
-      if (this.#heldQuestion === undefined) this.nav.show(wasOpen ? this.nav.place : "ask");
-      else this.#ask(this.#heldQuestion);
+      if (this.#held) this.#takeHeld(this.#held);
+      else this.nav.show(wasOpen ? this.nav.place : "ask");
       return;
     }
     if (wasOpen) this.nav.close();
@@ -232,9 +247,28 @@ export class App {
   #ask(text: string): void {
     const question = text.trim();
     if (!question) return this.show("ask");
-    this.#heldQuestion = this.#library ? undefined : question;
     if (this.#library) askQuestion(this, question);
+    else this.#hold(question);
     this.present();
+  }
+
+  #hold(question: string): void {
+    clearTimeout(this.#held?.expiry);
+    const expiry = setTimeout(() => {
+      this.#sendsHeld = false;
+      this.runtime.invalidate();
+    }, HELD_QUESTION_MS);
+    this.#held = { question, expiry };
+    this.#sendsHeld = true;
+    this.runtime.invalidate();
+  }
+
+  #takeHeld({ question, expiry }: HeldQuestion): void {
+    clearTimeout(expiry);
+    if (this.#sendsHeld) askQuestion(this, question);
+    else draftQuestion(this, question);
+    this.#held = undefined;
+    this.#sendsHeld = false;
   }
 
   #command(command: string): void {
