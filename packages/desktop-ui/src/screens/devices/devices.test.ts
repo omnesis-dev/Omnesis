@@ -51,8 +51,8 @@ beforeEach(() => {
   library.on("DELETE", PAIR, {});
   library.on("POST", "/admin/devices/pair-addresses", {
     addresses: [
-      { kind: "lan", usable: true, gatewayUrl: "https://lan.example.com" },
-      { kind: "relay", usable: true, gatewayUrl: "https://home.example.com" },
+      { usable: true, reach: "home", gatewayUrl: "https://lan.example.com" },
+      { kind: "relay", usable: true, reach: "anywhere", gatewayUrl: "https://home.example.com" },
     ],
   });
   library.on("POST", "/admin/devices/pair-qr", { qrPayload: "invented-payload" });
@@ -202,6 +202,7 @@ describe("connecting a phone", () => {
     await pass(ui, 3_000);
     expect(ui.page.props.title).toBe("Maya’s phone is connected");
     await ui.act("phone-pairing-done");
+    expect(ui.page.props.title).toBe("Devices");
     expect(library.to("DELETE", PAIR)).toEqual([]);
   });
 

@@ -6,11 +6,15 @@ import { CodePairingScreen } from "./code-pairing.js";
 import { numbered } from "./numbered.js";
 import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
+import type { Screen } from "../../app/navigator.js";
 
 /** Another computer signs in to the same account, so it needs no code from here. */
 export class ComputerScreen extends DeviceScreen {
-  constructor(app: App) {
+  readonly #opener: Screen;
+
+  constructor(app: App, opener?: Screen) {
     super(app);
+    this.#opener = opener ?? this;
   }
 
   render(): UiNode {
@@ -30,7 +34,8 @@ export class ComputerScreen extends DeviceScreen {
           icon: { symbol: "terminal" },
           title: "Connect without the app…",
           subtitle: "For a server, or a computer you only use from a terminal",
-          onActivate: () => nav.push(new CodePairingScreen(this.app, "collector")),
+          onActivate: () =>
+            nav.push(new CodePairingScreen(this.app, "collector", undefined, this.#opener)),
         }),
       ),
     );
