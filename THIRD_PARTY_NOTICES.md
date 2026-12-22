@@ -112,8 +112,12 @@ catalog (`api.json?type=decision`) under the same license, recorded in
 `packages/gateway/models-dev/decision-snapshot.json`.
 
 Provider SVG logos are fetched by the gateway at runtime and cached locally.
-They are not bundled in the repository or published packages. The marks remain
-the property of their respective owners; see `TRADEMARKS.md`.
+They are not bundled in the repository or published packages, except the
+AssemblyAI logo in `packages/gateway/src/models/bundled-logos.ts`, which
+Models.dev does not have. It is adapted from
+[Lobe Icons](https://github.com/lobehub/lobe-icons) 1.107.0, Copyright (c) 2023
+LobeHub, licensed under MIT. The marks remain the property of their respective
+owners; see `TRADEMARKS.md`.
 
 ---
 
