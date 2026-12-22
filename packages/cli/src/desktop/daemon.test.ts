@@ -256,6 +256,23 @@ test("account unlink stops collection while leaving the owned home available for
   await run;
 });
 
+test("an unanswered account check leaves the running collector alone", async () => {
+  const f = await fixture();
+  f.setLinked(true);
+  const run = f.run();
+  await f.event("collector", "starting");
+  const checks = f.deps.request.mock.calls.length;
+  f.deps.request.mockRejectedValueOnce(new Error("read ECONNRESET"));
+  (await f.nextWait()).resolve();
+  await vi.waitFor(() => expect(f.deps.request.mock.calls.length).toBe(checks + 1));
+  (await f.nextWait()).resolve();
+  await vi.waitFor(() => expect(f.deps.request.mock.calls.length).toBe(checks + 2));
+  expect(f.kills).toEqual([]);
+  expect(f.children).toHaveLength(2);
+  f.controller.abort();
+  await run;
+});
+
 test("gateway crash drains its collector before starting a fresh owned epoch", async () => {
   const f = await fixture();
   f.setLinked(true);

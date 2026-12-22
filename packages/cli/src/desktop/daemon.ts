@@ -400,11 +400,13 @@ async function superviseHome(
       }
       let linked = false;
       try {
-        linked =
-          !(await deps.restoreBlocked(profile)) &&
-          deps.encrypted(profile) &&
-          accountSchema.parse(await deps.request(profile, "/admin/cloud-relay", { signal: epoch }))
-            .account.linked;
+        if (!(await deps.restoreBlocked(profile)) && deps.encrypted(profile)) {
+          // A busy gateway that misses one answer has not unlinked its account.
+          linked = collector !== undefined;
+          linked = accountSchema.parse(
+            await deps.request(profile, "/admin/cloud-relay", { signal: epoch }),
+          ).account.linked;
+        }
       } catch {
         epoch.throwIfAborted();
       }
