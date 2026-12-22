@@ -2,17 +2,18 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer, get, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { addAbortSignal, Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LibraryApi, type LibraryRequest } from "../../library/api.js";
 import { refusal } from "../../testing/library-stub.js";
-import { saveDownload } from "./save-download.js";
 import { joined, settingsTests } from "./testing.js";
+import type { IncomingMessage } from "node:http";
 
 const tests = settingsTests();
+/** An archive that holds nothing: the two empty blocks that end every tar. */
+const archive = Buffer.alloc(1024);
 const id = "a".repeat(64);
 const sealed = {
   id,
@@ -38,9 +39,16 @@ afterEach(() => {
 
 /** Answers downloads, which the stub library leaves out. */
 function downloads(body: (options: LibraryRequest) => Readable, headers: object = {}): void {
-  LibraryApi.prototype.open = (method, path, _accept, options) => {
+  LibraryApi.prototype.open = function (method, path, accept, options) {
+    if (!path.startsWith("/admin/artifacts/")) {
+      return originalOpen.call(this, method, path, accept, options);
+    }
     opens.push({ method, path, options });
-    return Promise.resolve(Object.assign(body(options), { headers }) as unknown as IncomingMessage);
+    return Promise.resolve(
+      Object.assign(body(options), {
+        headers: { "content-type": "application/x-tar", ...headers },
+      }) as unknown as IncomingMessage,
+    );
   };
 }
 
@@ -102,15 +110,15 @@ describe("saving a copy", () => {
 
   it("writes the whole file where the owner chose, readable by nobody else", async () => {
     withBackups();
-    downloads(() => Readable.from([Buffer.from("abc"), Buffer.from("def")]), {
-      "content-length": "6",
+    downloads(() => Readable.from([archive.subarray(0, 700), archive.subarray(700)]), {
+      "content-length": "1024",
     });
     const { ui } = await save();
     await expect.poll(() => ui.find("backup-copy-saved")).toBeDefined();
     expect(opens.map(({ method, path }) => [method, path])).toEqual([
       ["GET", `/admin/artifacts/${id}/download`],
     ]);
-    expect(readFileSync(join(folder, "copy.tar"), "utf8")).toBe("abcdef");
+    expect(readFileSync(join(folder, "copy.tar"))).toEqual(archive);
     if (process.platform !== "win32") {
       expect(statSync(join(folder, "copy.tar")).mode & 0o077).toBe(0);
     }
@@ -124,7 +132,7 @@ describe("saving a copy", () => {
   it("leaves nothing behind when the copy breaks off, and keeps what was there", async () => {
     withBackups();
     writeFileSync(join(folder, "copy.tar"), "older");
-    downloads(() => Readable.from([Buffer.from("abc")]), { "content-length": "6" });
+    downloads(() => Readable.from([archive]), { "content-length": "2048" });
     const { ui } = await save();
     await expect.poll(() => ui.find("settings-problem")).toBeDefined();
     expect(readdirSync(folder)).toEqual(["copy.tar"]);
@@ -132,32 +140,12 @@ describe("saving a copy", () => {
     expect(ui.find("backup-copy-saved")).toBeUndefined();
   });
 
-  it("keeps nothing of an answer whose connection was lost", async () => {
-    const server = createServer((_request, response) => {
-      response.write("abc", () => response.socket!.destroy());
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as { port: number };
-    const response = await new Promise<IncomingMessage>((resolve, reject) => {
-      get({ port, host: "127.0.0.1" }, resolve).on("error", reject);
-    });
-    const saved = saveDownload(
-      response,
-      join(folder, "copy.tar"),
-      new AbortController().signal,
-      () => {},
-    );
-    await expect(saved).rejects.toThrow();
-    expect(readdirSync(folder)).toEqual([]);
-    await new Promise((resolve) => server.close(resolve));
-  });
-
   it("stops when the owner cancels, without calling it a failure", async () => {
     withBackups();
-    downloads(() => {
+    downloads(({ signal }) => {
       const endless = new Readable({ read() {} });
       endless.push("abc");
-      return endless;
+      return addAbortSignal(signal!, endless);
     });
     const { ui } = await save();
     await ui.act("backup-copy-cancel");
@@ -168,7 +156,7 @@ describe("saving a copy", () => {
 
   it("warns before saving a file others could read", async () => {
     withBackups([{ ...sealed, protection: "none" }]);
-    downloads(() => Readable.from([Buffer.from("abc")]));
+    downloads(() => Readable.from([archive]));
     const { ui } = await save();
     expect(ui.get("backup-readable-confirm").props.title).toContain("isn’t fully encrypted");
     await ui.act("backup-readable-confirm", "choose", "cancel");
@@ -177,7 +165,7 @@ describe("saving a copy", () => {
 
   it("saves a readable export only with the owner’s agreement", async () => {
     withBackups([{ ...sealed, kind: "export", format: "json" }]);
-    downloads(() => Readable.from([Buffer.from("abc")]));
+    downloads(() => Readable.from([archive]));
     const { ui } = await save("readable");
     await ui.act("backup-readable-confirm", "choose", "confirm");
     await expect.poll(() => ui.find("backup-copy-saved")).toBeDefined();

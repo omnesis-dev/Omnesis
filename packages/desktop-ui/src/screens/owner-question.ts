@@ -100,12 +100,23 @@ export class OwnerChooserScreen extends Screen {
   #timer: NodeJS.Timeout | undefined;
   #search: AbortController | undefined;
 
-  /** `current` is the person the owner is now, when they change their answer. */
-  constructor(app: App, question: OwnerQuestion, current?: string) {
+  readonly #chosen: ((personId: string) => void) | undefined;
+
+  /**
+   * `current` is the person the owner is now, when they change their answer.
+   * `chosen` is called with their person once this page has closed.
+   */
+  constructor(
+    app: App,
+    question: OwnerQuestion,
+    current?: string,
+    chosen?: (personId: string) => void,
+  ) {
     super();
     this.#app = app;
     this.#question = question;
     this.#current = current;
+    this.#chosen = chosen;
     this.own(question.subscribe(() => this.changed()));
     this.own(() => {
       clearTimeout(this.#timer);
@@ -176,7 +187,7 @@ export class OwnerChooserScreen extends Screen {
       const seen = friendlyDate(formats, candidate.lastSeen);
       const count = candidate.documentCount ?? 0;
       return ui.row({
-        name: `person-${candidate.id}`,
+        name: `owner-choice-${candidate.id}`,
         title: candidate.canonicalName,
         subtitle: [
           count === 1 ? "1 document" : `${formats.number(count)} documents`,
@@ -211,7 +222,10 @@ export class OwnerChooserScreen extends Screen {
   #save(choice: OwnerChoice | undefined): void {
     if (!choice) return;
     void this.#question.answer(choice).then((saved) => {
-      if (saved && !this.disposed) this.#app.nav.leave(this);
+      if (!saved || this.disposed) return;
+      this.#app.nav.leave(this);
+      const { state } = this.#question;
+      if (state.kind === "saved") this.#chosen?.(state.personId);
     });
   }
 

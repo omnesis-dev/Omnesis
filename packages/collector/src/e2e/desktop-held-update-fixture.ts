@@ -117,7 +117,7 @@ async function seedChat(fixture: DesktopRuntimeFixture): Promise<void> {
     const {join}=await import('node:path');
     const {FsConversationStore}=await import(${JSON.stringify(gatewayModule("agent/conversation-store"))});
     const history=new FsConversationStore(join(profile.configDir,'conversations'),undefined,undefined,
-      {configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'});
+      {configDir:profile.configDir,service:profile.secretService,backend:secretBackend});
     try{await history.save({id:${JSON.stringify(chatId)},callerId:'invented-caller',backend:'invented-backend',model:'invented-model',
       title:'Fictional held-update chat',createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z',pinned:false,
       messages:[{role:'user',parts:[{kind:'text',text:${JSON.stringify(chatMarker)}}]}]});}
@@ -142,7 +142,7 @@ async function stoppedLibrary(
       const {readStorageKey,readInstallRootKey}=await import('@omnesis/core');
       const {desktopRootIdentity}=await import(${JSON.stringify(desktopModule("retirement"))});
       const {openEncryptedSqlite}=await import(${JSON.stringify(gatewayModule("sqlite-encryption"))});
-      const options={configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'};
+      const options={configDir:profile.configDir,service:profile.secretService,backend:secretBackend};
       const key=await readStorageKey('main-db',options),rootKey=await readInstallRootKey(options);
       if(!key||!rootKey)throw new Error('The existing fixture library key is unavailable');
       const db=openEncryptedSqlite(join(profile.configDir,'omnesis.db'),{readonly:true,fileMustExist:true,key,migratePlaintext:false});

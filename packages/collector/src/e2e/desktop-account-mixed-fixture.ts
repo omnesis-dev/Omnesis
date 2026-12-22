@@ -67,7 +67,7 @@ export async function joinedRequest(
     await fixture.script(`
     const {join}=await import('node:path');
     const {desktopCoordinatorDefaults:defaults}=await import(${JSON.stringify(runtime)});
-    const pairing=await defaults.readPair(join(profile.configDir,'cloud-relay','cli-device.json'),{configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'});
+    const pairing=await defaults.readPair(join(profile.configDir,'cloud-relay','cli-device.json'),{configDir:profile.configDir,service:profile.secretService,backend:secretBackend});
     const transport=await defaults.startTransport(profile);
     try {
       const signal=AbortSignal.timeout(15000);

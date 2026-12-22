@@ -73,8 +73,8 @@ describe("installer updates", () => {
     url: "https://example.com/installer",
   };
   const context = (): DesktopProtocolContext => {
-    const interactions = new DesktopInteractionBroker(async ({ interaction }) =>
-      interactions.respond(interaction.id, "continue"),
+    const interactions: DesktopInteractionBroker = new DesktopInteractionBroker(
+      async ({ interaction }) => interactions.respond(interaction.id, "continue"),
     );
     return { signal, interactions };
   };

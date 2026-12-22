@@ -632,7 +632,7 @@ export class DocumentScreen extends Screen {
       return (
         target &&
         ui.button({
-          name: place === "start" ? `document-${name}-part` : `document-${name}-part-end`,
+          name: place === "start" ? name : `${name}-end`,
           title,
           style: "link",
           onActivate: () => this.#openPart(target.id),
@@ -641,9 +641,9 @@ export class DocumentScreen extends Screen {
     };
     return ui.stack(
       { key: `parts-${place}`, direction: "horizontal", gap: "normal", align: "center" },
-      link(series.part - 1, "Previous Part", "previous"),
+      link(series.part - 1, "Previous Part", "document-previous-part"),
       ui.text({ tone: "secondary", text: `Part ${series.part} of ${series.parts}` }),
-      link(series.part + 1, "Next Part", "next"),
+      link(series.part + 1, "Next Part", "document-next-part"),
     );
   }
 

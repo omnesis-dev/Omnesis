@@ -10,7 +10,7 @@ import { refusal } from "../testing/library-stub.js";
 import { artifactFileName, downloadArtifact } from "./artifact-download.js";
 import { TarCompletion } from "./tar-completion.js";
 import type { IncomingMessage } from "node:http";
-import type { LibraryApi } from "./api.js";
+import type { LibraryApi, LibraryRequest } from "./api.js";
 
 const id = "a".repeat(64);
 
@@ -94,6 +94,44 @@ describe("saving a copy", () => {
         body: { acknowledgeUnencryptedCopy: true },
       },
     ]);
+  });
+
+  it("confirms a readable copy with the owner’s passkey when the library asks for it", async () => {
+    const data = tar("{}");
+    const sent: unknown[] = [];
+    const guarded = {
+      connection: { url: "https://library.example.com" },
+      signal: new AbortController().signal,
+      json: (_method: string, path: string) =>
+        Promise.resolve(
+          path.endsWith("/result")
+            ? { stepUpId: "step-1" }
+            : { ceremony: "c1", page: "https://library.example.com/confirm" },
+        ),
+      open: (method: string, path: string, accept: string, options: LibraryRequest) => {
+        sent.push(options.headers);
+        if (!options.headers?.["x-omnesis-step-up"]) {
+          return Promise.reject(refusal(403, "STEP_UP_REQUIRED"));
+        }
+        return serving(data).open(method, path, accept, options);
+      },
+    } as unknown as LibraryApi;
+    const pages: string[] = [];
+    await downloadArtifact(
+      guarded,
+      { id, kind: "export" },
+      {
+        destination,
+        readable: true,
+        prompt: ({ page }) => {
+          pages.push(page);
+          return new Promise(() => {});
+        },
+      },
+    );
+    expect(pages).toEqual(["https://library.example.com/confirm"]);
+    expect(sent).toEqual([{}, { "x-omnesis-step-up": "step-1" }]);
+    expect(await readFile(destination)).toEqual(data);
   });
 
   it("explains a refusal", async () => {

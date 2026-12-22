@@ -625,7 +625,7 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       const {join}=await import('node:path');
       const {readSecretTextFile}=await import('@omnesis/core');
       const {readPairedDeviceFile}=await import('@omnesis/cloud-relay');
-      const options={configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'};
+      const options={configDir:profile.configDir,service:profile.secretService,backend:secretBackend};
       const exact=async name=>{
         const path=join(profile.configDir,'cloud-relay',name),info=await lstat(path);
         if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||(info.mode&63)!==0||info.uid!==process.getuid()||info.size>65536||await realpath(path)!==path)
@@ -728,7 +728,7 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       const {join}=await import('node:path');
       const {readPairedDeviceFile,createRelayClientProxy}=await import('@omnesis/cloud-relay');
       const pair=await readPairedDeviceFile(join(profile.configDir,'cloud-relay','cli-device.json'),{
-        configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'
+        configDir:profile.configDir,service:profile.secretService,backend:secretBackend
       });
       // Use the production pinned transport without adaptive preflight, so the actual HTTP 401 is observable.
       const proxy=createRelayClientProxy({gatewayUrl:pair.gatewayUrl,gatewayCa:pair.gatewayCertificate,

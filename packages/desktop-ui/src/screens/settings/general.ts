@@ -11,8 +11,8 @@ import {
 } from "../../app/desktop-choices.js";
 import { isSecureUrl } from "../../app/lifecycle.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { openCollecting } from "../links.js";
 import { recoveryScreen, removalScreen, updatesScreen } from "../lifecycle/index.js";
-import { CollectingScreen } from "./collecting.js";
 import { ConnectionScreen, relayStatus, type RelayStatus } from "./connection.js";
 import { keepsLibraryHere, libraryComputer, Panel, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
@@ -177,7 +177,7 @@ export class GeneralPanel extends Panel {
             ? "Its mail, messages and files are added to your library."
             : `Nothing on ${words.thisComputer} is added to your library.`,
           icon: { symbol: "collection" },
-          onActivate: () => this.#app.nav.push(new CollectingScreen(this.#app)),
+          onActivate: () => openCollecting(this.#app),
         }),
     );
   }

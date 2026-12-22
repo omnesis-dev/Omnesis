@@ -91,6 +91,13 @@ describe("a new conversation", () => {
     expect(app.nav.place).toBe("sources");
   });
 
+  it("offers to collect on a computer that only uses the library", async () => {
+    library.on("GET", "/admin/sources", { items: [] });
+    ({ app, ui } = await openTestApp({ ...readyState, mode: "joined", collecting: false }));
+    await ui.act("library-source-setup");
+    expect(ui.get("collecting-off")).toBeDefined();
+  });
+
   it("shows the question before the library has answered anything", async () => {
     let created = (_: unknown): void => undefined;
     library.on("POST", "/agent/sessions", () => new Promise((resolve) => (created = resolve)));
