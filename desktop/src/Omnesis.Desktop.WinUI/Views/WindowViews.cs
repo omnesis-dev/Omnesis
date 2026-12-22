@@ -34,7 +34,13 @@ internal sealed class WindowView : WinView<WindowProps>
             {
                 if (child is IOverlay overlay) kit.AfterPatch(overlay.Open);
             },
-            (_, child) => (child as IOverlay)?.Close(),
+            (_, child) =>
+            {
+                if (child is not IOverlay overlay) return;
+                // What came and went in one patch was never asked.
+                kit.NotAfterPatch(overlay.Open);
+                overlay.Close();
+            },
             (_, _, _) => { });
     }
 
@@ -82,10 +88,9 @@ internal sealed class WindowView : WinView<WindowProps>
         }
 
         if (library && !ReferenceEquals(sidebar!.Navigation.Content, pages?.Element)) sidebar.Navigation.Content = pages?.Element;
-        // The title bar and the pane are one surface, on which the page lies.
-        string around = library ? "OmnesisSidebarBrush" : "OmnesisWindowBrush";
-        kit.Bar.Wear(null, ("Background", around));
-        content.Wear(null, ("Background", around));
+        // The title bar and the pane are one surface, on which the page lies. In setup the page lies under both.
+        kit.Bar.Wear(null, ("Background", library ? "OmnesisSidebarBrush" : "SubtleFillColorTransparentBrush"));
+        content.Wear(null, ("Background", library ? "OmnesisSidebarBrush" : "SubtleFillColorTransparentBrush"));
         kit.Bar.IsPaneToggleButtonVisible = library;
         if (!library) kit.Bar.Subtitle = "";
     }

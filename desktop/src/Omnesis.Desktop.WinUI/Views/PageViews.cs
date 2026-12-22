@@ -173,6 +173,13 @@ internal sealed class PageView : WinView<PageProps>
         };
         kit.ShapeChanged += PlaceActions;
         AtEnd(() => kit.ShapeChanged -= PlaceActions);
+        kit.ShapeChanged += ExtendGround;
+        kit.Bar.SizeChanged += OnBarSize;
+        AtEnd(() =>
+        {
+            kit.ShapeChanged -= ExtendGround;
+            kit.Bar.SizeChanged -= OnBarSize;
+        });
     }
 
     /// <summary>What stays free at both sides of a page.</summary>
@@ -220,6 +227,8 @@ internal sealed class PageView : WinView<PageProps>
         Slots.Footer => footer,
         _ => base.Slot(name),
     };
+
+    private void OnBarSize(object sender, SizeChangedEventArgs change) => ExtendGround();
 
     private void ShowHeader() =>
         headerPlace.Show(title.Visibility == Visibility.Visible || buttons.Children.Any(child => child.Visibility == Visibility.Visible));
@@ -273,6 +282,7 @@ internal sealed class PageView : WinView<PageProps>
         {
             ground = LandingGround.New();
             Grid.SetRowSpan(ground, frame.RowDefinitions.Count);
+            ExtendGround();
             frame.Children.Insert(0, ground);
         }
         else
@@ -280,6 +290,12 @@ internal sealed class PageView : WinView<PageProps>
             frame.Children.Remove(ground);
             ground = null;
         }
+    }
+
+    /// <summary>In setup nothing but the page is in the window, so the light goes on under the title bar.</summary>
+    private void ExtendGround()
+    {
+        if (ground is not null) ground.Margin = new Thickness(0, kit.Layout == WindowLayout.Setup ? -kit.Bar.ActualHeight : 0, 0, 0);
     }
 
     /// <summary>Moves commands that would squeeze the title of a narrow window below the page.</summary>

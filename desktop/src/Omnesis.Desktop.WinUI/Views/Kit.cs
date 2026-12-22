@@ -78,6 +78,9 @@ internal sealed class Kit
         if (!afterPatch.Contains(work)) afterPatch.Add(work);
     }
 
+    /// <summary>Forgets work of the patch being applied.</summary>
+    public void NotAfterPatch(Action work) => afterPatch.Remove(work);
+
     public void PatchApplied()
     {
         // Work can ask for more work of the same kind.

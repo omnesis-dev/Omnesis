@@ -21,14 +21,13 @@ internal sealed class MainWindow
     private const int MinimumHeight = 440;
 
     // A start that is quicker than this shows no sign of waiting.
-    private static readonly TimeSpan QuickStart = TimeSpan.FromMilliseconds(400);
     private readonly DesktopApplication application;
     private readonly Window window = new() { Title = "Omnesis", ExtendsContentIntoTitleBar = true };
     private readonly Grid root = new();
     private readonly Border content = new();
     private readonly TitleBar bar = new() { Title = "Omnesis", IsBackButtonVisible = false, IsPaneToggleButtonVisible = false };
     private readonly MenuFlyout menu = new();
-    private Action? pendingWait;
+    private ViewTree? starting;
     private bool maximized;
 
     public MainWindow(DesktopApplication application, AssetStore assets, string scratch)
@@ -39,6 +38,9 @@ internal sealed class MainWindow
         root.RowDefinitions.Add(new RowDefinition());
         Grid.SetRow(content, 1);
         Grid.SetRowSpan(overlays, 2);
+        // The light of a start page reaches under the title bar.
+        Canvas.SetZIndex(bar, 1);
+        Canvas.SetZIndex(overlays, 2);
         root.Children.Add(bar);
         root.Children.Add(content);
         root.Children.Add(overlays);
@@ -134,28 +136,26 @@ internal sealed class MainWindow
 
     public void ShowRoot(UIElement? element)
     {
-        pendingWait?.Invoke();
-        if (element is not null) content.Child = element;
+        if (element is null) return;
+        content.Child = element;
+        EndStarting();
     }
 
-    public void ShowStarting()
+    /// <summary>Shows the first page before the shared code can draw it.</summary>
+    public void ShowStarting(INodeViewFactory factory)
     {
-        Reset(null);
-        pendingWait = Kit.After(QuickStart, () =>
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += Kit.PatchApplied;
+        tree.RootChanged += view =>
         {
-            StackPanel waiting = new() { Spacing = 16, VerticalAlignment = VerticalAlignment.Center };
-            waiting.Children.Add(new ProgressRing { Width = 32, Height = 32 });
-            TextBlock words = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
-            words.Text = "Opening Omnesis";
-            words.HorizontalAlignment = HorizontalAlignment.Center;
-            waiting.Children.Add(words);
-            Reset(waiting);
-        });
+            if (view is WinView page) Reset(page.Element);
+        };
+        tree.Apply(StartingPatch.Create(), seen: 0);
+        starting = tree;
     }
 
     public void ShowFailure(string details)
     {
-        pendingWait?.Invoke();
         StackPanel page = new() { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 560, Padding = new Thickness(24) };
         FontIcon sign = Symbols.NewIcon(SymbolName.Warning, 40);
         sign.Wear(null, ("Foreground", "SystemFillColorCautionBrush"));
@@ -184,16 +184,23 @@ internal sealed class MainWindow
         }
 
         Reset(page);
+        EndStarting();
         again.FocusWhenShown();
         Show();
     }
 
+    private void EndStarting()
+    {
+        starting?.Clear();
+        starting = null;
+    }
+
     /// <summary>Shows a page of the application's own, with a title bar that offers nothing it cannot do.</summary>
-    private void Reset(UIElement? page)
+    private void Reset(UIElement page)
     {
         Kit.Layout = WindowLayout.Setup;
         Kit.GoBack = null;
-        bar.Wear(null, ("Background", "OmnesisWindowBrush"));
+        bar.Wear(null, ("Background", "SubtleFillColorTransparentBrush"));
         bar.IsPaneToggleButtonVisible = false;
         bar.Title = "Omnesis";
         bar.Subtitle = "";

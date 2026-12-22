@@ -154,7 +154,9 @@ internal sealed class DesktopApplication(bool startsHidden)
     /// <summary>Starts the shared code and talks to it until it ends.</summary>
     private async void Converse(bool hidden)
     {
-        window.ShowStarting();
+        Kit kit = window.Kit;
+        WinViewFactory factory = new(kit, tray);
+        window.ShowStarting(factory);
         DateTime started = DateTime.UtcNow;
         string? problem = null;
         try
@@ -167,7 +169,6 @@ internal sealed class DesktopApplication(bool startsHidden)
             return;
         }
 
-        Kit kit = window.Kit;
         Recorder recorder = new(
             level =>
             {
@@ -177,7 +178,7 @@ internal sealed class DesktopApplication(bool startsHidden)
             reason => Send(app => app.RecordingFailed(reason)),
             Post);
         UiConnection current = new(
-            process.Output, process.Input, new WinViewFactory(kit, tray), new HostCalls(this, window, notifications, recorder), assets, Post);
+            process.Output, process.Input, factory, new HostCalls(this, window, notifications, recorder), assets, Post);
         connection = current;
         current.Tree.RootChanged += view => window.ShowRoot(((WinView?)view)?.Element);
         current.Tree.Applied += kit.PatchApplied;
