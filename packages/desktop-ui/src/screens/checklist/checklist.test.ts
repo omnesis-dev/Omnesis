@@ -146,6 +146,16 @@ describe("whether this computer is ready", () => {
     expect(app.readiness.state).toBe("ready");
   });
 
+  it("notices within seconds that a collector came back", async () => {
+    library.devices = [computer(HERE, "Desk", { online: false })];
+    library.sources = [source("notes")];
+    await open();
+    expect(app.readiness.state).toBe("checking");
+    library.devices = [computer(HERE, "Desk")];
+    await pass(ui, 4_000);
+    expect(app.readiness.state).toBe("ready");
+  });
+
   it("finishes checking a computer that has no collector yet, then says it is missing", async () => {
     library.sources = [source("notes")];
     library.health = [{ sourceId: "notes:local", state: "needs-auth" }];

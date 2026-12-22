@@ -2,8 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { Screen } from "../../app/navigator.js";
+import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { showSettings } from "../links.js";
+import { roleTitle } from "../settings/ai-choices.js";
+import { accountLabel } from "../sources/identity.js";
 import { RecordingReview } from "./recording-review.js";
 import type { App } from "../../app/app.js";
 import type { RestoreFlow, RestorePreview, RestoreReview } from "./restore-flow.js";
@@ -49,7 +52,11 @@ export class RestoreScreen extends Screen {
         flow.busy &&
           ui.progress({
             name: "restore-progress",
-            label: flow.cancelling ? "Cancelling…" : "Working on the backup…",
+            label: flow.cancelling
+              ? "Cancelling…"
+              : flow.step === "applied"
+                ? "Working on your library…"
+                : "Working on the backup…",
           }),
       ),
     );
@@ -363,7 +370,11 @@ export class RestoreScreen extends Screen {
     const { formats, session } = this.#app;
     const sources = session.library?.sources;
     const rules = review.storageRetention;
-    const name = (id: string) => sources?.find((source) => source.id === id)?.account?.label ?? id;
+    const name = (id: string) => {
+      const source = sources?.find((row) => row.id === id);
+      const account = source && accountLabel(this.#app, source);
+      return [sourceIdentity(this.#app, id).name, account].filter(Boolean).join(" · ");
+    };
     return ui.group(
       {
         title: "Your choices before the restore",
@@ -373,7 +384,7 @@ export class RestoreScreen extends Screen {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([role, model]) =>
           ui.row({
-            title: `Model for ${role.replaceAll("-", " ")}`,
+            title: roleTitle(role),
             value: model ?? "Not used",
           }),
         ),

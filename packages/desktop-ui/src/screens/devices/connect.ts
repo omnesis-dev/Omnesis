@@ -21,12 +21,14 @@ const offered: readonly (readonly [kind: string, detail: string])[] = [
   ["cli", "For scripts and terminals"],
 ];
 
-function connectScreen(app: App, kind: string): Screen {
-  if (isPhone(kind)) return new PhonePairingScreen(app, kind);
-  if (kind === "collector") return new ComputerScreen(app);
+function connectScreen(app: App, kind: string, opener: Screen): Screen {
+  if (isPhone(kind)) return new PhonePairingScreen(app, kind, undefined, opener);
+  if (kind === "collector") return new ComputerScreen(app, opener);
   // The source that the extension collects explains it best, and pairs it on the same page.
   const browser = kind === "browser" ? browserChoice(app) : undefined;
-  return browser ? new SourceSetupScreen(app, browser.id) : new CodePairingScreen(app, kind);
+  return browser
+    ? new SourceSetupScreen(app, browser.id)
+    : new CodePairingScreen(app, kind, undefined, opener);
 }
 
 /** Brings a device back with its sources and history. */
@@ -67,7 +69,7 @@ export class ConnectDeviceScreen extends DeviceScreen {
               title: kindTitle(kind),
               detail,
               icon: this.#icons.icon(kind),
-              onActivate: () => app.nav.push(connectScreen(app, kind)),
+              onActivate: () => app.nav.push(connectScreen(app, kind, this)),
             }),
           ),
       ),

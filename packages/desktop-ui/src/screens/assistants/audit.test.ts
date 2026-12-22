@@ -451,7 +451,10 @@ describe("a direct session", () => {
   it("lists its calls in order and reads a record only when it is opened", async () => {
     const calls = ui.all().flatMap(({ name }) => (name?.startsWith("direct-call-") ? name : []));
     expect(calls).toEqual(["direct-call-k1", "direct-call-k2"]);
-    expect(ui.get("direct-call-k2").props.status).toMatchObject({ label: "Refused" });
+    expect(ui.get("direct-call-k2").props).toMatchObject({
+      title: "Search",
+      status: { label: "Refused" },
+    });
     library.on("GET", "/admin/privacy/direct/events/k1", {
       event: { payload: { args: { q: "ferry" }, result: "timetable" } },
     });

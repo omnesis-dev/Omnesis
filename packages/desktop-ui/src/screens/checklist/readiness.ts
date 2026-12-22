@@ -15,6 +15,8 @@ const COMPUTER_MS = 30_000;
 const RENEWAL_MS = 15_000;
 /** How long the background part of this computer may be away before it counts as disconnected. */
 const OFFLINE_MS = 60_000;
+/** How often to look for it meanwhile: it is usually back within seconds of a start. */
+const RETURN_MS = 3_000;
 
 /** What can keep this computer from doing its part, the one to put right first at the top. */
 const order = ["power", "storage", "route", "connection", "access", "sources", "devices"] as const;
@@ -55,6 +57,10 @@ export class ChecklistReadiness extends Model implements Readiness {
 
   start(): void {
     this.every(COMPUTER_MS, () => this.refreshComputer());
+    this.every(RETURN_MS, async () => {
+      if (this.#offlineSince === undefined || this.state !== "checking") return;
+      await this.#app.session.library?.refresh();
+    });
     this.own(this.#app.runtime.on("focus", (focused) => focused && void this.refreshComputer()));
   }
 

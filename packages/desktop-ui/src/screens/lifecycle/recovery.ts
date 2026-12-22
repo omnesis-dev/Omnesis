@@ -105,7 +105,7 @@ export class RecoveryScreen extends Screen {
         }),
       ];
     }
-    if (this.#draft) return this.#create(this.#draft);
+    if (this.#draft) return this.#create(this.#draft, this.#status?.hasEnvelope === true);
     if (this.#status) return this.#overview(this.#status);
     return this.#failure === undefined ? [ui.skeleton({ shape: "rows", count: 2 })] : [];
   }
@@ -163,12 +163,14 @@ export class RecoveryScreen extends Screen {
     ];
   }
 
-  #create(draft: Draft): UiNode[] {
+  #create(draft: Draft, replacing: boolean): UiNode[] {
     const { session } = this.#app;
     const done = (ready: boolean) => ({ kind: ready ? "ready" : "attention" }) as const;
     return [
       ui.group(
-        { description: "Your current key stays in place until you confirm." },
+        {
+          description: replacing ? "Your current key stays in place until you confirm." : undefined,
+        },
         ui.row({
           name: "recovery-step-file",
           title: "1. Save the recovery file",

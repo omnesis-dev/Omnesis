@@ -3,9 +3,10 @@
 
 import { createInterface } from "node:readline";
 import { App } from "./app/app.js";
+import { recordUnexplained } from "./app/plain-failure.js";
 import { parseFromApplication } from "./protocol/validate.js";
 import { ui, type UiNode } from "./runtime/element.js";
-import { parseHello, UiRuntime } from "./runtime/runtime.js";
+import { ApplicationClosedError, parseHello, UiRuntime } from "./runtime/runtime.js";
 import type { Hello } from "./protocol/host.js";
 import type { Lifecycle } from "./app/lifecycle.js";
 import type { Readable, Writable } from "node:stream";
@@ -60,5 +61,14 @@ export async function serve(
 }
 
 /** Runs the whole application interface over the given lifecycle. */
-export const serveApp = (options: ServeAppOptions, lifecycle: Lifecycle): Promise<void> =>
-  serve(options, (runtime, hello) => new App(runtime, hello, lifecycle, options));
+export const serveApp = (options: ServeAppOptions, lifecycle: Lifecycle): Promise<void> => {
+  const reported: ServeAppOptions = {
+    ...options,
+    onError: (error) => {
+      // Quitting leaves requests unanswered, which is no fault.
+      if (!(error instanceof ApplicationClosedError)) options.onError(error);
+    },
+  };
+  recordUnexplained(reported.onError);
+  return serve(reported, (runtime, hello) => new App(runtime, hello, lifecycle, reported));
+};

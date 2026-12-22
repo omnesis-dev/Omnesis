@@ -95,8 +95,7 @@ export class ApprovalNotices {
       app.call("notify", {
         notification: {
           id: PREFIX + item.key,
-          title: "Omnesis",
-          body: notices[item.kind],
+          title: notices[item.kind],
           urgent: waits,
         },
       }),
@@ -128,18 +127,20 @@ export class ApprovalNotices {
   }
 }
 
-/** Whether the page in front already lists or asks about a request. */
-function isShown(top: Screen | undefined, item: Waiting): boolean {
-  if (top instanceof RequestScreen) return top.item.key === item.key;
-  return top !== undefined && isAbout(item, (top as Partial<ShowsRequests>).showsRequests);
+/** Whether the owner is already answering a request, or the page in front lists it. */
+function isShown(app: App, item: Waiting): boolean {
+  const { top, stack } = app.nav;
+  if (stack.some((page) => page instanceof RequestScreen && page.item.key === item.key))
+    return true;
+  if (top === undefined || top instanceof RequestScreen) return false;
+  return isAbout(item, (top as Partial<ShowsRequests>).showsRequests);
 }
 
 /** The strip above every page while something waits that the page in front does not show. */
 export function approvalStrip(app: App): UiNode | undefined {
   const approvals = app.session.library?.approvals;
-  const { top } = app.nav;
   if (!approvals) return undefined;
-  const waiting = approvals.waiting.filter((item) => !isShown(top, item));
+  const waiting = approvals.waiting.filter((item) => !isShown(app, item));
   const [first] = waiting;
   if (!first) return undefined;
   const single = waiting.length === 1;
