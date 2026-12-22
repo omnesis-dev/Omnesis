@@ -19,6 +19,16 @@ requests that touch the application run exactly this:
     eval "$(scripts/dev-instance.sh info | grep '^export')"
     scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh /tmp/journeys [journey…]
 
+On a Windows computer, `local-windows.ts` does the same from its signed-in desktop. Windows has no
+network for one program alone, so a journey on a new computer keeps Omnesis's own names on 127.0.0.1 in
+the hosts file until it ends. It does so only on a hosted runner, or with `OMNESIS_JOURNEYS_DISPOSABLE=1`
+on a computer that is thrown away afterwards:
+
+    node scripts/ci/build-windows-sqlite.mjs
+    node scripts/ci/build-windows-usearch.mjs
+    dotnet build desktop/src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
+    node --import tsx packages/desktop-ui/journeys/local-windows.ts C:\journeys [journey…]
+
 Every journey keeps numbered pictures in its folder. Look at them: a journey proves that something
 works, not that it looks right.
 
@@ -35,8 +45,8 @@ A target file says how to reach one application:
     }
 
 - `automation` is a socket's path or `host:port`. Forward it from a virtual machine with `ssh -L`.
-- `input` is `qmp` for a QEMU virtual machine, or `x` for the X display in `DISPLAY` (needs `xdotool`
-  and ImageMagick).
+- `input` is `qmp` for a QEMU virtual machine, `x` for the X display in `DISPLAY` (needs `xdotool`
+  and ImageMagick), or `windows` for the Windows desktop the runner itself runs in.
 - `start` commands leave the application running and return. `fresh` is a computer that never ran
   Omnesis; `library` has an open library with invented records; `gallery` runs
   `packages/desktop-ui/scripts/gallery.ts` as the interface's process. A start that is missing skips its

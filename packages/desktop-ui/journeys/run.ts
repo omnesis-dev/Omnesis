@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { Automation } from "./automation.js";
-import { virtualMachineInput, xInput } from "./input.js";
+import { virtualMachineInput, windowsInput, xInput, type Input } from "./input.js";
 import { journeys } from "./journeys/index.js";
 import { Stage } from "./stage.js";
 import type { Journey } from "./journey.js";
@@ -27,6 +27,7 @@ const target = z.object({
       height: z.number(),
     }),
     z.object({ type: z.literal("x") }),
+    z.object({ type: z.literal("windows") }),
   ]),
   /** Bring the application to where a journey starts; each returns once it was launched. */
   start: z.object({
@@ -65,6 +66,20 @@ async function attach(address: string): Promise<Automation> {
   }
 }
 
+function inputOf(chosen: Target["input"]): Input {
+  switch (chosen.type) {
+    case "qmp":
+      return virtualMachineInput(chosen);
+    case "x":
+      return xInput();
+    case "windows":
+      return windowsInput();
+  }
+}
+
+/** One for the whole run, because Windows' takes a moment to start. */
+let input: Input | undefined;
+
 async function play(journey: Journey, on: Target, folder: string): Promise<string | undefined> {
   let automation: Automation | undefined;
   const pictures = join(folder, journey.id);
@@ -73,7 +88,7 @@ async function play(journey: Journey, on: Target, folder: string): Promise<strin
   try {
     await execute(on.start[journey.starts]!);
     automation = await attach(on.automation);
-    const input = on.input.type === "qmp" ? virtualMachineInput(on.input) : xInput();
+    input ??= inputOf(on.input);
     const stage = new Stage(automation, input, pictures);
     try {
       await stage.open(size);
