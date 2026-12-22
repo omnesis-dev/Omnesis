@@ -149,8 +149,6 @@ public enum SymbolName
     Lock,
     [JsonStringEnumMemberName("mail")]
     Mail,
-    [JsonStringEnumMemberName("memory")]
-    Memory,
     [JsonStringEnumMemberName("message")]
     Message,
     [JsonStringEnumMemberName("microphone")]
@@ -173,6 +171,8 @@ public enum SymbolName
     Pause,
     [JsonStringEnumMemberName("people")]
     People,
+    [JsonStringEnumMemberName("performance")]
+    Performance,
     [JsonStringEnumMemberName("person")]
     Person,
     [JsonStringEnumMemberName("phone")]

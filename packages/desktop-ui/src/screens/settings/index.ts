@@ -21,7 +21,7 @@ const sections = [
   { id: "backups", title: "Backups", icon: { symbol: "backup" } },
   { id: "storage", title: "Storage", icon: { symbol: "storage" } },
   { id: "privacy", title: "Privacy", icon: { symbol: "privacy" } },
-  { id: "memory", title: "Performance", icon: { symbol: "memory" } },
+  { id: "memory", title: "Performance", icon: { symbol: "performance" } },
 ] as const;
 type Section = (typeof sections)[number]["id"];
 /** The pages behind General that a link into Settings can open directly. */
