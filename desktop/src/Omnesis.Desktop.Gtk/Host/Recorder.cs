@@ -16,6 +16,9 @@ internal sealed class Recorder(Action<double> level, Action<string> failed)
     // Every tenth of a second, which is often enough for a moving bar.
     private const int ChunkLength = Sound.SampleRate * 2 / 10;
 
+    // Under half a second there is nothing anybody said.
+    private const int ShortestLength = Sound.SampleRate * 2 / 2;
+
     private static readonly (string Program, string[] Arguments)[] Tools =
     [
         ("parecord", ["--raw", "--format=s16le", $"--rate={Sound.SampleRate}", "--channels=1", "--latency-msec=50", "--client-name=Omnesis"]),
@@ -23,33 +26,38 @@ internal sealed class Recorder(Action<double> level, Action<string> failed)
     ];
 
     private Process? process;
-    private Task<string>? recording;
 
-    public void Start(string path)
+    // Outlives the process: a recording that ended by itself waits here until it is asked for.
+    private Task<string?>? recording;
+
+    public async Task Start(string path)
     {
         if (process is not null) throw new InvalidOperationException("A recording is already under way.");
+        await Discard();
         process = StartTool() ?? throw new InvalidOperationException("This computer has no program that records sound. Install pulseaudio-utils and try again.");
         recording = Record(process, path);
     }
 
-    /// <returns>The path of the recording.</returns>
-    public async Task<string> Stop()
+    /// <summary>Ends the recording, or takes the one that ended by itself.</summary>
+    /// <returns>The path of the recording, or null when it is too short to hold anything.</returns>
+    public async Task<string?> Stop()
     {
-        if (process is not { } tool || recording is not { } result) throw new InvalidOperationException("Nothing is being recorded.");
+        if (recording is not { } result) throw new InvalidOperationException("Nothing is being recorded.");
+        Process? tool = process;
         process = null;
         recording = null;
         // The tool ends when nothing reads what it writes; ending it here is quicker.
-        tool.Kill();
+        tool?.Kill();
         return await result;
     }
 
     /// <summary>Ends a recording nobody asks for any more, and keeps nothing of it.</summary>
     public async Task Discard()
     {
-        if (process is null) return;
+        if (recording is null) return;
         try
         {
-            File.Delete(await Stop());
+            if (await Stop() is { } path) File.Delete(path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -77,7 +85,7 @@ internal sealed class Recorder(Action<double> level, Action<string> failed)
         return null;
     }
 
-    private async Task<string> Record(Process tool, string path)
+    private async Task<string?> Record(Process tool, string path)
     {
         Task<string> errors = tool.StandardError.ReadToEndAsync();
         Stream sound = tool.StandardOutput.BaseStream;
@@ -102,15 +110,15 @@ internal sealed class Recorder(Action<double> level, Action<string> failed)
             file.Write(Sound.Header(length));
         }
 
+        if (length < ShortestLength) File.Delete(path);
         string problem = (await errors.ConfigureAwait(false)).Trim();
         MainLoop.Post(() =>
         {
+            tool.Dispose();
             if (process != tool) return;
             process = null;
-            recording = null;
             failed(problem.Length > 0 ? problem : "The microphone stopped.");
         });
-        tool.Dispose();
-        return path;
+        return length < ShortestLength ? null : path;
     }
 }
