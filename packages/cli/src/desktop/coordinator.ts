@@ -770,14 +770,19 @@ export class DesktopCoordinator {
     return this.joinedState(context.signal);
   }
 
-  /** Pairs this Mac's collector with the library the app already joined, unless it already is. */
+  /**
+   * Pairs this Mac's collector with the library the app already joined, unless it already is.
+   * With `again` it signs in once more under the same device key, so the library gives the
+   * collector its earlier identity back, with its sources.
+   */
   private async pairCollector(
     interactive: DesktopPairing,
     relayUrl: string,
     ui: DesktopEnrollmentUI,
     context: DesktopProtocolContext,
+    again = false,
   ): Promise<void> {
-    let collector = await this.savedPair("collector");
+    let collector = again ? null : await this.savedPair("collector");
     if (!collector) {
       collector = await this.deps.enroll({
         role: "collector",
@@ -817,7 +822,8 @@ export class DesktopCoordinator {
     params: unknown,
     context: DesktopProtocolContext,
   ): Promise<DesktopState> {
-    const { collect } = collectingParams.parse(params);
+    const { collect, reconnect } = collectingParams.parse(params);
+    const again = collect && reconnect === true;
     const blocked = await this.currentLifecycleBlock();
     if (blocked) return blocked;
     const install = await this.deps.readInstall(this.profile);
@@ -825,7 +831,8 @@ export class DesktopCoordinator {
       throw new Error(
         desktopText("Only a Mac connected to a library elsewhere can change whether it collects"),
       );
-    if (desktopInstallCollects(install) === collect) return this.joinedState(context.signal);
+    if (desktopInstallCollects(install) === collect && !again)
+      return this.joinedState(context.signal);
     if (collect) {
       const interactive = await this.savedPair("interactive");
       if (!interactive)
@@ -834,7 +841,7 @@ export class DesktopCoordinator {
       if (!relayUrl) throw new Error("Account sign-in is not configured");
       const ui = desktopEnrollmentUI(context);
       try {
-        await this.pairCollector(interactive, relayUrl, ui, context);
+        await this.pairCollector(interactive, relayUrl, ui, context, again);
       } finally {
         ui.finish();
       }

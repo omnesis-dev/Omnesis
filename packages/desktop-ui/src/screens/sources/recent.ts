@@ -32,6 +32,7 @@ export class RecentItems extends Model {
   #failed = false;
   #items: z.infer<typeof recent>["documents"] | undefined;
   #all = false;
+  #reads = 0;
 
   constructor(app: App, sourceId: string) {
     super();
@@ -89,18 +90,20 @@ export class RecentItems extends Model {
   }
 
   async #read(): Promise<void> {
+    const read = ++this.#reads;
     try {
       const { documents } = await this.#app.library.api.json(
         "GET",
         `/documents/recent/${pathPart(this.#sourceId)}${query({ limit: this.#all ? MANY : FEW + 1 })}`,
         recent,
       );
-      if (this.disposed) return;
+      // An answer to an earlier question may hold fewer items than are asked for now.
+      if (this.disposed || read !== this.#reads) return;
       this.#items = documents;
       this.#failed = false;
       this.changed();
     } catch (error) {
-      if (isAbort(error) || this.disposed) return;
+      if (isAbort(error) || this.disposed || read !== this.#reads) return;
       // The items already shown stay; the next read follows on its own.
       this.#failed = this.#items === undefined;
       this.changed();

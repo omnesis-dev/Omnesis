@@ -22,7 +22,13 @@ export const discoveryParams = z
     collect: z.boolean().optional(),
   })
   .strict();
-export const collectingParams = z.object({ collect: z.boolean() }).strict();
+export const collectingParams = z
+  .object({
+    collect: z.boolean(),
+    /** Signs the collector in again although this Mac already collects: the library revoked it. */
+    reconnect: z.boolean().optional(),
+  })
+  .strict();
 export const healthSchema = z.object({ status: z.literal("ok") });
 
 export function desktopSecretOptions(profile: DesktopProfile) {

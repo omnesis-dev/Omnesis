@@ -221,6 +221,25 @@ describe("the storage section", () => {
     expect(ui.get("storage-review-retention").props.title).toMatch(/^Keep/);
   });
 
+  it("shows the limit off while that is saved, and on again when it could not be", async () => {
+    const now = withStorage();
+    now.value = answer({ policy: { maxBytes: 20_000_000_000 } });
+    let refuse: () => void = () => {};
+    tests.library.on(
+      "PATCH",
+      "/admin/storage/policy",
+      () => new Promise((_, reject) => (refuse = () => reject(refusal(500)))),
+    );
+    const { ui } = await tests.open("storage");
+    expect(ui.get("storage-limit").props.value).toBe(true);
+    await ui.act("storage-limit", "change", false);
+    expect(ui.get("storage-limit").props.value).toBe(false);
+    refuse();
+    await ui.settle();
+    expect(ui.get("storage-limit").props.value).toBe(true);
+    expect(ui.get("settings-problem").props.title).toContain("couldn’t save the limit");
+  });
+
   it("does not save over a rule that changed on another device", async () => {
     const now = withStorage();
     tests.library

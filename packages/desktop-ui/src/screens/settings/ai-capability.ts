@@ -39,8 +39,6 @@ export class CapabilityScreen extends Screen {
   #all = false;
   /** Whether the model in use answered the last check. */
   #answered = false;
-  /** The model the owner chose that is still downloading. */
-  #awaited: string | undefined;
 
   constructor(app: App, ai: AiSettings, role: string, service?: string) {
     super();
@@ -48,12 +46,7 @@ export class CapabilityScreen extends Screen {
     this.#ai = ai;
     this.#role = role;
     this.#service = service;
-    this.own(
-      ai.subscribe(() => {
-        this.#useDownloaded();
-        this.changed();
-      }),
-    );
+    this.own(ai.subscribe(() => this.changed()));
   }
 
   override shown(): void {
@@ -439,7 +432,6 @@ export class CapabilityScreen extends Screen {
         title: "Cancel",
         busy: this.#work.is(`cancel-${choice.id}`),
         onActivate: () => {
-          this.#awaited = undefined;
           void this.#work.run(`cancel-${choice.id}`, "The download didn’t stop. Try again.", () =>
             this.#ai.cancelDownload(choice.model),
           );
@@ -507,37 +499,29 @@ export class CapabilityScreen extends Screen {
 
   async #choose(choice: ModelChoice, service: ModelService): Promise<void> {
     if (this.#work.busy) return;
+    const allow = this.#ai.asksFirst(choice);
+    if (!(await this.#agrees(choice, service))) return;
     if (choice.download !== undefined) {
-      const started = await this.#work.run(
+      await this.#work.run(
         choice.id,
         "The download didn’t start. Check the free space on your library’s computer and try again.",
-        () => this.#ai.download(choice.model),
+        () => this.#ai.download(this.#role, choice),
       );
-      if (!started) return;
-      this.#awaited = choice.id;
-      this.#useDownloaded();
       return;
     }
-    if (!(await this.#agrees(choice, service))) return;
     const overview = this.#ai.overview;
     this.#answered = false;
+    this.#ai.forgetAwaited(this.#role);
     if (overview && canCheck(this.#role, choice.service, overview)) {
-      if (!(await this.#passes(choice))) return;
+      if (!(await this.#passes(choice, allow))) {
+        // The owner agreed for a model that is not used after all.
+        if (allow) this.#app.run(this.#ai.allowRemote(false));
+        return;
+      }
     }
     await this.#work.run(choice.id, "Omnesis couldn’t change this model. Try again.", () =>
       this.#ai.use(this.#role, choice),
     );
-  }
-
-  /** Choosing a model that has to be downloaded first means using it once it is here. */
-  #useDownloaded(): void {
-    const { overview } = this.#ai;
-    if (this.#awaited === undefined || !overview || this.#work.busy) return;
-    const service = servicesFor(this.#role, overview).find(({ key }) => key === "local");
-    const choice = service?.choices.find(({ id }) => id === this.#awaited);
-    if (!service || !choice || choice.download !== undefined) return;
-    this.#awaited = undefined;
-    void this.#choose(choice, service);
   }
 
   async #agrees(choice: ModelChoice, service: ModelService): Promise<boolean> {
@@ -565,14 +549,18 @@ export class CapabilityScreen extends Screen {
     return true;
   }
 
-  /** Tries the model first, so one that can’t do the work is not chosen by mistake. */
-  async #passes(choice: ModelChoice): Promise<boolean> {
+  /**
+   * Tries the model first, so one that can’t do the work is not chosen by mistake. The library asks
+   * a service outside its computer only once the owner’s permission is saved.
+   */
+  async #passes(choice: ModelChoice, allow: boolean): Promise<boolean> {
     const voice = this.#role === "transcriber";
     let refusal: string | undefined;
     const asked = await this.#work.run(
       choice.id,
       `${choice.name} didn’t answer. Try again, or choose another model.`,
       async () => {
+        if (allow) await this.#ai.allowRemote(true);
         const answer = await this.#ai.verify(this.#role, choice, voice);
         if (!answer.supported && !answer.inconclusive) refusal = answer.detail ?? "";
       },
@@ -608,6 +596,7 @@ export class CapabilityScreen extends Screen {
 
   #useNone(): void {
     this.#answered = false;
+    this.#ai.forgetAwaited(this.#role);
     void this.#work.run("none", "Omnesis couldn’t change this model. Try again.", () =>
       this.#ai.useNone(this.#role),
     );

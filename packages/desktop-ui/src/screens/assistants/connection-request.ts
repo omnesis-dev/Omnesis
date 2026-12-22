@@ -348,7 +348,7 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
               value: `level:${item.id}`,
               title: item.name,
               detail: this.#fits(item.rules)
-                ? `Access level · ${levelUsage(item)}`
+                ? `Access level · ${levelUsage(this.app, item)}`
                 : "This assistant needs Answer",
               disabled: !this.#fits(item.rules),
             })),

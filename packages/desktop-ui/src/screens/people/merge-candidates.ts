@@ -169,8 +169,8 @@ export class MergeCandidates extends Screen {
       if (this.disposed) return;
       this.#notice =
         choice === "same"
-          ? `Merged ${personIds.length} people. It shows everywhere within a few seconds.`
-          : `Dismissed. These ${cluster.people.length} won’t be suggested as one person again.`;
+          ? `Merged ${this.#app.formats.number(personIds.length)} people. It shows everywhere within a few seconds.`
+          : `Dismissed. These ${this.#app.formats.number(cluster.people.length)} won’t be suggested as one person again.`;
       if (this.#counts) {
         const { pending, denied } = this.#counts;
         const decided = cluster.suggestions.length;
@@ -281,6 +281,7 @@ export class MergeCandidates extends Screen {
 
   #cluster(cluster: Cluster): UiNode {
     const app = this.#app;
+    const { formats } = app;
     const { id, people } = cluster;
     const pending = this.#clusters.filter === "pending";
     const included = this.#included(cluster);
@@ -292,8 +293,8 @@ export class MergeCandidates extends Screen {
         name: `merge-candidate-${id}`,
         title: clusterTitle(cluster),
         description: pending
-          ? `${included.length} of ${people.length} ticked`
-          : `${people.length} people`,
+          ? `${formats.number(included.length)} of ${formats.number(people.length)} ticked`
+          : `${formats.number(people.length)} people`,
         busy: deciding !== undefined,
         actions: pending && [
           ui.button({

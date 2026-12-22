@@ -7,6 +7,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import {
   aiServices,
   backendOf,
+  isOnHost,
   serverAddressProblem,
   serverNameProblem,
   type AiService,
@@ -16,7 +17,7 @@ import { privateMark, serviceIcon } from "./ai-marks.js";
 import { unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings, ConnectOutcome } from "./ai-settings.js";
-import type { LoginFlow, ModelCredential } from "./ai-schema.js";
+import type { LoginFlow, ModelCredential, Preset } from "./ai-schema.js";
 
 const LONGEST_KEY = 4096;
 const SIGN_IN_POLL_MS = 3000;
@@ -36,6 +37,26 @@ export function openService(
         ? new ClaudeCodeScreen(app, ai, connected)
         : new KeyScreen(app, ai, service.id, connected);
   app.nav.push(screen);
+}
+
+/**
+ * Asks before the library reaches a service outside its own computer, which even trying a key does.
+ * Resolves to whether that needs a new permission, or to undefined when the owner declined.
+ */
+async function askToReach(
+  app: App,
+  ai: AiSettings,
+  name: string,
+  address: string | null | undefined,
+): Promise<boolean | undefined> {
+  if (!ai.asksFirst({ onHost: isOnHost(address) })) return false;
+  const agreed = await app.nav.confirm({
+    name: "ai-connect-confirm",
+    title: `Let your library use ${name}?`,
+    message: `${name} is outside your library’s computer. It receives what a task needs once you choose one of its models. Other models you chose outside your library’s computer may also receive information.`,
+    action: "Allow and Connect",
+  });
+  return agreed ? true : undefined;
 }
 
 /** Every service that can be connected, and a server of the owner's own. */
@@ -203,10 +224,14 @@ class KeyScreen extends Screen {
     return this.#id.slice(this.#id.indexOf("-") + 1);
   }
 
+  get #preset(): Preset | undefined {
+    return this.#ai.overview?.presets.find(({ id }) => `preset-${id}` === this.#id);
+  }
+
   get #backend(): string | undefined {
     const { overview } = this.#ai;
     if (this.#id.startsWith("custom-")) return this.#id.slice("custom-".length);
-    const preset = overview?.presets.find(({ id }) => `preset-${id}` === this.#id);
+    const preset = this.#preset;
     return preset && overview ? backendOf(preset, overview) : undefined;
   }
 
@@ -276,7 +301,7 @@ class KeyScreen extends Screen {
               this.#error = undefined;
               this.#secret.set(field.name, value);
             },
-            onSubmit: () => this.#save(service),
+            onSubmit: () => void this.#save(service),
           }),
         ),
       ),
@@ -289,7 +314,7 @@ class KeyScreen extends Screen {
           isDefault: true,
           busy,
           disabled: !ready,
-          onActivate: () => this.#save(service),
+          onActivate: () => void this.#save(service),
         }),
         this.#replacing &&
           ui.button({
@@ -351,7 +376,7 @@ class KeyScreen extends Screen {
     );
   }
 
-  #save(service: AiService): void {
+  async #save(service: AiService): Promise<void> {
     if (this.#work.busy) return;
     const bad = this.#fields.find(({ name, pattern }) => {
       const value = this.#secret.get(name).trim();
@@ -367,12 +392,28 @@ class KeyScreen extends Screen {
       this.changed();
       return;
     }
-    const fields = this.#secret.take();
-    if (Object.values(fields).some((value) => value === "")) return;
-    void this.#send(service, fields);
+    if (this.#fields.some(({ name }) => this.#secret.get(name).trim() === "")) return;
+    // A provider's own key is only kept, while a service is asked whether it accepts it.
+    const allow = this.#credential
+      ? false
+      : await askToReach(this.#app, this.#ai, service.name, this.#address);
+    if (allow === undefined || this.disposed) return;
+    await this.#send(service, this.#secret.take(), allow);
   }
 
-  async #send(service: AiService, fields: Readonly<Record<string, string>>): Promise<void> {
+  /** Where the library reaches this service. */
+  get #address(): string | null | undefined {
+    const backend = this.#backend;
+    return (
+      (backend && this.#ai.overview?.inference.backends[backend]?.url) || this.#preset?.defaultUrl
+    );
+  }
+
+  async #send(
+    service: AiService,
+    fields: Readonly<Record<string, string>>,
+    allow: boolean,
+  ): Promise<void> {
     let refused: string | undefined;
     const sent = await this.#work.run(
       "save",
@@ -384,7 +425,7 @@ class KeyScreen extends Screen {
           if (!this.#credential?.configured) throw new Error("The key was not saved.");
           return;
         }
-        refused = outcomeProblem(await this.#connect(fields.apiKey ?? ""), service.name);
+        refused = outcomeProblem(await this.#connect(fields.apiKey ?? "", allow), service.name);
       },
       { secret: true },
     );
@@ -403,10 +444,10 @@ class KeyScreen extends Screen {
     if (!replaced && this.#done) this.#app.nav.leave(this);
   }
 
-  #connect(key: string): Promise<ConnectOutcome> {
-    const preset = this.#ai.overview?.presets.find(({ id }) => `preset-${id}` === this.#id);
-    if (preset) return this.#ai.connectPreset(preset, key);
-    return this.#ai.replaceKey(this.#backend!, key);
+  #connect(key: string, allow: boolean): Promise<ConnectOutcome> {
+    const preset = this.#preset;
+    if (preset) return this.#ai.connectPreset(preset, key, allow);
+    return this.#ai.replaceKey(this.#backend!, key, allow);
   }
 
   async #remove(service: AiService): Promise<void> {
@@ -538,12 +579,14 @@ class ServerScreen extends Screen {
     };
     this.changed();
     if (this.#errors.name || this.#errors.address) return;
+    const allow = await askToReach(this.#app, this.#ai, name, address);
+    if (allow === undefined || this.disposed) return;
     const key = this.#secret.take().apiKey ?? "";
     let outcome: ConnectOutcome | undefined;
     const sent = await this.#work.run(
       "save",
       "Omnesis couldn’t connect this server. Try again.",
-      async () => (outcome = await this.#ai.connectServer(name, address, key)),
+      async () => (outcome = await this.#ai.connectServer(name, address, key, allow)),
       { secret: true },
     );
     if (!sent || outcome === undefined) return;

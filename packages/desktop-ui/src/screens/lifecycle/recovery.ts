@@ -180,7 +180,7 @@ export class RecoveryScreen extends Screen {
             title: draft.fileSaved ? "Save Again…" : "Save File…",
             style: draft.fileSaved ? "normal" : "suggested",
             disabled: session.busy,
-            onActivate: () => void this.#saveFile(draft),
+            onActivate: () => this.#app.run(this.#saveFile(draft)),
           }),
         }),
         ui.row({
@@ -201,7 +201,7 @@ export class RecoveryScreen extends Screen {
               title: "Save Code…",
               style: draft.fileSaved && !draft.codeSaved ? "suggested" : "normal",
               disabled: session.busy,
-              onActivate: () => void this.#saveCode(draft),
+              onActivate: () => this.#app.run(this.#saveCode(draft)),
             }),
           ],
         }),
@@ -250,7 +250,7 @@ export class RecoveryScreen extends Screen {
             title: this.#file ? "Change…" : "Choose File…",
             style: this.#file ? "normal" : "suggested",
             disabled: session.busy,
-            onActivate: () => void this.#chooseFile(),
+            onActivate: () => this.#app.run(this.#chooseFile()),
           }),
         }),
         ui.textRow({

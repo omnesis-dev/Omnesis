@@ -195,6 +195,11 @@ export class AuditFeed extends Model {
     );
   }
 
+  /** Reads again what failed: the newest page of a list, or the older one that was asked for. */
+  retry(kind: AuditKind | undefined): Promise<void> {
+    return this.#older ? this.readOlder(kind) : this.refresh();
+  }
+
   async refresh(): Promise<void> {
     if (this.#older || this.#reading) return;
     const turn = ++this.#turn;

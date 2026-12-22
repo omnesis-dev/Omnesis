@@ -348,7 +348,7 @@ class MoveScreen extends Screen {
           ...others.map((level) => ({
             value: level.id,
             title: level.name,
-            detail: levelUsage(level),
+            detail: levelUsage(this.app, level),
           })),
           {
             value: NEW,

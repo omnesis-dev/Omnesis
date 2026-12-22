@@ -61,7 +61,8 @@ class SetupScreen extends Screen {
   #collect: boolean | undefined;
   #intent: "create" | "existing" = "create";
   #invitation = "";
-  #termsAccepted = false;
+  /** The address of the terms the owner agreed to: other terms need their own agreement. */
+  #acceptedTerms: string | undefined;
   #location: LibraryLocation | undefined;
   #locationFailure: string | undefined;
   #patienceKey = "";
@@ -478,6 +479,7 @@ class SetupScreen extends Screen {
     const policy = state.signup?.policy;
     const closed = policy === "closed";
     const terms = termsUrl(state);
+    const accepted = terms !== undefined && this.#acceptedTerms === terms;
     const create = !closed && this.#intent === "create";
     const needsInvitation = create && policy !== "open";
     const open = (url: string) => () => this.#app.run(this.#app.call("openUrl", { url }));
@@ -529,9 +531,10 @@ class SetupScreen extends Screen {
           ui.checkRow({
             name: "account-terms",
             title: "I agree to the terms for my secure address",
-            value: this.#termsAccepted,
+            value: accepted,
             disabled: !terms,
-            onChange: (value) => this.#change(() => (this.#termsAccepted = value)),
+            onChange: (value) =>
+              this.#change(() => (this.#acceptedTerms = value ? terms : undefined)),
           }),
           terms && ui.row({ title: "Read the terms", external: true, onActivate: open(terms) }),
           ui.row({
@@ -561,10 +564,10 @@ class SetupScreen extends Screen {
           () =>
             session.command("connect", {
               intent: create ? "create" : "existing",
-              termsAccepted: this.#termsAccepted,
+              termsAccepted: accepted,
               ...(needsInvitation && this.#invitation ? { invite: this.#invitation } : {}),
             }),
-          !this.#termsAccepted || !terms,
+          !accepted,
         ),
       ],
     };
