@@ -7,6 +7,15 @@ import { UiRuntime } from "../runtime/runtime.js";
 import { Gallery } from "./gallery.js";
 import type { UiNode } from "../runtime/element.js";
 
+function named(node: UiNode, name: string): UiNode | undefined {
+  if (node.name === name) return node;
+  for (const child of Object.values(node.slots).flat()) {
+    const found = named(child, name);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 it("shows every kind of node with all it can carry", () => {
   const seen = new Map<string, Set<string>>();
   const visit = (node: UiNode): void => {
@@ -44,6 +53,10 @@ it("shows every kind of node with all it can carry", () => {
     gallery.open(place);
     visit(gallery.render());
   }
+  // This card only comes once something went wrong.
+  gallery.open("status");
+  named(gallery.render(), "gallery-fail")?.handlers.activate?.(null);
+  visit(gallery.render());
   const missing = Object.entries<NodeDefinition>(nodes).flatMap(([kind, definition]) => {
     const used = seen.get(kind);
     if (!used) return [kind];

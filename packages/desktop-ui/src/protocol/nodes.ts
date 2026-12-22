@@ -482,6 +482,10 @@ export const nodes = {
       message: optional(string),
       detailsTitle: optional(string),
       expanded: optional(boolean, "Whether the details slot shows."),
+      reveal: optional(
+        boolean,
+        "Whether the page scrolls to the card once it appears, because it answers what the owner just did further down.",
+      ),
     },
     events: { toggle: boolean, close: null },
     slots: ["children", "details", "actions"],

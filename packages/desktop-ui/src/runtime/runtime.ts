@@ -41,6 +41,9 @@ const PICTURE_BYTES = 64 * 1024 * 1024;
 const helloSchema = schemaFor(helloShape);
 
 /** What a request to the application ends with when the application goes first. */
+/** What the application answers when it could not do what it was asked. Its words are not for the owner. */
+export class HostCallError extends Error {}
+
 export class ApplicationClosedError extends Error {
   constructor() {
     super("The application has closed.");
@@ -161,7 +164,7 @@ export class UiRuntime {
           this.#settle(message.call)?.resolve(message.value);
           return;
         case "hostError":
-          this.#settle(message.call)?.reject(new Error(message.message));
+          this.#settle(message.call)?.reject(new HostCallError(message.message));
       }
     } catch (error) {
       this.#options.onError(error);

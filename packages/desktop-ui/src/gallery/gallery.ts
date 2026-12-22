@@ -552,6 +552,14 @@ export class Gallery {
 
   #status(): Children {
     return [
+      this.#value("failure", false) &&
+        ui.statusCard({
+          name: "gallery-failure",
+          kind: "failed",
+          title: "The last thing on this page failed",
+          reveal: true,
+          onClose: () => this.#edit("failure")(false),
+        }),
       ...(["ready", "working", "attention", "failed", "paused", "off", "info"] as const).map(
         (kind) =>
           ui.statusCard({
@@ -615,6 +623,11 @@ export class Gallery {
           onActivate: this.#log("add source"),
         }),
       ),
+      ui.button({
+        name: "gallery-fail",
+        title: "Fail",
+        onActivate: () => this.#edit("failure")(true),
+      }),
     ];
   }
 

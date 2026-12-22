@@ -25,6 +25,8 @@ start)
   export XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache
   if [[ $2 == library ]]; then
     interface="exec node --import tsx scripts/preview.ts"
+  elif [[ $2 == gallery ]]; then
+    interface="exec node --import tsx scripts/gallery.ts"
   else
     unset OMNESIS_GATEWAY_URL OMNESIS_TOKEN
     export OMNESIS_CONFIG_DIR=$home/.config/omnesis
@@ -66,7 +68,7 @@ node -e '
     name: "this computer",
     automation: `${state}/automation.sock`,
     input: { type: "x" },
-    start: { fresh: start("fresh"), ...(library && { library: start("library") }) },
+    start: { fresh: start("fresh"), gallery: start("gallery"), ...(library && { library: start("library") }) },
     stop: [script, "stop"],
   }));
 ' "$journeys/local.sh" "$OMNESIS_JOURNEYS_STATE" "${OMNESIS_GATEWAY_URL:-}" \

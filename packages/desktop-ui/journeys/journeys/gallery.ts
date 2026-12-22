@@ -33,6 +33,17 @@ async function waitFor(stage: Stage, event: string): Promise<void> {
   }
 }
 
+/** Waits until the page itself has scrolled to a control, which `click` would do for it. */
+async function onScreen(stage: Stage, name: string): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    const { nodes: seen } = await stage.look();
+    if (seen.some((node) => node.name === name && node.visible)) return;
+    if (Date.now() > deadline) throw new Error(`The page did not scroll to "${name}".`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 async function chooseFrom(stage: Stage, name: string, id: string): Promise<void> {
   await stage.click(name, { part: "menu" });
   await stage.click(name, { part: id });
@@ -98,6 +109,8 @@ export const galleryJourneys: readonly Journey[] = [
       await visit(stage, "status");
       await stage.click("gallery-details", { part: "toggle" });
       await stage.picture("status");
+      await stage.click("gallery-fail");
+      await onScreen(stage, "gallery-failure");
 
       await visit(stage, "data");
       await stage.click("gallery-table", { part: "Mail" });

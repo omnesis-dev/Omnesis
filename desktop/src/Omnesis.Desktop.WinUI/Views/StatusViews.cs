@@ -117,6 +117,20 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
             StatusKind.Failed => "SystemFillColorCriticalBackgroundBrush",
             StatusKind.Ready or StatusKind.Working or StatusKind.Info or StatusKind.Paused or StatusKind.Off => "CardBackgroundFillColorDefaultBrush",
         }), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+        if (changes.Has(nameof(StatusCardProps.Reveal)) && props.Reveal == true) Reveal();
+    }
+
+    /// <summary>Scrolls the page to the card, once it has its place on it.</summary>
+    private void Reveal()
+    {
+        if (card.IsLoaded) card.StartBringIntoView();
+        else card.Loaded += Loaded;
+
+        void Loaded(object sender, RoutedEventArgs arguments)
+        {
+            card.Loaded -= Loaded;
+            card.StartBringIntoView();
+        }
     }
 
     protected override ISlot Slot(string name) => name switch

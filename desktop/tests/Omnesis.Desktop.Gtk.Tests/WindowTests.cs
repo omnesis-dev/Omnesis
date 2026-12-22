@@ -131,6 +131,36 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void ACardThatAnswersTheOwnerIsScrolledTo()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        string rows = string.Join(',', Enumerable.Range(0, 60).Select(index =>
+            $$$"""{"op":"create","node":{{{index + 10}}},"kind":"row","parent":2,"slot":"children","index":{{{index}}},"props":{"title":"Row {{{index}}}"}}"""));
+        tree.Apply(JsonNode.Parse($$$"""
+            [
+              {"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Settings"}},
+              {"op":"create","node":2,"kind":"group","parent":1,"slot":"children","index":0,"props":{}},
+              {{{rows}}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Adjustment place = All(kit.Window).OfType<Gtk.ScrolledWindow>().Select(scroller => scroller.GetVadjustment()!)
+            .Single(adjustment => adjustment.GetUpper() > adjustment.GetPageSize() + 200);
+        double end = place.GetUpper() - place.GetPageSize();
+        place.SetValue(end);
+        Run();
+        Assert.Equal(end, place.GetValue());
+        tree.Apply(JsonNode.Parse("""
+            [{"op":"create","node":3,"kind":"statusCard","parent":1,"slot":"children","index":0,"props":{"kind":"failed","title":"The reset did not finish.","reveal":true}}]
+            """)!.AsArray(), 0);
+        Run();
+        Assert.InRange(place.GetValue(), 0, 40);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
     public void ChipsThatWrapBelowCentredTextAreCentredToo()
     {
         (Kit kit, GtkViewFactory factory) = Open();
