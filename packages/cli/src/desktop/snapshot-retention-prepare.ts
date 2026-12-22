@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { desktopRootIdentity, readDesktopRetirement, sameDesktopRoot } from "./retirement.js";
 import { readDesktopRestoreIntent } from "./restore-intent.js";
+import { desktopPlatform } from "./platform/index.js";
 import { readDesktopActiveRuntime } from "./update-active.js";
 import { readDesktopUpdateState } from "./update-state.js";
 import { verifyDesktopUpdateSnapshot } from "./update-snapshot.js";
@@ -221,7 +222,9 @@ export async function resumeDesktopSnapshotCleanupLocked(
   if (
     !receipt ||
     receipt.operationId !== operationId ||
-    receipt.currentEpoch !== currentEpoch ||
+    // An installer may replace the code while a cleanup waits. The new code owns the library by
+    // then, and the witnesses below still bind the receipt to the reviewed copies.
+    (desktopPlatform.codeOwner === "application" && receipt.currentEpoch !== currentEpoch) ||
     JSON.stringify(receipt.journals) !== JSON.stringify(state.journals)
   )
     throw new Error("The pending cleanup belongs to a different application or library");

@@ -51,7 +51,7 @@ export function settingsTests() {
 type Json = Record<string, unknown>;
 
 const capability = (role: string) => ({ role, title: role, description: `Does ${role}.` });
-const display = (
+export const display = (
   providerId: string,
   providerLabel: string,
   modelName: string,

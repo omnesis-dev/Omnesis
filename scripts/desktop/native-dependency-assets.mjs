@@ -15,13 +15,18 @@ const reviewed = new Map([
   ["usearch", { versions: ["2.26.5"], layout: "node-gyp" }],
 ]);
 /**
- * Packages npm installs one per platform. Each serves one macOS architecture,
- * though its manifest may name more: the arm64 Metal build of llama.cpp
- * declares x64 too, so npm installs it on Intel Macs, where it cannot load.
+ * Packages npm installs one per platform. Each serves one architecture, though
+ * its manifest may name more: every ARM build of llama.cpp declares x64 too, so
+ * npm installs it on x64 machines, where it cannot load.
  */
 const platformPackages = new Map([
+  ["@node-llama-cpp/linux-arm64", "arm64"],
+  ["@node-llama-cpp/linux-armv7l", "arm"],
+  ["@node-llama-cpp/linux-x64", "x64"],
   ["@node-llama-cpp/mac-arm64-metal", "arm64"],
   ["@node-llama-cpp/mac-x64", "x64"],
+  ["@node-llama-cpp/win-arm64", "arm64"],
+  ["@node-llama-cpp/win-x64", "x64"],
 ]);
 const bareHosts = new Set([
   "android-arm",

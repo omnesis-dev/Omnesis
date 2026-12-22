@@ -133,6 +133,7 @@ internal sealed class SidebarView : GtkView<SidebarProps>
     {
         title.SetTitle(props.Title);
         title.SetSubtitle(props.Subtitle ?? "");
+        children.ListName = props.Title;
     }
 
     protected override ISlot Slot(string name) => name switch
@@ -278,6 +279,7 @@ internal sealed class NavSectionView : GtkView<NavSectionProps>
     public override void Update(NavSectionProps props, PropertyChanges changes)
     {
         title.SetText(props.Title);
+        children.ListName = props.Title;
         busy.Show(props.Busy == true);
         searchButton.SetVisible(props.SearchLabel is not null);
         if (props.SearchLabel is { } label)

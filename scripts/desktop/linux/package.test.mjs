@@ -271,7 +271,9 @@ describe("the desktop files", () => {
     const entry = text(`${APPLICATION_ID}.desktop`);
     expect(value(entry, "Icon")).toBe(APPLICATION_ID);
     expect(value(entry, "StartupWMClass")).toBe(APPLICATION_ID);
-    expect(value(entry, "MimeType")).toBe("x-scheme-handler/omnesis;");
+    // The shared interface answers no addresses, so the application must not claim any.
+    expect(value(entry, "MimeType")).toBeUndefined();
+    expect(value(entry, "Exec")).toBe("omnesis-desktop");
     expect(value(text(`${APPLICATION_ID}.service`), "Name")).toBe(APPLICATION_ID);
     const provider = text(`${APPLICATION_ID}.search-provider.ini`);
     expect(value(provider, "DesktopId")).toBe(`${APPLICATION_ID}.desktop`);

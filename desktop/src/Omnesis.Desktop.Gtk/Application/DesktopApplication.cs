@@ -40,7 +40,7 @@ internal sealed class DesktopApplication
     public DesktopApplication(bool startsHidden)
     {
         this.startsHidden = startsHidden;
-        Toolkit = Adw.Application.New(Program.AppId, Gio.ApplicationFlags.HandlesOpen);
+        Toolkit = Adw.Application.New(Program.AppId, Gio.ApplicationFlags.DefaultFlags);
         Toolkit.OnStartup += (_, _) => Prepare();
         Toolkit.OnActivate += (_, _) =>
         {
@@ -48,11 +48,6 @@ internal sealed class DesktopApplication
             shownBefore = true;
             if (hidden) Begin(hidden: true);
             else Present();
-        };
-        Toolkit.OnOpen += (_, opened) =>
-        {
-            Present();
-            foreach (Gio.File file in opened.Files) connection?.App.Open(file.GetUri());
         };
     }
 

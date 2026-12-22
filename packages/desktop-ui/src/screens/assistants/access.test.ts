@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerRule, connection, level, overview } from "../../testing/access.js";
 import { StubApprovals } from "../../testing/approvals-stub.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
@@ -348,9 +348,9 @@ describe("the filter of one account", () => {
     expect(ui.get("source-filter-apply").props.disabled).toBe(true);
     const item = ui.all().find(({ name }) => name?.startsWith("filter-picker-item-"));
     await ui.act(item!.name!, "change", true);
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    await ui.settle();
-    expect(ui.get("source-filter-counts").props.text).toBe("4 shared · 96 hidden");
+    await vi.waitFor(() =>
+      expect(ui.get("source-filter-counts").props.text).toBe("4 shared · 96 hidden"),
+    );
     await ui.act("source-filter-apply");
     expect(library.to("PATCH", `${LEVELS}/l1`)).toHaveLength(0);
     app.nav.back();

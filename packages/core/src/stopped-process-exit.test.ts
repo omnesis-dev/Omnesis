@@ -3,55 +3,45 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { exitStoppedProcess, type ExitingProcess } from "./stopped-process-exit.js";
 
-function exiting(active: string[], execve: (() => never) | undefined) {
+function exiting(active: string[], replaceable = true) {
   const order: string[] = [];
   const ended = (name: string) => (): never => {
     order.push(name);
     throw new Error(name);
   };
   const self = {
-    execPath: "/opt/node",
     getActiveResourcesInfo: () => active,
     emit: (event: string, code: number) => order.push(`${event} handlers ${code}`) > 0,
-    execve: execve && vi.fn(execve),
+    execve: replaceable ? vi.fn(ended("replaced")) : undefined,
     exit: vi.fn(ended("exit")),
   };
-  return { self: self as typeof self & ExitingProcess, order, ended };
+  return { self: self as typeof self & ExitingProcess, order };
 }
 
-describe("ending a stopped process", () => {
+describe.skipIf(process.platform === "win32")("ending a stopped process", () => {
   it("replaces the process while a name lookup is pending, after its exit handlers", () => {
-    const { self, order } = exiting(["TCPSocketWrap", "GetAddrInfoReqWrap"], () => {
-      throw new Error("replaced");
-    });
-    expect(() => exitStoppedProcess(7, self)).toThrow("exit");
-    expect(order).toEqual(["exit handlers 7", "exit"]);
-    expect(self.execve).toHaveBeenCalledWith(
-      "/opt/node",
-      ["/opt/node", "-e", "process.exit(7)"],
-      {},
-    );
+    const { self, order } = exiting(["TCPSocketWrap", "GetAddrInfoReqWrap"]);
+    expect(() => exitStoppedProcess(7, self)).toThrow("replaced");
+    expect(order).toEqual(["exit handlers 7", "replaced"]);
+    expect(self.execve).toHaveBeenCalledWith("/bin/sh", ["sh", "-c", "exit 7"], {});
   });
 
   it.each([
     ["no lookup is pending", ["TCPSocketWrap"], true],
     ["a file operation is pending too", ["GetAddrInfoReqWrap", "FSReqPromise"], true],
     ["the system cannot replace a process", ["GetAddrInfoReqWrap"], false],
-  ])("exits the ordinary way when %s", (_name, active, replaces) => {
-    const { self, order, ended } = exiting(active, undefined);
-    const execve = vi.fn(ended("replaced"));
-    if (replaces) self.execve = execve;
+  ])("exits the ordinary way when %s", (_name, active, replaceable) => {
+    const { self, order } = exiting(active, replaceable);
     expect(() => exitStoppedProcess(3, self)).toThrow("exit");
     expect(order).toEqual(["exit"]);
     expect(self.exit).toHaveBeenCalledWith(3);
-    expect(execve).not.toHaveBeenCalled();
   });
 });
 
@@ -59,20 +49,23 @@ describe.skipIf(process.platform === "win32")("a process with a blocked thread",
   const directory = mkdtempSync(join(tmpdir(), "omnesis-exit-"));
   afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
-  it("ends at once with its exit code and process id", async () => {
+  it("ends at once with its exit code, even when its own program was removed", async () => {
     // Opening a pipe nobody writes to blocks a pool thread for good, as a lookup does for a while.
     const pipe = join(directory, "pipe");
     execFileSync("mkfifo", [pipe]);
     const module = fileURLToPath(new URL("./stopped-process-exit.ts", import.meta.url));
+    const program = join(directory, "node");
+    copyFileSync(process.execPath, program);
     const script = `
-      import { open } from "node:fs";
+      import { open, rmSync } from "node:fs";
       const { exitStoppedProcess } = await import(${JSON.stringify(module)});
       process.on("exit", (code) => console.log("exit handlers", code));
       open(${JSON.stringify(pipe)}, "r", () => {});
       process.getActiveResourcesInfo = () => ["GetAddrInfoReqWrap"];
+      rmSync(process.execPath);
       setTimeout(() => exitStoppedProcess(7), 200);
     `;
-    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+    const child = spawn(program, ["--input-type=module", "-e", script], {
       stdio: ["ignore", "pipe", "inherit"],
       timeout: 15_000,
       killSignal: "SIGKILL",

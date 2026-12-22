@@ -76,6 +76,7 @@ async function loaded(): Promise<void> {
   const deadline = Date.now() + PAGE_MS;
   let quiet = 0;
   while (quiet < 3) {
+    // stability-ok: the pace of a loop that ends on the page being quiet, or on its deadline
     await delay(20);
     for (const error of ui.errors.splice(0)) problems.push(`${where}: ${describeError(error)}`);
     quiet = ui.all().some(({ kind }) => kind === "skeleton") ? 0 : quiet + 1;
