@@ -10,11 +10,11 @@
  * a table's stored DDL with substring checks.
  */
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { runSchemaSetup } from "./schema.js";
 import {
   KEYED_MIGRATIONS,
@@ -29,17 +29,49 @@ import {
 import { createDevice } from "./repositories/DeviceRepository.js";
 import type { Db } from "./types.js";
 
-let dir: string;
+/**
+ * Each test starts from an empty in-memory database. Replaying the whole
+ * migration chain commits hundreds of small transactions, and on a file each
+ * commit waits for the disk; in memory the same migrations run the same SQL
+ * without that wait. A test that reads back what reached a file opens its own.
+ */
 let db: Db;
 
+let headImage: Buffer | undefined;
+
+/**
+ * The image of a database that schema setup and every migration have built
+ * from nothing, produced once per test process.
+ */
+function migratedHeadImage(): Buffer {
+  if (!headImage) {
+    const seed = new Database(":memory:") as unknown as Db;
+    try {
+      runSchemaSetup(seed);
+      runMigrations(seed);
+      headImage = seed.serialize();
+    } finally {
+      seed.close();
+    }
+  }
+  return headImage;
+}
+
+/**
+ * Replace the test's database with an independent copy of one already at the
+ * latest schema, for tests about how a migration treats an up-to-date install.
+ */
+function startAtHead(): void {
+  db.close();
+  db = new Database(migratedHeadImage()) as unknown as Db;
+}
+
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "omnesis-schema-mig-"));
-  db = new Database(join(dir, "omnesis.db")) as unknown as Db;
+  db = new Database(":memory:") as unknown as Db;
 });
 
 afterEach(() => {
   db.close();
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("runSchemaSetup", () => {
@@ -556,8 +588,7 @@ describe("migration 158: the device version ledger", () => {
   });
 
   test("a version declared at pair time lands in the column, not in the capability bag", () => {
-    runSchemaSetup(db);
-    runMigrations(db);
+    startAtHead();
 
     const device = createDevice(db, {
       name: "paired-host",
@@ -879,8 +910,14 @@ describe("migration 131 — source membership", () => {
   });
 
   test("a failing ownTransaction migration leaves the version and ledger untouched", () => {
-    runSchemaSetup(db);
-    runMigrations(db);
+    // On a file, so the assertions read what reached the disk through a new
+    // connection rather than what the failed connection still holds.
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-schema-mig-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, "omnesis.db");
+    writeFileSync(path, migratedHeadImage());
+    db.close();
+    db = new Database(path) as unknown as Db;
     const before = db
       .prepare<[], { user_version: number }>("PRAGMA user_version")
       .get()?.user_version;
@@ -896,6 +933,8 @@ describe("migration 131 — source membership", () => {
     expect(() => runMigrations(db, { keyed: [...KEYED_MIGRATIONS, boom] })).toThrow(
       /simulated rebuild failure/,
     );
+    db.close();
+    db = new Database(path) as unknown as Db;
     expect(
       db.prepare<[], { user_version: number }>("PRAGMA user_version").get()?.user_version,
     ).toBe(before);
@@ -1144,8 +1183,7 @@ describe("migration 135 — one re-auth reminder per (principal, device)", () =>
   });
 
   test("is a no-op on a table that already carries device_id", () => {
-    runSchemaSetup(db);
-    runMigrations(db);
+    startAtHead();
     db.prepare(
       "INSERT INTO reauth_reminders (principal, device_id, first_needed_at, last_notified_at, notify_count) VALUES ('fictional-provider:maya@example.com', 'device-a', 30, 30, 2)",
     ).run();
@@ -1278,8 +1316,7 @@ describe("migration 133 — one write epoch per cursor row", () => {
   });
 
   test("is a no-op on a table that already carries device_id", () => {
-    runSchemaSetup(db);
-    runMigrations(db);
+    startAtHead();
     db.prepare(
       "INSERT INTO source_wipe_epoch (source_id, device_id, epoch) VALUES ('notes', 'device-a', 3)",
     ).run();
@@ -1297,8 +1334,7 @@ describe("migration 133 — one write epoch per cursor row", () => {
 
 describe("migration 132 — device install identity", () => {
   test("adds install_id with a per-kind unique index, idempotently", () => {
-    runSchemaSetup(db);
-    runMigrations(db);
+    startAtHead();
     const cols = db
       .prepare<[], { name: string }>("SELECT name FROM pragma_table_info('devices')")
       .all()
