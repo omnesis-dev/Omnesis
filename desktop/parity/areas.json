@@ -159,6 +159,7 @@
         "OmnesisDesktop/DesktopAppearance.swift",
         "OmnesisDesktop/DesktopInstallationReporting.swift",
         "OmnesisDesktop/DesktopLocalModelSetup.swift",
+        "OmnesisDesktop/DesktopNativeRuntimes.swift",
         "OmnesisDesktop/DesktopRetentionPreview.swift",
         "OmnesisDesktop/MemoryView.swift",
         "OmnesisDesktop/Model*.swift",

@@ -6,6 +6,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { aiServices, capabilities, setupLine, wordsForRole } from "./ai-choices.js";
 import { CapabilityScreen } from "./ai-capability.js";
 import { AiServicesScreen, openService } from "./ai-services.js";
+import { BUILT_IN, usesBuiltIn } from "./ai-native.js";
 import { privateMark, serviceIcon } from "./ai-marks.js";
 import { InstructionsScreen } from "./instructions.js";
 import { Panel, unavailable } from "./shared.js";
@@ -85,6 +86,7 @@ export class AiPanel extends Panel {
   #capability(capability: Capability, overview: ModelsOverview): UiNode {
     const words = wordsForRole(capability);
     const display = overview.assignmentDisplays[capability.role];
+    const native = usesBuiltIn(capability.role, overview);
     const setup = setupLine(capability.role, overview, (value) => this.#app.formats.bytes(value));
     return ui.row({
       name: `model-capability-${capability.role}`,
@@ -92,22 +94,23 @@ export class AiPanel extends Panel {
       subtitle: words.detail,
       icon: display?.configured ? this.#ai.icon(display.providerId) : { symbol: words.symbol },
       value:
-        this.#using(display) ?? (setup && setup.state !== "off" ? "Setting up…" : "Not set up"),
+        this.#using(display, native) ??
+        (setup && setup.state !== "off" ? "Setting up…" : "Not set up"),
       trailing: Boolean(display?.confidential) && privateMark(),
       ...(display?.configured && !display.available
         ? {
             status: this.#ai.starting(capability.role)
               ? { kind: "working" as const, label: "Starting" }
-              : { kind: "attention" as const, label: "Not responding" },
+              : { kind: "attention" as const, label: native ? "Can’t run yet" : "Not responding" },
           }
         : {}),
       onActivate: () => this.#open(capability.role),
     });
   }
 
-  #using(display: AssignmentDisplay | undefined): string | undefined {
+  #using(display: AssignmentDisplay | undefined, native: boolean): string | undefined {
     if (!display?.configured) return undefined;
-    const provider = providerName(display.providerLabel);
+    const provider = native ? BUILT_IN : providerName(display.providerLabel);
     return [plainName(display.modelName), provider].filter(Boolean).join(" · ");
   }
 

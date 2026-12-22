@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { plainName, providerName } from "../../library/model-names.js";
+import { BUILT_IN, nativeRuntimes } from "./ai-native.js";
 import type { SymbolName } from "../../protocol/shapes.js";
 import type {
   Apply,
+  Assignment,
   Backend,
   Capability,
   CatalogEntry,
@@ -245,7 +247,29 @@ export function servicesFor(role: string, overview: ModelsOverview): ModelServic
   const { inference, catalog } = overview;
   const kind = catalogRole(role);
   const installed = new Set(overview.installed.map(({ id }) => id));
-  const services: (ModelService | undefined)[] = [];
+  const services: (ModelService | undefined)[] = nativeRuntimes(role, overview)
+    .filter(({ available }) => available)
+    .map(({ id, name }) => ({
+      key: id,
+      name: BUILT_IN,
+      brand: "local",
+      onHost: true,
+      confidential: false,
+      available: true,
+      typed: false,
+      choices: [
+        {
+          id,
+          service: id,
+          model: id,
+          name,
+          apply: { type: "assign", value: id },
+          onHost: true,
+          recommended: true,
+          suggested: true,
+        },
+      ],
+    }));
   const entries = (of: string) =>
     catalog.filter(
       (entry) => kind !== undefined && entry.kind === of && entry.roles.includes(kind),
@@ -297,6 +321,9 @@ export function servicesFor(role: string, overview: ModelsOverview): ModelServic
   return services.filter((service) => service !== undefined);
 }
 
+const serviceKey = (assignment: Assignment): string =>
+  assignment.nativeRuntime ?? assignment.backendKey ?? assignment.kind;
+
 /** The service in use, else the one asked for, else the first with something to choose. */
 export function selectService(
   services: readonly ModelService[],
@@ -305,7 +332,7 @@ export function selectService(
   overview: ModelsOverview,
 ): ModelService | undefined {
   const assignment = overview.inference.assignments[role];
-  const current = assignment?.backendKey ?? assignment?.kind;
+  const current = assignment && serviceKey(assignment);
   return (
     services.find(({ key }) => key === chosen) ??
     services.find(({ key }) => key === current) ??
@@ -321,7 +348,7 @@ export function currentChoice(
 ): ModelChoice | undefined {
   const assignment = overview.inference.assignments[role];
   if (!assignment) return undefined;
-  const key = assignment.backendKey ?? assignment.kind;
+  const key = serviceKey(assignment);
   const model = assignment.catalogId ?? assignment.model;
   return services
     .find((service) => service.key === key)

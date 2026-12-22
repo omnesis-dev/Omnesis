@@ -21,6 +21,7 @@ import {
 } from "./ai-choices.js";
 import { AiServicesScreen, openService } from "./ai-services.js";
 import { privateMark, serviceIcon } from "./ai-marks.js";
+import { BUILT_IN, nativeNotes, nativeRuntimes, usesBuiltIn } from "./ai-native.js";
 import { unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings } from "./ai-settings.js";
@@ -74,6 +75,7 @@ export class CapabilityScreen extends Screen {
       this.#current(overview, current),
       this.#recent(overview, services, current),
       services.length > 0 && this.#picker(services, selected, current),
+      nativeNotes(this.#app, nativeRuntimes(this.#role, overview), selected?.key),
       this.#more(overview, services.length === 0),
       overview.assignmentDisplays[this.#role]?.configured &&
         ui.group(
@@ -100,13 +102,14 @@ export class CapabilityScreen extends Screen {
   #current(overview: ModelsOverview, current: ModelChoice | undefined): Children {
     const display = overview.assignmentDisplays[this.#role];
     if (!display?.configured) return this.#setup(overview);
+    const native = usesBuiltIn(this.#role, overview);
     const checkable = current && canCheck(this.#role, current.service, overview);
     return ui.group(
       { title: "In use" },
       ui.row({
         name: `model-current-${this.#role}`,
         title: plainName(display.modelName) || providerName(display.providerLabel),
-        subtitle: providerName(display.providerLabel),
+        subtitle: native ? BUILT_IN : providerName(display.providerLabel),
         icon: this.#ai.icon(display.providerId),
         ...(display.available
           ? this.#answered
@@ -115,7 +118,10 @@ export class CapabilityScreen extends Screen {
           : {
               status: this.#ai.starting(this.#role)
                 ? { kind: "working" as const, label: "Starting" }
-                : { kind: "attention" as const, label: "Not responding" },
+                : {
+                    kind: "attention" as const,
+                    label: native ? "Can’t run yet" : "Not responding",
+                  },
             }),
         trailing: [
           Boolean(display.confidential) && privateMark(),
@@ -626,4 +632,8 @@ const sentence = (text: string): string => {
 };
 
 const modelsTitle = (service: ModelService): string =>
-  service.key === "local" ? "Private models" : `${service.name} models`;
+  service.key === "local"
+    ? "Private models"
+    : service.name === BUILT_IN
+      ? BUILT_IN
+      : `${service.name} models`;

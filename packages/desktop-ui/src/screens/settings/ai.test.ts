@@ -315,6 +315,73 @@ describe("choosing a model", () => {
   });
 });
 
+describe("models that are part of macOS", () => {
+  const speech = { id: "apple-speech", role: "transcriber", name: "Apple Speech" };
+  const onMac = (runtime: object, inference = {}, more = {}) =>
+    withModels(modelsAnswer({ nativeRuntimes: [{ ...speech, ...runtime }], ...inference }, more));
+
+  it("come first for their own work, and are used without a question", async () => {
+    onMac({ available: true });
+    const { ui } = await tests.open("ai");
+    await ui.act("model-capability-transcriber");
+    expect(ui.get("model-backend-transcriber-apple-speech").props).toMatchObject({
+      title: "Built into macOS",
+      selected: true,
+    });
+    expect(ui.get("model-native-apple-speech").props.text).toContain("where the audio stays");
+    await ui.act("model-choice-transcriber-apple-speech");
+    expect(patches()).toEqual([{ inference: { assignments: { transcriber: "apple-speech" } } }]);
+  });
+
+  it("are not offered for other work", async () => {
+    onMac({ available: true });
+    const { ui } = await tests.open("ai");
+    await ui.act("model-capability-agent");
+    expect(ui.find("model-backend-agent-apple-speech")).toBeUndefined();
+    expect(ui.find("model-native-apple-speech")).toBeUndefined();
+  });
+
+  it("say what to install when they can’t run", async () => {
+    onMac({ available: false, issue: "tools-missing" });
+    const { ui } = await tests.open("ai");
+    await ui.act("model-capability-transcriber");
+    expect(ui.find("model-backend-transcriber-apple-speech")).toBeUndefined();
+    expect(ui.get("model-native-setup-apple-speech").props.text).toContain("run this in Terminal");
+    expect(ui.get("model-native-command-apple-speech").props.text).toBe("xcode-select --install");
+  });
+
+  it("repeat the library’s reason when it is one this version doesn’t know", async () => {
+    onMac({ available: false, issue: "new-issue", reason: "Restart the Mac first." });
+    const { ui } = await tests.open("ai");
+    await ui.act("model-capability-transcriber");
+    expect(ui.get("model-native-setup-apple-speech").props.text).toBe("Restart the Mac first.");
+    expect(ui.find("model-native-command-apple-speech")).toBeUndefined();
+  });
+
+  it("are named as part of macOS when in use, also once they can’t run", async () => {
+    const used = { kind: "local", nativeRuntime: "apple-speech", catalogId: "apple-speech" };
+    onMac(
+      { available: false, issue: "macos-too-old" },
+      { assignments: { transcriber: used } },
+      {
+        assignmentDisplays: {
+          transcriber: { ...display("local", "Local", "Apple Speech"), available: false },
+        },
+      },
+    );
+    const { ui } = await tests.open("ai");
+    expect(ui.get("model-capability-transcriber").props).toMatchObject({
+      value: "Apple Speech · Built into macOS",
+      status: { label: "Can’t run yet" },
+    });
+    await ui.act("model-capability-transcriber");
+    expect(ui.get("model-current-transcriber").props).toMatchObject({
+      subtitle: "Built into macOS",
+      status: { label: "Can’t run yet" },
+    });
+  });
+});
+
 describe("connecting a service", () => {
   /** Everything the application was told to draw, call or send, apart from one request. */
   const traces = (ui: Awaited<ReturnType<typeof tests.open>>["ui"]) =>
