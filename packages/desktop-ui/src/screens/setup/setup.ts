@@ -124,7 +124,10 @@ class SetupScreen extends Screen {
   }
 
   #buttons(children: Children): UiNode {
-    return ui.stack({ direction: "horizontal", gap: "normal", justify: "center" }, children);
+    return ui.stack(
+      { direction: "horizontal", gap: "normal", justify: "center", wrap: true },
+      children,
+    );
   }
 
   #step(): Step {
