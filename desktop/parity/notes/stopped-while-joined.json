@@ -2,5 +2,5 @@
   "area": "setup",
   "changed": "shared",
   "status": "pending",
-  "reason": "Omnesis now stays stopped on a computer that uses a library elsewhere, on macOS too. OnboardingStatusView.swift still says that phones and assistants can't reach the library until it is started, which is only true where the library is kept: say there that nothing is collected on this Mac. DesktopCollectingView.swift still offers to stop collecting while Omnesis is stopped, which is refused: offer it only while the library answers."
+  "reason": "Omnesis now stays stopped on a computer that uses a library elsewhere, on macOS too. OnboardingStatusView.swift still says that phones and assistants can't reach the library until it is started, which is only true where the library is kept: say there that nothing is collected on this Mac. DesktopCollectingView.swift still offers to stop collecting while Omnesis is stopped, which is refused: offer it only while the library answers. The menu bar and sidebar status in DesktopChecklist.swift says \"Connecting…\" for as long as Omnesis is stopped, or not set up after a reset: say \"Stopped\" and \"Not set up\"."
 }
