@@ -104,10 +104,10 @@ test("every universe seeding Beeper seeds the networks its fixture connects", as
   for (const account of ACCOUNTS) expect(accountKey(account)).toBe(account);
 });
 
-test("stays experimental and inherits no live path from the real source", async () => {
+test("is offered without experimental mode and inherits no live path from the real source", async () => {
   vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
   const { definition } = await load();
-  expect(definition.experimental).toBe(true);
+  expect(definition.experimental).toBeUndefined();
   expect(definition.authType).toBe("local");
   expect(definition.authenticate).toBeUndefined();
   expect(definition.cleanupCredentials).toBeUndefined();

@@ -14,6 +14,9 @@
 // which is the component; the Brain page calls it the Context substrate,
 // which is what that component holds. Nothing else about the pair differs.
 //
+// It also puts the icons in the landing page's source cards: a pill names its
+// source in `data-icon`, and the image comes from the same list as the diagram.
+//
 // Styling lives in website/arch-substrate.css, which both pages link.
 //
 // Refresh both pages after editing the template:
@@ -44,10 +47,15 @@ import {
   appleRemindersIconDataUri,
   appleVoicemailIconDataUri,
 } from "../packages/providers/apple/src/icons.ts";
-import { browserHistoryCatalogIconDataUri } from "../packages/providers/browser-history/src/icons.ts";
+import { beeperIcon, networkIcon } from "../packages/providers/beeper/src/icons.ts";
+import {
+  browserHistoryCatalogIconDataUri,
+  getBrowserIconImage,
+} from "../packages/providers/browser-history/src/icons.ts";
 import { chromeBookmarksIconUrl } from "../packages/providers/chrome/src/icons.ts";
 import { codexIcon } from "../packages/providers/codex/src/icon.ts";
 import { coinbaseIcon } from "../packages/providers/coinbase/src/icons.ts";
+import { discordIcon } from "../packages/providers/discord/src/icons.ts";
 import { enableBankingIcon } from "../packages/providers/enable-banking/src/icons.ts";
 import { githubThreadsIcon } from "../packages/providers/github/src/icons.ts";
 import {
@@ -56,8 +64,12 @@ import {
   googleContactsIconUrl,
   googleDriveIconUrl,
 } from "../packages/providers/google/src/icons.ts";
-import { granolaIcon } from "../packages/providers/granola/src/icons.ts";
+import { genericImapIcon } from "../packages/providers/imap/src/icons.ts";
+import { immichIcon } from "../packages/providers/immich/src/icons.ts";
+import { kondoIcon } from "../packages/providers/kondo/src/icons.ts";
+import { localFilesIconDataUri } from "../packages/providers/local-files/src/icons.ts";
 import { lunchflowIcon } from "../packages/providers/lunchflow/src/icons.ts";
+import { maildirIcon } from "../packages/providers/maildir/src/icons.ts";
 import { notionIcon } from "../packages/providers/notion/src/icons.ts";
 import { obsidianIconUrl } from "../packages/providers/obsidian/src/icons.ts";
 import {
@@ -65,9 +77,15 @@ import {
   outlookCalendarIconDataUri,
   outlookIconUrl,
 } from "../packages/providers/outlook/src/icons.ts";
+import { paperlessIcon } from "../packages/providers/paperless/src/icons.ts";
 import { piIcon } from "../packages/providers/pi/src/icon.ts";
+import { plaidIcon } from "../packages/providers/plaid/src/icons.ts";
+import { plaudIcon } from "../packages/providers/plaud/src/icons.ts";
+import { quoIcon } from "../packages/providers/quo/src/icons.ts";
 import { screenTimeIcon } from "../packages/providers/screen-time/src/icon.ts";
+import { slackIcon } from "../packages/providers/slack/src/icons.ts";
 import { stravaIcon } from "../packages/providers/strava/src/icons.ts";
+import { telegramIcon } from "../packages/providers/telegram/src/icons.ts";
 import { thingsIconUrl } from "../packages/providers/things/src/icons.ts";
 import { webIcon } from "../packages/providers/web/src/icon.ts";
 import { whatsappIconUrl } from "../packages/providers/whatsapp/src/icons.ts";
@@ -98,25 +116,47 @@ const photosIconDataUri = svgDataUri(
 const appUsageIconDataUri = svgDataUri(
   `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3DDC84" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`,
 );
-const omnesisChatIconDataUri = `data:image/png;base64,${readFileSync(
-  join(root, "packages/gateway/portal/img/omnesis-logo.png"),
-).toString("base64")}`;
+
+/**
+ * Google's public favicon service, for a brand no source descriptor carries, or
+ * whose own host answers some browsers with a bot challenge (Granola).
+ */
+const favicon = (domain) => `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+const smartphoneIconDataUri = svgDataUri(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#8E8E93" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>`,
+);
+const androidIconDataUri = svgDataUri(
+  readFileSync(join(root, "packages/gateway/portal/img/android-logo.svg"), "utf8"),
+);
 
 /** One icon per human-facing source family; duplicate source IDs share their product mark. */
 export const SOURCE_ICONS = [
   { label: "Gmail", src: gmailIconUrl },
   { label: "Outlook Email", src: outlookIconUrl },
+  { label: "IMAP Email", src: descriptorImage(genericImapIcon) },
+  { label: "Maildir", src: descriptorImage(maildirIcon) },
   { label: "WhatsApp", src: whatsappIconUrl },
   { label: "Apple iMessage", src: appleIMessageIconDataUri },
+  { label: "Telegram", src: descriptorImage(telegramIcon) },
+  { label: "Slack", src: descriptorImage(slackIcon) },
+  { label: "Discord", src: descriptorImage(discordIcon) },
+  { label: "Quo", src: descriptorImage(quoIcon) },
+  { label: "Beeper", src: descriptorImage(beeperIcon) },
+  { label: "Instagram", src: descriptorImage(networkIcon("instagram")) },
+  { label: "Messenger", src: favicon("messenger.com") },
+  { label: "LinkedIn", src: descriptorImage(kondoIcon) },
+  { label: "X", src: descriptorImage(networkIcon("x")) },
   { label: "Apple Notes", src: appleNotesIconDataUri },
   { label: "Apple Reminders", src: appleRemindersIconDataUri },
   { label: "Notion", src: descriptorImage(notionIcon) },
   { label: "Obsidian", src: obsidianIconUrl },
   { label: "Things 3", src: thingsIconUrl },
-  { label: "Granola", src: descriptorImage(granolaIcon) },
+  { label: "Granola", src: favicon("granola.ai") },
+  { label: "Plaud", src: descriptorImage(plaudIcon) },
   { label: "Pi Sessions", src: descriptorImage(piIcon) },
   { label: "Claude Code Sessions", src: "/media/claude-code.svg" },
   { label: "Codex Sessions", src: descriptorImage(codexIcon) },
+  { label: "Antigravity Sessions", src: "/media/antigravity.svg" },
   { label: "GitHub", src: descriptorImage(githubThreadsIcon) },
   { label: "Google Calendar", src: googleCalendarIconUrl },
   { label: "Outlook Calendar", src: outlookCalendarIconDataUri },
@@ -125,12 +165,15 @@ export const SOURCE_ICONS = [
   { label: "Apple Contacts", src: appleContactsIconDataUri },
   { label: "Google Drive", src: googleDriveIconUrl },
   { label: "OneDrive", src: oneDriveIconUrl },
+  { label: "Local Files", src: localFilesIconDataUri },
+  { label: "Paperless-ngx", src: descriptorImage(paperlessIcon) },
   { label: "Chrome Bookmarks", src: chromeBookmarksIconUrl },
   { label: "Browser History", src: browserHistoryCatalogIconDataUri },
   { label: "Web Pages", src: descriptorImage(webIcon) },
   { label: "Apple Health", src: appleHealthIconDataUri },
   { label: "Health Connect", src: healthConnectIconDataUri },
   { label: "Photos & Screenshots", src: photosIconDataUri },
+  { label: "Immich", src: descriptorImage(immichIcon) },
   { label: "Activity Segments", src: activitySegmentsIconDataUri },
   { label: "Location Visits", src: locationVisitsIconDataUri },
   { label: "App Usage", src: appUsageIconDataUri },
@@ -141,10 +184,38 @@ export const SOURCE_ICONS = [
   { label: "Coinbase", src: descriptorImage(coinbaseIcon) },
   { label: "Enable Banking", src: descriptorImage(enableBankingIcon) },
   { label: "Lunch Flow", src: descriptorImage(lunchflowIcon) },
-  { label: "Omnesis Chat", src: omnesisChatIconDataUri },
+  { label: "Plaid", src: descriptorImage(plaidIcon) },
+  { label: "Omnesis Chat", src: "/media/omnesis-logo.png" },
   { label: "OpenClaw", tooltip: "OpenClaw (via plugin)", src: "/media/openclaw.svg" },
   { label: "Hermes", tooltip: "Hermes (via plugin)", src: "/media/hermes.svg" },
 ];
+
+/**
+ * Icons only the landing page's source cards show. The banks are examples of
+ * what a bank source connects to: Lunch Flow's coverage pages list each one.
+ */
+const CARD_ICONS = [
+  { label: "Signal", src: descriptorImage(beeperIcon) },
+  { label: "Safari", src: descriptorImage(getBrowserIconImage("safari")) },
+  { label: "Omnesis Notes", src: "/media/omnesis-logo.png" },
+  { label: "iPhone", src: smartphoneIconDataUri },
+  { label: "Android", src: androidIconDataUri },
+  { label: "Chase", src: favicon("chase.com") },
+  { label: "Bank of America", src: favicon("bankofamerica.com") },
+  { label: "Wells Fargo", src: favicon("wellsfargo.com") },
+  { label: "Capital One", src: favicon("capitalone.com") },
+  { label: "Revolut", src: favicon("revolut.com") },
+  { label: "N26", src: favicon("n26.com") },
+  { label: "BNP Paribas", src: favicon("bnpparibas.com") },
+  { label: "Barclays", src: favicon("barclays.co.uk") },
+  { label: "Santander", src: favicon("santander.com") },
+  { label: "ING", src: favicon("ing.com") },
+  { label: "Monzo", src: favicon("monzo.com") },
+  { label: "American Express", src: favicon("americanexpress.com") },
+];
+const ICON_BY_LABEL = new Map(
+  [...SOURCE_ICONS, ...CARD_ICONS].map(({ label, src }) => [label, src]),
+);
 
 function escapeHtmlAttribute(value) {
   return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
@@ -155,6 +226,26 @@ function renderSourceIcons() {
     const escapedTooltip = escapeHtmlAttribute(tooltip);
     return `<img width="24" height="24" src="${escapeHtmlAttribute(src)}" alt="${escapedTooltip}" title="${escapedTooltip}" loading="lazy" />`;
   }).join("\n");
+}
+
+const ICON_SLOT =
+  /(<span\b[^>]*\bdata-icon="([^"]+)"[^>]*>)(?:\s*<picture\s*>[\s\S]*?<\/picture\s*>)*\s*/g;
+
+/**
+ * Fill every `data-icon="Label"` pill with that source's icon; `|` separates
+ * several. The label beside the icon already names it, so the image is
+ * decorative. `<picture>` keeps it out of the translatable text, which the
+ * site build would otherwise read as one string with the image inside.
+ */
+export function renderPillIcons(html, file) {
+  return html.replace(ICON_SLOT, (_, open, labels) => {
+    const icons = labels.split("|").map((label) => {
+      const src = ICON_BY_LABEL.get(label.replaceAll("&amp;", "&"));
+      if (!src) throw new Error(`${file}: no icon named "${label}"`);
+      return `<picture><img width="18" height="18" src="${escapeHtmlAttribute(src)}" alt="" loading="lazy" /></picture>`;
+    });
+    return open + icons.join("");
+  });
 }
 
 /** Pages carrying the pair. The label is read from each page's start marker. */
@@ -180,7 +271,7 @@ function template(label) {
       <span style="background: #d2a8ff; opacity: 1"></span>
       <span style="background: #ffa657; opacity: 0.5"></span>
     </div>
-    <div class="arch-caption">Supports 40+ sources</div>
+    <div class="arch-caption">Supports 50+ sources</div>
   </div>
 </div>
 
@@ -416,7 +507,10 @@ export async function renderFile(target) {
   const path = join(root, target);
   const before = readFileSync(path, "utf8");
   const config = await prettier.resolveConfig(path);
-  const after = await prettier.format(render(before, target), { ...config, filepath: path });
+  const after = await prettier.format(renderPillIcons(render(before, target), target), {
+    ...config,
+    filepath: path,
+  });
   return { path, before, after };
 }
 
@@ -436,7 +530,7 @@ async function main() {
     );
     process.exit(1);
   }
-  if (!check) console.log(`arch-substrate rendered into ${TARGETS.length} pages`);
+  if (!check) console.log(`source icons and arch-substrate rendered into ${TARGETS.length} pages`);
 }
 
 if (import.meta.main) await main();

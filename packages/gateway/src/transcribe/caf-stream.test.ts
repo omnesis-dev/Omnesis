@@ -15,6 +15,7 @@ const desc = chunk("desc", Buffer.alloc(32));
 const data = chunk("data", Buffer.from([0, 0, 0, 0, 7, 8, 9]));
 const pakt = chunk("pakt", Buffer.alloc(24));
 const info = chunk("info", Buffer.from("synthetic"));
+const free = chunk("free", Buffer.alloc(40));
 
 describe("streamableCaf", () => {
   test("moves the trailing packet table before data without losing chunks or mutating input", () => {
@@ -25,6 +26,18 @@ describe("streamableCaf", () => {
     // A view into a larger allocation must not include its neighbors.
     const padded = Buffer.concat([Buffer.alloc(7), bytes, Buffer.alloc(3)]);
     expect(streamableCaf(padded.subarray(7, -3))).toEqual(streamableCaf(bytes));
+  });
+
+  test("leaves out padding, wherever the packet table is", () => {
+    expect(streamableCaf(Buffer.concat([header, desc, info, pakt, free, data]))).toEqual(
+      Buffer.concat([header, desc, info, pakt, data]),
+    );
+    expect(streamableCaf(Buffer.concat([header, desc, free, data, info, pakt]))).toEqual(
+      Buffer.concat([header, desc, pakt, data, info]),
+    );
+    expect(streamableCaf(Buffer.concat([header, desc, free, data]))).toEqual(
+      Buffer.concat([header, desc, data]),
+    );
   });
 
   test.each([
