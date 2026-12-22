@@ -1,5 +1,21 @@
 # @omnesis/gateway
 
+## 0.10.2
+
+### Patch Changes
+
+- @omnesis/agent@0.10.2
+  - @omnesis/cloud-relay@0.10.2
+  - @omnesis/config@0.10.2
+  - @omnesis/core@0.10.2
+  - @omnesis/near-dupes@0.10.2
+  - @omnesis/provider-hermes@0.10.2
+  - @omnesis/provider-openclaw@0.10.2
+  - @omnesis/provider-web@0.10.2
+  - @omnesis/source-sdk@0.10.2
+  - @omnesis/types@0.10.2
+  - @omnesis/watch@0.10.2
+
 ## 0.10.1
 
 ### Patch Changes
