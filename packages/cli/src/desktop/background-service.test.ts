@@ -49,7 +49,7 @@ describe("systemd", () => {
       calls.push(call);
       if (args[1] === "is-active")
         return { code: 0, stdout: `${states.shift() ?? "inactive"}\n`, stderr: "" };
-      if (args[1] === "start" && existsSync(join(home, `${unit}.start`)))
+      if (args[1] === "restart" && existsSync(join(home, `${unit}.start`)))
         start = readFileSync(join(home, `${unit}.start`), "utf8");
       return args[1] === options.failing
         ? { code: 1, stdout: "", stderr: "refused" }
@@ -85,7 +85,7 @@ describe("systemd", () => {
       "daemon-reload",
       `enable ${unit}`,
       `is-active ${unit}`,
-      `start ${unit}`,
+      `restart ${unit}`,
     ]);
     calls.length = 0;
     await instance.start(profile);
@@ -95,10 +95,10 @@ describe("systemd", () => {
   it("waits for a stopping daemon, and leaves one that listens alone", async () => {
     const stopping = service(["deactivating", "active", "inactive"]);
     await stopping.instance.start(profile);
-    expect(stopping.calls.at(-1)).toBe(`start ${unit}`);
+    expect(stopping.calls.at(-1)).toBe(`restart ${unit}`);
     const running = service(["active"], { listening: true });
     await running.instance.start(profile);
-    expect(running.calls).not.toContain(`start ${unit}`);
+    expect(running.calls).not.toContain(`restart ${unit}`);
   });
 
   it("passes a restore's start to one start only", async () => {

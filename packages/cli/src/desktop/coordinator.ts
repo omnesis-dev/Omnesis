@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
+  GatewayLockHeldError,
   ManagedDesktopNearbyCleanupError,
   SecretStoreUnavailableError,
   assertNever,
@@ -846,9 +847,17 @@ export class DesktopCoordinator {
         ui.finish();
       }
     }
-    if (!(await this.deps.stopDaemon(this.profile, context.signal)))
-      throw new Error("The background service did not stop");
-    await this.deps.setCollecting(this.profile, collect, context.signal);
+    for (let attempt = 1; ; attempt++) {
+      // A service the library refuses exits by itself and is started again later, so there can be
+      // nothing to stop, or one that starts right after. The change is refused while one runs.
+      await this.deps.stopDaemon(this.profile, context.signal);
+      try {
+        await this.deps.setCollecting(this.profile, collect, context.signal);
+        break;
+      } catch (error) {
+        if (!(error instanceof GatewayLockHeldError) || attempt === 3) throw error;
+      }
+    }
     await this.deps.startDaemon(this.profile, undefined, context.signal);
     return this.joinedState(context.signal);
   }

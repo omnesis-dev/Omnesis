@@ -4,7 +4,7 @@
 import { ChildProcess } from "node:child_process";
 import { PassThrough } from "node:stream";
 import { join } from "node:path";
-import { ManagedDesktopNearbyCleanupError } from "@omnesis/core";
+import { GatewayLockHeldError, ManagedDesktopNearbyCleanupError } from "@omnesis/core";
 import { GatewayRequestRefused } from "@omnesis/cloud-relay";
 import { describe, expect, test, vi } from "vitest";
 import { DesktopNearbyHints } from "./nearby-hints.js";
@@ -687,6 +687,8 @@ test("reconnecting signs a revoked collector in again under the same key and res
   const f = fixture("joined");
   f.save("cli");
   f.save("collector");
+  // The library refuses a revoked collector, so its service has already exited.
+  f.deps.stopDaemon.mockResolvedValue(false);
   const collect = (params: object) =>
     f.coordinator.handle({ version: 1, id: "c", command: "setCollecting", params }, f.context);
   await collect({ collect: true });
@@ -700,6 +702,25 @@ test("reconnecting signs a revoked collector in again under the same key and res
     join(f.profile.configDir, "cloud-relay", "collector.key"),
   );
   expect(f.deps.stopDaemon).toHaveBeenCalledOnce();
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+});
+
+test("changing whether it collects stops a service that started in the meantime", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  f.deps.stopDaemon.mockResolvedValueOnce(false);
+  f.deps.setCollecting.mockRejectedValueOnce(
+    new GatewayLockHeldError(
+      { pid: 4242, processStart: null, hostname: "garden", startedAt: "2026-01-02T03:04:05.000Z" },
+      "/library/runtime-owner",
+    ),
+  );
+  const change = { version: 1, id: "off", command: "setCollecting", params: { collect: false } };
+  expect(await f.coordinator.handle(change as never, f.context)).toMatchObject({
+    collecting: false,
+  });
+  expect(f.deps.stopDaemon).toHaveBeenCalledTimes(2);
   expect(f.deps.startDaemon).toHaveBeenCalledOnce();
 });
 

@@ -128,9 +128,10 @@ export class SystemdDesktopService implements DesktopBackgroundService {
     if (await this.#running(profile, unit)) return;
     const start = activation && (await this.#recordActivation(unit, activation));
     try {
-      await this.#systemctl("start", unit);
+      // `start` would wait out the pause before the next attempt of a daemon that keeps failing.
+      await this.#systemctl("restart", unit);
     } finally {
-      // The unit is `Type=exec`: its command line is settled once `start` returns.
+      // The unit is `Type=exec`: its command line is settled once `restart` returns.
       if (start) await rm(start, { force: true });
     }
   }
