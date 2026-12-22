@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { hasGuide } from "../../library/descriptors.js";
+import { hasGuide, listSetting } from "../../library/descriptors.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { companionGuide } from "./guide.js";
@@ -177,7 +177,10 @@ export class SourceSetupScreen extends Screen {
         flow.params.map((param) =>
           sourceField(app, {
             name: `source-param-${param.name}`,
-            field: { ...paramShape(param), required: param.required === true },
+            field: {
+              ...paramShape(param, listSetting(flow.descriptor, param)),
+              required: param.required === true,
+            },
             value: flow.value(param.name),
             error: flow.error(param.name),
             disabled: flow.busy,
@@ -192,7 +195,9 @@ export class SourceSetupScreen extends Screen {
     }
     const provider = flow.descriptor?.provider?.name ?? this.#name;
     // A folder on the computer is all such a source asks for, whatever its declaration calls it.
-    const readsFolder = flow.params.some(({ type }) => type === "path");
+    const readsFolder = flow.params.some(
+      (param) => param.type === "path" || listSetting(flow.descriptor, param)?.of?.kind === "path",
+    );
     const signsIn = flow.descriptor?.hasAuthFlow === true && !target && !readsFolder;
     return [
       failure,
