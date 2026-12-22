@@ -201,5 +201,6 @@ export type { InviteRefusal, VerifiedInvite } from "./invites.js";
 export { listAccountGateways, type GatewayDirectoryOptions } from "./gateway-choice-client.js";
 
 export { readPairedDeviceFile, savePairedDeviceFile } from "./paired-device-storage.js";
+export { issueSelfSignedCertificate } from "./self-signed-certificate.js";
 export { installationRelayUrl } from "./installation-relay.js";
 export { PUBLIC_ROUTE_MAX_AGE_MS } from "./public-route-probe.js";
