@@ -11,11 +11,13 @@
  *
  *   npx tsx scripts/bench-compact-rerank.mts --config-dir DIR --questions FILE
  *       [--embedder http://localhost:8001/v1] [--model NAME] [--prefix TEXT]
- *       [--truth FILE] [--readers 0,4,8] [--limit 50] [--seconds 50] [--warm]
+ *       [--truth FILE] [--readers 0,4,8] [--limit 50] [--over-fetch 10]
+ *       [--seconds 50] [--warm]
  *
  * FILE is a JSON array of `{ "text": string, "filters"?: SearchFilters }`.
  * `--truth` is a JSON array with, per question, the rowids of its exact nearest
  * neighbours, best first; with it the report adds recall against them.
+ * `--over-fetch` is how many candidates the graph names per result.
  * Every search is preceded by asking the operating system to forget index.db
  * (Linux), unless `--warm` is given.
  */
@@ -26,7 +28,8 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { resolveWorkerEntry } from "@omnesis/core";
-import { openIndexDb } from "../packages/gateway/src/indexer/db.js";
+import { openIndexDb, purgeUsearchSidecars } from "../packages/gateway/src/indexer/db.js";
+import { prepareEncryptedGraphForBoot } from "../packages/gateway/src/indexer/usearch-sidecar-boot.js";
 import { UsearchReadRegistry } from "../packages/gateway/src/indexer/usearch-read-registry.js";
 import { vectorCodesStep } from "../packages/gateway/src/indexer/vector-codes.js";
 import {
@@ -51,6 +54,7 @@ const { values: args } = parseArgs({
     truth: { type: "string" },
     readers: { type: "string", default: "4" },
     limit: { type: "string", default: "50" },
+    "over-fetch": { type: "string", default: "10" },
     seconds: { type: "string", default: "50" },
     warm: { type: "boolean", default: false },
   },
@@ -81,6 +85,8 @@ if (batches > 0) {
     `wrote ${batches} batches of codes in ${((performance.now() - fillStart) / 1000).toFixed(0)}s`,
   );
 }
+// An encrypted install keeps its graph sealed between runs; open it as a gateway boot does.
+if (keys?.indexDbKey) prepareEncryptedGraphForBoot(writer, configDir, keys.indexDbKey);
 writer.close();
 
 const vectors: Float32Array[] = [];
@@ -106,6 +112,7 @@ const db = openIndexDb(path, {
 });
 db.exec("PRAGMA temp_store = MEMORY");
 const graph = new UsearchReadRegistry(db, configDir);
+if (graph.size() === 0) throw new Error("the vector graph is empty: nothing would be measured");
 const entry = resolveWorkerEntry(
   "../packages/gateway/src/workers/row-reader-worker.ts",
   import.meta.url,
@@ -151,7 +158,7 @@ for (let q = 0; q < questions.length && Date.now() < deadline; q++) {
     const start = performance.now();
     const results = hnswSearchCandidates(graph, db, vectors[q], questions[q].filters ?? {}, limit, {
       alwaysOverFetch: true,
-      hnswOverFetch: 10,
+      hnswOverFetch: Number(args["over-fetch"]),
       readers: arms[a].readers,
       cost,
     });
@@ -192,4 +199,5 @@ arms.forEach((arm, a) => {
 });
 for (const arm of arms) await arm.readers?.close();
 graph.close();
+if (keys?.indexDbKey) purgeUsearchSidecars(configDir);
 db.close();
