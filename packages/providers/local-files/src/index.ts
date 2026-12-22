@@ -49,6 +49,7 @@ import {
 import { normalizeFile } from "./normalizer.js";
 import { readLocalFileBytes } from "./file-read.js";
 import { exactFileIdentity, fileIdentityKey } from "./identity.js";
+import { applyWindowsEntryFlags } from "./windows-entries.js";
 import { createUnsafePathMatcher } from "./unsafe-paths.js";
 import { containsLocalPath, sameLocalPath } from "./path-boundary.js";
 import { displayLocalFilePath as displayPath } from "./paths.js";
@@ -308,6 +309,13 @@ function walkDir(
         countSkip(state, "protected-directory");
         continue;
       }
+      if (process.platform === "win32" && relative(fullPath, resolved) !== "") {
+        // Windows keeps junctions such as `Documents\My Music` that refuse to
+        // be listed. What one leads to inside a declared folder is walked
+        // where it really is.
+        countSkip(state, "alias");
+        continue;
+      }
       if (visited.has(resolved)) {
         countSkip(state, "symlink-cycle");
         continue;
@@ -530,7 +538,7 @@ export default defineSource({
   // different files. Ship partitioned — never replicated, which would let
   // two machines overwrite and delete each other's rows.
   multiDevice: { mode: "partitioned" },
-  supportedPlatforms: ["darwin", "linux"],
+  supportedPlatforms: ["darwin", "linux", "win32"],
   // Deliberately under-weighted until relevance is proven against a real
   // corpus: the disk must not swamp every search result on day one.
   defaultSourcePrior: -0.15,
@@ -569,7 +577,7 @@ export default defineSource({
         // machine hosting this source indexes its own disk, not this one's.
         scope: "member",
         required: true,
-        placeholder: "~/Documents",
+        placeholder: process.platform === "win32" ? "~\\Documents" : "~/Documents",
       },
     ),
     exclude: configSchema.list(configSchema.string({ label: "Glob pattern" }), {
@@ -604,7 +612,10 @@ export default defineSource({
       ...new Set(
         (config?.roots ?? []).map((root) => {
           try {
-            return realpathSync(root);
+            // Windows gives one folder several spellings: another case, a short
+            // 8.3 name, a letter mapped to a network share. Its own answer is
+            // the same for all of them.
+            return process.platform === "win32" ? realpathSync.native(root) : realpathSync(root);
           } catch {
             // Unreachable in practice — the host checked the folder exists —
             // but a folder that vanished between the check and here must not
@@ -802,7 +813,10 @@ export default defineSource({
         if (isV1Cursor && cursor) Object.assign(previousFileMap, cursor.fileMap);
         const isBootstrap = !cursor;
 
-        const scan = scanRoots();
+        const scan =
+          process.platform === "win32"
+            ? await applyWindowsEntryFlags(scanRoots(), roots)
+            : scanRoots();
         let permissionDenied = scan.permissionDenied === true;
         // The cutoff decides what is worth reading. It does not decide what is
         // on the disk, so it is applied to the queue and not to the scan: a

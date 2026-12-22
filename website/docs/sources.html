@@ -1575,7 +1575,7 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               </tr>
               <tr>
                 <td>
-                  Local Files<br /><span class="pill">macOS or Linux collector</span>
+                  Local Files<br /><span class="pill">any collector</span>
                   <span class="pill">Folder paths</span>
                 </td>
                 <td>
@@ -1623,10 +1623,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <h3 id="local-files">Local Files</h3>
         <p>
           Local Files indexes documents on the collector's own machine — the folders you name,
-          nothing else. There is no account and nothing to revoke. It runs on macOS and Linux
-          collectors and reads plain text, markdown, CSV, JSON, HTML, PDF, Word, Excel, PowerPoint,
-          OpenDocument, RTF, email (<code>.eml</code>), calendar (<code>.ics</code>) and wallet pass
-          files.
+          nothing else. There is no account and nothing to revoke. It runs on macOS, Linux and
+          Windows collectors and reads plain text, markdown, CSV, JSON, HTML, PDF, Word, Excel,
+          PowerPoint, OpenDocument, RTF, email (<code>.eml</code>), calendar (<code>.ics</code>) and
+          wallet pass files.
         </p>
         <p>
           The same file in two places is found once: a PDF or office document on disk is matched
@@ -1645,11 +1645,28 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             <strong>What it refuses.</strong> System and configuration folders such as
             <code>Library</code> and <code>.config</code>, build and dependency folders, and files
             that look like keys or secrets are never read, even inside a chosen folder. Git working
-            trees are scanned with the same file filters as other folders; their <code>.git</code>
-            metadata is skipped. Obsidian vaults are skipped whole — the Obsidian source indexes
-            vaults — and naming one as a folder is refused at setup with the reason. Protected
-            configuration locations are also refused when selected directly or reached through an
-            alias.
+            trees are scanned with the same file filters as other folders; their
+            <code>.git</code> metadata is skipped. Obsidian vaults are skipped whole — the Obsidian
+            source indexes vaults — and naming one as a folder is refused at setup with the reason.
+            Protected configuration locations are also refused when selected directly or reached
+            through an alias. On Windows the refused folders include <code>AppData</code>,
+            <code>ProgramData</code>, <code>Windows</code> and <code>Program Files</code>.
+          </li>
+          <li>
+            <strong>Hidden files.</strong> Files and folders whose name starts with a dot are
+            skipped, and on Windows so is anything with the Hidden attribute, unless you name the
+            hidden folder yourself.
+          </li>
+          <li>
+            <strong>Files that are only in the cloud, on Windows.</strong> A file that OneDrive or a
+            similar service has not downloaded is never opened, so indexing does not download it. It
+            is indexed once its contents are on the computer, and a document already indexed stays
+            when you free up its space.
+          </li>
+          <li>
+            <strong>Network folders on Windows.</strong> A shared folder works by its
+            <code>\\server\share</code> name or a mapped letter, and is known by the first of the
+            two. Its files are found by search but cannot be picked in a folder filter.
           </li>
           <li>
             <strong>Identity across rereads.</strong> The collector keeps file identities in its

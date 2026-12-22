@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { WINDOWS_CREDENTIAL_NATIVE_SOURCE } from "./windows-credential-source.js";
+import { WINDOWS_DIRECTORY_FLAGS_NATIVE_SOURCE } from "./windows-directory-flags-source.js";
 import { WINDOWS_JOB_NATIVE_SOURCE } from "./windows-job-source.js";
 import { WINDOWS_PRIVATE_FILE_NATIVE_SOURCE } from "./windows-private-file-source.js";
 import { WINDOWS_REGULAR_FILE_NATIVE_SOURCE } from "./windows-regular-file-source.js";
@@ -95,6 +96,9 @@ public static class WindowsWorker {
       OmnesisCredential.Delete(Text(data,"target",null));
     } else if(action=="volume") {
       Console.Out.Write(Json().Serialize(OmnesisVolume.Describe(Text(data,"path",null))));
+    } else if(action=="directory-flags") {
+      object[] paths=data["paths"] as object[];if(paths==null || paths.Length>5000) throw new InvalidDataException();
+      Console.Out.Write(new JavaScriptSerializer { MaxJsonLength=Int32.MaxValue }.Serialize(OmnesisDirectoryFlags.Read(paths)));
     } else if(action=="create" || action=="atomic") {
       OmnesisPrivateFile.Write(Text(data,"path",null),Number(data,"length"),action=="atomic",Flag(data,"readOnly",false),Text(data,"staging",""),Flag(data,"receipt",false),Flag(data,"replaceExisting",true));
     } else if(action=="storage-directory") {
@@ -180,4 +184,5 @@ export const WINDOWS_WORKER_SOURCE =
   namespace(WINDOWS_PROCESS_NATIVE_SOURCE) +
   namespace(WINDOWS_CREDENTIAL_NATIVE_SOURCE) +
   namespace(WINDOWS_VOLUME_NATIVE_SOURCE) +
+  namespace(WINDOWS_DIRECTORY_FLAGS_NATIVE_SOURCE) +
   namespace(ENTRY);

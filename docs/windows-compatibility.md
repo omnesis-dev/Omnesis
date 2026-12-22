@@ -184,8 +184,10 @@ process-creation metadata query completes in 1.9 seconds within the unchanged
 10-second deadline. Earlier native probes exercised binary-safe process
 ownership and NTFS case-sensitive directory containment. The Local Files boundary refused a distinct
 sibling differing only in case before reading its bytes, while accepting an
-alias for the same directory. This is narrow evidence: complete ARM64 native
-dependencies and product validation remain open, and the provider remains gated.
+alias for the same directory. On an ARM64 guest with the x64 runtime, Local
+Files also reads a real NTFS tree with hidden entries, junctions, long paths, an
+administrative share and online-only placeholders, which it leaves online-only.
+Complete ARM64 native dependencies remain open.
 
 Native crash handling now reports an exact nonce-bound native-open stage. Known
 Windows fault statuses can trigger quarantine only inside that unfinished stage;
