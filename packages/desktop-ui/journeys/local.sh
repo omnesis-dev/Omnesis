@@ -20,6 +20,7 @@ start)
   home="$OMNESIS_JOURNEYS_STATE/home"
   rm -rf "$home" "$OMNESIS_DESKTOP_AUTOMATION"
   mkdir -p "$home"
+  network=()
   export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share
   export XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache
   if [[ $2 == library ]]; then
@@ -28,11 +29,19 @@ start)
     unset OMNESIS_GATEWAY_URL OMNESIS_TOKEN
     export OMNESIS_CONFIG_DIR=$home/.config/omnesis
     interface="exec node --import tsx ../cli/src/index.ts desktop ui"
+    # It runs the real library, which knows only Omnesis's own services. A network with nothing but
+    # this computer in it keeps the journey away from them.
+    network=(unshare --user --map-current-user --keep-caps --net
+      bash -c 'ip link set lo up && exec "$@"' offline)
+    "${network[@]}" true || {
+      echo "This system does not let a program have a network of its own (unprivileged user namespaces)." >&2
+      exit 1
+    }
   fi
   export OMNESIS_DESKTOP_UI
   OMNESIS_DESKTOP_UI=$(node -p 'JSON.stringify(["bash", "-c", process.argv[1]])' \
     "cd '$package' && $interface")
-  setsid "$root/desktop/src/Omnesis.Desktop.Gtk/bin/automation/Debug/net10.0/omnesis-desktop" \
+  setsid "${network[@]}" "$root/desktop/src/Omnesis.Desktop.Gtk/bin/automation/Debug/net10.0/omnesis-desktop" \
     >"$OMNESIS_JOURNEYS_STATE/application.log" 2>&1 </dev/null &
   echo $! >"$OMNESIS_JOURNEYS_STATE/pid"
   exit

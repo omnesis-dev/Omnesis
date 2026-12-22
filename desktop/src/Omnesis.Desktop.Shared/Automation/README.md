@@ -29,6 +29,8 @@ A node is `{id, kind, name, parent, slot, props, bounds, visible, enabled, focus
 height}` from the top left corner of the window, absent while the node is not on screen. `visible`
 is false for a node that is hidden, scrolled away or on a page behind the one in front.
 
+A sidebar that a narrow window hides has the part `open`: the button that shows it.
+
 `parts` are the places inside a node that act on their own and have no node: an alert's answers, the
 entries of an open menu, chips, tabs, a table's rows and headings, a composer's buttons. Each is
 `{id, title, bounds, enabled, selected}`, and its `id` is the value its event reports where there is

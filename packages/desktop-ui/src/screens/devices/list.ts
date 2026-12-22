@@ -4,7 +4,6 @@
 import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { CollectingScreen } from "./collecting.js";
 import { ConnectDeviceScreen, reconnectScreen } from "./connect.js";
 import {
   DeviceIcons,
@@ -14,6 +13,7 @@ import {
   needsReconnecting,
   thisDevice,
 } from "./kinds.js";
+import { openReconnect } from "./reconnect.js";
 import { RenameDeviceScreen } from "./rename.js";
 import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
@@ -163,9 +163,7 @@ export class DevicesScreen extends DeviceScreen {
         ui.button({
           name: `device-reconnect-${device.id}`,
           title: "Reconnect",
-          // This computer signs in again by itself; another one needs a code from here.
-          onActivate: () =>
-            app.nav.push(here ? new CollectingScreen(app) : reconnectScreen(app, device)),
+          onActivate: () => openReconnect(app, device),
         }),
     });
   }

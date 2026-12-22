@@ -206,6 +206,33 @@ describe("the journey stage", () => {
     expect(application.events.at(-1)?.node).toBe(far.id);
   });
 
+  it("opens a sidebar that a narrow window hides", async () => {
+    const sidebar = application.add("sidebar", 0, {
+      kind: "sidebar",
+      parent: null,
+      parts: [
+        {
+          id: "open",
+          bounds: { x: 0, y: 0, width: 40, height: 40 },
+          enabled: true,
+          selected: false,
+        },
+      ],
+    });
+    const place = application.add("place", 300, { parent: sidebar.id, visible: false });
+    const press = application.click.bind(application);
+    vi.spyOn(application, "click").mockImplementation(async (x, y) => {
+      if (sidebar.parts.length > 0) {
+        sidebar.parts = [];
+        place.visible = true;
+        return;
+      }
+      await press(x, y);
+    });
+    await stage.click("place");
+    expect(application.events.at(-1)?.node).toBe(place.id);
+  });
+
   it("replaces a field's text and checks what the field shows", async () => {
     const field = application.add("title", 100, { kind: "textRow", props: { value: "Old" } });
     await stage.fill("title", "New name");

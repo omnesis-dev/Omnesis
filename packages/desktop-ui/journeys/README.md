@@ -8,6 +8,7 @@ and so does any warning the native toolkit logs.
 
     npx tsx packages/desktop-ui/journeys/run.ts --list
     npx tsx packages/desktop-ui/journeys/run.ts --target target.json --output /tmp/journeys [journey…]
+    npx tsx packages/desktop-ui/journeys/run.ts --target target.json --output /tmp/journeys --window 520x780
 
 On a Linux computer, `local.sh` plays them with the application built from this checkout, and
 `scripts/desktop/linux/session.sh` gives it a display, a session bus and a keyring of its own. Pull
