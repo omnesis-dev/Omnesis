@@ -4,7 +4,6 @@
 import { ui, type UiNode } from "../../runtime/element.js";
 import { ApprovalsScreen, isAbout, openRequest, type ShowsRequests } from "./approvals-page.js";
 import { RequestScreen } from "./waiting.js";
-import type { Screen } from "../../app/navigator.js";
 import type { App } from "../../app/app.js";
 import type { Approvals, Waiting, WaitingKind } from "../../library/approvals.js";
 
@@ -35,6 +34,8 @@ export class ApprovalNotices {
   #read = new Set<WaitingKind>();
   /** The request a notification asks to open, until its list is known. */
   #opening: string | undefined;
+  /** A sign-in whose page opened by itself: its notification stays for an owner looking elsewhere. */
+  #offered: string | undefined;
   #focused: boolean;
 
   constructor(app: App) {
@@ -44,6 +45,7 @@ export class ApprovalNotices {
     const refresh = (): void => void this.#approvals?.refresh();
     this.#disposers = [
       app.session.subscribe(() => this.#follow()),
+      app.nav.subscribe(() => this.#answering()),
       runtime.on("focus", (focused) => void (this.#focused = focused)),
       runtime.on("resume", refresh),
       runtime.on("network", (available) => available && refresh()),
@@ -102,7 +104,18 @@ export class ApprovalNotices {
     );
     // The owner started this sign-in a moment ago, so its page opens unless another is in use.
     const free = app.nav.overlays().length === 0 && !(app.nav.top instanceof RequestScreen);
-    if (item.kind === "connection" && this.#focused && free) openRequest(app, item);
+    if (item.kind === "connection" && this.#focused && free) {
+      this.#offered = item.key;
+      openRequest(app, item);
+    }
+  }
+
+  /** A request the owner opened needs its notification no longer. */
+  #answering(): void {
+    const { top } = this.#app.nav;
+    if (!(top instanceof RequestScreen)) return;
+    const { key } = top.item;
+    if (this.#posted.has(key) && key !== this.#offered) this.#withdraw(key);
   }
 
   #withdraw(key: string): void {

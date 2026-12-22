@@ -226,59 +226,41 @@ internal sealed class TableView : GtkView<TableProps>
         public IEnumerable<AutomationPart> Parts() =>
         [
             .. Automation.Geometry.Part(Widget, Id, shown?.Cells.FirstOrDefault()?.Text, shown?.Selected == true),
-            .. cells.SelectMany(cell => Automation.Geometry.Part(cell.LinkButton, $"link:{Id}", null, false)),
+            .. cells.Where(cell => cell.LinkButton is not null).SelectMany(cell => Automation.Geometry.Part(cell.LinkButton!, $"link:{Id}", null, false)),
             .. more.Parts().Concat(Automation.Geometry.Menu(context)).Select(part => part with { Id = $"{Id}:{part.Id}" }),
         ];
 #endif
     }
 
+    /// <summary>One cell. Most show a single text, so each other part is made when it is first needed.</summary>
     private sealed class CellWidget : IDisposable
     {
-        private readonly IconImage icon;
-        private readonly Gtk.Label text = Gtk.Label.New(null);
-        private readonly Gtk.Label detail = Gtk.Label.New(null);
-        private readonly StatusMark status = new();
-        private readonly Gtk.Label linkText = Gtk.Label.New(null);
-        private readonly Gtk.Box line;
+        private readonly Kit kit;
+        private readonly Action<string> openLink;
+        private readonly Gtk.Align across;
+        private readonly Gtk.Label text;
+        private readonly Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 1);
+        private readonly Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
+        private IconImage? icon;
+        private StatusMark? status;
+        private Gtk.Label? linkText;
+        private Gtk.Label? detail;
         private Cell? shown;
 
         public CellWidget(Column column, Kit kit, Action<string> openLink)
         {
-            icon = new IconImage(kit.Assets, kit.Appearance, 16, 24);
-            Gtk.Align across = (column.Align ?? Alignment.Start) switch
+            this.kit = kit;
+            this.openLink = openLink;
+            across = (column.Align ?? Alignment.Start) switch
             {
                 Alignment.Start or Alignment.Fill => Gtk.Align.Start,
                 Alignment.Center => Gtk.Align.Center,
                 Alignment.End => Gtk.Align.End,
             };
-            foreach (Gtk.Label label in new[] { text, detail })
-            {
-                label.SetHalign(across);
-                label.SetEllipsize(Pango.EllipsizeMode.End);
-                label.TellWhenCut();
-            }
-
-            text.AddCssClass("numeric");
-            linkText.SetEllipsize(Pango.EllipsizeMode.End);
-            linkText.AddCssClass("numeric");
-            detail.AddCssClass("caption");
-            detail.AddCssClass("dim-label");
-            LinkButton.SetChild(linkText);
-            LinkButton.AddCssClass("omn-cell-link");
-            LinkButton.SetHalign(across);
-            LinkButton.OnClicked += (_, _) =>
-            {
-                if (shown?.Link is { } link) openLink(link);
-            };
-            Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 1);
+            text = NewLabel("numeric");
             words.SetValign(Gtk.Align.Center);
-            words.Append(status.Widget);
             words.Append(text);
-            words.Append(LinkButton);
-            words.Append(detail);
-            line = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
             line.SetHalign(across);
-            line.Append(icon.Widget);
             line.Append(words);
             Widget = Adw.Bin.New();
             Widget.SetChild(line);
@@ -286,25 +268,72 @@ internal sealed class TableView : GtkView<TableProps>
 
         public Adw.Bin Widget { get; }
 
-        public Gtk.Button LinkButton { get; } = Gtk.Button.New();
+        /// <summary>Null until the cell opens something.</summary>
+        public Gtk.Button? LinkButton { get; private set; }
 
         public void Show(Cell cell)
         {
             if (cell == shown) return;
             shown = cell;
-            icon.Show(cell.Icon);
-            status.Show(cell.Status);
+            if (cell.Icon is not null && icon is null)
+            {
+                icon = new IconImage(kit.Assets, kit.Appearance, 16, 24, badgesSymbols: true);
+                line.Prepend(icon.Widget);
+            }
+
+            if (cell.Status is not null && status is null)
+            {
+                status = new StatusMark();
+                status.Widget.SetHalign(across);
+                words.Prepend(status.Widget);
+            }
+
+            if (cell.Link is not null && LinkButton is null) AddLink();
+            if (cell.Detail is not null && detail is null)
+            {
+                detail = NewLabel("caption", "dim-label");
+                words.Append(detail);
+            }
+
+            icon?.Show(cell.Icon);
+            status?.Show(cell.Status);
             text.SetVisible(cell.Text is not null && cell.Link is null);
             text.SetText(cell.Text ?? "");
             text.SetTone(cell.Tone);
-            LinkButton.SetVisible(cell.Link is not null);
-            linkText.SetText(cell.Text ?? cell.Link ?? "");
-            detail.SetVisible(cell.Detail is not null);
-            detail.SetText(cell.Detail ?? "");
+            LinkButton?.SetVisible(cell.Link is not null);
+            linkText?.SetText(cell.Text ?? cell.Link ?? "");
+            detail?.SetVisible(cell.Detail is not null);
+            detail?.SetText(cell.Detail ?? "");
             Widget.SetTooltipText(cell.Tooltip);
         }
 
-        public void Dispose() => icon.Dispose();
+        public void Dispose() => icon?.Dispose();
+
+        private Gtk.Label NewLabel(params string[] classes)
+        {
+            Gtk.Label label = Gtk.Label.New(null);
+            label.SetHalign(across);
+            label.SetEllipsize(Pango.EllipsizeMode.End);
+            label.TellWhenCut();
+            foreach (string name in classes) label.AddCssClass(name);
+            return label;
+        }
+
+        private void AddLink()
+        {
+            linkText = Gtk.Label.New(null);
+            linkText.SetEllipsize(Pango.EllipsizeMode.End);
+            linkText.AddCssClass("numeric");
+            LinkButton = Gtk.Button.New();
+            LinkButton.SetChild(linkText);
+            LinkButton.AddCssClass("omn-cell-link");
+            LinkButton.SetHalign(across);
+            LinkButton.OnClicked += (_, _) =>
+            {
+                if (shown?.Link is { } link) openLink(link);
+            };
+            words.InsertChildAfter(LinkButton, text);
+        }
     }
 }
 

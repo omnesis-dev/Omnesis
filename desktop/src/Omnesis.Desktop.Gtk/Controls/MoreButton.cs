@@ -24,8 +24,14 @@ internal sealed class MoreButton
 
         Widget.SetValign(Gtk.Align.Center);
         menu = new ItemMenu(Widget, choose);
-        Widget.SetMenuModel(menu.Model);
-        if (Widget.GetPopover() is { } popover) popover.OnMap += (_, _) => menu.Decorate(popover);
+        // A long table has hundreds of these, and few are ever opened.
+        Widget.SetCreatePopupFunc(_ =>
+        {
+            if (Widget.GetPopover() is not null) return;
+            Gtk.PopoverMenu popover = Gtk.PopoverMenu.NewFromModel(menu.Model);
+            popover.OnMap += (_, _) => menu.Decorate(popover);
+            Widget.SetPopover(popover);
+        });
     }
 
     public Gtk.MenuButton Widget { get; }

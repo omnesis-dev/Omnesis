@@ -59,6 +59,7 @@ public sealed partial class LookTests
         foreach (string ground in (string[])["accent", "accent_hover", "accent_pressed"]) pairs.Add("accent_foreground", ground);
         foreach (string ground in (string[])["danger", "danger_hover", "danger_pressed"]) pairs.Add("danger_ink", ground);
         pairs.Add("accent", "selected");
+        foreach (string tone in (string[])["accent", "success", "warning", "danger"]) pairs.Add($"{tone}_words", $"{tone}_tint");
         return pairs;
     }
 
@@ -85,6 +86,39 @@ public sealed partial class LookTests
                 Vector3 ground = LandingGround.ColorAt(across / 20f, down / 20f, 1200, 800, dark);
                 Assert.True(Contrast(Of("ink", dark), ground) >= Readable);
                 Assert.True(Contrast(Of("secondary", dark), ground) >= Readable, $"secondary at {across},{down}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheLandingGroundShowsNoEdgesBetweenItsShades(bool dark)
+    {
+        const int width = 1203;
+        const int height = 805;
+        const int block = 16;
+        byte[] pixels = LandingGround.Pixels(width, height, dark);
+        Assert.Equal(width * height * 3, pixels.Length);
+        for (int top = 0; top + block <= height; top += block)
+        {
+            for (int left = 0; left + block <= width; left += block)
+            {
+                Vector3 seen = Vector3.Zero;
+                Vector3 exact = Vector3.Zero;
+                for (int y = top; y < top + block; y++)
+                {
+                    for (int x = left; x < left + block; x++)
+                    {
+                        int at = ((y * width) + x) * 3;
+                        seen += new Vector3(pixels[at], pixels[at + 1], pixels[at + 2]);
+                        exact += LandingGround.ColorAt((float)x / width, (float)y / height, width, height, dark) * 255;
+                    }
+                }
+
+                // What the eye sees of a few pixels together: the exact colour, not the nearest shade.
+                Vector3 off = Vector3.Abs(seen - exact) / (block * block);
+                Assert.True(Math.Max(off.X, Math.Max(off.Y, off.Z)) < 0.25f, $"{off} at {left},{top}");
             }
         }
     }

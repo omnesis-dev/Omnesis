@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { plainName, providerName } from "../../library/model-names.js";
 import { Screen } from "../../app/navigator.js";
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { loadProviderLogo, providerIcon } from "../../library/provider-logo.js";
@@ -23,15 +24,9 @@ const TASK_STATES: Readonly<Record<string, string>> = {
   dismissed: "Dismissed",
 };
 
-/** "Claude Sonnet (Anthropic API)" reads as "Claude Sonnet". */
-const withoutQualifier = (name: string): string => name.split("(", 1)[0]!.trim() || name;
-
 /** "ChatGPT · gpt-5": the service and the model that answer. */
-const modelLine = ({ providerLabel, modelName }: ModelInfo): string => {
-  const service = withoutQualifier(providerLabel);
-  const provider = service.toLowerCase().startsWith("codex") ? "ChatGPT" : service;
-  return [provider, withoutQualifier(modelName)].filter(Boolean).join(" · ");
-};
+const modelLine = ({ providerLabel, modelName }: ModelInfo): string =>
+  [providerName(providerLabel), plainName(modelName)].filter(Boolean).join(" · ");
 
 /** Ask: a new conversation, or a stored one. */
 export class AskScreen extends Screen {

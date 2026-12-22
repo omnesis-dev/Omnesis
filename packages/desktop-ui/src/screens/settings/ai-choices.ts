@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { plainName, providerName } from "../../library/model-names.js";
 import type { SymbolName } from "../../protocol/shapes.js";
 import type {
   Apply,
@@ -72,20 +73,6 @@ const checkable = new Set([
 ]);
 export const canCheck = (role: string, service: string, overview: ModelsOverview): boolean =>
   checkable.has(role) && overview.inference.backends[service]?.type === "http";
-
-/** "Claude Sonnet (Anthropic API)" reads as "Claude Sonnet". */
-export function plainName(name: string): string {
-  const base = name.split("(", 1)[0]!.trim();
-  return base === "" ? name : base;
-}
-
-/** The owner signed in with ChatGPT, and never chose the program that runs it. */
-export function providerName(name: string): string {
-  const base = plainName(name);
-  if (/^codex/i.test(base)) return "ChatGPT";
-  if (/^local$/i.test(base)) return "Private model";
-  return base;
-}
 
 /** An address on the library's own computer, which nothing leaves. */
 export function isOnHost(url: string | null | undefined): boolean {
