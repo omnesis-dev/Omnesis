@@ -203,6 +203,37 @@ describe("a source that needs its owner", () => {
     expect(ui.page.props.title).toBe("Sign in to Calendar again");
   });
 
+  it("offers to reconnect a computer once, whatever each of its sources reports", async () => {
+    library.sources = [
+      source("mail", { deviceId: THERE }),
+      source("notes", { deviceId: THERE }),
+      source("photos"),
+    ];
+    library.devices.push(computer(THERE, "studio-pc", { revokedAt: 4, needsPairing: true }));
+    library.health = [
+      { sourceId: "mail:local", state: "needs-auth", deviceId: THERE },
+      {
+        sourceId: "notes:local",
+        state: "error",
+        deviceId: THERE,
+        remediation: { summary: "This device needs to be paired again", steps: ["Pair it."] },
+      },
+      { sourceId: "photos:local", state: "synced", deviceId: HERE },
+    ];
+    await open();
+    expect(ui.all().filter(({ name }) => name?.startsWith("source-problem-"))).toHaveLength(1);
+    expect(rows().map(({ id }) => state(id))).toEqual([
+      "Needs reconnecting",
+      "Needs reconnecting",
+      "Up to date",
+    ]);
+    const card = ui.get(`source-problem-mail:local-${THERE}`);
+    expect(card.props.title).toBe("Reconnect studio-pc");
+    expect(card.props.message).toContain("Mail and Notes");
+    await ui.act(`source-fix-mail:local-${THERE}`);
+    expect(ui.page.props.title).toContain("studio-pc");
+  });
+
   it("says which permission is missing, where, and tries again when asked", async () => {
     library.sources = [source("notes")];
     library.health = [

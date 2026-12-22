@@ -2,42 +2,49 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { needsReconnecting } from "../devices/kinds.js";
+import { openReconnect } from "../devices/reconnect.js";
 import { copyable } from "../copyable.js";
 import { sourceProblems, type SourceProblem } from "./health.js";
 import { accountLabel, deviceInSentence, deviceName, sourceName } from "./identity.js";
 import { SourceSetupScreen } from "./setup.js";
 import type { SourceActions } from "./actions.js";
 import type { App } from "../../app/app.js";
-import type { SourceRow } from "../../library/library.js";
+import type { DeviceRow, SourceRow } from "../../library/library.js";
 
 /** One thing to put right, and every source it stops. */
 export interface ProblemGroup {
   readonly id: string;
   readonly problem: SourceProblem;
+  /** The device to reconnect, when that is what brings its sources back. */
+  readonly reconnects?: DeviceRow | undefined;
   readonly sources: readonly SourceRow[];
 }
 
-const order = ["access", "signIn", "failure", "expiring"];
+const order = ["reconnect", "access", "signIn", "failure", "expiring"];
+
+const rank = ({ problem, reconnects }: Omit<ProblemGroup, "id">): number =>
+  order.indexOf(reconnects ? "reconnect" : problem.kind);
 
 /** What needs the owner, with the sources that one remedy brings back put together. */
 export function problemGroups(app: App, sources: readonly SourceRow[]): ProblemGroup[] {
-  const groups = new Map<string, { problem: SourceProblem; sources: SourceRow[] }>();
+  const groups = new Map<string, Omit<ProblemGroup, "id"> & { sources: SourceRow[] }>();
   for (const source of sources) {
     const health = app.library.health.get(source.id);
     if (!health) continue;
     for (const problem of sourceProblems(source, health)) {
       const { kind, deviceId, summary, steps, signIn } = problem;
+      const device = app.library.devices?.find((row) => row.id === deviceId);
+      const reconnects = device && needsReconnecting(device) ? device : undefined;
       const signsIn = kind === "signIn" || kind === "expiring";
       const cause = signsIn ? (signIn ?? source.id) : JSON.stringify([summary, steps]);
-      const id = JSON.stringify([kind, deviceId, cause]);
+      const id = JSON.stringify(reconnects ? ["reconnect", deviceId] : [kind, deviceId, cause]);
       const group = groups.get(id);
-      if (!group) groups.set(id, { problem, sources: [source] });
+      if (!group) groups.set(id, { problem, reconnects, sources: [source] });
       else if (!group.sources.includes(source)) group.sources.push(source);
     }
   }
-  return [...groups]
-    .map(([id, group]) => ({ id, ...group }))
-    .toSorted((a, b) => order.indexOf(a.problem.kind) - order.indexOf(b.problem.kind));
+  return [...groups].map(([id, group]) => ({ id, ...group })).toSorted((a, b) => rank(a) - rank(b));
 }
 
 export function signInAgain(app: App, source: SourceRow, deviceId: string): void {
@@ -78,6 +85,22 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
   const name = groupName(app, sources);
   const where = deviceInSentence(app, deviceId);
   const { open } = options;
+  const { reconnects } = group;
+  if (reconnects) {
+    return ui.statusCard({
+      key: group.id,
+      name: options.name,
+      kind: "attention",
+      title: `Reconnect ${where}`,
+      message: `Omnesis can’t collect ${name} there until you do.`,
+      actions: ui.button({
+        name: options.fixName,
+        title: "Reconnect",
+        style: "suggested",
+        onActivate: () => openReconnect(app, reconnects),
+      }),
+    });
+  }
   if (kind === "signIn" || kind === "expiring") {
     const account = sources.length === 1 ? accountLabel(app, source) : undefined;
     const who = account ?? name;
