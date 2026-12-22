@@ -526,7 +526,6 @@ export const settings = {
   "settings.models.cap.addBackend": "백엔드 추가",
   "settings.models.cap.disable": "끄기",
   "settings.models.cap.useAgentModel": "에이전트 모델 사용",
-  "settings.models.cap.override": "별도 모델",
   "settings.models.cap.usesAgentModel": "에이전트 모델 사용 중",
   "settings.models.cap.resetTitle": "{title}에 에이전트 모델을 사용할까요?",
   "settings.models.cap.resetBody": "별도의 모델 할당이 해제됩니다. 앞으로 에이전트 모델을 변경하면 이 기능에도 적용됩니다.",

@@ -88,8 +88,7 @@ extension CapabilityMeta {
     }
 
     public func modelChoiceLabel(in overview: ModelsOverview) -> String? {
-        guard defaultsToAgent, overview.modelSettings[role] != nil else { return nil }
-        if !followsAgent(in: overview) { return String(localized: "Override") }
+        guard overview.modelSettings[role] != nil, followsAgent(in: overview) else { return nil }
         guard overview.assignmentDisplays[role]?.available == true else {
             return String(localized: "The Agent model is unavailable for this capability.")
         }

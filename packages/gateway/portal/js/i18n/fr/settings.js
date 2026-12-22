@@ -532,7 +532,6 @@ export const settings = {
   "settings.models.cap.addBackend": "Ajouter un backend",
   "settings.models.cap.disable": "Désactiver",
   "settings.models.cap.useAgentModel": "Utiliser le modèle de l’agent",
-  "settings.models.cap.override": "Modèle personnalisé",
   "settings.models.cap.usesAgentModel": "Utilise le modèle de l’agent",
   "settings.models.cap.resetTitle": "Utiliser le modèle de l’agent pour « {title} » ?",
   "settings.models.cap.resetBody": "L’affectation du modèle distinct sera supprimée. Tout changement de modèle de l’agent s’appliquera aussi à cette fonctionnalité.",

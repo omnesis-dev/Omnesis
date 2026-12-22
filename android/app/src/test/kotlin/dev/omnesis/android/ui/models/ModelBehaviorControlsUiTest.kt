@@ -18,6 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.dto.CapabilityMeta
+import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.ModelBehaviorSettings
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
 import dev.omnesis.android.transport.dto.ModelControlDescriptor
@@ -67,7 +69,8 @@ class ModelBehaviorControlsUiTest {
             }
         }
 
-        compose.onNodeWithText("Override").assertExists()
+        compose.onNodeWithText("GPT Example Frontier").assertExists()
+        compose.onNodeWithText("Override").assertDoesNotExist()
         compose.onNodeWithText("Uses the Agent model").assertDoesNotExist()
         compose.onNodeWithText("Use Agent model").performScrollTo().performClick()
         compose.onNodeWithText("Override").assertDoesNotExist()
@@ -79,7 +82,7 @@ class ModelBehaviorControlsUiTest {
 
     @Test fun a_gateway_without_fallback_metadata_retains_the_clear_action() {
         val base = sampleModelsOverview()
-        val cap = base.capabilities.first { it.role == "privacy-reviewer" }.copy(fallbackRole = null)
+        val cap = OmnesisJson.decodeFromString<CapabilityMeta>("""{"role":"privacy-reviewer","title":"Privacy reviewer"}""")
         compose.setContent {
             OmnesisTheme {
                 ModelPickerContent(
@@ -91,6 +94,26 @@ class ModelBehaviorControlsUiTest {
         }
         compose.onNodeWithText("Clear assignment").assertExists()
         compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+    }
+
+    @Test fun older_gateways_already_inherited_the_agent_for_watch_compilation() {
+        val base = sampleModelsOverview()
+        val cap = OmnesisJson.decodeFromString<CapabilityMeta>("""{"role":"watch-compiler","title":"Watch compiler"}""")
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(
+                        assignmentDisplays = mapOf(cap.role to base.assignmentDisplays.getValue("agent")),
+                        modelSettings = mapOf(cap.role to ModelBehaviorSettings()),
+                    ),
+                    currentlyConfigured = true,
+                )
+            }
+        }
+        compose.onNodeWithText("Uses the Agent model").assertExists()
+        compose.onNodeWithText("Clear assignment").assertDoesNotExist()
         compose.onNodeWithText("Use Agent model").assertDoesNotExist()
     }
 

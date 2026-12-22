@@ -392,7 +392,7 @@ private val CapabilityMeta.defaultModelRole: String?
 private fun modelSourceLabel(cap: CapabilityMeta, overview: ModelsOverview): String? {
     val source = cap.defaultModelRole ?: return null
     val settings = overview.modelSettings[cap.role] ?: return null
-    if (settings.assignment != null) return stringResource(R.string.models_override)
+    if (settings.assignment != null) return null
     if (overview.assignmentDisplays[cap.role]?.configured != true) return null
     return stringResource(R.string.models_inherited, ModelManagement.roleLabel(source))
 }

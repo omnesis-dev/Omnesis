@@ -526,7 +526,6 @@ export const settings = {
   "settings.models.cap.addBackend": "バックエンドを追加",
   "settings.models.cap.disable": "無効化",
   "settings.models.cap.useAgentModel": "エージェントのモデルを使用",
-  "settings.models.cap.override": "個別に指定",
   "settings.models.cap.usesAgentModel": "エージェントのモデルを使用中",
   "settings.models.cap.resetTitle": "「{title}」にエージェントのモデルを使用しますか？",
   "settings.models.cap.resetBody": "個別のモデルの割り当てを解除します。今後、エージェントのモデルを変更すると、この機能にも反映されます。",

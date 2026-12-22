@@ -551,7 +551,6 @@
     <string name="models_native_tools_too_old">%1$sを使うには、新しいCommand Line Toolsが必要です。gatewayのMacで「システム設定」→「一般」→「ソフトウェアアップデート」からアップデートしてから、ここに戻ってください。</string>
     <string name="models_native_cannot_run">%1$sはまだgatewayで実行できません。</string>
     <string name="models_inherited">%1$s のモデルを使用中</string>
-    <string name="models_override">個別設定</string>
     <string name="models_use_default">%1$s のモデルを使用</string>
     <string name="models_clear_assignment">割り当てを解除</string>
 </resources>

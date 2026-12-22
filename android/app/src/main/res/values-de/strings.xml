@@ -563,7 +563,6 @@
     <string name="models_native_tools_too_old">%1$s erfordert neuere Command Line Tools. Aktualisieren Sie sie unter Systemeinstellungen → Allgemein → Softwareupdate auf dem Mac des Gateways und kehren Sie dann hierher zurück.</string>
     <string name="models_native_cannot_run">%1$s kann noch nicht auf dem Gateway ausgeführt werden.</string>
     <string name="models_inherited">Verwendet das Modell von %1$s</string>
-    <string name="models_override">Eigene Auswahl</string>
     <string name="models_use_default">Modell von %1$s verwenden</string>
     <string name="models_clear_assignment">Zuweisung entfernen</string>
 </resources>

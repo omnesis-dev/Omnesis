@@ -526,7 +526,6 @@ export const settings = {
   "settings.models.cap.addBackend": "添加后端",
   "settings.models.cap.disable": "停用",
   "settings.models.cap.useAgentModel": "使用 Agent 模型",
-  "settings.models.cap.override": "单独指定",
   "settings.models.cap.usesAgentModel": "正在使用 Agent 模型",
   "settings.models.cap.resetTitle": "为“{title}”使用 Agent 模型？",
   "settings.models.cap.resetBody": "这将取消单独指定的模型。以后更改 Agent 模型时，此功能也会使用新模型。",

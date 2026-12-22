@@ -531,7 +531,10 @@ final class DesktopSettingsRenderTests: XCTestCase {
             try await render(page, store: store, name: overridden ? "ai-model-overrides" : "ai-model-defaults") { view in
                 for capability in capabilities {
                     let card = try DesktopAccessibilityDriver.element("model-capability-" + capability.role, in: view)
-                    XCTAssertTrue(card.accessibilityTextValue()?.contains(overridden ? "Override" : "Uses the Agent model") == true)
+                    let value = try XCTUnwrap(card.accessibilityTextValue())
+                    XCTAssertTrue(value.contains(name))
+                    XCTAssertEqual(value.contains("Uses the Agent model"), !overridden)
+                    XCTAssertFalse(value.contains("Override"))
                 }
             }
         }
@@ -554,7 +557,9 @@ final class DesktopSettingsRenderTests: XCTestCase {
             let page = DesktopModelCapabilityPage(role: "privacy-reviewer", model: model)
             try await render(page, store: store, name: overridden ? "ai-reviewer-override" : "ai-reviewer-default") { view in
                 XCTAssertTrue(try self.text("Use Agent model", in: view))
-                XCTAssertTrue(try self.text(overridden ? "Override" : "Uses the Agent model", in: view))
+                XCTAssertTrue(try self.text("Using fictional-chat-5 · ChatGPT", in: view))
+                XCTAssertFalse(try self.text("Override", in: view))
+                XCTAssertEqual(overview.capabilities.first?.modelChoiceLabel(in: overview), overridden ? nil : "Uses the Agent model")
                 XCTAssertFalse(try self.text("This work is skipped.", in: view))
             }
         }

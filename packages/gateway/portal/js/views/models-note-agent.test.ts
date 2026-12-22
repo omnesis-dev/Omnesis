@@ -83,7 +83,7 @@ describe("Note agent setting", () => {
     ["watch-judge", "Watch judge"],
     ["background-agent", "Brain agent"],
     ["entailment-verifier", "Entailment verifier"],
-  ])("labels and resets only the %s override on an Agent-aware gateway", async (role, title) => {
+  ])("labels %s only when it inherits the Agent model after reset", async (role, title) => {
     const overview = (override) => ({
       capabilities: [{ role, title, fallbackRole: "agent", icon: "shield-check" }],
       inference: { assignments: { [role]: { kind: "http", available: true, model: override ?? "main" } }, backends: {} },
@@ -96,7 +96,8 @@ describe("Note agent setting", () => {
     await act(async () => render(h(ModelsView, { section: role }), host));
     await settle();
     const reset = () => [...host.querySelectorAll(".cap-detail-actions button")].find((button) => button.textContent === "Use Agent model");
-    expect(host.querySelector(".cap-model-source").textContent).toBe("Override");
+    expect(host.querySelector(".cap-model-source")).toBeNull();
+    expect(host.querySelector(".cap-detail-active-model").textContent).toContain("example/reviewer");
     await act(async () => reset().dispatchEvent(new window.Event("click")));
     expect(host.querySelector("[role=dialog]").textContent).toContain(`Use the Agent model for ${title}?`);
     await act(async () => host.querySelector("[role=dialog] .btn-primary").dispatchEvent(new window.Event("click")));
@@ -108,7 +109,8 @@ describe("Note agent setting", () => {
     await act(async () => render(h(CapabilityGrid, { overview: overview(null) }), host));
     expect(host.querySelector(".cap-card .cap-model-source").textContent).toBe("Uses the Agent model");
     await act(async () => render(h(CapabilityGrid, { overview: overview("example/main") }), host));
-    expect(host.querySelector(".cap-card .cap-model-source").textContent).toBe("Override");
+    expect(host.querySelector(".cap-card .cap-model-source")).toBeNull();
+    expect(host.querySelector(".cap-card-model").textContent).toContain("example/main");
   });
 
   it("keeps independent assignments on gateways without Agent fallback", async () => {

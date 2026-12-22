@@ -315,7 +315,7 @@ struct DesktopAICapabilityCard: View {
                 Text(presentation.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
                 if let choice = capability.modelChoiceLabel(in: overview) {
                     Text(choice).font(DesktopDesignTokens.Typography.secondary.weight(.medium)).foregroundStyle(DesktopTheme.accent)
-                } else {
+                } else if !capability.defaultsToAgent || overview.modelSettings[capability.role]?.assignment == nil {
                     Text(presentation.detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }

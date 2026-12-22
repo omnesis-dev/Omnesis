@@ -544,7 +544,6 @@ export const settings = {
   "settings.models.cap.addBackend": "Добавить бэкенд",
   "settings.models.cap.disable": "Отключить",
   "settings.models.cap.useAgentModel": "Модель агента",
-  "settings.models.cap.override": "Отдельная модель",
   "settings.models.cap.usesAgentModel": "Используется модель агента",
   "settings.models.cap.resetTitle": "Использовать модель агента для «{title}»?",
   "settings.models.cap.resetBody": "Отдельная модель больше не будет назначена. При смене модели агента эта функция тоже перейдёт на новую модель.",

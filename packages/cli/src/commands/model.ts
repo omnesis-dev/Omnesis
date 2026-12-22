@@ -795,9 +795,8 @@ const modelStatusCommand = defineCommand({
           overview.catalog,
           overview.installed,
           cap.role === "transcriber" ? transcriberStatus : undefined,
-          cap.fallbackRole === "agent" || cap.role === "watch-compiler"
-            ? overview.modelSettings?.[cap.role]?.assignment
-            : undefined,
+          (cap.fallbackRole === "agent" || cap.role === "watch-compiler") &&
+            overview.modelSettings?.[cap.role]?.assignment === null,
         );
       }
     }
@@ -849,7 +848,7 @@ function printRoleLine(
   catalog: CatalogEntry[],
   installed: ManifestEntry[],
   runtimeStatus?: { available: false; reason?: string },
-  override?: string | null,
+  followsAgent = false,
 ): void {
   const activeId = resolvedActiveId(resolved);
   const displayName = activeId
@@ -891,8 +890,7 @@ function printRoleLine(
           return m ? `  ${c.dim}(${formatSize(m.sizeBytes)})${c.reset}` : "";
         })()
       : "";
-  const source =
-    override === undefined ? "" : override === null ? " (uses Agent model)" : " (override)";
+  const source = followsAgent && available ? " (uses Agent model)" : "";
   console.log(`  ${role.padEnd(20)} ${displayName}${source}  [${status}]${sizeHint}${reason}`);
 }
 

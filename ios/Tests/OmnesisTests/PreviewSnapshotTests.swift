@@ -9287,7 +9287,8 @@ final class PreviewSnapshotTests: XCTestCase {
             let roles = overview.capabilities.filter(\.defaultsToAgent)
             XCTAssertEqual(roles.count, 5)
             for role in roles {
-                XCTAssertEqual(role.modelChoiceLabel(in: overview), overridden ? "Override" : "Uses the Agent model")
+                XCTAssertEqual(role.modelChoiceLabel(in: overview), overridden ? nil : "Uses the Agent model")
+                XCTAssertEqual(overview.assignmentDisplays[role.role]?.modelName, overridden ? "GPT Example Mini" : "GPT Example Frontier")
             }
             let view = NavigationStack {
                 ModelsView(previewOverview: overview)

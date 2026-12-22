@@ -125,8 +125,7 @@ function defaultsToAgent(cap) {
 }
 
 function modelSourceLabel(cap, settings, assignment) {
-  if (!defaultsToAgent(cap) || !settings) return null;
-  if (settings.assignment) return t("settings.models.cap.override");
+  if (!defaultsToAgent(cap) || settings?.assignment !== null) return null;
   if (isEnabled(assignment)) return t("settings.models.cap.usesAgentModel");
   return t("settings.models.cap.agentUnavailable");
 }

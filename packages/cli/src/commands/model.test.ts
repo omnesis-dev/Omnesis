@@ -245,6 +245,31 @@ describe("an assignment kind this CLI does not know", () => {
     );
   });
 
+  it.each([
+    [null, true],
+    ["codex/fictional-model", false],
+    [undefined, false],
+  ] as const)("only labels a known inherited model (saved %s)", async (assignment, inherited) => {
+    const role = "privacy-reviewer";
+    vi.mocked(gatewayJson).mockImplementation(async (path) =>
+      path === "/admin/system-info"
+        ? systemInfo
+        : {
+            ...overview,
+            capabilities: [{ role, section: "core", fallbackRole: "agent" }],
+            inference: {
+              assignments: { [role]: { kind: "codex", model: "fictional-model", available: true } },
+            },
+            ...(assignment === undefined ? {} : { modelSettings: { [role]: { assignment } } }),
+          },
+    );
+    await subCommand("status").run({ args: {} });
+    const line = printed.find((entry) => entry.trimStart().startsWith(role));
+    expect(line).toContain("fictional-model");
+    expect(line).not.toMatch(/override/i);
+    expect(line?.includes("uses Agent model")).toBe(inherited);
+  });
+
   it("still offers to assign a model to the role", () => {
     const hint = modelReadyHint(agentEntry, {
       embedder: future,

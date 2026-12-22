@@ -457,7 +457,7 @@ class ModelsViewModel @Inject constructor(
         }
     }
 
-    /** Disable a capability (PATCH with a null assignment), then reload. */
+    /** Clear the assignment, restoring the default model on roles that inherit one. */
     fun clear(role: String) {
         closePicker()
         _busy.update { true }

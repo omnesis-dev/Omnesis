@@ -534,7 +534,6 @@ export const settings = {
   "settings.models.cap.addBackend": "Add backend",
   "settings.models.cap.disable": "Disable",
   "settings.models.cap.useAgentModel": "Use Agent model",
-  "settings.models.cap.override": "Override",
   "settings.models.cap.usesAgentModel": "Uses the Agent model",
   "settings.models.cap.resetTitle": "Use the Agent model for {title}?",
   "settings.models.cap.resetBody": "This removes the separate model assignment. This capability will follow any changes to the Agent model.",
