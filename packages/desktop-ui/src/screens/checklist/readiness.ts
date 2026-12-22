@@ -39,6 +39,9 @@ type Finding =
   | { readonly state: "attention"; readonly title: string; readonly detail?: string };
 
 const READY: Finding = { state: "ready" };
+/** The commands that close the library because its owner asked for it. */
+const CLOSING: ReadonlySet<string | undefined> = new Set(["stop", "remove"]);
+
 const CHECKING: Finding = { state: "checking" };
 
 /**
@@ -183,6 +186,8 @@ export class ChecklistReadiness extends Model implements Readiness {
         };
       }
       case "connection":
+        // Its owner is closing the library, so its silence is no news.
+        if (CLOSING.has(this.#app.session.running)) return CHECKING;
         return this.#answers(state)
           ? READY
           : {
