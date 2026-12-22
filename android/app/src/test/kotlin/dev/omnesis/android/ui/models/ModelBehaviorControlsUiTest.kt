@@ -69,7 +69,7 @@ class ModelBehaviorControlsUiTest {
             }
         }
 
-        compose.onNodeWithText("GPT Example Frontier").assertExists()
+        compose.onNodeWithText("Assigned model").assertExists()
         compose.onNodeWithText("Override").assertDoesNotExist()
         compose.onNodeWithText("Uses the Agent model").assertDoesNotExist()
         compose.onNodeWithText("Use Agent model").performScrollTo().performClick()
