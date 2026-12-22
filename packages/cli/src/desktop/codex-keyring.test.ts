@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { codexKeyringAccount, codexPaths, CODEX_KEYRING_SERVICE } from "@omnesis/core";
 import { desktopProfile } from "./environment.js";
+import { DESKTOP_PLATFORM_TEST_ENV } from "./platform/index.js";
 import { purgeDesktopCodexKeyring } from "./codex-keyring.js";
 
 describe("desktop Codex credential retirement", () => {
@@ -145,7 +146,7 @@ test.skipIf(process.platform === "win32")(
         process.execPath,
         ["--import", pathToFileURL(preload).href, "--input-type=module", "-e", source],
         {
-          env: { PATH: process.env.PATH, HOME: root },
+          env: { PATH: process.env.PATH, HOME: root, [DESKTOP_PLATFORM_TEST_ENV]: "darwin" },
           stdio: ["ignore", "pipe", "pipe", "ignore", "ignore", "ignore", "ignore", lock.fd],
         },
       );

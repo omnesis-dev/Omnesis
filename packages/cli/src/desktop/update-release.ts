@@ -7,6 +7,8 @@ import { lstat, open, realpath, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { gt, valid } from "semver";
 import { z } from "zod";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { desktopPlatform, desktopText } from "./platform/index.js";
 
 const RELEASE_API = "https://api.github.com/repos/omnesis-dev/Omnesis/releases/latest";
 const RELEASE_PREFIX = "https://github.com/omnesis-dev/Omnesis/releases/download/";
@@ -45,9 +47,10 @@ export function parseDesktopUpdateRelease(
   if (!valid(currentVersion) || !/^\d+\.\d+\.\d+$/.test(version) || !valid(version))
     throw new Error("The desktop update version is invalid");
   if (!gt(version, currentVersion)) return null;
-  const name = `Omnesis-${version}-macos-${architecture}.dmg`;
+  const name = desktopPlatform.releaseArtifact(version, architecture);
   const assets = release.assets.filter((asset) => asset.name === name);
-  if (assets.length !== 1) throw new Error("This release has no unique installer for this Mac");
+  if (assets.length !== 1)
+    throw new Error(desktopText("This release has no unique installer for this Mac"));
   const asset = assets[0]!;
   if (!asset.digest || !/^sha256:[a-f0-9]{64}$/.test(asset.digest))
     throw new Error("The selected desktop installer has no SHA-256 digest");
@@ -101,7 +104,7 @@ async function artifactResponse(
   signal: AbortSignal,
   fetcher: typeof fetch,
 ) {
-  const name = `Omnesis-${release.version}-macos-${release.architecture}.dmg`;
+  const name = desktopPlatform.releaseArtifact(release.version, release.architecture);
   if (
     !/^\d+\.\d+\.\d+$/.test(release.version) ||
     !valid(release.version) ||
@@ -153,7 +156,7 @@ export async function downloadDesktopUpdate(
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== process.getuid()) ||
     (await realpath(directory)) !== resolve(directory)
   )

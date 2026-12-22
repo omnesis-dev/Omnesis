@@ -86,6 +86,7 @@ import {
   healthSchema,
   desktopSecretOptions,
 } from "./coordinator-input.js";
+import { desktopText } from "./platform/index.js";
 
 const log = createLogger("cli:desktop");
 /** How soon the app's device is looked at again while this Mac's collector is still pairing. */
@@ -98,7 +99,7 @@ const desktopStoppedState: DesktopState = {
   phase: "waiting",
   mode: "home",
   stopped: true,
-  message: "Omnesis is stopped on this Mac.",
+  message: desktopText("Omnesis is stopped on this Mac."),
 };
 /**
  * What a join that found no library needs from the computer that keeps it, which may run the app,
@@ -106,7 +107,9 @@ const desktopStoppedState: DesktopState = {
  */
 export const desktopLibraryNotFoundMessage =
   "If you already have a library, check that it’s encrypted and the computer that keeps it is signed in to the same Omnesis account.";
-const searchModelStorageMessage = `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`;
+const searchModelStorageMessage = desktopText(
+  `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`,
+);
 
 /** Native views receive verified state; credentials stay on the private bridge and scoped files. */
 export class DesktopCoordinator {
@@ -142,7 +145,7 @@ export class DesktopCoordinator {
       await this.deps.startDaemon(this.profile, undefined, signal);
     } catch (error) {
       if (signal.aborted) throw error;
-      log.warn(`This Mac's library could not be started: ${(error as Error).message}`);
+      log.warn(`This computer's library could not be started: ${(error as Error).message}`);
     }
   }
 
@@ -315,7 +318,7 @@ export class DesktopCoordinator {
             throw new Error("Finish the pending library operation before restarting collection");
           const install = await this.deps.readInstall(this.profile);
           if (!install || install.phase !== "configured")
-            throw new Error("Configure this Mac before restarting collection");
+            throw new Error(desktopText("Configure this Mac before restarting collection"));
           return await this.deps.restartCollector(this.profile, context.signal);
         }
         case "restart": {
@@ -438,7 +441,7 @@ export class DesktopCoordinator {
       return {
         phase: "error",
         mode: install.mode,
-        message: "Unlock your Mac's Keychain to protect your Omnesis library.",
+        message: desktopText("Unlock your Mac's Keychain to protect your Omnesis library."),
       };
     signal.throwIfAborted();
     if (install.mode === "joined") return this.joinedState(signal);
@@ -611,7 +614,7 @@ export class DesktopCoordinator {
         return {
           phase: "error",
           mode: "home",
-          message: "Unlock your Mac's Keychain before connecting your account.",
+          message: desktopText("Unlock your Mac's Keychain before connecting your account."),
         };
       await this.deps.startDaemon(this.profile, undefined, context.signal);
       await this.waitForHome(context.signal);
@@ -642,7 +645,7 @@ export class DesktopCoordinator {
         return {
           phase: "error",
           mode: "joined",
-          message: "Unlock your Mac's Keychain before connecting this Mac.",
+          message: desktopText("Unlock your Mac's Keychain before connecting this Mac."),
         };
     }
     const relayUrl = this.deps.relayUrl();
@@ -766,7 +769,7 @@ export class DesktopCoordinator {
         onEvent: () => {},
       });
       if (!sameLibrary(collector, interactive))
-        throw new Error("Choose the same library for this Mac's two permissions");
+        throw new Error(desktopText("Choose the same library for this Mac's two permissions"));
       await this.persist("collector", collector, context.signal);
     }
     if (!sameLibrary(collector, interactive)) throw new Error("The paired library changed");
@@ -790,11 +793,14 @@ export class DesktopCoordinator {
     if (blocked) return blocked;
     const install = await this.deps.readInstall(this.profile);
     if (!install || install.phase !== "configured" || install.mode !== "joined")
-      throw new Error("Only a Mac connected to a library elsewhere can change whether it collects");
+      throw new Error(
+        desktopText("Only a Mac connected to a library elsewhere can change whether it collects"),
+      );
     if (desktopInstallCollects(install) === collect) return this.joinedState(context.signal);
     if (collect) {
       const interactive = await this.savedPair("interactive");
-      if (!interactive) throw new Error("Connect this Mac to its library before collecting");
+      if (!interactive)
+        throw new Error(desktopText("Connect this Mac to its library before collecting"));
       const relayUrl = this.deps.relayUrl();
       if (!relayUrl) throw new Error("Account sign-in is not configured");
       const ui = desktopEnrollmentUI(context);
@@ -855,7 +861,7 @@ export class DesktopCoordinator {
       return {
         phase: "error",
         mode: "joined",
-        message: "Unlock your Mac's Keychain to protect this Mac's information.",
+        message: desktopText("Unlock your Mac's Keychain to protect this Mac's information."),
       };
     const install = await this.deps.readInstall(this.profile);
     const collecting = install ? desktopInstallCollects(install) : true;
@@ -867,7 +873,7 @@ export class DesktopCoordinator {
         mode: "joined",
         pendingSignIn: pairing ? "collector" : "interactive",
         ...(pairing?.homeName ? { homeName: pairing.homeName } : {}),
-        message: "Sign in to finish connecting this Mac to your library.",
+        message: desktopText("Sign in to finish connecting this Mac to your library."),
       };
     if (!pairing.scopes.includes("admin") || !pairing.scopes.includes("read"))
       throw new Error("Interactive permissions are incomplete");
@@ -933,7 +939,9 @@ export class DesktopCoordinator {
         encrypted: false,
         message:
           protection === "unprotected"
-            ? "The library on the computer that keeps it isn't encrypted. Turn on encrypted storage there, then connect this Mac."
+            ? desktopText(
+                "The library on the computer that keeps it isn't encrypted. Turn on encrypted storage there, then connect this Mac.",
+              )
             : "The computer that keeps your library couldn't confirm its storage is encrypted. Update Omnesis on that computer, then try again.",
       };
     }

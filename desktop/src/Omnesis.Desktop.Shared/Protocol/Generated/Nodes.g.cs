@@ -263,6 +263,8 @@ public sealed record WindowProps
 /// <summary>Primary navigation beside the pages.</summary>
 public sealed record SidebarProps
 {
+    public required string Title { get; init; }
+    public string? Subtitle { get; init; }
 }
 
 /// <summary>One destination in the sidebar.</summary>

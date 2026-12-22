@@ -15,6 +15,7 @@ import { DesktopRestoreStoreKeys } from "./restore-store-keys.js";
 import { applyDesktopRestoreTransaction } from "./restore-transaction.js";
 import { buildDesktopRestorePublication } from "./restore-publication.js";
 import { assertDesktopRestoreCapacity, desktopRestoreExpandedBytes } from "./restore-capacity.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopDataRequest } from "./data-operation-channel.js";
 
 const rootSchema = z
@@ -91,7 +92,7 @@ export async function restoreUnderDesktopDataAuthority(
       if (
         !state.isDirectory() ||
         state.isSymbolicLink() ||
-        (state.mode & 0o077) !== 0 ||
+        !ownerOnlyMode(state) ||
         (process.getuid && state.uid !== process.getuid()) ||
         (await realpath(path)) !== resolve(path)
       )

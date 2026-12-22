@@ -73,7 +73,7 @@ export const nodes = {
   }),
   sidebar: node({
     doc: "Primary navigation beside the pages.",
-    props: {},
+    props: { title: required(string), subtitle: optional(string) },
     events: {},
     slots: ["children", "footer"],
   }),

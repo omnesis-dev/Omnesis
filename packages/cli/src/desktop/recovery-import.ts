@@ -20,6 +20,8 @@ import {
 import { readDesktopInstall } from "./bootstrap.js";
 import { withDesktopKeyRecoveryAdmission } from "./recovery-import-admission.js";
 import { desktopRootIdentity, sameDesktopRoot } from "./retirement.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRecoveryImportOutcome {
@@ -69,7 +71,9 @@ export class DesktopRecoveryImportService {
     return withDesktopKeyRecoveryAdmission(this.profile, signal, async (admission) => {
       const install = await readDesktopInstall(this.profile);
       if (!install || install.phase !== "configured" || install.mode !== "home")
-        throw new Error("Restore recovery protection on the Mac that owns this library.");
+        throw new Error(
+          desktopText("Restore recovery protection on the Mac that owns this library."),
+        );
       const root = await desktopRootIdentity(this.profile);
       if (!root) throw new Error("The managed library is unavailable.");
       const candidate = await openRecoveryEnvelopeAsync(envelope, recoveryCode);
@@ -83,7 +87,7 @@ export class DesktopRecoveryImportService {
           throw new Error("The library protection changed. Start recovery again.");
       };
       const options = {
-        backend: "macos-keychain" as const,
+        backend: desktopSecretBackend,
         configDir: this.profile.configDir,
         service: this.profile.secretService,
         runCommand: async (...args: Parameters<typeof defaultSecretCommandRunner>) => {
@@ -95,16 +99,24 @@ export class DesktopRecoveryImportService {
         },
       };
       const state = await this.deps.inspect(options);
-      if (!state.store.available || !state.store.secure || state.store.backend !== "macos-keychain")
-        throw new Error("Unlock the macOS Keychain and try recovery again.");
+      if (
+        !state.store.available ||
+        !state.store.secure ||
+        state.store.backend !== desktopSecretBackend
+      )
+        throw new Error(desktopText("Unlock the macOS Keychain and try recovery again."));
       const existing = await this.deps.read(options);
       if (state.present && !state.valid)
         throw new Error(
-          "An existing Keychain entry cannot be read. Unlock your Mac; recovery will not replace it.",
+          desktopText(
+            "An existing Keychain entry cannot be read. Unlock your Mac; recovery will not replace it.",
+          ),
         );
       if (existing !== null && existing !== candidate)
         throw new Error(
-          "This Mac already has a different library key. Recovery will not replace it.",
+          desktopText(
+            "This Mac already has a different library key. Recovery will not replace it.",
+          ),
         );
       const currentRoot = await desktopRootIdentity(this.profile);
       if (!currentRoot || !sameDesktopRoot(root, currentRoot))
@@ -120,7 +132,7 @@ export class DesktopRecoveryImportService {
       // Insertion is the commit point. Finish the required-encryption mirrors
       // even if cancellation arrives afterward; never roll back a recovered key.
       if ((await this.deps.read(options)) !== candidate)
-        throw new Error("The recovered Keychain entry could not be confirmed.");
+        throw new Error(desktopText("The recovered Keychain entry could not be confirmed."));
       await this.markers(candidate);
       for (const kind of markerKinds) {
         await assertMutation();
@@ -144,7 +156,7 @@ export class DesktopRecoveryImportService {
       if (
         !parent.isDirectory() ||
         parent.isSymbolicLink() ||
-        (parent.mode & 0o077) !== 0 ||
+        !ownerOnlyMode(parent) ||
         (process.getuid && parent.uid !== process.getuid()) ||
         (await realpath(dirname(path))) !== resolve(dirname(path))
       )
@@ -161,7 +173,7 @@ export class DesktopRecoveryImportService {
           !info.isFile() ||
           info.nlink !== 1 ||
           info.size > 4096 ||
-          (info.mode & 0o077) !== 0 ||
+          !ownerOnlyMode(info) ||
           (process.getuid && info.uid !== process.getuid())
         )
           throw new Error("The library protection file is unsafe.");

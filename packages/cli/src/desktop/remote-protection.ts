@@ -8,6 +8,7 @@ import { ownedProcessCleanupReceipt, readSecretTextFile } from "@omnesis/core";
 import { readPairedDeviceFile } from "@omnesis/cloud-relay";
 import { desktopEnvironment, type DesktopProfile } from "./environment.js";
 import { publishDesktopHint } from "./publication.js";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopSessionTransport } from "./coordinator-runtime.js";
 import type { DesktopPairing } from "./enrollment.js";
 
@@ -92,7 +93,7 @@ export async function probeDesktopRemoteHealth(
 ): Promise<unknown> {
   const connection = await openCollectorProtection(profile, signal);
   if (!connection)
-    throw new Error("Connect this Mac to its protected home library before updating");
+    throw new Error(desktopText("Connect this Mac to its protected home library before updating"));
   try {
     const base = pairedBase(connection.transport);
     const live = await requestPaired(base, connection.pairing, "/health", signal);
@@ -146,7 +147,7 @@ async function openCollectorProtection(profile: DesktopProfile, signal: AbortSig
   const options = {
     configDir: profile.configDir,
     service: profile.secretService,
-    backend: "macos-keychain" as const,
+    backend: desktopSecretBackend,
   };
   const pairing = await readPairedDeviceFile(
     join(profile.configDir, "cloud-relay", "collector-device.json"),

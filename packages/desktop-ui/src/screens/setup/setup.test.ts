@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { openTestApp } from "../../testing/harness.js";
+import type { App } from "../../app/app.js";
+import type { LifecycleState } from "../../app/lifecycle.js";
+
+const accountRequired: LifecycleState = {
+  phase: "accountRequired",
+  mode: "home",
+  signup: { policy: "invite", acmeTermsUrl: "https://example.com/terms" },
+};
+
+let opened: App | undefined;
+async function open(...parameters: Parameters<typeof openTestApp>) {
+  const harness = await openTestApp(...parameters);
+  opened = harness.app;
+  return harness;
+}
+
+afterEach(async () => {
+  await opened?.close();
+  opened = undefined;
+  vi.useRealTimers();
+});
+
+describe("setup", () => {
+  it("creates a library here, in a folder the owner chose", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    expect(ui.page.props.title).toBe("Welcome to Omnesis");
+    await ui.act("create-library");
+    expect(ui.page.props.title).toBe("Where should your library live?");
+    ui.results.set("pickFolder", ["/media/archive"]);
+    await ui.act("library-choose-folder");
+    expect(ui.get("library-location").props.subtitle).toContain("/media/archive");
+    lifecycle.answers.set("prepare", () => (lifecycle.state = accountRequired));
+    await ui.act("use-this-computer");
+    expect(lifecycle.requests).toEqual([{ command: "prepare", params: { mode: "home" } }]);
+    expect(ui.page.props.title).toBe("Create your Omnesis account");
+  });
+
+  it("keeps the location when the chosen folder is refused", async () => {
+    const { ui } = await open({ phase: "welcome" });
+    await ui.act("create-library");
+    ui.results.set("pickFolder", ["/refused"]);
+    await ui.act("library-choose-folder");
+    expect(ui.get("library-location-refused").props.message).toContain("hasn’t changed");
+    await ui.act("library-location-refused", "choose", "ok");
+    expect(ui.find("library-location-refused")).toBeUndefined();
+    expect(ui.get("library-location").props.subtitle).toContain("Your home folder");
+  });
+
+  it("needs the terms before connecting, and sends the invitation without stray line breaks", async () => {
+    const { ui, lifecycle } = await open(accountRequired);
+    expect(ui.get("connect-account").props.disabled).toBe(true);
+    await ui.act("invitation-code", "change", "INVITE-1\n");
+    expect(ui.get("invitation-code").props.value).toBe("INVITE-1");
+    await ui.act("account-terms", "change", true);
+    await ui.act("connect-account");
+    expect(lifecycle.requests.at(-1)).toEqual({
+      command: "connect",
+      params: { intent: "create", termsAccepted: true, invite: "INVITE-1" },
+    });
+  });
+
+  it("offers no new account while sign-up is closed", async () => {
+    const { ui, lifecycle } = await open({
+      ...accountRequired,
+      signup: { policy: "closed", acmeTermsUrl: "https://example.com/terms" },
+    });
+    expect(ui.find("account-intent-switch")).toBeUndefined();
+    expect(ui.find("invitation-code")).toBeUndefined();
+    await ui.act("account-terms", "change", true);
+    await ui.act("connect-account");
+    expect(lifecycle.requests.at(-1)?.params).toMatchObject({ intent: "existing" });
+  });
+
+  it("joins in two approvals and opens each sign-in page once", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    await ui.act("find-library");
+    let finish: ((state: LifecycleState) => void) | undefined;
+    lifecycle.answers.set("connect", () => new Promise((resolve) => (finish = resolve)));
+    await ui.act("join-sign-in");
+    expect(lifecycle.requests.at(-1)?.params).toEqual({ intent: "existing", collect: true });
+    const report = {
+      id: "a",
+      kind: "accountConnect",
+      intent: "find",
+      role: "interactive",
+      stage: "signIn",
+      url: "https://example.com/sign-in",
+    };
+    lifecycle.raise(report);
+    lifecycle.raise(report);
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Step 1 of 2 · Approve library access");
+    expect(ui.calls.filter(({ method }) => method === "openUrl")).toHaveLength(1);
+    lifecycle.raise({ id: "a", kind: "ended" });
+    lifecycle.raise({ ...report, id: "b", role: "collector" });
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Step 2 of 2 · Approve background collection");
+    await ui.act("account-step-reopen");
+    expect(ui.calls.filter(({ method }) => method === "openUrl")).toHaveLength(3);
+    finish!({ phase: "waiting", mode: "joined" });
+    lifecycle.raise({ id: "b", kind: "ended" });
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Looking for your library");
+  });
+
+  it("returns to the choice when the owner cancels the sign-in", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    await ui.act("find-library");
+    lifecycle.answers.set("connect", () => new Promise(() => {}));
+    await ui.act("join-sign-in");
+    const report = { id: "a", kind: "accountConnect", intent: "find", stage: "starting" };
+    lifecycle.raise(report);
+    await ui.settle();
+    await ui.act("account-step-cancel");
+    expect(lifecycle.requests.at(-1)?.command).toBe("cancel");
+    lifecycle.raise(report);
+    await ui.settle();
+    expect(ui.find("account-steps")).toBeUndefined();
+    expect(ui.find("join-choice")).toBeDefined();
+  });
+
+  it("refuses a sign-in page that is not served over HTTPS", async () => {
+    const { ui, lifecycle } = await open(accountRequired);
+    lifecycle.raise({
+      id: "a",
+      kind: "accountConnect",
+      intent: "create",
+      stage: "signIn",
+      url: "http://example.com/",
+    });
+    await ui.settle();
+    expect(ui.calls.some(({ method }) => method === "openUrl")).toBe(false);
+    expect(ui.get("runtime-error").props.title).toContain("invalid sign-in step");
+  });
+
+  it("asks the owner to compare codes and passes the answer on", async () => {
+    const { ui, lifecycle } = await open({ phase: "waiting", mode: "joined" });
+    lifecycle.raise({ id: "q", kind: "compareCode", code: "4821" });
+    await ui.settle();
+    expect(ui.get("comparison-code").props.text).toBe("4821");
+    await ui.act("runtime-prompt-approve");
+    expect(lifecycle.requests.at(-1)).toEqual({
+      command: "respond",
+      params: { interactionId: "q", value: "approve" },
+    });
+    expect(ui.find("comparison-code")).toBeUndefined();
+  });
+
+  it("shows download progress in the owner's format", async () => {
+    const { ui } = await open({
+      phase: "preparing",
+      mode: "home",
+      searchModel: { state: "downloading", downloadedBytes: 150e6, totalBytes: 600e6 },
+    });
+    expect(ui.get("search-download").props).toMatchObject({
+      value: 0.25,
+      detail: "150 MB of 600 MB",
+    });
+  });
+
+  it("names the computer as its system does", async () => {
+    const { ui } = await open({ phase: "waiting", mode: "home" }, { platform: "windows" });
+    expect(ui.text()).toContain("on this PC");
+    expect(ui.text()).not.toMatch(/Mac|this computer/);
+  });
+
+  it("opens no library whose encryption is not confirmed", async () => {
+    const connection = { url: "https://localhost:1", token: "t" };
+    const { ui, app } = await open({ phase: "ready", mode: "home", encrypted: false, connection });
+    expect(app.session.library).toBeUndefined();
+    expect(ui.page.props.title).toBe("Checking your library");
+  });
+});

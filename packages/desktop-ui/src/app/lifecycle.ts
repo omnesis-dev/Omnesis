@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { z } from "zod";
+
+const connection = z.object({
+  url: z.string(),
+  token: z.string(),
+  certificatePEM: z.string().optional(),
+  deviceId: z.string().optional(),
+  collectorDeviceId: z.string().optional(),
+});
+const admission = z.object({
+  state: z.string(),
+  message: z.string().optional(),
+  validUntil: z.number().optional(),
+});
+
+/** What the lifecycle reports about Omnesis on this computer. */
+export const lifecycleState = z.object({
+  installationId: z.string().optional(),
+  homeName: z.string().optional(),
+  separateLibrary: z.boolean().optional(),
+  commandLineSetup: z.boolean().optional(),
+  pendingSignIn: z.string().optional(),
+  phase: z.enum([
+    "welcome",
+    "accountRequired",
+    "chooseHome",
+    "preparing",
+    "ready",
+    "waiting",
+    "error",
+  ]),
+  mode: z.enum(["home", "joined"]).optional(),
+  message: z.string().optional(),
+  connection: connection.optional(),
+  pairingRepairRequired: z.boolean().optional(),
+  encrypted: z.boolean().optional(),
+  signup: z
+    .object({ policy: z.string().optional(), acmeTermsUrl: z.string().optional() })
+    .optional(),
+  searchModel: z
+    .object({
+      state: z.string(),
+      downloadedBytes: z.number().optional(),
+      totalBytes: z.number().optional(),
+    })
+    .optional(),
+  storageAdmission: admission.optional(),
+  remoteRoute: admission.optional(),
+  retired: z.boolean().optional(),
+  retirement: z.object({ mode: z.string(), phase: z.string() }).optional(),
+  stopped: z.boolean().optional(),
+  pending: z.string().optional(),
+  collecting: z.boolean().optional(),
+});
+export type LifecycleState = z.infer<typeof lifecycleState>;
+export type LibraryConnection = z.infer<typeof connection>;
+
+/** A question or a report of an operation under way. */
+export const lifecycleInteraction = z.looseObject({
+  id: z.string(),
+  kind: z.string(),
+  url: z.string().optional(),
+  code: z.string().optional(),
+  role: z.string().optional(),
+  message: z.string().optional(),
+  choices: z
+    .array(z.object({ id: z.string(), name: z.string(), online: z.boolean().optional() }))
+    .optional(),
+});
+export type LifecycleInteraction = z.infer<typeof lifecycleInteraction>;
+
+export class LifecycleError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Where a new library would be kept. */
+export interface LibraryLocation {
+  readonly path: string;
+  readonly isDefault: boolean;
+  /** Setup has started there, so it can no longer change. */
+  readonly fixed: boolean;
+  readonly freeBytes?: number;
+}
+
+/** Runs and supervises Omnesis on this computer. Commands other than answers run one at a time. */
+export interface Lifecycle {
+  request(command: string, params?: Record<string, unknown>): Promise<unknown>;
+  onInteraction(listener: (interaction: LifecycleInteraction) => void): () => void;
+  location(): Promise<LibraryLocation>;
+  /** Null returns to the default. Throws when the folder cannot hold a library. */
+  setLocation(folder: string | null): Promise<LibraryLocation>;
+  close(): Promise<void>;
+}
+
+/** Opening a library needs verified encryption here and where the library is kept. */
+export const canOpenLibrary = (state: LifecycleState): boolean =>
+  state.retired !== true &&
+  state.phase === "ready" &&
+  state.connection !== undefined &&
+  state.encrypted === true &&
+  state.mode !== undefined;
+
+export const waitsForLocalLibrary = (state: LifecycleState): boolean =>
+  state.phase === "waiting" && state.mode === "home" && !state.retired && !state.stopped;
+
+export const usesLibraryOnly = (state: LifecycleState): boolean =>
+  state.mode === "joined" && state.collecting === false;
+
+export const needsPairingRepair = (state: LifecycleState): boolean =>
+  state.phase === "error" && state.mode === "joined" && state.pairingRepairRequired === true;
+
+/** The certificate terms, when the address is one a browser should open. */
+export function termsUrl(state: LifecycleState): string | undefined {
+  const text = state.signup?.acmeTermsUrl;
+  return text !== undefined && isSecureUrl(text) ? text : undefined;
+}
+
+export function isSecureUrl(text: string): boolean {
+  const url = URL.parse(text);
+  return url?.protocol === "https:" && url.hostname !== "" && !url.username && !url.password;
+}

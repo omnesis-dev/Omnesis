@@ -3,12 +3,17 @@
 
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import {
   desktopProfileForGeneration,
   readDesktopGeneration,
   selectedDesktopDirectory,
 } from "./generation.js";
+import {
+  desktopPlatform,
+  desktopPlatformTestEnvironment,
+  desktopSecretBackend,
+} from "./platform/index.js";
 
 const inheritedCredentialKeys = new Set([
   "NODE_OPTIONS",
@@ -45,8 +50,11 @@ export interface DesktopProfile {
 }
 
 /** The native application never adopts the ordinary CLI's mutable state. */
-export function desktopProfile(home: string = homedir()): DesktopProfile {
-  const anchor = resolve(home, "Library", "Application Support", "Omnesis Desktop");
+export function desktopProfile(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+): DesktopProfile {
+  const anchor = desktopPlatform.supportDirectory(home, env);
   const configDir = selectedDesktopDirectory(anchor);
   const profile = desktopProfileForGeneration(
     configDir,
@@ -93,7 +101,7 @@ export function desktopEnvironment(
       ),
     ].join(delimiter),
     OMNESIS_CONFIG_DIR: profile.configDir,
-    OMNESIS_SECRET_STORE: "macos-keychain",
+    OMNESIS_SECRET_STORE: desktopSecretBackend,
     OMNESIS_SECRET_SERVICE: profile.secretService,
     OMNESIS_SERVICE_INSTANCE: profile.instance,
     OMNESIS_BIND: "127.0.0.1",
@@ -105,6 +113,7 @@ export function desktopEnvironment(
     // Never advertise the loopback listener. Only the owned home gateway can
     // announce its separate private listener after the account is linked.
     OMNESIS_MDNS_DISABLE: "1",
+    ...desktopPlatformTestEnvironment,
   };
 }
 
@@ -124,16 +133,23 @@ export function desktopDataOperationEnvironment(
 
 const desktopLogNames = new Set(["bridge.log", "background.log", "gateway.log", "collector.log"]);
 
-/** The native app's private log directory, mirroring `DesktopRuntimeEnvironment.logDirectory`. */
-export function desktopLogDirectory(home: string = homedir()): string {
-  return resolve(home, "Library", "Logs", "Omnesis Desktop");
+/** The native app's private log directory; on macOS it mirrors `DesktopRuntimeEnvironment.logDirectory`. */
+export function desktopLogDirectory(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return desktopPlatform.logDirectory(home, env);
 }
 
 /** Mirrors `DesktopRuntimeEnvironment.isPrivateLog` in the native app. */
-export function isDesktopPrivateLog(path: string | undefined, home: string = homedir()): boolean {
+export function isDesktopPrivateLog(
+  path: string | undefined,
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   return (
     path !== undefined &&
-    dirname(path) === desktopLogDirectory(home) &&
+    dirname(path) === desktopLogDirectory(home, env) &&
     desktopLogNames.has(basename(path))
   );
 }
@@ -145,7 +161,7 @@ export function desktopComponentLog(
   home: string = homedir(),
 ): { OMNESIS_LOG_FILE?: string } {
   const log = parent.OMNESIS_LOG_FILE;
-  return isDesktopPrivateLog(log, home)
+  return isDesktopPrivateLog(log, home, parent)
     ? { OMNESIS_LOG_FILE: join(dirname(log!), `${component}.log`) }
     : {};
 }
@@ -154,10 +170,12 @@ export function initializeDesktopEnvironment(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
 ): DesktopProfile {
-  const profile = desktopProfile(home);
+  const profile = desktopProfile(home, env);
   const isolated = desktopEnvironment(profile, env);
   // The native app names a private log; no other inherited Omnesis setting survives.
-  const log = isDesktopPrivateLog(env.OMNESIS_LOG_FILE, home) ? env.OMNESIS_LOG_FILE : undefined;
+  const log = isDesktopPrivateLog(env.OMNESIS_LOG_FILE, home, env)
+    ? env.OMNESIS_LOG_FILE
+    : undefined;
   for (const key of Object.keys(env)) {
     if (inheritedAuthority(key)) delete env[key];
   }

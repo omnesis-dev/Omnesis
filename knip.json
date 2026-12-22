@@ -206,7 +206,7 @@
       ]
     },
     "packages/desktop-ui": {
-      "entry": ["src/**/*.test.ts", "scripts/generate-protocol.ts"]
+      "entry": ["src/**/*.test.ts", "scripts/generate-protocol.ts", "scripts/gallery.ts"]
     },
     "packages/watch": {
       "entry": ["src/**/*.test.ts", "universes/*/_build/*.mjs", "scripts/*.ts"]

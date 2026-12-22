@@ -8,6 +8,7 @@ import { readDesktopInstall, type DesktopInstall } from "./bootstrap.js";
 import { desktopPairPath } from "./coordinator-input.js";
 import { desktopJournalPath } from "./profile.js";
 import { withDesktopPublication } from "./publication.js";
+import { desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 /**
@@ -37,7 +38,9 @@ export async function setDesktopCollecting(
   return withDesktopPublication(profile, signal, async () => {
     const journal = await readDesktopInstall(profile);
     if (!journal || journal.mode !== "joined")
-      throw new Error("Only a Mac connected to a library elsewhere can change whether it collects");
+      throw new Error(
+        desktopText("Only a Mac connected to a library elsewhere can change whether it collects"),
+      );
     if (!collect)
       for (const path of desktopCollectorIdentityFiles(profile)) await rm(path, { force: true });
     const { collect: _previous, ...rest } = journal;

@@ -26,6 +26,7 @@ import {
   writeDesktopRetirement,
   type DesktopRetirement,
 } from "./retirement.js";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRemovalPlan {
@@ -61,12 +62,13 @@ const defaults: DesktopRemovalDependencies = {
   readInstall: readDesktopInstall,
   stopDaemon: stopDesktopDaemon,
   lock: acquireGatewayLock,
-  removeData: (profile) => rm(profile.configDir, { recursive: true, force: true }),
+  removeData: (profile) =>
+    rm(profile.configDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   purge: async (profile) => {
     await purgeDesktopCodexKeyring(profile);
     return purgeConfigDirKeyring(homedir(), profile.configDir, undefined, {
       service: profile.secretService,
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
       exclusiveService: true,
     });
   },
@@ -87,7 +89,7 @@ export async function previewDesktopRemoval(
       available: false,
       mode,
       confirmationId: null,
-      summary: "This Mac has no managed Omnesis installation to remove.",
+      summary: desktopText("This Mac has no managed Omnesis installation to remove."),
       dataKept: true,
       keyKept: true,
     };
@@ -102,8 +104,12 @@ export async function previewDesktopRemoval(
     mode,
     confirmationId: confirmation(profile, mode, state),
     summary: options.eraseData
-      ? "Stop Omnesis on this Mac and erase its library, saved connections and local copies. Your original sources stay where they are."
-      : "Stop Omnesis on this Mac and keep its library and saved connections for a later installation.",
+      ? desktopText(
+          "Stop Omnesis on this Mac and erase its library, saved connections and local copies. Your original sources stay where they are.",
+        )
+      : desktopText(
+          "Stop Omnesis on this Mac and keep its library and saved connections for a later installation.",
+        ),
     dataKept: !options.eraseData,
     keyKept: !options.eraseData,
   };

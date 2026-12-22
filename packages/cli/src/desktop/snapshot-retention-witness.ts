@@ -7,6 +7,7 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { desktopSnapshotStagingPath, snapshotDirectoryIdentity } from "./snapshot-owner.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopSnapshotWitness } from "./snapshot-retention-record.js";
 
@@ -39,7 +40,7 @@ export async function captureDesktopSnapshotWitness(
     if (
       !before.isFile() ||
       before.nlink !== 1n ||
-      (before.mode & 0o077n) !== 0n ||
+      !ownerOnlyMode(before) ||
       (process.getuid && before.uid !== BigInt(process.getuid())) ||
       before.size < 1n ||
       before.size > BigInt(limit)

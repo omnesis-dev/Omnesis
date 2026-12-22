@@ -16,7 +16,7 @@ import {
 } from "@omnesis/core";
 import { SETUP_RECORD } from "../setup/journal.js";
 import { planServices, withSetupLease } from "../setup/plan.js";
-import { selectedDesktopDirectory } from "./generation.js";
+import { currentDesktopLibrary } from "./generation.js";
 import { readDesktopDeclaration } from "./managed-installation.js";
 import { desktopJournalPath, recommendDesktopResources, type DesktopProfile } from "./profile.js";
 import {
@@ -24,6 +24,8 @@ import {
   certifyFreshDesktopProcessAuthority,
 } from "./process-authority.js";
 import { assertDesktopMutationAllowed } from "./update-admission.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 
 /** Free space the desktop keeps on its volume before it pauses ingestion and indexing. */
 export const DESKTOP_MIN_FREE_DISK_MB = 5120;
@@ -81,8 +83,7 @@ async function ensureInstallDirectory(profile: DesktopProfile, path: string): Pr
   } else {
     if (
       profile.localSupportDir &&
-      selectedDesktopDirectory(join(profile.localSupportDir, "Omnesis Desktop")) !==
-        profile.configDir
+      currentDesktopLibrary(profile.localSupportDir) !== profile.configDir
     )
       throw new Error("The selected library location changed");
     // Never recreate missing mount ancestors on the boot volume.
@@ -147,7 +148,9 @@ async function prepareLockedInstall(
   await assertDesktopProcessAuthority(profile);
   if (journal.mode !== options.mode) {
     throw new Error(
-      "This Mac already has a different role; changing the library's home is unavailable",
+      desktopText(
+        "This Mac already has a different role; changing the library's home is unavailable",
+      ),
     );
   }
 
@@ -155,7 +158,7 @@ async function prepareLockedInstall(
   // is a recovery state, never permission to boot a plaintext replacement.
   signal.throwIfAborted();
   const keyOptions = {
-    backend: "macos-keychain" as const,
+    backend: desktopSecretBackend,
     service: profile.secretService,
     configDir: profile.configDir,
   };
@@ -165,8 +168,8 @@ async function prepareLockedInstall(
     !storageEncryptionRequired(profile.configDir)
       ? await dependencies.ensureInstallRootKey(keyOptions)
       : await dependencies.inspectInstallRootKey(keyOptions);
-  if (!key.valid || !key.store.secure || key.store.backend !== "macos-keychain") {
-    throw new Error("Unlock the macOS Keychain to protect your Omnesis library");
+  if (!key.valid || !key.store.secure || key.store.backend !== desktopSecretBackend) {
+    throw new Error(desktopText("Unlock the macOS Keychain to protect your Omnesis library"));
   }
   signal.throwIfAborted();
   await dependencies.markSecretFileEncryptionRequired(profile.configDir, keyOptions);
@@ -249,7 +252,7 @@ async function assertOwnedDirectory(path: string): Promise<void> {
   if (
     !stat.isDirectory() ||
     (await realpath(path)) !== resolve(path) ||
-    (stat.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(stat) ||
     (process.getuid && stat.uid !== process.getuid())
   ) {
     throw new Error(
@@ -263,7 +266,7 @@ async function assertPrivateFile(path: string): Promise<void> {
   if (
     !stat.isFile() ||
     stat.nlink !== 1 ||
-    (stat.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(stat) ||
     (process.getuid && stat.uid !== process.getuid())
   ) {
     throw new Error("The desktop installation record is not a private regular file");

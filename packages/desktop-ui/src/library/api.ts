@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { Agent, request, type RequestOptions } from "node:https";
+import type { IncomingMessage } from "node:http";
+import type { z } from "zod";
+import type { LibraryConnection } from "../app/lifecycle.js";
+
+export class LibraryRefusal extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | undefined,
+    message: string,
+    readonly body: unknown,
+  ) {
+    super(message);
+  }
+}
+
+export interface LibraryRequest {
+  readonly body?: unknown;
+  readonly signal?: AbortSignal;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly timeoutMs?: number;
+}
+
+export interface LibraryEvent {
+  readonly event: string;
+  readonly data: string;
+  readonly id?: string;
+}
+
+const REQUEST_TIMEOUT_MS = 70_000;
+const MAX_JSON_BYTES = 32 * 1024 * 1024;
+
+/** One path segment or query value. "." and ".." would name another path, so they are refused. */
+export function pathPart(value: string): string {
+  if (value === "" || value === "." || value === "..") {
+    throw new Error("That item can’t be reached by its name.");
+  }
+  return encodeURIComponent(value);
+}
+
+/** Builds a query string from the values that are present. */
+export function query(
+  values: Readonly<Record<string, string | number | boolean | undefined>>,
+): string {
+  const parameters = new URLSearchParams();
+  for (const [name, value] of Object.entries(values)) {
+    if (value !== undefined) parameters.set(name, String(value));
+  }
+  const text = parameters.toString();
+  return text ? `?${text}` : "";
+}
+
+/**
+ * Requests to the library this computer is connected to. The connection's certificate is the only
+ * one trusted, and no request can leave the library's own address, so its credential never can.
+ * Closing it ends every request that is still running.
+ */
+export class LibraryApi {
+  readonly connection: LibraryConnection;
+  readonly #origin: URL;
+  readonly #agent: Agent;
+  readonly #closed = new AbortController();
+
+  constructor(connection: LibraryConnection) {
+    const origin = new URL(connection.url);
+    if (origin.protocol !== "https:") {
+      throw new Error("Omnesis requires an encrypted connection to your library.");
+    }
+    if (origin.username || origin.password || origin.search || origin.hash) {
+      throw new Error("Omnesis received an invalid library address.");
+    }
+    this.connection = connection;
+    this.#origin = origin;
+    this.#agent = new Agent({
+      keepAlive: true,
+      ...(connection.certificatePEM ? { ca: connection.certificatePEM } : {}),
+    });
+  }
+
+  get signal(): AbortSignal {
+    return this.#closed.signal;
+  }
+
+  close(): void {
+    this.#closed.abort();
+    this.#agent.destroy();
+  }
+
+  async json<T extends z.ZodType>(
+    method: string,
+    path: string,
+    schema: T,
+    options: LibraryRequest = {},
+  ): Promise<z.output<T>> {
+    const response = await this.#open(method, path, "application/json", options);
+    return schema.parse(JSON.parse((await readAll(response, MAX_JSON_BYTES)).toString("utf8")));
+  }
+
+  /** For a change whose answer carries nothing the caller needs. */
+  async send(method: string, path: string, options: LibraryRequest = {}): Promise<void> {
+    (await this.#open(method, path, "application/json", options)).resume();
+  }
+
+  async file(
+    path: string,
+    options: LibraryRequest & { readonly maxBytes?: number } = {},
+  ): Promise<{ mime: string; data: Buffer; name: string | undefined }> {
+    const response = await this.#open("GET", path, "*/*", options);
+    const mime = (response.headers["content-type"] ?? "application/octet-stream").split(";")[0]!;
+    const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(
+      response.headers["content-disposition"] ?? "",
+    )?.[1];
+    return {
+      mime,
+      data: await readAll(response, options.maxBytes ?? MAX_JSON_BYTES),
+      name: name === undefined ? undefined : decodeURIComponent(name),
+    };
+  }
+
+  /** The raw answer, for a download written straight to disk. */
+  download(path: string, options: LibraryRequest = {}): Promise<IncomingMessage> {
+    return this.#open("GET", path, "*/*", options);
+  }
+
+  /** Server-sent events until the library ends the stream or the signal aborts. */
+  async *events(
+    method: string,
+    path: string,
+    options: LibraryRequest = {},
+  ): AsyncGenerator<LibraryEvent> {
+    const response = await this.#open(method, path, "text/event-stream", options);
+    response.setEncoding("utf8");
+    let pending = "";
+    let event = "message";
+    let id: string | undefined;
+    let data: string[] = [];
+    for await (const chunk of response as AsyncIterable<string>) {
+      pending += chunk;
+      let end: number;
+      while ((end = pending.indexOf("\n")) >= 0) {
+        const line = pending.slice(0, end).replace(/\r$/, "");
+        pending = pending.slice(end + 1);
+        if (line === "") {
+          if (data.length > 0) yield { event, data: data.join("\n"), ...(id ? { id } : {}) };
+          event = "message";
+          data = [];
+          continue;
+        }
+        const colon = line.indexOf(":");
+        if (colon === 0) continue;
+        const field = colon < 0 ? line : line.slice(0, colon);
+        const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
+        if (field === "event") event = value;
+        else if (field === "data") data.push(value);
+        else if (field === "id") id = value;
+      }
+    }
+  }
+
+  #open(
+    method: string,
+    path: string,
+    accept: string,
+    options: LibraryRequest,
+  ): Promise<IncomingMessage> {
+    const url = new URL(path, this.#origin);
+    if (!path.startsWith("/") || url.origin !== this.#origin.origin) {
+      return Promise.reject(new Error("Omnesis received an invalid request path."));
+    }
+    const binary = options.body instanceof Uint8Array;
+    const body =
+      options.body === undefined
+        ? undefined
+        : binary
+          ? Buffer.from(options.body as Uint8Array)
+          : Buffer.from(JSON.stringify(options.body));
+    const signal = AbortSignal.any([
+      this.#closed.signal,
+      ...(options.signal ? [options.signal] : []),
+    ]);
+    const settings: RequestOptions = {
+      method,
+      agent: this.#agent,
+      signal,
+      headers: {
+        authorization: `Bearer ${this.connection.token}`,
+        accept,
+        ...(body
+          ? {
+              "content-type": binary ? "application/octet-stream" : "application/json",
+              "content-length": body.length,
+            }
+          : {}),
+        ...options.headers,
+      },
+    };
+    return new Promise((resolve, reject) => {
+      const outgoing = request(url, settings, (response) => {
+        outgoing.setTimeout(0);
+        const status = response.statusCode ?? 0;
+        if (status >= 200 && status < 300) {
+          resolve(response);
+          return;
+        }
+        readAll(response, 1024 * 1024).then((data) => {
+          let refusal: { error?: unknown; code?: unknown } = {};
+          try {
+            refusal = JSON.parse(data.toString("utf8")) as typeof refusal;
+          } catch {
+            // The status says enough.
+          }
+          const message =
+            typeof refusal.error === "string"
+              ? refusal.error
+              : `Omnesis could not complete this request (${status}).`;
+          const code = typeof refusal.code === "string" ? refusal.code : undefined;
+          reject(new LibraryRefusal(status, code, message, refusal));
+        }, reject);
+      });
+      // Applies until the answer starts; a stream may then stay quiet for as long as it likes.
+      outgoing.setTimeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS, () =>
+        outgoing.destroy(new Error("Your library took too long to answer. Try again.")),
+      );
+      outgoing.on("error", reject);
+      outgoing.end(body);
+    });
+  }
+}
+
+async function readAll(response: IncomingMessage, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of response as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > limit) {
+      response.destroy();
+      throw new Error("The answer from your library is too large.");
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** True when an error only says that the caller stopped waiting. */
+export const isAbort = (error: unknown): boolean =>
+  error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");

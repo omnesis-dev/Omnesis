@@ -23,6 +23,7 @@ import { desktopUpdateSnapshotPath, verifyDesktopUpdateSnapshot } from "./update
 import { desktopSnapshotStagingPath, snapshotDirectoryIdentity } from "./snapshot-owner.js";
 import { desktopRuntimeEpoch, type DesktopUpdateState } from "./update-state.js";
 import { runDesktopSnapshotReservation } from "./snapshot-retention-native.js";
+import { ownerOnlyMode, syncDirectory } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRetainedSnapshotSummary {
@@ -284,7 +285,7 @@ async function snapshotDirectory(profile: DesktopProfile, id: string) {
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077n) !== 0n ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== BigInt(process.getuid())) ||
     (await realpath(path)) !== resolve(path)
   )
@@ -309,15 +310,7 @@ async function discardEmptyStagingDirectory(profile: DesktopProfile, id: string)
   }
   if (!empty) return true;
   await rmdir(path);
-  const parent = await open(
-    dirname(path),
-    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-  );
-  try {
-    await parent.sync();
-  } finally {
-    await parent.close();
-  }
+  await syncDirectory(dirname(path));
   return false;
 }
 function assertRoot(

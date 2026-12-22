@@ -208,7 +208,7 @@ test("home waits for account and encrypted readiness, then drains only its child
   expect(f.children.map((child) => child.component)).toEqual(["gateway"]);
   expect(f.children[0]!.env.OMNESIS_BIND).toBe("127.0.0.1");
   expect(f.children[0]!.env.OMNESIS_DESKTOP_LAN).toBe(
-    process.platform === "darwin" && process.env.OMNESIS_RUNTIME_MODE !== "test" ? "1" : undefined,
+    process.env.OMNESIS_RUNTIME_MODE !== "test" ? "1" : undefined,
   );
   // What the app owns is declared before the gateway it launches starts.
   expect(f.deps.declareManaged).toHaveBeenCalledWith(f.profile);

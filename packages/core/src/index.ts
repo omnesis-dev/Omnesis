@@ -689,7 +689,10 @@ export {
   SecretStoreUnavailableError,
   PassphraseMismatchError,
   createSecretStore,
-  confirmMacosKeychainEntriesAbsent,
+  confirmOsSecretEntriesAbsent,
+  isOsSecretStoreBackend,
+  managedSecretStoreBackend,
+  OS_SECRET_STORE_BACKENDS,
   parseSecretStoreBackend,
   defaultSecretCommandRunner,
   resolveSecretStoreService,
@@ -704,6 +707,8 @@ export {
 } from "./secret-store.js";
 export type {
   SecretStoreBackend,
+  OsSecretStoreBackend,
+  SecretEntryLayout,
   ResolvedSecretStoreBackend,
   SecretStoreStatus,
   SecretStore,

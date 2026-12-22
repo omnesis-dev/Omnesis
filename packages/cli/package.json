@@ -15,6 +15,7 @@
     "@omnesis/collector": "*",
     "@omnesis/config": "*",
     "@omnesis/core": "*",
+    "@omnesis/desktop-ui": "*",
     "@omnesis/eval": "*",
     "@omnesis/gateway": "*",
     "@omnesis/gateway-client": "*",

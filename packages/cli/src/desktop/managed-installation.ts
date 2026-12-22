@@ -12,6 +12,7 @@ import {
   managedInstallationSchema,
   type ManagedInstallation,
 } from "@omnesis/core";
+import { desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 const log = createLogger("cli:desktop:managed-installation");
@@ -23,7 +24,7 @@ const log = createLogger("cli:desktop:managed-installation");
 export const DESKTOP_MANAGER_ID = "omnesis-desktop";
 
 /** How the gateway, the CLI and clients that do not know `DESKTOP_MANAGER_ID` name the app. */
-export const DESKTOP_MANAGER = "the Omnesis app on this Mac";
+export const DESKTOP_MANAGER = desktopText("the Omnesis app on this Mac");
 
 /** The devices the app runs a home library through, once it knows them. */
 export interface DesktopManagedDevices {
@@ -82,8 +83,7 @@ export async function readDesktopDeclaration(
     if (
       info.isFile() &&
       info.nlink === 1 &&
-      info.uid === process.getuid?.() &&
-      (info.mode & 0o022) === 0 &&
+      (!process.getuid || (info.uid === process.getuid() && (info.mode & 0o022) === 0)) &&
       info.size <= 64 * 1024
     ) {
       const bytes = Buffer.alloc(info.size + 1);
@@ -214,6 +214,6 @@ export async function declareDesktopManagedDevices(
   });
   if (!written) return;
   log.info(
-    `This Mac's library now keeps the app's device ${devices.appDeviceId} and collector ${devices.collectorDeviceId} paired`,
+    `This computer's library now keeps the app's device ${devices.appDeviceId} and collector ${devices.collectorDeviceId} paired`,
   );
 }

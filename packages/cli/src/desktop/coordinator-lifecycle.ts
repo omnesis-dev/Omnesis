@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { desktopText } from "./platform/index.js";
 import type { DesktopState } from "./coordinator.js";
 import type { CoordinatorDependencies } from "./coordinator-runtime.js";
 import type { DesktopProfile } from "./environment.js";
@@ -68,12 +69,15 @@ export async function resumeKeptDesktopLibrary(
 function retiredState(record: DesktopRetirement): DesktopState {
   let message = "Removal has not finished. Finish removing Omnesis before starting it again.";
   if (record.phase === "keyCleanupPending")
-    message =
-      "Your local data was erased, but its Keychain cleanup still needs attention. Finish removal before starting Omnesis again.";
+    message = desktopText(
+      "Your local data was erased, but its Keychain cleanup still needs attention. Finish removal before starting Omnesis again.",
+    );
   else if (record.phase === "complete")
     message =
       record.mode === "keep-data"
-        ? "Omnesis has stopped on this Mac. Your encrypted library was kept. Choose Look again to use it again."
+        ? desktopText(
+            "Omnesis has stopped on this Mac. Your encrypted library was kept. Choose Look again to use it again.",
+          )
         : "Your local Omnesis data and its protection key have been removed. You can now remove the app.";
   return {
     phase: "waiting",
@@ -95,7 +99,8 @@ export function desktopStorageProtectionFailure(error: unknown): DesktopState | 
     phase: "error",
     mode: "joined",
     encrypted: false,
-    message:
+    message: desktopText(
       "The library on the computer that keeps it isn't encrypted. Turn on encrypted storage there, then connect this Mac.",
+    ),
   };
 }

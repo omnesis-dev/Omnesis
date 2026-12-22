@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createConnection, createServer, type Socket } from "node:net";
-import { chmod, lstat, mkdir, rm, rmdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { chmod, lstat, mkdir, readFile, rm, rmdir } from "node:fs/promises";
+import { join } from "node:path";
+import { atomicWriteFile } from "@omnesis/core";
 import { z } from "zod";
+import { desktopPlatform, type DesktopControlEndpoint } from "./platform/index.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopCollectorRestartResult } from "./collector-restart.js";
 import type { DesktopProfile } from "./environment.js";
 
@@ -13,33 +16,25 @@ const CONTROL_TIMEOUT_MS = 80_000;
 const STOP_COMMAND = "stop\n";
 const STOPPED_REPLY = "stopped\n";
 
-/** A short private directory avoids Darwin's small Unix-socket pathname limit. */
-export function desktopDaemonSocket(profile: DesktopProfile): string {
-  if (process.platform === "win32") throw new Error("Desktop daemon control requires Unix sockets");
-  const identity = createHash("sha256").update(profile.configDir).digest("hex").slice(0, 24);
-  return join(
-    "/tmp",
-    `omnesis-desktop-${process.getuid?.() ?? "user"}-${identity}`,
-    "control.sock",
-  );
+interface ControlListener {
+  path: string;
+  /** Runs once the server listens: restricts or announces the endpoint. */
+  opened(): Promise<void>;
+  closed(): Promise<void>;
 }
 
-export async function startDesktopDaemonControl(
-  profile: DesktopProfile,
-  options: {
-    stop(): void;
-    drained: Promise<void>;
-    restartCollector?(signal: AbortSignal): Promise<DesktopCollectorRestartResult>;
-  },
-): Promise<{ close(): Promise<void> }> {
-  const path = desktopDaemonSocket(profile);
-  const directory = dirname(path);
+export function desktopControlEndpoint(profile: DesktopProfile): DesktopControlEndpoint {
+  const identity = createHash("sha256").update(profile.configDir).digest("hex").slice(0, 24);
+  return desktopPlatform.controlEndpoint(identity, process.env);
+}
+
+async function socketListener(directory: string, path: string): Promise<ControlListener> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const parent = await lstat(directory);
   if (
     !parent.isDirectory() ||
     parent.isSymbolicLink() ||
-    (parent.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(parent) ||
     (process.getuid && parent.uid !== process.getuid())
   )
     throw new Error("The desktop control directory must be private and owned by you");
@@ -53,6 +48,63 @@ export async function startDesktopDaemonControl(
   } catch (error) {
     if (!hasCode(error, "ENOENT")) throw error;
   }
+  return {
+    path,
+    opened: () => chmod(path, 0o600),
+    closed: () => rmdir(directory).catch(() => {}),
+  };
+}
+
+const pipeRecordSchema = z
+  .object({
+    version: z.literal(1),
+    pipe: z.string().regex(/^\\\\\.\\pipe\\omnesis-desktop-[a-f0-9-]{36}$/u),
+  })
+  .strict();
+const pipeRecordPath = (profile: DesktopProfile) =>
+  join(profile.configDir, "runtime-owner", "control.json");
+
+/**
+ * The name is unguessable and recorded only inside the private profile, so a client that found it
+ * there reaches this listener. The caller's runtime lease makes the record single-writer.
+ */
+function pipeListener(profile: DesktopProfile): ControlListener {
+  const pipe = `\\\\.\\pipe\\omnesis-desktop-${randomUUID()}`;
+  return {
+    path: pipe,
+    opened: () =>
+      atomicWriteFile(pipeRecordPath(profile), JSON.stringify({ version: 1, pipe }), {
+        mode: 0o600,
+      }),
+    closed: () => rm(pipeRecordPath(profile), { force: true }).catch(() => {}),
+  };
+}
+
+/** Null when no service has published an endpoint. */
+async function clientPath(profile: DesktopProfile): Promise<string | null> {
+  const endpoint = desktopControlEndpoint(profile);
+  if (endpoint.kind === "socket") return endpoint.path;
+  try {
+    return pipeRecordSchema.parse(JSON.parse(await readFile(pipeRecordPath(profile), "utf8"))).pipe;
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return null;
+    throw error;
+  }
+}
+
+export async function startDesktopDaemonControl(
+  profile: DesktopProfile,
+  options: {
+    stop(): void;
+    drained: Promise<void>;
+    restartCollector?(signal: AbortSignal): Promise<DesktopCollectorRestartResult>;
+  },
+): Promise<{ close(): Promise<void> }> {
+  const endpoint = desktopControlEndpoint(profile);
+  const listener =
+    endpoint.kind === "socket"
+      ? await socketListener(endpoint.directory, endpoint.path)
+      : pipeListener(profile);
   const sockets = new Map<Socket, boolean>();
   let stopping = false;
   const server = createServer((socket) => {
@@ -108,13 +160,13 @@ export async function startDesktopDaemonControl(
   server.maxConnections = 4;
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(path, () => {
+    server.listen(listener.path, () => {
       server.removeListener("error", reject);
       resolve();
     });
   });
   try {
-    await chmod(path, 0o600);
+    await listener.opened();
   } catch (error) {
     server.close();
     throw error;
@@ -127,7 +179,7 @@ export async function startDesktopDaemonControl(
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       );
-      await rmdir(directory).catch(() => {});
+      await listener.closed();
     },
   };
 }
@@ -138,9 +190,11 @@ export async function stopDesktopDaemon(
   signal: AbortSignal,
 ): Promise<boolean> {
   signal.throwIfAborted();
+  const path = await clientPath(profile);
+  if (path === null) return false;
   const operation = AbortSignal.any([signal, AbortSignal.timeout(CONTROL_TIMEOUT_MS)]);
   return new Promise<boolean>((resolve, reject) => {
-    const socket = createConnection({ path: desktopDaemonSocket(profile), signal: operation });
+    const socket = createConnection({ path, signal: operation });
     let response = Buffer.alloc(0);
     socket.once("connect", () => socket.write(STOP_COMMAND));
     socket.on("data", (chunk: Buffer) => {
@@ -180,9 +234,12 @@ export async function restartDesktopCollector(
   signal: AbortSignal,
 ): Promise<DesktopCollectorRestartResult> {
   signal.throwIfAborted();
+  const path = await clientPath(profile);
+  if (path === null)
+    throw new Error("The owned collector could not be reached; check collection again");
   const operation = AbortSignal.any([signal, AbortSignal.timeout(CONTROL_TIMEOUT_MS)]);
   return new Promise((resolve, reject) => {
-    const socket = createConnection({ path: desktopDaemonSocket(profile), signal: operation });
+    const socket = createConnection({ path, signal: operation });
     let response = Buffer.alloc(0);
     socket.once("connect", () =>
       socket.write(

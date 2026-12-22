@@ -25,6 +25,7 @@ import {
   desktopRestoreActivationArguments,
   type DesktopRestoreActivation,
 } from "./restore-start-arguments.js";
+import { requestDesktopChildStop } from "./parent-lifetime.js";
 import { desktopRuntimeEpoch } from "./update-state.js";
 import { readDesktopRestartIdentity } from "./collector-restart-identity.js";
 import { DesktopCollectorRestart } from "./collector-restart.js";
@@ -38,6 +39,8 @@ import {
   ensureDesktopJoinedManagedInstallation,
   ensureDesktopManagedInstallation,
 } from "./managed-installation.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { desktopPlatform, desktopSecretBackend, desktopText } from "./platform/index.js";
 
 export type DesktopComponent = "gateway" | "collector";
 export interface DesktopChildExit {
@@ -118,7 +121,7 @@ const defaults: DaemonDependencies = {
     const options = {
       configDir: profile.configDir,
       service: profile.secretService,
-      backend: "macos-keychain" as const,
+      backend: desktopSecretBackend,
     };
     const value = await readSecretJsonFile(
       join(profile.configDir, "cloud-relay", "collector-device.json"),
@@ -133,7 +136,7 @@ const defaults: DaemonDependencies = {
     const token = await readSecretTextFile(join(profile.configDir, "collector-token"), {
       configDir: profile.configDir,
       service: profile.secretService,
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
     });
     return token?.trim() ? createHash("sha256").update(token.trim()).digest("hex") : null;
   },
@@ -176,7 +179,8 @@ const defaults: DaemonDependencies = {
       collectorReady,
       ...(channel ? { closeNearby: channel.close } : {}),
       kill: (signal) => {
-        child.kill(signal);
+        if (signal === "SIGTERM") requestDesktopChildStop(child);
+        else child.kill(signal);
       },
     };
   },
@@ -221,7 +225,7 @@ export async function runDesktopDaemon(
   if (
     !ownerStat.isDirectory() ||
     ownerStat.isSymbolicLink() ||
-    (ownerStat.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(ownerStat) ||
     (process.getuid && ownerStat.uid !== process.getuid())
   ) {
     throw new Error("The desktop runtime owner folder must be private");
@@ -245,7 +249,7 @@ export async function runDesktopDaemon(
   // A joined Mac that only uses its library runs no collector; the service stays up without one.
   const collects = desktopInstallCollects(install);
   const collectorRestart = new DesktopCollectorRestart(async () => {
-    if (!collects) throw new Error("This Mac does not collect for its library");
+    if (!collects) throw new Error(desktopText("This Mac does not collect for its library"));
     if (install.mode === "joined" && !(await deps.paired(profile)))
       throw new Error("A saved paired collector is required before restarting collection");
     return deps.restartIdentity(profile);
@@ -340,7 +344,7 @@ async function superviseHome(
     "gateway",
     {
       ...env,
-      ...(process.platform === "darwin" && process.env.OMNESIS_RUNTIME_MODE !== "test"
+      ...(desktopPlatform.offersLan && process.env.OMNESIS_RUNTIME_MODE !== "test"
         ? { OMNESIS_DESKTOP_LAN: "1" }
         : {}),
     },

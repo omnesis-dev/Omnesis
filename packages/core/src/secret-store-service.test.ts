@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   createSecretStore,
-  confirmMacosKeychainEntriesAbsent,
+  confirmOsSecretEntriesAbsent,
   generateInstallRootKey,
   KEYRING_ENV_KEYS,
   OMNESIS_INSTALL_ROOT_KEY,
@@ -129,7 +129,7 @@ describe("secret store service namespaces", () => {
 test("proposed generation reaches only metadata absence probes, never capability or secret reads", async () => {
   const generation = "11111111-1111-4111-8111-111111111111";
   const calls: { args: string[]; options: unknown }[] = [];
-  const absent = await confirmMacosKeychainEntriesAbsent(
+  const absent = await confirmOsSecretEntriesAbsent(
     [OMNESIS_INSTALL_ROOT_KEY],
     {
       backend: "macos-keychain",

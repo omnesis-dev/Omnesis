@@ -3,6 +3,7 @@
 
 import { join } from "node:path";
 import { z } from "zod";
+import { desktopSecretBackend } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopEnrollmentRole } from "./enrollment.js";
 export const removalParams = z.object({ eraseData: z.boolean().optional() }).strict();
@@ -28,7 +29,7 @@ export function desktopSecretOptions(profile: DesktopProfile) {
   return {
     configDir: profile.configDir,
     service: profile.secretService,
-    backend: "macos-keychain" as const,
+    backend: desktopSecretBackend,
   };
 }
 export function desktopPairPath(profile: DesktopProfile, role: DesktopEnrollmentRole): string {

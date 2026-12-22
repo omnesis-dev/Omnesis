@@ -2078,6 +2078,8 @@ function formatSecretBackend(backend: string): string {
       return "macOS Keychain";
     case "secret-service":
       return "Linux Secret Service";
+    case "windows-credential-manager":
+      return "Windows Credential Manager";
     case "passphrase":
       return "passphrase-sealed keyring";
     case "file":

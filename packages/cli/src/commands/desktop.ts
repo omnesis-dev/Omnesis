@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createLogger } from "@omnesis/core";
 import { defineCommand } from "citty";
 import { desktopProfile } from "../desktop/environment.js";
 
@@ -32,6 +33,26 @@ export const desktopCommand = defineCommand({
           process.off("SIGTERM", abort);
           await coordinator.close();
         }
+      },
+    }),
+    ui: defineCommand({
+      meta: {
+        name: "ui",
+        description: "Serve the interface of the Linux and Windows applications",
+      },
+      async run() {
+        const { serveApp } = await import("@omnesis/desktop-ui");
+        const { BridgeLifecycle } = await import("../desktop/ui-lifecycle.js");
+        const log = createLogger("cli:desktop:ui");
+        await serveApp(
+          {
+            input: process.stdin,
+            output: process.stdout,
+            onError: (error) =>
+              log.error(error instanceof Error ? (error.stack ?? error.message) : String(error)),
+          },
+          new BridgeLifecycle(),
+        );
       },
     }),
     "system-retire": defineCommand({

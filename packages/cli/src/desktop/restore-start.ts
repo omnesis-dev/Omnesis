@@ -18,6 +18,7 @@ import { DesktopRestoreProtection } from "./restore-protection.js";
 import { readDesktopRestoreIntent, writeDesktopRestoreIntent } from "./restore-intent.js";
 import { readDesktopRetirement, sameDesktopRoot } from "./retirement.js";
 import { desktopRuntimeEpoch } from "./update-state.js";
+import { desktopText } from "./platform/index.js";
 import type { DesktopRestoreActivation } from "./restore-activation.js";
 import type { DesktopProfile } from "./environment.js";
 import type { CoordinatorDependencies } from "./coordinator-runtime.js";
@@ -117,7 +118,9 @@ export async function startCommittedDesktopRestore(
         })
         .parse(await operations.request(profile, "/whoami", { signal: activeSignal }));
       if (!identity.scopes.includes(SCOPE_ADMIN))
-        throw new Error("The restored gateway did not retain this Mac's administrative identity");
+        throw new Error(
+          desktopText("The restored gateway did not retain this Mac's administrative identity"),
+        );
       const connection = await operations.connection(profile);
       if (
         createHash("sha256").update(connection.token.trim()).digest("hex") !==

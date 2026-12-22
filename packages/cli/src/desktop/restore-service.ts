@@ -26,6 +26,7 @@ import {
 } from "./restore-protection.js";
 import { runDesktopRestoreOperation, runDesktopRestoreRecovery } from "./restore-operation.js";
 import { readDesktopRestoreIntent } from "./restore-intent.js";
+import { desktopText } from "./platform/index.js";
 import type { DesktopBackupArchive } from "./restore-archive.js";
 import type { DesktopProfile } from "./environment.js";
 import type {
@@ -217,14 +218,22 @@ export class DesktopBackupRestoreService {
                   : []),
               ],
               consequences: [
-                "This Mac's current library data is replaced after a protected recovery copy is created.",
-                "This Mac's account, device identities, access policy, certificates, model connections and root key are preserved.",
+                desktopText(
+                  "This Mac's current library data is replaced after a protected recovery copy is created.",
+                ),
+                desktopText(
+                  "This Mac's account, device identities, access policy, certificates, model connections and root key are preserved.",
+                ),
                 "Restored sources, watches, subscriptions, automated notes and background Lab features remain paused for review.",
                 "Model connections are kept; model assignments pause until you review them in Settings.",
                 "Automatic deletion is paused; review retention settings before enabling it.",
                 manifest.includesConversationHistory
-                  ? "Backed-up chats replace this Mac's chat history. Summaries are rebuilt; queued submissions and provider sessions are not restored."
-                  : "This older backup does not include chat history. This Mac's existing chats are kept.",
+                  ? desktopText(
+                      "Backed-up chats replace this Mac's chat history. Summaries are rebuilt; queued submissions and provider sessions are not restored.",
+                    )
+                  : desktopText(
+                      "This older backup does not include chat history. This Mac's existing chats are kept.",
+                    ),
                 "Review every source path, credential and device assignment before resuming collection. Derived search indexes are rebuilt.",
                 "The original selected backup remains where you chose it; readable originals are not encrypted or deleted by this import.",
               ],

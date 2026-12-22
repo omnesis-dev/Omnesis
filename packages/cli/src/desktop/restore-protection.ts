@@ -15,6 +15,8 @@ import {
 } from "@omnesis/core";
 import { readDesktopInstall } from "./bootstrap.js";
 import { desktopRootIdentity, sameDesktopRoot, type DesktopRootIdentity } from "./retirement.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
+import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRestoreProtectionDependencies {
@@ -46,7 +48,9 @@ export class DesktopRestoreProtection {
     } catch {
       if (signal.aborted) signal.throwIfAborted();
       throw new Error(
-        "This Mac's managed library must be protected and unlocked before restoring a backup",
+        desktopText(
+          "This Mac's managed library must be protected and unlocked before restoring a backup",
+        ),
       );
     }
   }
@@ -64,12 +68,12 @@ export class DesktopRestoreProtection {
     signal.throwIfAborted();
     const install = await readDesktopInstall(profile);
     if (install?.mode !== "home" || install.phase !== "configured")
-      throw new Error("Restore a backup on this Mac's configured library home");
+      throw new Error(desktopText("Restore a backup on this Mac's configured library home"));
     const root = await desktopRootIdentity(profile);
     const directoryBefore = await lstat(profile.configDir, { bigint: true });
     if (!root) throw new Error("The managed library is unavailable");
     const options = {
-      backend: "macos-keychain" as const,
+      backend: desktopSecretBackend,
       service: profile.secretService,
       configDir: profile.configDir,
     };
@@ -77,13 +81,15 @@ export class DesktopRestoreProtection {
     if (
       !state.store.available ||
       !state.store.secure ||
-      state.store.backend !== "macos-keychain" ||
+      state.store.backend !== desktopSecretBackend ||
       !state.present ||
       !state.valid
     )
-      throw new Error("Unlock or recover this Mac's library key before restoring a backup");
+      throw new Error(
+        desktopText("Unlock or recover this Mac's library key before restoring a backup"),
+      );
     const key = await deps.read(options);
-    if (!key) throw new Error("This Mac's existing library key is unavailable");
+    if (!key) throw new Error(desktopText("This Mac's existing library key is unavailable"));
     const markers = createHash("sha256");
     for (const kind of ["storage-encryption", "secret-files"] as const) {
       signal.throwIfAborted();
@@ -93,12 +99,12 @@ export class DesktopRestoreProtection {
       if (
         !metadata.isDirectory() ||
         metadata.isSymbolicLink() ||
-        (metadata.mode & 0o077) !== 0 ||
+        !ownerOnlyMode(metadata) ||
         (process.getuid && metadata.uid !== process.getuid()) ||
         (await realpath(parent)) !== resolve(parent)
       )
         throw new Error(
-          "The library encryption metadata must remain private and owned by this Mac",
+          desktopText("The library encryption metadata must remain private and owned by this Mac"),
         );
       const raw = await privateText(path);
       if (
@@ -106,7 +112,9 @@ export class DesktopRestoreProtection {
         (await deps.mirror(kind, options)) !== "required"
       )
         throw new Error(
-          "Reopen this Mac's library to confirm its encryption protection before restoring",
+          desktopText(
+            "Reopen this Mac's library to confirm its encryption protection before restoring",
+          ),
         );
       markers.update(kind).update("\0").update(raw);
     }
@@ -161,7 +169,7 @@ async function privateText(path: string): Promise<string> {
     if (
       !before.isFile() ||
       before.nlink !== 1n ||
-      (before.mode & 0o077n) !== 0n ||
+      !ownerOnlyMode(before) ||
       before.size > 16_384n ||
       (process.getuid && before.uid !== BigInt(process.getuid()))
     )

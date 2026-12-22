@@ -48,6 +48,7 @@ import { adoptDesktopAppDevice, type DesktopAppDeviceOutcome } from "./app-devic
 import { declareDesktopManagedDevices } from "./managed-installation.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
 import { runDesktopUpdateDataOperation } from "./update-data-operation.js";
+import { desktopSecretBackend } from "./platform/index.js";
 
 /**
  * A first-run hint only. Look at fixed file metadata under the default user
@@ -158,16 +159,16 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
     const key = await inspectInstallRootKey({
       configDir: profile.configDir,
       service: profile.secretService,
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
     });
-    return key.valid && key.store.secure && key.store.backend === "macos-keychain";
+    return key.valid && key.store.secure && key.store.backend === desktopSecretBackend;
   },
   localCollectorDeviceId: async (profile) => {
     const state = readCollectorPairingState(profile.configDir);
     const token = await readSecretTextFile(join(profile.configDir, "collector-token"), {
       configDir: profile.configDir,
       service: profile.secretService,
-      backend: "macos-keychain",
+      backend: desktopSecretBackend,
     });
     if (
       !state ||

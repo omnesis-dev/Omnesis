@@ -28,6 +28,7 @@ import {
 } from "@omnesis/core";
 import { assertDesktopRuntimeLeases, type DesktopRuntimeLeases } from "./runtime-leases.js";
 import { writeDesktopSnapshotOwner } from "./snapshot-owner.js";
+import { ownerOnlyMode, syncDirectory } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 const MAX_ENTRIES = 200_000;
@@ -251,15 +252,7 @@ export async function createDesktopUpdateSnapshot(
       throw new Error("The desktop recovery inventory is too large");
     await atomicWriteFile(join(pending, "snapshot.json"), manifest, { mode: 0o600 });
     await rename(pending, target);
-    const directory = await open(
-      parent,
-      constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-    );
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
+    await syncDirectory(parent);
     return { manifestSha256: hash(Buffer.from(manifest)), bytes };
   } finally {
     await rm(pending, { recursive: true, force: true });
@@ -340,7 +333,7 @@ async function verifiedEntries(
       !metadata.isFile() ||
       metadata.size > MAX_MANIFEST_BYTES ||
       metadata.nlink !== 1 ||
-      (metadata.mode & 0o077) !== 0 ||
+      !ownerOnlyMode(metadata) ||
       (process.getuid && metadata.uid !== process.getuid())
     )
       throw new Error("The desktop recovery inventory is unsafe");
@@ -390,7 +383,7 @@ async function privateDirectory(path: string): Promise<void> {
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== process.getuid()) ||
     (await realpath(path)) !== resolve(path)
   )

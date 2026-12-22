@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, expect, test } from "vitest";
 import { desktopProfile } from "./environment.js";
+import { DESKTOP_PLATFORM_TEST_ENV } from "./platform/index.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -170,7 +171,12 @@ await import(${JSON.stringify(pathToFileURL(resolve("packages/cli/src/index.ts")
       ["--import", "tsx", entry, "desktop", "daemon", "--background-owner"],
       {
         timeout: 20_000,
-        env: { PATH: process.env.PATH, HOME: home, OMNESIS_RUNTIME_MODE: "test" },
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          OMNESIS_RUNTIME_MODE: "test",
+          [DESKTOP_PLATFORM_TEST_ENV]: "darwin",
+        },
       },
     );
     let frame = "";
@@ -267,6 +273,7 @@ await import(${JSON.stringify(index)});
       OMNESIS_SECRET_SERVICE: "fictional-headless-service",
       OMNESIS_CLOUD_RELAY_DEVICE_FILE: join(headless, "absent-device.json"),
       OMNESIS_RUNTIME_MODE: "test",
+      [DESKTOP_PLATFORM_TEST_ENV]: "darwin",
       OMNESIS_TELEMETRY: "0",
       OMNESIS_E2E_BOOTSTRAP: "1",
       TEST_RESULT: result,

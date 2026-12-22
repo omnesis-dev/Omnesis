@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import { atomicWriteFile } from "@omnesis/core";
 import { assertDesktopProfileGeneration, readDesktopGeneration } from "./generation.js";
+import { ownerOnlyMode } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 const rootIdentity = z
@@ -45,7 +46,7 @@ export async function desktopRootIdentity(
     if (
       !metadata.isDirectory() ||
       metadata.isSymbolicLink() ||
-      (metadata.mode & 0o077n) !== 0n ||
+      !ownerOnlyMode(metadata) ||
       (process.getuid && metadata.uid !== BigInt(process.getuid())) ||
       (await realpath(profile.configDir)) !== resolve(profile.configDir)
     )
@@ -72,7 +73,7 @@ export async function readDesktopRetirement(
       if (
         !metadata.isFile() ||
         metadata.nlink !== 1 ||
-        (metadata.mode & 0o077) !== 0 ||
+        !ownerOnlyMode(metadata) ||
         (process.getuid && metadata.uid !== process.getuid())
       )
         throw new Error("The desktop retirement record must be private and owned by you");
@@ -133,7 +134,7 @@ async function assertParent(profile: DesktopProfile): Promise<void> {
   if (
     !metadata.isDirectory() ||
     metadata.isSymbolicLink() ||
-    (metadata.mode & 0o077) !== 0 ||
+    !ownerOnlyMode(metadata) ||
     (process.getuid && metadata.uid !== process.getuid()) ||
     (await realpath(directory)) !== resolve(directory)
   )
