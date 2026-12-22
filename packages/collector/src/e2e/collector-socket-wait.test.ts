@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { serve } from "@hono/node-server";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { serve, upgradeWebSocket } from "@hono/node-server";
+import { WebSocketServer } from "ws";
 import { isWsCommand, isWsEnvelope, makeResponseErr, makeResponseOk } from "@omnesis/core";
 import { GatewayWsClient } from "@omnesis/gateway-client";
 import { Hono } from "hono";
@@ -155,7 +155,6 @@ describe("waitForCollectorSocket with a real client", () => {
 
   async function standIn(answer: "accept" | "refuse", delayMs: number): Promise<string> {
     const app = new Hono();
-    const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
     app.get(
       "/device/ws",
       upgradeWebSocket(() => ({
@@ -182,8 +181,12 @@ describe("waitForCollectorSocket with a real client", () => {
         },
       })),
     );
-    const listening = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }) as Server;
-    injectWebSocket(listening);
+    const listening = serve({
+      fetch: app.fetch,
+      port: 0,
+      hostname: "127.0.0.1",
+      websocket: { server: new WebSocketServer({ noServer: true }) },
+    }) as Server;
     await new Promise<void>((resolve) => listening.once("listening", () => resolve()));
     server = listening;
     return `http://127.0.0.1:${(listening.address() as AddressInfo).port}`;

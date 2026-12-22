@@ -10,8 +10,8 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { Hono } from "hono";
-import { serve } from "@hono/node-server";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { serve, upgradeWebSocket } from "@hono/node-server";
+import { WebSocketServer } from "ws";
 import { isCloudflareRefusalError, isWsCommand, isWsEnvelope, makeResponseOk } from "@omnesis/core";
 import { GatewayWsClient } from "./gateway-ws-client.js";
 import { HttpGatewayClient } from "./http-gateway-client.js";
@@ -34,7 +34,6 @@ async function waitFor(condition: () => boolean, timeoutMs = 3000): Promise<void
 
 beforeAll(async () => {
   const app = new Hono();
-  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   app.use("*", async (c, next) => {
     requests.push({ path: new URL(c.req.url).pathname, headers: c.req.header() });
     await next();
@@ -62,8 +61,12 @@ beforeAll(async () => {
       },
     })),
   );
-  server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }) as Server;
-  injectWebSocket(server);
+  server = serve({
+    fetch: app.fetch,
+    port: 0,
+    hostname: "127.0.0.1",
+    websocket: { server: new WebSocketServer({ noServer: true }) },
+  }) as Server;
   await new Promise<void>((resolve) => {
     if (server.listening) resolve();
     else server.once("listening", () => resolve());

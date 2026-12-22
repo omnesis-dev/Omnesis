@@ -258,13 +258,13 @@ test("managed setup discovers hosted routing, enrolls without Google, obtains a 
     sni = new GatewayPublicSni();
   let origin = "",
     authority: Awaited<ReturnType<typeof localAcmeAuthority>> | undefined;
-  const { getRequestListener } = await import("@hono/node-server");
+  const { getRequestListener, upgradeWebSocket } = await import("@hono/node-server");
   const { createDatabase } = await import("../../gateway/src/db.js");
   const { createServer: createGatewayApp } = await import("../../gateway/src/server.js");
   const { fixedPublicAddress } = await import("../../gateway/src/public-address.js");
   const databaseFile = join(directory, "managed-gateway.sqlite"),
     db = createDatabase(databaseFile);
-  const { createNodeWebSocket } = await import("@hono/node-ws");
+  const { createUpgradeDispatcher } = await import("../../gateway/src/http/websocket-upgrades.js");
   const { DeviceWsServer } = await import("../../gateway/src/ws.js");
   const { mountDeviceWsRoute } = await import("../../gateway/src/device-ws-route.js");
   const { directWriteGate } = await import("../../gateway/src/write-gate.js");
@@ -290,9 +290,8 @@ test("managed setup discovers hosted routing, enrolls without Google, obtains a 
     { cert: direct, key, SNICallback: sni.callback },
     getRequestListener(app.fetch),
   );
-  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   mountDeviceWsRoute(app, wsServer, upgradeWebSocket);
-  injectWebSocket(server);
+  server.on("upgrade", createUpgradeDispatcher(app.fetch));
   const gatewayUrl = (await listen(server)).replace("http:", "https:");
   const login = async (publicPath: boolean): Promise<number> =>
     new Promise((resolve, reject) => {

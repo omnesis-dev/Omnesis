@@ -4,10 +4,10 @@
 import { parseConnectionPath, parseWebSocketAuthProtocolHeader } from "@omnesis/core";
 import { scope } from "./http/scope.js";
 import { clientAddress } from "./http/client-ip.js";
+import { nodeSocket, type NodeUpgradeWebSocket } from "./http/websocket-upgrades.js";
 import type { DeviceWsServer } from "./ws.js";
 import type { AppEnv, RouteApp } from "./http/routes/types.js";
 import type { Context } from "hono";
-import type { NodeWebSocket } from "@hono/node-ws";
 
 function websocketClientIp(c: Context<AppEnv>): string {
   return clientAddress((name) => c.req.header(name), c.env);
@@ -22,7 +22,7 @@ function bearerToken(header: string | undefined): string | null {
 export function mountDeviceWsRoute(
   app: RouteApp,
   wsServer: DeviceWsServer,
-  upgradeWebSocket: NodeWebSocket["upgradeWebSocket"],
+  upgradeWebSocket: NodeUpgradeWebSocket,
 ): void {
   app.get(
     "/device/ws",
@@ -52,11 +52,11 @@ export function mountDeviceWsRoute(
       const auth = c.get("wsAuth");
       return {
         onOpen(_evt, ws) {
-          // `raw` is the underlying `ws` socket, so the gateway can probe the
-          // connection with real ping frames instead of trusting that an OPEN
-          // socket still has a peer behind it. Pongs are produced by the
-          // client's WebSocket implementation, not by its application code.
-          const raw = ws.raw;
+          // With the underlying `ws` socket the gateway can probe the connection
+          // with real ping frames instead of trusting that an OPEN socket still
+          // has a peer behind it. Pongs are produced by the client's WebSocket
+          // implementation, not by its application code.
+          const raw = nodeSocket(ws);
           wsServer.onOpen(
             ws,
             clientIp,

@@ -75,19 +75,6 @@ const ALLOWLIST = {
     "read-yaml-file/js-yaml 3 path is development-only and likewise uses " +
     "argparse only in its separate CLI. Revisit if these CLI paths or " +
     "user-controlled format strings become part of the product.",
-  "GHSA-frvp-7c67-39w9":
-    "@hono/node-server serve-static path traversal is Windows-only (an encoded " +
-    "backslash, %5C, is only a path separator on Windows). Omnesis's gateway " +
-    "runs on Linux/macOS only. The fix is @hono/node-server 2.x, which violates " +
-    "@hono/node-ws@1.x's peer dependency (^1.19.11) and would break the gateway " +
-    "WebSocket stack. Revisit when @hono/node-ws supports node-server 2.x.",
-  "GHSA-rmxm-3fg6-px4f":
-    "@hono/node-server serveStatic decodes the request path twice. Omnesis never " +
-    "calls serveStatic, and its own packages depend on 2.1.5, which has the fix. " +
-    "The 1.19.x copy is there only for @hono/node-ws@1.x's peer dependency " +
-    "(^1.19.11) and the MCP SDK's request adapter, neither of which serves " +
-    "static files, and 1.x has no patched release. Revisit when " +
-    "@hono/node-ws supports node-server 2.x.",
   "GHSA-25mm-r35j-6hgm":
     "node-tar's UnpackSync stops completing after a failing entry, and only " +
     "synchronous extraction reaches it. Nothing in production extracts " +

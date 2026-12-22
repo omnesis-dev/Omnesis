@@ -14,8 +14,8 @@ import {
   WsInvalidInputError,
 } from "@omnesis/core";
 import { Hono } from "hono";
-import { serve } from "@hono/node-server";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { serve, upgradeWebSocket } from "@hono/node-server";
+import { WebSocketServer } from "ws";
 import { GatewayWsClient } from "./gateway-ws-client.js";
 import type { WSContext } from "hono/ws";
 import type { Server } from "node:http";
@@ -56,7 +56,6 @@ beforeAll(() => {
   connectedSockets = new Set();
 
   const app = new Hono();
-  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   app.get(
     "/device/ws",
     upgradeWebSocket((c) => {
@@ -85,8 +84,11 @@ beforeAll(() => {
       };
     }),
   );
-  server = serve({ fetch: app.fetch, port: PORT });
-  injectWebSocket(server);
+  server = serve({
+    fetch: app.fetch,
+    port: PORT,
+    websocket: { server: new WebSocketServer({ noServer: true }) },
+  });
 });
 
 afterEach(() => {
@@ -227,7 +229,6 @@ describe("GatewayWsClient", () => {
     const eventsReceived: { type: string; payload: unknown }[] = [];
     const lp = 18802;
     const app = new Hono();
-    const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
     app.get(
       "/device/ws",
       upgradeWebSocket(() => ({
@@ -250,8 +251,11 @@ describe("GatewayWsClient", () => {
         },
       })),
     );
-    const localServer = serve({ fetch: app.fetch, port: lp });
-    injectWebSocket(localServer);
+    const localServer = serve({
+      fetch: app.fetch,
+      port: lp,
+      websocket: { server: new WebSocketServer({ noServer: true }) },
+    });
 
     const client = new GatewayWsClient(`http://localhost:${lp}`, "k");
     client.connect();
@@ -283,7 +287,6 @@ describe("GatewayWsClient", () => {
   test("onCommand dispatches gateway → device commands", async () => {
     const lp = 18803;
     const app = new Hono();
-    const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
     app.get(
       "/device/ws",
       upgradeWebSocket(() => ({
@@ -299,8 +302,11 @@ describe("GatewayWsClient", () => {
         },
       })),
     );
-    const localServer = serve({ fetch: app.fetch, port: lp });
-    injectWebSocket(localServer);
+    const localServer = serve({
+      fetch: app.fetch,
+      port: lp,
+      websocket: { server: new WebSocketServer({ noServer: true }) },
+    });
 
     const client = new GatewayWsClient(`http://localhost:${lp}`, "k");
     let received: { type: string; payload: unknown } | null = null;
@@ -331,7 +337,6 @@ describe("GatewayWsClient", () => {
     // tell the caller to change the request rather than report a failure.
     const lp = code === "invalid_input" ? 18804 : 18805;
     const app = new Hono();
-    const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
     let reply: { code: string; message: string } | null = null;
     app.get(
       "/device/ws",
@@ -349,8 +354,11 @@ describe("GatewayWsClient", () => {
         },
       })),
     );
-    const localServer = serve({ fetch: app.fetch, port: lp });
-    injectWebSocket(localServer);
+    const localServer = serve({
+      fetch: app.fetch,
+      port: lp,
+      websocket: { server: new WebSocketServer({ noServer: true }) },
+    });
 
     const client = new GatewayWsClient(`http://localhost:${lp}`, "k");
     client.onCommand(async () => {
