@@ -590,7 +590,7 @@ internal sealed class TabsView(TabsEvents events, Kit kit) : WinView<TabsProps>
             return;
         }
 
-        SelectorBar bar = new() { Padding = new Thickness(0), Margin = new Thickness(-12, 0, 0, 0) };
+        SelectorBar bar = new() { Padding = new Thickness(0), Margin = new Thickness(-12, 0, 0, 0), Style = Look.Named("WrappingSelectorBarStyle") };
         foreach (TabItem item in items)
         {
             SelectorBarItem entry = new();

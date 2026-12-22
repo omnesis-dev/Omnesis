@@ -355,4 +355,19 @@
             </Setter.Value>
         </Setter>
     </Style>
+
+    <!-- By itself the bar is one line that the mouse cannot scroll, so in a narrow window its last tabs are out of reach. -->
+    <Style x:Key="WrappingSelectorBarStyle" TargetType="SelectorBar">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="SelectorBar">
+                    <ItemsView x:Name="PART_ItemsView" ItemsSource="{TemplateBinding Items}" TabNavigation="{TemplateBinding TabNavigation}" Padding="{TemplateBinding Padding}">
+                        <ItemsView.Layout>
+                            <controls:LineLayout />
+                        </ItemsView.Layout>
+                    </ItemsView>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>
