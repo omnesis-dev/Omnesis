@@ -37,6 +37,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 describe("newly installed code", () => {
   const operations = (newer: boolean) => ({
     epoch: () => newEpoch,
+    installed: () => newEpoch,
     metadata: () => metadata("1.3.0"),
     mayFollow: vi.fn(async () => newer),
     stop: vi.fn(async () => true),
@@ -61,6 +62,24 @@ describe("newly installed code", () => {
     await expect(adoptInstalledDesktopRuntime(profile, signal, deps)).resolves.toBe("older");
     expect(deps.stop).not.toHaveBeenCalled();
     await expect(readDesktopActiveRuntime(profile)).resolves.toMatchObject({ epoch: oldEpoch });
+  });
+});
+
+describe("an app left open while its code was replaced", () => {
+  it("leaves the library to the new code, even of the same version", async () => {
+    await writeDesktopActiveRuntime(profile, newEpoch, "1.3.0");
+    const stop = vi.fn(async () => true);
+    await expect(
+      adoptInstalledDesktopRuntime(profile, signal, {
+        epoch: () => oldEpoch,
+        installed: () => newEpoch,
+        metadata: () => metadata("1.3.0"),
+        mayFollow: async () => true,
+        stop,
+      }),
+    ).resolves.toBe("older");
+    expect(stop).not.toHaveBeenCalled();
+    await expect(readDesktopActiveRuntime(profile)).resolves.toMatchObject({ epoch: newEpoch });
   });
 });
 
