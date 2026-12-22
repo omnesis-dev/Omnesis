@@ -626,6 +626,13 @@ public sealed record Cell
     public string? Tooltip { get; init; }
 }
 
+public sealed record RowChoice
+{
+    public required string Row { get; init; }
+    /// <summary>The chosen menu item, or the link of the cell.</summary>
+    public required string Choice { get; init; }
+}
+
 public sealed record DiffLine
 {
     public required DiffKind Kind { get; init; }

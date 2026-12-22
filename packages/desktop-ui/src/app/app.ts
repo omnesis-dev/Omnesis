@@ -3,6 +3,7 @@
 
 import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { interactionContent, interactionTitle } from "../screens/interaction.js";
+import { askQuestion } from "../screens/links.js";
 import { updatesScreen } from "../screens/lifecycle/index.js";
 import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
@@ -39,6 +40,8 @@ export class App {
   #takeover: Screen | undefined;
   #visible: boolean;
   #focused = false;
+  /** Asked before a library was open. */
+  #heldQuestion: string | undefined;
 
   constructor(runtime: UiRuntime, hello: Hello, lifecycle: Lifecycle, options: AppOptions = {}) {
     this.runtime = runtime;
@@ -66,7 +69,7 @@ export class App {
     runtime.on("command", (command) => this.#command(command));
     runtime.on("visibility", (visible) => (this.#visible = visible));
     runtime.on("focus", (focused) => (this.#focused = focused));
-    runtime.on("ask", () => this.show("ask"));
+    runtime.on("ask", (question) => this.#ask(question));
     this.#follow();
   }
 
@@ -214,11 +217,20 @@ export class App {
       this.#setup?.dispose();
       this.#setup = undefined;
       // A new connection starts every page again, in the place the owner was in.
-      this.nav.show(wasOpen ? this.nav.place : "ask");
+      if (this.#heldQuestion === undefined) this.nav.show(wasOpen ? this.nav.place : "ask");
+      else this.#ask(this.#heldQuestion);
       return;
     }
     if (wasOpen) this.nav.close();
     this.#asking();
+  }
+
+  #ask(text: string): void {
+    const question = text.trim();
+    if (!question) return this.show("ask");
+    this.#heldQuestion = this.#library ? undefined : question;
+    if (this.#library) askQuestion(this, question);
+    this.run(this.call("presentWindow", {}));
   }
 
   #command(command: string): void {
