@@ -4,7 +4,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, resolveSubprocessEntry, setLogFile } from "@omnesis/core";
-import { desktopBackgroundLog, startDesktopKeeper } from "./background-service.js";
+import {
+  desktopBackgroundLog,
+  desktopKeeperRecall,
+  startDesktopKeeper,
+} from "./background-service.js";
 import { DESKTOP_CODE_CHANGED_EXIT } from "./installed-runtime.js";
 import { requestDesktopChildStop } from "./parent-lifetime.js";
 import {
@@ -22,6 +26,7 @@ const STOP_TIMEOUT_MS = 75_000;
 interface KeeperDependencies {
   spawn(activation?: DesktopRestoreActivation): ChildProcess;
   relaunch: typeof startDesktopKeeper;
+  recall: typeof desktopKeeperRecall;
   sleep(ms: number, signal: AbortSignal): Promise<void>;
   now(): number;
 }
@@ -36,6 +41,7 @@ const defaults: KeeperDependencies = {
     );
   },
   relaunch: startDesktopKeeper,
+  recall: desktopKeeperRecall,
   sleep: async (ms, signal) => {
     await delay(ms, undefined, { signal });
   },
@@ -43,7 +49,8 @@ const defaults: KeeperDependencies = {
 };
 
 /**
- * Runs the daemon until it stops on purpose, restarting it with a growing wait when it fails.
+ * Runs the daemon until it stops on purpose, restarting it with a growing wait when it fails and
+ * nobody recalled it meanwhile.
  * After new application code was installed, a keeper from that code replaces this one.
  */
 export async function keepDesktopDaemon(
@@ -54,6 +61,7 @@ export async function keepDesktopDaemon(
   const deps = { ...defaults, ...overrides };
   let attempt = 0;
   let activation = options.activation;
+  const recall = await deps.recall(profile);
   while (!options.signal.aborted) {
     const started = deps.now();
     const code = await runOnce(deps.spawn(activation), options.signal);
@@ -67,6 +75,7 @@ export async function keepDesktopDaemon(
     const wait = Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.min(attempt++, 6));
     log.warn(`Background service ended (${code ?? "no exit code"}); starting it in ${wait} ms`);
     await deps.sleep(wait, options.signal).catch(() => undefined);
+    if ((await deps.recall(profile)) !== recall) return;
   }
 }
 

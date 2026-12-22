@@ -12,18 +12,27 @@ namespace Omnesis.Desktop.Gnome.Views;
 
 internal sealed class GroupView : GtkView<GroupProps>
 {
+    private const int ActionGap = 6;
+    private readonly Kit kit;
     private readonly Adw.PreferencesGroup group = Adw.PreferencesGroup.New();
     private readonly BusyMark busy = new();
     private readonly ListSlot children = new(12);
-    private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 6));
-    private readonly Gtk.Box suffix = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+    private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap));
+    private readonly Gtk.Box suffix = Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap);
+    private readonly Gtk.Box lowerActions = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
 
-    public GroupView()
+    public GroupView(Kit kit)
     {
+        this.kit = kit;
+        lowerActions.SetMarginBottom(12);
+        lowerActions.SetVisible(false);
+        group.Add(lowerActions);
         suffix.Append(busy.Widget);
         suffix.Append(actions.Box);
         group.Add(children.Box);
         actions.Changed += ShowHeader;
+        kit.ShapeChanged += ShowHeader;
+        AtEnd(() => kit.ShapeChanged -= ShowHeader);
     }
 
     public override Gtk.Widget Widget => group;
@@ -40,8 +49,33 @@ internal sealed class GroupView : GtkView<GroupProps>
     /// <summary>A header with anything at its end takes a line of its own, even when that is empty.</summary>
     private void ShowHeader()
     {
-        bool wanted = busy.Widget.GetVisible() || actions.Children.Count > 0;
+        bool lower = kit.Narrow && actions.Children.Any(child => child is not ButtonView { ShowsOnlyIcon: true } and not MenuButtonView);
+        PlaceActions(lower);
+        bool wanted = busy.Widget.GetVisible() || (!lower && actions.Children.Count > 0);
         if (wanted != (suffix.GetParent() is not null)) group.SetHeaderSuffix(wanted ? suffix : null);
+    }
+
+    /// <summary>Moves commands that would be cut beside the title of a narrow window below the description.</summary>
+    private void PlaceActions(bool lower)
+    {
+        lowerActions.SetVisible(lower);
+        if (lower == (actions.Box.GetParent() == lowerActions)) return;
+        if (lower)
+        {
+            suffix.Remove(actions.Box);
+            new WrapLayout(ActionGap, ActionGap).Attach(actions.Box);
+            actions.Box.SetHexpand(true);
+            lowerActions.Append(actions.Box);
+        }
+        else
+        {
+            lowerActions.Remove(actions.Box);
+            actions.Box.SetHexpand(false);
+            Gtk.BoxLayout line = Gtk.BoxLayout.New(Gtk.Orientation.Horizontal);
+            line.SetSpacing(ActionGap);
+            actions.Box.SetLayoutManager(line);
+            suffix.Append(actions.Box);
+        }
     }
 
     protected override ISlot Slot(string name) => name switch

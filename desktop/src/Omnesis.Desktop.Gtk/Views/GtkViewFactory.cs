@@ -30,7 +30,7 @@ internal sealed class GtkViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<AlertProps> Alert(AlertEvents events) => new AlertView(events, kit);
 
-    public INodeView<GroupProps> Group() => new GroupView();
+    public INodeView<GroupProps> Group() => new GroupView(kit);
 
     public INodeView<StackProps> Stack() => new StackView();
 

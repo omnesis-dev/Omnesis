@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
-import { join, win32 } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   atomicWriteFile,
@@ -14,7 +15,7 @@ import {
 } from "@omnesis/core";
 import { defaultExecRunner, type ExecRunner } from "../service/supervisor.js";
 import { systemdEnvLine } from "../service/units.js";
-import { desktopDaemonListening } from "./daemon-control.js";
+import { desktopDaemonListening, stopDesktopDaemon } from "./daemon-control.js";
 import { desktopEnvironment, desktopLogDirectory, type DesktopProfile } from "./environment.js";
 import { DESKTOP_CODE_CHANGED_EXIT } from "./installed-runtime.js";
 import { desktopPlatform, desktopPlatformTestEnvironment } from "./platform/index.js";
@@ -27,6 +28,11 @@ import {
 export interface DesktopBackgroundService {
   /** Starts the daemon unless it runs, and arranges for it to start at login. */
   start(profile: DesktopProfile, activation?: DesktopRestoreActivation): Promise<void>;
+  /**
+   * Gives up the next attempt of a daemon that keeps failing, which nothing can ask to stop
+   * meanwhile. Resolves to whether nothing runs and nothing will start it before `start` does.
+   */
+  cancel(profile: DesktopProfile, signal: AbortSignal): Promise<boolean>;
   /** Forgets the login start. A daemon still running under it is stopped. */
   unregister(profile: DesktopProfile): Promise<void>;
 }
@@ -35,6 +41,8 @@ const ACTIVATION_VARIABLE = "OMNESIS_DESKTOP_START_ARGUMENTS";
 /** Longer than the daemon's own limit for draining its children. */
 const STOP_TIMEOUT_SECONDS = 90;
 const SETTLE_TIMEOUT_MS = 20_000;
+/** Longer than an attempt takes to accept requests once it was started. */
+const RECALL_SETTLE_MS = 3_000;
 
 const daemonCommand = (...options: string[]): NodeCommandInvocation => {
   const entry = resolveSubprocessEntry("../index.ts", import.meta.url);
@@ -128,11 +136,20 @@ export class SystemdDesktopService implements DesktopBackgroundService {
     if (await this.#running(profile, unit)) return;
     const start = activation && (await this.#recordActivation(unit, activation));
     try {
-      await this.#systemctl("start", unit);
+      // `start` would wait out the pause before the next attempt of a daemon that keeps failing.
+      await this.#systemctl("restart", unit);
     } finally {
-      // The unit is `Type=exec`: its command line is settled once `start` returns.
+      // The unit is `Type=exec`: its command line is settled once `restart` returns.
       if (start) await rm(start, { force: true });
     }
+  }
+
+  async cancel(profile: DesktopProfile): Promise<boolean> {
+    const unit = desktopUnitName(profile);
+    // An unknown unit is refused, and just as stopped.
+    await this.#deps.exec("systemctl", ["--user", "stop", unit]);
+    const state = await this.#deps.exec("systemctl", ["--user", "is-active", unit]);
+    return ["inactive", "failed", "unknown"].includes(state.stdout.trim());
   }
 
   async unregister(profile: DesktopProfile): Promise<void> {
@@ -202,11 +219,46 @@ export async function startDesktopKeeper(
   child.unref();
 }
 
+const keeperRecallPath = (profile: DesktopProfile) =>
+  join(profile.configDir, "runtime-owner", "keeper-recall");
+
+/** Names the latest recall of the profile's keepers; one that finds another name gives up. */
+export async function desktopKeeperRecall(profile: DesktopProfile): Promise<string | null> {
+  return readFile(keeperRecallPath(profile), "utf8").catch(() => null);
+}
+
+/** Recalls every keeper waiting for its next attempt, and stops an attempt already under way. */
+export async function recallDesktopKeepers(
+  profile: DesktopProfile,
+  signal: AbortSignal,
+  stop: typeof stopDesktopDaemon = stopDesktopDaemon,
+  settleMs = RECALL_SETTLE_MS,
+): Promise<boolean> {
+  const path = keeperRecallPath(profile);
+  try {
+    await mkdir(dirname(path), { mode: 0o700 });
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    if (code === "ENOENT") return true; // No library, so nothing keeps it running.
+    if (code !== "EEXIST") throw error;
+  }
+  await atomicWriteFile(path, randomUUID(), { mode: 0o600 });
+  const deadline = Date.now() + settleMs;
+  while (Date.now() < deadline) {
+    if (await stop(profile, signal)) return true;
+    await delay(250, undefined, { signal });
+  }
+  return true;
+}
+
 /** A session without systemd: the daemon outlives the app but starts again only with it. */
 export class DetachedDesktopService implements DesktopBackgroundService {
   constructor(private readonly keeper: typeof startDesktopKeeper = startDesktopKeeper) {}
   start(profile: DesktopProfile, activation?: DesktopRestoreActivation): Promise<void> {
     return this.keeper(profile, activation);
+  }
+  cancel(profile: DesktopProfile, signal: AbortSignal): Promise<boolean> {
+    return recallDesktopKeepers(profile, signal);
   }
   unregister(): Promise<void> {
     return Promise.resolve();
@@ -257,6 +309,10 @@ export class WindowsDesktopService implements DesktopBackgroundService {
     const result = await this.#reg("add", RUN_KEY, ...name, "/t", "REG_SZ", "/d", command, "/f");
     if (result.code !== 0) throw new Error("Windows did not accept the start at login");
     await this.#deps.keeper(profile, activation);
+  }
+
+  cancel(profile: DesktopProfile, signal: AbortSignal): Promise<boolean> {
+    return recallDesktopKeepers(profile, signal);
   }
 
   async unregister(profile: DesktopProfile): Promise<void> {

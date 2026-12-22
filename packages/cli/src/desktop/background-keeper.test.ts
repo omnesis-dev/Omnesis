@@ -40,7 +40,13 @@ function keeper(exits: (number | null)[]) {
     if (code !== undefined) queueMicrotask(() => child.emit("exit", code));
     return child as unknown as ChildProcess;
   });
-  return { spawn, sleep: vi.fn(async () => {}), relaunch: vi.fn(async () => {}), now: () => 0 };
+  return {
+    spawn,
+    sleep: vi.fn(async () => {}),
+    relaunch: vi.fn(async () => {}),
+    recall: vi.fn(async (): Promise<string | null> => null),
+    now: () => 0,
+  };
 }
 
 it("restarts a failing daemon with a growing wait, and a restore's start only once", async () => {
@@ -56,6 +62,14 @@ it("hands over to a keeper from newly installed code", async () => {
   await keepDesktopDaemon(profile, { signal: new AbortController().signal }, deps);
   expect(deps.relaunch).toHaveBeenCalledExactlyOnceWith(profile);
   expect(deps.spawn).toHaveBeenCalledOnce();
+});
+
+it("gives up its next attempt when it was recalled meanwhile", async () => {
+  const deps = keeper([1, 1, 0]);
+  deps.recall.mockResolvedValueOnce("earlier").mockResolvedValueOnce("earlier");
+  deps.recall.mockResolvedValueOnce("now");
+  await keepDesktopDaemon(profile, { signal: new AbortController().signal }, deps);
+  expect(deps.spawn).toHaveBeenCalledTimes(2);
 });
 
 it("drains the daemon when it is stopped itself", async () => {

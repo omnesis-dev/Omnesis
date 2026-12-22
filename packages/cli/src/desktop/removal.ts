@@ -14,7 +14,7 @@ import { readDesktopInstall, withDesktopInstallLease } from "./bootstrap.js";
 import { assertDesktopDataAuthority } from "./data-authority.js";
 import { unregisterDesktopBackgroundService } from "./background-service.js";
 import { acquireDesktopRuntimeLeases } from "./runtime-leases.js";
-import { stopDesktopDaemon } from "./daemon-control.js";
+import { stopDesktopBackgroundDaemon } from "./background-start.js";
 import { purgeDesktopCodexKeyring } from "./codex-keyring.js";
 import {
   desktopRetirementPath,
@@ -42,7 +42,7 @@ export interface DesktopRemovalResult {
 }
 export interface DesktopRemovalDependencies {
   readInstall: typeof readDesktopInstall;
-  stopDaemon: typeof stopDesktopDaemon;
+  stopDaemon: typeof stopDesktopBackgroundDaemon;
   unregister: typeof unregisterDesktopBackgroundService;
   lock: typeof acquireGatewayLock;
   removeData(profile: DesktopProfile): Promise<void>;
@@ -59,7 +59,7 @@ const defaults: DesktopRemovalDependencies = {
   executeErase: runDesktopEraseOperation,
   authorize: assertDesktopDataAuthority,
   readInstall: readDesktopInstall,
-  stopDaemon: stopDesktopDaemon,
+  stopDaemon: stopDesktopBackgroundDaemon,
   unregister: unregisterDesktopBackgroundService,
   lock: acquireGatewayLock,
   removeData: (profile) =>

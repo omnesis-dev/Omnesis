@@ -126,6 +126,53 @@ public sealed class WindowTests
         kit.Window.Destroy();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANarrowListCutsNeitherTheStateOfARowNorTheCommandOfItsGroup(bool startsNarrow)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = startsNarrow;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"group","parent":0,"slot":"children","index":0,
+               "props":{"title":"Access levels","description":"What an assistant may read."}},
+              {"op":"create","node":2,"kind":"button","parent":1,"slot":"actions","index":0,"events":["activate"],
+               "props":{"title":"New Access Level","icon":{"symbol":"add"}}},
+              {"op":"create","node":3,"kind":"row","parent":1,"slot":"children","index":0,"events":["activate"],
+               "props":{"title":"When is the harbour run?","subtitle":"Harbour assistant","value":"Yesterday, 14:42",
+                        "status":{"kind":"ready","label":"No private information"}}}
+            ]
+            """)!.AsArray(), 0);
+        kit.Narrow = true;
+        Run();
+        string[] words = ["New Access Level", "No private information"];
+        Gtk.Label[] labels = [.. All(kit.Window).OfType<Gtk.Label>().Where(label => words.Contains(label.GetText()))];
+        Assert.Equal(2, labels.Length);
+        Assert.All(labels, label => Assert.False(label.GetLayout().IsEllipsized()));
+        Assert.True(Top(LabelOf(words[0])) > Top(LabelOf("What an assistant may read.")));
+        Assert.True(Top(LabelOf(words[1])) > Top(LabelOf("Harbour assistant")));
+
+        kit.Narrow = false;
+        Run();
+        Assert.True(Top(LabelOf(words[0])) < Top(LabelOf("Harbour assistant")));
+        Assert.True(Left(LabelOf(words[1])) > Left(LabelOf("Harbour assistant")) + 40);
+        kit.Window.Destroy();
+
+        Gtk.Label LabelOf(string text) => All(kit.Window).OfType<Gtk.Label>().First(label => label.GetText() == text);
+        float Top(Gtk.Widget widget) => BoundsOf(widget).GetY();
+        float Left(Gtk.Widget widget) => BoundsOf(widget).GetX();
+        Graphene.Rect BoundsOf(Gtk.Widget widget)
+        {
+            Assert.True(widget.ComputeBounds(kit.Window, out Graphene.Rect bounds));
+            return bounds;
+        }
+    }
+
     [Fact]
     public void CommandsOfANarrowPageTakeAsManyLinesAsTheyNeed()
     {

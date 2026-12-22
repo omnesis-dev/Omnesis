@@ -9,7 +9,9 @@ import {
   SystemdDesktopService,
   WindowsDesktopService,
   desktopBackgroundService,
+  desktopKeeperRecall,
   desktopSystemdUnit,
+  recallDesktopKeepers,
   windowsLoginCommand,
 } from "./background-service.js";
 import type { ExecRunner } from "../service/supervisor.js";
@@ -49,7 +51,7 @@ describe("systemd", () => {
       calls.push(call);
       if (args[1] === "is-active")
         return { code: 0, stdout: `${states.shift() ?? "inactive"}\n`, stderr: "" };
-      if (args[1] === "start" && existsSync(join(home, `${unit}.start`)))
+      if (args[1] === "restart" && existsSync(join(home, `${unit}.start`)))
         start = readFileSync(join(home, `${unit}.start`), "utf8");
       return args[1] === options.failing
         ? { code: 1, stdout: "", stderr: "refused" }
@@ -85,7 +87,7 @@ describe("systemd", () => {
       "daemon-reload",
       `enable ${unit}`,
       `is-active ${unit}`,
-      `start ${unit}`,
+      `restart ${unit}`,
     ]);
     calls.length = 0;
     await instance.start(profile);
@@ -95,10 +97,22 @@ describe("systemd", () => {
   it("waits for a stopping daemon, and leaves one that listens alone", async () => {
     const stopping = service(["deactivating", "active", "inactive"]);
     await stopping.instance.start(profile);
-    expect(stopping.calls.at(-1)).toBe(`start ${unit}`);
+    expect(stopping.calls.at(-1)).toBe(`restart ${unit}`);
     const running = service(["active"], { listening: true });
     await running.instance.start(profile);
-    expect(running.calls).not.toContain(`start ${unit}`);
+    expect(running.calls).not.toContain(`restart ${unit}`);
+  });
+
+  it("gives up the next attempt of a daemon that keeps failing", async () => {
+    for (const [state, stopped] of [
+      ["inactive", true],
+      ["failed", true],
+      ["deactivating", false],
+    ] as const) {
+      const { instance, calls } = service([state]);
+      expect(await instance.cancel(profile)).toBe(stopped);
+      expect(calls).toEqual([`stop ${unit}`, `is-active ${unit}`]);
+    }
   });
 
   it("passes a restore's start to one start only", async () => {
@@ -122,6 +136,35 @@ describe("systemd", () => {
     await expect(service([], { failing: "enable" }).instance.start(profile)).rejects.toThrow(
       "enable failed: refused",
     );
+  });
+});
+
+describe("keepers", () => {
+  const library = { ...profile };
+  beforeEach(() => {
+    library.configDir = home;
+  });
+
+  it("are recalled by name, after an attempt already under way was stopped", async () => {
+    const signal = new AbortController().signal;
+    expect(await desktopKeeperRecall(library)).toBeNull();
+    const stop = vi.fn(async () => false);
+    expect(await recallDesktopKeepers(library, signal, stop, 300)).toBe(true);
+    const first = await desktopKeeperRecall(library);
+    expect(first).toBeTruthy();
+    stop.mockClear();
+    stop.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect(await recallDesktopKeepers(library, signal, stop, 60_000)).toBe(true);
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(await desktopKeeperRecall(library)).not.toBe(first);
+  });
+
+  it("need no recall without a library", async () => {
+    library.configDir = join(home, "absent");
+    const stop = vi.fn(async () => false);
+    expect(await recallDesktopKeepers(library, new AbortController().signal, stop)).toBe(true);
+    expect(stop).not.toHaveBeenCalled();
+    expect(existsSync(library.configDir)).toBe(false);
   });
 });
 
