@@ -203,7 +203,7 @@ internal sealed class SidePane
     private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
     private readonly Gtk.Button close = Gtk.Button.NewFromIconName("window-close-symbolic");
     private readonly Gtk.ToggleButton open = Gtk.ToggleButton.New();
-    private readonly Adw.ToolbarView reading = Adw.ToolbarView.New();
+    private readonly Gtk.Box reading = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
     private PageView? page;
     private bool updating;
 
@@ -229,7 +229,8 @@ internal sealed class SidePane
         Widget.SetSidebarPosition(Gtk.PackType.End);
         Widget.SetMinSidebarWidth(280);
         Widget.SetMaxSidebarWidth(400);
-        reading.SetContent(content);
+        content.SetVexpand(true);
+        reading.Append(content);
         Widget.SetContent(reading);
         Widget.SetSidebar(view);
         Widget.OnNotify += (_, change) =>

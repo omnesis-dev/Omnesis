@@ -371,17 +371,25 @@ internal sealed class ChipsView : GtkView<ChipsProps>
     private readonly Gtk.Box row = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly List<ChipWidget> chips = [];
     private readonly BoxSlot trailing = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 6));
+    private readonly WrapLayout lines = new(6, 6);
 
     public ChipsView(ChipsEvents events, Kit kit)
     {
         this.events = events;
         this.kit = kit;
-        new WrapLayout(6, 6).Attach(row);
+        lines.Attach(row);
         row.Append(trailing.Box);
         AtEnd(() => chips.ForEach(chip => chip.Dispose()));
     }
 
     public override Gtk.Widget Widget => row;
+
+    /// <summary>Centres every line, for chips below centred text.</summary>
+    public void Centre()
+    {
+        lines.Justify = 0.5;
+        row.SetHalign(Gtk.Align.Center);
+    }
 
     public override void EventsChanged() => chips.ForEach(chip => chip.Selectable(events.HasSelect));
 
@@ -487,7 +495,14 @@ internal sealed class EmptyView : GtkView<EmptyProps>
     private readonly Gtk.Image symbol = Gtk.Image.New();
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
-    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12)) { Placing = child => child.Widget.SetHalign(Gtk.Align.Center) };
+    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12))
+    {
+        Placing = child =>
+        {
+            if (child is ChipsView chips) chips.Centre();
+            else child.Widget.SetHalign(Gtk.Align.Center);
+        },
+    };
 
     public EmptyView()
     {
