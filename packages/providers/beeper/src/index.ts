@@ -184,7 +184,6 @@ export const beeperDocumentProfile: DocumentEventProfile = {
 export default defineProvider<BeeperContext>({
   provider: { id: "beeper", name: "Beeper" },
   authType: "oauth",
-  experimental: true,
 
   discover(ctx) {
     return Promise.resolve(discoverAccounts(ctx?.configDir));

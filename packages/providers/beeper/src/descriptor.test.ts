@@ -26,10 +26,10 @@ function get(doc: DocumentInput, path: string): unknown {
 describe("Beeper descriptor contract", () => {
   const entry = provider.sources[0];
 
-  test("one experimental OAuth source with a complete icon and no URL pattern", () => {
+  test("one OAuth source, offered without experimental mode, with a complete icon and no URL pattern", () => {
     expect(provider.provider).toEqual({ id: "beeper", name: "Beeper" });
     expect(provider.authType).toBe("oauth");
-    expect(provider.experimental).toBe(true);
+    expect(provider.experimental).toBeUndefined();
     expect(provider.sources.map((s) => s.id)).toEqual(["beeper"]);
     expect(entry.unitName).toBe("conversations");
     expect(entry.defaultSyncInterval).toBe("15m");

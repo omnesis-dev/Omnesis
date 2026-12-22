@@ -1775,6 +1775,7 @@
   "sb36723e084": "备份、恢复、导出和更新",
   "s6538582504": "从本机移除 Omnesis，全部或指定部分",
   "s12c524debb": "在前台运行守护进程（服务启动的就是它）",
+  "s684bc27c1a": "门户、gateway、浏览器扩展和 CLI 的界面支持英语、德语、西班牙语、法语、意大利语、日语、韩语、巴西葡萄牙语、俄语和简体中文。在你通过 <strong1>Settings → Language</strong1> 选择语言之前，浏览器沿用自己的语言偏好；选择后该浏览器会记住。<code2>omnesis config set /locale it</code2> 会让意大利语成为所有尚未选择语言的浏览器的默认语言；默认值 <code3>auto</code3> 则让每个浏览器沿用自己的语言偏好。CLI 依次参考 <code4>--lang &lt;en|de|es|fr|it|ja|ko|pt|ru|zh&gt;</code4>、<code5>OMNESIS_LANG</code5> 或系统区域设置（<code6>--json</code6> 的输出不做翻译）。没有译文的文字仍显示英文。",
   "s279767224b": "搜索你的 Omnesis 语料库：混合关键词与语义排序的工作原理、内联查询过滤器、文档命令与关联轨迹、删除，以及对分析表的只读 SQL 查询。",
   "se6f8c01b25": "搜索 — Omnesis 文档",
   "s03bd6fca9c": "搜索方式",
@@ -2562,6 +2563,7 @@
   "sd75a52722f": "<strong1>类型化分析行。</strong1>结构化数据源将类型化行写入分析表，以替代文档或与文档并存：心率样本、银行交易、浏览器访问、屏幕使用时间会话。这些可用纯 SQL 查询——参见<a2>搜索</a2>。许多数据源两者都贡献，将可读的摘要文档与底层数据行关联。",
   "s984f863474": "<strong1>附件文本。</strong1>使用共享附件提取器的数据源在某个文件无法读取时可继续同步。复杂的非 PDF 文件解析有 30 秒时限，与消息同步分开运行；PDF 使用自己的解析预算。DOCX、XLSX 和 PPTX 压缩包限制为每个解压部分 32 MiB、总计 128 MiB；超出限制的文件不做提取。这些限制针对解压后的压缩包，即使下载体积很小。附件下载限制按实际读取的字节数计算，而非依赖文件声称的大小。",
   "s2f49733cfe": "<strong1>人物图谱身份。</strong1>联系人、邮件往来者、消息参与者、来电者和会议与会者会成为人物图谱中的身份，从而将一个人在其出现的各个数据源中的活动关联起来。",
+  "s28204a2922": "Beeper 中连接的聊天网络（LinkedIn、Instagram、Messenger、WhatsApp 等），从 Beeper 应用的本地 API 读取。每个网络是独立的数据源，例如<em1>LinkedIn via Beeper</em1>；每个聊天每天一份对话文档，与你通信的人计入人物图谱。参见 <a2>Beeper</a2>。",
   "sf6bd91030c": "由多台设备承载的数据源有额外任务：让设备加入、分离某设备，以及仅重新同步某一设备。它们见<a1>多设备上的数据源</a1>。当数据源报告错误时，在“数据源”页面展开警告即可查看受影响的账户以及需在所指设备上执行的步骤。更多帮助参见<a2>故障排查</a2>。",
   "s6efe700d39": "备份、恢复和导出 Omnesis 数据，更新一台机器或整个设备群，Docker 和源码安装，以及版本兼容性。",
   "se106028ba3": "备份与更新 — Omnesis 文档",
@@ -2754,6 +2756,5 @@
   "s3f02a52636": "<a1>逐条目</a1>显示文档需要各方都了解条目，任一方不了解时也不会出错。较旧的 collector 发送的文档不含条目，gateway 一如既往将其存储并显示为纯文本。较旧的应用显示含条目文档的文本。更新 collector 后，它此前已发送的日期在下次变化时或数据源<a2>重新同步</a2>时获得条目；更新时不改写任何内容。",
   "sbf9f89104e": "在 gateway 之前更新的 collector，会像早期 collector 那样把每个长文档只截取第一部分发给该 gateway，并记住缩短了哪些数据源。gateway 也更新后，collector 会自行原地重新读取这些数据源（不删除任何内容），使其文档完整存储。",
   "s739b338fb7": "<code1>GET /health</code1> 无需 token，返回 gateway 的版本和一个 <code2>compat</code2> 块，其中包含连接和配对协议号、数据库架构版本以及它所知的最新数据库迁移，足以让客户端判断能否与该 gateway 通信。<code3>GET /admin/compat</code3> 需管理员 token，返回完整信息：每个存储及其版本控制方式、每个协议及其接受的版本，以及每类设备支持的最旧构建。",
-  "sca4dae5b76": "检查版本和角色，然后去掉 <code1>--dry-run</code1> 重复执行。Omnesis 停止服务，在 gateway 主机上做离线备份，并更改服务运行的程序。资料库保持原位。在 macOS 上，launchd 启动替代进程时，每个服务最多等待 30 秒。通过新启动器运行 <code2>omnesis service status</code2> 和 <code3>omnesis --version</code3>。确认原 gateway 和 collector 重新连接。",
-  "s684bc27c1a": "门户、gateway、浏览器扩展和 CLI 的界面支持英语、德语、西班牙语、法语、意大利语、日语、韩语、巴西葡萄牙语、俄语和简体中文。在你通过 <strong1>Settings → Language</strong1> 选择语言之前，浏览器沿用自己的语言偏好；选择后该浏览器会记住。<code2>omnesis config set /locale it</code2> 会让意大利语成为所有尚未选择语言的浏览器的默认语言；默认值 <code3>auto</code3> 则让每个浏览器沿用自己的语言偏好。CLI 依次参考 <code4>--lang &lt;en|de|es|fr|it|ja|ko|pt|ru|zh&gt;</code4>、<code5>OMNESIS_LANG</code5> 或系统区域设置（<code6>--json</code6> 的输出不做翻译）。没有译文的文字仍显示英文。"
+  "sca4dae5b76": "检查版本和角色，然后去掉 <code1>--dry-run</code1> 重复执行。Omnesis 停止服务，在 gateway 主机上做离线备份，并更改服务运行的程序。资料库保持原位。在 macOS 上，launchd 启动替代进程时，每个服务最多等待 30 秒。通过新启动器运行 <code2>omnesis service status</code2> 和 <code3>omnesis --version</code3>。确认原 gateway 和 collector 重新连接。"
 }
