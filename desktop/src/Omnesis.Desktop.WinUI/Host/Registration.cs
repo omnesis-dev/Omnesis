@@ -2,11 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 using Microsoft.Win32;
-using Microsoft.Windows.AppLifecycle;
 
 namespace Omnesis.Desktop.WinUI.Host;
 
-/// <summary>What Windows has to know about an application that is a plain folder: its links and whether it starts at sign-in.</summary>
+/// <summary>What Windows has to know about an application that is a plain folder: its taskbar tasks and whether it starts at sign-in.</summary>
 internal static class Registration
 {
     private const string Name = "Omnesis";
@@ -17,10 +16,9 @@ internal static class Registration
 
     private static string Program => Environment.ProcessPath!;
 
-    /// <summary>Points links and the taskbar at the place the application runs from now.</summary>
+    /// <summary>Points the taskbar and the start at sign-in at the place the application runs from now.</summary>
     public static void Refresh()
     {
-        ActivationRegistrationManager.RegisterForProtocolActivation("omnesis", $"{Program},0", Name, Program);
         if (Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue(Name) is not null) WriteRunKey();
         JumpList.Show();
     }
