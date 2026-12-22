@@ -1263,6 +1263,7 @@ export {
   fillDecisionPresetUrl,
   providerPresetView,
   splitPresetViews,
+  backendTranscriptionProtocol,
   decisionUrlPlaceholders,
   isWorkersAiModelId,
   PROVIDER_BRANDS,

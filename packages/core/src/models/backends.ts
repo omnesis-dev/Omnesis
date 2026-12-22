@@ -152,8 +152,11 @@ export interface HttpBackendDecisionConfig {
  * - `chat-audio`: `POST /chat/completions` with an `input_audio` content
  *   part, for an audio language model served through a chat API only (an
  *   audio LLM on vLLM, Ollama's chat API, OpenAI's audio chat models).
+ * - `assemblyai`: `POST /transcribe`, AssemblyAI's Sync API. A backend made
+ *   from the AssemblyAI preset or on its domain uses it without being told
+ *   (`backendTranscriptionProtocol`); the probe never tries it elsewhere.
  */
-export type TranscriptionProtocol = "audio" | "chat-audio";
+export type TranscriptionProtocol = "audio" | "chat-audio" | "assemblyai";
 
 export interface TranscriptionBackendOptions {
   /**
@@ -164,7 +167,8 @@ export interface TranscriptionBackendOptions {
   protocol?: TranscriptionProtocol;
   /**
    * Longest stretch of audio sent in one request, in seconds. Unset, the
-   * transcription API gets ten-minute chunks (the upload limit) and a chat
+   * transcription API gets ten-minute chunks (the upload limit), AssemblyAI
+   * two-minute chunks, and a chat
    * audio model gets one-minute chunks: an audio language model such as
    * Qwen3-ASR takes about a minute at a time, and a speech model answering
    * through the transcription API in Qwen3-ASR's own format gets the same
@@ -485,6 +489,8 @@ export interface BackendStatus {
    * for a role, instead of letting the user find out after assigning it.
    */
   verdicts?: CapabilityVerdict[];
+  /** The backend speaks a transcription-only API, so it serves the transcriber role and no other. */
+  transcriptionOnly?: true;
   /** Whether an API key is configured for this backend (value never exposed). */
   hasApiKey?: boolean;
   /** Where the effective API key came from, when the backend can report it. */

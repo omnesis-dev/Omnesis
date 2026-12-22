@@ -4,6 +4,7 @@
 import { describe, it, expect } from "vitest";
 import {
   PROVIDER_PRESETS,
+  backendTranscriptionProtocol,
   fillDecisionPresetUrl,
   findPreset,
   getPreset,
@@ -122,6 +123,24 @@ describe("PROVIDER_PRESETS", () => {
       defaultUrl: "https://api.regolo.ai",
       capabilities: ["agent", "embed"],
     });
+  });
+
+  it("AssemblyAI is a transcription-only provider, recognized by preset or domain", () => {
+    expect(getPreset("assemblyai")).toMatchObject({
+      defaultUrl: "https://sync.assemblyai.com",
+      capabilities: ["transcribe"],
+    });
+    const protocol = backendTranscriptionProtocol;
+    expect(protocol({ preset: "assemblyai", url: "https://speech.example.com" })).toBe(
+      "assemblyai",
+    );
+    expect(protocol({ url: "https://sync.eu.assemblyai.com/v1" })).toBe("assemblyai");
+    expect(protocol({ url: "https://notassemblyai.com" })).toBeUndefined();
+    expect(protocol({ url: "https://assemblyai.com.example.com" })).toBeUndefined();
+    expect(protocol({ preset: "openai", url: "https://api.openai.com" })).toBeUndefined();
+    expect(
+      protocol({ url: "https://sync.assemblyai.com", transcription: { protocol: "audio" } }),
+    ).toBe("audio");
   });
 
   it("every preset id has a matching brand so its glyph resolves", () => {

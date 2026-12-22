@@ -120,10 +120,13 @@ describe("TranscribeService", () => {
     await svc.transcribe(enc("b"), "audio/ogg");
     assignment = { ...httpAssignment, url: "http://127.0.0.1:9009" };
     await svc.transcribe(enc("c"), "audio/ogg");
+    assignment = { ...assignment, transcription: { protocol: "assemblyai" } };
+    await svc.transcribe(enc("d"), "audio/ogg");
     expect(seen).toEqual([
       { url: "http://127.0.0.1:8003/v1/audio/transcriptions", auth: "Bearer first" },
       { url: "http://127.0.0.1:8003/v1/audio/transcriptions", auth: "Bearer second" },
       { url: "http://127.0.0.1:9009/v1/audio/transcriptions", auth: "Bearer second" },
+      { url: "http://127.0.0.1:9009/v1/transcribe", auth: "second" },
     ]);
   });
 

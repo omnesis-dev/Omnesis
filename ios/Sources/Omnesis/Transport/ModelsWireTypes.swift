@@ -381,6 +381,8 @@ public struct BackendStatus: Decodable, Equatable, Hashable, Sendable {
     public let decision: BackendDecisionStatus?
     /// Set when the backend is confidential, with its enclave verification state.
     public let confidential: ConfidentialInferenceInfo?
+    /// Set on a backend whose provider serves only speech-to-text, through its own API.
+    public let transcriptionOnly: Bool?
 
     public var isConfidential: Bool {
         confidential != nil
@@ -402,7 +404,8 @@ public struct BackendStatus: Decodable, Equatable, Hashable, Sendable {
         hasApiKey: Bool? = nil,
         preset: String? = nil,
         decision: BackendDecisionStatus? = nil,
-        confidential: ConfidentialInferenceInfo? = nil
+        confidential: ConfidentialInferenceInfo? = nil,
+        transcriptionOnly: Bool? = nil
     ) {
         self.type = type
         self.status = status
@@ -414,6 +417,7 @@ public struct BackendStatus: Decodable, Equatable, Hashable, Sendable {
         self.preset = preset
         self.decision = decision
         self.confidential = confidential
+        self.transcriptionOnly = transcriptionOnly
     }
 }
 
