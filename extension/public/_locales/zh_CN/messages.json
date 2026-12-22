@@ -1,0 +1,8 @@
+{
+  "extDescription": {
+    "message": "与你的 Omnesis gateway 配对，将你阅读的网页捕获到私人索引中。"
+  },
+  "commandTellOmnesis": {
+    "message": "向 Omnesis 讲述当前页面或所选内容"
+  }
+}

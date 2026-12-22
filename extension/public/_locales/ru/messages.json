@@ -1,0 +1,8 @@
+{
+  "extDescription": {
+    "message": "Сопрягается с вашим gateway Omnesis и сохраняет прочитанные веб-страницы в ваш личный индекс."
+  },
+  "commandTellOmnesis": {
+    "message": "Рассказать Omnesis о текущей странице или выделенном"
+  }
+}

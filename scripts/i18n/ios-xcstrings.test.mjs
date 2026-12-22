@@ -20,7 +20,7 @@ function placeholders(text) {
 }
 
 describe("iOS Localizable.xcstrings", () => {
-  it("has valid schema and complete Italian translations with matching placeholders", () => {
+  it("has valid schema and complete translations with matching placeholders", () => {
     const catalog = JSON.parse(readFileSync(xcstringsPath, "utf8"));
     expect(catalog.sourceLanguage).toBe("en");
     expect(catalog.version).toBe("1.0");
@@ -28,11 +28,18 @@ describe("iOS Localizable.xcstrings", () => {
     expect(entries.length).toBeGreaterThan(0);
 
     for (const [key, entry] of entries) {
-      const itUnit = entry.localizations?.it?.stringUnit;
-      expect(itUnit, `missing it localization for "${key}"`).toBeDefined();
-      expect(itUnit.state).toBe("translated");
-      expect(itUnit.value.trim().length, `empty it translation for "${key}"`).toBeGreaterThan(0);
-      expect(placeholders(itUnit.value)).toEqual(placeholders(key));
+      for (const locale of ["de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "zh-Hans"]) {
+        const unit = entry.localizations?.[locale]?.stringUnit;
+        expect(unit, `missing ${locale} localization for "${key}"`).toBeDefined();
+        expect(unit.state).toBe("translated");
+        expect(
+          unit.value.trim().length,
+          `empty ${locale} translation for "${key}"`,
+        ).toBeGreaterThan(0);
+        expect(placeholders(unit.value), `${locale} placeholders for "${key}"`).toEqual(
+          placeholders(key),
+        );
+      }
     }
   });
 });

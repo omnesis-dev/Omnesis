@@ -6,6 +6,7 @@ import { InferenceHealth } from "../inference/model-health.js";
 import { loadTranscriberFromResolved } from "./loader.js";
 import { HttpTranscriber } from "./http-transcriber.js";
 import { ChatAudioTranscriber } from "./chat-audio-transcriber.js";
+import { AssemblyAiTranscriber } from "./assemblyai-transcriber.js";
 import { AudioDecodeError } from "./audio-decode.js";
 import type { ResolvedAssignment } from "@omnesis/core";
 
@@ -110,6 +111,14 @@ describe("loadTranscriberFromResolved protocols", () => {
     await capability!.transcribe(new Uint8Array([1]), "audio/ogg");
     // 130 s in one-minute chunks: three requests to the chat endpoint.
     expect(seen).toEqual(Array(3).fill("http://127.0.0.1:8080/openai/v1/chat/completions"));
+  });
+
+  test("AssemblyAI's protocol builds its transcriber", async () => {
+    const capability = await loadTranscriberFromResolved(
+      { ...http, transcription: { protocol: "assemblyai" } },
+      { decodeAudio: async () => new Float32Array(16_000) },
+    );
+    expect(capability).toBeInstanceOf(AssemblyAiTranscriber);
   });
 
   test("the transcription API protocol keeps the HTTP transcriber, with a shorter window when given one", async () => {

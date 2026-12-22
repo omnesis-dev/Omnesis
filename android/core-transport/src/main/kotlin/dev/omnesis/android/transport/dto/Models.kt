@@ -149,6 +149,8 @@ data class ProviderPreset(
      * provider and on a gateway that predates confidential backends.
      */
     val confidential: ConfidentialPreset? = null,
+    /** Set on a provider that serves only speech-to-text, through its own API. */
+    val transcription: TranscriptionPreset? = null,
 ) {
     val isTypeSafe: Boolean get() = builtIn == "typesafe"
     val isLocal: Boolean get() = kind == "local"
@@ -220,6 +222,24 @@ data class InferenceOverview(
     val allowRemoteInference: Boolean = false,
     /** The TypeSafe endpoint the Decision model would use; absent on older gateways. */
     val typesafe: TypeSafeEndpointStatus? = null,
+    /** Models that ship with the gateway's operating system; empty off macOS and on older gateways. */
+    val nativeRuntimes: List<NativeRuntimeStatus> = emptyList(),
+)
+
+/**
+ * A model that ships with the gateway's operating system (Apple Vision and
+ * Apple Speech on a Mac), runnable or not. [id] is the assignment value that
+ * selects it. [issue] is a code clients translate; [reason] says the same
+ * thing in English, for a code this app does not know.
+ */
+@Serializable
+data class NativeRuntimeStatus(
+    val id: String,
+    val role: String,
+    val name: String,
+    val available: Boolean = false,
+    val issue: String? = null,
+    val reason: String? = null,
 )
 
 /**
@@ -252,6 +272,8 @@ data class BackendStatus(
      * a gateway that predates confidential backends.
      */
     val confidential: BackendConfidentialStatus? = null,
+    /** Whether the backend's provider serves only speech-to-text, through its own API. */
+    val transcriptionOnly: Boolean = false,
 ) {
     /** Whether the backend serves an OpenAI-compatible API (every HTTP backend on an older gateway). */
     val hasOpenAiApi: Boolean get() = !url.isNullOrBlank()
@@ -259,6 +281,13 @@ data class BackendStatus(
     /** Whether the backend is confidential. */
     val isConfidential: Boolean get() = confidential != null
 }
+
+/** A speech-to-text provider's own API (`presets[].transcription`). */
+@Serializable
+data class TranscriptionPreset(
+    /** The wire protocol the gateway speaks to it, e.g. "assemblyai". */
+    val protocol: String = "",
+)
 
 /**
  * A provider preset's confidential-inference provider (`presets[].confidential`).

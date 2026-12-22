@@ -39,9 +39,6 @@
       content="A personal index that gives AI agents — and you — instant recall across your digital life. Private by design, your data on your hardware."
     />
     <link rel="canonical" href="https://omnesis.dev/" />
-    <link rel="alternate" hreflang="en" href="https://omnesis.dev/" />
-    <link rel="alternate" hreflang="it" href="https://omnesis.dev/it/" />
-    <link rel="alternate" hreflang="x-default" href="https://omnesis.dev/" />
     <meta name="theme-color" content="#0d1117" />
     <meta name="buildmole-verification" content="2ee937df-159a-4c5a-b11e-bc31345074d0" />
 
@@ -6088,7 +6085,6 @@
           <nav class="footer-links" aria-label="Footer">
             <a href="/blog/">Blog</a>
             <a href="/docs/">Docs</a>
-            <a href="/it/" hreflang="it" lang="it">Italiano</a>
             <a href="/privacy">Privacy</a>
             <a href="https://github.com/omnesis-dev/Omnesis/blob/main/CONTRIBUTING.md"
               >Contributing</a
@@ -6143,6 +6139,11 @@
        SCRIPTS
        ============================================================ -->
     <script>
+      // A string in the page's language: a translated page sets
+      // window.OMNESIS_I18N, keyed by the English string.
+      const tr = (text) => window.OMNESIS_I18N?.[text] || text;
+      const home = window.OMNESIS_HOME || "/";
+
       // ── Scroll reveal ──
       const observer = new IntersectionObserver(
         (entries) => {
@@ -6280,7 +6281,7 @@
             loading.setAttribute("role", "status");
             const label = document.createElement("span");
             label.className = "demo-video-loading-label";
-            label.textContent = "Loading video";
+            label.textContent = tr("Loading video");
             loading.appendChild(label);
             frame.appendChild(loading);
             video.addEventListener("playing", () => {
@@ -6434,7 +6435,12 @@
                 const dot = document.createElement("button");
                 dot.type = "button";
                 dot.className = "demo-dot";
-                dot.setAttribute("aria-label", `Show demo ${i + 1} of ${n}`);
+                dot.setAttribute(
+                  "aria-label",
+                  tr("Show demo {number} of {total}")
+                    .replace("{number}", i + 1)
+                    .replace("{total}", n),
+                );
                 dot.addEventListener("click", () => goToCard(i));
                 container.appendChild(dot);
                 return dot;
@@ -6607,7 +6613,7 @@
         sources.forEach((s) => (s.dataset.darkSrc = s.getAttribute("src")));
 
         const themedPath = (darkPath, lightOn) =>
-          lightOn ? darkPath.replace(/^demos\//, "demos/light/") : darkPath;
+          lightOn ? darkPath.replace(/(^|\/)demos\//, "$1demos/light/") : darkPath;
 
         // Swap every poster (PNG fallback + WebP source) and video source to the
         // requested theme. Does NOT start playback — selectVariant()/activate()
@@ -6658,7 +6664,7 @@
           .map((img) => ({ img, darkSrc: img.getAttribute("src") }));
         if (!imgs.length) return;
         const themedPath = (darkSrc, lightOn) =>
-          lightOn ? darkSrc.replace(/^media\//, "media/light/") : darkSrc;
+          lightOn ? darkSrc.replace(/(^|\/)media\//, "$1media/light/") : darkSrc;
         const isLight = () => document.documentElement.getAttribute("data-theme") === "light";
         // Exposed for the theme toggle; also applied once on load so the
         // first paint already matches the persisted theme.
@@ -6708,10 +6714,10 @@
           [
             "source",
             [
-              "Source",
+              tr("Source"),
               method.hasAttribute("data-source-flag") ? source + " -s -- --source" : source,
-              "Build on macOS or Linux.",
-              "/docs/install",
+              tr("Build on macOS or Linux."),
+              home + "docs/install",
             ],
           ],
           [
@@ -6719,8 +6725,8 @@
             [
               "Docker",
               source + " -s -- --docker",
-              "Requires Docker Compose.",
-              "/docs/install#docker",
+              tr("Requires Docker Compose."),
+              home + "docs/install#docker",
             ],
           ],
           // packages-start
@@ -6731,8 +6737,8 @@
               automatic
                 ? source + " -s -- --method npm"
                 : "npm install -g @omnesis/omnesis && omnesis setup",
-              "Requires a supported Node version. Linux needs glibc 2.35 or later.",
-              "/docs/install#packages",
+              tr("Requires a supported Node version. Linux needs glibc 2.35 or later."),
+              home + "docs/install#packages",
             ],
           ],
           [
@@ -6743,9 +6749,11 @@
                 ? source + " -s -- --method apt"
                 : "sudo apt install omnesis && omnesis setup",
               automatic
-                ? "The installer verifies the signing key, adds the repository and updates APT before installing."
-                : "Requires sudo on Debian or Ubuntu.",
-              "/docs/install#apt",
+                ? tr(
+                    "The installer verifies the signing key, adds the repository and updates APT before installing.",
+                  )
+                : tr("Requires sudo on Debian or Ubuntu."),
+              home + "docs/install#apt",
             ],
           ],
           [
@@ -6755,8 +6763,8 @@
               automatic
                 ? source + " -s -- --method brew"
                 : "brew install --formula omnesis-dev/tap/omnesis && omnesis setup",
-              "Includes Node. Runs in the background on macOS or Linux.",
-              "/docs/install#packages",
+              tr("Includes Node. Runs in the background on macOS or Linux."),
+              home + "docs/install#packages",
             ],
           ],
           // packages-end
@@ -6779,7 +6787,7 @@
               ? "npm"
               : "source";
           const other = document.createElement("optgroup");
-          other.label = "Other ways to install";
+          other.label = tr("Other ways to install");
           const option = (key) => new Option(choices.get(key)[0], key);
           for (const key of ["npm", "apt", "brew", "source", "docker"]) {
             if (key !== first && (available.has(key) || key === "source" || key === "docker"))
@@ -6793,7 +6801,8 @@
             line.className = "install-alt";
             const link = document.createElement("a");
             link.href = choices.get(alternative)[3];
-            link.textContent = alternative === "apt" ? "Install with APT" : "Install with npm";
+            link.textContent =
+              alternative === "apt" ? tr("Install with APT") : tr("Install with npm");
             link.addEventListener("click", (event) => {
               event.preventDefault();
               method.value = alternative;
@@ -6801,7 +6810,8 @@
               method.focus();
             });
             line.append(
-              alternative === "apt" ? "Using Debian or Ubuntu? " : "Already use Node? ",
+              (alternative === "apt" ? tr("Using Debian or Ubuntu?") : tr("Already use Node?")) +
+                " ",
               link,
               ".",
             );
@@ -6958,7 +6968,7 @@
           burger.setAttribute("aria-expanded", open ? "true" : "false");
           burger.setAttribute(
             "aria-label",
-            open ? "Close navigation menu" : "Open navigation menu",
+            open ? tr("Close navigation menu") : tr("Open navigation menu"),
           );
         };
         burger.addEventListener("click", () => setOpen(!nav.classList.contains("menu-open")));

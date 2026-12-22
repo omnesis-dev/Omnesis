@@ -153,6 +153,82 @@ describe("speech-to-text through an HTTP transcription backend (E2E)", () => {
   });
 });
 
+/**
+ * The same round-trip with a backend that speaks AssemblyAI's own API, from a
+ * fake on loopback: a keyless warm-up call, then `POST /v1/transcribe` with the
+ * model and the bare key in headers.
+ */
+describe("speech-to-text through AssemblyAI's API (E2E)", () => {
+  let harness: SyntheticE2EHarness;
+  let server: Server;
+  const received: Array<{ path: string; model: unknown; key: unknown; size?: number }> = [];
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const seen = {
+        path: `${req.method} ${req.url}`,
+        model: req.headers["x-aai-model"],
+        key: req.headers.authorization,
+      };
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        void (async () => {
+          res.setHeader("content-type", "application/json");
+          if (req.method !== "POST") {
+            received.push(seen);
+            res.end(JSON.stringify({ warm: "yes" }));
+            return;
+          }
+          const form = await new Request("http://fake", {
+            method: "POST",
+            headers: { "content-type": req.headers["content-type"] ?? "" },
+            body: Buffer.concat(chunks),
+          }).formData();
+          received.push({ ...seen, size: (form.get("audio") as File).size });
+          res.end(JSON.stringify({ text: "the recording, transcribed", words: [] }));
+        })();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    harness = new SyntheticE2EHarness({
+      gatewayMode: "stable",
+      extraInference: {
+        backends: {
+          speech: {
+            type: "http",
+            url: `http://127.0.0.1:${port}`,
+            apiKey: "example-key",
+            transcription: { protocol: "assemblyai" },
+          },
+        },
+        assignments: { transcriber: "speech/universal-3-6-pro" },
+      },
+    });
+    await harness.start();
+  }, gatewayBootBudgetMs() + 60_000);
+
+  afterAll(async () => {
+    await harness.destroy();
+    server.closeAllConnections();
+    server.close();
+  });
+
+  test("verifies the backend, then returns its transcript", async () => {
+    const client = new HttpGatewayClient(harness.gatewayUrl, harness.apiKey);
+    const result = await client.transcribe(wavOfSilence(2), "audio/wav");
+    expect(result?.text).toBe("the recording, transcribed");
+    expect(received.find((r) => r.path === "GET /v1/warm")).toMatchObject({ key: undefined });
+    const posts = received.filter((r) => r.path.startsWith("POST"));
+    const request = { path: "POST /v1/transcribe", model: "universal-3-6-pro", key: "example-key" };
+    expect(posts).toEqual([
+      { ...request, size: 44 + 1 * 16_000 * 2 },
+      { ...request, size: 44 + 2 * 16_000 * 2 },
+    ]);
+  });
+});
+
 /** A 16 kHz mono 16-bit WAV of `seconds` of silence, for a decoder to read. */
 function wavOfSilence(seconds: number): Uint8Array {
   const dataBytes = seconds * 16_000 * 2;

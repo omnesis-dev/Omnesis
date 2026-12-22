@@ -76,8 +76,17 @@ if (files.some((path) => path.endsWith(".map")))
   throw new Error("Store package must not contain source maps.");
 const expectedFiles = [
   "THIRD_PARTY_NOTICES.txt",
+  "_locales/de/messages.json",
   "_locales/en/messages.json",
+  "_locales/es/messages.json",
+  "_locales/fr/messages.json",
   "_locales/it/messages.json",
+  "_locales/ja/messages.json",
+  "_locales/ko/messages.json",
+  "_locales/pt_BR/messages.json",
+  "_locales/pt_PT/messages.json",
+  "_locales/ru/messages.json",
+  "_locales/zh_CN/messages.json",
   "background.js",
   "content.js",
   "find.html",

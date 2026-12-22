@@ -263,6 +263,7 @@ describe("backendServes", () => {
     expect(backendServes({ url: "https://x", decision: {} })).toBe("openai+decision");
     expect(backendServes({ decision: {} })).toBe("decision");
     expect(backendServes({ url: "https://x" })).toBe("openai");
+    expect(backendServes({ url: "https://x", transcriptionOnly: true })).toBe("transcription");
   });
 });
 

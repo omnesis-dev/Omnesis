@@ -8,7 +8,8 @@
  * Foundry an account or resource name.
  *
  * A provider serves an OpenAI-compatible API (`defaultUrl`), a decision API
- * (`decision`), or both; a backend made from a preset is one provider account
+ * (`decision`), or both, or a speech-to-text API of its own (`defaultUrl` with
+ * `transcription`); a backend made from a preset is one provider account
  * with one key, used by both endpoints.
  *
  * The OpenAI-compatible side carries no model ids: suggestions come only from
@@ -29,6 +30,7 @@ import {
 } from "./decision-api.js";
 import type { DecisionModelOption, ProviderPresetView } from "./types.js";
 import type { ConfidentialInferenceConfig } from "./confidential-inference.js";
+import type { TranscriptionProtocol } from "./backends.js";
 
 /** A provider's decision API, as a preset describes it. */
 export interface ProviderDecisionPreset {
@@ -96,6 +98,12 @@ export interface ProviderPreset {
   confidential?: ConfidentialInferenceConfig;
   /** The provider's domain; set with `confidential`. */
   confidentialDomain?: string;
+  /**
+   * Set on a provider that serves only speech-to-text, through its own API at
+   * `defaultUrl` in place of an OpenAI-compatible one. Every backend made from
+   * this preset, or whose host is `domain` or under it, uses `protocol`.
+   */
+  transcription?: { protocol: TranscriptionProtocol; domain: string };
   /**
    * Set on the one preset that is not added as a backend: TypeSafe, served by
    * the built-in `typesafe/<model>` Decision assignment and its credential.
@@ -300,6 +308,16 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
       docsUrl: "https://openrouter.ai/docs/guides/community/jev",
       keyUrl: "https://openrouter.ai/keys",
     },
+  },
+  {
+    id: "assemblyai",
+    name: "AssemblyAI",
+    kind: "cloud",
+    // The Sync API. `sync.us.` and `sync.eu.assemblyai.com` keep the audio in
+    // one region and are recognized by the domain.
+    defaultUrl: "https://sync.assemblyai.com",
+    capabilities: ["transcribe"],
+    transcription: { protocol: "assemblyai", domain: "assemblyai.com" },
   },
   // Providers that serve only decision models.
   {
@@ -526,6 +544,35 @@ export function getPresetByUrl(url: string): ProviderPreset | undefined {
   return PROVIDER_PRESETS.find((p) => p.defaultUrl && trimSlashes(p.defaultUrl) === normalized);
 }
 
+/** Whether a URL's host is `domain` or under it, whatever the scheme, port or path. */
+function hostUnder(url: string | undefined, domain: string): boolean {
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
+    return host === domain || host.endsWith(`.${domain}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The transcription protocol a backend is known to speak: the one its config
+ * pins, else that of the speech-to-text provider it was made from or whose
+ * domain its URL reaches. Undefined when only the transcription probe can tell.
+ */
+export function backendTranscriptionProtocol(backend: {
+  preset?: string;
+  url?: string;
+  transcription?: { protocol?: TranscriptionProtocol };
+}): TranscriptionProtocol | undefined {
+  if (backend.transcription?.protocol) return backend.transcription.protocol;
+  const byPreset = backend.preset ? getPreset(backend.preset)?.transcription : undefined;
+  if (byPreset) return byPreset.protocol;
+  return PROVIDER_PRESETS.find(
+    (p) => p.transcription && hostUnder(backend.url, p.transcription.domain),
+  )?.transcription?.protocol;
+}
+
 /**
  * How a backend's requests are verified and sealed, when they are: its own
  * `confidential` setting, else the confidential provider it was made from or
@@ -541,18 +588,8 @@ export function backendConfidential(backend: {
   if (backend.confidential) return backend.confidential;
   const byPreset = backend.preset ? getPreset(backend.preset)?.confidential : undefined;
   if (byPreset) return byPreset;
-  if (!backend.url) return undefined;
-  let host: string;
-  try {
-    host = new URL(backend.url).hostname.toLowerCase().replace(/\.$/, "");
-  } catch {
-    return undefined;
-  }
   return PROVIDER_PRESETS.find(
-    (p) =>
-      p.confidential &&
-      p.confidentialDomain &&
-      (host === p.confidentialDomain || host.endsWith(`.${p.confidentialDomain}`)),
+    (p) => p.confidential && p.confidentialDomain && hostUnder(backend.url, p.confidentialDomain),
   )?.confidential;
 }
 
@@ -630,8 +667,8 @@ export function providerPresetView(
 
 /**
  * Split preset views by wire field: `presets` holds the providers with an
- * OpenAI-compatible API (every entry has `defaultUrl`, which released apps
- * require), and `decisionProviders` the ones that serve only decisions,
+ * OpenAI-compatible or speech-to-text API (every entry has `defaultUrl`, which
+ * released apps require), and `decisionProviders` the ones that serve only decisions,
  * TypeSafe among them. Clients that set up decision models read both.
  */
 export function splitPresetViews(views: readonly ProviderPresetView[]): {

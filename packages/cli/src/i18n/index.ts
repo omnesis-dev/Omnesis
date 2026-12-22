@@ -10,11 +10,19 @@ import {
   type SupportedLocale,
 } from "@omnesis/core/i18n";
 import { en, type CliCatalog, type CliI18nKey } from "./en.js";
+import { de } from "./de.js";
+import { es } from "./es.js";
+import { fr } from "./fr.js";
 import { it } from "./it.js";
+import { ja } from "./ja.js";
+import { ko } from "./ko.js";
+import { pt } from "./pt.js";
+import { ru } from "./ru.js";
+import { zh } from "./zh.js";
 
 export type { CliI18nKey } from "./en.js";
 
-const CATALOGS: Record<SupportedLocale, CliCatalog> = { en, it };
+const CATALOGS: Record<SupportedLocale, CliCatalog> = { en, de, es, fr, it, ja, ko, pt, ru, zh };
 
 function explicitFlag(argv: readonly string[]): string | undefined {
   for (let i = 0; i < argv.length; i++) {

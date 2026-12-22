@@ -585,6 +585,21 @@ describe("validateConfig — happy paths", () => {
     }
   });
 
+  test("accepts AssemblyAI's protocol for a backend on another address", () => {
+    const res = validateConfig({
+      inference: {
+        backends: {
+          speech: {
+            type: "http",
+            url: "https://speech.example.com",
+            transcription: { protocol: "assemblyai" },
+          },
+        },
+      },
+    });
+    expect(res.ok).toBe(true);
+  });
+
   test.each([
     ["an unknown transcription protocol", { protocol: "images" }],
     ["a chunk shorter than five seconds", { maxChunkSeconds: 2 }],

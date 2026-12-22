@@ -96,7 +96,8 @@ export const VOCABULARY_LOOKUP_TIMEOUT_MS = 3_000;
 /**
  * Stable signature for a resolved assignment, to detect config changes. The
  * http arm folds in everything a backend edit can change under the same
- * backendKey — url, path prefix, the egress flag and an API-key fingerprint —
+ * backendKey — url, path prefix, the egress flag, the transcription protocol
+ * and chunk length, and an API-key fingerprint —
  * so moving or re-keying a transcription server reloads the transcriber.
  */
 function signatureOf(resolved: ResolvedAssignment, apiKey: string | undefined): string {
@@ -110,7 +111,7 @@ function signatureOf(resolved: ResolvedAssignment, apiKey: string | undefined): 
         .update(apiKey ?? "")
         .digest("hex")
         .slice(0, 8);
-      return `http:${resolved.backendKey}:${resolved.url}:${resolved.apiPathPrefix ?? ""}:${resolved.model}:${resolved.available}:${resolved.allowRemoteInference}:${keyPrint}:${confidentialSignature(resolved.confidential)}`;
+      return `http:${resolved.backendKey}:${resolved.url}:${resolved.apiPathPrefix ?? ""}:${resolved.model}:${resolved.available}:${resolved.allowRemoteInference}:${resolved.transcription?.protocol ?? ""}:${resolved.transcription?.maxChunkSeconds ?? ""}:${keyPrint}:${confidentialSignature(resolved.confidential)}`;
     }
     case "anthropic":
       return `anthropic:${resolved.catalogId}:${resolved.available}`;
@@ -159,6 +160,13 @@ export async function verifyTranscriberAssignment(registry: {
 export interface TranscriberReadiness {
   runnable: boolean;
   reason?: string;
+}
+
+/** The runtime a readiness probe checks; each has its own prerequisites. */
+function runtimeKindOf(resolved: ResolvedAssignment): string {
+  return resolved.kind === "local" && resolved.nativeRuntime
+    ? resolved.nativeRuntime
+    : resolved.kind;
 }
 
 const LOCAL_RUNTIME_CHECKING = "Checking for the transcription runtime.";
@@ -243,7 +251,8 @@ export class TranscribeService {
   private running = false;
   /** Result of probing the assigned transcription runtime; null until the probe settles. */
   private runtime: TranscriberReadiness | null = null;
-  private runtimeKind: "local" | "http" | null = null;
+  /** Which runtime `runtime` describes: Whisper, a native runtime, or the HTTP decoder. */
+  private runtimeKind: string | null = null;
   private runtimeCheckedAt = 0;
   private runtimeGeneration = 0;
   private probing: Promise<void> | null = null;
@@ -298,7 +307,7 @@ export class TranscribeService {
       });
       if (runtime && (resolved.kind === "local" || resolved.kind === "http")) {
         this.runtimeGeneration++;
-        this.runtimeKind = resolved.kind;
+        this.runtimeKind = runtimeKindOf(resolved);
         this.runtime = runtime;
         this.runtimeCheckedAt = Date.now();
       }
@@ -332,8 +341,8 @@ export class TranscribeService {
     const readiness = assignmentReadiness(resolved);
     if (!readiness.runnable || (resolved.kind !== "local" && resolved.kind !== "http"))
       return readiness;
-    if (this.runtimeKind !== resolved.kind) {
-      this.runtimeKind = resolved.kind;
+    if (this.runtimeKind !== runtimeKindOf(resolved)) {
+      this.runtimeKind = runtimeKindOf(resolved);
       this.runtime = null;
       this.runtimeGeneration++;
     }
@@ -492,7 +501,7 @@ export class TranscribeService {
           this.runtimeGeneration++;
           const resolved = this.resolveAssignment();
           if (resolved.kind === "local" || resolved.kind === "http") {
-            this.runtimeKind = resolved.kind;
+            this.runtimeKind = runtimeKindOf(resolved);
             this.probeRuntime(resolved);
           }
         }

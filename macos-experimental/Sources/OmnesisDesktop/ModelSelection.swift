@@ -66,6 +66,11 @@ enum DesktopModelSelection {
         }
     }
 
+    /// The models that ship with the library computer's macOS for `role`, runnable or not.
+    static func nativeRuntimes(for role: String, overview: ModelsOverview) -> [NativeRuntimeStatus] {
+        (overview.inference.nativeRuntimes ?? []).filter { $0.role == role }
+    }
+
     /// Roles a ChatGPT plan's models can serve.
     static let chatGPTRoles: Set<String> = [
         "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier", "ocr",
@@ -95,7 +100,9 @@ enum DesktopModelSelection {
         _ groups: [DesktopModelChoiceGroup], selected: String?, assignment: ResolvedAssignment?
     ) -> DesktopModelChoiceGroup? {
         if let selected, let group = groups.first(where: { $0.id == selected }) { return group }
-        if let assignment, let group = groups.first(where: { $0.id == (assignment.backendKey ?? assignment.kind) }) {
+        if let assignment, let group = groups.first(where: {
+            $0.id == (assignment.nativeRuntime ?? assignment.backendKey ?? assignment.kind)
+        }) {
             return group
         }
         return groups.first { !$0.choices.isEmpty } ?? groups.first
@@ -150,7 +157,18 @@ enum DesktopModelSelection {
     }
 
     static func choices(for role: String, overview: ModelsOverview) -> [DesktopModelChoice] {
-        var choices: [DesktopModelChoice] = []
+        var choices = nativeRuntimes(for: role, overview: overview).filter(\.available).map { runtime in
+            DesktopModelChoice(
+                id: runtime.id,
+                title: "\(runtime.name) · Built into macOS",
+                onHost: true,
+                apply: .assign(runtime.id),
+                provider: "Built into macOS",
+                model: runtime.name,
+                brandId: "local",
+                recommended: true
+            )
+        }
         if let catalogRole = catalogRole(for: role) {
             let installed = Set(overview.installed.map(\.id))
             for entry in overview.catalog where entry.roles.contains(catalogRole) {

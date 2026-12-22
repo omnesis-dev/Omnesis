@@ -1,0 +1,117 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   Copyright (c) 2026 Adrien Conrath
+
+   Loaded by every page that has translations: the language switcher, and font
+   fallbacks and line breaking for the scripts Inter does not cover. */
+
+.lang-switch {
+  position: relative;
+  font-size: 13px;
+}
+.lang-switch summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+.lang-switch summary::-webkit-details-marker {
+  display: none;
+}
+.lang-switch summary:hover,
+.lang-switch[open] summary {
+  color: var(--text-primary);
+  background: var(--surface-raised);
+}
+.lang-switch svg {
+  width: 17px;
+  height: 17px;
+}
+.lang-switch .lang-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.lang-switch ul {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  z-index: 200;
+  min-width: 190px;
+  max-height: min(70vh, 420px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 16px 40px -16px var(--shadow-strong);
+}
+.lang-switch a {
+  display: block;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.lang-switch a:hover,
+.lang-switch a:focus-visible,
+.lang-switch a[aria-current="true"] {
+  color: var(--text-primary);
+  background: var(--surface-strong);
+}
+
+/* A phone's top bar has no room for the language code beside the globe. */
+@media (max-width: 600px) {
+  #nav .nav-logo {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .lang-switch summary {
+    padding: 0 6px;
+  }
+  .lang-switch summary > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+:root:lang(ja) {
+  --font-sans:
+    "Inter", "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", "Meiryo", "Noto Sans JP",
+    "Noto Sans CJK JP", sans-serif;
+}
+:root:lang(ko) {
+  --font-sans:
+    "Inter", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+}
+:root:lang(zh-Hans) {
+  --font-sans:
+    "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
+    "Noto Sans CJK SC", sans-serif;
+}
+:root:lang(ja),
+:root:lang(zh-Hans) {
+  line-break: strict;
+}
+:root:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+:root:lang(ja) :is(h1, h2, h3),
+:root:lang(ko) :is(h1, h2, h3),
+:root:lang(zh-Hans) :is(h1, h2, h3) {
+  letter-spacing: normal;
+  text-wrap: balance;
+}

@@ -709,14 +709,15 @@ omnesis storage cancel JOB_ID --yes</pre>
           the address to <code>self</code> immediately, without restarting the gateway.
         </p>
         <p>
-          The portal, gateway, browser extension, and CLI show their interface in English or
-          Italian. A browser follows its own language preferences until you choose a language under
+          The portal, gateway, browser extension, and CLI show their interface in English, German,
+          Spanish, French, Italian, Japanese, Korean, Brazilian Portuguese, Russian or Simplified
+          Chinese. A browser follows its own language preferences until you choose a language under
           <strong>Settings → Language</strong>, which this browser remembers.
           <code>omnesis config set /locale it</code> makes Italian the default for every browser
           that has not chosen; the default, <code>auto</code>, leaves each one on its own language
-          preferences. The CLI follows <code>--lang &lt;en|it&gt;</code>, <code>OMNESIS_LANG</code>,
-          or the system locale (<code>--json</code> output stays untranslated). Text without a
-          translation stays in English.
+          preferences. The CLI follows <code>--lang &lt;en|de|es|fr|it|ja|ko|pt|ru|zh&gt;</code>,
+          <code>OMNESIS_LANG</code>, or the system locale (<code>--json</code> output stays
+          untranslated). Text without a translation stays in English.
         </p>
         <p>
           In the portal every field says whether it is set in the file or falls back to a default,
@@ -1198,8 +1199,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           <li>
             <strong>Any OpenAI-compatible HTTP server</strong>, with presets for OpenAI, Google,
             Mistral, Groq, Cerebras, Together, Fireworks, DeepSeek, NVIDIA, xAI, Meta, Moonshot AI,
-            Regolo AI, OpenRouter and Tinfoil. The same backend can also serve decision models
-            through the provider's decision API, and some backends serve only those; see
+            Regolo AI, OpenRouter and Tinfoil, and one for AssemblyAI, which serves only
+            transcription. The same backend can also serve decision models through the provider's
+            decision API, and some backends serve only those; see
             <a href="#decision-model-providers">Where the decision model runs</a>.
           </li>
           <li>
@@ -1372,7 +1374,7 @@ omnesis storage cancel JOB_ID --yes</pre>
           <a href="updating#docker-update"><code>omnesis update</code></a> repairs affected homes
           before recreating the containers. Rerunning the installer with the same Docker options
           also regenerates Compose and recreates the services. The <code>ocr</code> role has three
-          local runtimes: <code>apple-vision</code> (macOS, with the Swift toolchain installed),
+          local runtimes: <code>apple-vision</code> (macOS, described below),
           <code>tesseract</code> (with the <code>tesseract</code> binary installed), and
           <code>gguf</code>, a llama.cpp vision model you supply, run through
           <code>llama-mtmd-cli</code> with its model and projector paths set under
@@ -1383,6 +1385,20 @@ omnesis storage cancel JOB_ID --yes</pre>
           collectors pause it for a few minutes. The <code>agent</code> role does not run a local
           GGUF model; to keep it on your machine, point it at a local OpenAI-compatible server such
           as Ollama, llama-server or vLLM.
+        </p>
+        <p>
+          When the gateway runs directly on a Mac, two models that ship with macOS are offered first
+          under <strong>Settings &rarr; Models</strong>. <strong>Apple Vision</strong> reads text in
+          images and scanned PDFs (<code>omnesis model assign ocr apple-vision</code>).
+          <strong>Apple Speech</strong> transcribes voice notes (<code
+            >omnesis model assign transcriber apple-speech</code
+          >) and needs macOS 26 or later. Both run on the Mac and send nothing out. Both need
+          Apple's Command Line Tools (<code>xcode-select --install</code>), at the version for macOS
+          26 or later for Apple Speech, and prepare a small helper program on first use. Apple
+          Speech has to be told which language to expect, so it tries the first three preferred
+          languages set in macOS and keeps the best match; macOS downloads each language the first
+          time it is needed. For recordings in other languages, use a Whisper model. A gateway in
+          Docker cannot use either.
         </p>
         <p>
           To transcribe on an NVIDIA or other GPU, run an OpenAI-compatible transcription server on
@@ -1420,7 +1436,38 @@ omnesis storage cancel JOB_ID --yes</pre>
           transcription endpoint the check sends the same audio as a chat completion, and a backend
           that transcribes it is used that way, a minute of audio per request. The hosted
           transcription APIs of OpenAI, Groq and Mistral serve the role with remote inference
-          enabled. To pin the protocol or the chunk length for a backend, set
+          enabled.
+        </p>
+        <p>
+          AssemblyAI serves the role through its own API. Add its preset in
+          <strong>Settings → Models</strong>, or with the commands below, and assign
+          <code>universal-3-6-pro</code>. Recordings are sent to AssemblyAI two minutes at a time,
+          without your vocabulary hints. AssemblyAI does not check model names: it transcribes a
+          name it does not know with its current model. To keep the audio in one region, give the
+          backend the address <code>https://sync.eu.assemblyai.com</code> or
+          <code>https://sync.us.assemblyai.com</code>.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis backend add assemblyai --preset assemblyai --key &lt;key&gt;
+                --allow-remote</span
+              >
+            </p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis model assign transcriber assemblyai/universal-3-6-pro</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          To pin the protocol (<code>audio</code>, <code>chat-audio</code> or
+          <code>assemblyai</code>) or the chunk length for a backend, set
           <code>transcription</code> on it:
         </p>
         <div class="term">

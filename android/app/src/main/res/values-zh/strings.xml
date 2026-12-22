@@ -1,0 +1,542 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Omnesis</string>
+    <string name="sign_in_with_apple">通过 Apple 登录</string>
+    <string name="tile_tell_brain">Omnesis</string>
+    <!-- A Quick Settings tile's second line is about ten characters wide; a longer one scrolls. -->
+    <string name="tile_subtitle_ready">说话</string>
+    <string name="tile_subtitle_unpaired">未配对</string>
+    <!-- What a screen reader says for the tile, where there is room for the whole sentence. -->
+    <string name="tile_description_ready">对 Omnesis 说话</string>
+    <string name="tile_description_unpaired">打开 Omnesis 进行配对</string>
+    <string name="shortcut_voice_short">Omnesis</string>
+    <string name="shortcut_voice_long">对 Omnesis 说话</string>
+    <string name="shortcut_tell_brain_short">告诉 Omnesis</string>
+    <string name="shortcut_tell_brain_long">告诉 Omnesis 一件事</string>
+    <string name="shortcut_ask_omnesis_short">问 Omnesis</string>
+    <string name="shortcut_ask_omnesis_long">向 Omnesis 提问</string>
+    <!-- The tooltip and screen-reader text of the shield after a confidential backend or model name. -->
+    <string name="confidential_inference_explanation">机密推理：请求会加密发送到硬件安全飞地，gateway 在发送任何内容前会先验证该飞地，因此服务商无法读取你的数据。</string>
+
+    <!-- Custom App Action query patterns are matched after the app invocation phrase. -->
+    <string-array name="assistant_ask_query_patterns">
+        <item>问 $question</item>
+        <item>回答 $question</item>
+        <item>问题 $question</item>
+    </string-array>
+    <string-array name="assistant_capture_query_patterns">
+        <item>记下 $note</item>
+        <item>保存 $note</item>
+        <item>记录 $note</item>
+        <item>记住 $note</item>
+        <item>保存笔记 $note</item>
+    </string-array>
+
+    <!-- Settings & Language -->
+    <string name="settings_title">设置</string>
+    <string name="settings_done">完成</string>
+    <string name="settings_section_notifications">通知</string>
+    <string name="settings_section_permissions">权限</string>
+    <string name="settings_permissions_resolved">该数据源已不再报告让你打开设置的权限问题。</string>
+    <string name="settings_section_delivery">投递</string>
+    <string name="settings_section_gateway">Gateway</string>
+    <string name="settings_gateway_name">名称</string>
+    <string name="settings_gateway_url">URL</string>
+    <string name="settings_gateway_url_edit">编辑</string>
+    <string name="settings_gateway_url_placeholder">https://gateway.local:7600</string>
+    <string name="settings_cancel">取消</string>
+    <string name="settings_save">保存</string>
+    <string name="settings_nav_lab">Omnesis Lab</string>
+    <string name="settings_nav_models">配置模型</string>
+    <string name="settings_nav_devices">配置设备</string>
+    <string name="settings_nav_policies">策略</string>
+    <string name="settings_nav_account">Omnesis 账号</string>
+    <string name="settings_nav_access">访问权限</string>
+    <string name="settings_nav_mcp">授权 MCP 连接</string>
+    <string name="settings_action_repair">与 gateway 重新配对</string>
+    <string name="settings_action_unpair">取消配对</string>
+    <string name="settings_section_sources">数据源</string>
+    <string name="settings_section_appearance">外观</string>
+    <string name="settings_appearance_system">跟随系统</string>
+    <string name="settings_appearance_light">浅色</string>
+    <string name="settings_appearance_dark">深色</string>
+    <string name="settings_appearance_hint">浅色、深色或跟随系统设置。默认为深色。</string>
+    <string name="settings_section_language">语言</string>
+    <string name="settings_language_auto">自动</string>
+    <string name="settings_language_hint">跟随系统语言，或自行选择。</string>
+    <string name="settings_section_voice">语音</string>
+    <string name="settings_voice_transcribe">在 gateway 中转写语音笔记</string>
+    <string name="settings_voice_blocked_fallback">在 gateway 的转写器可运行之前，“告诉 Omnesis”笔记保留本手机的转写结果。</string>
+    <string name="settings_voice_error">无法更改设置：%1$s</string>
+    <string name="settings_voice_hint">启用后，原始音频会发送到你的 gateway 进行转写。手表或手机本地的音频转写结果仍会作为备用一并发送。</string>
+    <string name="settings_section_about">关于</string>
+    <string name="settings_about_version">版本</string>
+    <string name="settings_about_build">构建号</string>
+    <string name="settings_about_wire_protocol">通信协议</string>
+    <string name="settings_about_privacy_policy">隐私政策</string>
+    <string name="settings_unpair_title">取消配对此设备？</string>
+    <string name="settings_unpair_message">重新连接需要再次扫描 gateway 的配对码。gateway 上已索引的数据不受影响。</string>
+    <string name="settings_repair_confirm">重新配对</string>
+    <string name="settings_models_attention_cd">模型能力需要处理</string>
+    <!-- Access: actions and states shared by every access screen -->
+    <string name="access_action_back">返回</string>
+    <string name="access_action_cancel">取消</string>
+    <string name="access_action_change">更改</string>
+    <string name="access_action_close">关闭</string>
+    <string name="access_action_continue">继续</string>
+    <string name="access_action_delete">删除</string>
+    <string name="access_action_done">完成</string>
+    <string name="access_action_ok">好</string>
+    <string name="access_action_try_again">重试</string>
+    <string name="access_state_loading">正在加载…</string>
+    <string name="access_state_saving">正在保存…</string>
+    <string name="access_level_new">新访问级别</string>
+    <string name="access_state_deleting">正在删除…</string>
+
+    <!-- Access home: the list of access levels -->
+    <string name="access_home_title">访问权限</string>
+    <string name="access_home_empty">还没有访问级别。</string>
+    <string name="access_home_delete_hint">长按某个访问级别即可删除。</string>
+    <string name="access_home_more_actions">更多操作</string>
+    <string name="access_home_connect_agent">连接 agent</string>
+    <string name="access_home_delete_title">删除“%1$s”？</string>
+    <string name="access_home_delete_body">此操作无法撤消。</string>
+    <string name="access_home_delete_in_use_title">此访问级别仍在使用中</string>
+    <string name="access_home_delete_failed_title">无法删除访问级别</string>
+
+    <!-- Access UI: building blocks shared by every access screen -->
+    <string name="access_ui_before">更改前</string>
+    <string name="access_ui_after">更改后</string>
+    <string name="access_ui_mark_added">已添加</string>
+    <string name="access_ui_mark_removed">已移除</string>
+    <string name="access_ui_unchanged">未更改</string>
+    <!-- How many records a filter item matches; %1$s is the formatted count. -->
+    <plurals name="access_ui_match_count">
+        <item quantity="other">%1$s 个匹配</item>
+    </plurals>
+    <!-- The label under the number of records a filter shares. -->
+    <plurals name="access_ui_stat_shared">
+        <item quantity="other">已分享</item>
+    </plurals>
+    <!-- The label under the number of records a filter hides. -->
+    <plurals name="access_ui_stat_hidden">
+        <item quantity="other">已隐藏</item>
+    </plurals>
+
+    <!-- Access level review: what an edit changes and whom it reaches -->
+    <!-- What a screen reader says for "Change" on a decision; %1$s is the decision, e.g. "name" or "Answer data". -->
+    <string name="access_review_change_description">更改%1$s</string>
+    <string name="access_review_changes">更改内容</string>
+    <string name="access_review_no_changes">还没有更改。</string>
+    <string name="access_review_affected">受影响</string>
+    <string name="access_review_no_connections">还没有连接使用此访问级别。</string>
+    <string name="access_review_affected_note">已连接的 agent 刷新时会获得新权限，无需重新连接。</string>
+    <string name="access_review_integration_tag">集成</string>
+
+    <!-- Access level decisions: permissions, data, new sources and release -->
+    <string name="access_decision_answer_required">此集成需要 Answer。</string>
+    <string name="access_decision_no_accounts">没有可用的已连接账号。授予数据访问权限前请先连接数据源。</string>
+    <string name="access_decision_search_sources">搜索数据源</string>
+    <!-- %1$d accounts allowed out of %2$d. -->
+    <string name="access_decision_allowed_count">已允许 %1$d/%2$d</string>
+    <string name="access_decision_allow_all">全部允许</string>
+    <string name="access_decision_block_all">全部阻止</string>
+    <string name="access_decision_no_match">没有匹配此搜索的数据源。</string>
+    <!-- What a screen reader says for "Change" on an account; %1$s is the source, %2$s the capability (Answer, Direct). -->
+    <string name="access_decision_change_account">为 %2$s 更改%1$s</string>
+    <string name="access_decision_filters_locked">目前无法更改已保存的过滤器，它们继续生效。你仍可以关闭某项权限。</string>
+    <string name="access_decision_no_accounts_selected">未选择账号。</string>
+    <string name="access_decision_answer_and_direct">Answer 和 Direct</string>
+    <string name="access_decision_future_blocked">默认阻止新数据源</string>
+    <string name="access_decision_future_blocked_detail">我准备好后再逐个允许新数据源。</string>
+    <string name="access_decision_future_allowed">自动允许新数据源</string>
+    <string name="access_decision_future_allowed_detail">新数据源将自动纳入，无需另行批准。</string>
+    <string name="access_decision_release_reviewed">按隐私策略审查回答</string>
+    <string name="access_decision_release_reviewed_detail">每个回答在发布前都会由所选隐私策略审查。</string>
+    <string name="access_decision_no_policy">没有已发布的隐私策略。请在“隐私”中发布一个后返回这里。不经隐私审查直接发布是下面的另一个选项。</string>
+    <string name="access_decision_policy_unpublished">已保存的隐私策略已不再发布。在你选择其他发布设置之前，它继续生效。</string>
+    <string name="access_decision_read_policy">阅读此策略</string>
+    <string name="access_decision_release_unreviewed">不经隐私审查直接发布</string>
+    <string name="access_decision_release_unreviewed_detail">agent 只能看到获准记录中的数据，但没有隐私审查器检查回答。</string>
+    <string name="access_decision_watches">Watch</string>
+    <string name="access_flow_question_watches">agent 能否保留 Watch？</string>
+    <string name="access_flow_watch_approval_off">不允许 Watch</string>
+    <string name="access_flow_watch_approval_off_detail">agent 无法请求持续提醒。</string>
+    <string name="access_decision_policy_choose_label">选择隐私策略</string>
+    <!-- What a screen reader says for the policy field; %1$s is the policy's name, or access_decision_policy_none. -->
+    <string name="access_decision_policy_field">隐私策略：%1$s</string>
+    <string name="access_decision_policy_none">未选择</string>
+    <string name="access_decision_policy_placeholder">选择策略</string>
+
+    <!-- Access level flow: the question each step of the level editor asks -->
+    <string name="access_flow_question_overview">你想更改什么？</string>
+    <string name="access_flow_question_name">此访问级别叫什么名称？</string>
+    <string name="access_flow_question_permissions">此连接应被允许做什么？</string>
+    <string name="access_flow_question_answer_data">Answer 可以使用哪些数据源？</string>
+    <string name="access_flow_question_direct_data">Direct 可以读取哪些数据源？</string>
+    <string name="access_flow_question_future">新数据源如何处理？</string>
+    <string name="access_flow_question_release">回答应如何发布？</string>
+    <string name="access_flow_question_review_create">确定创建此访问级别？</string>
+    <string name="access_flow_question_review_edit">检查你的更改</string>
+    <string name="access_flow_direct_subtitle">Direct 允许 agent 直接读取获准的原始记录，不经过 Answer 的隐私审查。</string>
+    <!-- Access level flow: what each capability allows -->
+    <string name="access_flow_answer_explanation">使用获准的数据源向 Omnesis agent 提问。隐私策略可以在每个回答发布前进行审查。</string>
+    <string name="access_flow_direct_explanation">搜索并读取获准数据源中匹配的原始记录。</string>
+    <string name="access_flow_notes_explanation">用“告诉 Omnesis”保存笔记。每条笔记都会记录 agent 的名称。这不授予读取现有笔记的权限。</string>
+    <string name="access_flow_direct_warning">Direct 不受隐私策略保护。</string>
+    <!-- Access level flow: whether Direct reuses Answer's sources -->
+    <string name="access_flow_direct_same_as_answer">使用与 Answer 相同的数据源和过滤器</string>
+    <string name="access_flow_direct_own_list">选择其他数据源</string>
+    <!-- Access level flow: watches on the release step -->
+    <string name="access_flow_watches_detail">Watch 会在发生某事时告知 agent。请选择由谁批准每个 Watch。</string>
+    <string name="access_flow_watches_blocked_detail">要允许 Watch，请让 Answer 不加过滤地访问所有数据源，并自动允许新数据源。</string>
+    <string name="access_flow_watch_approval_policy">遵循隐私策略</string>
+    <string name="access_flow_watch_approval_policy_detail">每个 Watch 像回答一样接受审查：策略会允许、拒绝或询问你。</string>
+    <string name="access_flow_watch_approval_ask">每个 Watch 都询问我</string>
+    <string name="access_flow_watch_approval_ask_detail">agent 创建的任何内容在你批准前都不会开始监视。</string>
+    <string name="access_flow_question_agent_app">在 agent 的应用中批准</string>
+    <string name="access_flow_agent_app_detail">你随时可以在 Omnesis 应用、门户或你的 webhook 中批准。</string>
+    <string name="access_flow_agent_app_cards">聊天应用中的卡片</string>
+    <string name="access_flow_agent_app_cards_detail">适用于能显示卡片的应用，例如 ChatGPT 和 Claude。</string>
+    <string name="access_flow_agent_app_terminal">终端中的提问</string>
+    <string name="access_flow_agent_app_terminal_detail">适用于支持该功能的终端 agent，例如 Claude Code。agent 会一直等你在终端中回答。</string>
+    <string name="access_flow_agent_app_show">显示什么</string>
+    <string name="access_flow_agent_app_show_answer">显示回答，并附分享与否的按钮</string>
+    <string name="access_flow_agent_app_show_link">显示在 Omnesis 中检查并批准回答的链接</string>
+    <!-- Access level flow: the name field -->
+    <string name="access_flow_level_name_label">访问级别名称</string>
+    <!-- Access level editor -->
+    <string name="access_editor_edit_title">编辑访问级别</string>
+    <string name="access_editor_caption_fallback">访问级别</string>
+    <string name="access_editor_review_changes">检查更改</string>
+    <string name="access_editor_retry_save">重试保存</string>
+    <string name="access_editor_create">创建访问级别</string>
+    <string name="access_editor_save_changes">保存更改</string>
+    <string name="access_editor_conflict">此访问级别已在别处更改。你的更改已保留。保存前请加载最新版本。</string>
+    <string name="access_editor_conflict_reload">加载最新版本并放弃我的更改</string>
+    <string name="access_editor_restore_answer">恢复 Answer</string>
+    <string name="access_editor_retry_after_moving">移动集成后重试保存</string>
+    <string name="access_editor_discard_title">放弃这些更改？</string>
+    <string name="access_editor_discard_body">已保存的访问级别保持不变。</string>
+    <string name="access_editor_discard_confirm">放弃更改</string>
+    <string name="access_editor_discard_keep">继续编辑</string>
+
+    <!-- Access filter editor: title, steps and choices -->
+    <string name="access_filter_title">%1$s过滤器</string>
+    <string name="access_filter_question_mode">要分享哪些内容？</string>
+    <string name="access_filter_question_review">检查此过滤器</string>
+    <string name="access_filter_question_choose">选择匹配内容</string>
+    <string name="access_filter_apply">应用过滤器</string>
+    <string name="access_filter_review">检查过滤器</string>
+    <string name="access_filter_mode_all_detail">允许访问此账号的全部内容。</string>
+    <string name="access_filter_mode_only">仅匹配的内容</string>
+    <string name="access_filter_mode_only_detail">继续选择过滤条件，定义分享哪些内容。</string>
+    <string name="access_filter_mode_except">除匹配内容外的全部</string>
+    <string name="access_filter_mode_except_detail">继续选择过滤条件，定义哪些内容永远不分享。</string>
+    <string name="access_filter_uneditable">此过滤器使用了本编辑器无法更改的设置。它按已保存状态继续生效。</string>
+    <string name="access_filter_editing_off">数据源过滤器编辑已在 Omnesis Lab 中关闭。此已保存过滤器继续生效，并在此显示。</string>
+
+    <!-- Access filter editor: selected items, counts and the result -->
+    <string name="access_filter_selected_title">已选过滤条件</string>
+    <plurals name="access_filter_selected_count">
+        <item quantity="other">已选 %1$d 个</item>
+    </plurals>
+    <string name="access_filter_view_selected">查看已选</string>
+    <string name="access_filter_nothing_selected">未选择任何内容。</string>
+    <string name="access_filter_none_left">已没有过滤条件。应用后将分享此账号的全部内容。</string>
+    <plurals name="access_filter_limit">
+        <item quantity="other">一个过滤器最多包含 %1$d 项。</item>
+    </plurals>
+    <string name="access_filter_remove">移除</string>
+    <string name="access_filter_remove_item">移除 %1$s</string>
+    <string name="access_filter_result">结果</string>
+    <string name="access_filter_counting">正在计数…</string>
+    <string name="access_filter_counts_unavailable">无法加载计数。</string>
+    <!-- %1$s is the number of records shared, %2$s the number hidden, both already formatted. -->
+    <string name="access_filter_counts_line">分享 %1$s · 隐藏 %2$s</string>
+
+    <!-- Access filter editor: a saved filter it cannot author, rule by rule -->
+    <string name="access_filter_saved_rules">已保存的规则</string>
+    <string name="access_filter_saved_rule_share">分享匹配记录</string>
+    <string name="access_filter_saved_rule_hide">隐藏匹配记录</string>
+    <!-- %1$s is the rule's stored action, as the gateway names it. -->
+    <string name="access_filter_saved_rule_other">%1$s匹配记录</string>
+    <!-- %1$s is what the filter does with records no rule matches, as the gateway names it. -->
+    <string name="access_filter_saved_rule_otherwise">否则：%1$s</string>
+
+    <!-- Access filter picker: choices, folders and fields -->
+    <!-- %1$s is the provider's name for one entry of the field, such as "folder". -->
+    <string name="access_filter_select_this">选择此%1$s</string>
+    <string name="access_filter_select_this_device">选择此设备</string>
+    <!-- %1$s is the provider's plural name for the field's entries, such as "folders". -->
+    <string name="access_filter_choices_empty">这里没有%1$s。</string>
+    <string name="access_filter_choices_no_match">没有匹配此搜索的%1$s。</string>
+    <string name="access_filter_load_more">加载更多</string>
+    <string name="access_filter_open">打开 %1$s</string>
+    <string name="access_filter_location">位置</string>
+    <string name="access_filter_location_current">当前位置：%1$s</string>
+    <string name="access_filter_location_go_up">返回上级 %1$s</string>
+    <!-- %1$s lists the first three addresses, %2$d is how many more there are. -->
+    <plurals name="access_filter_addresses_and_more">
+        <item quantity="other">%1$s 以及另外 %2$d 个</item>
+    </plurals>
+    <string name="access_filter_field_unavailable">此版本的 Omnesis 尚无法使用此过滤器。</string>
+    <string name="access_filter_wait">重新同步此账号后才能过滤其内容。这可能需要数小时或数天。</string>
+    <string name="access_filter_preparation">准备过滤器</string>
+    <string name="access_filter_start">开始重新同步</string>
+    <string name="access_filter_duration">这会重新读取整个账号，可能需要数小时或数天。搜索仍可使用。你可以关闭此页面，稍后回来查看进度。</string>
+    <string name="access_filter_saved_kept">在你更改之前，已保存的过滤器继续生效。</string>
+    <string name="access_filter_remove_warning">选择全部内容会移除已保存的过滤器。</string>
+    <!-- %1$s is the source's name, such as Gmail. -->
+    <string name="access_filter_resync">重新同步 %1$s</string>
+    <string name="access_filter_resyncing">正在重新同步 %1$s…</string>
+    <string name="access_filter_resync_unavailable">此 gateway 无法原地重新同步此账号。未开始重新同步。</string>
+    <string name="access_filter_refresh">刷新</string>
+    <string name="access_filter_resync_failed">无法开始重新同步。请重试。</string>
+
+    <!-- Access filter picker: adding a typed address -->
+    <string name="access_filter_add_address">添加地址</string>
+    <string name="access_filter_add_email">添加邮箱</string>
+    <string name="access_filter_add_domain">添加域名</string>
+    <string name="access_filter_add_phone">添加电话号码</string>
+    <string name="access_filter_add_email_domain">添加邮箱或域名</string>
+    <string name="access_filter_add_email_phone">添加邮箱或电话号码</string>
+    <string name="access_filter_add_domain_phone">添加域名或电话号码</string>
+    <string name="access_filter_add_email_domain_phone">添加邮箱、域名或电话号码</string>
+    <string name="access_filter_address_phone">电话号码</string>
+    <string name="access_filter_address_email">邮箱地址</string>
+    <string name="access_filter_address_domain">邮箱域名</string>
+    <string name="access_filter_address_other">地址</string>
+    <string name="access_filter_address_add">添加</string>
+    <string name="access_filter_address_phone_hint">请包含国际区号。</string>
+    <string name="access_filter_address_exact_hint">只会添加这一确切条目。</string>
+    <string name="access_filter_address_invalid">请输入有效地址。</string>
+    <string name="access_filter_address_already_selected">此项已选择。</string>
+
+    <!-- Access authorization: approving an agent's connection request -->
+    <string name="access_auth_title_completion">授权</string>
+    <string name="access_auth_title_connect">连接 agent</string>
+    <string name="access_auth_code_heading">输入想要连接的应用显示的代码。</string>
+    <string name="access_auth_code_explainer">通知不包含请求详情。只有本手机验证代码后，Omnesis 才会显示是谁在连接。</string>
+    <string name="access_auth_code_label">授权码</string>
+    <string name="access_auth_client_name_label">客户端名称（自行报告）</string>
+    <!-- A wizard step chip read aloud: the step's name, then its state. -->
+    <string name="access_auth_step_description">%1$s，%2$s</string>
+    <string name="access_auth_step_state_completed">已完成</string>
+    <string name="access_auth_step_state_current">当前步骤</string>
+    <string name="access_auth_step_state_not_started">未开始</string>
+    <string name="access_auth_filters_unavailable">无法新建带过滤器的访问权限。请选择现有级别或更改允许的能力。</string>
+    <string name="access_auth_back_note">返回会让此请求保持待处理直到过期。你可以再次输入代码。</string>
+    <string name="access_auth_action_deny">拒绝</string>
+    <string name="access_auth_action_allow">允许访问</string>
+    <!-- Access authorization: the Review step -->
+    <string name="access_auth_review_title">检查访问权限</string>
+    <string name="access_auth_review_row_connection">连接</string>
+    <string name="access_auth_review_row_level">访问级别</string>
+    <string name="access_auth_review_row_replaces">替换</string>
+    <!-- An access level this approval creates. %1$s is the level's name. -->
+    <string name="access_auth_review_new_level">%1$s（新）</string>
+    <!-- %1$s is the name of the connection being replaced. -->
+    <string name="access_auth_review_replaces_value">%1$s 的当前登录</string>
+    <string name="access_auth_review_footnote">之后可在 Omnesis 门户的“设置 → 访问权限”中编辑或撤销访问权限。</string>
+    <!-- Access authorization: the privacy policy sheet -->
+    <string name="access_auth_policy_sheet_untitled">隐私策略</string>
+    <string name="access_auth_policy_sheet_note">给此 agent 的回答在发布前会按此策略审查。</string>
+    <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
+    <string name="access_auth_completion_approved_title">已授予访问权限</string>
+    <string name="access_auth_completion_denied_title">请求已拒绝</string>
+    <string name="access_auth_completion_approved_named">%1$s 现在可以完成连接了。</string>
+    <string name="access_auth_completion_approved_unnamed">发起请求的应用现在可以完成连接了。</string>
+    <string name="access_auth_completion_denied_named">未向 %1$s 授予任何访问权限。</string>
+    <string name="access_auth_completion_denied_unnamed">未向发起请求的应用授予任何访问权限。</string>
+
+    <!-- Access authorization: the Connection step -->
+    <string name="access_connect_name_heading">连接名称</string>
+    <string name="access_connect_level_heading">访问级别</string>
+    <string name="access_connect_level_explanation">使用同一访问级别的连接共享其权限。</string>
+    <string name="access_connect_suggested">建议</string>
+    <!-- %1$s is the name of a connection already using the suggested level. -->
+    <string name="access_connect_level_used_by">%1$s 使用此访问级别。</string>
+    <string name="access_connect_switch_to_replace">重新登录？替换现有连接</string>
+    <string name="access_connect_replace_heading">替换连接</string>
+    <string name="access_connect_replace_explanation">新登录将接管所选连接的名称和访问级别。其旧登录将失效。</string>
+    <!-- %1$s is an access level's name. -->
+    <string name="access_connect_level_line">访问级别：%1$s</string>
+    <string name="access_connect_already_on_device">此设备上已连接。</string>
+    <string name="access_connect_switch_to_new">改为作为新连接接入</string>
+    <string name="access_connect_count_none">没有连接</string>
+    <plurals name="access_connect_count">
+        <item quantity="other">%1$d 个连接</item>
+    </plurals>
+    <plurals name="access_connect_shared_level_footnote">
+        <item quantity="other">另有 %1$d 个连接也在使用。之后更改此访问级别会影响所有这些连接。</item>
+    </plurals>
+    <!-- Document: who can read it, and the owner's filter details -->
+    <string name="document_access_title">谁可以读取？</string>
+    <string name="document_preview_loading">正在加载文档…</string>
+    <string name="document_preview_unavailable">无法预览</string>
+    <string name="document_connections_loading">正在加载连接…</string>
+    <string name="document_access_checking">正在检查各访问级别…</string>
+    <string name="document_access_unreadable">无法加载此页面。请重试。</string>
+    <string name="document_access_no_levels">没有任何访问级别，因此没有 agent 能读取此文档。</string>
+    <string name="document_access_no_connections">没有连接</string>
+    <string name="document_access_can_read">可读取</string>
+    <string name="document_access_cannot_read">无法读取</string>
+    <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
+    <string name="document_access_verdict_description">%1$s：%2$s。%3$s</string>
+    <string name="document_filter_details_title">过滤详情</string>
+    <string name="document_filter_none">无</string>
+    <string name="document_filter_not_recorded">未记录</string>
+    <string name="document_filter_source_version">数据源版本</string>
+    <string name="watch_instruction_change_title">%1$s 想更改此 Watch 触发时的处理方式</string>
+    <string name="watch_instruction_change_agent">该 agent</string>
+    <string name="watch_instruction_change_lede">在你批准之前，触发时仍使用当前指令。</string>
+    <string name="watch_instruction_change_lede_asked">提出时间：%1$s。在你批准之前，触发时仍使用当前指令。</string>
+    <string name="watch_instruction_change_now">当前</string>
+    <string name="watch_instruction_change_proposed">拟改为</string>
+    <string name="watch_instruction_change_none">没有指令。</string>
+    <string name="watch_instruction_change_removal">移除指令。</string>
+    <string name="watch_instruction_change_portal_only">你的 gateway 仅在网页门户中接受此决定。请在那里打开该 Watch 进行决定。</string>
+    <string name="watch_instruction_change_open_portal">在门户中打开</string>
+    <string name="watch_instruction_change_passkey_hint">批准时会打开 gateway 自己的页面，由你的 passkey 确认。</string>
+    <string name="watch_instruction_change_approve_passkey">用 passkey 批准</string>
+    <string name="watch_instruction_change_approve">批准更改</string>
+    <string name="watch_instruction_change_keep">保留当前内容</string>
+    <string name="watch_instruction_change_approved">已批准。之后触发将按新指令执行。</string>
+    <string name="watch_instruction_change_kept">已保留当前指令。agent 的更改已丢弃。</string>
+    <string name="watch_instruction_change_already_decided">此更改已处理过。</string>
+    <string name="watch_instruction_change_superseded">agent 此后又请求了另一项更改。这是当前等待处理的内容。</string>
+    <string name="watch_instruction_change_not_saved">无法保存你的决定。请刷新后重试。</string>
+    <string name="privacy_watch_instruction_change_title">%1$s 想更改 Watch 触发时的操作</string>
+    <string name="privacy_watch_waiting_for_you">等你处理</string>
+    <plurals name="privacy_watches_waiting">
+        <item quantity="other">有 %d 个 Watch 在等你</item>
+    </plurals>
+
+    <!-- A Claude task an agent supplied as its watch's destination, waiting on an approved watch. -->
+    <string name="privacy_watch_task_waiting">等待你确认。在此之前它收不到任何内容。</string>
+    <string name="privacy_live_transcript_waiting">正在等待第一步…</string>
+    <string name="privacy_watch_task_confirm">确认任务</string>
+    <string name="privacy_watch_task_remove">移除</string>
+    <string name="privacy_watch_task_cancel">取消</string>
+    <string name="privacy_watch_task_remove_title">移除此 Claude 任务？</string>
+    <string name="privacy_watch_task_remove_message">Watch 继续运行，但其触发不再发送到此任务。</string>
+    <string name="privacy_watch_task_removed">任务已移除。Watch 的触发不再发送到它。</string>
+    <string name="privacy_watch_task_failed">无法保存你的决定。请刷新后重试。</string>
+    <string name="privacy_watch_task_portal_only">你的 gateway 仅在网页门户中确认此任务。请在那里打开该 Watch 进行确认。</string>
+    <string name="privacy_watch_task_open_portal">在门户中打开</string>
+    <string name="cloud_account_closed_title">你已经有 Omnesis 账号了吗？</string>
+    <string name="cloud_account_signup_closed">Omnesis 账号暂时停止注册。何时重新开放请关注 omnesis.dev。</string>
+    <string name="cloud_account_signup_invite_only">Omnesis 账号目前仅限受邀注册：创建账号需要邀请链接。要用邀请创建账号，请打开 gateway 上的门户。</string>
+    <string name="watches_section_needs_approval">需要批准</string>
+    <string name="watches_section_compiling">编译中</string>
+    <string name="watch_status_needs_approval">需要批准</string>
+    <string name="watch_status_change_needs_approval">更改需要批准</string>
+    <string name="watch_status_compiling">编译中</string>
+    <string name="watch_request_asked_by">%1$s 请求了此项</string>
+    <string name="watch_compiling_asked">%1$s 请求创建一个 Watch</string>
+    <string name="watch_compiling_for_seconds">已编译 %1$d 秒</string>
+    <string name="watch_compiling_for_minutes">已编译 %1$d 分 %2$d 秒</string>
+    <string name="watch_row_firings_one">%1$s · 触发 %2$d 次</string>
+    <string name="watch_row_firings_many">%1$s · 触发 %2$d 次</string>
+    <string name="watch_pending_line">此 Watch 正在等待你批准。</string>
+    <string name="watch_review_request">检查请求</string>
+    <string name="watch_request_you_approved">你批准了此 Watch 请求。</string>
+    <string name="watch_request_you_denied">你拒绝了此 Watch 请求。</string>
+    <string name="watch_request_hook_approved">你的审批服务批准了此 Watch 请求。</string>
+    <string name="watch_request_hook_denied">你的审批服务拒绝了此 Watch 请求。</string>
+    <string name="watch_request_policy_approved">你的隐私策略批准了此 Watch 请求。</string>
+    <string name="watch_request_policy_denied">你的隐私策略拒绝了此 Watch 请求。</string>
+    <string name="watch_request_expired">此 Watch 请求在你决定之前已过期。</string>
+    <string name="watch_compile_asked_by">请求方：%1$s</string>
+    <string name="watch_compile_status">正在编译…</string>
+    <string name="watch_compile_refused">未编译</string>
+    <string name="watch_compile_asked_heading">请求内容</string>
+    <string name="watch_compile_transcript_heading">正在编译</string>
+    <string name="watch_compile_transcript_heading_refused">编译过程</string>
+    <string name="watch_compile_no_transcript">Omnesis 正在把请求转成 Watch。完成后此页面会更新。</string>
+    <string name="watch_compile_no_transcript_refused">编译器记录已不再保留。</string>
+    <string name="watch_compile_starting">正在启动编译器…</string>
+    <string name="watch_compile_working">处理中…</string>
+    <string name="watch_compile_truncated">较早的步骤未显示。</string>
+    <string name="watch_compile_kind_request">请求</string>
+    <string name="watch_compile_kind_feedback">检查器</string>
+    <string name="watch_compile_kind_reply">编译器</string>
+    <string name="watch_compile_kind_thinking">思考</string>
+    <string name="watch_compile_kind_tool_call">工具</string>
+    <string name="watch_compile_kind_tool_result">结果</string>
+    <string name="watch_compile_kind_error">错误</string>
+    <string name="watch_compiling_queued_ahead">排队中 · 前面还有 %1$d 个</string>
+    <string name="watch_compiling_queued_next">排队中 · 下一个</string>
+    <string name="watch_compile_queued_ahead">正在等待空闲编译槽位 · 前面还有 %1$d 个</string>
+    <string name="watch_compile_queued_next">正在等待空闲编译槽位 · 下一个</string>
+    <string name="watch_compile_model">由 %1$s 编译</string>
+    <string name="watch_not_compiled_refused">%1$s 的 Watch 请求无法编译</string>
+    <string name="watch_not_compiled_failed">%1$s 的 Watch 请求编译失败</string>
+    <string name="watch_not_compiled_fallback">编译器未生成 Watch。</string>
+    <string name="watch_compile_why_heading">无法编译的原因</string>
+    <plurals name="access_filter_unchecked_count">
+        <item quantity="other">%1$s 条记录无法检查，保持隐藏。</item>
+    </plurals>
+    <plurals name="access_filter_preview_older">
+        <item quantity="other">%1$s 条记录缺少此过滤器所需的最新详情，因此 agent 看不到它们。</item>
+    </plurals>
+    <plurals name="access_filter_preview_unmatched">
+        <item quantity="other">Omnesis 无法判断 %1$s 条记录是否匹配此过滤器，因此它们保持隐藏。</item>
+    </plurals>
+    <string name="access_filter_coverage">本次同步涵盖哪些内容？</string>
+    <string name="access_filter_hide_coverage">隐藏同步详情</string>
+    <string name="access_filter_inspect">查看隐藏记录</string>
+    <string name="access_filter_unchecked_title">保持隐藏的记录</string>
+    <string name="access_filter_unchecked_older">过滤详情已过时</string>
+    <string name="access_filter_unchecked_unknown">缺少过滤详情</string>
+    <string name="access_filter_unchecked_empty">没有剩余的未检查记录。</string>
+    <string name="access_filter_repair_required">此已保存过滤器包含该 gateway 无法读取的标识符。相关记录保持隐藏。保存前请移除或替换受影响的条目。</string>
+    <string name="access_filter_pairing_changed">gateway 配对已变更。请关闭此查看器并重新打开“访问权限”。</string>
+    <string name="watch_task_ask">Claude 可用来询问触发情况的连接</string>
+    <string name="watch_task_default">此 Watch 的连接</string>
+    <string name="watch_task_waiting">检查任务</string>
+    <string name="watch_task_retry">无法加载 Claude 任务。请重试</string>
+    <string name="watch_task_request">%1$s 想向某个 Claude 任务发送提醒</string>
+    <string name="watch_audit">审计</string>
+    <string name="watch_audit_title">Watch 审计</string>
+
+    <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="document_content_title">内容</string>
+    <string name="document_item_you">你</string>
+    <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
+    <string name="document_item_automated">自动</string>
+    <string name="document_item_edited">已编辑</string>
+    <string name="document_item_mentions_you">提及了你</string>
+    <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
+    <string name="document_item_open_person">打开 %1$s</string>
+    <!-- %1$s is a person's name. -->
+    <string name="document_item_reply_to">回复 %1$s</string>
+    <!-- %1$s is a person's name, %2$s a document's title. -->
+    <string name="document_item_reply_to_in_document">回复 %2$s 中的 %1$s</string>
+    <!-- "In reply to an earlier …", one per word a source may call one item; "entry" also stands for a source that names none, or a word not listed here. -->
+    <string name="document_item_reply_to_earlier_message">回复较早的消息</string>
+    <string name="document_item_reply_to_earlier_call">回复较早的通话</string>
+    <string name="document_item_reply_to_earlier_voicemail">回复较早的语音留言</string>
+    <string name="document_item_reply_to_earlier_turn">回复较早的轮次</string>
+    <string name="document_item_reply_to_earlier_comment">回复较早的评论</string>
+    <string name="document_item_reply_to_earlier_entry">回复较早的条目</string>
+    <!-- The same, for an item in another document; %1$s is that document's title. -->
+    <string name="document_item_reply_to_earlier_in_document_message">回复 %1$s 中较早的消息</string>
+    <string name="document_item_reply_to_earlier_in_document_call">回复 %1$s 中较早的通话</string>
+    <string name="document_item_reply_to_earlier_in_document_voicemail">回复 %1$s 中较早的语音留言</string>
+    <string name="document_item_reply_to_earlier_in_document_turn">回复 %1$s 中较早的轮次</string>
+    <string name="document_item_reply_to_earlier_in_document_comment">回复 %1$s 中较早的评论</string>
+    <string name="document_item_reply_to_earlier_in_document_entry">回复 %1$s 中较早的条目</string>
+    <!-- %1$s is one of the "In reply to an earlier …" labels, for an item that cannot be opened from here. -->
+    <string name="document_item_reply_unavailable">%1$s（此处不可用）</string>
+    <!-- What a screen reader says tapping a reply label does. -->
+    <string name="document_item_reply_show">显示所回复的内容</string>
+    <!-- An item's date and time: %1$s is the date, %2$s the time. -->
+    <string name="document_item_date_time">%1$s %2$s</string>
+    <string name="document_item_reply_open">打开文档</string>
+    <!-- A document too long for one is split into parts; %1$d is this part, %2$d how many there are. -->
+    <string name="document_part_of">第 %1$d 部分，共 %2$d 部分</string>
+    <string name="document_part_previous">上一部分</string>
+    <string name="document_part_next">下一部分</string>
+</resources>

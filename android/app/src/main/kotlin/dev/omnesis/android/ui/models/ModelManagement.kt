@@ -10,6 +10,7 @@ import dev.omnesis.android.transport.dto.CredentialSpec
 import dev.omnesis.android.transport.dto.DecisionEndpointConfig
 import dev.omnesis.android.transport.dto.DownloadProgress
 import dev.omnesis.android.transport.dto.ModelsOverview
+import dev.omnesis.android.transport.dto.NativeRuntimeStatus
 import dev.omnesis.android.transport.dto.ProviderPreset
 import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.ResolvedAssignment
@@ -187,6 +188,22 @@ object ModelManagement {
 
         return out
     }
+
+    /**
+     * The models built into the gateway's operating system for a role, runnable
+     * or not. The picker shows them first, each with its own pane.
+     */
+    fun nativeRuntimes(capabilityRole: String, overview: ModelsOverview): List<NativeRuntimeStatus> =
+        overview.inference.nativeRuntimes.filter { it.role == capabilityRole }
+
+    /** Choosing a built-in runtime assigns its bare id. */
+    fun nativeOption(runtime: NativeRuntimeStatus) = PickerOption(
+        id = runtime.id,
+        providerId = "local",
+        label = runtime.name,
+        detail = "Local",
+        apply = Apply.Assign(value = runtime.id),
+    )
 
     /**
      * One backend tile in the model picker's first-level grid: the brand glyph
@@ -407,12 +424,15 @@ object ModelManagement {
     }
 
     /** What a backend serves, as its row says it. */
-    fun servesLabel(status: BackendStatus): String = servesLabel(status.hasOpenAiApi, status.decision != null)
+    fun servesLabel(status: BackendStatus): String =
+        servesLabel(status.hasOpenAiApi, status.decision != null, status.transcriptionOnly)
 
     /** What a backend made from [preset] would serve, as its add card says it. */
-    fun servesLabel(preset: ProviderPreset): String = servesLabel(preset.hasOpenAiApi, preset.decision != null)
+    fun servesLabel(preset: ProviderPreset): String =
+        servesLabel(preset.hasOpenAiApi, preset.decision != null, preset.transcription != null)
 
-    private fun servesLabel(openAi: Boolean, decision: Boolean): String = when {
+    private fun servesLabel(openAi: Boolean, decision: Boolean, transcriptionOnly: Boolean): String = when {
+        transcriptionOnly -> "Speech-to-text models"
         decision && openAi -> "OpenAI-compatible and decision models"
         decision -> "Decision models"
         else -> "OpenAI-compatible models"

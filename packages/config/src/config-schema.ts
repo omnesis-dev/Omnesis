@@ -3786,12 +3786,13 @@ const httpBackendConfig = z
     agentTimeoutMs: z.number().int().positive().optional(),
     // How the transcriber role reaches this backend's speech model. Unset,
     // the transcription probe finds out: the OpenAI transcription API first,
-    // then a chat completion with an `input_audio` part. `maxChunkSeconds`
+    // then a chat completion with an `input_audio` part; a backend on
+    // AssemblyAI speaks `assemblyai` without being told. `maxChunkSeconds`
     // caps the audio sent per request (ten minutes on the transcription API,
-    // one minute for a chat audio model, unless set).
+    // two on AssemblyAI, one for a chat audio model, unless set).
     transcription: z
       .object({
-        protocol: z.enum(["audio", "chat-audio"]).optional(),
+        protocol: z.enum(["audio", "chat-audio", "assemblyai"]).optional(),
         maxChunkSeconds: z.number().int().min(5).max(600).optional(),
       })
       .strict()
@@ -3876,7 +3877,8 @@ const inferenceAssignmentsObject = z
     "privacy-reviewer": assignmentValue.optional(),
     // Speech-to-text. A catalog Whisper model id (run in-process through
     // whisper.cpp), `"<httpBackend>/<model>"` (an OpenAI-compatible
-    // transcription server, such as a GPU whisper server), or `"replay"`.
+    // transcription server, such as a GPU whisper server), `"apple-speech"`
+    // (macOS 26 or later), or `"replay"`.
     transcriber: assignmentValue.optional(),
     // OCR. Besides `"<httpBackend>/<model>"` (a vLLM / llama-server
     // vision model) and `"replay"`, accepts the built-in runtimes
