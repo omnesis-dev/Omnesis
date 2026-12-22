@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { execFile } from "node:child_process";
-import { connect } from "node:net";
+import { execFile, spawn } from "node:child_process";
+import { connect, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { z } from "zod";
 
@@ -212,5 +213,39 @@ export function xInput(): Input {
     screenshot: async (path) => {
       await run("import", ["-window", "root", path]);
     },
+  };
+}
+
+/** Drives the Windows desktop this runs in. */
+export function windowsInput(): Input {
+  const script = fileURLToPath(new URL("windows-input.ps1", import.meta.url));
+  const desk = spawn(
+    "powershell.exe",
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script],
+    { stdio: ["pipe", "pipe", "inherit"], windowsHide: true },
+  );
+  // It ends with the program that started it and must not keep that one running.
+  desk.unref();
+  for (const stream of [desk.stdin, desk.stdout]) (stream as Socket).unref();
+  const answers = createInterface({ input: desk.stdout })[Symbol.asyncIterator]();
+  const act = async (action: object): Promise<void> => {
+    (desk.stdout as Socket).ref();
+    // Windows PowerShell reads its input in the computer's old code page, so only ASCII is sent.
+    const line = JSON.stringify(action).replace(
+      /[^\x20-\x7e]/g,
+      (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+    desk.stdin.write(`${line}\n`);
+    const { value, done } = await answers.next();
+    (desk.stdout as Socket).unref();
+    if (done) throw new Error("The Windows desktop's input ended.");
+    if (value !== "ok") throw new Error(value);
+  };
+  return {
+    click: (x, y, button = "left", count = 1) => act({ do: "click", x, y, button, count }),
+    scroll: (x, y, turns) => act({ do: "scroll", x, y, turns }),
+    type: (text) => act({ do: "type", text }),
+    press: (keys) => act({ do: "press", keys }),
+    screenshot: (path) => act({ do: "screenshot", path }),
   };
 }
