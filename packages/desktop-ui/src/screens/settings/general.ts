@@ -211,7 +211,8 @@ export class GeneralPanel extends Panel {
         title: "Stop Omnesis",
         subtitle: `Omnesis stops on ${words.thisComputer} until you start it again.`,
         icon: { symbol: "stop" },
-        disabled: session.busy,
+        busy: session.running === "stop",
+        disabled: session.busy && session.running !== "stop",
         onActivate: () => void this.#stop(home),
       }),
       ui.row({
