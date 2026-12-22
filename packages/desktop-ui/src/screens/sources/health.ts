@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import type { App } from "../../app/app.js";
+import type { HealthNotice, MemberHealth, SourceHealth } from "../../library/health.js";
+import type { SourceRow } from "../../library/library.js";
+import type { Status } from "../../protocol/shapes.js";
+
+const ACCESS_STATES = ["permission-degraded", "background-access-missing"];
+
+/** How long a lost connection counts as a pause instead of a failure. */
+const CONNECTION_GRACE_MS = 30 * 60_000;
+
+const OFFLINE_CODES = [-1009, -1005, -1004, -1003, -1006, -1001];
+
+/** Whether an error text only says that a phone or computer had no connection. */
+function isInterruption(text: string): boolean {
+  const code = /^(?:Error Domain=)?NSURLErrorDomain Code=(-?\d+)/.exec(text)?.[1];
+  if (code !== undefined) return OFFLINE_CODES.includes(Number(code));
+  return (
+    /^java\.net\.(?:ConnectException|UnknownHostException): /.test(text) ||
+    /^Failed to connect to [^\s/]*\/[^\s/]+:\d+$/.test(text)
+  );
+}
+
+/** An error in words an owner can use. Some devices report the text of their network library. */
+export function spokenError(text: string): string {
+  if (isInterruption(text)) {
+    return "The device couldn’t connect. Check its network. Omnesis tries again by itself.";
+  }
+  return /NSURLErrorDomain Code=|java\.net\.|Failed to connect to /.test(text)
+    ? "The device couldn’t complete the request. Check its connection."
+    : text;
+}
+
+export function needsAccess(health: MemberHealth): boolean {
+  return (
+    ACCESS_STATES.includes(health.state) ||
+    health.remediation?.access?.status === "denied" ||
+    (health.remediation?.actions?.length ?? 0) > 0 ||
+    (health.notices ?? []).some(({ kind }) => ACCESS_STATES.includes(kind))
+  );
+}
+
+export const needsSignIn = (health: MemberHealth): boolean => health.state === "needs-auth";
+const signInExpires = (health: MemberHealth): boolean => health.state === "auth-expiring";
+
+export function waitsForConnection(health: MemberHealth, now = Date.now()): boolean {
+  if (health.state !== "error" || health.remediation || needsAccess(health)) return false;
+  const text = health.errorMessage ?? "";
+  const since = now - Date.parse(health.erroredAt ?? "");
+  if (!isInterruption(text) || !(since >= 0 && since < CONNECTION_GRACE_MS)) return false;
+  return !(health.notices ?? []).some(
+    ({ severity, kind, detail }) => severity === "error" && (kind !== "error" || detail !== text),
+  );
+}
+
+export const failed = (health: MemberHealth): boolean =>
+  health.state === "stale" || (health.state === "error" && !waitsForConnection(health));
+
+/** Whether a source stopped until its owner does something. */
+export const needsAttention = (health: MemberHealth): boolean =>
+  needsAccess(health) || needsSignIn(health) || failed(health);
+
+/** The report for each device that collects a source. */
+export const reports = (health: SourceHealth): readonly MemberHealth[] =>
+  health.members?.length ? health.members : [health];
+
+/** From 0 to 1, when the end is known. */
+export function progressFraction(health: MemberHealth): number | undefined {
+  const { total, processed, percentComplete } = health.progress ?? {};
+  if (total && processed != null && processed >= 0 && processed <= total) return processed / total;
+  if (percentComplete != null && percentComplete >= 0 && percentComplete <= 100) {
+    return percentComplete / 100;
+  }
+  return undefined;
+}
+
+export function progressLabel(app: App, health: MemberHealth): string {
+  const { total, processed, phase, message } = health.progress ?? {};
+  const fraction = progressFraction(health);
+  const stage = [phase, message].map((text) => text?.trim()).find(Boolean);
+  const count =
+    total && processed != null && processed <= total
+      ? `${app.formats.number(processed)} of ${app.formats.number(total)}`
+      : fraction !== undefined
+        ? app.formats.number(fraction, { style: "percent", maximumFractionDigits: 0 })
+        : processed
+          ? `${app.formats.number(processed)} so far`
+          : undefined;
+  return [stage, count].filter(Boolean).join(" · ") || "Starting…";
+}
+
+/** One state for a source, or nothing while it is not known. */
+export function sourceStatus(
+  app: App,
+  source: SourceRow,
+  historical: boolean,
+  health: SourceHealth | undefined,
+): Status | undefined {
+  if (historical) return { kind: "off", label: "History only" };
+  if (!source.enabled) return { kind: "paused", label: "Paused" };
+  if (!health) return undefined;
+  const all = reports(health);
+  const syncing = all.find(({ state }) => state === "syncing");
+  if (all.some(needsAccess)) return { kind: "attention", label: "Needs permission" };
+  if (all.some(needsSignIn)) return { kind: "attention", label: "Sign in again" };
+  if (all.some(failed)) return { kind: "failed", label: "Needs attention" };
+  if (syncing) {
+    const fraction = progressFraction(syncing);
+    return {
+      kind: "working",
+      label:
+        fraction === undefined
+          ? "Collecting"
+          : `Collecting ${app.formats.number(fraction, { style: "percent", maximumFractionDigits: 0 })}`,
+    };
+  }
+  if (all.some(signInExpires)) return { kind: "attention", label: "Sign in soon" };
+  if (all.some((report) => waitsForConnection(report)) || health.state === "rate-limited") {
+    return { kind: "info", label: "Retrying soon" };
+  }
+  switch (health.state) {
+    case "synced":
+    case "completed":
+      return { kind: "ready", label: "Up to date" };
+    case "idle":
+      // Items arrive when an app sends them, so there is no first collection to wait for.
+      return source.pushBased === true
+        ? { kind: "ready", label: "Automatic" }
+        : { kind: "info", label: "Starts soon" };
+    case "unavailable":
+      return { kind: "off", label: "Computer offline" };
+    case "paused":
+      return { kind: "paused", label: "Paused" };
+    default:
+      return undefined;
+  }
+}
+
+export interface SourceProblem {
+  readonly kind: "access" | "signIn" | "failure" | "expiring";
+  readonly deviceId: string;
+  /** What is wrong, in one sentence. */
+  readonly summary: string;
+  readonly steps: readonly string[];
+  /** The program to allow, for a system that asks which one. */
+  readonly program: string | undefined;
+  /** What signs in, when several sources share one sign-in. */
+  readonly signIn: string | undefined;
+}
+
+function steps(health: MemberHealth, notice: HealthNotice | undefined): string[] {
+  const list = health.remediation?.steps.length ? health.remediation.steps : (notice?.steps ?? []);
+  return health.remediation?.restartRequired
+    ? [...list, "Then restart Omnesis on that computer."]
+    : [...list];
+}
+
+/** What stops a source, for each device where it does. */
+export function sourceProblems(source: SourceRow, health: SourceHealth): SourceProblem[] {
+  if (!source.enabled) return [];
+  return reports(health).flatMap((report): SourceProblem[] => {
+    const kind = needsAccess(report)
+      ? "access"
+      : needsSignIn(report)
+        ? "signIn"
+        : failed(report)
+          ? "failure"
+          : signInExpires(report)
+            ? "expiring"
+            : undefined;
+    if (!kind) return [];
+    const notice =
+      report.notices?.find(({ severity }) => severity === "error") ?? report.notices?.[0];
+    return [
+      {
+        kind,
+        deviceId: report.deviceId ?? source.deviceId,
+        summary: spokenError(
+          report.remediation?.summary ??
+            notice?.detail ??
+            notice?.title ??
+            report.errorMessage ??
+            "Omnesis couldn’t collect it the last time it tried.",
+        ),
+        steps: steps(report, notice),
+        program: report.remediation?.executable ?? undefined,
+        signIn: report.providerId ?? undefined,
+      },
+    ];
+  });
+}
+
+export interface AccessIssue {
+  readonly source: SourceRow;
+  readonly deviceId: string;
+  readonly message: string;
+}
+
+/** The sources that Omnesis has no permission to read. */
+export function accessIssues(app: App): AccessIssue[] {
+  const { sources = [], health } = app.library;
+  return sources.flatMap((source) => {
+    const known = health.get(source.id);
+    return (known ? sourceProblems(source, known) : [])
+      .filter(({ kind }) => kind === "access")
+      .map(({ deviceId, summary }) => ({ source, deviceId, message: summary }));
+  });
+}
