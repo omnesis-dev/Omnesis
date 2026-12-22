@@ -181,7 +181,6 @@
         /* Spacing */
         --section-pad: clamp(80px, 12vh, 140px);
         --content-max: 1200px;
-        --content-wide: 1400px;
       }
 
       /* ── Light theme ──────────────────────────────────────────────────
@@ -407,10 +406,6 @@
         max-width: var(--content-max);
         margin: 0 auto;
         padding: 0 clamp(20px, 4vw, 48px);
-      }
-
-      .container--wide {
-        max-width: var(--content-wide);
       }
 
       /* ================================================================
@@ -6812,7 +6807,7 @@
       <div class="divider"></div>
 
       <section class="section" id="agent-access" aria-labelledby="agent-access-title">
-        <div class="container container--wide">
+        <div class="container">
           <div class="section-label">Agent access</div>
           <h2 class="section-title" id="agent-access-title">One index. Different answers.</h2>
           <p class="section-subtitle">
@@ -6828,22 +6823,6 @@
             <div class="inbox">
               <small>Your shared index</small>
               <div role="group" class="box mail" aria-label="Gmail">
-                <div class="mailbar" aria-hidden="true">
-                  <svg
-                    aria-hidden="true"
-                    class="g-menu"
-                    viewBox="0 0 24 24"
-                    width="18"
-                    height="18"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M3 6h18M3 12h18M3 18h18" /></svg
-                  >Search in mail<i class="profile">A</i>
-                </div>
                 <div class="applabel">
                   <img alt="" src="/media/gmail.svg" />Gmail<span>Primary</span>
                 </div>
@@ -6948,43 +6927,8 @@
                 </div>
               </div>
               <div role="group" class="box chats" aria-label="WhatsApp">
-                <div class="chatbar" aria-hidden="true">
-                  <span>•••</span
-                  ><svg
-                    aria-hidden="true"
-                    class="g-camera"
-                    viewBox="0 0 24 24"
-                    width="18"
-                    height="18"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path
-                      d="M3 7h4l2-3h6l2 3h4q1 0 1 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 1-2ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0"
-                    /></svg
-                  ><svg
-                    aria-hidden="true"
-                    class="g-plus"
-                    viewBox="0 0 24 24"
-                    width="18"
-                    height="18"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
-                </div>
                 <div class="chatname">
                   Chats<span><img alt="" src="/media/whatsapp.svg" />WhatsApp</span>
-                </div>
-                <div class="chips" aria-hidden="true">
-                  <b>All</b><span>Unread</span><span>Groups</span>
                 </div>
                 <div tabindex="0" class="pick" data-record="maya">
                   <i class="face f3"></i

@@ -8,19 +8,30 @@
   --orange: #f39368;
   --sub: var(--text-secondary);
   --route: var(--accent);
+  scroll-margin-top: 48px;
+  padding-block: clamp(40px, 6vh, 72px);
+  .section-label {
+    margin-bottom: 10px;
+  }
+  .section-title {
+    font-size: clamp(28px, 3.4vw, 40px);
+    margin-bottom: 12px;
+  }
   .section-subtitle {
+    font-size: 16px;
+    line-height: 1.5;
     max-width: 810px;
   }
   .trace,
   .example-note {
     font-size: 14px;
     color: var(--sub);
-    margin-block: 20px;
+    margin-block: 14px;
     line-height: 1.5;
   }
   .example-note {
     border-top: 1px solid var(--border);
-    padding-top: 16px;
+    padding-top: 10px;
     margin-bottom: 0;
   }
   .touch-hint {
@@ -57,10 +68,10 @@
     height: 100%;
     pointer-events: none;
     fill: none;
-    stroke-width: 1.6;
+    stroke-width: 1.3;
   }
   .routes path {
-    opacity: 0.75;
+    opacity: 0.52;
   }
   .faded {
     opacity: 0.35;
@@ -70,7 +81,7 @@
   }
   .routes .traced {
     opacity: 1;
-    stroke-width: 2.5;
+    stroke-width: 2;
   }
   .box,
   .gate,
@@ -81,7 +92,7 @@
     background: var(--bg-secondary);
   }
   .box + .box {
-    margin-top: 18px;
+    margin-top: 12px;
   }
   .lanes {
     display: grid;
@@ -101,30 +112,30 @@
     place-items: center;
     justify-self: end;
     margin-top: 27px;
-    width: 80px;
-    height: 80px;
-    border-radius: 22px;
-    border-color: color-mix(in srgb, var(--route) 55%, var(--border));
+    width: 60px;
+    height: 60px;
+    border-radius: 16px;
+    border-color: color-mix(in srgb, var(--route) 34%, var(--border));
   }
   .endpoint img {
     width: 58%;
   }
   .gate {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-columns: 32px minmax(0, 1fr);
     align-items: center;
-    min-height: 194px;
+    min-height: 156px;
   }
   .filters .gate {
-    border-color: color-mix(in srgb, var(--route) 45%, var(--border));
+    border-color: color-mix(in srgb, var(--route) 28%, var(--border));
     background: linear-gradient(
       110deg,
-      color-mix(in srgb, var(--route) 10%, var(--bg-secondary)),
+      color-mix(in srgb, var(--route) 5%, var(--bg-secondary)),
       var(--bg-secondary)
     );
   }
   .policy .gate {
-    border-color: color-mix(in srgb, var(--purple) 35%, var(--border));
+    border-color: color-mix(in srgb, var(--purple) 24%, var(--border));
     background: linear-gradient(130deg, #a78bfa0e, transparent), var(--bg-secondary);
   }
   .policy small {
@@ -144,10 +155,10 @@
     place-items: center;
   }
   .marks span {
-    width: 24px;
-    height: 24px;
+    width: 19px;
+    height: 19px;
     border-radius: 50%;
-    background: color-mix(in srgb, currentColor 13%, transparent);
+    background: color-mix(in srgb, currentColor 9%, transparent);
     color: var(--green);
   }
   .marks .denied,
@@ -158,9 +169,9 @@
     color: var(--amber);
   }
   .marks svg {
-    width: 16px;
-    height: 16px;
-    stroke-width: 2.6;
+    width: 13px;
+    height: 13px;
+    stroke-width: 2.4;
   }
   .marks .traced span,
   .rule .traced {
@@ -175,6 +186,7 @@
   }
   .quote {
     text-align: center;
+    font-size: 14px;
     text-wrap: balance;
   }
   .rule {
@@ -194,10 +206,10 @@
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--route);
-    margin-bottom: 18px;
+    margin-bottom: 12px;
   }
   .rule div + div {
-    margin-top: 15px;
+    margin-top: 10px;
   }
   .rule img {
     width: 19px;
@@ -213,7 +225,7 @@
     height: 15px;
   }
   .tag {
-    padding: 3px 10px;
+    padding: 2px 8px;
     border-radius: 16px;
     font-size: 13px;
   }
@@ -237,9 +249,7 @@
     --ink: #f5f6fa;
     --ghost: #a5a7ad;
     --mail: #1b1b1e;
-    --search: #303136;
     --chat: #090b0c;
-    --chip: #202224;
     --sep: #292b2d;
     --tint: #253753;
   }
@@ -248,8 +258,6 @@
     --ghost: #686973;
     --mail: white;
     --chat: white;
-    --search: #edf1fa;
-    --chip: #f1f2f3;
     --sep: #e6e6ea;
     --tint: #e3eeff;
   }
@@ -259,12 +267,11 @@
     box-shadow: 0 9px 26px #0002;
     border-radius: 15px;
     background: var(--mail);
-    padding: 12px 0 6px;
+    padding: 9px 0 4px;
     min-width: 0;
   }
   .inbox .chats {
     background: var(--chat);
-    padding-top: 10px;
   }
   .inbox .pick {
     font: inherit;
@@ -275,7 +282,7 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 10px 12px;
+    padding: 6px 10px;
     border: 0;
     position: relative;
     letter-spacing: -0.015em;
@@ -291,8 +298,8 @@
     display: grid;
     place-items: center;
     flex-shrink: 0;
-    width: 36px;
-    height: 36px;
+    width: 30px;
+    height: 30px;
     border-radius: 50%;
     background: url(/media/agent-portraits.webp) 0 0/200% 200%;
   }
@@ -314,31 +321,13 @@
   .f5 {
     background-position: 0 100%;
   }
-  .mailbar,
   .applabel,
-  .chatbar,
   .chatname,
-  .chatname span,
-  .chips {
+  .chatname span {
     display: flex;
     align-items: center;
     margin-inline: 12px;
     gap: 9px;
-  }
-  .mailbar {
-    background: var(--search);
-    padding: 6px 9px 6px 12px;
-    border-radius: 30px;
-    font-size: 14px;
-    color: var(--ghost);
-  }
-  .mailbar svg {
-    color: var(--ink);
-  }
-  .profile {
-    margin-left: auto;
-    width: 25px;
-    height: 25px;
   }
   .applabel,
   .chatname span {
@@ -347,7 +336,6 @@
     gap: 5px;
   }
   .applabel {
-    margin-top: 10px;
     margin-bottom: 2px;
   }
   .applabel img,
@@ -370,7 +358,7 @@
     overflow: hidden;
   }
   .copy b {
-    font-size: 15px;
+    font-size: 14px;
   }
   .subject {
     font-size: 13px;
@@ -378,7 +366,7 @@
   }
   .copy .snippet {
     color: var(--ghost);
-    font-size: 13px;
+    font-size: 12px;
     margin: 1px 0 0;
   }
   .pick .meta {
@@ -402,8 +390,8 @@
   }
   .mail .meta {
     position: absolute;
-    top: 10px;
-    right: 12px;
+    top: 6px;
+    right: 10px;
   }
   .mail .subject {
     padding-right: 22px;
@@ -411,30 +399,8 @@
   .mail .copy b {
     padding-right: 48px;
   }
-  .chatbar {
-    justify-content: flex-end;
-    gap: 15px;
-  }
-  .chatbar span {
-    margin-right: auto;
-    letter-spacing: 1px;
-    font-size: 10px;
-    border: 1.5px solid;
-    border-radius: 100%;
-    width: 21px;
-    height: 21px;
-    display: grid;
-    place-items: center;
-  }
-  .g-plus {
-    background: #24d366;
-    color: #061709;
-    border-radius: 50%;
-    width: 24px;
-    height: 24px;
-  }
   .chatname {
-    font-size: 26px;
+    font-size: 19px;
     letter-spacing: -0.04em;
     font-weight: 750;
   }
@@ -443,37 +409,14 @@
     letter-spacing: 0;
     font-weight: 500;
   }
-  .chips {
-    margin-top: 6px;
-    margin-bottom: 3px;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--ghost);
-  }
-  .chips > * {
-    background: var(--chip);
-    padding: 4px 10px;
-    border-radius: 24px;
-  }
-  .chips b {
-    background: #123927;
-    color: #77e4ab;
-  }
-  :root[data-theme="light"] & .chips b {
-    background: #d7f9df;
-    color: #116338;
-  }
   .chats .face {
-    width: 42px;
-    height: 42px;
-  }
-  .chats .copy b {
-    font-size: 16px;
+    width: 32px;
+    height: 32px;
   }
   .chats .pick + .pick:before {
     content: "";
     position: absolute;
-    left: 63px;
+    left: 51px;
     right: 0;
     top: 0;
     border-top: 1px solid var(--sep);
@@ -489,18 +432,10 @@
     padding: 3px 6px;
     margin: 0;
   }
-  .profile {
-    background: #784fb6;
-    color: white;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    font: 600 13px Arial;
-  }
   .mail .pick + .pick:before {
     content: "";
     position: absolute;
-    left: 57px;
+    left: 49px;
     right: 0;
     top: 0;
     border-top: 1px solid var(--sep);
@@ -518,7 +453,7 @@
     padding-right: 54px;
   }
   .mail .pick {
-    min-height: 78px;
+    min-height: 65px;
   }
   :root[data-theme="light"] & {
     --green: #126844;
@@ -569,14 +504,6 @@
       padding-inline: 9px;
       gap: 7px;
     }
-    .mail .snippet {
-      font-size: 12px;
-    }
-    .endpoint {
-      width: 64px;
-      height: 64px;
-      border-radius: 17px;
-    }
   }
   @media (max-width: 940px) {
     .journeys {
@@ -607,7 +534,7 @@
     }
     .lanes {
       grid-template-rows: auto;
-      gap: 32px;
+      gap: 20px;
     }
     .routes {
       display: none;
@@ -648,13 +575,16 @@
       order: 1;
       border: 0;
       border-top: 1px solid var(--border);
-      grid-template-rows: auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      padding: 5px 0;
     }
     .marks div {
       display: flex;
       gap: 8px;
       justify-content: start;
-      padding: 4px 8px;
+      padding: 3px 8px;
       font-size: 13px;
     }
     .marks div:empty {
@@ -670,9 +600,6 @@
       padding: 12px;
       font-size: 16px;
     }
-    .trace {
-      min-height: 60px;
-    }
   }
   .trace-result {
     color: var(--text-primary);
@@ -680,7 +607,7 @@
     line-height: 1.5;
   }
   .trace-result:not(:empty) {
-    margin-block: 20px;
+    margin-block: 14px;
   }
   .trace:has(+ .trace-result:not(:empty, [hidden])) {
     display: none;
