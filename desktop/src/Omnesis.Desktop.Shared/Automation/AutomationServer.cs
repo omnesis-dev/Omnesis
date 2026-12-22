@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 #if AUTOMATION
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -20,8 +21,9 @@ public sealed record AutomationPart(string Id, string? Title, AutomationBounds B
 public sealed record AutomationState(
     AutomationBounds? Bounds, bool Visible, bool Enabled, bool Focused, IReadOnlyList<AutomationPart> Parts);
 
+/// <param name="X">Where the content starts on the screen, for a system that tells. A maximized window needs none.</param>
 public sealed record AutomationWindow(
-    string State, bool Active, double Width, double Height, double Scale, double ScreenWidth, double ScreenHeight);
+    string State, bool Active, double Width, double Height, double Scale, double ScreenWidth, double ScreenHeight, double? X = null, double? Y = null);
 
 /// <summary>Implemented by every native view of an automation build.</summary>
 public interface IAutomationView
@@ -56,17 +58,32 @@ public sealed class AutomationServer(ViewTree tree, IAutomationHost host, Action
         events.Add(new JsonObject { ["node"] = node, ["kind"] = source?.Kind, ["name"] = name, ["value"] = value?.DeepClone() });
     }
 
-    public async Task Listen(string path, CancellationToken cancellation)
+    /// <param name="place">The path of a socket, or `127.0.0.1` and a port, which reaches further through a tunnel.</param>
+    public async Task Listen(string place, CancellationToken cancellation)
     {
-        File.Delete(path);
-        using Socket listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        listener.Bind(new UnixDomainSocketEndPoint(path));
+        using Socket listener = Bind(place);
         listener.Listen();
         while (true)
         {
             Socket client = await listener.AcceptAsync(cancellation).ConfigureAwait(false);
             _ = Serve(client, cancellation);
         }
+    }
+
+    private static Socket Bind(string place)
+    {
+        if (IPEndPoint.TryParse(place, out IPEndPoint? address))
+        {
+            if (!IPAddress.IsLoopback(address.Address)) throw new ArgumentException("Only this computer may drive the application.", nameof(place));
+            Socket network = new(SocketType.Stream, ProtocolType.Tcp);
+            network.Bind(address);
+            return network;
+        }
+
+        File.Delete(place);
+        Socket local = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        local.Bind(new UnixDomainSocketEndPoint(place));
+        return local;
     }
 
     private async Task Serve(Socket client, CancellationToken cancellation)

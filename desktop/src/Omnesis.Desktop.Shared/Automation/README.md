@@ -4,8 +4,8 @@
 journey suite knows where to point. It never accepts input: the pointer and the keyboard come from
 outside, through the virtual machine. A release build does not contain this folder's code.
 
-The application listens on the Unix domain socket named by `OMNESIS_DESKTOP_AUTOMATION` (Windows
-supports those as well). Each line is one JSON object, and each request gets one answer with its `id`:
+The application listens on the Unix domain socket named by `OMNESIS_DESKTOP_AUTOMATION`, or on a
+loopback address such as `127.0.0.1:17800`, which an SSH tunnel out of Windows needs. Each line is one JSON object, and each request gets one answer with its `id`:
 
     {"id":1,"method":"snapshot"}
     {"id":1,"window":{...},"nodes":[...]}
@@ -22,6 +22,7 @@ A failed request answers `{"id":1,"error":"…"}`.
 `window` is `{state, active, width, height, scale, screenWidth, screenHeight}` in logical pixels.
 Wayland does not tell an application where its window is. A maximized window ends at the bottom right
 corner of the screen, so its origin is the screen size minus the window size; the suite maximizes first.
+A system that does tell adds `x` and `y`, where the content of the window starts.
 
 A node is `{id, kind, name, parent, slot, props, bounds, visible, enabled, focused, parts}`.
 `props` are the node's current properties, including what the user typed. `bounds` is `{x, y, width,
