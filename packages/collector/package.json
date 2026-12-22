@@ -67,6 +67,7 @@
     "@hono/node-server": "^2.1.11",
     "@lydell/node-pty": "1.2.0-beta.18",
     "@omnesis/agent-integration": "*",
+    "@omnesis/desktop-ui": "*",
     "@omnesis/extension": "*",
     "@omnesis/gateway": "*",
     "@omnesis/provider-activity-segments-synth": "*",
