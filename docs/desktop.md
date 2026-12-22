@@ -464,6 +464,10 @@ background service ran. The app must start its interface process
 outside any job object that forbids breakaway, or the background service ends
 with the window.
 
+Node trusts the system's certificate store beside its own list on both systems,
+as on macOS, so antivirus programs and company networks that inspect HTTPS do
+not break it.
+
 Library folders on Windows must be on a local volume that keeps access lists.
 Network drives and FAT volumes are refused.
 

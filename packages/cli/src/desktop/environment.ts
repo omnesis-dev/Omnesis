@@ -115,6 +115,9 @@ export function desktopEnvironment(
     // Never advertise the loopback listener. Only the owned home gateway can
     // announce its separate private listener after the account is linked.
     OMNESIS_MDNS_DISABLE: "1",
+    // Security software and company networks add their own certificate authority to the system
+    // store. The macOS application passes the same choice to Node as an argument.
+    ...(desktopPlatform.codeOwner === "installer" ? { NODE_USE_SYSTEM_CA: "1" } : {}),
     ...desktopPlatformTestEnvironment,
   };
 }
