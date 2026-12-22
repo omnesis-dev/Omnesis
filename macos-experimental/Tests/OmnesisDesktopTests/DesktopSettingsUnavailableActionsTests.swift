@@ -101,7 +101,8 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
 
     func testGeneralSaysALaptopPausesAndADesktopShowsHowItComesBackAfterARestart() async throws {
         let cases: [(String, DesktopMacServerPowerObservation, String, Bool)] = [
-            ("laptop", .init(status: .sleepEnabled, laptop: true, restart: .waitsForSignIn(fileVault: false)), "Pauses asleep", false),
+            ("battery", .init(status: .onBattery, laptop: true), "On battery", false),
+            ("laptop", .init(status: .sleepEnabled, laptop: true, restart: .waitsForSignIn(fileVault: false)), "Can sleep", false),
             ("desktop-ready", .init(status: .ready, restart: .automatic), "After a restart, Omnesis starts by itself", false),
             ("desktop-waits", .init(status: .ready, restart: .waitsForSignIn(fileVault: false)), "After a restart, Omnesis waits until you sign in", true),
         ]
