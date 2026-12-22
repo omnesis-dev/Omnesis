@@ -48,6 +48,12 @@ const NAMED: Record<string, string> = {
   Tab: "tab",
   BackSpace: "backspace",
   Delete: "delete",
+  Left: "left",
+  Right: "right",
+  Up: "up",
+  Down: "down",
+  Home: "home",
+  End: "end",
   Page_Up: "pgup",
   Page_Down: "pgdn",
   Super_L: "meta_l",
@@ -185,7 +191,6 @@ export function xInput(): Input {
   const buttons = { left: "1", middle: "2", right: "3" };
   const move = (x: number, y: number): string[] => [
     "mousemove",
-    "--sync",
     String(Math.round(x)),
     String(Math.round(y)),
   ];

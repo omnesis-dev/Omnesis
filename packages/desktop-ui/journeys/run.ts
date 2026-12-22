@@ -29,7 +29,11 @@ const target = z.object({
     z.object({ type: z.literal("x") }),
   ]),
   /** Bring the application to where a journey starts; each returns once it was launched. */
-  start: z.object({ fresh: command.optional(), library: command.optional() }),
+  start: z.object({
+    fresh: command.optional(),
+    library: command.optional(),
+    gallery: command.optional(),
+  }),
   /** Ends the application and collects its log into the folder given as last argument. */
   stop: command.optional(),
 });

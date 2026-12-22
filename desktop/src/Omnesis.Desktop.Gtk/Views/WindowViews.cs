@@ -295,6 +295,11 @@ internal sealed class NavSectionView : GtkView<NavSectionProps>
     }
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
+
+#if AUTOMATION
+    protected override IEnumerable<Shared.Automation.AutomationPart> Parts() =>
+        [.. Automation.Geometry.Part(searchButton, "search", null, searchButton.GetActive())];
+#endif
 }
 
 internal sealed class ConversationItemView : SidebarRowView<ConversationItemProps>

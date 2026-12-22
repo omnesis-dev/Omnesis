@@ -124,6 +124,7 @@ internal sealed class RowView : GtkView<RowProps>
             : Markup.Escape(shown.Subtitle ?? ""));
         if (linked || shown.SubtitleSpans?.Any(span => span.Link is not null) != true || SubtitleOf(row) is not { } label) return;
         linked = true;
+        label.AddCssClass("omn-linked");
         label.OnActivateLink += (_, link) =>
         {
             events.Link(link.Uri);
@@ -153,7 +154,8 @@ internal sealed class RowView : GtkView<RowProps>
     }
 
 #if AUTOMATION
-    protected override IEnumerable<AutomationPart> Parts() => [.. suffix.More!.Parts(), .. Automation.Geometry.Menu(context)];
+    protected override IEnumerable<AutomationPart> Parts() =>
+        [.. suffix.More!.Parts(), .. Automation.Geometry.Menu(context), .. Automation.Geometry.Links(row)];
 #endif
 }
 
@@ -237,6 +239,11 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
         holder.SetChild(child.Widget);
         return holder;
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() =>
+        Automation.Geometry.Find(row, "header") is { } header ? Automation.Geometry.Part(header, "toggle", null, row.GetExpanded()) : [];
+#endif
 }
 
 internal sealed class SwitchRowView : GtkView<SwitchRowProps>
@@ -330,7 +337,7 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
     private readonly Gtk.SearchEntry search = Gtk.SearchEntry.New();
     private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
     private readonly Gtk.ListBox list = Gtk.ListBox.New();
-    private readonly List<(Option Option, Gtk.ListBoxRow Row, IconImage Icon)> choices = [];
+    private readonly List<(Option Option, Gtk.ListBoxRow Row, IconImage Icon, Gtk.Image Check)> choices = [];
     private SelectRowProps? shown;
 
     public SelectRowView(SelectRowEvents events, Kit kit)
@@ -354,9 +361,9 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
         {
             Option? option = choices.Find(choice => choice.Row == activated.Row).Option;
             popover.Popdown();
-            if (option is null || option.Value == shown?.Value) return;
-            value.SetText(option.Title);
-            value.RemoveCssClass("dim-label");
+            if (option is null || shown is null || option.Value == shown.Value) return;
+            shown = shown with { Value = option.Value };
+            ShowValue(shown);
             events.Change(option.Value);
         };
         list.SetFilterFunc(candidate => choices.Find(choice => choice.Row == candidate).Option is not { } option || Matches(option));
@@ -404,14 +411,24 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
         row.SetTitle(Markup.Escape(props.Title));
         row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
         icon.Show(props.Icon);
+        row.SetSensitive(props.Disabled != true);
+        busy.Show(props.Busy == true);
+        search.SetVisible(props.Searchable == true);
+        if (changes.Has(nameof(SelectRowProps.Options))) ShowChoices(props);
+        ShowValue(props);
+    }
+
+    private void ShowValue(SelectRowProps props)
+    {
         string? chosen = props.Options.FirstOrDefault(option => option.Value == props.Value)?.Title;
         value.SetText(chosen ?? props.Placeholder ?? "");
         value.SetClass("dim-label", chosen is null);
         if (chosen is not null || props.Placeholder is not null) row.SetAccessibleDescription(chosen ?? props.Placeholder!);
-        row.SetSensitive(props.Disabled != true);
-        busy.Show(props.Busy == true);
-        search.SetVisible(props.Searchable == true);
-        if (changes.HasAny(nameof(SelectRowProps.Options), nameof(SelectRowProps.Value))) ShowChoices(props);
+        foreach ((Option option, Gtk.ListBoxRow candidate, _, Gtk.Image check) in choices)
+        {
+            check.SetOpacity(option.Value == props.Value ? 1 : 0);
+            candidate.SetAccessibleSelected(option.Value == props.Value);
+        }
     }
 
     private bool Matches(Option option)
@@ -446,22 +463,20 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
         {
             (Gtk.Box content, IconImage picture) = OptionContent.New(option, kit);
             Gtk.Image check = Gtk.Image.NewFromIconName("object-select-symbolic");
-            check.SetOpacity(option.Value == props.Value ? 1 : 0);
             content.Append(check);
             Gtk.ListBoxRow candidate = Gtk.ListBoxRow.New();
             candidate.SetChild(content);
             candidate.SetSensitive(option.Disabled != true);
-            candidate.SetAccessibleSelected(option.Value == props.Value);
-            choices.Add((option, candidate, picture));
+            choices.Add((option, candidate, picture, check));
             list.Append(candidate);
         }
     }
 
     private void DropChoices()
     {
-        (Option, Gtk.ListBoxRow Row, IconImage Icon)[] old = [.. choices];
+        (Option, Gtk.ListBoxRow, IconImage, Gtk.Image)[] old = [.. choices];
         choices.Clear();
-        foreach ((_, Gtk.ListBoxRow candidate, IconImage picture) in old)
+        foreach ((_, Gtk.ListBoxRow candidate, IconImage picture, _) in old)
         {
             picture.Dispose();
             list.Remove(candidate);
@@ -718,4 +733,8 @@ internal sealed class SliderRowView : GtkView<SliderRowProps>
         pending = null;
         events.Commit(Current());
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Automation.Geometry.Part(scale, "slider", null, false);
+#endif
 }

@@ -164,6 +164,12 @@ export class Stage {
     await this.#input.screenshot(join(this.#pictures, `${number}-${label}.png`));
   }
 
+  /** Every event the application reported so far, as `kind.event`. */
+  async heard(): Promise<ReadonlySet<string>> {
+    const events = await this.#automation.events(0);
+    return new Set(events.map((event) => `${event.kind}.${event.name}`));
+  }
+
   /** Fails when the native toolkit complained about anything so far. */
   async clean(): Promise<void> {
     const problems = await this.#automation.problems();

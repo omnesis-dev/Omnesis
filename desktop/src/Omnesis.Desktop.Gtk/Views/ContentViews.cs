@@ -54,6 +54,10 @@ internal sealed class TextView : GtkView<TextProps>
         label.SetEllipsize(props.MaxLines is null ? Pango.EllipsizeMode.None : Pango.EllipsizeMode.End);
         label.SetSelectable(props.Selectable == true);
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => [.. Automation.Geometry.Links(Widget)];
+#endif
 }
 
 internal sealed class RichTextView : GtkView<RichTextProps>
@@ -73,6 +77,10 @@ internal sealed class RichTextView : GtkView<RichTextProps>
         blocks.Compact(props.Compact == true);
         blocks.Show(props.Blocks);
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => [.. Automation.Geometry.Links(Widget)];
+#endif
 }
 
 internal sealed class ImageView : GtkView<ImageProps>
@@ -731,6 +739,7 @@ internal sealed class CodeCard
         Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
         words.Append(language);
         words.Append(scroller);
+        words.SetValign(Gtk.Align.Center);
         Widget.AddCssClass("omn-code");
         Widget.Append(words);
         Widget.Append(Copy.Widget);

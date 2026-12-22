@@ -3,6 +3,7 @@
 
 import { askJourneys } from "./ask.js";
 import { assistantsJourneys } from "./assistants.js";
+import { galleryJourneys } from "./gallery.js";
 import { libraryJourneys } from "./library.js";
 import { settingsJourneys } from "./settings.js";
 import { setupJourneys } from "./setup.js";
@@ -11,6 +12,7 @@ import { sourcesJourneys } from "./sources.js";
 import type { Journey } from "../journey.js";
 
 export const journeys: readonly Journey[] = [
+  ...galleryJourneys,
   ...setupJourneys,
   ...shellJourneys,
   ...askJourneys,

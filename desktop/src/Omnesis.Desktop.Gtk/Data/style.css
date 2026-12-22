@@ -24,6 +24,12 @@
   opacity: 0.45;
 }
 
+/* A dimmed text dims its links too, which are then hard to read. */
+row label.subtitle.omn-linked {
+  opacity: 1;
+  color: alpha(currentColor, 0.65);
+}
+
 .omn-link {
   background: none;
   box-shadow: none;
@@ -175,13 +181,16 @@ row:focus-within .omn-on-hover,
   padding: 24px 18px;
 }
 
-/* The one page with a colour of its own: a glow behind the mark. */
+/*
+ * The one page with a colour of its own: a glow behind the mark. Its colours are opaque, because
+ * colour and transparency round apart from each other, and that shows as rings.
+ */
 .omn-glow {
   background-image: radial-gradient(
     ellipse 60% 55% at 50% 45%,
-    alpha(@omnesis_blue, 0.16),
-    alpha(@omnesis_blue, 0.05) 60%,
-    transparent
+    mix(@window_bg_color, @omnesis_blue, 0.11),
+    mix(@window_bg_color, @omnesis_blue, 0.04) 60%,
+    @window_bg_color
   );
 }
 

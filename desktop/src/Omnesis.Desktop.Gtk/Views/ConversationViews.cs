@@ -162,6 +162,7 @@ internal sealed class AttachmentChip : IDisposable
 {
     private readonly Kit kit;
     private readonly IconImage icon;
+    private readonly Gtk.Overlay frame = Gtk.Overlay.New();
     private readonly Gtk.Picture preview = Gtk.Picture.New();
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label error = Gtk.Label.New(null);
@@ -174,9 +175,11 @@ internal sealed class AttachmentChip : IDisposable
         this.kit = kit;
         icon = new IconImage(kit.Assets, kit.Appearance, 16, 20);
         preview.SetContentFit(Gtk.ContentFit.Cover);
-        preview.SetSizeRequest(36, 36);
-        preview.SetOverflow(Gtk.Overflow.Hidden);
-        preview.AddCssClass("omn-attachment-preview");
+        // An overlay does not ask for the picture's own size.
+        frame.SetSizeRequest(36, 36);
+        frame.AddOverlay(preview);
+        frame.SetOverflow(Gtk.Overflow.Hidden);
+        frame.AddCssClass("omn-attachment-preview");
         title.SetEllipsize(Pango.EllipsizeMode.Middle);
         title.SetMaxWidthChars(24);
         title.SetXalign(0);
@@ -188,7 +191,7 @@ internal sealed class AttachmentChip : IDisposable
         words.Append(title);
         words.Append(error);
         Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
-        content.Append(preview);
+        content.Append(frame);
         content.Append(icon.Widget);
         content.Append(busy.Widget);
         content.Append(words);
@@ -217,7 +220,7 @@ internal sealed class AttachmentChip : IDisposable
     {
         Gdk.Texture? picture = kit.Assets.Find(attachment.Asset) is { } asset ? Textures.Load(asset, 96) : null;
         bool working = attachment.Busy == true;
-        preview.SetVisible(picture is not null && !working);
+        frame.SetVisible(picture is not null && !working);
         preview.SetPaintable(picture);
         icon.Show(picture is null && !working ? attachment.Icon ?? new Icon { Symbol = SymbolName.Document } : null);
         busy.Show(working);
@@ -398,6 +401,10 @@ internal sealed class AnswerView : GtkView<AnswerProps>
         Slots.Children => children,
         _ => base.Slot(name),
     };
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => [.. Automation.Geometry.Links(blocks.Widget)];
+#endif
 }
 
 internal sealed class ToolActivityView : GtkView<ToolActivityProps>
@@ -742,7 +749,7 @@ internal sealed class ComposerView : GtkView<ComposerProps>
 #if AUTOMATION
     protected override IEnumerable<AutomationPart> Parts() =>
     [
-        .. Automation.Geometry.Part(view, "text", null, false),
+        .. Automation.Geometry.Part(stack, "text", null, false),
         .. Automation.Geometry.Part(attach, "attach", null, false),
         .. Automation.Geometry.Part(record, "record", null, shown?.Recording == true),
         .. Automation.Geometry.Part(send, "send", null, false),

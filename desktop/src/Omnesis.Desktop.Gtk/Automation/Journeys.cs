@@ -34,6 +34,9 @@ internal sealed class Journeys(Adw.ApplicationWindow window) : IAutomationHost
             Gdk.Surface? surface = window.GetSurface();
             Gdk.Rectangle screen = new();
             if (surface is not null) window.GetDisplay().GetMonitorAtSurface(surface)?.GetGeometry(out screen);
+            // A window over the whole screen starts at its corner, inside the frame that some systems draw.
+            bool fills = surface is not null && surface.GetWidth() == screen.Width && surface.GetHeight() == screen.Height;
+            window.GetSurfaceTransform(out double left, out double top);
             return new AutomationWindow(
                 window.IsMaximized() ? "maximized" : "normal",
                 window.GetIsActive(),
@@ -41,7 +44,9 @@ internal sealed class Journeys(Adw.ApplicationWindow window) : IAutomationHost
                 window.GetHeight(),
                 surface?.GetScale() ?? 1,
                 screen.Width,
-                screen.Height);
+                screen.Height,
+                fills ? left : null,
+                fills ? top : null);
         }
     }
 

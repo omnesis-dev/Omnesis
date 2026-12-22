@@ -22,6 +22,7 @@ A failed request answers `{"id":1,"error":"…"}`.
 `window` is `{state, active, width, height, scale, screenWidth, screenHeight}` in logical pixels.
 Wayland does not tell an application where its window is. A maximized window ends at the bottom right
 corner of the screen, so its origin is the screen size minus the window size; the suite maximizes first.
+`x` and `y` say where the window is, where the application knows better.
 
 A node is `{id, kind, name, parent, slot, props, bounds, visible, enabled, focused, parts}`.
 `props` are the node's current properties, including what the user typed. `bounds` is `{x, y, width,
@@ -33,3 +34,5 @@ entries of an open menu, chips, tabs, a table's rows and headings, a composer's 
 `{id, title, bounds, enabled, selected}`, and its `id` is the value its event reports where there is
 one (`delete`, a tab's id), or the event's name (`send`, `stop`, `remove:mail`, `sort:name`). The part
 `menu` is the button that opens a node's menu. A table's row puts its id in front: `row-1:delete`.
+A link in a text is `link:` and what it opens (`link:document:race`), a list's `search` is the
+button that shows its search field, and a slider's track is `slider`.
