@@ -85,6 +85,8 @@ export function vectorCodesStep(
 ): VectorCodesStep {
   if (hasObject(db, "table", RETIRED_TABLE)) return deleteRetiredBatch(db, opts.batchSize);
   if (!hasObject(db, "table", "vector_codes")) {
+    // Triggers without their table would refuse every write to `chunks`.
+    if (TRIGGERS.some((name) => hasObject(db, "trigger", name))) dropTriggers(db);
     if (!opts.enabled) return "idle";
     createVectorCodes(db);
     return "created";
@@ -203,13 +205,17 @@ function writeCodes(db: Db, rows: readonly StoredVector[]): void {
  */
 function retire(db: Db): void {
   db.transaction(() => {
-    for (const name of TRIGGERS) db.exec(`DROP TRIGGER IF EXISTS ${name}`);
+    dropTriggers(db);
     db.exec(`
       ALTER TABLE vector_codes RENAME TO ${RETIRED_TABLE};
       DROP TABLE IF EXISTS vector_codes_pending;
     `);
     db.prepare("DELETE FROM index_meta WHERE key = ?").run(FILL_CURSOR_KEY);
   }).immediate();
+}
+
+function dropTriggers(db: Db): void {
+  for (const name of TRIGGERS) db.exec(`DROP TRIGGER IF EXISTS ${name}`);
 }
 
 /** Delete a retired table in batches: dropping it whole would hold the write lock for all of it. */

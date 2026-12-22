@@ -25,8 +25,11 @@ import type Database from "better-sqlite3";
 
 type Db = Database.Database;
 
-/** Covers the rounding of the sums, which is many orders of magnitude smaller. */
-const SLACK = 1e-7;
+/**
+ * Covers rounding. The square root in the residual magnifies it to about 1e-7
+ * for a vector that all but equals its code, and leaves far less otherwise.
+ */
+const SLACK = 1e-6;
 
 export interface ScoreBounds {
   lower: number;

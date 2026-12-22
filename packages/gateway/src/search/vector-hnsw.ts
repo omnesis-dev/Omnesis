@@ -412,9 +412,9 @@ function nthLargest(values: readonly number[], n: number): number {
 
 /**
  * Cosine similarity of the query with a candidate's stored vector, or null
- * when the row holds no vector of the query's dimension (an orphan the graph
- * still names, or a row mid-re-embed), in which case the graph's own distance
- * scores it.
+ * when the row holds no usable vector of the query's dimension (an orphan the
+ * graph still names, a row mid-re-embed, or values that are zero or not
+ * finite), in which case the graph's own distance scores it.
  */
 function rescore(query: Float32Array, queryNorm: number, stored: Buffer | null): number | null {
   if (!stored || stored.byteLength !== query.length * 4 || queryNorm === 0) return null;
@@ -425,8 +425,8 @@ function rescore(query: Float32Array, queryNorm: number, stored: Buffer | null):
     dot += query[i] * vector[i];
     norm += vector[i] * vector[i];
   }
-  if (norm === 0) return null;
-  return dot / (queryNorm * Math.sqrt(norm));
+  const score = dot / (queryNorm * Math.sqrt(norm));
+  return Number.isFinite(score) ? score : null;
 }
 
 /** A similarity in [0, 1] from the graph's distance: cosine, or bits that differ. */

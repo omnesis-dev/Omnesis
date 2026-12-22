@@ -9,16 +9,13 @@ import { closeTempDb } from "../search/test-utils.js";
 import {
   createIndexDatabase,
   deleteChunksByDocument,
+  flipActiveIndexVersion,
   openIndexDb,
   upsertChunks,
+  wipeAndRecreateVectorIndex,
   type ChunkUpsertInput,
 } from "./db.js";
-import {
-  clearVectorCodes,
-  encodeVector,
-  vectorCodesStep,
-  walBacklogPages,
-} from "./vector-codes.js";
+import { encodeVector, vectorCodesStep, walBacklogPages } from "./vector-codes.js";
 import type Database from "better-sqlite3";
 
 const DIM = 16;
@@ -150,18 +147,51 @@ describe("compact vector codes", () => {
     expect(codeCount()).toBe(4);
   });
 
-  test("clearing the codes before a rewrite of every vector leaves them all queued", () => {
-    upsertChunks(db, [chunk("a", vector(1)), chunk("b", vector(2))]);
+  test("switching to another embedding model leaves no code of the old one", () => {
+    upsertChunks(db, [chunk("a", vector(1)), chunk("b", vector(2)), chunk("c", vector(3))]);
     run();
-    db.transaction(() => {
-      clearVectorCodes(db);
-      db.prepare("UPDATE chunks SET embedding = ?").run(Buffer.from(vector(8).buffer));
-    })();
+    const stage = db.prepare(
+      "INSERT INTO chunk_embeddings_building (chunk_rowid, embedding) VALUES (?, ?)",
+    );
+    stage.run(rowid("a"), Buffer.from(vector(8).buffer));
+    stage.run(rowid("b"), Buffer.from(vector(9).buffer));
+    flipActiveIndexVersion(db, {
+      newVersion: 2,
+      oldVersion: 1,
+      embedModel: "another-model",
+      embedDim: DIM,
+    });
     expect(codeCount()).toBe(0);
     run();
     expectCodesMatchVectors();
     expect(codeCount()).toBe(2);
   });
+
+  test("wiping the vectors wipes their codes", () => {
+    upsertChunks(db, [chunk("a", vector(1)), chunk("b", vector(2))]);
+    run();
+    wipeAndRecreateVectorIndex(db, DIM, "another-model");
+    expect(codeCount()).toBe(0);
+    run();
+    expect(codeCount()).toBe(0);
+    upsertChunks(db, [chunk("a", vector(4))]);
+    run();
+    expectCodesMatchVectors();
+  });
+
+  test.each([true, false])(
+    "chunks can be written again when a copy of the index kept only the triggers (enabled: %s)",
+    (enabled) => {
+      upsertChunks(db, [chunk("a", vector(1))]);
+      run();
+      db.exec("DROP TABLE vector_codes; DROP TABLE vector_codes_pending");
+      run(enabled);
+      upsertChunks(db, [chunk("a", vector(2)), chunk("b", vector(3))]);
+      run(enabled);
+      if (enabled) expectCodesMatchVectors();
+      else expect(tables()).toEqual([]);
+    },
+  );
 
   test("a read that holds the write-ahead log shows as backlog until it ends", () => {
     upsertChunks(

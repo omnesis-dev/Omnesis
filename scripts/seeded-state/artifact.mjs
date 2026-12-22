@@ -84,7 +84,13 @@ const REBUILT_TABLES = new Set([
   "vector_changes",
   "vector_codes",
   "vector_codes_pending",
+  "vector_codes_retired",
 ]);
+
+// The triggers on `chunks` that write the compact vector codes. The indexer
+// creates them together with their tables, which are rebuilt; without those
+// tables they would refuse every write to `chunks`.
+const COMPACT_CODE_TRIGGERS = new Set(["vector_codes_ai", "vector_codes_au", "vector_codes_ad"]);
 
 // These tables contain bearer material or active delivery claims and may never
 // cross the seeded-state boundary, even when a caller mistakenly allowlists one.
@@ -747,7 +753,8 @@ function copyDatabase(spec, outputDirectory) {
         .filter(
           (row) =>
             (row.type === "index" || row.type === "trigger") &&
-            carriedTables.includes(row.tbl_name),
+            carriedTables.includes(row.tbl_name) &&
+            !COMPACT_CODE_TRIGGERS.has(row.name),
         )
         .sort((a, b) => a.name.localeCompare(b.name));
       for (const row of supportingObjects) destination.exec(row.sql);

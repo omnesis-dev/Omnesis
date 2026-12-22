@@ -10,7 +10,13 @@ import { createIndexDatabase, upsertChunks } from "../indexer/db.js";
 import { encodeVector, vectorCodesStep } from "../indexer/vector-codes.js";
 import { ThreadedRowReaders } from "../workers/row-readers.js";
 import { closeTempDb } from "./test-utils.js";
-import { scoreBounds, UNBOUNDED } from "./vector-bounds.js";
+import {
+  awaitRowJob,
+  createRowJob,
+  scoreBounds,
+  UNBOUNDED,
+  workOnRowJob,
+} from "./vector-bounds.js";
 import { hnswSearchCandidates, type VectorSearchCost } from "./vector-hnsw.js";
 import type Database from "better-sqlite3";
 import type { VectorReadSource } from "../indexer/usearch-index.js";
@@ -193,5 +199,26 @@ describe("a search that skips rows by their bounds", () => {
     const dead = start(2, join(tmpdir(), "omnesis-no-such-dir", "index.db"));
     expect(search({}, 10, dead).results).toEqual(expected);
     await dead.close();
+  });
+
+  test("a row a helper claimed and never finished is unknown once the wait ends", () => {
+    fill();
+    const rowids = db.prepare("SELECT rowid FROM chunks LIMIT 5").pluck().all() as number[];
+    const job = createRowJob("bounds", rowids, query);
+    Atomics.add(job.progress, 0, 1);
+    workOnRowJob(db, job);
+    expect(awaitRowJob(job, 20)).toBe(false);
+    expect([...job.bounds.slice(0, 2)]).toEqual([-Infinity, Infinity]);
+    expect([...job.bounds.slice(2)].every(Number.isFinite)).toBe(true);
+  });
+
+  test("a stored vector that is not a number does not push out better rows", () => {
+    db.prepare("UPDATE chunks SET embedding = ? WHERE document_id IN ('doc-1', 'doc-2')").run(
+      Buffer.from(new Float32Array(DIM).fill(NaN).buffer),
+    );
+    fill();
+    const all = search({}, 10).results;
+    expect(all.every((r) => Number.isFinite(r.score))).toBe(true);
+    expect(search({}, 10, readers).results).toEqual(all);
   });
 });

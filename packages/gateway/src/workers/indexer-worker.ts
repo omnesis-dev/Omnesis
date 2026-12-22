@@ -1586,18 +1586,17 @@ function armVectorCodes(delayMs: number): void {
 async function runVectorCodesTick(): Promise<number> {
   if (!state || state.shuttingDown) return LEXICAL_IDLE_MS;
   if (state.paused || !diskOkForCycle()) return LEXICAL_RETRY_MS * 5;
-  const step = await runExclusive((): Promise<VectorCodesStep> => {
-    try {
-      return Promise.resolve(
-        vectorCodesStep(state!.indexDb, {
-          enabled: state!.vectorCodes,
-          batchSize: VECTOR_CODES_BATCH,
-        }),
-      );
-    } finally {
-      drainPendingWake();
-    }
-  });
+  let step: VectorCodesStep | "skipped";
+  try {
+    step = await runExclusive(async () =>
+      vectorCodesStep(state!.indexDb, {
+        enabled: state!.vectorCodes,
+        batchSize: VECTOR_CODES_BATCH,
+      }),
+    );
+  } finally {
+    if (!state?.inFlightWork) drainPendingWake();
+  }
   if (step === "skipped") return LEXICAL_RETRY_MS;
   if (step === "idle") return state?.vectorCodes ? VECTOR_CODES_IDLE_MS : LEXICAL_IDLE_MS;
   if (step !== "filled-batch" && step !== "deleted-batch") {

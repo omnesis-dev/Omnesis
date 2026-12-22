@@ -45,6 +45,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/gateway/src/data/schema-ve
 import { createTranscriptionVocabularyTables } from "../../packages/gateway/src/transcribe/vocabulary/storage.js";
 import { createSourceFilterListTables } from "../../packages/gateway/src/data/repositories/SourceFilterListRepository.js";
 import { createIndexDatabase } from "../../packages/gateway/src/indexer/db.js";
+import { vectorCodesStep } from "../../packages/gateway/src/indexer/vector-codes.js";
 import {
   createLiveVoiceUsageTable,
   recordLiveVoiceUsage,
@@ -1189,6 +1190,27 @@ describe("seeded-state artifacts", () => {
     expect(output.prepare("SELECT COUNT(*) FROM chunks").pluck().get()).toBe(1);
     expect(
       output.prepare("SELECT name FROM sqlite_schema WHERE name LIKE 'chunks_fts%'").pluck().all(),
+    ).toEqual([]);
+    output.close();
+  });
+
+  it("ships an index whose chunks can be written when the source kept compact vector codes", () => {
+    const paths = fixture();
+    const indexPath = join(paths.root, "index.db");
+    const index = createIndexDatabase(indexPath);
+    vectorCodesStep(index, { enabled: true, batchSize: 100 });
+    index.close();
+    const artifactSpec = spec(paths, ["chunks"]);
+    artifactSpec.databases[0].source = indexPath;
+    artifactSpec.schemaVersion = 0;
+    artifactSpec.expected.rowCounts["omnesis.db"] = { chunks: 0 };
+    createSeededStateArtifact(artifactSpec, paths.artifact);
+    const output = openFixtureDatabase(join(paths.artifact, "omnesis.db"), { readonly: true });
+    expect(
+      output
+        .prepare("SELECT name FROM sqlite_schema WHERE sql LIKE '%vector_codes%'")
+        .pluck()
+        .all(),
     ).toEqual([]);
     output.close();
   });

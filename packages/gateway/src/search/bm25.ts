@@ -582,13 +582,14 @@ export function joinRankedCandidates(
   return joinRanked(db, ranked, buildMetadataFilter(filters, "c"), limit).map(toCandidate);
 }
 
-/** Ranked rows read at a time: more than most searches keep, so one read is usually enough. */
+/** Ranked rows read first: more than most searches keep, so one read is usually enough. */
 const JOIN_BATCH = 64;
 
 /**
  * The ranked rowids' `chunks` rows that are visible and pass `filter`, best
- * first, at most `limit`. Rows are read in rank order, a batch at a time, so
- * those ranked after the last one kept are not read.
+ * first, at most `limit`. Rows are read in rank order, in batches that double,
+ * so most of those ranked after the last one kept are not read, and a filter
+ * that rejects nearly every row costs few statements.
  */
 function joinRanked(
   db: Db,
@@ -607,9 +608,11 @@ function joinRanked(
            AND ${filter.clause}${clause}`,
     );
     const rows: ScoredRow[] = [];
-    const size = Math.max(limit, JOIN_BATCH);
-    for (let from = 0; from < ranked.length; from += size) {
+    let size = Math.max(limit, JOIN_BATCH);
+    for (let from = 0; from < ranked.length;) {
       const batch = ranked.slice(from, from + size);
+      from += size;
+      size *= 2;
       const rowids = batch.map((r) => r.rowid);
       readers?.warm(db, "metadata", rowids);
       const byRowid = new Map(

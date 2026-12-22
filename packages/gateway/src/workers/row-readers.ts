@@ -29,6 +29,7 @@ const HELPER_TIMEOUT_MS = 250;
 
 export class ThreadedRowReaders implements RowReaders {
   private readonly helpers = new Set<Worker>();
+  private closing = false;
 
   constructor(
     count: number,
@@ -40,7 +41,10 @@ export class ThreadedRowReaders implements RowReaders {
       const helper = new Worker(entry.url, { execArgv: entry.execArgv, workerData: init });
       this.helpers.add(helper);
       helper.on("error", (err) => onLost(err instanceof Error ? err.message : String(err)));
-      helper.on("exit", () => this.helpers.delete(helper));
+      helper.on("exit", (code) => {
+        this.helpers.delete(helper);
+        if (!this.closing) onLost(`exited with code ${code}`);
+      });
     }
   }
 
@@ -66,6 +70,7 @@ export class ThreadedRowReaders implements RowReaders {
   }
 
   async close(): Promise<void> {
+    this.closing = true;
     await Promise.all([...this.helpers].map((helper) => helper.terminate()));
   }
 
