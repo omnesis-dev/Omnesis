@@ -368,6 +368,24 @@ export class NotesModel extends Model {
     this.changed();
   }
 
+  /** The microphone went away. What it heard until then is kept for the owner to decide. */
+  async recordingEnded(reason: string): Promise<void> {
+    const cut = this.#recording === "running";
+    this.recordingFailed(reason);
+    if (!cut) return;
+    const [path] = await this.#app.call("stopRecording", { discard: false }).catch(() => []);
+    if (path === undefined || this.#recording !== undefined || this.#pending) return;
+    this.#pending = {
+      kind: "voice",
+      id: randomUUID(),
+      capturedAt: this.#recordingSince,
+      path,
+    };
+    this.#saveFailure =
+      "The microphone stopped before you finished. You can still save what it recorded.";
+    this.changed();
+  }
+
   recordingFailed(reason: unknown): void {
     this.#recording = undefined;
     this.#saveFailure = failureText(

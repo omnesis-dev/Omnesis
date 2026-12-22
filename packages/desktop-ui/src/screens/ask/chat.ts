@@ -146,8 +146,8 @@ export class Chat extends Model {
     this.#opening = conversation !== undefined;
     this.#held = heldQuestion(question);
     if (conversation === undefined && !this.#held) {
-      this.#held = heldQuestion(this.#list.held);
-      this.#list.held = undefined;
+      this.#held = heldQuestion(this.#list.unsent.held);
+      this.#list.unsent.held = undefined;
     }
     this.#model = knownModels.get(app.library);
     this.key = conversation ?? randomUUID();
@@ -155,7 +155,7 @@ export class Chat extends Model {
     this.transcript = this.adopt(new Transcript());
     this.own(this.transcript.subscribe(() => this.#report()));
     this.own(() => {
-      if (this.#held && this.#conversation === undefined) this.#list.held = this.#held.text;
+      if (this.#held && this.#conversation === undefined) this.#list.unsent.held = this.#held.text;
       else if (this.#held) this.release();
       this.#closed.abort();
       this.#stream.abort();
@@ -276,7 +276,7 @@ export class Chat extends Model {
   }
 
   get #drafts(): Map<string, string> {
-    return this.#list.drafts;
+    return this.#list.unsent.drafts;
   }
 
   get #list() {

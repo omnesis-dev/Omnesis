@@ -8,7 +8,7 @@ import { Approvals } from "./approvals.js";
 import { SourceCatalog } from "./catalog.js";
 import { SourceDescriptors } from "./descriptors.js";
 import { HealthMonitor } from "./health.js";
-import { Conversations } from "./conversations.js";
+import { Conversations, type Unsent } from "./conversations.js";
 import { OwnerApi } from "./owner.js";
 
 export const sourceRow = z.looseObject({
@@ -84,14 +84,14 @@ export class Library extends Model {
   #asked = 0;
   #answered = 0;
 
-  constructor(api: LibraryApi) {
+  constructor(api: LibraryApi, unsent?: Unsent) {
     super();
     this.api = api;
     this.owner = new OwnerApi(api);
     this.own(() => api.close());
     this.catalog = this.adopt(new SourceCatalog(api));
     this.health = this.adopt(new HealthMonitor(api));
-    this.conversations = this.adopt(new Conversations(api));
+    this.conversations = this.adopt(new Conversations(api, unsent));
     this.approvals = this.adopt(new Approvals(api));
   }
 

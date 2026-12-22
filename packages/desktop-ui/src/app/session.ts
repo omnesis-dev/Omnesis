@@ -3,6 +3,7 @@
 
 import { Model } from "../runtime/model.js";
 import { LibraryApi } from "../library/api.js";
+import { Unsent } from "../library/conversations.js";
 import { Library } from "../library/library.js";
 import { failureText } from "./failures.js";
 import {
@@ -44,6 +45,7 @@ export class Session extends Model {
   #setup: SetupProgress | undefined;
   readonly #openedPages = new Set<string>();
   #cancelledSignIn: string | undefined;
+  #unsent: { readonly owner: string; readonly questions: Unsent } | undefined;
   #running: string | undefined;
   #polling = false;
 
@@ -247,11 +249,15 @@ export class Session extends Model {
       previous?.mode === state.mode;
     if (same) return;
     this.#library?.dispose();
-    this.#library = connection && this.#open(new LibraryApi(connection));
+    this.#library = undefined;
+    if (!connection) return;
+    // A library that comes back after an outage still has what the owner was writing.
+    const owner = `${state.mode} ${state.installationId}`;
+    if (this.#unsent?.owner !== owner) this.#unsent = { owner, questions: new Unsent() };
+    this.#library = this.#open(new Library(new LibraryApi(connection), this.#unsent.questions));
   }
 
-  #open(api: LibraryApi): Library {
-    const library = new Library(api);
+  #open(library: Library): Library {
     library.subscribe(() => {
       if (this.#library === library) this.changed();
     });

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { inlineSpans, markdownBlocks } from "../../app/markdown.js";
 import { Screen } from "../../app/navigator.js";
 import { plainFailure } from "../../app/plain-failure.js";
-import { canOpen, openAddress, originalAddresses } from "../../app/web-links.js";
+import { canFollow, openAddress, originalAddresses } from "../../app/web-links.js";
 import { isAbort } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { Pictures } from "../../library/pictures.js";
@@ -307,7 +307,7 @@ export class DocumentScreen extends Screen {
       (each) => each.documentId && each.target === link,
     );
     if (known?.documentId) openDocument(this.#app, known.documentId);
-    else if (canOpen(link)) this.#app.run(openAddress(this.#app, link));
+    else if (canFollow(link)) this.#app.run(openAddress(this.#app, link));
   }
 
   async #delete(): Promise<void> {

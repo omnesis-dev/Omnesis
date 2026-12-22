@@ -11,7 +11,7 @@ import {
   type SourceParam,
 } from "../../library/descriptors.js";
 import { OwnerError, plainFailure } from "../../app/plain-failure.js";
-import { sourceRow, type DeviceRow, type SourceRow } from "../../library/library.js";
+import { sourceRow, type DeviceRow, type Library, type SourceRow } from "../../library/library.js";
 import { Model } from "../../runtime/model.js";
 import { AccessCheck } from "./access.js";
 import { CredentialsStep, publicOrigin, type CredentialValues } from "./credentials.js";
@@ -82,6 +82,8 @@ export interface AddTimeSetting {
  */
 export class SetupFlow extends Model {
   readonly #app: App;
+  /** The library this began in, which it also ends in. */
+  readonly #library: Library;
   readonly type: string;
   readonly target: SetupTarget | undefined;
   #deviceId: string | undefined;
@@ -106,6 +108,7 @@ export class SetupFlow extends Model {
   constructor(app: App, type: string, target?: SetupTarget) {
     super();
     this.#app = app;
+    this.#library = app.library;
     this.type = type;
     this.target = target;
     this.#deviceId = target?.deviceId;
@@ -133,7 +136,7 @@ export class SetupFlow extends Model {
 
   /** What the chosen computer offers, or what any computer does until one is chosen. */
   get descriptor(): SourceDescriptor | undefined {
-    return this.#descriptor ?? this.#app.library.descriptors.get(this.type);
+    return this.#descriptor ?? this.#library.descriptors.get(this.type);
   }
 
   get deviceId(): string | undefined {
@@ -142,7 +145,7 @@ export class SetupFlow extends Model {
 
   /** The computers that can collect it now. This one comes first. */
   get hosts(): readonly DeviceRow[] {
-    const { library } = this.#app;
+    const library = this.#library;
     const offered = new Set(library.descriptors.get(this.type)?.devices?.map(({ id }) => id));
     const local = thisCollector(this.#app);
     return (library.devices ?? [])
@@ -204,7 +207,7 @@ export class SetupFlow extends Model {
   /** Settings that apply before the first item is collected, where the computer supports it. */
   get addTimeSettings(): readonly AddTimeSetting[] {
     const descriptor = this.descriptor;
-    const device = this.#app.library.devices?.find(({ id }) => id === this.#deviceId);
+    const device = this.#library.devices?.find(({ id }) => id === this.#deviceId);
     if (this.target || !descriptor?.settings || !device?.capabilities?.sourceSettings) return [];
     const asked = new Set((descriptor.params ?? []).map(({ name }) => name));
     const own = descriptor.settings.filter(({ name }) => !asked.has(name));
@@ -318,8 +321,8 @@ export class SetupFlow extends Model {
       this.#accountKey = undefined;
       this.#busy = false;
       this.#show({ kind: "done", paused });
-      void this.#app.library.refresh();
-      void this.#app.library.health.refresh();
+      void this.#library.refresh();
+      void this.#library.health.refresh();
     } catch (error) {
       if (isAbort(error) || signal.aborted || this.disposed) return;
       this.#busy = false;
@@ -360,7 +363,7 @@ export class SetupFlow extends Model {
 
   /** Reads what the chosen computer itself offers now. */
   async #bind(signal: AbortSignal): Promise<SourceDescriptor> {
-    const { library } = this.#app;
+    const library = this.#library;
     await library.refresh();
     signal.throwIfAborted();
     const id = this.#deviceId;
@@ -407,7 +410,7 @@ export class SetupFlow extends Model {
     }
     await Promise.all(
       remote.map(async (param) => {
-        const answer = await this.#app.library.api.json(
+        const answer = await this.#library.api.json(
           "POST",
           "/admin/sources/validate-param",
           validated,
@@ -474,7 +477,7 @@ export class SetupFlow extends Model {
     // An account that is signed in again keeps its key unless the provider says it is missing.
     if (this.target?.purpose === "signIn" || (!spec.required && !spec.perAccount)) return;
     if (this.#accountKey) return;
-    const { items } = await this.#app.library.api.json(
+    const { items } = await this.#library.api.json(
       "GET",
       `/admin/credentials${query({ deviceId: this.#deviceId })}`,
       credentialList,
@@ -512,14 +515,14 @@ export class SetupFlow extends Model {
       this.#accountKey = fields;
       return;
     }
-    await this.#app.library.api.send("POST", `/admin/credentials/${pathPart(spec.fileKey)}`, {
+    await this.#library.api.send("POST", `/admin/credentials/${pathPart(spec.fileKey)}`, {
       body: { deviceId: this.#deviceId, fields },
       signal,
     });
   }
 
   #existing(accountId: string): SourceRow | undefined {
-    return this.#app.library.sources?.find(
+    return this.#library.sources?.find(
       (row) => row.type === this.type && row.accountId === accountId,
     );
   }
@@ -533,12 +536,10 @@ export class SetupFlow extends Model {
     if (!descriptor.hasDiscover || another || this.target?.purpose === "signIn") return [];
     let found: readonly string[];
     try {
-      const answer = await this.#app.library.api.json(
-        "POST",
-        "/admin/sources/discover",
-        discovered,
-        { signal, body: { descriptorId: descriptor.id, deviceId: this.#deviceId } },
-      );
+      const answer = await this.#library.api.json("POST", "/admin/sources/discover", discovered, {
+        signal,
+        body: { descriptorId: descriptor.id, deviceId: this.#deviceId },
+      });
       found = answer.accounts;
     } catch (error) {
       if (isAbort(error) || !descriptor.hasAuthFlow) throw error;
@@ -585,7 +586,7 @@ export class SetupFlow extends Model {
 
   async #onlyAccount(descriptor: SourceDescriptor, signal: AbortSignal): Promise<string> {
     if (!descriptor.hasResolveAccountId) return "local";
-    const { accountId } = await this.#app.library.api.json(
+    const { accountId } = await this.#library.api.json(
       "POST",
       "/admin/sources/resolve-account",
       z.object({ accountId: z.string() }),
@@ -623,7 +624,7 @@ export class SetupFlow extends Model {
   }
 
   #collectsHere(source: SourceRow): boolean {
-    const { members } = sourcePolicy(source, this.#app.library.devices ?? []);
+    const { members } = sourcePolicy(source, this.#library.devices ?? []);
     return this.#deviceId !== undefined && members.includes(this.#deviceId);
   }
 
@@ -637,7 +638,7 @@ export class SetupFlow extends Model {
     if (!accounts.includes(source.accountId)) {
       throw new OwnerError(OTHER_ACCOUNT);
     }
-    await this.#app.library.api.send("POST", "/admin/sources/reauth-finalize", {
+    await this.#library.api.send("POST", "/admin/sources/reauth-finalize", {
       signal,
       body: {
         deviceId: this.#deviceId,
@@ -693,7 +694,7 @@ export class SetupFlow extends Model {
       if (omnesis) settings[field.name] = value;
       else params[field.name] = String(value);
     }
-    await this.#app.library.api.send("POST", "/admin/sources/add", {
+    await this.#library.api.send("POST", "/admin/sources/add", {
       signal,
       body: {
         descriptorId: descriptor.id,
@@ -711,7 +712,7 @@ export class SetupFlow extends Model {
     source: SourceRow,
     signal: AbortSignal,
   ): Promise<boolean> {
-    const { api } = this.#app.library;
+    const { api } = this.#library;
     const path = `/admin/sources/${pathPart(source.id)}`;
     if (this.#collectsHere(source)) {
       if (!source.enabled) await api.send("PATCH", path, { signal, body: { enabled: true } });

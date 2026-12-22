@@ -14,5 +14,7 @@ public sealed class AssetStore
 
     internal void Add(string id, Asset asset) => assets[id] = asset;
 
+    internal void Remove(string id) => assets.Remove(id);
+
     internal void Clear() => assets.Clear();
 }

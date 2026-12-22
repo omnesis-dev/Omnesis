@@ -67,6 +67,27 @@ describe("UiRuntime", () => {
     expect(flush()).toEqual([{ type: "asset", id: "logo", mime: "image/png", data: "AQI=" }]);
   });
 
+  it("drops the oldest pictures nothing draws, which can then be sent again", () => {
+    let shown = "first";
+    const { runtime, flush } = harness(() => ui.image({ asset: shown, label: "A picture" }));
+    const picture = new Uint8Array(25 * 1024 * 1024);
+    runtime.start();
+    for (const id of ["first", "second", "third"]) runtime.picture("image/png", picture, id);
+    expect(flush().filter(({ type }) => type === "release")).toEqual([
+      { type: "release", ids: ["second"] },
+    ]);
+    expect(["first", "second", "third"].map((id) => runtime.hasAsset(id))).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    shown = "second";
+    runtime.picture("image/png", picture, "second");
+    runtime.invalidate();
+    expect(flush().map(({ type }) => type)).toEqual(["asset", "patch", "release"]);
+    expect(runtime.hasAsset("first")).toBe(false);
+  });
+
   it("checks the value of an application event", () => {
     const { runtime, onError } = harness(() => ui.divider({}));
     const asked = vi.fn();

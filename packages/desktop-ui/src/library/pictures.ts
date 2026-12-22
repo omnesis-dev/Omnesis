@@ -40,10 +40,13 @@ export class Pictures extends Model {
     for (const preview of previews) {
       if (!preview) continue;
       const id = identifier(preview);
-      if (this.#app.runtime.hasAsset(id) || this.#asked.has(id)) continue;
+      if (this.#app.runtime.hasAsset(id) || this.#asked.has(id) || this.#failed.has(id)) continue;
+      if (!PREVIEW_PATH.test(preview.url)) {
+        this.#failed.add(id);
+        continue;
+      }
       this.#asked.add(id);
-      if (PREVIEW_PATH.test(preview.url)) this.#waiting.push(preview);
-      else this.#failed.add(id);
+      this.#waiting.push(preview);
     }
     while (this.#running < AT_ONCE && this.#waiting.length > 0) void this.#work();
   }
@@ -67,11 +70,13 @@ export class Pictures extends Model {
           maxBytes: MAX_PREVIEW_BYTES,
         });
         if (this.disposed) return;
-        if (mime.startsWith("image/")) this.#app.runtime.asset(mime, data, identifier(next));
+        if (mime.startsWith("image/")) this.#app.runtime.picture(mime, data, identifier(next));
         else this.#failed.add(identifier(next));
       } catch (error) {
         if (isAbort(error) || this.disposed) return;
         this.#failed.add(identifier(next));
+      } finally {
+        this.#asked.delete(identifier(next));
       }
       this.changed();
     }

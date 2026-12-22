@@ -225,6 +225,9 @@ public sealed class AppEvents(Action<string, JsonNode?> send)
     /// <summary>The network became available or unavailable.</summary>
     public void Network(bool value) =>
         send("network", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.Boolean));
+    /// <summary>The desktop started or stopped showing tray icons.</summary>
+    public void Tray(bool value) =>
+        send("tray", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.Boolean));
     /// <summary>The owner asked a question from the desktop shell.</summary>
     public void Ask(string value) =>
         send("ask", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));

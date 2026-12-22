@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isSecureUrl } from "../../app/lifecycle.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument, showSettings } from "../links.js";
@@ -198,7 +199,10 @@ export class TurnsView {
         node = ui.richText({
           key: `part-${index}-${at}`,
           blocks: piece.blocks,
-          onLink: (url) => this.#app.run(this.#app.call("openUrl", { url })),
+          // An answer can repeat what a document says, so only an ordinary web address opens.
+          onLink: (url) => {
+            if (isSecureUrl(url)) this.#app.run(this.#app.call("openUrl", { url }));
+          },
         });
         this.#pieces.set(piece, node);
       }

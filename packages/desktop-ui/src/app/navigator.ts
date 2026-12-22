@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ui, type UiNode } from "../runtime/element.js";
-import { Model } from "../runtime/model.js";
+import { disposeAll, Model } from "../runtime/model.js";
 import type { ValueOf } from "../protocol/schema.js";
 import type { alertAction } from "../protocol/shapes.js";
 
@@ -40,7 +40,8 @@ export interface Question {
 
 interface OpenAlert {
   readonly id: number;
-  readonly render: () => UiNode;
+  readonly node: UiNode;
+  readonly answer: (choice: string) => void;
 }
 
 type AlertActions = readonly ValueOf<typeof alertAction>[];
@@ -164,7 +165,7 @@ export class Navigator extends Model {
           resolve(choice);
         },
       });
-      this.#alerts.push({ id, render: () => node });
+      this.#alerts.push({ id, node, answer: resolve });
       this.changed();
     });
   }
@@ -176,7 +177,7 @@ export class Navigator extends Model {
   overlays(): UiNode[] {
     return [
       ...this.#dialogs.map((screen) => this.#keyed(screen)),
-      ...this.#alerts.map((open) => open.render()),
+      ...this.#alerts.map((open) => open.node),
     ];
   }
 
@@ -206,9 +207,14 @@ export class Navigator extends Model {
   }
 
   #clear(): void {
-    for (const screen of [...this.#dialogs, ...this.#stack]) screen.dispose();
+    const screens = [...this.#dialogs, ...this.#stack];
+    const alerts = this.#alerts;
     this.#dialogs = [];
     this.#stack = [];
+    this.#alerts = [];
+    // What asked is going away, so nobody is left to agree.
+    for (const { answer } of alerts) answer("cancel");
+    disposeAll(screens.map((screen) => () => screen.dispose()));
   }
 
   #keyed(screen: Screen): UiNode {
