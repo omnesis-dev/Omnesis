@@ -55,7 +55,6 @@ function makeFixture() {
         "<key>CFBundleVersion</key><string>236</string>\n",
     );
   }
-  write("desktop/Directory.Build.props", "<Project><Version>0.3.0</Version></Project>\n");
   write("android/app/build.gradle.kts", 'versionCode = 1\nversionName = "0.3.0"\n');
   writeJson("scripts/release/released-cli-surface.json", { version: "0.3.0", commands: {} });
   writeJson("scripts/release/released-migrations.json", {
@@ -176,14 +175,6 @@ test("requires the macOS shell and bundled runtime to share the product version"
   );
   expect(() => checkProductVersion(fixture, "v0.3.0")).toThrow(
     /macos-experimental\/project.yml: 0\.2\.0/u,
-  );
-});
-
-test("requires the Linux and Windows desktop applications to share the product version", () => {
-  makeFixture();
-  write("desktop/Directory.Build.props", "<Project><Version>0.2.0</Version></Project>\n");
-  expect(() => checkProductVersion(fixture, "v0.3.0")).toThrow(
-    /desktop\/Directory.Build.props: 0\.2\.0/u,
   );
 });
 

@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Adrien Conrath
 name: Linux desktop
 
-# Validation and a release build the same way. Only a caller that asks for the
-# packages receives them, and nothing here can publish.
+# Validates the experimental Linux application. Nothing here signs or publishes a
+# package, and no release builds one.
 on:
   workflow_call:
     inputs:
@@ -11,16 +11,7 @@ on:
         description: Exact 40-character source commit
         type: string
         required: true
-      keep_packages:
-        description: Upload each package with the manifest a release checks
-        type: boolean
-        default: false
   workflow_dispatch:
-    inputs:
-      keep_packages:
-        description: Upload each package with the manifest a release checks
-        type: boolean
-        default: true
 permissions:
   contents: read
 concurrency:
@@ -157,19 +148,6 @@ jobs:
             --mount "type=bind,src=$RUNNER_TEMP/package,dst=/package,readonly" \
             --workdir "$PWD" "$image" \
             sh -ec 'scripts/desktop/linux/verify-package.sh /package/*.deb'
-      - name: Describe the package for a release
-        if: ${{ inputs.keep_packages }}
-        env:
-          RELEASE_SHA: ${{ inputs.target_sha || github.sha }}
-        run: node scripts/release/desktop-artifacts.mjs describe "$RUNNER_TEMP/package" linux "$ARCH"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: ${{ inputs.keep_packages }}
-        with:
-          name: desktop-release-linux-${{ matrix.arch }}
-          path: ${{ runner.temp }}/package/*
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 7
       - name: Verify production network isolation
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: scripts/ci/production-network.sh verify

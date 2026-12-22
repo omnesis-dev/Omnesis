@@ -37,7 +37,9 @@ const INSTALLER = "artifacts/install.sh";
  * for a tarball nobody can install from the registry would describe nothing.
  */
 export function attachedChecksums(sums, packagesPublished, desktop = []) {
-  const desktopLines = desktop.map((item) => `${item.sha256}  ${item.folder}/${item.name}`);
+  const desktopLines = desktop.map(
+    (item) => `${item.sha256}  desktop/${item.architecture}/${item.name}`,
+  );
   const lines = sums.split(/\r?\n/u).filter(Boolean);
   for (const line of lines.filter((line) => /\sdesktop\//u.test(line)))
     if (!desktopLines.includes(line)) throw new Error("Unexpected desktop checksum entry");
@@ -100,13 +102,12 @@ export function writeReleaseFiles(releaseDir, section, packagesPublished, bindin
  * whether the run published the npm packages (a `Publish to …` step of the
  * `packages` job that succeeded rather than being skipped).
  */
-export function releaseRunEvidence(jobs, desktopRequired = false, linuxRequired = false) {
-  for (const label of [desktopRequired && "desktop", linuxRequired && "desktop-linux / package"]) {
-    if (!label) continue;
+export function releaseRunEvidence(jobs, desktopRequired = false) {
+  if (desktopRequired) {
     for (const architecture of ["arm64", "x64"]) {
-      const found = jobs.filter((job) => job.name === `${label} (${architecture})`);
+      const found = jobs.filter((job) => job.name === `desktop (${architecture})`);
       if (found.length !== 1 || found[0].conclusion !== "success")
-        return { refusal: `the run's ${label} (${architecture}) job did not succeed` };
+        return { refusal: `the run's desktop (${architecture}) job did not succeed` };
     }
   }
   const byName = (pattern) => jobs.filter((job) => pattern.test(job.name));
@@ -223,7 +224,7 @@ export function publishBinaryGitHubRelease({
   gh = runReleaseGh,
 }) {
   const policy = readDesktopReleasePolicy(directory);
-  if (!policy?.enabled && !policy?.linux && !distribution)
+  if (!policy?.enabled && !distribution)
     throw new Error("Desktop publication requires its same-run enabled policy");
   const desktop = desktopReleaseArtifacts(directory, { version, sha });
   const tag = `v${version}`;

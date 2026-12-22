@@ -12,6 +12,7 @@ import { CUDA_PACKAGES } from "../native-dependency-assets.mjs";
 import { nodeDistribution } from "../node-runtime.mjs";
 import {
   readRuntimeManifest,
+  SCREEN_PACKAGES,
   smokePackagedRuntime,
   writeRuntimeManifest,
 } from "../packaged-runtime.mjs";
@@ -84,7 +85,14 @@ export async function prepareWindowsRuntime({
   if (process.platform !== "win32" || process.arch !== RUNTIME_ARCHITECTURE)
     throw new Error("Prepare the Windows desktop runtime on Windows with the x64 Node");
   return assembleRuntime(
-    { output, cache, build, tailscaleHelper, omitPackages: CUDA_PACKAGES },
+    {
+      output,
+      cache,
+      build,
+      tailscaleHelper,
+      omitPackages: CUDA_PACKAGES,
+      extraPackages: SCREEN_PACKAGES,
+    },
     async ({ target, distribution, node, env, staged, tailscaleHelperPresent, directoryOf }) => {
       const gateway = join(target, directoryOf("@omnesis/gateway"));
       execFileSync(node, [join(gateway, "duckdb-extensions.mjs"), "--package-dir", gateway], {

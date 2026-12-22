@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { listPublishablePackages } from "../release/stage-packages.mjs";
 import { compileRuntimeClosure, localRuntimeClosure, stageRuntime } from "./stage-runtime.mjs";
 import {
   acquireNodeArchive,
@@ -62,10 +63,18 @@ function buildEnvironment(bin) {
  * Stage the same locked CLI, collector and gateway on a native build host.
  * Keep the isolated npm tree alive through finalization so Desktop can use it
  * for analytics restore probes, without bundling workspace sources or tooling.
- * `omitPackages` names optional native packages this runtime goes without.
+ * `omitPackages` names optional native packages this runtime goes without, and `extraPackages`
+ * unpublished workspace packages it has beside the published ones.
  */
 export async function assembleRuntime(
-  { output, cache, build = true, tailscaleHelper = "required", omitPackages = [] },
+  {
+    output,
+    cache,
+    build = true,
+    tailscaleHelper = "required",
+    omitPackages = [],
+    extraPackages = [],
+  },
   finalize,
 ) {
   checkHelperPolicy(tailscaleHelper);
@@ -115,6 +124,7 @@ export async function assembleRuntime(
         "@omnesis/collector",
         "--workspace",
         "omnesis",
+        ...extraPackages.flatMap((name) => ["--workspace", name]),
         "--include-workspace-root=false",
       ],
       { cwd: input, env, stdio: "inherit" },
@@ -151,7 +161,10 @@ export async function assembleRuntime(
         },
       );
     }
-    const entries = localRuntimeClosure(["omnesis"]);
+    const entries = localRuntimeClosure(
+      ["omnesis", ...extraPackages],
+      listPublishablePackages({ also: extraPackages }),
+    );
     const lock = JSON.parse(readFileSync(join(input, "package-lock.json"), "utf8"));
     const dependencyPlan = createRuntimeDependencyPlan(input, entries, lock, {
       inline: windows,

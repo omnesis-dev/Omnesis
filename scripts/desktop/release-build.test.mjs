@@ -384,8 +384,6 @@ test("release workflow executes strict enablement and gates headless publication
   }
   for (const change of [
     { OMNESIS_DESKTOP_RELEASE: "true" },
-    { OMNESIS_DESKTOP_LINUX_RELEASE: "qa" },
-    { OMNESIS_DESKTOP_LINUX_RELEASE: "1", GITHUB_REPOSITORY: "example/fork" },
     { OMNESIS_DESKTOP_RELEASE: "1", GITHUB_REPOSITORY: "example/fork" },
   ])
     expect(() =>
@@ -395,41 +393,6 @@ test("release workflow executes strict enablement and gates headless publication
         stdio: "pipe",
       }),
     ).toThrow();
-  for (const [flag, expected] of [
-    ["", "false"],
-    ["0", "false"],
-    ["1", "true"],
-  ]) {
-    await writeFile(output, "");
-    execFileSync("bash", ["-eu", "-c", arming.run], {
-      cwd: fileURLToPath(new URL("../..", import.meta.url)),
-      env: { ...base, OMNESIS_DESKTOP_LINUX_RELEASE: flag },
-      stdio: "pipe",
-    });
-    const lines = (await readFile(output, "utf8")).split("\n");
-    expect(lines).toContain(`linux=${expected}`);
-    expect(lines).toContain("desktop=false");
-  }
-  const { jobs } = workflow;
-  expect(jobs["desktop-linux"]).toMatchObject({
-    if: "${{ needs.verify.outputs.linux_desktop_armed == 'true' }}",
-    uses: "./.github/workflows/linux-desktop.yml",
-    with: { target_sha: "${{ needs.verify.outputs.sha }}", keep_packages: true },
-  });
-  for (const job of ["packages", "github-release"]) {
-    expect(jobs[job].needs).toContain("desktop-linux");
-    expect(jobs[job].if).toContain("needs.desktop-linux.result == 'success'");
-  }
-  for (const architecture of ["arm64", "x64"])
-    expect(jobs["github-release"].steps).toContainEqual(
-      expect.objectContaining({
-        if: "needs.verify.outputs.linux_desktop_armed == 'true'",
-        with: {
-          name: `desktop-release-linux-${architecture}`,
-          path: `release/desktop/linux-${architecture}`,
-        },
-      }),
-    );
   expect(workflow.jobs.packages.needs).toContain("desktop");
   expect(workflow.jobs.images.needs).toContain("packages");
   expect(workflow.jobs["github-release"].needs).toContain("desktop");
@@ -516,7 +479,6 @@ test("main workflow can dispatch an older headless tag without any new desktop s
     expect(readDesktopReleasePolicy(root + "/release")).toEqual({
       format: 1,
       enabled: false,
-      linux: false,
       version: "1.2.3",
       sha,
     });

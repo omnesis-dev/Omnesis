@@ -10,6 +10,9 @@ import { probeDesktopBridge } from "./bridge-probe.mjs";
 import { NODE_RUNTIME } from "./node-runtime.mjs";
 import { treeDigest } from "./tree.mjs";
 
+/** The screens these applications draw. No published package contains them. */
+export const SCREEN_PACKAGES = ["@omnesis/desktop-ui"];
+
 /** What the Linux package and the Windows installer share about the runtime inside them. */
 export const RUNTIME_MANIFEST = "desktop-runtime.json";
 

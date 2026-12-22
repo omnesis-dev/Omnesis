@@ -137,7 +137,7 @@ const nodeMacOS =
 // What goes into the Debian package of the desktop application: the application,
 // its bundled runtime's desktop code, and the scripts that assemble both.
 const linuxDesktop =
-  /^(?:desktop\/(?!parity\/)|patches\/|packages\/(?:cli\/src\/desktop|desktop-ui)\/|scripts\/(?:desktop\/(?:linux\/|[^/]+$)|runtime\/|tailnet-helper\/|release\/desktop-artifacts\.mjs$)|\.github\/workflows\/linux-desktop\.yml$)/;
+  /^(?:desktop\/(?!parity\/)|patches\/|packages\/(?:cli\/src\/desktop|desktop-ui)\/|scripts\/(?:desktop\/(?:linux\/|[^/]+$)|runtime\/|tailnet-helper\/)|\.github\/workflows\/linux-desktop\.yml$)/;
 // The same for its Windows installer, and what gives the bundled runtime its own native parts.
 const windowsDesktop =
   /^(?:desktop\/(?!parity\/|packaging\/linux\/|src\/Omnesis\.Desktop\.Gtk\/)|patches\/|packages\/(?:cli\/src\/desktop|desktop-ui|platform\/src)\/|scripts\/(?:desktop\/(?:windows\/|[^/]+$)|runtime\/|tailnet-helper\/|ci\/(?:npm-ci|build-windows-|windows-native-build)[^/]*\.mjs$)|\.github\/workflows\/windows-desktop\.yml$)/;

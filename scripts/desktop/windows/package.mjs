@@ -15,7 +15,6 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { desktopArtifactName } from "../../release/desktop-artifacts.mjs";
 import { parseArguments } from "../arguments.mjs";
 import { hashFile } from "../native-inventory.mjs";
 import {
@@ -63,7 +62,7 @@ export async function buildDesktopInstaller({
   if (!Object.hasOwn(COMPRESSION, compression)) throw new Error("Unsupported compression");
   const manifest = await readRuntimeManifest(runtime, "windows");
   const version = manifest.productVersion;
-  const name = desktopArtifactName(version, architecture, "windows");
+  const name = `Omnesis-${version}-windows-${architecture}.exe`;
   const destination = join(output, name);
   if (existsSync(destination)) throw new Error("The installer output must not already exist");
   assertShell(shell, architecture);

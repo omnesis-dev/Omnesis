@@ -3,8 +3,7 @@
 
 /**
  * Native product versions: the iOS/macOS XcodeGen `MARKETING_VERSION`, the
- * short version string in both iOS Info plists, Android `versionName` and the
- * MSBuild `Version` of the Linux and Windows desktop applications.
+ * short version string in both iOS Info plists, and Android `versionName`.
  *
  * Changesets bumps every `package.json`, `sync-plugin-versions.mjs` bumps the
  * plugin manifests, and this module bumps what is left — so a release never
@@ -27,16 +26,9 @@ export const IOS_PROJECT = "ios/project.yml";
 export const MACOS_PROJECT = "macos-experimental/project.yml";
 export const IOS_PLISTS = ["ios/Info.plist", "ios/Info-Demo.plist"];
 export const ANDROID_GRADLE = "android/app/build.gradle.kts";
-export const DESKTOP_PROPS = "desktop/Directory.Build.props";
 
 /** Every file a `release version` run rewrites, in the order it rewrites them. */
-export const NATIVE_VERSION_FILES = [
-  IOS_PROJECT,
-  ...IOS_PLISTS,
-  MACOS_PROJECT,
-  ANDROID_GRADLE,
-  DESKTOP_PROPS,
-];
+export const NATIVE_VERSION_FILES = [IOS_PROJECT, ...IOS_PLISTS, MACOS_PROJECT, ANDROID_GRADLE];
 
 export function assertStrictSemver(version) {
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version ?? "")) {
@@ -86,22 +78,11 @@ export function applyAndroidVersionName(text, version) {
   );
 }
 
-/** `<Version>0.4.0</Version>`, which every .NET desktop project inherits. */
-export function applyDesktopVersion(text, version) {
-  return replaceOnce(
-    text,
-    /(<Version>)[^<]+(<\/Version>)/u,
-    `$1${version}$2`,
-    `${DESKTOP_PROPS} Version`,
-  );
-}
-
 function transformFor(relativePath) {
   if (relativePath === IOS_PROJECT) return applyIosProjectVersion;
   if (relativePath === MACOS_PROJECT)
     return (text, version) => applyAppleProjectVersion(text, version, MACOS_PROJECT);
   if (relativePath === ANDROID_GRADLE) return applyAndroidVersionName;
-  if (relativePath === DESKTOP_PROPS) return applyDesktopVersion;
   return (text, version) => applyPlistShortVersion(text, version, relativePath);
 }
 

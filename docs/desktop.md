@@ -393,6 +393,12 @@ The terminal-helper policy does not erase the library or undo an explicit erase.
 
 ## The runtime on Linux and Windows
 
+The Linux and Windows applications are experimental. No release builds or
+publishes them, npm does not receive `@omnesis/desktop-ui`, and the public
+website does not mention them. Build a package with the commands below to try
+one. An installed application still looks for a newer release, and treats one
+without an installer for its system as no update.
+
 `packages/cli/src/desktop/platform/` holds everything the runtime decides by
 system: folders, secret store, control endpoint, who replaces application code,
 whether the library may be offered on the local network, installer names and

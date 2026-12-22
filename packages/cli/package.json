@@ -15,7 +15,6 @@
     "@omnesis/collector": "*",
     "@omnesis/config": "*",
     "@omnesis/core": "*",
-    "@omnesis/desktop-ui": "*",
     "@omnesis/eval": "*",
     "@omnesis/gateway": "*",
     "@omnesis/gateway-client": "*",
@@ -28,6 +27,9 @@
     "tar-stream": "3.3.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@omnesis/desktop-ui": "*"
   },
   "files": [
     "dist"

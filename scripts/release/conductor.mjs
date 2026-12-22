@@ -40,7 +40,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readNotes, releaseErrors, removeSettledNotes } from "../desktop/check-parity.mjs";
 import { extractChangelogSection, readChangelogSection } from "./changelog.mjs";
 import { checkProductVersion } from "./check-product-version.mjs";
 import {
@@ -65,11 +64,7 @@ import {
   releaseRunEvidence,
   writeReleaseFiles,
 } from "./github-release.mjs";
-import {
-  DESKTOP_ARCHITECTURES,
-  desktopArtifactFolder,
-  readDesktopReleasePolicy,
-} from "./desktop-artifacts.mjs";
+import { readDesktopReleasePolicy } from "./desktop-artifacts.mjs";
 import { isHighestStable } from "./highest-version.mjs";
 import { OVERRIDE_FLAG as ALLOW_FAILED_INSTALL_E2E } from "./install-e2e-gate.mjs";
 import { ALLOW_SCHEMA_CHANGE_FLAG } from "./patch-schema-check.mjs";
@@ -230,12 +225,6 @@ function commandVersion({ requestedVersion, dryRun }) {
     (entry) => entry.id === "changeset" && entry.state === "blocked",
   );
   if (blocked) throw new Error(`Cannot version to ${requestedVersion}: ${blocked.detail}`);
-  const unfinished = releaseErrors(readNotes());
-  if (unfinished.length > 0) {
-    throw new Error(
-      `Cannot version to ${requestedVersion}: the desktop applications differ.\n${unfinished.join("\n")}`,
-    );
-  }
 
   const stale = state.nativeVersions.filter((entry) => entry.changed).map((entry) => entry.path);
   const settled =
@@ -258,7 +247,6 @@ function commandVersion({ requestedVersion, dryRun }) {
 
   if (state.pendingChangesets.length > 0) run("npx", ["changeset", "version"]);
   writeVersionFields(requestedVersion, { settled });
-  removeSettledNotes();
   if (settled) return 0;
   console.log("Next: commit the release, open the PR with `npm run release -- pr`.");
   return 0;
@@ -521,13 +509,7 @@ export function assertDesktopRecoveryRun(run, runId, sha) {
 }
 
 /** Refetch enabled recovery evidence from GitHub.com, never from inherited GH_HOST/default-repo metadata. */
-export function readDesktopRecoveryRun(
-  runId,
-  sha,
-  read = capture,
-  desktopRequired = true,
-  linuxRequired = false,
-) {
+export function readDesktopRecoveryRun(runId, sha, read = capture, desktopRequired = true) {
   if (!/^\d+$/u.test(runId) || !/^[a-f0-9]{40}$/u.test(sha))
     throw new Error("Invalid desktop recovery run binding.");
   const run = JSON.parse(
@@ -558,38 +540,25 @@ export function readDesktopRecoveryRun(
     ),
   );
   assertDesktopRecoveryRun(metadata, runId, sha);
-  const evidence = releaseRunEvidence(run.jobs, desktopRequired, linuxRequired);
+  const evidence = releaseRunEvidence(run.jobs, desktopRequired);
   if (evidence.refusal) throw new Error(evidence.refusal);
   return { run, evidence };
 }
 
-const desktopReleaseJob = (job) =>
-  /^desktop(?:-linux \/ package)? \((?:arm64|x64)\)$/u.test(job.name);
-
-/** The installers this run published, as the release folders and artifact names they have. */
-export function desktopRecoveryArtifacts(jobs, policy, { version, sha }) {
-  const desktopJobs = jobs.filter(desktopReleaseJob);
+export function desktopRecoveryArchitectures(jobs, policy, { version, sha }) {
+  const desktopJobs = jobs.filter((job) => /^desktop \((?:arm64|x64)\)$/u.test(job.name));
   if (desktopJobs.length && !policy)
     throw new Error("This release run is missing its desktop publication policy.");
   if (policy && (policy.version !== version || policy.sha !== sha))
     throw new Error("This run's desktop policy belongs to another release.");
-  const selected = { macos: Boolean(policy?.enabled), linux: Boolean(policy?.linux) };
-  const evidence = releaseRunEvidence(jobs, selected.macos, selected.linux);
-  if ((selected.macos || selected.linux) && evidence.refusal) throw new Error(evidence.refusal);
-  const conflicting = desktopJobs.filter(
-    (job) =>
-      job.conclusion !== "skipped" && !selected[job.name.includes("linux") ? "linux" : "macos"],
-  );
-  if (conflicting.length)
+  if (policy?.enabled) {
+    const evidence = releaseRunEvidence(jobs, true);
+    if (evidence.refusal) throw new Error(evidence.refusal);
+    return ["arm64", "x64"];
+  }
+  if (desktopJobs.some((job) => job.conclusion !== "skipped"))
     throw new Error("Desktop run evidence conflicts with its disabled policy.");
-  return ["macos", "linux"]
-    .filter((platform) => selected[platform])
-    .flatMap((platform) =>
-      DESKTOP_ARCHITECTURES.map((architecture) => {
-        const folder = desktopArtifactFolder(architecture, platform);
-        return { artifact: folder.replace("desktop/", "desktop-release-"), folder };
-      }),
-    );
+  return [];
 }
 
 function commandGithubRelease({ requestedVersion, runId, dryRun }) {
@@ -627,7 +596,9 @@ function commandGithubRelease({ requestedVersion, runId, dryRun }) {
   }
   let evidence = releaseRunEvidence(workflowRun.jobs);
   if (evidence.refusal) throw new Error(`Run ${runId} cannot be finished: ${evidence.refusal}.`);
-  const desktopJobs = workflowRun.jobs.filter(desktopReleaseJob);
+  const desktopJobs = workflowRun.jobs.filter((job) =>
+    /^desktop \((?:arm64|x64)\)$/u.test(job.name),
+  );
   // Legacy/headless completion preserves its existing non-mutating already-published shortcut.
   if (desktopJobs.length === 0) {
     const existing = tryCapture("gh", ["release", "view", tag, "--json", "url", "--jq", ".url"]);
@@ -662,26 +633,19 @@ function commandGithubRelease({ requestedVersion, runId, dryRun }) {
       );
     if (staged(workflowRun.jobs) !== distribution)
       throw new Error("Distribution evidence does not match this run.");
-    const binary = Boolean(policy?.enabled || policy?.linux || distribution);
-    if (binary) {
+    if (policy?.enabled || distribution) {
       // Initial artifacts already use the canonical repo when their claimed URL is canonical;
       // reject a different context and replace every job/arming fact with canonical evidence.
       if (workflowRun.url !== `https://github.com/omnesis-dev/Omnesis/actions/runs/${runId}`)
         throw new Error("Desktop recovery cannot consume another repository's artifacts.");
-      const canonical = readDesktopRecoveryRun(
-        runId,
-        sha,
-        capture,
-        Boolean(policy?.enabled),
-        Boolean(policy?.linux),
-      );
+      const canonical = readDesktopRecoveryRun(runId, sha, capture, Boolean(policy?.enabled));
       if (staged(canonical.run.jobs) !== distribution)
         throw new Error("Distribution evidence does not match the canonical run.");
       workflowRun = canonical.run;
       evidence = canonical.evidence;
     }
-    const installers = desktopRecoveryArtifacts(workflowRun.jobs, policy, { version, sha });
-    for (const { artifact, folder } of installers)
+    const architectures = desktopRecoveryArchitectures(workflowRun.jobs, policy, { version, sha });
+    for (const arch of architectures)
       capture(
         "gh",
         [
@@ -691,9 +655,9 @@ function commandGithubRelease({ requestedVersion, runId, dryRun }) {
           "--repo",
           "github.com/omnesis-dev/Omnesis",
           "--name",
-          artifact,
+          `desktop-release-${arch}`,
           "--dir",
-          join(dir, folder),
+          join(dir, "desktop", arch),
         ],
         { quiet: true },
       );
@@ -733,7 +697,8 @@ function commandGithubRelease({ requestedVersion, runId, dryRun }) {
       console.log("Dry run — nothing created.");
       return 0;
     }
-    if (binary) publishBinaryGitHubRelease({ directory: dir, version, sha, distribution });
+    if (policy?.enabled || distribution)
+      publishBinaryGitHubRelease({ directory: dir, version, sha, distribution });
     else {
       const existing = tryCapture("gh", ["release", "view", tag, "--json", "url", "--jq", ".url"]);
       if (!existing) run("gh", args);

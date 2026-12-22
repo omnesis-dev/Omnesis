@@ -32,9 +32,9 @@ import { telemetryBuildCommit } from "./telemetry-build.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** Packages that never publish. Currently none — even @omnesis/near-dupes
- * ships, because the gateway imports its algorithm at runtime. */
-const EXCLUDED = new Set();
+/** Packages that never publish: the screens of the experimental Linux and Windows
+ * applications, which only the packages of those applications contain. */
+export const UNPUBLISHED = new Set(["@omnesis/desktop-ui"]);
 
 /** Per-package runtime assets to copy in addition to dist/. */
 const EXTRA_ASSETS = {
@@ -136,7 +136,8 @@ export function findOrphanedCompiledOutputs(srcDir, distDir) {
     .sort();
 }
 
-export function listPublishablePackages() {
+/** @param also Unpublished packages to list as well, for a runtime that contains them. */
+export function listPublishablePackages({ also = [] } = {}) {
   const root = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
   const dirs = [];
   for (const pattern of root.workspaces) {
@@ -154,7 +155,7 @@ export function listPublishablePackages() {
     const manifestPath = join(repoRoot, dir, "package.json");
     if (!existsSync(manifestPath)) continue;
     const pkg = JSON.parse(readFileSync(manifestPath, "utf8"));
-    if (pkg.private || EXCLUDED.has(pkg.name)) continue;
+    if (pkg.private || (UNPUBLISHED.has(pkg.name) && !also.includes(pkg.name))) continue;
     out.push({ dir, pkg });
   }
   return out;

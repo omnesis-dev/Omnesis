@@ -44,7 +44,11 @@ export const desktopCommand = defineCommand({
         description: "Serve the interface of the Linux and Windows applications",
       },
       async run() {
-        const { serveApp } = await import("@omnesis/desktop-ui");
+        const { serveApp } = await import("@omnesis/desktop-ui").catch((cause: unknown) => {
+          throw new Error("Only the Linux and Windows applications contain this interface.", {
+            cause,
+          });
+        });
         const { BridgeLifecycle } = await import("../desktop/ui-lifecycle.js");
         const log = createLogger("cli:desktop:ui");
         const record = (error: unknown): void =>

@@ -21,7 +21,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { DEBIAN_MAINTAINER } from "../../distribution/debian.mjs";
-import { desktopArtifactName } from "../../release/desktop-artifacts.mjs";
 import { assertStrictSemver } from "../../release/native-versions.mjs";
 import { parseArguments } from "../arguments.mjs";
 import { hashFile } from "../native-inventory.mjs";
@@ -201,7 +200,7 @@ export async function buildDesktopPackage({
   if (!existsSync(join(shell, SHELL_PROGRAM)))
     throw new Error("The application program is missing");
   mkdirSync(output, { recursive: true });
-  const name = desktopArtifactName(version, architecture, "linux");
+  const name = `Omnesis-${version}-linux-${architecture}.deb`;
   const destination = join(output, name);
   if (existsSync(destination)) throw new Error("The package output must not already exist");
   const seconds = sourceDate();

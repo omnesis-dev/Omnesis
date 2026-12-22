@@ -11,8 +11,9 @@ import {
   macosControls,
   macosPalette,
   matches,
+  owed,
   paletteErrors,
-  removeSettledNotes,
+  readNotes,
   sharedNames,
 } from "./check-parity.mjs";
 
@@ -192,12 +193,11 @@ describe("controls", () => {
   });
 });
 
-it("lets a release go once nothing is pending, then drops the settled notes", () => {
+it("repeats pending work, and not what is settled", () => {
   write("desktop/parity/notes/a.json", note());
   write("desktop/parity/notes/b.json", note({ status: "pending" }));
-  expect(errors({ release: true })).toEqual([expect.stringContaining("b.json: notes is not")]);
-  expect(removeSettledNotes(root)).toEqual(["desktop/parity/notes/a.json"]);
-  expect(existsSync(join(root, "desktop/parity/notes/b.json"))).toBe(true);
+  expect(errors()).toEqual([]);
+  expect(owed(readNotes(root))).toEqual([expect.stringContaining("b.json: notes is not")]);
 });
 
 describe("the palette", () => {
