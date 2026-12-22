@@ -89,6 +89,8 @@ export type AssignmentDisplay = z.infer<typeof display>;
 
 const assignment = z.looseObject({
   kind: z.string(),
+  /** A model that is part of the library computer's system. */
+  nativeRuntime: z.string().nullish(),
   model: z.string().nullish(),
   catalogId: z.string().nullish(),
   backendKey: z.string().nullish(),
@@ -96,6 +98,7 @@ const assignment = z.looseObject({
   onHost: z.boolean().nullish(),
   available: z.boolean().nullish(),
 });
+export type Assignment = z.infer<typeof assignment>;
 
 const control = z.looseObject({
   key: z.string(),
@@ -122,6 +125,16 @@ const localSetup = z.looseObject({
   sizeBytes: z.number().nullish(),
 });
 
+const nativeRuntime = z.looseObject({
+  id: z.string(),
+  role: z.string(),
+  name: z.string(),
+  available: z.boolean(),
+  issue: z.string().nullish(),
+  reason: z.string().nullish(),
+});
+export type NativeRuntime = z.infer<typeof nativeRuntime>;
+
 export const modelsOverview = z.looseObject({
   catalog: z.array(catalogEntry),
   installed: z.array(z.looseObject({ id: z.string() })),
@@ -129,6 +142,10 @@ export const modelsOverview = z.looseObject({
     allowRemoteInference: z.boolean().default(false),
     backends: z.record(z.string(), backend).default({}),
     assignments: z.record(z.string(), assignment).default({}),
+    nativeRuntimes: z
+      .array(nativeRuntime)
+      .nullish()
+      .transform((runtimes) => runtimes ?? []),
     codex: signedInService.nullish(),
     claudeCode: signedInService.nullish(),
   }),
