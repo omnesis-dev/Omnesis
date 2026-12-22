@@ -39,6 +39,21 @@ test("an installer is installed, updated and removed away from production", () =
   expect(steps.some(({ uses }) => uses?.startsWith("actions/upload-artifact@"))).toBe(false);
 });
 
+test("the application is tested and driven through its journeys", () => {
+  const { steps } = jobs.application;
+  const order = [
+    "production-network.sh isolate",
+    "dotnet test desktop/tests/Omnesis.Desktop.Shared.Tests",
+    "-p:OmnesisAutomation=true",
+    "dev-instance.sh start",
+    "journeys/local-windows.ts",
+    "production-network.sh verify",
+  ].map((part) => steps.findIndex((step) => step.run?.includes(part)));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((one, other) => one - other));
+  for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+});
+
 test("the full validation run waits for the installers, and no release builds them", () => {
   const validation = workflow("full-validation.yml").jobs;
   expect(validation["windows-desktop"].uses).toBe("./.github/workflows/windows-desktop.yml");

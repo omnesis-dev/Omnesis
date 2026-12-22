@@ -11,8 +11,7 @@ and so does any warning the native toolkit logs.
     npx tsx packages/desktop-ui/journeys/run.ts --target target.json --output /tmp/journeys --window 520x780
 
 On a Linux computer, `local.sh` plays them with the application built from this checkout, and
-`scripts/desktop/linux/session.sh` gives it a display, a session bus and a keyring of its own. Pull
-requests that touch the application run exactly this:
+`scripts/desktop/linux/session.sh` gives it a display, a session bus and a keyring of its own:
 
     dotnet build desktop/src/Omnesis.Desktop.Gtk -p:OmnesisAutomation=true
     scripts/dev-instance.sh start
@@ -28,6 +27,9 @@ on a computer that is thrown away afterwards:
     node scripts/ci/build-windows-usearch.mjs
     dotnet build desktop/src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
     node --import tsx packages/desktop-ui/journeys/local-windows.ts C:\journeys [journey…]
+
+Pull requests that touch an application run all of its journeys this way (`linux-desktop.yml`,
+`windows-desktop.yml`) and keep the pictures for a week.
 
 Every journey keeps numbered pictures in its folder. Look at them: a journey proves that something
 works, not that it looks right.
