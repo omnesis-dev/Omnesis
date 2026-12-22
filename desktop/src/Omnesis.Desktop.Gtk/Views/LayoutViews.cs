@@ -163,7 +163,7 @@ internal sealed class SplitView : GtkView<SplitProps>
         {
             box.Remove(first.Box);
             box.Remove(second.Box);
-            pane = new SidePane(first.Box, second.Box, kit, open => events.Toggle(open));
+            pane = new SidePane(first.Box, second.Box, kit, Toggled);
             holder.SetChild(pane.Widget);
         }
 
@@ -180,6 +180,12 @@ internal sealed class SplitView : GtkView<SplitProps>
     private void Follow()
     {
         if (pane is not null && shown is not null) pane.Show(shown, second.Children.Any());
+    }
+
+    private void Toggled(bool open)
+    {
+        shown = shown! with { SecondaryOpen = open };
+        events.Toggle(open);
     }
 
 #if AUTOMATION
