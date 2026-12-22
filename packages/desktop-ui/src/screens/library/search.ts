@@ -343,7 +343,7 @@ export class SearchScreen extends Screen {
         ui.button({
           name: "search-choose-model",
           title: "Choose a Model",
-          onActivate: () => showSettings(this.#app, "models"),
+          onActivate: () => showSettings(this.#app, "ai"),
         }),
     });
   }

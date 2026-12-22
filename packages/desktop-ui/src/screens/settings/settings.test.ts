@@ -180,7 +180,7 @@ describe("collecting on a computer that joined", () => {
     await ui.act("collecting-data", "change", "delete");
     await ui.act("collecting-confirm-stop");
     expect(tests.library.to("DELETE", "/admin/devices/device-1")).toEqual([]);
-    await ui.act("collecting-delete-confirm", "choose", "confirm");
+    await ui.act("collecting-delete", "choose", "confirm");
     const [request] = tests.library.to("DELETE", "/admin/devices/device-1");
     expect(request!.query.get("data")).toBe("delete");
   });
@@ -193,7 +193,7 @@ describe("collecting on a computer that joined", () => {
       });
     const { ui, commands } = await openStop();
     await ui.act("collecting-confirm-stop");
-    expect(ui.get("collecting-changed")).toBeDefined();
+    expect(ui.get("collecting-failure").props.title).toContain("changed");
     expect(commands()).not.toContain("setCollecting");
   });
 

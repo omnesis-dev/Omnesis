@@ -3,7 +3,7 @@
 
 import { pathPart } from "./api.js";
 import type { App } from "../app/app.js";
-import type { Icon } from "../protocol/shapes.js";
+import type { Icon, SymbolName } from "../protocol/shapes.js";
 
 const MAX_LOGO_BYTES = 256 * 1024;
 const WITHOUT_LOGO = new Set(["", "local", "replay", "typesafe", "http", "none"]);
@@ -17,8 +17,8 @@ const MAKERS: Readonly<Record<string, string>> = {
 const identifier = (provider: string): string => `provider-logo:${MAKERS[provider] ?? provider}`;
 
 /** The maker's logo once it is loaded, and a plain symbol until then or when there is none. */
-export const providerIcon = (app: App, provider: string): Icon => ({
-  symbol: "sparkle",
+export const providerIcon = (app: App, provider: string, symbol: SymbolName = "sparkle"): Icon => ({
+  symbol,
   ...(app.runtime.hasAsset(identifier(provider))
     ? { asset: identifier(provider), template: true }
     : {}),
