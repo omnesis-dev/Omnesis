@@ -78,8 +78,11 @@ export class Tray extends Model {
       const report = health.get(id);
       return report !== undefined && needsAttention(report);
     });
+    // The tray has room to name the source that Setup only counts among its checks.
+    const names = attention.length > 0 && this.#app.readiness.first?.id === "sources";
     return {
       ...facts,
+      ...(names ? { library: { ...facts.library, attention: undefined } } : {}),
       needsYou: named(attention),
       syncing: named(inState("syncing")),
       unknown: health.failed || library.failure !== undefined,

@@ -191,6 +191,9 @@ export class SourceSetupScreen extends Screen {
       return [failure, this.#move(target.source, () => flow.connect(), fields)];
     }
     const provider = flow.descriptor?.provider?.name ?? this.#name;
+    // A folder on the computer is all such a source asks for, whatever its declaration calls it.
+    const readsFolder = flow.params.some(({ type }) => type === "path");
+    const signsIn = flow.descriptor?.hasAuthFlow === true && !target && !readsFolder;
     return [
       failure,
       !target &&
@@ -219,7 +222,7 @@ export class SourceSetupScreen extends Screen {
         { direction: "horizontal", justify: "end" },
         ui.button({
           name: "source-setup-continue",
-          title: flow.descriptor?.hasAuthFlow && !target ? `Sign in with ${provider}` : "Connect",
+          title: signsIn ? `Sign in with ${provider}` : "Connect",
           style: "suggested",
           isDefault: true,
           busy: flow.busy,

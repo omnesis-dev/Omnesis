@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- A namespace ending in Gtk would hide the toolkit's own. -->
+    <RootNamespace>Omnesis.Desktop.Gnome</RootNamespace>
+    <AssemblyName>omnesis-desktop</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UseAppHost>true</UseAppHost>
+    <TieredPGO>true</TieredPGO>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- An enum value that is not in the protocol cannot arrive: reading it fails first. -->
+    <NoWarn>$(NoWarn);CS8524</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="GirCore.Adw-1" Version="0.8.1" />
+    <ProjectReference Include="../Omnesis.Desktop.Shared/Omnesis.Desktop.Shared.csproj" />
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+    <InternalsVisibleTo Include="Omnesis.Desktop.Gtk.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data/style.css" LogicalName="style.css" />
+    <EmbeddedResource Include="Data/shortcuts.ui" LogicalName="shortcuts.ui" />
+    <Content Include="Data/icons/**" Link="icons/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

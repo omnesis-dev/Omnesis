@@ -133,10 +133,10 @@ export async function managedCodexPoolAuthFiles(poolHome: string): Promise<strin
         if (entry.name === "auth.json") files.push(path);
         else if (entry.isDirectory()) pending.push(path);
         else if (entry.isSymbolicLink()) {
-          // The native CLI leaves two temporary command links after a model probe.
+          // The native CLI leaves temporary command links after a model probe.
           // Never follow the link. Resolve the pinned executable independently.
           if (
-            /(?:^|\/)tmp\/arg0-macos\/codex-arg0[A-Za-z0-9]+\/apply_?patch$/u.test(
+            /(?:^|\/)tmp\/arg0-(?:macos|linux)\/codex-arg0[A-Za-z0-9]+\/(?:apply_?patch|codex-linux-sandbox)$/u.test(
               relative(poolHome, path),
             )
           ) {

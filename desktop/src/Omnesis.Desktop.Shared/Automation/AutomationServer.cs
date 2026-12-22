@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+#if AUTOMATION
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Omnesis.Desktop.Shared.Client;
+
+namespace Omnesis.Desktop.Shared.Automation;
+
+/// <summary>A rectangle in logical pixels from the top left corner of the window.</summary>
+public sealed record AutomationBounds(double X, double Y, double Width, double Height);
+
+/// <summary>A place inside a node that acts on its own.</summary>
+public sealed record AutomationPart(string Id, string? Title, AutomationBounds Bounds, bool Enabled, bool Selected);
+
+public sealed record AutomationState(
+    AutomationBounds? Bounds, bool Visible, bool Enabled, bool Focused, IReadOnlyList<AutomationPart> Parts);
+
+public sealed record AutomationWindow(
+    string State, bool Active, double Width, double Height, double Scale, double ScreenWidth, double ScreenHeight);
+
+/// <summary>Implemented by every native view of an automation build.</summary>
+public interface IAutomationView
+{
+    AutomationState Describe();
+}
+
+public interface IAutomationHost
+{
+    AutomationWindow Window { get; }
+
+    IReadOnlyList<string> Problems { get; }
+
+    void Change(string? state, int? width, int? height);
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(AutomationState))]
+[JsonSerializable(typeof(AutomationWindow))]
+internal sealed partial class AutomationJson : JsonSerializerContext;
+
+/// <summary>Answers the journey suite. See README.md beside this file.</summary>
+public sealed class AutomationServer(ViewTree tree, IAutomationHost host, Action<Action> post)
+{
+    public const string Variable = "OMNESIS_DESKTOP_AUTOMATION";
+    private readonly List<JsonObject> events = [];
+
+    /// <summary>Records an event the application reported. Called on the interface thread.</summary>
+    public void Record(int node, string name, JsonNode? value)
+    {
+        NodeDescription? source = tree.Describe().FirstOrDefault(entry => entry.Id == node);
+        events.Add(new JsonObject { ["node"] = node, ["kind"] = source?.Kind, ["name"] = name, ["value"] = value?.DeepClone() });
+    }
+
+    public async Task Listen(string path, CancellationToken cancellation)
+    {
+        File.Delete(path);
+        using Socket listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(path));
+        listener.Listen();
+        while (true)
+        {
+            Socket client = await listener.AcceptAsync(cancellation).ConfigureAwait(false);
+            _ = Serve(client, cancellation);
+        }
+    }
+
+    private async Task Serve(Socket client, CancellationToken cancellation)
+    {
+        await using NetworkStream stream = new(client, ownsSocket: true);
+        using StreamReader reader = new(stream, new UTF8Encoding(false));
+        while (await reader.ReadLineAsync(cancellation).ConfigureAwait(false) is { } line)
+        {
+            JsonObject request = JsonNode.Parse(line)!.AsObject();
+            JsonObject answer = await OnInterfaceThread(() => Answer(request)).ConfigureAwait(false);
+            answer["id"] = request["id"]?.DeepClone();
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(answer.ToJsonString() + "\n"), cancellation).ConfigureAwait(false);
+        }
+    }
+
+    private Task<JsonObject> OnInterfaceThread(Func<JsonObject> work)
+    {
+        TaskCompletionSource<JsonObject> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        post(() =>
+        {
+            try
+            {
+                done.SetResult(work());
+            }
+            catch (Exception error)
+            {
+                done.SetResult(new JsonObject { ["error"] = error.Message });
+            }
+        });
+        return done.Task;
+    }
+
+    private JsonObject Answer(JsonObject request)
+    {
+        switch ((string?)request["method"])
+        {
+            case "snapshot":
+                return new JsonObject { ["window"] = Window(), ["nodes"] = new JsonArray([.. tree.Describe().Select(Describe)]) };
+            case "events":
+                return new JsonObject
+                {
+                    ["events"] = new JsonArray([.. events.Skip((int?)request["after"] ?? 0).Select(item => item.DeepClone())]),
+                };
+            case "problems":
+                return new JsonObject { ["problems"] = new JsonArray([.. host.Problems.Select(problem => JsonValue.Create(problem))]) };
+            case "window":
+                host.Change((string?)request["state"], (int?)request["width"], (int?)request["height"]);
+                return new JsonObject { ["window"] = Window() };
+            default:
+                return new JsonObject { ["error"] = "Unknown method." };
+        }
+    }
+
+    private JsonNode? Window() => JsonSerializer.SerializeToNode(host.Window, AutomationJson.Default.AutomationWindow);
+
+    private static JsonNode Describe(NodeDescription node)
+    {
+        AutomationState state = ((IAutomationView)node.View).Describe();
+        JsonObject result = JsonSerializer.SerializeToNode(state, AutomationJson.Default.AutomationState)!.AsObject();
+        result["id"] = node.Id;
+        result["kind"] = node.Kind;
+        result["name"] = node.Name;
+        result["parent"] = node.Parent;
+        result["slot"] = node.Slot;
+        result["props"] = node.Properties.DeepClone();
+        return result;
+    }
+}
+#endif

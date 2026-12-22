@@ -1,0 +1,773 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (c) 2026 Adrien Conrath */
+
+/*
+ * What libadwaita does not already draw. The accent stays the owner's; Omnesis's own blue appears
+ * only where the owner's words and Omnesis's sources are.
+ */
+@define-color omnesis_blue #3b6ed8;
+
+/* Text */
+
+.omn-display {
+  font-size: 2.1em;
+  font-weight: 800;
+}
+
+.omn-figure {
+  font-size: 1.7em;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+
+.omn-tertiary {
+  opacity: 0.45;
+}
+
+.omn-link {
+  background: none;
+  box-shadow: none;
+  color: @accent_color;
+  font-weight: normal;
+  min-height: 24px;
+  padding: 2px 6px;
+}
+
+.omn-link:hover {
+  background: alpha(@accent_color, 0.1);
+}
+
+.omn-pill {
+  border-radius: 99px;
+  font-weight: normal;
+  padding: 5px 14px;
+}
+
+.omn-tone-secondary {
+  color: alpha(currentColor, 0.55);
+}
+
+.omn-tone-accent {
+  color: @accent_color;
+}
+
+.omn-tone-success {
+  color: @success_color;
+}
+
+.omn-tone-warning {
+  color: @warning_color;
+}
+
+.omn-tone-danger,
+row.omn-destructive .title,
+modelbutton.omn-destructive-item {
+  color: @error_color;
+}
+
+/* Sidebar */
+
+.omn-sidebar-row {
+  min-height: 22px;
+}
+
+.omn-count {
+  background: alpha(currentColor, 0.1);
+  border-radius: 99px;
+  font-feature-settings: "tnum";
+  font-size: 0.8em;
+  font-weight: 600;
+  min-width: 10px;
+  padding: 1px 7px;
+}
+
+.omn-count.attention {
+  background: alpha(@warning_color, 0.2);
+  color: @warning_color;
+}
+
+.omn-dot {
+  background: @warning_color;
+  border-radius: 99px;
+  min-height: 8px;
+  min-width: 8px;
+}
+
+.omn-section-header {
+  padding: 6px 12px 0 18px;
+}
+
+.omn-section-search {
+  margin: 6px 12px;
+}
+
+.omn-small-button {
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+
+.omn-conversation {
+  min-height: 32px;
+  padding-bottom: 0;
+  padding-top: 0;
+}
+
+.omn-conversation menubutton > button {
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+
+.omn-on-hover {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+row:hover .omn-on-hover,
+row:focus-within .omn-on-hover,
+.omn-user-message:hover .omn-on-hover,
+.omn-user-message:focus-within .omn-on-hover,
+.omn-on-hover:focus-within,
+.omn-on-hover:hover {
+  opacity: 1;
+}
+
+.omn-sidebar-footer {
+  padding: 6px;
+}
+
+.omn-sidebar-status {
+  font-weight: normal;
+  padding: 6px 12px;
+}
+
+/* Pages and dialogs */
+
+.omn-page {
+  padding: 24px 0 36px;
+}
+
+.omn-dialog {
+  padding: 12px 24px 24px;
+}
+
+.omn-dialog-actions {
+  padding: 12px 24px;
+}
+
+/* Surfaces */
+
+.omn-surface {
+  border-radius: 12px;
+  font-weight: normal;
+  padding: 0;
+}
+
+.omn-tile {
+  padding: 14px;
+}
+
+.omn-tile-menu {
+  margin: 6px;
+}
+
+.omn-card-padding {
+  padding: 16px;
+}
+
+.card.omn-chosen {
+  box-shadow: inset 0 0 0 2px @accent_color;
+}
+
+row.omn-chosen-row {
+  background: alpha(@accent_bg_color, 0.14);
+}
+
+.card.omn-tone-secondary {
+  background: alpha(currentColor, 0.05);
+  box-shadow: none;
+  color: inherit;
+}
+
+.card.omn-tone-accent {
+  background: alpha(@accent_bg_color, 0.12);
+  box-shadow: none;
+  color: inherit;
+}
+
+.card.omn-tone-success {
+  background: alpha(@success_bg_color, 0.14);
+  box-shadow: none;
+  color: inherit;
+}
+
+.card.omn-tone-warning {
+  background: alpha(@warning_bg_color, 0.16);
+  box-shadow: none;
+  color: inherit;
+}
+
+.card.omn-tone-danger {
+  background: alpha(@error_bg_color, 0.12);
+  box-shadow: none;
+  color: inherit;
+}
+
+row.omn-holder {
+  padding: 12px;
+}
+
+.omn-tab {
+  font-weight: normal;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.omn-tab:checked {
+  font-weight: bold;
+}
+
+.omn-tab .omn-count {
+  margin-left: 6px;
+}
+
+/* Icons, badges and states */
+
+.omn-icon-badge {
+  background: alpha(currentColor, 0.08);
+  border-radius: 8px;
+  min-height: 32px;
+  min-width: 32px;
+}
+
+.omn-icon-badge-large {
+  border-radius: 14px;
+  min-height: 64px;
+  min-width: 64px;
+}
+
+.omn-badge {
+  background: alpha(currentColor, 0.1);
+  border-radius: 6px;
+  font-size: 0.82em;
+  font-weight: 600;
+  padding: 2px 7px;
+}
+
+.omn-status-label {
+  font-size: 0.92em;
+}
+
+.omn-status-card {
+  background: alpha(currentColor, 0.06);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.omn-strip {
+  background: alpha(currentColor, 0.06);
+  padding: 6px 12px;
+}
+
+.omn-status-card.omn-tone-accent,
+.omn-strip.omn-tone-accent {
+  background: alpha(@accent_bg_color, 0.12);
+  color: inherit;
+}
+
+.omn-status-card.omn-tone-success,
+.omn-strip.omn-tone-success {
+  background: alpha(@success_bg_color, 0.14);
+  color: inherit;
+}
+
+.omn-status-card.omn-tone-warning,
+.omn-strip.omn-tone-warning {
+  background: alpha(@warning_bg_color, 0.18);
+  color: inherit;
+}
+
+.omn-status-card.omn-tone-danger,
+.omn-strip.omn-tone-danger {
+  background: alpha(@error_bg_color, 0.12);
+  color: inherit;
+}
+
+.omn-disclosure {
+  font-weight: normal;
+  min-height: 24px;
+  padding: 0 6px;
+}
+
+.omn-empty {
+  padding: 24px 12px;
+}
+
+/* Rows */
+
+/* A text row holds a second line below its own, so the rules for its direct child are repeated. */
+row.omn-text-row > box > box.header {
+  border-spacing: 6px;
+  margin-left: 12px;
+  margin-right: 12px;
+  min-height: 50px;
+}
+
+row.omn-text-row > box > box.header > .suffixes {
+  border-spacing: 6px;
+}
+
+.omn-field-note {
+  padding: 0 12px 10px;
+}
+
+row.omn-paragraph-row {
+  padding: 10px 12px;
+}
+
+textview.omn-paragraph,
+textview.omn-paragraph > text,
+textview.omn-composer-text,
+textview.omn-composer-text > text {
+  background: none;
+}
+
+.omn-options-popover > contents {
+  padding: 0;
+}
+
+.omn-options {
+  background: none;
+  padding: 6px;
+}
+
+.omn-options > row {
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.omn-option-heading {
+  padding: 10px 10px 4px;
+}
+
+/* Chips */
+
+.omn-chip {
+  background: alpha(currentColor, 0.08);
+  border-radius: 99px;
+}
+
+.omn-chip button {
+  background: none;
+  border-radius: 99px;
+  box-shadow: none;
+  font-weight: normal;
+  min-height: 24px;
+  padding: 3px 12px;
+}
+
+.omn-chip button:hover {
+  background: alpha(currentColor, 0.08);
+}
+
+.omn-chip.removable button:first-child {
+  padding-right: 4px;
+}
+
+.omn-chip.removable button:last-child {
+  min-width: 24px;
+  padding: 3px;
+}
+
+.omn-chip.selected {
+  background: alpha(@accent_bg_color, 0.2);
+  color: @accent_color;
+}
+
+/* Pictures, code and waiting shapes */
+
+.omn-image-button {
+  background: none;
+  border-radius: 12px;
+  box-shadow: none;
+  padding: 0;
+}
+
+.omn-rounded {
+  border-radius: 12px;
+}
+
+@keyframes shimmer {
+  from {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.omn-shimmer {
+  animation: shimmer 1.6s ease-in-out infinite;
+  background: alpha(currentColor, 0.1);
+  border-radius: 6px;
+}
+
+.omn-shimmer-card {
+  border-radius: 12px;
+}
+
+.omn-skeleton-row {
+  padding: 12px;
+}
+
+.omn-code {
+  background: alpha(currentColor, 0.06);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+
+.omn-code-language {
+  padding-bottom: 4px;
+}
+
+.omn-qr {
+  background: #ffffff;
+  border-radius: 12px;
+  color: #000000;
+  padding: 12px;
+}
+
+/* Formatted text */
+
+.omn-block-heading {
+  margin-top: 6px;
+}
+
+.omn-quote {
+  border-left: 3px solid alpha(currentColor, 0.2);
+  padding-left: 12px;
+}
+
+.omn-rich-table {
+  background: alpha(currentColor, 0.12);
+  border-radius: 9px;
+}
+
+.omn-table-head {
+  background: mix(@window_bg_color, @window_fg_color, 0.06);
+  font-weight: bold;
+  padding: 7px 10px;
+}
+
+.omn-table-cell {
+  background: @window_bg_color;
+  padding: 7px 10px;
+}
+
+/* Quantities */
+
+.omn-meter {
+  border-radius: 99px;
+  min-height: 10px;
+}
+
+.omn-meter-rest {
+  background: alpha(currentColor, 0.1);
+}
+
+.omn-legend {
+  font-size: 0.92em;
+  font-weight: normal;
+  min-height: 24px;
+  padding: 0 6px;
+}
+
+.omn-legend-dot {
+  border-radius: 99px;
+  min-height: 9px;
+  min-width: 9px;
+}
+
+.omn-part-0 {
+  background: #3584e4;
+}
+
+.omn-part-1 {
+  background: #2190a4;
+}
+
+.omn-part-2 {
+  background: #3a944a;
+}
+
+.omn-part-3 {
+  background: #c88800;
+}
+
+.omn-part-4 {
+  background: #ed5b00;
+}
+
+.omn-part-5 {
+  background: #9141ac;
+}
+
+.omn-part-quiet {
+  background: alpha(currentColor, 0.3);
+}
+
+.omn-part-accent {
+  background: @accent_bg_color;
+}
+
+.omn-part-success {
+  background: @success_bg_color;
+}
+
+.omn-part-warning {
+  background: @warning_bg_color;
+}
+
+.omn-part-danger {
+  background: @error_bg_color;
+}
+
+.omn-bar {
+  background: @accent_bg_color;
+  border-radius: 3px 3px 0 0;
+}
+
+.omn-bar-removed {
+  background: alpha(currentColor, 0.2);
+  border-radius: 3px 3px 0 0;
+}
+
+/* Changes in a text */
+
+.omn-diff {
+  background: alpha(currentColor, 0.04);
+  border-radius: 9px;
+  padding: 6px 0;
+}
+
+.omn-diff-line {
+  padding: 1px 12px;
+}
+
+.omn-diff-line.added {
+  background: alpha(@success_bg_color, 0.18);
+}
+
+.omn-diff-line.removed {
+  background: alpha(@error_bg_color, 0.14);
+}
+
+.omn-diff-line.gap {
+  color: alpha(currentColor, 0.5);
+  padding: 6px 12px;
+}
+
+/* Tables and time lines */
+
+.omn-table {
+  background: none;
+  border-radius: 0 0 12px 12px;
+}
+
+.omn-table > row {
+  border-bottom: 1px solid alpha(currentColor, 0.08);
+  min-height: 40px;
+  padding: 4px 12px;
+}
+
+.omn-table > row:last-child {
+  border-bottom: none;
+}
+
+.omn-table > row.activatable:hover {
+  background: alpha(currentColor, 0.04);
+}
+
+.omn-table-header {
+  border-bottom: 1px solid alpha(currentColor, 0.12);
+  padding: 6px 12px;
+}
+
+.omn-table-heading {
+  min-height: 24px;
+  padding: 0;
+}
+
+.omn-cell-link {
+  background: none;
+  box-shadow: none;
+  color: @accent_color;
+  font-weight: normal;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.omn-cell-link:hover {
+  text-decoration: underline;
+}
+
+.omn-timeline-heading {
+  padding: 12px 6px 6px;
+}
+
+.omn-timeline-item {
+  font-weight: normal;
+  padding: 8px 10px;
+}
+
+.omn-timeline-children {
+  border-left: 1px solid alpha(currentColor, 0.15);
+  margin-left: 24px;
+  padding-left: 6px;
+}
+
+/* Conversation */
+
+.omn-transcript {
+  padding: 24px 0;
+}
+
+.omn-user-bubble {
+  background: alpha(@omnesis_blue, 0.16);
+  border-radius: 16px;
+  padding: 10px 14px;
+}
+
+.omn-user-message.pending .omn-user-bubble {
+  opacity: 0.6;
+}
+
+.omn-attachment {
+  background: alpha(currentColor, 0.07);
+  border-radius: 9px;
+}
+
+.omn-attachment button {
+  background: none;
+  box-shadow: none;
+  font-weight: normal;
+  padding: 5px 10px;
+}
+
+.omn-attachment.failed {
+  background: alpha(@error_bg_color, 0.14);
+}
+
+.omn-attachment-preview {
+  border-radius: 6px;
+}
+
+@keyframes think {
+  from {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.25;
+  }
+}
+
+.omn-thinking {
+  padding: 8px 0;
+}
+
+.omn-thinking-dot {
+  animation: think 1.3s ease-in-out infinite;
+  background: alpha(currentColor, 0.6);
+  border-radius: 99px;
+  min-height: 7px;
+  min-width: 7px;
+}
+
+.omn-thinking-dot.n2 {
+  animation-delay: 160ms;
+}
+
+.omn-thinking-dot.n3 {
+  animation-delay: 320ms;
+}
+
+.omn-activity {
+  font-weight: normal;
+  min-height: 24px;
+  padding: 2px 6px;
+}
+
+.omn-activity-children {
+  border-left: 1px solid alpha(currentColor, 0.15);
+  margin-left: 14px;
+  padding-left: 12px;
+}
+
+.fading {
+  opacity: 0.55;
+  transition: opacity 400ms;
+}
+
+.omn-composer {
+  background: @card_bg_color;
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px alpha(currentColor, 0.14);
+  padding: 6px;
+}
+
+.omn-composer:focus-within {
+  box-shadow: 0 0 0 2px alpha(@accent_color, 0.6);
+}
+
+.omn-composer-text,
+.omn-composer overlay > label {
+  padding: 7px 8px;
+}
+
+.omn-composer-recording {
+  padding: 0 8px;
+}
+
+.omn-recording {
+  color: @error_color;
+}
+
+.omn-drop:drop(active) {
+  box-shadow: 0 0 0 2px @accent_color;
+}
+
+/* High contrast: edges instead of tints */
+
+.hc .omn-count,
+.hc .omn-badge,
+.hc .omn-chip,
+.hc .omn-code,
+.hc .omn-user-bubble,
+.hc .omn-status-card,
+.hc .omn-attachment,
+.hc .omn-composer,
+.hc .omn-diff,
+.hc .omn-meter {
+  box-shadow: 0 0 0 1px alpha(currentColor, 0.6);
+}
+
+.hc .omn-tertiary,
+.hc .omn-tone-secondary {
+  color: inherit;
+  opacity: 0.9;
+}
+
+.hc row.omn-chosen-row {
+  box-shadow: inset 0 0 0 2px @accent_color;
+}

@@ -228,7 +228,7 @@ const ROLES = [
   "mentioned",
 ];
 
-const compareRoles = (left: string, right: string): number => {
+export const compareRoles = (left: string, right: string): number => {
   const place = (role: string): number => {
     const index = ROLES.indexOf(role);
     return index < 0 ? ROLES.length : index;

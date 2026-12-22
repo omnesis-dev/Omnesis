@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+using System.Globalization;
+using Omnesis.Desktop.Gnome.Controls;
+using Omnesis.Desktop.Shared.Protocol;
+#if AUTOMATION
+using Omnesis.Desktop.Shared.Automation;
+#endif
+
+namespace Omnesis.Desktop.Gnome.Views;
+
+internal sealed class GroupView : GtkView<GroupProps>
+{
+    private readonly Adw.PreferencesGroup group = Adw.PreferencesGroup.New();
+    private readonly BusyMark busy = new();
+    private readonly ListSlot children = new(12);
+    private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 6));
+
+    public GroupView()
+    {
+        Gtk.Box suffix = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        suffix.Append(busy.Widget);
+        suffix.Append(actions.Box);
+        group.SetHeaderSuffix(suffix);
+        group.Add(children.Box);
+    }
+
+    public override Gtk.Widget Widget => group;
+
+    public override void Update(GroupProps props, PropertyChanges changes)
+    {
+        group.SetTitle(Markup.Escape(props.Title ?? ""));
+        group.SetDescription(props.Description is null ? null : Markup.Escape(props.Description));
+        busy.Show(props.Busy == true);
+    }
+
+    protected override ISlot Slot(string name) => name switch
+    {
+        Slots.Children => children,
+        Slots.Actions => actions,
+        _ => base.Slot(name),
+    };
+}
+
+internal sealed class StackView : GtkView<StackProps>
+{
+    private readonly ListSlot children = new(0);
+    private Alignment? align;
+    private bool vertical = true;
+
+    public StackView() => children.Changed += Align;
+
+    public override Gtk.Widget Widget => children.Box;
+
+    public override void Update(StackProps props, PropertyChanges changes)
+    {
+        int gap = props.Gap switch
+        {
+            Gap.None => 0,
+            Gap.Tight => 6,
+            null or Gap.Normal => 12,
+            Gap.Loose => 24,
+        };
+        vertical = props.Direction != Direction.Horizontal;
+        align = props.Align;
+        Alignment justify = props.Justify ?? (vertical ? Alignment.Start : Alignment.Fill);
+        if (changes.HasAny(nameof(StackProps.Wrap), nameof(StackProps.Direction), nameof(StackProps.Gap), nameof(StackProps.Justify)))
+        {
+            if (props.Wrap == true && !vertical)
+            {
+                WrapLayout layout = new(gap, gap)
+                {
+                    Justify = justify switch
+                    {
+                        Alignment.Start or Alignment.Fill => 0,
+                        Alignment.Center => 0.5,
+                        Alignment.End => 1,
+                    },
+                };
+                layout.Attach(children.Box);
+            }
+            else
+            {
+                Gtk.BoxLayout layout = Gtk.BoxLayout.New(vertical ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal);
+                layout.SetSpacing((uint)gap);
+                children.Box.SetLayoutManager(layout);
+                if (vertical) children.Box.SetValign(Place(justify));
+                else children.Box.SetHalign(Place(justify));
+            }
+        }
+
+        Align();
+    }
+
+    public static Gtk.Align Place(Alignment alignment) => alignment switch
+    {
+        Alignment.Start => Gtk.Align.Start,
+        Alignment.Center => Gtk.Align.Center,
+        Alignment.End => Gtk.Align.End,
+        Alignment.Fill => Gtk.Align.Fill,
+    };
+
+    protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
+
+    private void Align()
+    {
+        if (align is not { } across) return;
+        foreach (GtkView child in children.Children)
+        {
+            if (vertical) child.Widget.SetHalign(Place(across));
+            else child.Widget.SetValign(Place(across));
+        }
+    }
+}
+
+internal sealed class SplitView : GtkView<SplitProps>
+{
+    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+    private readonly SplitLayout layout = new();
+    private readonly ListSlot first = new(18);
+    private readonly ListSlot second = new(18);
+
+    public SplitView()
+    {
+        layout.Attach(box);
+        box.Append(first.Box);
+        box.Append(second.Box);
+    }
+
+    public override Gtk.Widget Widget => box;
+
+    public override void Update(SplitProps props, PropertyChanges changes)
+    {
+        layout.Ratio = props.Ratio ?? 0.5;
+        box.QueueResize();
+    }
+
+    protected override ISlot Slot(string name) => name switch
+    {
+        Slots.Children => first,
+        Slots.Secondary => second,
+        _ => base.Slot(name),
+    };
+}
+
+internal sealed class GridView : GtkView<GridProps>
+{
+    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 0), hideWhenEmpty: false);
+    private readonly TileLayout layout = new();
+
+    public GridView() => layout.Attach(children.Box);
+
+    public override Gtk.Widget Widget => children.Box;
+
+    public override void Update(GridProps props, PropertyChanges changes)
+    {
+        layout.MinimumTileWidth = (int)props.MinTileWidth;
+        layout.MaximumColumns = Math.Max(1, props.MaxColumns ?? int.MaxValue);
+        children.Box.QueueResize();
+    }
+
+    protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
+}
+
+/// <summary>A card that is a button while something listens for its activation, and plain otherwise.</summary>
+internal sealed class Surface
+{
+    private readonly Gtk.Widget content;
+    private readonly Action activate;
+    private Gtk.Button? button;
+
+    public Surface(Gtk.Widget content, Action activate)
+    {
+        this.content = content;
+        this.activate = activate;
+        Widget.SetChild(content);
+        Widget.AddCssClass("card");
+        Widget.SetOverflow(Gtk.Overflow.Hidden);
+    }
+
+    public Adw.Bin Widget { get; } = Adw.Bin.New();
+
+    public void Activatable(bool activatable)
+    {
+        if (activatable == button is not null) return;
+        if (activatable)
+        {
+            Widget.SetChild(null);
+            button = Gtk.Button.New();
+            button.AddCssClass("omn-surface");
+            button.OnClicked += (_, _) => activate();
+            button.SetChild(content);
+            Widget.SetChild(button);
+            return;
+        }
+
+        button!.SetChild(null);
+        button = null;
+        Widget.SetChild(content);
+    }
+
+    /// <summary>What a screen reader says for the whole card.</summary>
+    public void Describe(string label) => ((Gtk.Widget?)button ?? Widget).SetAccessibleLabel(label);
+}
+
+internal sealed class TileView : GtkView<TileProps>
+{
+    private readonly TileEvents events;
+    private readonly Gtk.Overlay overlay = Gtk.Overlay.New();
+    private readonly Surface surface;
+    private readonly Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Vertical, 6);
+    private readonly IconImage icon;
+    private readonly Gtk.Label title = Gtk.Label.New(null);
+    private readonly Gtk.Label detail = Gtk.Label.New(null);
+    private readonly Gtk.Box marks = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+    private readonly StatusMark status = new();
+    private readonly BadgeLabel badge = new();
+    private readonly BusyMark busy = new();
+    private readonly MoreButton more;
+    private readonly ContextMenu context;
+    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
+
+    public TileView(TileEvents events, Kit kit)
+    {
+        this.events = events;
+        icon = new IconImage(kit.Assets, kit.Appearance, 24, 40);
+        AtEnd(icon.Dispose);
+        content.AddCssClass("omn-tile");
+        surface = new Surface(content, events.Activate);
+        more = new MoreButton(events.Menu);
+        more.Widget.SetHalign(Gtk.Align.End);
+        more.Widget.SetValign(Gtk.Align.Start);
+        more.Widget.AddCssClass("omn-tile-menu");
+        context = new ContextMenu(overlay, events.Menu);
+        AtEnd(context.Close);
+        overlay.SetChild(surface.Widget);
+        overlay.AddOverlay(more.Widget);
+
+        title.AddCssClass("heading");
+        detail.AddCssClass("caption");
+        detail.AddCssClass("dim-label");
+        foreach (Gtk.Label label in new[] { title, detail })
+        {
+            label.SetWrap(true);
+            label.SetWrapMode(Pango.WrapMode.WordChar);
+            label.SetLines(2);
+            label.SetEllipsize(Pango.EllipsizeMode.End);
+        }
+
+        marks.Append(status.Widget);
+        marks.Append(badge.Widget);
+        marks.Append(busy.Widget);
+        content.Append(icon.Widget);
+        content.Append(title);
+        content.Append(detail);
+        content.Append(marks);
+        content.Append(children.Box);
+        EventsChanged();
+    }
+
+    public override Gtk.Widget Widget => overlay;
+
+    public override void EventsChanged() => surface.Activatable(events.HasActivate);
+
+    public override void Update(TileProps props, PropertyChanges changes)
+    {
+        bool centred = props.Square == true;
+        Gtk.Align across = centred ? Gtk.Align.Center : Gtk.Align.Start;
+        content.SetValign(centred ? Gtk.Align.Center : Gtk.Align.Start);
+        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
+        foreach (Gtk.Label label in new[] { title, detail })
+        {
+            label.SetJustify(centred ? Gtk.Justification.Center : Gtk.Justification.Left);
+            label.SetXalign(centred ? 0.5f : 0);
+        }
+
+        if (changes.Has(nameof(TileProps.Icon))) icon.Show(props.Icon);
+        title.SetText(props.Title);
+        detail.SetVisible(props.Detail is not null);
+        detail.SetText(props.Detail ?? "");
+        status.Show(props.Status);
+        badge.Show(props.Badge);
+        busy.Show(props.Busy == true);
+        marks.SetVisible(props.Status is not null || props.Badge is not null || props.Busy == true);
+        surface.Widget.SetClass("omn-chosen", props.Selected == true);
+        surface.Describe(props.Detail is null ? props.Title : $"{props.Title}, {props.Detail}");
+        surface.Widget.SetAccessibleSelected(props.Selected == true);
+        overlay.SetSensitive(props.Disabled != true);
+        if (!changes.Has(nameof(TileProps.Menu))) return;
+        more.Show(props.Menu);
+        context.Show(props.Menu);
+    }
+
+    protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => [.. more.Parts(), .. Automation.Geometry.Menu(context)];
+#endif
+}
+
+internal sealed class CardView : GtkView<CardProps>
+{
+    private static readonly string[] ToneClasses =
+        ["omn-tone-secondary", "omn-tone-accent", "omn-tone-success", "omn-tone-warning", "omn-tone-danger"];
+
+    private readonly CardEvents events;
+    private readonly Surface surface;
+    private readonly ListSlot children = new(12);
+
+    public CardView(CardEvents events)
+    {
+        this.events = events;
+        surface = new Surface(children.Box, events.Activate);
+        EventsChanged();
+    }
+
+    public override Gtk.Widget Widget => surface.Widget;
+
+    public override void EventsChanged() => surface.Activatable(events.HasActivate);
+
+    public override void Update(CardProps props, PropertyChanges changes)
+    {
+        children.Box.SetClass("omn-card-padding", props.Padded != false);
+        surface.Widget.SetOneClass(ToneClasses, (props.Tone ?? TextTone.Normal) switch
+        {
+            TextTone.Normal => null,
+            TextTone.Secondary or TextTone.Tertiary => "omn-tone-secondary",
+            TextTone.Accent => "omn-tone-accent",
+            TextTone.Success => "omn-tone-success",
+            TextTone.Warning => "omn-tone-warning",
+            TextTone.Danger => "omn-tone-danger",
+        });
+    }
+
+    protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
+}
+
+internal sealed class DividerView : GtkView<DividerProps>
+{
+    private readonly Gtk.Separator separator = Gtk.Separator.New(Gtk.Orientation.Horizontal);
+
+    public override Gtk.Widget Widget => separator;
+
+    public override void Update(DividerProps props, PropertyChanges changes)
+    {
+    }
+}
+
+internal sealed class TabsView : GtkView<TabsProps>
+{
+    private readonly TabsEvents events;
+    private readonly Kit kit;
+    private readonly Adw.Bin bin = Adw.Bin.New();
+    private readonly List<Tab> tabs = [];
+    private TabStyle? style;
+    private bool updating;
+
+    public TabsView(TabsEvents events, Kit kit)
+    {
+        this.events = events;
+        this.kit = kit;
+        AtEnd(DropTabs);
+    }
+
+    public override Gtk.Widget Widget => bin;
+
+    public override void Update(TabsProps props, PropertyChanges changes)
+    {
+        TabStyle wanted = props.Style ?? TabStyle.Tabs;
+        updating = true;
+        if (style != wanted || !props.Items.Select(item => item.Id).SequenceEqual(tabs.Select(tab => tab.Id)))
+        {
+            style = wanted;
+            Build(props.Items, wanted);
+        }
+
+        foreach ((Tab tab, TabItem item) in tabs.Zip(props.Items))
+        {
+            tab.Title.SetText(item.Title);
+            tab.Icon.Show(item.Icon);
+            tab.Count.SetVisible(item.Count is not null);
+            tab.Count.SetText(item.Count?.ToString(CultureInfo.CurrentCulture) ?? "");
+            tab.Button.SetActive(item.Id == props.Selected);
+        }
+
+        updating = false;
+    }
+
+    private void Build(IReadOnlyList<TabItem> items, TabStyle wanted)
+    {
+        DropTabs();
+        Gtk.Box row = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+        row.SetHalign(wanted == TabStyle.Segments ? Gtk.Align.Start : Gtk.Align.Fill);
+        if (wanted == TabStyle.Segments) row.AddCssClass("linked");
+        else new WrapLayout(4, 4).Attach(row);
+        foreach (TabItem item in items)
+        {
+            Tab tab = new(item.Id, new IconImage(kit.Assets, kit.Appearance, 16, 18));
+            Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+            content.SetHalign(Gtk.Align.Center);
+            content.Append(tab.Icon.Widget);
+            content.Append(tab.Title);
+            content.Append(tab.Count);
+            tab.Title.SetEllipsize(Pango.EllipsizeMode.End);
+            tab.Count.AddCssClass("omn-count");
+            tab.Count.SetValign(Gtk.Align.Center);
+            tab.Button.SetChild(content);
+            if (wanted == TabStyle.Tabs) tab.Button.AddCssClass("flat");
+            tab.Button.AddCssClass("omn-tab");
+            if (tabs.Count > 0) tab.Button.SetGroup(tabs[0].Button);
+            tab.Button.OnToggled += (_, _) =>
+            {
+                if (!updating && tab.Button.GetActive()) events.Select(tab.Id);
+            };
+            row.Append(tab.Button);
+            tabs.Add(tab);
+        }
+
+        bin.SetChild(row);
+    }
+
+    private void DropTabs()
+    {
+        foreach (Tab tab in tabs) tab.Icon.Dispose();
+        tabs.Clear();
+    }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() =>
+        tabs.SelectMany(tab => Automation.Geometry.Part(tab.Button, tab.Id, tab.Title.GetText(), tab.Button.GetActive()));
+#endif
+
+    private sealed record Tab(string Id, IconImage Icon)
+    {
+        public Gtk.ToggleButton Button { get; } = Gtk.ToggleButton.New();
+
+        public Gtk.Label Title { get; } = Gtk.Label.New(null);
+
+        public Gtk.Label Count { get; } = Gtk.Label.New(null);
+    }
+}
