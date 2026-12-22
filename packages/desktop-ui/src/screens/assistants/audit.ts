@@ -148,7 +148,6 @@ const directCall = z.looseObject({
   sequence: z.number(),
   tool: z.string(),
   outcome: z.string(),
-  display: z.looseObject({ title: z.string().nullish(), text: z.string().nullish() }).nullish(),
   createdAt: z.number(),
 });
 export type DirectCall = z.infer<typeof directCall>;

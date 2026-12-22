@@ -95,6 +95,16 @@ export const toolCards: Readonly<Record<string, ToolCard>> = {
   knowledge_retire: passing("Retire wiki page", "library"),
 };
 
+/** Tools that only assistants with Direct access call. */
+const directTitles: Readonly<Record<string, string>> = {
+  list_sources: "List sources",
+  list_tables: "List tables",
+};
+
+/** What a tool does, in a record of its calls. A tool this version does not know keeps its name. */
+export const toolTitle = (tool: string): string =>
+  toolCards[tool]?.label ?? directTitles[tool] ?? tool;
+
 /** Names that older conversations carry for a tool. */
 const RENAMED: Readonly<Record<string, string>> = {
   time_index_query: "temporal_query",
