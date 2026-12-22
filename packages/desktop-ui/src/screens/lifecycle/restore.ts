@@ -4,6 +4,7 @@
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { showSettings } from "../links.js";
+import { roleTitle } from "../settings/ai-choices.js";
 import { RecordingReview } from "./recording-review.js";
 import type { App } from "../../app/app.js";
 import type { RestoreFlow, RestorePreview, RestoreReview } from "./restore-flow.js";
@@ -49,7 +50,11 @@ export class RestoreScreen extends Screen {
         flow.busy &&
           ui.progress({
             name: "restore-progress",
-            label: flow.cancelling ? "Cancelling…" : "Working on the backup…",
+            label: flow.cancelling
+              ? "Cancelling…"
+              : flow.step === "applied"
+                ? "Working on your library…"
+                : "Working on the backup…",
           }),
       ),
     );
@@ -373,7 +378,7 @@ export class RestoreScreen extends Screen {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([role, model]) =>
           ui.row({
-            title: `Model for ${role.replaceAll("-", " ")}`,
+            title: roleTitle(role),
             value: model ?? "Not used",
           }),
         ),

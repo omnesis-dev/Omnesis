@@ -139,6 +139,10 @@ export const wordsForRole = (capability: Capability): RoleWords =>
     symbol: "sparkle",
   };
 
+/** A kind of work by its identifier alone, where the library is not running to describe it. */
+export const roleTitle = (role: string): string =>
+  roleWords[role]?.title ?? `Model for ${role.replaceAll("-", " ")}`;
+
 /** The kinds of work the owner can choose a model for, answers first. */
 export function capabilities(overview: ModelsOverview): Capability[] {
   const shown = overview.capabilities.filter((capability) => !capability.backendFamily);
