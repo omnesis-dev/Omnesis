@@ -35,7 +35,9 @@ export function reach(access: Access, rule: Rule): string {
       ? `${allowed} of ${connected.length} sources`
       : allowsNewSources(rule)
         ? "All sources"
-        : `All ${connected.length} sources`;
+        : connected.length === 1
+          ? "1 source"
+          : `All ${connected.length} sources`;
   return sharedFilters(rule).length > 0 ? `${counted} · filtered content` : counted;
 }
 

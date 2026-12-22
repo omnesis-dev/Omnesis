@@ -251,7 +251,7 @@ export class SourceFilterScreen extends Screen {
       {
         name: "source-filter",
         title: `What should ${capabilityName[capability]} see?`,
-        subtitle: `${name} · ${accountOf(app, source)}`,
+        subtitle: [name, accountOf(app, source)].filter(Boolean).join(" · "),
         icon,
         width: "reading",
         footer: this.#editable
