@@ -97,6 +97,7 @@ internal sealed class PageView : GtkView<PageProps>
     // The style sheet leaves this much on both sides together.
     private const int Margins = 36;
     private readonly Kit kit;
+    private readonly Gtk.Overlay layers = Gtk.Overlay.New();
     private readonly Adw.ToolbarView view = Adw.ToolbarView.New();
     private readonly Adw.HeaderBar header = Adw.HeaderBar.New();
     private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
@@ -116,12 +117,16 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly BoxSlot footer;
     private Adw.ToolbarView footerPlace;
     private GtkView? landed;
+    private LandingGround? ground;
     private bool? scrolls;
 
     public PageView(PageEvents events, Kit kit)
     {
         this.kit = kit;
-        Page = Adw.NavigationPage.New(view, "Omnesis");
+        layers.AddOverlay(view);
+        layers.SetMeasureOverlay(view, true);
+        Page = Adw.NavigationPage.New(layers, "Omnesis");
+        AtEnd(() => ground?.Dispose());
         icon = new IconImage(kit.Assets, kit.Appearance, 24, 32);
         AtEnd(icon.Dispose);
         header.SetTitleWidget(title);
@@ -256,7 +261,18 @@ internal sealed class PageView : GtkView<PageProps>
     private void FillHeight()
     {
         GtkView? start = children.Children.FirstOrDefault(child => child is LandingView);
-        view.SetClass("omn-glow", start is not null);
+        if (start is not null && ground is null)
+        {
+            ground = new LandingGround(kit.Appearance);
+            layers.SetChild(ground.Widget);
+        }
+        else if (start is null && ground is not null)
+        {
+            layers.SetChild(null);
+            ground.Dispose();
+            ground = null;
+        }
+
         // Another start is another page to the reader, which begins at its top.
         if (start != landed) scroller.GetVadjustment()!.SetValue(0);
         landed = start;

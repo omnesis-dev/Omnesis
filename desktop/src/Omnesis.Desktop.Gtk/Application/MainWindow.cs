@@ -47,13 +47,6 @@ internal sealed class MainWindow
         narrow.OnUnapply += (_, _) => Kit.Narrow = false;
         window.AddBreakpoint(narrow);
 
-        Adw.StyleManager style = Adw.StyleManager.GetDefault();
-        FollowContrast();
-        style.OnNotify += (_, change) =>
-        {
-            if (change.Pspec.GetName() == "high-contrast") FollowContrast();
-        };
-
         Gio.SimpleAction close = Gio.SimpleAction.New("close", null);
         close.OnActivate += (_, _) => window.Close();
         window.AddAction(close);
@@ -63,8 +56,6 @@ internal sealed class MainWindow
         {
             if (change.Pspec.GetName() == "is-active") application.Send(app => app.Focus(window.GetIsActive()));
         };
-
-        void FollowContrast() => window.SetClass("hc", style.GetHighContrast());
     }
 
     public Kit Kit { get; }
