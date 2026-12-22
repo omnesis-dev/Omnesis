@@ -382,6 +382,21 @@ test("a resolver that never answers ends the CAA wait without failing the order"
   expect(wait.signal.aborted).toBe(true);
 });
 
+test("a lookup that breaks during the CAA wait is an error, not the end of the wait", async () => {
+  const g = await gateway({ accountUriPrefix: "https://ca.example.test/acct/" });
+  const presenter = brokerOrRelayPresenter({
+    broker: g.client,
+    required: true,
+    markerFile: join(directory, "broker.json"),
+    caaLookup: async () => {
+      throw new Error("resolver broke");
+    },
+  });
+  await expect(presenter.beforeOrder("https://ca.example.test/acct/8", signal())).rejects.toThrow(
+    "resolver broke",
+  );
+});
+
 test("the CAA wait reads DNS itself when no lookup is given", async () => {
   const caa = await import("./acme-caa.js");
   const g = await gateway({ accountUriPrefix: "https://ca.example.test/acct/" });
