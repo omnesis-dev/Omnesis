@@ -6,6 +6,15 @@ import XCTest
 
 @MainActor
 final class DesktopBrandAssetTests: XCTestCase {
+    func testAboutPanelIdentifiesExperimentalPreview() throws {
+        // AppKit prefers Credits.html over Credits.rtf in the standard About panel.
+        XCTAssertNil(Bundle.main.url(forResource: "Credits", withExtension: "html"))
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Credits", withExtension: "rtf"))
+        let data = try Data(contentsOf: url)
+        let credits = try XCTUnwrap(NSAttributedString(rtf: data, documentAttributes: nil))
+        XCTAssertEqual(credits.string.trimmingCharacters(in: .whitespacesAndNewlines), "Experimental preview")
+    }
+
     func testBundledMenuMarkHasStatusBarDimensionsAndTemplateRepresentations() throws {
         let image = try XCTUnwrap(Bundle.main.image(forResource: NSImage.Name("OmnesisMenuMark")))
         XCTAssertTrue(image.isValid)
