@@ -116,6 +116,8 @@ describe("the installer", () => {
     });
     const shell = join(folder, "shell");
     write(shell, "Omnesis.exe", binary(architecture));
+    for (const name of ["Omnesis.dll", "Omnesis.Desktop.Shared.dll"])
+      write(shell, name, binary(architecture));
     write(shell, "Microsoft.Windows.Workloads.Resources_ec.dll", binary("arm64"));
     return { runtime, shell, architecture, output: join(folder, "out"), cache: folder };
   }
@@ -166,6 +168,14 @@ describe("the installer", () => {
     await buildDesktopInstaller(given);
     await expect(buildDesktopInstaller(given)).rejects.toThrow("must not already exist");
     expect(tools.calls).toHaveLength(1);
+  });
+
+  test("refuses an application the journey suite can drive", async () => {
+    const { calls, ...tools } = compiler();
+    const given = await inputs("x64");
+    write(given.shell, "Omnesis.Desktop.Shared.dll", "AutomationServer");
+    await expect(buildDesktopInstaller({ ...given, ...tools })).rejects.toThrow("automation");
+    expect(calls).toEqual([]);
   });
 
   test("refuses a runtime that changed after it was built", async () => {

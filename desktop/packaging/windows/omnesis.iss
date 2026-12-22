@@ -172,7 +172,12 @@ var
 begin
   Result := '';
   Folder := ExpandConstant('{app}');
-  if not FileExists(Folder + '\runtime\desktop-runtime.json') then Exit;
+  if not FileExists(Folder + '\runtime\desktop-runtime.json') then
+  begin
+    { Nothing is installed, or what an interrupted installation left. }
+    if DirExists(Folder) and not DelTree(Folder, True, True, True) then Result := CustomMessage('InUse');
+    Exit;
+  end;
   WizardForm.PreparingLabel.Caption := CustomMessage('Stopping');
   WizardForm.PreparingLabel.Visible := True;
   WizardForm.Refresh;
@@ -188,7 +193,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then Exit;
   Installed := True;
-  if not Moved then Exit;
+  if not DirExists(Previous) then Exit;
   WizardForm.StatusLabel.Caption := CustomMessage('Cleaning');
   DelTree(Previous, True, True, True);
 end;

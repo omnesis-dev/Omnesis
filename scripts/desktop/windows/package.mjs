@@ -27,7 +27,7 @@ import { assertTreeArchitecture } from "../tree.mjs";
 import { acquireInnoSetup } from "./inno-setup.mjs";
 import { peArchitecture } from "./pe.mjs";
 import { RUNTIME_ARCHITECTURE } from "./prepare-runtime.mjs";
-import { SHELL_PROGRAM, assertShellArchitecture } from "./publish-shell.mjs";
+import { assertShell } from "./publish-shell.mjs";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const script = join(repository, "desktop/packaging/windows/omnesis.iss");
@@ -66,9 +66,7 @@ export async function buildDesktopInstaller({
   const name = desktopArtifactName(version, architecture, "windows");
   const destination = join(output, name);
   if (existsSync(destination)) throw new Error("The installer output must not already exist");
-  if (!existsSync(join(shell, SHELL_PROGRAM)))
-    throw new Error("The application program is missing");
-  assertShellArchitecture(shell, architecture);
+  assertShell(shell, architecture);
   assertTreeArchitecture(runtime, RUNTIME_ARCHITECTURE, peArchitecture);
   const compiler = await acquire(cache);
   mkdirSync(output, { recursive: true });

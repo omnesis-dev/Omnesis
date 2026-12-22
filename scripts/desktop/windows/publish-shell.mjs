@@ -17,6 +17,7 @@ import { assertStrictSemver } from "../../release/native-versions.mjs";
 import { parseArguments } from "../arguments.mjs";
 import { assertTreeArchitecture } from "../tree.mjs";
 import { peArchitecture } from "./pe.mjs";
+import { assertShellTree } from "./shell-tree.mjs";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const project = join(repository, "desktop/src/Omnesis.Desktop.WinUI/Omnesis.Desktop.WinUI.csproj");
@@ -27,8 +28,9 @@ const NOTICE = /^(?:licen[cs]e|notice|third-?party-?notices?)(?:\.(?:txt|md|rtf)
 /** The Windows App SDK's x64 package carries this one for x64 programs that run on ARM. */
 const FOR_EMULATION = "Microsoft.Windows.Workloads.Resources_ec.dll";
 
-/** Refuses an application holding anything else for another processor. */
-export function assertShellArchitecture(shell, architecture) {
+/** Refuses an incomplete application, one other programs can drive, and one for another processor. */
+export function assertShell(shell, architecture) {
+  assertShellTree(shell);
   assertTreeArchitecture(shell, architecture, (path) =>
     basename(path) === FOR_EMULATION ? null : peArchitecture(path),
   );
@@ -134,9 +136,7 @@ export function publishShell({
     packages: properties.NuGetPackageRoot,
     assets: properties.ProjectAssetsFile,
   });
-  if (!existsSync(join(output, SHELL_PROGRAM)))
-    throw new Error("The application program is missing");
-  assertShellArchitecture(output, architecture);
+  assertShell(output, architecture);
   return output;
 }
 
