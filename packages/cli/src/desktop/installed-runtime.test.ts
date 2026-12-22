@@ -5,7 +5,11 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { installedDesktopEpoch, watchInstalledRuntime } from "./installed-runtime.js";
+import {
+  desktopRuntimeReplaced,
+  installedDesktopEpoch,
+  watchInstalledRuntime,
+} from "./installed-runtime.js";
 
 let directory: string;
 let node: string;
@@ -52,4 +56,15 @@ it("notices removal and stops with its caller", async () => {
     "removed",
   );
   await expect(watchInstalledRuntime(AbortSignal.abort(), options)).rejects.toThrow();
+});
+
+it("knows when a process no longer runs the installed code", () => {
+  expect(desktopRuntimeReplaced("old", () => "old")).toBe(false);
+  expect(desktopRuntimeReplaced("old", () => "new")).toBe(true);
+  expect(desktopRuntimeReplaced("old", () => null)).toBe(true);
+  const halfWritten = () => {
+    throw new Error("half written");
+  };
+  expect(desktopRuntimeReplaced("old", halfWritten)).toBe(true);
+  expect(desktopRuntimeReplaced(null, () => "new")).toBe(false);
 });

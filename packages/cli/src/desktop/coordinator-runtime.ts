@@ -42,6 +42,7 @@ import { discoverDesktopHomes } from "./discovery.js";
 import { enrollDesktopRole, type DesktopPairing } from "./enrollment.js";
 import { connectDesktopAccount } from "./account-connect.js";
 import { withDesktopPublication, publishDesktopHint } from "./publication.js";
+import { desktopRuntimeReplaced } from "./installed-runtime.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
 import { desktopRestoreBlocked } from "./restore-intent.js";
 import { readDesktopRemoteProtection } from "./remote-protection.js";
@@ -82,6 +83,7 @@ export interface CoordinatorDependencies {
   updateDataOperation: typeof runDesktopUpdateDataOperation;
   remoteProtection: typeof readDesktopRemoteProtection;
   updateBlocked: typeof desktopUpdateBlocked;
+  runtimeReplaced: typeof desktopRuntimeReplaced;
   restoreBlocked: typeof desktopRestoreBlocked;
   publish: typeof withDesktopPublication;
   hasCommandLineSetup(): Promise<boolean>;
@@ -138,6 +140,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   updateDataOperation: runDesktopUpdateDataOperation,
   remoteProtection: readDesktopRemoteProtection,
   updateBlocked: desktopUpdateBlocked,
+  runtimeReplaced: desktopRuntimeReplaced,
   restoreBlocked: desktopRestoreBlocked,
   publish: withDesktopPublication,
   hasCommandLineSetup,

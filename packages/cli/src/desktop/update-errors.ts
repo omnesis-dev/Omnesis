@@ -19,6 +19,8 @@ const messages = {
   UPDATE_OLDER_APPLICATION: desktopText(
     "The Omnesis in Applications is older than the version your library uses. Install that version or a newer one to keep using your library.",
   ),
+  UPDATE_RELAUNCH:
+    "Omnesis was updated on this computer. Quit it and open it again to keep using your library.",
   UPDATE_NOT_NEWER: "This release isn't newer than the Omnesis you have.",
   UPDATE_DATA_NEWER:
     "This version of Omnesis can't read your library, which a newer version already updated. Install the newer Omnesis.",

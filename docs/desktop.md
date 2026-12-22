@@ -440,6 +440,9 @@ relies on its own leases:
   within about 30 seconds, drains its children and starts again from the new
   code. A module loaded for the first time inside that window can come from the
   new version.
+- An app left open while its files are replaced never takes the library back.
+  Its state then reports `pending: "relaunch"` and its update status
+  `application-relaunch` until it is opened again.
 - Code older than the version that last opened the library refuses to start.
 - There is no archive of earlier application versions, so an update cannot be
   rolled back to one. Back up the library before updating if you need to return.

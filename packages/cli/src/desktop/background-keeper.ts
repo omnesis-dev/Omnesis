@@ -3,8 +3,8 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
-import { createLogger, resolveSubprocessEntry } from "@omnesis/core";
-import { startDesktopKeeper } from "./background-service.js";
+import { createLogger, resolveSubprocessEntry, setLogFile } from "@omnesis/core";
+import { desktopBackgroundLog, startDesktopKeeper } from "./background-service.js";
 import { DESKTOP_CODE_CHANGED_EXIT } from "./installed-runtime.js";
 import { requestDesktopChildStop } from "./parent-lifetime.js";
 import {
@@ -95,13 +95,17 @@ function runOnce(child: ChildProcess, signal: AbortSignal): Promise<number | nul
 export async function runDesktopKeeperEntry(
   profile: DesktopProfile,
   activation?: DesktopRestoreActivation,
+  overrides: Partial<KeeperDependencies> = {},
 ): Promise<void> {
+  // A start at login names no log. The daemon inherits this one.
+  process.env.OMNESIS_LOG_FILE = desktopBackgroundLog();
+  setLogFile(process.env.OMNESIS_LOG_FILE);
   const stop = new AbortController();
   const abort = () => stop.abort();
   process.once("SIGINT", abort);
   process.once("SIGTERM", abort);
   try {
-    await keepDesktopDaemon(profile, { signal: stop.signal, activation });
+    await keepDesktopDaemon(profile, { signal: stop.signal, activation }, overrides);
   } finally {
     process.off("SIGINT", abort);
     process.off("SIGTERM", abort);
