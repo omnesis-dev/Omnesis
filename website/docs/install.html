@@ -401,45 +401,6 @@
           background service are separate from those of the <code>omnesis</code> package. The
           library's key is kept in your login keyring.
         </p>
-        <h3 id="windows-desktop">Desktop application for Windows</h3>
-        <p>
-          The desktop application comes as an installer for Windows 11 on ARM processors, and for
-          Windows 11 and Windows 10 version 2004 or newer on x64 processors. If the
-          <a href="https://github.com/omnesis-dev/Omnesis/releases/latest">release</a> lists
-          <code>Omnesis-&lt;version&gt;-windows-x64.exe</code> and
-          <code>Omnesis-&lt;version&gt;-windows-arm64.exe</code>, download the file for your
-          processor and open it. <strong>Settings → System → About</strong> names the processor
-          under <em>System type</em>. Setup installs Omnesis for your account only and does not ask
-          for an administrator.
-        </p>
-        <p>
-          The installer is not signed, so Windows does not recognize it. Edge says that the file
-          isn't commonly downloaded: open the menu beside the download, choose
-          <strong>Keep</strong>, then <strong>Keep anyway</strong> behind the arrow of the
-          <strong>Delete</strong> button. If a blue <em>Windows protected your PC</em> window opens,
-          choose <strong>More info</strong>, then <strong>Run anyway</strong>. Do this only with a
-          file from the release page. After you open the file, it can take most of a minute before
-          Setup appears. To compare the file with the SHA-256 digest that the release page shows for
-          it, run in PowerShell:
-        </p>
-        <div class="term">
-          <div class="term-bar"><span></span><span></span><span></span></div>
-          <div class="term-body">
-            <p>
-              <span class="t-prompt">❯</span>
-              <span class="t-cmd"
-                >Get-FileHash "$HOME\Downloads\Omnesis-&lt;version&gt;-windows-x64.exe"</span
-              >
-            </p>
-          </div>
-        </div>
-        <p>
-          Omnesis then opens from the Start menu. It brings its own Node and does not add an
-          <code>omnesis</code> command. The library stays in
-          <code>%LOCALAPPDATA%\Omnesis Desktop</code>, and its key in Windows Credential Manager.
-          Closing the window leaves Omnesis in the notification area. The library starts again when
-          you sign in to Windows, without opening a window.
-        </p>
         <h3 id="switch-package">Switch packages on the same computer</h3>
         <p>
           For source, Homebrew, APT or npm services, use
@@ -481,10 +442,9 @@
             <code>OMNESIS_LLAMA_GPU=false</code> forces the CPU.
           </li>
           <li>
-            <strong>Windows</strong>, x64 or ARM, through the
-            <a href="#windows-desktop">desktop application</a>, which brings its own background
-            service. The <code>omnesis</code> command has no Windows installer or service: on x64 it
-            runs <a href="#windows-source">manually from source</a>.
+            <strong>Windows x64</strong> runs <a href="#windows-source">manually from source</a>.
+            The installer and background-service management support macOS and Linux. Windows ARM
+            support remains pending.
           </li>
           <li>
             <strong>Node.js 24.22.1 or newer within Node 24, or Node.js 26.12.1 or newer</strong>,
@@ -1999,10 +1959,9 @@ node --import tsx packages/cli/src/index.ts status</pre>
           </div>
         </div>
         <p>
-          These are manually managed processes: nothing registers them as a service, updates them or
-          uninstalls them. The <a href="#windows-desktop">desktop application</a> does all three for
-          its own library. Providers that require macOS still need a Mac collector. On an ARM
-          processor, use the desktop application.
+          These are manually managed processes. Windows installation scripts, service registration,
+          automatic updates and full uninstallation are outside this setup. Providers that require
+          macOS still need a Mac collector. Windows ARM support remains pending.
         </p>
 
         <p>
@@ -2042,15 +2001,6 @@ node --import tsx packages/cli/src/index.ts status</pre>
           than that. To erase the library and its key as well, choose
           <strong>Settings → Remove Omnesis from this computer</strong> in the application before
           you remove the package; its logs stay in <code>~/.local/state/omnesis-desktop</code>. A
-          computer that uses a library elsewhere stays in that library's Devices list until you
-          remove it there.
-        </p>
-        <p>
-          Remove the <a href="#windows-desktop">Windows desktop application</a> in
-          <strong>Settings → Apps → Installed apps</strong>. This stops the library and removes its
-          start at sign-in. The library, its logs and its key stay, and installing Omnesis again
-          opens the same library. To erase the library and its key as well, choose
-          <strong>Settings → Remove Omnesis from this PC</strong> in the application first. A
           computer that uses a library elsewhere stays in that library's Devices list until you
           remove it there.
         </p>
