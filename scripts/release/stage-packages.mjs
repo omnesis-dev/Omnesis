@@ -77,7 +77,7 @@ export function runtimeAssetsFor(packageName) {
 // still removes the vitest-importing files inside such a directory, and
 // `assertExportsAreStaged` below is what stops a declared subpath from
 // silently shipping empty.
-const TEST_FILE = /(\.test\.|\.e2e\.|(^|\/)e2e(\/|$))/;
+const TEST_FILE = /(\.test\.|\.e2e\.|(^|[\\/])e2e([\\/]|$))/;
 
 const COMPILED_SOURCE_SUFFIXES = [
   [".d.mts.map", [".mts"]],
@@ -143,7 +143,7 @@ export function listPublishablePackages() {
     if (pattern.endsWith("/*")) {
       const base = pattern.slice(0, -2);
       for (const entry of readdirSync(join(repoRoot, base), { withFileTypes: true })) {
-        if (entry.isDirectory()) dirs.push(join(base, entry.name));
+        if (entry.isDirectory()) dirs.push(`${base}/${entry.name}`);
       }
     } else {
       dirs.push(pattern);
