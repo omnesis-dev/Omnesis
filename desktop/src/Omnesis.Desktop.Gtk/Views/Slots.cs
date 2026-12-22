@@ -213,10 +213,13 @@ internal static class Focus
 
         widget.OnMap += (_, _) =>
         {
-            if (taken) return;
-            taken = true;
             // A dialog or a page that opens chooses its own first focus before this.
-            MainLoop.Soon(take);
+            MainLoop.Soon(() =>
+            {
+                if (taken || !widget.GetMapped()) return;
+                taken = true;
+                take();
+            });
         };
     }
 }

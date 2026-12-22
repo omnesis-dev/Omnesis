@@ -60,7 +60,7 @@ internal sealed class GtkViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<TextRowProps> TextRow(TextRowEvents events) => new TextRowView(events);
 
-    public INodeView<SliderRowProps> SliderRow(SliderRowEvents events) => new SliderRowView(events);
+    public INodeView<SliderRowProps> SliderRow(SliderRowEvents events) => new SliderRowView(events, kit);
 
     public INodeView<TextProps> Text(TextEvents events) => new TextView(events, kit);
 

@@ -230,3 +230,20 @@ internal sealed class WeightLayout : LayoutRule
         }
     }
 }
+
+/// <summary>
+/// A sideways scroller as tall as its content is at the width it really gets. The scroller alone asks for
+/// the height of its narrowest content, which leaves a gap below text that did not need to wrap.
+/// </summary>
+internal sealed class SidewaysLayout(Gtk.Widget content) : LayoutRule
+{
+    protected override (int Minimum, int Natural) Width(IReadOnlyList<nint> children) =>
+        (0, Size(content.Handle.DangerousGetHandle(), Horizontal).Natural);
+
+    protected override int Height(IReadOnlyList<nint> children, int width) => HeightAt(content.Handle.DangerousGetHandle(), width);
+
+    protected override void Place(IReadOnlyList<nint> children, int width, int height, Action<nint, int, int, int, int> place)
+    {
+        foreach (nint child in children) place(child, 0, 0, width, height);
+    }
+}

@@ -622,12 +622,11 @@ internal sealed class SliderRowView : GtkView<SliderRowProps>
     private bool held;
     private bool updating;
 
-    public SliderRowView(SliderRowEvents events)
+    public SliderRowView(SliderRowEvents events, Kit kit)
     {
         this.events = events;
         value.AddCssClass("dim-label");
         value.AddCssClass("numeric");
-        scale.SetSizeRequest(200, -1);
         scale.SetValign(Gtk.Align.Center);
         scale.SetDrawValue(false);
         scale.OnValueChanged += (_, _) => Change();
@@ -649,6 +648,12 @@ internal sealed class SliderRowView : GtkView<SliderRowProps>
         scale.AddController(pointer);
         row.AddSuffix(value);
         row.AddSuffix(scale);
+
+        // The words beside it need the room more in a narrow window.
+        void Follow() => scale.SetSizeRequest(kit.Narrow ? 110 : 200, -1);
+        kit.ShapeChanged += Follow;
+        AtEnd(() => kit.ShapeChanged -= Follow);
+        Follow();
         AtEnd(() => pending?.Invoke());
     }
 

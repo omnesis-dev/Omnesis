@@ -524,7 +524,9 @@ internal sealed class EmptyView : GtkView<EmptyProps>
 
 internal sealed class LandingView : GtkView<LandingProps>
 {
-    private const int Width = 640;
+    // The style sheet leaves 18 pixels on both sides of the 640 that the content gets.
+    private const int Width = 676;
+    private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
     private readonly Adw.Clamp clamp = Adw.Clamp.New();
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
@@ -564,11 +566,17 @@ internal sealed class LandingView : GtkView<LandingProps>
         clamp.SetMaximumSize(Width);
         clamp.SetTighteningThreshold(Width);
         clamp.SetChild(box);
+        scroller.SetChild(clamp);
+        ScrollsByItself(false);
     }
 
-    public override Gtk.Widget Widget => clamp;
+    public override Gtk.Widget Widget => scroller;
 
     public override bool FillsPage => true;
+
+    /// <summary>Scrolls what is taller than a page that does not scroll; elsewhere the page does.</summary>
+    public void ScrollsByItself(bool scrolls) =>
+        scroller.SetPolicy(Gtk.PolicyType.Never, scrolls ? Gtk.PolicyType.Automatic : Gtk.PolicyType.Never);
 
     public override void Update(LandingProps props, PropertyChanges changes)
     {
