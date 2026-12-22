@@ -1572,6 +1572,7 @@ export {
   OwnedProcessShutdownFence,
   type OwnedProcessCleanup,
 } from "./owned-process-shutdown-fence.js";
+export { exitStoppedProcess } from "./stopped-process-exit.js";
 
 export {
   windowsPrivateInputIdentitySync,
