@@ -228,6 +228,10 @@
         "command": "node scripts/nx/run-bundle.mjs desktop-account",
         "cache": false
       },
+      "nx-bundle-desktop-pages": {
+        "command": "node scripts/nx/run-bundle.mjs desktop-pages",
+        "cache": false
+      },
       "nx-bundle-desktop-runtime": {
         "command": "node scripts/nx/run-bundle.mjs desktop-runtime",
         "cache": false

@@ -70,6 +70,7 @@ jobs:
       node_macos: ${{ steps.scope.outputs.node_macos }}
       desktop: ${{ steps.scope.outputs.desktop }}
       linux_desktop: ${{ steps.scope.outputs.linux_desktop }}
+      windows_desktop: ${{ steps.scope.outputs.windows_desktop }}
       knip: ${{ steps.scope.outputs.knip }}
       apple: ${{ steps.scope.outputs.apple }}
       swift_lint: ${{ steps.scope.outputs.swift_lint }}
@@ -156,6 +157,13 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.linux_desktop == 'true' }}
     uses: ./.github/workflows/linux-desktop.yml
+    with:
+      target_sha: ${{ github.sha }}
+
+  windows-desktop:
+    needs: scope
+    if: ${{ needs.scope.outputs.windows_desktop == 'true' }}
+    uses: ./.github/workflows/windows-desktop.yml
     with:
       target_sha: ${{ github.sha }}
 
@@ -269,6 +277,7 @@ jobs:
       - ios
       - desktop
       - linux-desktop
+      - windows-desktop
       - android
       - docker-smoke
       - install-smoke
@@ -295,6 +304,7 @@ jobs:
               ios: "apple",
               desktop: "desktop",
               "linux-desktop": "linux_desktop",
+              "windows-desktop": "windows_desktop",
               android: "android",
               "docker-smoke": "docker_smoke",
               "install-smoke": "install_smoke",

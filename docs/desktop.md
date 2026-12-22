@@ -457,9 +457,10 @@ processor's.
 
 The package must keep the runtime at a stable path with `node`,
 `desktop-runtime.json` and `desktop-update.json` in one folder, and change
-`desktop-runtime.json` in every build. The Windows installer must run
+`desktop-runtime.json` in every build. The Windows installer runs
 `omnesis desktop system-stop` before it replaces files, because Windows does
-not replace a running executable. The app must start its interface process
+not replace a running executable, and `system-start` afterwards when only the
+background service ran. The app must start its interface process
 outside any job object that forbids breakaway, or the background service ends
 with the window.
 
@@ -517,6 +518,47 @@ nothing to run, and the library stays.
 checks it as an ordinary account and removes it. It changes the system it runs
 on, so use a disposable machine or container. `linux-desktop.yml` runs it on
 Ubuntu 24.04 and in a Debian 13 container, after lintian.
+
+### The Windows installer
+
+`scripts/desktop/windows/` builds `Omnesis-X.Y.Z-windows-<arm64|x64>.exe` with
+Inno Setup, which it downloads at a pinned version and checksum. It needs
+Windows, the x64 Node of `scripts/desktop/node-runtime.json`, the Visual Studio
+C++ tools and the .NET SDK of `desktop/global.json`:
+
+```powershell
+node scripts/desktop/windows/prepare-runtime.mjs --out C:\build\runtime --cache C:\build\cache
+node scripts/desktop/windows/publish-shell.mjs --out C:\build\shell --arch arm64
+node scripts/desktop/windows/package.mjs --runtime C:\build\runtime --shell C:\build\shell --out C:\build\installer --cache C:\build\cache --arch arm64
+```
+
+The application is native on each processor. The runtime is x64 in both
+installers, because DuckDB publishes no `httpfs` extension for Windows on ARM
+and encrypted analytics needs it; the ARM installer therefore asks for Windows
+11, which runs x64 programs. `--fast` trades size for time while trying an
+installer. The scripts do not sign.
+
+| Path in `%LOCALAPPDATA%\Programs\Omnesis` | Contents                                                     |
+| ----------------------------------------- | ------------------------------------------------------------ |
+| `Omnesis.exe`                             | The WinUI application with its own .NET                      |
+| `runtime\node.exe`                        | Node, with npm and the two manifests beside it               |
+| `runtime\omnesis.exe`                     | Runs the bundled command line; Node ends when it does        |
+| `runtime\omnesis-worker.exe`              | The compiled private-file helper                             |
+| `runtime\node_modules\@omnesis`           | The compiled packages, as folders: an installer has no links |
+
+Omnesis is installed for one account, without an administrator, always in that
+folder: Windows ignores a sign-in command longer than 260 characters.
+
+An update closes the window with `Omnesis.exe --quit`, drains the library, ends
+what still runs from the folder and sets the folder aside as a whole. A failed
+or cancelled update puts it back. What was open, hidden or running in the
+background before is started again. Removing Omnesis stops it the same way and
+removes its start at sign-in; the library, its logs and its key stay.
+
+`scripts/desktop/windows/verify-installer.mjs --installer <installer>` installs
+Omnesis, opens it, installs again under the open window and removes it, in the
+account that runs it. Use a disposable one. `windows-desktop.yml` runs it for
+both processors and publishes nothing.
 
 ## Resource defaults and remediation
 
