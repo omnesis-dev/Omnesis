@@ -606,14 +606,14 @@ test("desktop preview dispatch binds main, keeps both validation gates and canno
   expect(jobs["github-release"].if).toContain("needs.packages.result == 'success'");
 });
 
-test("private qualification builds both installers without enabling a public DMG or cask", async () => {
+test("only a qualified public tag can publish both installers and the cask", async () => {
   const { jobs } = parse(
     readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"),
   );
   const arming = jobs.verify.steps.find((step) => step.id === "arming");
   const root = await scratch();
   const output = join(root, "outputs");
-  const run = (tag, mode) =>
+  const run = (tag, mode, distribution = "1") =>
     execFileSync("bash", ["-eu", "-c", arming.run], {
       cwd: fileURLToPath(new URL("../..", import.meta.url)),
       env: {
@@ -626,13 +626,17 @@ test("private qualification builds both installers without enabling a public DMG
         GITHUB_WORKFLOW_REF: "omnesis-dev/Omnesis/.github/workflows/release.yml@refs/tags/" + tag,
         RELEASE_TAG: tag,
         OMNESIS_DESKTOP_RELEASE: mode,
-        DISTRIBUTION_RELEASE: "1",
+        DISTRIBUTION_RELEASE: distribution,
       },
       stdio: "pipe",
     });
   for (const [tag, mode, publish] of [
     ["v0.10.0", "qa", false],
     ["v0.10.1", "qa", false],
+    ["v0.10.2", "qa", false],
+    ["v0.10.2", "preview", true],
+    ["v0.10.10", "preview", true],
+    ["desktop-preview", "preview", false],
     ["v1.2.3", "1", true],
     ["desktop-preview", "1", false],
   ]) {
@@ -642,6 +646,11 @@ test("private qualification builds both installers without enabling a public DMG
     expect(lines).toContain("desktop=true");
     expect(lines).toContain("publish_desktop=" + publish);
   }
+  for (const tag of ["v0.9.9", "v0.10.0", "v0.10.1", "v0.10.2-beta"])
+    expect(() => run(tag, "preview")).toThrow();
+  expect(() => run("v0.10.2", "preview", "0")).toThrow();
+  expect(() => run("v0.10.2", "unexpected")).toThrow();
+  expect(() => run("v0.10.2", "1")).toThrow();
   expect(() => run("v0.10.0", "1")).toThrow();
   expect(jobs.verify.outputs.desktop_armed).toContain("steps.arming.outputs.publish_desktop");
   expect(jobs.verify.outputs.desktop_build).toContain("steps.arming.outputs.desktop");

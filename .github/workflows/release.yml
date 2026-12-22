@@ -180,17 +180,23 @@ jobs:
           publish_desktop=false
           case "${OMNESIS_DESKTOP_RELEASE:-0}" in
             0) echo "desktop=false" >> "$GITHUB_OUTPUT" ;;
-            qa|1)
+            qa|preview|1)
               node --input-type=module -e 'import { assertDesktopReleaseContext } from "./scripts/desktop/release-build.mjs"; assertDesktopReleaseContext(process.env);'
-              if [ "$OMNESIS_DESKTOP_RELEASE" = 1 ]; then
+              if [ "$OMNESIS_DESKTOP_RELEASE" = preview ]; then
+                # Public stable assets for updater discovery and the tap. The
+                # separate desktop-preview dispatch above stays encrypted.
+                test "$DISTRIBUTION_RELEASE" = 1 || { echo "::error::Desktop preview requires distribution for the cask."; exit 1; }
+                node --input-type=module -e 'import { compareStableVersions } from "./scripts/release/highest-version.mjs"; if (compareStableVersions(process.env.RELEASE_TAG, "0.10.2") < 0) throw new Error("Desktop preview requires 0.10.2 or later");'
+                publish_desktop=true
+              elif [ "$OMNESIS_DESKTOP_RELEASE" = 1 ]; then
                 case "$RELEASE_TAG" in
-                  v0.10.*) echo "::error::Use qa for private Mac qualification on 0.10." ; exit 1 ;;
+                  v0.10.*) echo "::error::Full Desktop launch is disabled on 0.10." ; exit 1 ;;
                 esac
                 publish_desktop=true
               fi
               echo "desktop=true" >> "$GITHUB_OUTPUT"
               ;;
-            *) echo "OMNESIS_DESKTOP_RELEASE must be 0, qa or 1" >&2; exit 1 ;;
+            *) echo "OMNESIS_DESKTOP_RELEASE must be 0, qa, preview or 1" >&2; exit 1 ;;
           esac
           echo "publish_desktop=$publish_desktop" >> "$GITHUB_OUTPUT"
           if [ "$ARMED" = "true" ]; then
