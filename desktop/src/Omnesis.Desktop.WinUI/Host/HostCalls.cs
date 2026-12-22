@@ -62,6 +62,8 @@ internal sealed class HostCalls(DesktopApplication application, MainWindow windo
     {
         string extension = Path.GetExtension(parameters.SuggestedName);
         FileSavePicker picker = new(window.Window.AppWindow.Id) { Title = parameters.Title, SuggestedFileName = Path.GetFileNameWithoutExtension(parameters.SuggestedName) };
+        // Without this the first one opens where the application was started, which can be its own folder.
+        picker.SuggestedStartFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         if (extension.Length > 1)
         {
             picker.FileTypeChoices.Add($"{extension[1..].ToUpperInvariant()} file", [extension]);
