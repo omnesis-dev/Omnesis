@@ -555,7 +555,12 @@ function checkModels(d: DoctorData, ck: Checks): void {
     // local / http / anthropic / codex all carry `available`.
     if (!a.available) {
       const why = a.reason ? ` (${a.reason})` : "";
-      if (a.kind === "local") {
+      if (a.kind === "local" && a.nativeRuntime) {
+        emit(
+          `${role} runtime "${a.catalogId}" is not available${why}`,
+          `Set the runtime up on the gateway host, or choose another ${role} model.`,
+        );
+      } else if (a.kind === "local") {
         emit(
           `${role} model "${a.catalogId}" is not available${why}`,
           `The model file is missing or not loaded — install it with \`omnesis models install ${a.catalogId}\`.`,
