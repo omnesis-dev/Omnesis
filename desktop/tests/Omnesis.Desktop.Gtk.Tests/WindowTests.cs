@@ -103,6 +103,34 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void EscapeInASearchFieldClearsItThenLeavesTheDialog()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        List<string> sent = [];
+        ViewTree tree = new(factory, (_, name, _) =>
+        {
+            sent.Add(name);
+            return 0;
+        });
+        tree.Applied += kit.PatchApplied;
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"setup"}},
+              {"op":"create","node":2,"kind":"dialog","parent":1,"slot":"overlays","index":0,"events":["close"],"props":{"title":"Search in"}},
+              {"op":"create","node":3,"kind":"searchField","parent":2,"slot":"children","index":0,"events":["change"],"props":{"value":"note","placeholder":"Find a source"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.SearchEntry entry = Assert.Single(All(kit.Window).OfType<Gtk.SearchEntry>());
+        Emit(entry.Handle.DangerousGetHandle(), "stop-search");
+        Assert.Equal("", entry.GetText());
+        Assert.DoesNotContain("close", sent);
+        Emit(entry.Handle.DangerousGetHandle(), "stop-search");
+        Assert.Contains("close", sent);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
     public void ChipsThatWrapBelowCentredTextAreCentredToo()
     {
         (Kit kit, GtkViewFactory factory) = Open();
@@ -467,4 +495,7 @@ public sealed class WindowTests
             if (!GLib.MainContext.Default().Iteration(false)) Thread.Sleep(5);
         }
     }
+
+    [DllImport("libgobject-2.0.so.0", EntryPoint = "g_signal_emit_by_name")]
+    private static extern void Emit(nint instance, [MarshalAs(UnmanagedType.LPUTF8Str)] string signal);
 }
