@@ -7,6 +7,7 @@ import { isAbort, LibraryRefusal, type LibraryApi } from "../../library/api.js";
 import { pause } from "../../library/signals.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { Model } from "../../runtime/model.js";
+import { toolTitle } from "../ask/tools.js";
 import {
   liveChange,
   livePath,
@@ -34,24 +35,6 @@ const result = z.looseObject({
 
 /** Citing a document is not a step of its own: the draft lists what it cites. */
 const SILENT = new Set(["annotate", "annotate_many", "cite_record"]);
-
-/** What the tools that read the library do. Any other tool shows under its own name. */
-const toolTitles = new Map([
-  ["search_many", "Search"],
-  ["search_documents", "Search"],
-  ["fetch_many", "Open documents"],
-  ["fetch_document", "Open document"],
-  ["knowledge_fetch", "Read wiki page"],
-  ["run_sql", "Run SQL"],
-  ["trace_connections", "Trace connections"],
-  ["entity_context", "Gather context"],
-  ["lookup_people", "Find people"],
-  ["count_messages", "Count messages"],
-  ["lookup_document_by_url", "Look up URL"],
-  ["temporal_query", "Check dates"],
-  ["annotation_search", "Search memory"],
-  ["task_list", "Check tasks"],
-]);
 
 export interface ToolCall {
   readonly id: string;
@@ -248,8 +231,7 @@ function callNode(
   return ui.toolActivity(
     {
       name,
-      title: toolTitles.get(tool) ?? tool,
-      ...(toolTitles.has(tool) ? { detail: tool } : {}),
+      title: toolTitle(tool),
       icon: { symbol: "tools" },
       state: live && returned === undefined ? "running" : "done",
       expanded,

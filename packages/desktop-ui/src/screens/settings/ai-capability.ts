@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { plainName, providerName } from "../../library/model-names.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import {
@@ -9,8 +10,6 @@ import {
   catalogRole,
   currentChoice,
   listChoices,
-  plainName,
-  providerName,
   recentChoices,
   selectService,
   servicesFor,
@@ -87,6 +86,7 @@ export class CapabilityScreen extends Screen {
                 ? "Search keeps working; Omnesis won’t write answers."
                 : "This work is skipped.",
             icon: { symbol: "off" },
+            selected: false,
             busy: this.#work.is("none"),
             disabled: this.#work.busy && !this.#work.is("none"),
             onActivate: () => this.#useNone(),

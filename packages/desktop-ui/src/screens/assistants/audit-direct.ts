@@ -4,6 +4,7 @@
 import { friendlyDay } from "../../app/friendly-date.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { toolTitle } from "../ask/tools.js";
 import { agentIcon } from "./agents.js";
 import {
   deleteDirectSession,
@@ -150,12 +151,10 @@ export class DirectSessionScreen extends Screen {
   readonly #call = (call: DirectCall): UiNode => {
     const { formats } = this.app;
     const expanded = this.#openings.isOpen(call.id);
-    const title = call.display?.title?.trim() || call.tool;
     return ui.timelineItem(
       {
         name: `direct-call-${call.id}`,
-        title,
-        subtitle: call.display?.text?.trim() || (title === call.tool ? undefined : call.tool),
+        title: toolTitle(call.tool),
         time: formats.time(call.createdAt),
         group: friendlyDay(formats, new Date(call.createdAt).toISOString()),
         icon: { symbol: "tools" },
