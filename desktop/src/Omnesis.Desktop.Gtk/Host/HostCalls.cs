@@ -130,18 +130,47 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
         return Task.CompletedTask;
     }
 
+    public Task<ComputerState> ReadComputer() => Task.FromResult(new ComputerState
+    {
+        OpenAtLogin = File.Exists(AutostartFile),
+        Portable = Power.HasBattery(),
+        Sleeps = Power.SleepsPluggedIn(),
+    });
+
+    public Task OpenSystemSettings(OpenSystemSettingsParams parameters)
+    {
+        (string, string[])[] programs = parameters.Page switch
+        {
+            SystemSettingsPage.Power => [("gnome-control-center", ["power"])],
+            // Ubuntu has a list of what starts at sign-in; GNOME itself only shows each application.
+            SystemSettingsPage.Startup => [("gnome-session-properties", []), ("gnome-control-center", ["applications", Program.AppId])],
+        };
+        foreach ((string program, string[] arguments) in programs)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(program, arguments).Dispose();
+                return Task.CompletedTask;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                // Not installed.
+            }
+        }
+
+        throw new InvalidOperationException("This desktop has no settings that Omnesis can open.");
+    }
+
     public Task SetOpenAtLogin(SetOpenAtLoginParams parameters)
     {
-        string folder = Path.Combine(Folders.Config, "autostart");
-        string file = Path.Combine(folder, $"{Program.AppId}.desktop");
         if (!parameters.Enabled)
         {
-            File.Delete(file);
+            File.Delete(AutostartFile);
             return Task.CompletedTask;
         }
 
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(file, $"""
+        Directory.CreateDirectory(Path.GetDirectoryName(AutostartFile)!);
+        File.WriteAllText(AutostartFile, $"""
             [Desktop Entry]
             Type=Application
             Name=Omnesis
@@ -179,6 +208,8 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
         application.Leave(startAgain: false);
         return Task.CompletedTask;
     }
+
+    private static string AutostartFile => Path.Combine(Folders.Config, "autostart", $"{Program.AppId}.desktop");
 
     private Gtk.Window? Parent => kit.Window.GetVisible() ? kit.Window : null;
 

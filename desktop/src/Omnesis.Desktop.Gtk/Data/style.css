@@ -93,6 +93,13 @@ modelbutton.omn-destructive-item {
   min-width: 8px;
 }
 
+.omn-unread {
+  background: @accent_color;
+  border-radius: 99px;
+  min-height: 8px;
+  min-width: 8px;
+}
+
 .omn-section-header {
   padding: 6px 12px 0 18px;
 }
@@ -145,7 +152,23 @@ row:focus-within .omn-on-hover,
 /* Pages and dialogs */
 
 .omn-page {
-  padding: 24px 0 36px;
+  padding: 24px 18px 36px;
+}
+
+.omn-page-footer {
+  padding: 0 18px 18px;
+}
+
+.omn-side-pane {
+  padding: 0 12px 18px;
+}
+
+.omn-landing {
+  padding: 24px 18px;
+}
+
+.omn-mark {
+  color: @omnesis_blue;
 }
 
 .omn-dialog {
@@ -158,10 +181,19 @@ row:focus-within .omn-on-hover,
 
 /* Surfaces */
 
-.omn-surface {
+button.omn-surface {
+  background: none;
   border-radius: 12px;
   font-weight: normal;
   padding: 0;
+}
+
+button.omn-surface:hover {
+  background: alpha(currentColor, 0.03);
+}
+
+button.omn-surface:active {
+  background: alpha(currentColor, 0.08);
 }
 
 .omn-tile {
@@ -314,6 +346,11 @@ row.omn-text-row > box > box.header {
   min-height: 50px;
 }
 
+/* The row places its placeholder where its title rests, on top of the title that made way. */
+row.omn-text-row text > placeholder {
+  transform: translateY(8px);
+}
+
 row.omn-text-row > box > box.header > .suffixes {
   border-spacing: 6px;
 }
@@ -322,7 +359,7 @@ row.omn-text-row > box > box.header > .suffixes {
   padding: 0 12px 10px;
 }
 
-row.omn-paragraph-row {
+.omn-paragraph-row {
   padding: 10px 12px;
 }
 
@@ -442,6 +479,33 @@ textview.omn-composer-text > text {
 }
 
 /* Formatted text */
+
+.omn-blocks {
+  border-spacing: 10px;
+}
+
+.omn-blocks.compact {
+  border-spacing: 4px;
+}
+
+.omn-blocks .omn-list-item + .omn-list-item {
+  margin-top: -5px;
+}
+
+.omn-blocks.compact .omn-list-item + .omn-list-item {
+  margin-top: -2px;
+}
+
+.omn-spoken {
+  background: alpha(currentColor, 0.08);
+  border-left: 3px solid transparent;
+  border-radius: 12px;
+  padding: 7px 12px;
+}
+
+.omn-spoken.own {
+  background: alpha(@omnesis_blue, 0.16);
+}
 
 .omn-block-heading {
   margin-top: 6px;
@@ -634,7 +698,7 @@ textview.omn-composer-text > text {
 /* Conversation */
 
 .omn-transcript {
-  padding: 24px 0;
+  padding: 24px 18px;
 }
 
 .omn-user-bubble {
@@ -706,6 +770,10 @@ textview.omn-composer-text > text {
   font-weight: normal;
   min-height: 24px;
   padding: 2px 6px;
+}
+
+.omn-activity-current {
+  padding: 0 6px 4px 32px;
 }
 
 .omn-activity-children {

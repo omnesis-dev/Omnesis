@@ -57,6 +57,8 @@ internal sealed class Kit
     /// <summary>The destinations of the sidebar in order, for the Alt+number shortcuts.</summary>
     public List<Action> Destinations { get; } = [];
 
+    public List<PageView> Pages { get; } = [];
+
     /// <summary>Runs work once, when the patch being applied is complete.</summary>
     public void AfterPatch(Action work)
     {

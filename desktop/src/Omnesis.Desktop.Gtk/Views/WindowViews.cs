@@ -300,6 +300,7 @@ internal sealed class ConversationItemView : SidebarRowView<ConversationItemProp
     private readonly ConversationItemEvents events;
     private readonly Kit kit;
     private readonly Gtk.Label title = NewTitle();
+    private readonly Gtk.Box unread = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly Gtk.Image pin = Gtk.Image.NewFromIconName("omnesis-pin-symbolic");
     private readonly BusyMark busy = new();
     private readonly MoreButton more;
@@ -318,7 +319,11 @@ internal sealed class ConversationItemView : SidebarRowView<ConversationItemProp
         pin.AddCssClass("dim-label");
         pin.SetPixelSize(12);
         Content.SetSpacing(6);
+        unread.AddCssClass("omn-unread");
+        unread.SetValign(Gtk.Align.Center);
+        unread.SetTooltipText("New Answer");
         Content.Append(title);
+        Content.Append(unread);
         Content.Append(busy.Widget);
         Content.Append(pin);
         Content.Append(more.Widget);
@@ -334,6 +339,8 @@ internal sealed class ConversationItemView : SidebarRowView<ConversationItemProp
     {
         title.SetText(props.Title);
         Row.SetTooltipText(props.Title);
+        title.SetClass("heading", props.Unread == true);
+        unread.SetVisible(props.Unread == true);
         pin.SetVisible(props.Pinned == true);
         busy.Show(props.Busy == true);
         if (changes.Has(nameof(ConversationItemProps.Menu)))

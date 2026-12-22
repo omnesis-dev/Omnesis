@@ -75,6 +75,7 @@ internal sealed class IconImage : IDisposable
 
         colorClasses.Clear();
         frame.SetVisible(icon is not null);
+        LeaveNoGap();
         if (icon is null) return;
 
         bool badge = icon.Badge == true || icon.Background is not null;
@@ -98,6 +99,15 @@ internal sealed class IconImage : IDisposable
         // A symbol on a pale square of its own would disappear in the dark theme's white.
         if (icon.Color is { } color) Paint(image, "color", color);
         else if (icon.Background is not null) Paint(image, "color", "#1f2937");
+    }
+
+    /// <summary>A row keeps a gap for the place before its title even when nothing in it shows.</summary>
+    private void LeaveNoGap()
+    {
+        if (frame.GetParent() is not { } place || !place.HasCssClass("prefixes")) return;
+        bool shows = false;
+        for (Gtk.Widget? child = place.GetFirstChild(); child is not null; child = child.GetNextSibling()) shows |= child.GetVisible();
+        place.SetVisible(shows);
     }
 
     private void Paint(Gtk.Widget widget, string property, string color)

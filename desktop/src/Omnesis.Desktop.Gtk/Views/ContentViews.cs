@@ -522,6 +522,123 @@ internal sealed class EmptyView : GtkView<EmptyProps>
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 }
 
+internal sealed class LandingView : GtkView<LandingProps>
+{
+    private const int Width = 640;
+    private readonly Adw.Clamp clamp = Adw.Clamp.New();
+    private readonly Gtk.Label title = Gtk.Label.New(null);
+    private readonly Gtk.Label message = Gtk.Label.New(null);
+    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12))
+    {
+        // The composer takes the width; a button does not.
+        Placing = child => child.Widget.SetHalign(child is ButtonView ? Gtk.Align.Center : Gtk.Align.Fill),
+    };
+
+    private readonly BoxSlot caption = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 6));
+
+    public LandingView()
+    {
+        Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark-symbolic");
+        mark.SetPixelSize(72);
+        mark.AddCssClass("omn-mark");
+        mark.SetMarginBottom(6);
+        title.AddCssClass("title-1");
+        message.AddCssClass("dim-label");
+        foreach (Gtk.Label label in new[] { title, message })
+        {
+            label.SetWrap(true);
+            label.SetWrapMode(Pango.WrapMode.WordChar);
+            label.SetJustify(Gtk.Justification.Center);
+            label.SetMaxWidthChars(52);
+        }
+
+        children.Box.SetMarginTop(12);
+        caption.Box.SetHalign(Gtk.Align.Center);
+        Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
+        box.AddCssClass("omn-landing");
+        box.SetValign(Gtk.Align.Center);
+        box.Append(mark);
+        box.Append(title);
+        box.Append(message);
+        box.Append(children.Box);
+        box.Append(caption.Box);
+        clamp.SetMaximumSize(Width);
+        clamp.SetTighteningThreshold(Width);
+        clamp.SetChild(box);
+    }
+
+    public override Gtk.Widget Widget => clamp;
+
+    public override bool FillsPage => true;
+
+    public override void Update(LandingProps props, PropertyChanges changes)
+    {
+        title.SetText(props.Title);
+        message.SetVisible(props.Message is not null);
+        message.SetText(props.Message ?? "");
+    }
+
+    protected override ISlot Slot(string name) => name switch
+    {
+        Slots.Children => children,
+        Slots.Caption => caption,
+        _ => base.Slot(name),
+    };
+}
+
+/// <summary>Words of someone: a bubble when they were said in a conversation, a quotation otherwise.</summary>
+internal sealed class QuotationView : GtkView<QuotationProps>
+{
+    private readonly Kit kit;
+    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 3);
+    private readonly Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
+    private readonly Gtk.Label author = Gtk.Label.New(null);
+    private readonly Gtk.Label text = Gtk.Label.New(null);
+    private readonly Gtk.Label note = Gtk.Label.New(null);
+    private string? colorClass;
+
+    public QuotationView(Kit kit)
+    {
+        this.kit = kit;
+        author.AddCssClass("caption-heading");
+        note.AddCssClass("caption");
+        note.AddCssClass("dim-label");
+        text.SetSelectable(true);
+        foreach (Gtk.Label label in new[] { author, text, note })
+        {
+            label.SetXalign(0);
+            label.SetWrap(true);
+            label.SetWrapMode(Pango.WrapMode.WordChar);
+        }
+
+        words.Append(author);
+        words.Append(text);
+        box.Append(words);
+        box.Append(note);
+    }
+
+    public override Gtk.Widget Widget => box;
+
+    public override void Update(QuotationProps props, PropertyChanges changes)
+    {
+        bool own = props.Own == true;
+        bool spoken = props.Spoken == true;
+        words.SetClass("omn-spoken", spoken);
+        words.SetClass("omn-quote", !spoken);
+        words.SetClass("own", own);
+        words.SetHalign(!spoken ? Gtk.Align.Fill : own ? Gtk.Align.End : Gtk.Align.Start);
+        note.SetXalign(spoken && own ? 1 : 0);
+        author.SetVisible(props.Author is not null && !(spoken && own));
+        author.SetText(props.Author ?? "");
+        text.SetText(props.Text);
+        note.SetVisible(props.Note is not null);
+        note.SetText(props.Note ?? "");
+        if (colorClass is not null) words.RemoveCssClass(colorClass);
+        colorClass = props.AuthorColor is { } color ? kit.Appearance.ClassFor("border-color", color) : null;
+        if (colorClass is not null) words.AddCssClass(colorClass);
+    }
+}
+
 /// <summary>A button that copies and says so with a check mark.</summary>
 internal sealed class CopyButton
 {
