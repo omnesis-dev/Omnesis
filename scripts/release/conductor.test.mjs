@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
 import {
   assertDesktopRecoveryRun,
-  desktopRecoveryArchitectures,
+  desktopRecoveryArtifacts,
   parseArgs,
   readDesktopRecoveryRun,
   readPendingChangesets,
@@ -195,21 +195,22 @@ const completedReleaseJobs = [
 ];
 test("manual desktop recovery cannot bypass same-run policy, both architectures or source binding", () => {
   const policy = { ...desktopRecoveryBinding, format: 1, enabled: true };
-  expect(
-    desktopRecoveryArchitectures(completedReleaseJobs, policy, desktopRecoveryBinding),
-  ).toEqual(["arm64", "x64"]);
+  expect(desktopRecoveryArtifacts(completedReleaseJobs, policy, desktopRecoveryBinding)).toEqual([
+    { artifact: "desktop-release-arm64", folder: "desktop/arm64" },
+    { artifact: "desktop-release-x64", folder: "desktop/x64" },
+  ]);
   expect(() =>
-    desktopRecoveryArchitectures(completedReleaseJobs, null, desktopRecoveryBinding),
+    desktopRecoveryArtifacts(completedReleaseJobs, null, desktopRecoveryBinding),
   ).toThrow(/missing/);
   expect(() =>
-    desktopRecoveryArchitectures(
+    desktopRecoveryArtifacts(
       completedReleaseJobs,
       { ...policy, sha: "b".repeat(40) },
       desktopRecoveryBinding,
     ),
   ).toThrow(/another release/);
   expect(() =>
-    desktopRecoveryArchitectures(
+    desktopRecoveryArtifacts(
       completedReleaseJobs,
       { ...policy, enabled: false },
       desktopRecoveryBinding,
@@ -217,7 +218,7 @@ test("manual desktop recovery cannot bypass same-run policy, both architectures 
   ).toThrow(/conflicts/);
   for (const conclusion of ["skipped", "failure"])
     expect(() =>
-      desktopRecoveryArchitectures(
+      desktopRecoveryArtifacts(
         completedReleaseJobs.map((job) =>
           job.name === "desktop (x64)" ? { ...job, conclusion } : job,
         ),
@@ -226,29 +227,52 @@ test("manual desktop recovery cannot bypass same-run policy, both architectures 
       ),
     ).toThrow(/desktop/);
 });
+test("recovery fetches the Debian packages exactly when the run's policy published them", () => {
+  const mac = { ...desktopRecoveryBinding, format: 1, enabled: true, linux: false };
+  const linuxJobs = ["arm64", "x64"].map((arch) => ({
+    name: `desktop-linux (${arch})`,
+    conclusion: "success",
+  }));
+  const both = [...completedReleaseJobs, ...linuxJobs];
+  const recover = (jobs, policy) => desktopRecoveryArtifacts(jobs, policy, desktopRecoveryBinding);
+  expect(recover(both, { ...mac, linux: true }).map(({ artifact }) => artifact)).toEqual([
+    "desktop-release-arm64",
+    "desktop-release-x64",
+    "desktop-release-linux-arm64",
+    "desktop-release-linux-x64",
+  ]);
+  const headless = completedReleaseJobs.filter((job) => !job.name.startsWith("desktop"));
+  expect(recover([...headless, ...linuxJobs], { ...mac, enabled: false, linux: true })).toEqual([
+    { artifact: "desktop-release-linux-arm64", folder: "desktop/linux-arm64" },
+    { artifact: "desktop-release-linux-x64", folder: "desktop/linux-x64" },
+  ]);
+  expect(() => recover(both, mac)).toThrow(/conflicts/);
+  expect(() => recover(both, { ...mac, enabled: false, linux: true })).toThrow(/conflicts/);
+  expect(() => recover(both.slice(0, -1), { ...mac, linux: true })).toThrow(/desktop-linux/);
+});
 test("legacy and explicitly disabled headless recovery do not require desktop artifacts", () => {
   const legacy = completedReleaseJobs.filter((job) => !job.name.startsWith("desktop"));
-  expect(desktopRecoveryArchitectures(legacy, null, desktopRecoveryBinding)).toEqual([]);
+  expect(desktopRecoveryArtifacts(legacy, null, desktopRecoveryBinding)).toEqual([]);
   const qa = completedReleaseJobs.map((job) => ({
     ...job,
     name: job.name.replace("desktop (", "desktop QA ("),
   }));
   expect(
-    desktopRecoveryArchitectures(
+    desktopRecoveryArtifacts(
       qa,
       { ...desktopRecoveryBinding, enabled: false },
       desktopRecoveryBinding,
     ),
   ).toEqual([]);
   expect(() =>
-    desktopRecoveryArchitectures(
+    desktopRecoveryArtifacts(
       qa,
       { ...desktopRecoveryBinding, enabled: true },
       desktopRecoveryBinding,
     ),
   ).toThrow(/desktop/);
   expect(
-    desktopRecoveryArchitectures(
+    desktopRecoveryArtifacts(
       legacy,
       { ...desktopRecoveryBinding, enabled: false },
       desktopRecoveryBinding,
