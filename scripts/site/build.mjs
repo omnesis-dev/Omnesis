@@ -10,6 +10,8 @@
  *   dist/site/docs-edge/  the docs as they are in this checkout
  *   dist/site/install.sh, install-prompt.md, hardened-gateway.sh
  *                         the installer files as they were at the tag
+ *   dist/site/<lang>/     the landing page, error page and release docs
+ *                         translated from the checkout's catalogs
  *
  * The blog, landing page and policy pages publish from the checkout the moment
  * they merge. The docs and the installer describe and install the newest
@@ -41,6 +43,8 @@ import {
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveNewestStableTag, STABLE_TAG } from "./stable-tag.mjs";
+import { localizeSite } from "./i18n/localize.mjs";
+import { SITE_ORIGIN } from "./i18n/languages.mjs";
 import { compareStableVersions } from "../release/highest-version.mjs";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 
@@ -175,10 +179,12 @@ export function buildSite({ repo, out, tag = null, env = process.env, log = () =
 
   const stamp = (tree, fields) =>
     writeFileSync(join(outDir, tree, "release.json"), `${JSON.stringify(fields)}\n`);
-  stamp("docs", { channel: "release", release: version, commit: releaseCommit });
+  const releaseStamp = { channel: "release", release: version, commit: releaseCommit };
+  stamp("docs", releaseStamp);
   stamp("docs-edge", { channel: "edge", release: version, commit: edgeCommit });
 
-  const problems = checkDocsLinks(outDir, DOCS_TREES);
+  const translated = localizeSite({ repo, siteDir: outDir, release: releaseStamp, log });
+  const problems = [...checkDocsLinks(outDir, DOCS_TREES), ...checkPageLinks(outDir, translated)];
   if (problems.length > 0) {
     throw new Error(`Broken links in the built site:\n  ${problems.join("\n  ")}`);
   }
@@ -220,6 +226,28 @@ function htmlPages(dir, except = []) {
   };
   walk("");
   return pages;
+}
+
+/**
+ * Every link of `pages` (files under `siteDir`) that the site does not serve,
+ * or whose anchor its target lacks.
+ */
+export function checkPageLinks(siteDir, pages) {
+  const problems = [];
+  for (const page of pages) {
+    const base = `${SITE_ORIGIN}/${page}`;
+    const html = readFileSync(join(siteDir, page), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+    for (const [, link] of html.matchAll(/\s(?:href|src|poster)="([^"]*)"/g)) {
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(link)) continue;
+      const url = new URL(link, base);
+      const target = resolveSitePath(siteDir, url.pathname);
+      const anchor = url.hash.slice(1);
+      if (!target) problems.push(`${page}: "${link}" has no target`);
+      else if (anchor && target.endsWith(".html") && !hasAnchor(target, anchor))
+        problems.push(`${page}: "${link}" names an anchor its target lacks`);
+    }
+  }
+  return problems;
 }
 
 /**

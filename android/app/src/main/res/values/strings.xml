@@ -63,7 +63,7 @@
     <string name="settings_appearance_hint">Light, Dark, or follow the system setting. Dark is the default.</string>
     <string name="settings_section_language">Language</string>
     <string name="settings_language_auto">Auto</string>
-    <string name="settings_language_hint">Follow the system language, or choose English or Italian.</string>
+    <string name="settings_language_hint">Follow the system language, or choose one.</string>
     <string name="settings_section_voice">Voice</string>
     <string name="settings_voice_transcribe">Transcribe voice notes in the Gateway</string>
     <string name="settings_voice_blocked_fallback">Tell Omnesis notes keep this phone\'s transcript until the gateway\'s transcriber can run.</string>

@@ -27,11 +27,14 @@ import { clearOmnesisStorage } from "./storage.js";
 type Entry = string | Record<string, string>;
 type Catalog = Record<string, Entry>;
 
-const catalogs: Record<string, Catalog> = {
-  en,
-  // @ts-expect-error — portal JS module, untyped by design.
-  it: (await import("../i18n/it.js")).it,
-};
+const catalogs: Record<string, Catalog> = Object.fromEntries(
+  await Promise.all(
+    (CORE_LOCALES as readonly string[]).map(async (locale) => [
+      locale,
+      locale === "en" ? en : (await import(`../i18n/${locale}.js`))[locale],
+    ]),
+  ),
+);
 
 const placeholders = (entry: Entry): string[] => {
   const texts = typeof entry === "string" ? [entry] : Object.values(entry);
@@ -92,7 +95,7 @@ describe("negotiation", () => {
     expect(i18n.resolveLocale({ preference: "en", gatewaySetting: "it", languages: ["it"] })).toBe("en");
     expect(i18n.resolveLocale({ preference: null, gatewaySetting: "it", languages: ["en-US"] })).toBe("it");
     expect(i18n.resolveLocale({ preference: "auto", gatewaySetting: "auto", languages: ["it-IT"] })).toBe("it");
-    expect(i18n.resolveLocale({ preference: "fr", gatewaySetting: null, languages: ["de"] })).toBe("en");
+    expect(i18n.resolveLocale({ preference: "nl", gatewaySetting: null, languages: ["sv"] })).toBe("en");
   });
 });
 

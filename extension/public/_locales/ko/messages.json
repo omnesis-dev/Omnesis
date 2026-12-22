@@ -1,0 +1,8 @@
+{
+  "extDescription": {
+    "message": "Omnesis gateway와 페어링하여 읽은 웹 페이지를 비공개 색인에 저장합니다."
+  },
+  "commandTellOmnesis": {
+    "message": "현재 페이지나 선택 영역을 Omnesis에 알리기"
+  }
+}

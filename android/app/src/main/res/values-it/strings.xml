@@ -63,7 +63,7 @@
     <string name="settings_appearance_hint">Chiaro, Scuro o segui le impostazioni di sistema. Scuro è predefinito.</string>
     <string name="settings_section_language">Lingua</string>
     <string name="settings_language_auto">Auto</string>
-    <string name="settings_language_hint">Segui la lingua di sistema oppure scegli English o Italiano.</string>
+    <string name="settings_language_hint">Segui la lingua di sistema oppure scegline una.</string>
     <string name="settings_section_voice">Voce</string>
     <string name="settings_voice_transcribe">Trascrivi note vocali nel gateway</string>
     <string name="settings_voice_blocked_fallback">Le note Dillo a Omnesis mantengono la trascrizione locale finché il trascrittore del gateway non è disponibile.</string>

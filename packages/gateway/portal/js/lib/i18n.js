@@ -14,7 +14,7 @@
 
 import { en } from "../i18n/en.js";
 
-export const SUPPORTED_LOCALES = ["en", "it"];
+export const SUPPORTED_LOCALES = ["en", "de", "es", "fr", "it", "ja", "ko", "pt", "ru", "zh"];
 export const LOCALE_KEY = "omnesis.locale";
 // The owner's setting as last read from /status, so the next load starts in
 // that language instead of switching after the first poll.
@@ -23,7 +23,15 @@ export const LOCALE_CHANGE_EVENT = "omnesis:localechange";
 
 const loaders = {
   en: async () => en,
+  de: async () => (await import("../i18n/de.js")).de,
+  es: async () => (await import("../i18n/es.js")).es,
+  fr: async () => (await import("../i18n/fr.js")).fr,
   it: async () => (await import("../i18n/it.js")).it,
+  ja: async () => (await import("../i18n/ja.js")).ja,
+  ko: async () => (await import("../i18n/ko.js")).ko,
+  pt: async () => (await import("../i18n/pt.js")).pt,
+  ru: async () => (await import("../i18n/ru.js")).ru,
+  zh: async () => (await import("../i18n/zh.js")).zh,
 };
 
 let activeLocale = "en";

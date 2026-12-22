@@ -1,0 +1,578 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Omnesis</string>
+    <string name="sign_in_with_apple">Войти через Apple</string>
+    <string name="tile_tell_brain">Omnesis</string>
+    <!-- A Quick Settings tile's second line is about ten characters wide; a longer one scrolls. -->
+    <string name="tile_subtitle_ready">Говорите</string>
+    <string name="tile_subtitle_unpaired">Нет сопряжения</string>
+    <!-- What a screen reader says for the tile, where there is room for the whole sentence. -->
+    <string name="tile_description_ready">Сказать Omnesis</string>
+    <string name="tile_description_unpaired">Откройте Omnesis для сопряжения</string>
+    <string name="shortcut_voice_short">Omnesis</string>
+    <string name="shortcut_voice_long">Сказать Omnesis</string>
+    <string name="shortcut_tell_brain_short">Рассказать Omnesis</string>
+    <string name="shortcut_tell_brain_long">Рассказать что-нибудь Omnesis</string>
+    <string name="shortcut_ask_omnesis_short">Спросить Omnesis</string>
+    <string name="shortcut_ask_omnesis_long">Задать вопрос Omnesis</string>
+    <!-- The tooltip and screen-reader text of the shield after a confidential backend or model name. -->
+    <string name="confidential_inference_explanation">Конфиденциальный инференс: запросы шифруются для аппаратного анклава, который gateway проверяет перед отправкой, поэтому провайдер не может прочитать ваши данные.</string>
+
+    <!-- Custom App Action query patterns are matched after the app invocation phrase. -->
+    <string-array name="assistant_ask_query_patterns">
+        <item>спроси $question</item>
+        <item>ответь $question</item>
+        <item>вопрос $question</item>
+    </string-array>
+    <string-array name="assistant_capture_query_patterns">
+        <item>заметка $note</item>
+        <item>сохрани $note</item>
+        <item>запиши $note</item>
+        <item>запомни $note</item>
+        <item>сохрани заметку $note</item>
+    </string-array>
+
+    <!-- Settings & Language -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_done">Готово</string>
+    <string name="settings_section_notifications">Уведомления</string>
+    <string name="settings_section_permissions">Разрешения</string>
+    <string name="settings_permissions_resolved">Этот источник больше не сообщает о проблеме с разрешениями, из-за которой открылись настройки.</string>
+    <string name="settings_section_delivery">Доставка</string>
+    <string name="settings_section_gateway">Gateway</string>
+    <string name="settings_gateway_name">Имя</string>
+    <string name="settings_gateway_url">URL</string>
+    <string name="settings_gateway_url_edit">Изменить</string>
+    <string name="settings_gateway_url_placeholder">https://gateway.local:7600</string>
+    <string name="settings_cancel">Отмена</string>
+    <string name="settings_save">Сохранить</string>
+    <string name="settings_nav_lab">Omnesis Lab</string>
+    <string name="settings_nav_models">Настроить модели</string>
+    <string name="settings_nav_devices">Настроить устройства</string>
+    <string name="settings_nav_policies">Политики</string>
+    <string name="settings_nav_account">Аккаунт Omnesis</string>
+    <string name="settings_nav_access">Доступ</string>
+    <string name="settings_nav_mcp">Авторизовать подключение MCP</string>
+    <string name="settings_action_repair">Сопрячь заново с gateway</string>
+    <string name="settings_action_unpair">Разорвать сопряжение</string>
+    <string name="settings_section_sources">Источники</string>
+    <string name="settings_section_appearance">Оформление</string>
+    <string name="settings_appearance_system">Как в системе</string>
+    <string name="settings_appearance_light">Светлое</string>
+    <string name="settings_appearance_dark">Тёмное</string>
+    <string name="settings_appearance_hint">Светлое, тёмное или как в системе. По умолчанию — тёмное.</string>
+    <string name="settings_section_language">Язык</string>
+    <string name="settings_language_auto">Авто</string>
+    <string name="settings_language_hint">Как в системе или на ваш выбор.</string>
+    <string name="settings_section_voice">Голос</string>
+    <string name="settings_voice_transcribe">Распознавать голосовые заметки на gateway</string>
+    <string name="settings_voice_blocked_fallback">Заметки «Рассказать Omnesis» сохраняют расшифровку этого телефона, пока на gateway не заработает распознавание.</string>
+    <string name="settings_voice_error">Не удалось изменить настройку: %1$s</string>
+    <string name="settings_voice_hint">Если включено, исходный звук отправляется на ваш gateway для распознавания. Локальная расшифровка с часов или телефона по-прежнему передаётся как запасной вариант.</string>
+    <string name="settings_section_about">О приложении</string>
+    <string name="settings_about_version">Версия</string>
+    <string name="settings_about_build">Сборка</string>
+    <string name="settings_about_wire_protocol">Протокол обмена</string>
+    <string name="settings_about_privacy_policy">Политика конфиденциальности</string>
+    <string name="settings_unpair_title">Разорвать сопряжение устройства?</string>
+    <string name="settings_unpair_message">Чтобы подключиться снова, нужно заново отсканировать код сопряжения с gateway. Проиндексированные данные на gateway не затрагиваются.</string>
+    <string name="settings_repair_confirm">Сопрячь заново</string>
+    <string name="settings_models_attention_cd">Функции моделей требуют внимания</string>
+    <!-- Access: actions and states shared by every access screen -->
+    <string name="access_action_back">Назад</string>
+    <string name="access_action_cancel">Отмена</string>
+    <string name="access_action_change">Изменить</string>
+    <string name="access_action_close">Закрыть</string>
+    <string name="access_action_continue">Продолжить</string>
+    <string name="access_action_delete">Удалить</string>
+    <string name="access_action_done">Готово</string>
+    <string name="access_action_ok">ОК</string>
+    <string name="access_action_try_again">Повторить</string>
+    <string name="access_state_loading">Загрузка…</string>
+    <string name="access_state_saving">Сохранение…</string>
+    <string name="access_level_new">Новый уровень доступа</string>
+    <string name="access_state_deleting">Удаление…</string>
+
+    <!-- Access home: the list of access levels -->
+    <string name="access_home_title">Доступ</string>
+    <string name="access_home_empty">Уровней доступа пока нет.</string>
+    <string name="access_home_delete_hint">Нажмите и удерживайте уровень доступа, чтобы удалить.</string>
+    <string name="access_home_more_actions">Другие действия</string>
+    <string name="access_home_connect_agent">Подключить агента</string>
+    <string name="access_home_delete_title">Удалить «%1$s»?</string>
+    <string name="access_home_delete_body">Это действие нельзя отменить.</string>
+    <string name="access_home_delete_in_use_title">Этот уровень доступа ещё используется</string>
+    <string name="access_home_delete_failed_title">Не удалось удалить уровень доступа</string>
+
+    <!-- Access UI: building blocks shared by every access screen -->
+    <string name="access_ui_before">Было</string>
+    <string name="access_ui_after">Стало</string>
+    <string name="access_ui_mark_added">Добавлено</string>
+    <string name="access_ui_mark_removed">Удалено</string>
+    <string name="access_ui_unchanged">Без изменений</string>
+    <!-- How many records a filter item matches; %1$s is the formatted count. -->
+    <plurals name="access_ui_match_count">
+        <item quantity="one">Совпадений: %1$s</item>
+        <item quantity="few">Совпадений: %1$s</item>
+        <item quantity="many">Совпадений: %1$s</item>
+        <item quantity="other">Совпадений: %1$s</item>
+    </plurals>
+    <!-- The label under the number of records a filter shares. -->
+    <plurals name="access_ui_stat_shared">
+        <item quantity="one">доступно</item>
+        <item quantity="few">доступно</item>
+        <item quantity="many">доступно</item>
+        <item quantity="other">доступно</item>
+    </plurals>
+    <!-- The label under the number of records a filter hides. -->
+    <plurals name="access_ui_stat_hidden">
+        <item quantity="one">скрыто</item>
+        <item quantity="few">скрыто</item>
+        <item quantity="many">скрыто</item>
+        <item quantity="other">скрыто</item>
+    </plurals>
+
+    <!-- Access level review: what an edit changes and whom it reaches -->
+    <!-- What a screen reader says for "Change" on a decision; %1$s is the decision, e.g. "name" or "Answer data". -->
+    <string name="access_review_change_description">Изменить: %1$s</string>
+    <string name="access_review_changes">Изменения</string>
+    <string name="access_review_no_changes">Изменений пока нет.</string>
+    <string name="access_review_affected">Затронуты</string>
+    <string name="access_review_no_connections">Этим уровнем доступа пока не пользуется ни одно подключение.</string>
+    <string name="access_review_affected_note">Подключённые агенты получат новые разрешения при обновлении. Переподключаться не нужно.</string>
+    <string name="access_review_integration_tag">Интеграция</string>
+
+    <!-- Access level decisions: permissions, data, new sources and release -->
+    <string name="access_decision_answer_required">Этой интеграции нужен Answer.</string>
+    <string name="access_decision_no_accounts">Нет подключённых аккаунтов. Подключите источник, прежде чем давать доступ к данным.</string>
+    <string name="access_decision_search_sources">Поиск источников</string>
+    <!-- %1$d accounts allowed out of %2$d. -->
+    <string name="access_decision_allowed_count">Разрешено: %1$d из %2$d</string>
+    <string name="access_decision_allow_all">Разрешить все</string>
+    <string name="access_decision_block_all">Запретить все</string>
+    <string name="access_decision_no_match">Нет источников по этому запросу.</string>
+    <!-- What a screen reader says for "Change" on an account; %1$s is the source, %2$s the capability (Answer, Direct). -->
+    <string name="access_decision_change_account">Изменить %1$s для %2$s</string>
+    <string name="access_decision_filters_locked">Сохранённые фильтры сейчас нельзя менять. Они действуют. Разрешение всё ещё можно отключить.</string>
+    <string name="access_decision_no_accounts_selected">Аккаунты не выбраны.</string>
+    <string name="access_decision_answer_and_direct">Answer и Direct</string>
+    <string name="access_decision_future_blocked">Блокировать новые источники</string>
+    <string name="access_decision_future_blocked_detail">Я разрешу каждый новый источник, когда буду готов.</string>
+    <string name="access_decision_future_allowed">Разрешать новые источники автоматически</string>
+    <string name="access_decision_future_allowed_detail">Новые источники будут включаться без дополнительного одобрения.</string>
+    <string name="access_decision_release_reviewed">Проверять ответы по политике конфиденциальности</string>
+    <string name="access_decision_release_reviewed_detail">Выбранная политика конфиденциальности проверяет каждый ответ перед выдачей.</string>
+    <string name="access_decision_no_policy">Нет опубликованной политики конфиденциальности. Опубликуйте её в разделе «Конфиденциальность» и вернитесь сюда. Выдача без проверки — отдельный вариант ниже.</string>
+    <string name="access_decision_policy_unpublished">Сохранённая политика конфиденциальности больше не опубликована. Она действует, пока вы не выберете другой способ выдачи.</string>
+    <string name="access_decision_read_policy">Прочитать политику</string>
+    <string name="access_decision_release_unreviewed">Выдавать без проверки конфиденциальности</string>
+    <string name="access_decision_release_unreviewed_detail">Агент видит только данные из разрешённых записей, но проверяющий конфиденциальности не проверяет ответ.</string>
+    <string name="access_decision_watches">Watch</string>
+    <string name="access_flow_question_watches">Могут ли агенты заводить Watch?</string>
+    <string name="access_flow_watch_approval_off">Без Watch</string>
+    <string name="access_flow_watch_approval_off_detail">Агенты не могут просить о постоянных оповещениях.</string>
+    <string name="access_decision_policy_choose_label">Выберите политику конфиденциальности</string>
+    <!-- What a screen reader says for the policy field; %1$s is the policy's name, or access_decision_policy_none. -->
+    <string name="access_decision_policy_field">Политика конфиденциальности: %1$s</string>
+    <string name="access_decision_policy_none">не выбрана</string>
+    <string name="access_decision_policy_placeholder">Выберите политику</string>
+
+    <!-- Access level flow: the question each step of the level editor asks -->
+    <string name="access_flow_question_overview">Что вы хотите изменить?</string>
+    <string name="access_flow_question_name">Как назвать этот уровень доступа?</string>
+    <string name="access_flow_question_permissions">Что разрешить этому подключению?</string>
+    <string name="access_flow_question_answer_data">Какие источники может использовать Answer?</string>
+    <string name="access_flow_question_direct_data">Какие источники может читать Direct?</string>
+    <string name="access_flow_question_future">Как быть с новыми источниками?</string>
+    <string name="access_flow_question_release">Как выдавать ответы?</string>
+    <string name="access_flow_question_review_create">Создать этот уровень доступа?</string>
+    <string name="access_flow_question_review_edit">Проверьте изменения</string>
+    <string name="access_flow_direct_subtitle">Direct позволяет агенту напрямую читать разрешённые исходные записи без проверки конфиденциальности, которую проходит Answer.</string>
+    <!-- Access level flow: what each capability allows -->
+    <string name="access_flow_answer_explanation">Задавать вопросы агенту Omnesis по разрешённым источникам. Политика конфиденциальности может проверять каждый ответ перед выдачей.</string>
+    <string name="access_flow_direct_explanation">Искать и читать исходные записи из разрешённых источников.</string>
+    <string name="access_flow_notes_explanation">Сохранять заметки через «Рассказать Omnesis». С каждой заметкой записывается имя агента. Это не даёт права читать имеющиеся заметки.</string>
+    <string name="access_flow_direct_warning">Direct не защищён политикой конфиденциальности.</string>
+    <!-- Access level flow: whether Direct reuses Answer's sources -->
+    <string name="access_flow_direct_same_as_answer">Те же источники и фильтры, что у Answer</string>
+    <string name="access_flow_direct_own_list">Выбрать другие источники</string>
+    <!-- Access level flow: watches on the release step -->
+    <string name="access_flow_watches_detail">Watch сообщает агенту, когда что-то происходит. Выберите, кто одобряет каждый Watch.</string>
+    <string name="access_flow_watches_blocked_detail">Чтобы разрешить Watch, дайте Answer доступ ко всем источникам без фильтров и разрешайте новые источники автоматически.</string>
+    <string name="access_flow_watch_approval_policy">По политике конфиденциальности</string>
+    <string name="access_flow_watch_approval_policy_detail">Каждый Watch проверяется как ответ: политика разрешает его, отклоняет или спрашивает вас.</string>
+    <string name="access_flow_watch_approval_ask">Спрашивать меня о каждом Watch</string>
+    <string name="access_flow_watch_approval_ask_detail">Ничего из созданного агентом не начинает следить без вашего одобрения.</string>
+    <string name="access_flow_question_agent_app">Одобрение из приложения агента</string>
+    <string name="access_flow_agent_app_detail">Одобрить всегда можно в приложении Omnesis, на портале или через ваш webhook.</string>
+    <string name="access_flow_agent_app_cards">Карточки в чат-приложениях</string>
+    <string name="access_flow_agent_app_cards_detail">Для приложений, умеющих показывать карточки, например ChatGPT и Claude.</string>
+    <string name="access_flow_agent_app_terminal">Вопросы в терминале</string>
+    <string name="access_flow_agent_app_terminal_detail">Для терминальных агентов с такой поддержкой, например Claude Code. Агент ждёт, пока вы там не ответите.</string>
+    <string name="access_flow_agent_app_show">Что показывать</string>
+    <string name="access_flow_agent_app_show_answer">Ответ с кнопками «передать» и «не передавать»</string>
+    <string name="access_flow_agent_app_show_link">Ссылку для проверки и одобрения ответа в Omnesis</string>
+    <!-- Access level flow: the name field -->
+    <string name="access_flow_level_name_label">Название уровня доступа</string>
+    <!-- Access level editor -->
+    <string name="access_editor_edit_title">Изменить уровень доступа</string>
+    <string name="access_editor_caption_fallback">Уровень доступа</string>
+    <string name="access_editor_review_changes">Проверить изменения</string>
+    <string name="access_editor_retry_save">Повторить сохранение</string>
+    <string name="access_editor_create">Создать уровень доступа</string>
+    <string name="access_editor_save_changes">Сохранить изменения</string>
+    <string name="access_editor_conflict">Этот уровень доступа изменён в другом месте. Ваши изменения сохранены. Перед сохранением загрузите последнюю версию.</string>
+    <string name="access_editor_conflict_reload">Загрузить последнюю версию и отменить мои изменения</string>
+    <string name="access_editor_restore_answer">Вернуть Answer</string>
+    <string name="access_editor_retry_after_moving">Сохранить после переноса интеграций</string>
+    <string name="access_editor_discard_title">Отменить изменения?</string>
+    <string name="access_editor_discard_body">Сохранённый уровень доступа не изменится.</string>
+    <string name="access_editor_discard_confirm">Отменить изменения</string>
+    <string name="access_editor_discard_keep">Продолжить правку</string>
+
+    <!-- Access filter editor: title, steps and choices -->
+    <string name="access_filter_title">Фильтр: %1$s</string>
+    <string name="access_filter_question_mode">Чем делиться?</string>
+    <string name="access_filter_question_review">Проверьте фильтр</string>
+    <string name="access_filter_question_choose">Выберите подходящее содержимое</string>
+    <string name="access_filter_apply">Применить фильтр</string>
+    <string name="access_filter_review">Проверить фильтр</string>
+    <string name="access_filter_mode_all_detail">Разрешить всё содержимое этого аккаунта.</string>
+    <string name="access_filter_mode_only">Только подходящее</string>
+    <string name="access_filter_mode_only_detail">Далее выберите фильтры, определяющие, чем делиться.</string>
+    <string name="access_filter_mode_except">Всё, кроме подходящего</string>
+    <string name="access_filter_mode_except_detail">Далее выберите фильтры, определяющие, чем никогда не делиться.</string>
+    <string name="access_filter_uneditable">Этот фильтр использует настройки, которые редактор изменить не может. Он действует в сохранённом виде.</string>
+    <string name="access_filter_editing_off">Редактирование фильтров источников отключено в Omnesis Lab. Сохранённый фильтр действует и показан здесь.</string>
+
+    <!-- Access filter editor: selected items, counts and the result -->
+    <string name="access_filter_selected_title">Выбранные фильтры</string>
+    <plurals name="access_filter_selected_count">
+        <item quantity="one">Выбрано: %1$d</item>
+        <item quantity="few">Выбрано: %1$d</item>
+        <item quantity="many">Выбрано: %1$d</item>
+        <item quantity="other">Выбрано: %1$d</item>
+    </plurals>
+    <string name="access_filter_view_selected">Показать выбранное</string>
+    <string name="access_filter_nothing_selected">Ничего не выбрано.</string>
+    <string name="access_filter_none_left">Фильтров не осталось. После применения будет доступно всё содержимое аккаунта.</string>
+    <plurals name="access_filter_limit">
+        <item quantity="one">Фильтр может включать не более %1$d элемента.</item>
+        <item quantity="few">Фильтр может включать не более %1$d элементов.</item>
+        <item quantity="many">Фильтр может включать не более %1$d элементов.</item>
+        <item quantity="other">Фильтр может включать не более %1$d элементов.</item>
+    </plurals>
+    <string name="access_filter_remove">Убрать</string>
+    <string name="access_filter_remove_item">Убрать %1$s</string>
+    <string name="access_filter_result">Результат</string>
+    <string name="access_filter_counting">Подсчёт…</string>
+    <string name="access_filter_counts_unavailable">Не удалось загрузить количество.</string>
+    <!-- %1$s is the number of records shared, %2$s the number hidden, both already formatted. -->
+    <string name="access_filter_counts_line">Доступно: %1$s · скрыто: %2$s</string>
+
+    <!-- Access filter editor: a saved filter it cannot author, rule by rule -->
+    <string name="access_filter_saved_rules">Сохранённые правила</string>
+    <string name="access_filter_saved_rule_share">Передавать подходящие записи</string>
+    <string name="access_filter_saved_rule_hide">Скрывать подходящие записи</string>
+    <!-- %1$s is the rule's stored action, as the gateway names it. -->
+    <string name="access_filter_saved_rule_other">%1$s: подходящие записи</string>
+    <!-- %1$s is what the filter does with records no rule matches, as the gateway names it. -->
+    <string name="access_filter_saved_rule_otherwise">Иначе: %1$s</string>
+
+    <!-- Access filter picker: choices, folders and fields -->
+    <!-- %1$s is the provider's name for one entry of the field, such as "folder". -->
+    <string name="access_filter_select_this">Выбрать: %1$s</string>
+    <string name="access_filter_select_this_device">Выбрать это устройство</string>
+    <!-- %1$s is the provider's plural name for the field's entries, such as "folders". -->
+    <string name="access_filter_choices_empty">Здесь пусто: %1$s.</string>
+    <string name="access_filter_choices_no_match">Ничего не найдено: %1$s.</string>
+    <string name="access_filter_load_more">Загрузить ещё</string>
+    <string name="access_filter_open">Открыть %1$s</string>
+    <string name="access_filter_location">Расположение</string>
+    <string name="access_filter_location_current">Текущее расположение: %1$s</string>
+    <string name="access_filter_location_go_up">Вверх к %1$s</string>
+    <!-- %1$s lists the first three addresses, %2$d is how many more there are. -->
+    <plurals name="access_filter_addresses_and_more">
+        <item quantity="one">%1$s и ещё %2$d</item>
+        <item quantity="few">%1$s и ещё %2$d</item>
+        <item quantity="many">%1$s и ещё %2$d</item>
+        <item quantity="other">%1$s и ещё %2$d</item>
+    </plurals>
+    <string name="access_filter_field_unavailable">Эта версия Omnesis пока не может использовать этот фильтр.</string>
+    <string name="access_filter_wait">Синхронизируйте аккаунт заново, чтобы фильтровать его содержимое. Это может занять часы или дни.</string>
+    <string name="access_filter_preparation">Подготовить фильтры</string>
+    <string name="access_filter_start">Начать синхронизацию</string>
+    <string name="access_filter_duration">Весь аккаунт будет прочитан заново; это может занять часы или дни. Поиск остаётся доступным. Можно закрыть экран и вернуться позже.</string>
+    <string name="access_filter_saved_kept">Сохранённый фильтр действует, пока вы его не измените.</string>
+    <string name="access_filter_remove_warning">Выбор «Всё содержимое» удаляет сохранённый фильтр.</string>
+    <!-- %1$s is the source's name, such as Gmail. -->
+    <string name="access_filter_resync">Синхронизировать заново: %1$s</string>
+    <string name="access_filter_resyncing">Повторная синхронизация: %1$s…</string>
+    <string name="access_filter_resync_unavailable">Этот gateway не может синхронизировать этот аккаунт заново на месте. Синхронизация не начата.</string>
+    <string name="access_filter_refresh">Обновить</string>
+    <string name="access_filter_resync_failed">Не удалось начать повторную синхронизацию. Попробуйте ещё раз.</string>
+
+    <!-- Access filter picker: adding a typed address -->
+    <string name="access_filter_add_address">Добавить адрес</string>
+    <string name="access_filter_add_email">Добавить email</string>
+    <string name="access_filter_add_domain">Добавить домен</string>
+    <string name="access_filter_add_phone">Добавить номер телефона</string>
+    <string name="access_filter_add_email_domain">Добавить email или домен</string>
+    <string name="access_filter_add_email_phone">Добавить email или телефон</string>
+    <string name="access_filter_add_domain_phone">Добавить домен или телефон</string>
+    <string name="access_filter_add_email_domain_phone">Добавить email, домен или телефон</string>
+    <string name="access_filter_address_phone">Номер телефона</string>
+    <string name="access_filter_address_email">Адрес email</string>
+    <string name="access_filter_address_domain">Почтовый домен</string>
+    <string name="access_filter_address_other">Адрес</string>
+    <string name="access_filter_address_add">Добавить</string>
+    <string name="access_filter_address_phone_hint">Укажите международный код страны.</string>
+    <string name="access_filter_address_exact_hint">Будет добавлено только это значение.</string>
+    <string name="access_filter_address_invalid">Введите корректный адрес.</string>
+    <string name="access_filter_address_already_selected">Это уже выбрано.</string>
+
+    <!-- Access authorization: approving an agent's connection request -->
+    <string name="access_auth_title_completion">Авторизация</string>
+    <string name="access_auth_title_connect">Подключить агента</string>
+    <string name="access_auth_code_heading">Введите код, показанный приложением, которое хочет подключиться.</string>
+    <string name="access_auth_code_explainer">В уведомлении нет деталей запроса. Omnesis покажет, кто подключается, только после того как этот телефон проверит код.</string>
+    <string name="access_auth_code_label">Код авторизации</string>
+    <string name="access_auth_client_name_label">Имя клиента, указанное им самим</string>
+    <!-- A wizard step chip read aloud: the step's name, then its state. -->
+    <string name="access_auth_step_description">%1$s, %2$s</string>
+    <string name="access_auth_step_state_completed">Пройден</string>
+    <string name="access_auth_step_state_current">Текущий шаг</string>
+    <string name="access_auth_step_state_not_started">Не начат</string>
+    <string name="access_auth_filters_unavailable">Новый доступ с фильтрами недоступен. Выберите имеющийся уровень или измените разрешённые возможности.</string>
+    <string name="access_auth_back_note">Если вернуться, запрос останется в ожидании, пока не истечёт. Код можно ввести снова.</string>
+    <string name="access_auth_action_deny">Отклонить</string>
+    <string name="access_auth_action_allow">Разрешить доступ</string>
+    <!-- Access authorization: the Review step -->
+    <string name="access_auth_review_title">Проверьте доступ</string>
+    <string name="access_auth_review_row_connection">Подключение</string>
+    <string name="access_auth_review_row_level">Уровень доступа</string>
+    <string name="access_auth_review_row_replaces">Заменяет</string>
+    <!-- An access level this approval creates. %1$s is the level's name. -->
+    <string name="access_auth_review_new_level">%1$s (новый)</string>
+    <!-- %1$s is the name of the connection being replaced. -->
+    <string name="access_auth_review_replaces_value">Текущий вход: %1$s</string>
+    <string name="access_auth_review_footnote">Доступ можно изменить или отозвать позже: «Настройки → Доступ» на портале Omnesis.</string>
+    <!-- Access authorization: the privacy policy sheet -->
+    <string name="access_auth_policy_sheet_untitled">Политика конфиденциальности</string>
+    <string name="access_auth_policy_sheet_note">Ответы этому агенту проверяются по этой политике перед выдачей.</string>
+    <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
+    <string name="access_auth_completion_approved_title">Доступ предоставлен</string>
+    <string name="access_auth_completion_denied_title">Запрос отклонён</string>
+    <string name="access_auth_completion_approved_named">%1$s теперь может завершить подключение.</string>
+    <string name="access_auth_completion_approved_unnamed">Запрашивающее приложение теперь может завершить подключение.</string>
+    <string name="access_auth_completion_denied_named">%1$s: доступ не предоставлен.</string>
+    <string name="access_auth_completion_denied_unnamed">Запрашивающему приложению доступ не предоставлен.</string>
+
+    <!-- Access authorization: the Connection step -->
+    <string name="access_connect_name_heading">Название подключения</string>
+    <string name="access_connect_level_heading">Уровень доступа</string>
+    <string name="access_connect_level_explanation">Подключения с одним уровнем доступа имеют общие разрешения.</string>
+    <string name="access_connect_suggested">Рекомендуется</string>
+    <!-- %1$s is the name of a connection already using the suggested level. -->
+    <string name="access_connect_level_used_by">Этот уровень доступа использует %1$s.</string>
+    <string name="access_connect_switch_to_replace">Входите снова? Заменить подключение</string>
+    <string name="access_connect_replace_heading">Заменить подключение</string>
+    <string name="access_connect_replace_explanation">Новый вход получит название и уровень доступа выбранного подключения. Старый вход перестанет работать.</string>
+    <!-- %1$s is an access level's name. -->
+    <string name="access_connect_level_line">Уровень доступа: %1$s</string>
+    <string name="access_connect_already_on_device">На этом устройстве уже подключено.</string>
+    <string name="access_connect_switch_to_new">Подключить как новое</string>
+    <string name="access_connect_count_none">Нет подключений</string>
+    <plurals name="access_connect_count">
+        <item quantity="one">%1$d подключение</item>
+        <item quantity="few">%1$d подключения</item>
+        <item quantity="many">%1$d подключений</item>
+        <item quantity="other">%1$d подключения</item>
+    </plurals>
+    <plurals name="access_connect_shared_level_footnote">
+        <item quantity="one">Используется ещё %1$d подключением. Изменение этого уровня доступа затронет их все.</item>
+        <item quantity="few">Используется ещё %1$d подключениями. Изменение этого уровня доступа затронет их все.</item>
+        <item quantity="many">Используется ещё %1$d подключениями. Изменение этого уровня доступа затронет их все.</item>
+        <item quantity="other">Используется ещё %1$d подключениями. Изменение этого уровня доступа затронет их все.</item>
+    </plurals>
+    <!-- Document: who can read it, and the owner's filter details -->
+    <string name="document_access_title">Кто может это читать?</string>
+    <string name="document_preview_loading">Загрузка документа…</string>
+    <string name="document_preview_unavailable">Предпросмотр недоступен</string>
+    <string name="document_connections_loading">Загрузка подключений…</string>
+    <string name="document_access_checking">Проверяем каждый уровень доступа…</string>
+    <string name="document_access_unreadable">Не удалось загрузить страницу. Попробуйте ещё раз.</string>
+    <string name="document_access_no_levels">Уровней доступа нет, поэтому ни один агент не может прочитать этот документ.</string>
+    <string name="document_access_no_connections">Нет подключений</string>
+    <string name="document_access_can_read">Может читать</string>
+    <string name="document_access_cannot_read">Не может читать</string>
+    <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
+    <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="document_filter_details_title">Сведения о фильтре</string>
+    <string name="document_filter_none">Нет</string>
+    <string name="document_filter_not_recorded">Не записано</string>
+    <string name="document_filter_source_version">Версия источника</string>
+    <string name="watch_instruction_change_title">%1$s хочет изменить то, что происходит при срабатывании этого Watch</string>
+    <string name="watch_instruction_change_agent">Агент</string>
+    <string name="watch_instruction_change_lede">Пока вы не одобрите, при срабатываниях действуют текущие инструкции.</string>
+    <string name="watch_instruction_change_lede_asked">Запрошено %1$s. Пока вы не одобрите, при срабатываниях действуют текущие инструкции.</string>
+    <string name="watch_instruction_change_now">Сейчас</string>
+    <string name="watch_instruction_change_proposed">Предлагается</string>
+    <string name="watch_instruction_change_none">Нет инструкций.</string>
+    <string name="watch_instruction_change_removal">Удалить инструкции.</string>
+    <string name="watch_instruction_change_portal_only">Ваш gateway принимает это решение только в веб-портале. Откройте там этот Watch, чтобы решить.</string>
+    <string name="watch_instruction_change_open_portal">Открыть на портале</string>
+    <string name="watch_instruction_change_passkey_hint">Одобрение открывает страницу вашего gateway, где вы подтверждаете его passkey.</string>
+    <string name="watch_instruction_change_approve_passkey">Одобрить с passkey</string>
+    <string name="watch_instruction_change_approve">Одобрить изменение</string>
+    <string name="watch_instruction_change_keep">Оставить текущие</string>
+    <string name="watch_instruction_change_approved">Одобрено. Теперь при срабатываниях действуют новые инструкции.</string>
+    <string name="watch_instruction_change_kept">Оставлены текущие инструкции. Изменение агента отклонено.</string>
+    <string name="watch_instruction_change_already_decided">Решение по этому изменению уже принято.</string>
+    <string name="watch_instruction_change_superseded">С тех пор агент запросил другое изменение. Вот что ждёт сейчас.</string>
+    <string name="watch_instruction_change_not_saved">Не удалось сохранить ваше решение. Обновите и попробуйте ещё раз.</string>
+    <string name="privacy_watch_instruction_change_title">%1$s хочет изменить то, что делает Watch при срабатывании</string>
+    <string name="privacy_watch_waiting_for_you">Ждёт вас</string>
+    <plurals name="privacy_watches_waiting">
+        <item quantity="one">%d Watch ждёт вас</item>
+        <item quantity="few">%d Watch ждут вас</item>
+        <item quantity="many">%d Watch ждут вас</item>
+        <item quantity="other">%d Watch ждут вас</item>
+    </plurals>
+
+    <!-- A Claude task an agent supplied as its watch's destination, waiting on an approved watch. -->
+    <string name="privacy_watch_task_waiting">Ждёт вашего подтверждения. До этого ничего не получает.</string>
+    <string name="privacy_live_transcript_waiting">Ждём первый шаг…</string>
+    <string name="privacy_watch_task_confirm">Подтвердить задачу</string>
+    <string name="privacy_watch_task_remove">Удалить</string>
+    <string name="privacy_watch_task_cancel">Отмена</string>
+    <string name="privacy_watch_task_remove_title">Удалить эту задачу Claude?</string>
+    <string name="privacy_watch_task_remove_message">Watch продолжит работать, но его срабатывания больше не будут доходить до этой задачи.</string>
+    <string name="privacy_watch_task_removed">Задача удалена. Срабатывания Watch до неё больше не доходят.</string>
+    <string name="privacy_watch_task_failed">Не удалось сохранить ваше решение. Обновите и попробуйте ещё раз.</string>
+    <string name="privacy_watch_task_portal_only">Ваш gateway подтверждает эту задачу только в веб-портале. Откройте там Watch, чтобы подтвердить.</string>
+    <string name="privacy_watch_task_open_portal">Открыть на портале</string>
+    <string name="cloud_account_closed_title">У вас уже есть аккаунт Omnesis?</string>
+    <string name="cloud_account_signup_closed">Регистрация аккаунтов Omnesis пока закрыта. Следите за новостями на omnesis.dev.</string>
+    <string name="cloud_account_signup_invite_only">Аккаунты Omnesis пока только по приглашению: для создания нужна ссылка-приглашение. Чтобы создать аккаунт по приглашению, откройте портал на вашем gateway.</string>
+    <string name="watches_section_needs_approval">Нужно одобрение</string>
+    <string name="watches_section_compiling">Компилируются</string>
+    <string name="watch_status_needs_approval">Нужно одобрение</string>
+    <string name="watch_status_change_needs_approval">Изменение ждёт одобрения</string>
+    <string name="watch_status_compiling">Компилируется</string>
+    <string name="watch_request_asked_by">Запросил: %1$s</string>
+    <string name="watch_compiling_asked">%1$s: запрошен Watch</string>
+    <string name="watch_compiling_for_seconds">Компиляция: %1$d с</string>
+    <string name="watch_compiling_for_minutes">Компиляция: %1$d мин %2$d с</string>
+    <string name="watch_row_firings_one">%1$s · срабатываний: %2$d</string>
+    <string name="watch_row_firings_many">%1$s · срабатываний: %2$d</string>
+    <string name="watch_pending_line">Этот Watch ждёт вашего одобрения.</string>
+    <string name="watch_review_request">Проверить запрос</string>
+    <string name="watch_request_you_approved">Вы одобрили этот запрос Watch.</string>
+    <string name="watch_request_you_denied">Вы отклонили этот запрос Watch.</string>
+    <string name="watch_request_hook_approved">Ваш сервис одобрения одобрил этот запрос Watch.</string>
+    <string name="watch_request_hook_denied">Ваш сервис одобрения отклонил этот запрос Watch.</string>
+    <string name="watch_request_policy_approved">Ваша политика конфиденциальности одобрила этот запрос Watch.</string>
+    <string name="watch_request_policy_denied">Ваша политика конфиденциальности отклонила этот запрос Watch.</string>
+    <string name="watch_request_expired">Запрос Watch истёк раньше, чем вы приняли решение.</string>
+    <string name="watch_compile_asked_by">Запросил: %1$s</string>
+    <string name="watch_compile_status">Компиляция…</string>
+    <string name="watch_compile_refused">Не скомпилирован</string>
+    <string name="watch_compile_asked_heading">Что запрошено</string>
+    <string name="watch_compile_transcript_heading">Компиляция</string>
+    <string name="watch_compile_transcript_heading_refused">Как шла компиляция</string>
+    <string name="watch_compile_no_transcript">Omnesis превращает запрос в Watch. Страница обновится, когда всё будет готово.</string>
+    <string name="watch_compile_no_transcript_refused">Протокол компилятора больше не хранится.</string>
+    <string name="watch_compile_starting">Запуск компилятора…</string>
+    <string name="watch_compile_working">Работаем…</string>
+    <string name="watch_compile_truncated">Ранние шаги не показаны.</string>
+    <string name="watch_compile_kind_request">Запрос</string>
+    <string name="watch_compile_kind_feedback">Проверка</string>
+    <string name="watch_compile_kind_reply">Компилятор</string>
+    <string name="watch_compile_kind_thinking">Размышления</string>
+    <string name="watch_compile_kind_tool_call">Инструмент</string>
+    <string name="watch_compile_kind_tool_result">Результат</string>
+    <string name="watch_compile_kind_error">Ошибка</string>
+    <string name="watch_compiling_queued_ahead">В очереди · впереди: %1$d</string>
+    <string name="watch_compiling_queued_next">В очереди · следующий</string>
+    <string name="watch_compile_queued_ahead">Ждём свободного места для компиляции · впереди: %1$d</string>
+    <string name="watch_compile_queued_next">Ждём свободного места для компиляции · следующий</string>
+    <string name="watch_compile_model">Компилятор: %1$s</string>
+    <string name="watch_not_compiled_refused">%1$s: запрос Watch не удалось скомпилировать</string>
+    <string name="watch_not_compiled_failed">%1$s: ошибка компиляции запроса Watch</string>
+    <string name="watch_not_compiled_fallback">Компилятор не создал Watch.</string>
+    <string name="watch_compile_why_heading">Почему не удалось скомпилировать</string>
+    <plurals name="access_filter_unchecked_count">
+        <item quantity="one">%1$s запись нельзя проверить, она скрыта.</item>
+        <item quantity="few">%1$s записи нельзя проверить, они скрыты.</item>
+        <item quantity="many">%1$s записей нельзя проверить, они скрыты.</item>
+        <item quantity="other">%1$s записи нельзя проверить, они скрыты.</item>
+    </plurals>
+    <plurals name="access_filter_preview_older">
+        <item quantity="one">У %1$s записи нет актуальных данных для этого фильтра, поэтому агенты её не видят.</item>
+        <item quantity="few">У %1$s записей нет актуальных данных для этого фильтра, поэтому агенты их не видят.</item>
+        <item quantity="many">У %1$s записей нет актуальных данных для этого фильтра, поэтому агенты их не видят.</item>
+        <item quantity="other">У %1$s записи нет актуальных данных для этого фильтра, поэтому агенты их не видят.</item>
+    </plurals>
+    <plurals name="access_filter_preview_unmatched">
+        <item quantity="one">Omnesis не может определить, подходит ли %1$s запись под фильтр, поэтому она скрыта.</item>
+        <item quantity="few">Omnesis не может определить, подходят ли %1$s записи под фильтр, поэтому они скрыты.</item>
+        <item quantity="many">Omnesis не может определить, подходят ли %1$s записей под фильтр, поэтому они скрыты.</item>
+        <item quantity="other">Omnesis не может определить, подходят ли %1$s записи под фильтр, поэтому они скрыты.</item>
+    </plurals>
+    <string name="access_filter_coverage">Что охватывает эта синхронизация?</string>
+    <string name="access_filter_hide_coverage">Скрыть сведения о синхронизации</string>
+    <string name="access_filter_inspect">Посмотреть скрытые записи</string>
+    <string name="access_filter_unchecked_title">Скрытые записи</string>
+    <string name="access_filter_unchecked_older">Устаревшие данные фильтра</string>
+    <string name="access_filter_unchecked_unknown">Нет данных для фильтра</string>
+    <string name="access_filter_unchecked_empty">Непроверенных записей не осталось.</string>
+    <string name="access_filter_repair_required">В этом сохранённом фильтре есть идентификаторы, которые этот gateway не может прочитать. Его записи остаются скрытыми. Перед сохранением удалите или замените затронутые значения.</string>
+    <string name="access_filter_pairing_changed">Сопряжение с gateway изменилось. Закройте это окно и снова откройте «Доступ».</string>
+    <string name="watch_task_ask">Подключение, через которое Claude может спрашивать о срабатываниях</string>
+    <string name="watch_task_default">Подключение этого Watch</string>
+    <string name="watch_task_waiting">Проверить задачу</string>
+    <string name="watch_task_retry">Не удалось загрузить задачу Claude. Повторить</string>
+    <string name="watch_task_request">%1$s хочет отправлять оповещения в задачу Claude</string>
+    <string name="watch_audit">Аудит</string>
+    <string name="watch_audit_title">Аудит Watch</string>
+
+    <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="document_content_title">Содержимое</string>
+    <string name="document_item_you">Вы</string>
+    <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
+    <string name="document_item_automated">Автоматически</string>
+    <string name="document_item_edited">Изменено</string>
+    <string name="document_item_mentions_you">Упоминает вас</string>
+    <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
+    <string name="document_item_open_person">Открыть %1$s</string>
+    <!-- %1$s is a person's name. -->
+    <string name="document_item_reply_to">В ответ: %1$s</string>
+    <!-- %1$s is a person's name, %2$s a document's title. -->
+    <string name="document_item_reply_to_in_document">В ответ: %1$s в %2$s</string>
+    <!-- "In reply to an earlier …", one per word a source may call one item; "entry" also stands for a source that names none, or a word not listed here. -->
+    <string name="document_item_reply_to_earlier_message">В ответ на предыдущее сообщение</string>
+    <string name="document_item_reply_to_earlier_call">В ответ на предыдущий звонок</string>
+    <string name="document_item_reply_to_earlier_voicemail">В ответ на предыдущее голосовое сообщение</string>
+    <string name="document_item_reply_to_earlier_turn">В ответ на предыдущую реплику</string>
+    <string name="document_item_reply_to_earlier_comment">В ответ на предыдущий комментарий</string>
+    <string name="document_item_reply_to_earlier_entry">В ответ на предыдущую запись</string>
+    <!-- The same, for an item in another document; %1$s is that document's title. -->
+    <string name="document_item_reply_to_earlier_in_document_message">В ответ на предыдущее сообщение в %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_call">В ответ на предыдущий звонок в %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_voicemail">В ответ на предыдущее голосовое сообщение в %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_turn">В ответ на предыдущую реплику в %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_comment">В ответ на предыдущий комментарий в %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_entry">В ответ на предыдущую запись в %1$s</string>
+    <!-- %1$s is one of the "In reply to an earlier …" labels, for an item that cannot be opened from here. -->
+    <string name="document_item_reply_unavailable">%1$s (здесь недоступно)</string>
+    <!-- What a screen reader says tapping a reply label does. -->
+    <string name="document_item_reply_show">Показать, на что это ответ</string>
+    <!-- An item's date and time: %1$s is the date, %2$s the time. -->
+    <string name="document_item_date_time">%1$s, %2$s</string>
+    <string name="document_item_reply_open">Открыть документ</string>
+    <!-- A document too long for one is split into parts; %1$d is this part, %2$d how many there are. -->
+    <string name="document_part_of">Часть %1$d из %2$d</string>
+    <string name="document_part_previous">Предыдущая часть</string>
+    <string name="document_part_next">Следующая часть</string>
+</resources>
