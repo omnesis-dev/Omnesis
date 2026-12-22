@@ -193,7 +193,7 @@ export class RemovalScreen extends Screen {
     const { words } = this.#app;
     if (this.#joined) {
       return erase
-        ? `This permanently erases local Omnesis data and saved connections from ${words.thisComputer}. Your library on the other computer and your original files stay intact.`
+        ? `This permanently erases local Omnesis data and saved connections from ${words.thisComputer}. Your library on the other computer and your original files stay intact. ${words.ThisComputer} stays in your library’s Devices list until you remove it there.`
         : `Saved connections and local data stay on ${words.thisComputer}. Your library on the other computer stays intact.`;
     }
     return erase

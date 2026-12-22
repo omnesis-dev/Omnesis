@@ -655,6 +655,10 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         view.SetWrapMode(Gtk.WrapMode.WordChar);
         view.SetAcceptsTab(false);
         view.AddCssClass("omn-composer-text");
+        view.SetTopMargin(7);
+        view.SetBottomMargin(7);
+        view.SetLeftMargin(8);
+        view.SetRightMargin(8);
         placeholder.SetXalign(0);
         placeholder.SetYalign(0);
         placeholder.SetCanTarget(false);
@@ -670,13 +674,8 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         keys.OnKeyPressed += (_, key) => Pressed(keys, key.Keyval, key.State);
         view.AddController(keys);
 
-        Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
-        scroller.SetPolicy(Gtk.PolicyType.Never, Gtk.PolicyType.Automatic);
-        scroller.SetPropagateNaturalHeight(true);
-        scroller.SetMaxContentHeight(220);
-        scroller.SetChild(view);
         Gtk.Overlay overlay = Gtk.Overlay.New();
-        overlay.SetChild(scroller);
+        overlay.SetChild(TextLayout.Scroll(view, minimumHeight: -1, maximumHeight: 220));
         overlay.AddOverlay(placeholder);
         return overlay;
     }

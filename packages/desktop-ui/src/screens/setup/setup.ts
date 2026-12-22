@@ -125,7 +125,8 @@ class SetupScreen extends Screen {
       return failure && failure !== state.message ? "failure" : "pairingRepair";
     // On the first pages the choice stays readable and a failure sits above it.
     const first = state.phase === "welcome" || state.phase === "chooseHome";
-    if (failure && !first && state.phase !== "error") return "failure";
+    const saysWhy = first || state.phase === "error" || state.pendingSignIn;
+    if (failure && !saysWhy) return "failure";
     if (this.#joining && first) return "join";
     switch (state.phase) {
       case "welcome":
@@ -719,12 +720,22 @@ class SetupScreen extends Screen {
     if (state.pendingSignIn) {
       return {
         title: `Finish connecting ${words.thisComputer}`,
-        body: ui.text({
-          text:
-            state.pendingSignIn === "collector"
-              ? `You’ve approved access to your library. Sign in once more to collect from ${words.thisComputer}.`
-              : `Sign in to finish connecting ${words.thisComputer} to your library.`,
-        }),
+        body: [
+          session.failure &&
+            ui.statusCard({
+              name: "library-sign-in-failure",
+              kind: "attention",
+              title: session.failure,
+              message:
+                "Make sure the computer that keeps your library is on and online, then continue.",
+            }),
+          ui.text({
+            text:
+              state.pendingSignIn === "collector"
+                ? `You’ve approved access to your library. Sign in once more to collect from ${words.thisComputer}.`
+                : `Sign in to finish connecting ${words.thisComputer} to your library.`,
+          }),
+        ],
         buttons: this.#primary("resume-library-sign-in", "Continue Sign-in", () =>
           session.command("connect", { intent: "existing" }),
         ),
