@@ -173,6 +173,7 @@ internal abstract class SidebarRowView<TProps> : GtkView<TProps>
         label.SetXalign(0);
         label.SetHexpand(true);
         label.SetEllipsize(Pango.EllipsizeMode.End);
+        label.TellWhenCut();
         return label;
     }
 }
@@ -339,7 +340,6 @@ internal sealed class ConversationItemView : SidebarRowView<ConversationItemProp
     public override void Update(ConversationItemProps props, PropertyChanges changes)
     {
         title.SetText(props.Title);
-        Row.SetTooltipText(props.Title);
         title.SetClass("heading", props.Unread == true);
         unread.SetVisible(props.Unread == true);
         pin.SetVisible(props.Pinned == true);

@@ -189,11 +189,9 @@ internal sealed class PageView : GtkView<PageProps>
                 PageWidth.Wide => WideWidth + Margins,
                 PageWidth.Full => int.MaxValue,
             };
-            foreach (Adw.Clamp limit in new[] { clamp, footerClamp })
-            {
-                limit.SetMaximumSize(width);
-                limit.SetTighteningThreshold(width);
-            }
+            Limit(clamp, width);
+            // What is written or decided below a page is never wider than what people read above it.
+            Limit(footerClamp, Math.Min(width, ReadingWidth + Margins));
         }
 
         if (scrolls != scrolling) SetScrolling(scrolling);
@@ -207,6 +205,12 @@ internal sealed class PageView : GtkView<PageProps>
         Slots.Footer => footer,
         _ => base.Slot(name),
     };
+
+    private static void Limit(Adw.Clamp clamp, int width)
+    {
+        clamp.SetMaximumSize(width);
+        clamp.SetTighteningThreshold(width);
+    }
 
     private void SetScrolling(bool scrolling)
     {

@@ -337,7 +337,7 @@ internal sealed class TileView : GtkView<TileProps>
     public TileView(TileEvents events, Kit kit)
     {
         this.events = events;
-        icon = new IconImage(kit.Assets, kit.Appearance, 24, 40);
+        icon = new IconImage(kit.Assets, kit.Appearance, 24, 40, alwaysBadge: true);
         AtEnd(icon.Dispose);
         content.AddCssClass("omn-tile");
         surface = new Surface(content, events.Activate);
@@ -357,6 +357,7 @@ internal sealed class TileView : GtkView<TileProps>
         {
             label.SetWrap(true);
             label.SetWrapMode(Pango.WrapMode.WordChar);
+            label.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
             label.SetLines(2);
             label.SetEllipsize(Pango.EllipsizeMode.End);
         }
@@ -380,7 +381,7 @@ internal sealed class TileView : GtkView<TileProps>
     {
         bool centred = props.Square == true;
         Gtk.Align across = centred ? Gtk.Align.Center : Gtk.Align.Start;
-                foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
+        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
         foreach (Gtk.Label label in new[] { title, detail })
         {
             label.SetJustify(centred ? Gtk.Justification.Center : Gtk.Justification.Left);

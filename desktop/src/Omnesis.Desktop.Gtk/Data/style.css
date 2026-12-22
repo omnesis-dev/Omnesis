@@ -101,7 +101,7 @@ modelbutton.omn-destructive-item {
 }
 
 .omn-section-header {
-  padding: 6px 12px 0 18px;
+  padding: 6px 12px 0 14px;
 }
 
 .omn-section-search {
@@ -125,7 +125,7 @@ modelbutton.omn-destructive-item {
 }
 
 .omn-section-children > label {
-  padding: 6px 18px;
+  padding: 6px 14px;
 }
 
 .omn-conversation menubutton > button {
@@ -164,7 +164,7 @@ row:focus-within .omn-on-hover,
 }
 
 .omn-page-footer {
-  padding: 0 18px 18px;
+  padding: 12px 18px 18px;
 }
 
 .omn-side-pane {
@@ -220,6 +220,16 @@ button.omn-surface:active {
 
 .omn-card-padding {
   padding: 16px;
+}
+
+/* A card is already a surface: what is written in it needs no second one. */
+.omn-card-padding list.boxed-list {
+  background: none;
+  box-shadow: none;
+}
+
+.omn-card-padding .omn-paragraph-row {
+  padding: 0;
 }
 
 .card.omn-chosen {
@@ -371,6 +381,12 @@ row.omn-text-row > box > box.header > .suffixes {
 
 .omn-paragraph-row {
   padding: 10px 12px;
+}
+
+/* Text to read can be selected, but nothing can be typed at a cursor in it. */
+label,
+textview.omn-paragraph > text {
+  caret-color: transparent;
 }
 
 textview.omn-paragraph,

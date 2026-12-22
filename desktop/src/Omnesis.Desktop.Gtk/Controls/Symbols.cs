@@ -177,6 +177,18 @@ internal static class Tones
         if (chosen is not null) widget.AddCssClass(chosen);
     }
 
+    /// <summary>Shows the whole text in a tooltip, but only while the label has no room for it.</summary>
+    public static void TellWhenCut(this Gtk.Label label)
+    {
+        label.SetHasTooltip(true);
+        label.OnQueryTooltip += (_, asked) =>
+        {
+            if (!label.GetLayout().IsEllipsized()) return false;
+            asked.Tooltip.SetText(label.GetText());
+            return true;
+        };
+    }
+
     public static void SetClass(this Gtk.Widget widget, string name, bool present)
     {
         if (present) widget.AddCssClass(name);

@@ -238,6 +238,7 @@ internal sealed class ParagraphField : TextField
     private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.TextView view = Gtk.TextView.New();
     private readonly Gtk.Label placeholder = Gtk.Label.New(null);
+    private string? hint;
 
     public ParagraphField()
     {
@@ -273,6 +274,8 @@ internal sealed class ParagraphField : TextField
         row.SetChild(lines);
         row.SetActivatable(false);
         row.SetFocusable(false);
+        // In a card the label is the only text around, so it waits where the writing starts.
+        row.OnMap += (_, _) => ShowLabel();
 
         view.GetBuffer().OnChanged += (_, _) =>
         {
@@ -305,15 +308,29 @@ internal sealed class ParagraphField : TextField
         {
             title.SetText(value);
             view.SetAccessibleLabel(value);
+            ShowLabel();
         }
     }
 
     public override string? Placeholder
     {
-        set => placeholder.SetText(value ?? "");
+        set
+        {
+            hint = value;
+            ShowLabel();
+        }
     }
 
     public override void AddSuffix(Gtk.Widget widget) => heading.Append(widget);
+
+    private void ShowLabel()
+    {
+        bool inside = false;
+        for (Gtk.Widget? above = row.GetParent(); above is not null && !inside; above = above.GetParent()) inside = above.HasCssClass("omn-card-padding");
+        bool waits = inside && hint is null;
+        title.SetVisible(!waits);
+        placeholder.SetText(waits ? title.GetText() : hint ?? "");
+    }
 
     public override void SubmitsItself(bool submits)
     {

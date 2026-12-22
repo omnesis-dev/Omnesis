@@ -255,6 +255,7 @@ internal sealed class TableView : GtkView<TableProps>
             {
                 label.SetHalign(across);
                 label.SetEllipsize(Pango.EllipsizeMode.End);
+                label.TellWhenCut();
             }
 
             text.AddCssClass("numeric");
