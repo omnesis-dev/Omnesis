@@ -101,7 +101,7 @@ export function writeReleaseFiles(releaseDir, section, packagesPublished, bindin
  * `packages` job that succeeded rather than being skipped).
  */
 export function releaseRunEvidence(jobs, desktopRequired = false, linuxRequired = false) {
-  for (const label of [desktopRequired && "desktop", linuxRequired && "desktop-linux"]) {
+  for (const label of [desktopRequired && "desktop", linuxRequired && "desktop-linux / package"]) {
     if (!label) continue;
     for (const architecture of ["arm64", "x64"]) {
       const found = jobs.filter((job) => job.name === `${label} (${architecture})`);

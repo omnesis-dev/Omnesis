@@ -7,6 +7,7 @@ import {
   constants,
   fstatSync,
   openSync,
+  readFileSync,
   readSync,
   readdirSync,
   realpathSync,
@@ -132,7 +133,8 @@ export function writeDesktopReleasePolicy(directory, { enabled, linux = false, v
 export function readDesktopReleasePolicy(directory) {
   let policy;
   try {
-    policy = readMetadata(join(directory, "desktop-release.json"));
+    // A release made before the Debian packages existed says nothing about them.
+    policy = { linux: false, ...readMetadata(join(directory, "desktop-release.json")) };
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -236,16 +238,27 @@ export function assertUploadedReleaseAssets(release, expected) {
 }
 
 if (import.meta.main) {
-  const [command, directory] = process.argv.slice(2);
-  if (command !== "policy" || !directory || process.argv.length !== 4)
-    throw new Error("Usage: desktop-artifacts.mjs policy <directory>");
-  writeDesktopReleasePolicy(directory, {
-    enabled: desktopReleaseEnabled(process.env.OMNESIS_DESKTOP_RELEASE),
-    linux: desktopReleaseEnabled(
-      process.env.OMNESIS_DESKTOP_LINUX_RELEASE,
-      "OMNESIS_DESKTOP_LINUX_RELEASE",
-    ),
-    version: (process.env.RELEASE_TAG ?? "").replace(/^v/u, ""),
-    sha: process.env.RELEASE_SHA,
-  });
+  const [command, directory, ...rest] = process.argv.slice(2);
+  const sha = process.env.RELEASE_SHA;
+  if (command === "policy" && directory && rest.length === 0) {
+    writeDesktopReleasePolicy(directory, {
+      enabled: desktopReleaseEnabled(process.env.OMNESIS_DESKTOP_RELEASE),
+      linux: desktopReleaseEnabled(
+        process.env.OMNESIS_DESKTOP_LINUX_RELEASE,
+        "OMNESIS_DESKTOP_LINUX_RELEASE",
+      ),
+      version: (process.env.RELEASE_TAG ?? "").replace(/^v/u, ""),
+      sha,
+    });
+  } else if (command === "describe" && directory && rest[0] === "linux" && rest.length === 2) {
+    const { version } = JSON.parse(
+      readFileSync(new URL("../../packages/cli/package.json", import.meta.url), "utf8"),
+    );
+    const [platform, architecture] = rest;
+    writeDesktopArtifact(directory, { version, sha, architecture, platform });
+  } else {
+    throw new Error(
+      "Usage: desktop-artifacts.mjs policy <directory> | describe <directory> linux <architecture>",
+    );
+  }
 }

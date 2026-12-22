@@ -11,6 +11,7 @@ import {
   MACOS_LANES,
   e2eMatrix,
   fullScope,
+  pathLanes,
   planScope,
   pullRequestFullScope,
   pullRequestScope,
@@ -231,6 +232,8 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
     ["scripts/ios-logic.sh", ["apple", "swift_lint"]],
     ["macos-experimental/Sources/OmnesisDesktop/OmnesisApp.swift", ["desktop"]],
     ["scripts/macos-logic.sh", ["desktop"]],
+    ["packages/desktop-ui/src/app.ts", ["linux_desktop"]],
+    ["scripts/desktop/linux/package.mjs", ["desktop", "linux_desktop"]],
     ["android/app/src/main/java/dev/omnesis/Ui.kt", ["android", "android_render"]],
     [
       "scripts/install.sh",
@@ -288,6 +291,7 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
     expect(scope.scope).toBe("affected");
     const native = [
       "desktop",
+      "linux_desktop",
       "apple",
       "swift_lint",
       "android",
@@ -303,6 +307,16 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
       "harness",
     ];
     expect(lanesOf(scope).filter((lane) => native.includes(lane))).toEqual(lanes);
+  });
+
+  test.each([
+    ["desktop/src/Omnesis.Desktop.Gtk/Program.cs", true],
+    ["desktop/packaging/linux/omnesis-desktop.1", true],
+    [".github/workflows/linux-desktop.yml", true],
+    ["desktop/parity/exceptions.md", false],
+    ["packages/gateway/src/index.ts", false],
+  ])("%s decides about the Linux package by its path", (file, expected) => {
+    expect(pathLanes([file]).linux_desktop).toBe(expected);
   });
 
   test("splits selected E2E files round-robin into as few shards as keep each short", () => {
