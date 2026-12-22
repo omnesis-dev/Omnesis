@@ -424,6 +424,10 @@ row.omn-text-row > box > box.header > .suffixes {
   padding: 10px 12px;
 }
 
+.omn-paragraph-row .omn-field-note {
+  padding: 0;
+}
+
 /* Text to read can be selected, but nothing can be typed at a cursor in it. */
 label,
 textview.omn-paragraph > text {

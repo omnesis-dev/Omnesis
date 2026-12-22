@@ -204,7 +204,8 @@ internal sealed class PageView : GtkView<PageProps>
         title.SetSubtitle(scrolling ? "" : props.Subtitle ?? "");
         subtitle.SetText(props.Subtitle ?? "");
         subtitle.SetVisible(props.Subtitle is not null);
-        introduction.SetVisible(scrolling && (props.Subtitle is not null || props.Icon is not null));
+        // The title is in the header bar, so an icon alone would stand beside nothing.
+        introduction.SetVisible(scrolling && props.Subtitle is not null);
         icon.Show(props.Icon);
         if (changes.Has(nameof(PageProps.Width)))
         {
