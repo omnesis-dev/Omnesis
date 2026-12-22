@@ -11,7 +11,7 @@ namespace Omnesis.Desktop.Gnome.Views;
 
 internal sealed class TranscriptView : GtkView<TranscriptProps>
 {
-    private const int Width = 760;
+    private const int Width = 716;
     private const double Slack = 24;
     private readonly Gtk.Overlay overlay = Gtk.Overlay.New();
     private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
@@ -370,10 +370,10 @@ internal sealed class AnswerView : GtkView<AnswerProps>
 
         box.Append(activity.Box);
         box.Append(blocks.Widget);
+        box.Append(children.Box);
         box.Append(thinking);
         box.Append(sources.Box);
         box.Append(actions.Box);
-        box.Append(children.Box);
     }
 
     public override Gtk.Widget Widget => box;
@@ -409,6 +409,11 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
     private readonly BusyMark busy = new();
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label detail = Gtk.Label.New(null);
+    private readonly IconImage scope;
+    private readonly IconImage currentIcon;
+    private readonly Gtk.Box current = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+    private readonly Gtk.Stack currentText = Gtk.Stack.New();
+    private string? currentShown;
     private readonly Gtk.Image failed = Gtk.Image.NewFromIconName("dialog-error-symbolic");
     private readonly Gtk.Image arrow = Gtk.Image.New();
     private readonly Gtk.Revealer revealer = Gtk.Revealer.New();
@@ -420,6 +425,17 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
         this.events = events;
         icon = new IconImage(kit.Assets, kit.Appearance, 16, 18);
         AtEnd(icon.Dispose);
+        scope = new IconImage(kit.Assets, kit.Appearance, 14, 16);
+        currentIcon = new IconImage(kit.Assets, kit.Appearance, 14, 16);
+        AtEnd(scope.Dispose);
+        AtEnd(currentIcon.Dispose);
+        currentText.SetTransitionType(Gtk.StackTransitionType.SlideUp);
+        currentText.SetTransitionDuration(220);
+        currentText.SetHexpand(true);
+        currentText.SetOverflow(Gtk.Overflow.Hidden);
+        current.AddCssClass("omn-activity-current");
+        current.Append(currentIcon.Widget);
+        current.Append(currentText);
         failed.AddCssClass("error");
         failed.SetAccessibleLabel("Failed");
         title.SetXalign(0);
@@ -430,6 +446,7 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
         line.Append(busy.Widget);
         line.Append(icon.Widget);
         line.Append(title);
+        line.Append(scope.Widget);
         line.Append(detail);
         line.Append(failed);
         line.Append(arrow);
@@ -445,6 +462,7 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
         children.Box.AddCssClass("omn-activity-children");
         revealer.SetChild(children.Box);
         box.Append(button);
+        box.Append(current);
         box.Append(revealer);
     }
 
@@ -458,6 +476,9 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
         bool running = props.State == ActivityState.Running;
         busy.Show(running);
         icon.Show(running ? null : props.Icon);
+        if (changes.Has(nameof(ToolActivityProps.Scope))) scope.Show(props.Scope);
+        if (changes.Has(nameof(ToolActivityProps.CurrentIcon))) currentIcon.Show(props.CurrentIcon);
+        ShowCurrent(props.Current);
         failed.SetVisible(props.State == ActivityState.Failed);
         box.SetClass("fading", props.Fading == true);
         bool opens = props.Expanded is not null;
@@ -468,6 +489,29 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
     }
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
+
+    private void ShowCurrent(string? text)
+    {
+        current.SetVisible(text is not null);
+        if (text is null || text == currentShown) return;
+        currentShown = text;
+        Gtk.Widget? last = currentText.GetVisibleChild();
+        // Only the line that slides away and the one that takes its place are needed.
+        for (Gtk.Widget? child = currentText.GetFirstChild(); child is not null;)
+        {
+            Gtk.Widget? next = child.GetNextSibling();
+            if (child != last) currentText.Remove(child);
+            child = next;
+        }
+
+        Gtk.Label label = Gtk.Label.New(text);
+        label.SetXalign(0);
+        label.SetEllipsize(Pango.EllipsizeMode.End);
+        label.AddCssClass("caption");
+        label.AddCssClass("dim-label");
+        currentText.AddChild(label);
+        currentText.SetVisibleChild(label);
+    }
 
     private void Expand(bool open)
     {
@@ -635,9 +679,8 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         level.SetHexpand(true);
         level.SetValign(Gtk.Align.Center);
         level.SetAccessibleLabel("Loudness");
-        level.AddOffsetValue("low", 2);
-        level.AddOffsetValue("high", 2);
-        level.AddOffsetValue("full", 2);
+        // The bar would otherwise turn yellow and red like a battery's.
+        foreach (string offset in new[] { "low", "high", "full" }) level.RemoveOffsetValue(offset);
         Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
         line.AddCssClass("omn-composer-recording");
         line.Append(transcribing.Widget);

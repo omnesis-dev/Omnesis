@@ -114,26 +114,52 @@ internal sealed class StackView : GtkView<StackProps>
     }
 }
 
+/// <summary>
+/// Two panes. A second pane with a title is a side bar of its page, which a narrow window slides over
+/// the first; one without belongs to the content and goes below it.
+/// </summary>
 internal sealed class SplitView : GtkView<SplitProps>
 {
+    private readonly SplitEvents events;
+    private readonly Kit kit;
+    private readonly Adw.Bin holder = Adw.Bin.New();
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly SplitLayout layout = new();
     private readonly ListSlot first = new(18);
-    private readonly ListSlot second = new(18);
+    private readonly ListSlot second = new(18, hideWhenEmpty: true);
+    private SidePane? pane;
+    private SplitProps? shown;
 
-    public SplitView()
+    public SplitView(SplitEvents events, Kit kit)
     {
+        this.events = events;
+        this.kit = kit;
         layout.Attach(box);
         box.Append(first.Box);
         box.Append(second.Box);
+        holder.SetChild(box);
+        second.Changed += Follow;
+        kit.ShapeChanged += Follow;
+        AtEnd(() => kit.ShapeChanged -= Follow);
+        AtEnd(() => pane?.Leave());
     }
 
-    public override Gtk.Widget Widget => box;
+    public override Gtk.Widget Widget => holder;
 
     public override void Update(SplitProps props, PropertyChanges changes)
     {
+        shown = props;
         layout.Ratio = props.Ratio ?? 0.5;
         box.QueueResize();
+        if (props.SecondaryTitle is not null && pane is null)
+        {
+            box.Remove(first.Box);
+            box.Remove(second.Box);
+            pane = new SidePane(first.Box, second.Box, kit, open => events.Toggle(open));
+            holder.SetChild(pane.Widget);
+        }
+
+        Follow();
     }
 
     protected override ISlot Slot(string name) => name switch
@@ -142,6 +168,89 @@ internal sealed class SplitView : GtkView<SplitProps>
         Slots.Secondary => second,
         _ => base.Slot(name),
     };
+
+    private void Follow()
+    {
+        if (pane is not null && shown is not null) pane.Show(shown, second.Children.Any());
+    }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => pane?.Parts() ?? [];
+#endif
+}
+
+/// <summary>The side bar of one page, with the button in the title bar that opens it in a narrow window.</summary>
+internal sealed class SidePane
+{
+    private readonly Kit kit;
+    private readonly Action<bool> toggled;
+    private readonly Adw.HeaderBar header = Adw.HeaderBar.New();
+    private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
+    private readonly Gtk.Button close = Gtk.Button.NewFromIconName("window-close-symbolic");
+    private readonly Gtk.ToggleButton open = Gtk.ToggleButton.New();
+    private PageView? page;
+    private bool updating;
+
+    public SidePane(Gtk.Widget content, Gtk.Box side, Kit kit, Action<bool> toggled)
+    {
+        this.kit = kit;
+        this.toggled = toggled;
+        close.SetTooltipText("Close");
+        close.OnClicked += (_, _) => Widget.SetShowSidebar(false);
+        header.SetShowStartTitleButtons(false);
+        header.SetShowEndTitleButtons(false);
+        header.SetTitleWidget(title);
+        header.PackEnd(close);
+        side.AddCssClass("omn-side-pane");
+        Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
+        scroller.SetPolicy(Gtk.PolicyType.Never, Gtk.PolicyType.Automatic);
+        scroller.SetVexpand(true);
+        scroller.SetChild(side);
+        Adw.ToolbarView view = Adw.ToolbarView.New();
+        view.AddTopBar(header);
+        view.SetContent(scroller);
+        Widget.SetSidebarPosition(Gtk.PackType.End);
+        Widget.SetMinSidebarWidth(280);
+        Widget.SetMaxSidebarWidth(400);
+        Widget.SetContent(content);
+        Widget.SetSidebar(view);
+        Widget.OnNotify += (_, change) =>
+        {
+            if (change.Pspec.GetName() != "show-sidebar") return;
+            open.SetActive(Widget.GetShowSidebar());
+            if (!updating && Widget.GetCollapsed()) toggled(Widget.GetShowSidebar());
+        };
+        open.OnToggled += (_, _) => Widget.SetShowSidebar(open.GetActive());
+        Widget.OnMap += (_, _) =>
+        {
+            if (page is not null) return;
+            page = kit.Pages.Find(candidate => Widget.IsAncestor(candidate.Page));
+            page?.AddButton(open);
+        };
+    }
+
+    public Adw.OverlaySplitView Widget { get; } = Adw.OverlaySplitView.New();
+
+    public void Show(SplitProps props, bool filled)
+    {
+        string name = props.SecondaryTitle ?? "";
+        title.SetTitle(name);
+        open.SetLabel(name);
+        close.SetVisible(kit.Narrow);
+        open.SetVisible(kit.Narrow && filled);
+        Widget.SetSidebarWidthFraction(Math.Clamp(1 - (props.Ratio ?? 0.5), 0.1, 0.9));
+        updating = true;
+        Widget.SetCollapsed(kit.Narrow);
+        Widget.SetShowSidebar(filled && (!kit.Narrow || props.SecondaryOpen == true));
+        updating = false;
+    }
+
+    public void Leave() => page?.RemoveButton(open);
+
+#if AUTOMATION
+    public IEnumerable<AutomationPart> Parts() =>
+        [.. Automation.Geometry.Part(open, "open", open.GetLabel(), open.GetActive()), .. Automation.Geometry.Part(close, "close", "Close", false)];
+#endif
 }
 
 internal sealed class GridView : GtkView<GridProps>
@@ -219,7 +328,7 @@ internal sealed class TileView : GtkView<TileProps>
     private readonly BusyMark busy = new();
     private readonly MoreButton more;
     private readonly ContextMenu context;
-    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
+    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 6)) { Placing = child => child.Widget.SetHalign(Gtk.Align.Center) };
 
     public TileView(TileEvents events, Kit kit)
     {
@@ -267,8 +376,7 @@ internal sealed class TileView : GtkView<TileProps>
     {
         bool centred = props.Square == true;
         Gtk.Align across = centred ? Gtk.Align.Center : Gtk.Align.Start;
-        content.SetValign(centred ? Gtk.Align.Center : Gtk.Align.Start);
-        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
+                foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
         foreach (Gtk.Label label in new[] { title, detail })
         {
             label.SetJustify(centred ? Gtk.Justification.Center : Gtk.Justification.Left);
