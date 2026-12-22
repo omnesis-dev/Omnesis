@@ -37,8 +37,15 @@ export class Stage {
     this.#pictures = pictures;
   }
 
-  /** Fills the screen with the window, which also settles where it is. */
-  async open(): Promise<void> {
+  /** Gives the window this size. Without one it fills the screen, which also settles where it is. */
+  async open(size?: { width: number; height: number }): Promise<void> {
+    if (size) {
+      await this.#automation.resize({ state: "normal", ...size });
+      await this.#until("The window did not take its size.", ({ window }) =>
+        window.state === "normal" && Math.abs(window.width - size.width) < 2 ? true : undefined,
+      );
+      return;
+    }
     await this.#automation.resize({ state: "maximized" });
     await this.#until("The window did not fill the screen.", ({ window }) =>
       window.state === "maximized" ? true : undefined,
@@ -221,7 +228,18 @@ export class Stage {
         last = undefined;
         if (node && !(part ? target : node.visible)) {
           const page = around(node, nodes);
-          if (page?.bounds) {
+          const opens = page?.parts.find(({ id }) => id === "open");
+          if (opens) {
+            // A narrow window keeps the sidebar behind a button.
+            const { x, y } = await this.#onScreen(centre(opens.bounds));
+            await this.#input.click(x, y);
+            // It slides in, and pressing again would close it.
+            await this.#until("The sidebar did not open.", ({ nodes: now }) =>
+              now.find(({ id }) => id === page?.id)?.parts.some(({ id }) => id === "open")
+                ? undefined
+                : true,
+            );
+          } else if (page?.bounds) {
             const { x, y } = await this.#onScreen(centre(page.bounds));
             // Down to the end first, then back up.
             await this.#input.scroll(x, y, turns++ < SCROLLS ? 4 : -4);
