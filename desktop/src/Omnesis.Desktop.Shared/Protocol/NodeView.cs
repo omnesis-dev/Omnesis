@@ -41,7 +41,7 @@ public readonly struct PropertyChanges
 /// <summary>A native control that shows one node.</summary>
 public interface INodeView
 {
-    /// <summary>The stable name for tests and assistive technology, set once before the first update.</summary>
+    /// <summary>The stable name for tests and assistive technology, set before the first update and whenever it changes. Empty for none.</summary>
     void SetName(string name);
 
     void InsertChild(string slot, int index, INodeView child);

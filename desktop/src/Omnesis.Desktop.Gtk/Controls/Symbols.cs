@@ -69,7 +69,7 @@ internal static class Symbols
         SymbolName.Model => "omnesis-model-symbolic",
         SymbolName.More => "view-more-symbolic",
         SymbolName.Move => "omnesis-move-symbolic",
-        SymbolName.Network => "network-workgroup-symbolic",
+        SymbolName.Network => "network-wired-symbolic",
         SymbolName.Note => "omnesis-note-symbolic",
         SymbolName.Notification => "preferences-system-notifications-symbolic",
         SymbolName.Off => "omnesis-off-symbolic",

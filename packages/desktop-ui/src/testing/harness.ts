@@ -60,7 +60,7 @@ export class FakeLifecycle implements Lifecycle {
 export interface ShownNode {
   readonly id: number;
   readonly kind: string;
-  readonly name: string | undefined;
+  name: string | undefined;
   readonly props: Record<string, unknown>;
   events: readonly string[];
   readonly parent: ShownNode | undefined;
@@ -177,6 +177,7 @@ export class TestApplication {
     }
     const node = this.#nodes.get(operation.node)!;
     if (operation.op === "update") {
+      if (operation.name !== undefined) node.name = operation.name ?? undefined;
       node.events = operation.events ?? node.events;
       for (const [name, value] of Object.entries(operation.props ?? {})) {
         if (value === null) delete node.props[name];

@@ -131,10 +131,12 @@ export class Tree {
     }
     const events = Object.keys(next.handlers);
     const eventsChanged = previous !== next && !sameValue(Object.keys(previous.handlers), events);
-    if (Object.keys(changed).length > 0 || eventsChanged) {
+    const renamed = previous.name !== next.name;
+    if (Object.keys(changed).length > 0 || eventsChanged || renamed) {
       operations.push({
         op: "update",
         node: mounted.id,
+        ...(renamed ? { name: next.name ?? null } : {}),
         ...(Object.keys(changed).length > 0 ? { props: changed as JsonObject } : {}),
         ...(eventsChanged ? { events } : {}),
       });

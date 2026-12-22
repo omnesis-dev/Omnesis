@@ -41,7 +41,9 @@ public sealed class ViewTree(INodeViewFactory factory, Func<int, string, JsonNod
                     Create(id, operation);
                     break;
                 case "update":
-                    Find(id).Binding.Update(operation["props"] as JsonObject, Names(operation["events"]), seen);
+                    Entry changed = Find(id);
+                    if (operation.ContainsKey("name")) changed.Rename((string?)operation["name"]);
+                    changed.Binding.Update(operation["props"] as JsonObject, Names(operation["events"]), seen);
                     break;
                 case "move":
                     Move(Find(id), Integer(operation, "index"));
@@ -74,7 +76,7 @@ public sealed class ViewTree(INodeViewFactory factory, Func<int, string, JsonNod
         NodeEvents events = new(Names(operation["events"]) ?? [], (name, value) => sendEvent(id, name, value));
         NodeBinding binding = NodeBindings.Create(kind, factory, events);
         Entry entry = new(id, kind, (string?)operation["name"], parentId == 0 ? null : Find(parentId), slot, binding);
-        if (entry.Name is not null) binding.View.SetName(entry.Name);
+        if (entry.Name is not null) entry.Rename(entry.Name);
         binding.Initialize(operation["props"]?.DeepClone() as JsonObject ?? []);
         entries.Add(id, entry);
         if (entry.Parent is null)
@@ -137,6 +139,14 @@ public sealed class ViewTree(INodeViewFactory factory, Func<int, string, JsonNod
     private sealed record Entry(int Id, string Kind, string? Name, Entry? Parent, string Slot, NodeBinding Binding)
     {
         private readonly Dictionary<string, List<Entry>> slots = [];
+
+        public string? Name { get; private set; } = Name;
+
+        public void Rename(string? name)
+        {
+            Name = name;
+            Binding.View.SetName(name ?? "");
+        }
 
         public IEnumerable<Entry> AllChildren => slots.Values.SelectMany(children => children);
 
