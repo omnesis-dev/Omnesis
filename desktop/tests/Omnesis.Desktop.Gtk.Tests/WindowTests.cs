@@ -13,7 +13,8 @@ namespace Omnesis.Desktop.Gnome.Tests;
 [Collection(Toolkit.Name)]
 public sealed class WindowTests
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(1);
+    // Longer than an alert waits before it asks an answered question again.
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(1.6);
 
     [Fact]
     public void AQuestionThatIsWithdrawnUnansweredLeaves()
