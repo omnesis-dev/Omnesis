@@ -67,6 +67,8 @@
     />
     <!-- Shared with the Brain page; see scripts/render-arch-substrate.mjs -->
     <link rel="stylesheet" href="/arch-substrate.css" />
+    <link rel="stylesheet" href="/agent-access.css" />
+    <script src="/agent-access.js" defer></script>
 
     <style>
       /* ================================================================
@@ -179,7 +181,6 @@
         /* Spacing */
         --section-pad: clamp(80px, 12vh, 140px);
         --content-max: 1200px;
-        --content-wide: 1400px;
       }
 
       /* ── Light theme ──────────────────────────────────────────────────
@@ -405,10 +406,6 @@
         max-width: var(--content-max);
         margin: 0 auto;
         padding: 0 clamp(20px, 4vw, 48px);
-      }
-
-      .container--wide {
-        max-width: var(--content-wide);
       }
 
       /* ================================================================
@@ -2997,12 +2994,14 @@
         color: var(--text-primary);
         font-weight: 600;
       }
+      .priv-card a,
       .priv-panel-foot a {
         color: var(--text-primary);
         text-decoration: underline;
         text-decoration-color: var(--text-secondary);
         text-underline-offset: 3px;
       }
+      .priv-card a:hover,
       .priv-panel-foot a:hover {
         text-decoration-color: currentColor;
       }
@@ -3062,8 +3061,6 @@
         color: var(--text-primary);
       }
 
-      /* Assurance cards size to their content; the privacy card is taller
-         because it carries the external-agent policy explanation. */
       .priv-assure {
         display: grid;
         grid-template-rows: auto auto;
@@ -3286,6 +3283,40 @@
       }
       .data-foot a:hover {
         text-decoration: underline;
+      }
+      @media (min-width: 961px) {
+        #sources .container {
+          max-width: 1104px;
+          padding-inline: clamp(48px, 6vw, 60px);
+        }
+        .data-grid {
+          margin-top: 36px;
+          gap: 12px;
+        }
+        .data-card {
+          padding: 16px;
+          grid-template-columns: 32px minmax(0, 1fr);
+          column-gap: 10px;
+        }
+        .data-icon {
+          width: 32px;
+          height: 32px;
+        }
+        .data-card > p {
+          margin: 8px 0 12px;
+        }
+        .data-tags {
+          gap: 6px;
+        }
+        .data-tag {
+          min-height: 28px;
+          padding: 4px 8px;
+          gap: 5px;
+        }
+        .data-tag img {
+          width: 16px;
+          height: 16px;
+        }
       }
       @media (max-width: 960px) {
         .data-grid {
@@ -6749,7 +6780,7 @@
               </p>
             </div>
 
-            <!-- Safe-by-default agent + Omnesis Privacy Gate, color-keyed by capability. -->
+            <!-- Built-in agent safeguards and external agent audit trail. -->
             <div class="priv-assure">
               <div class="priv-card priv-card--safe reveal reveal-delay-2">
                 <span class="priv-ico" aria-hidden="true">
@@ -6788,21 +6819,13 @@
                     <path d="M12 15h.01" />
                   </svg>
                 </span>
-                <h3 class="priv-card-title">Omnesis Privacy Gate</h3>
+                <h3 class="priv-card-title">An audit trail for external agents</h3>
                 <p>
-                  You can also point your own agent (OpenClaw, Hermes, Claude, etc.) to Omnesis over
-                  MCP, where it asks the Omnesis agent and receives its answer. This allows pairing
-                  the powerful recall and reasoning over your digital life that Omnesis offers with
-                  the ability to act in the digital world.
+                  Open Audit to see what each connected agent asked and what left your machine.
+                  Filter by agent to review past requests, including answers Omnesis withheld or
+                  shared with details removed.
                 </p>
-                <p>
-                  To do this safely, Omnesis offers the ability to author a policy that describes
-                  what information can be shared with external agents or when approval should be
-                  required via a notification on the companion app. The Omnesis Privacy Gate can
-                  also release information with reductions (redacting sensitive details). Direct
-                  access, which returns raw records, is a separate permission this review does not
-                  cover.
-                </p>
+                <p><a href="#agent-access">See how the Privacy Gate works</a></p>
               </div>
             </div>
           </div>
@@ -6810,6 +6833,374 @@
       </section>
 
       <div class="divider"></div>
+
+      <section class="section" id="agent-access" aria-labelledby="agent-access-title">
+        <div class="container">
+          <div class="section-label">Omnesis Privacy Gate</div>
+          <h2 class="section-title" id="agent-access-title">One index. Different answers.</h2>
+          <p class="section-subtitle">
+            Choose which parts of your data each agent can search. Then describe in your own words
+            what Omnesis can share in reviewed answers and when to ask you first.
+          </p>
+          <div role="status" class="trace-result"></div>
+          <div class="journeys">
+            <div class="inbox">
+              <div role="group" class="box mail" aria-label="Gmail">
+                <div class="applabel">
+                  <img alt="" src="/media/gmail.svg" />Gmail<span>Primary</span>
+                </div>
+                <div tabindex="0" class="pick" data-record="travel">
+                  <i class="face f0"
+                    ><svg
+                      aria-hidden="true"
+                      class="g-plane"
+                      viewBox="0 0 24 24"
+                      width="18"
+                      height="18"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M2 12l8-4V4q2-5 4 0v4l8 4v3l-8-2v5l3 2v2l-5-1-5 1v-2l3-2v-5l-8 2Z"
+                      /></svg></i
+                  ><span class="copy"
+                    ><b>Skylark Air</b><span class="subject">Flight confirmation</span
+                    ><span class="snippet">Departure at 8:20 AM</span></span
+                  ><span class="meta"
+                    ><time>9:41 AM</time
+                    ><svg
+                      aria-hidden="true"
+                      class="g-star"
+                      viewBox="0 0 24 24"
+                      width="18"
+                      height="18"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m12 2 3 6.4 7 1-5 5 1.2 7L12 18l-6.2 3.4L7 14.4l-5-5 7-1Z" /></svg
+                    ><span class="mailtag">Travel</span></span
+                  >
+                </div>
+                <div tabindex="0" class="pick" data-record="personal">
+                  <i class="face f1"
+                    ><svg
+                      aria-hidden="true"
+                      class="g-lab"
+                      viewBox="0 0 24 24"
+                      width="18"
+                      height="18"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M9 4h6M11 2h2M10 6h4v4l6 9q1 2-2 2H6q-3 0-2-2l6-9ZM8 15h8"
+                      /></svg></i
+                  ><span class="copy"
+                    ><b>Linden Labs</b><span class="subject">Blood test results</span
+                    ><span class="snippet">Your lab report is ready</span></span
+                  ><span class="meta"
+                    ><time>9:26 AM</time
+                    ><svg
+                      aria-hidden="true"
+                      class="g-star"
+                      viewBox="0 0 24 24"
+                      width="18"
+                      height="18"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m12 2 3 6.4 7 1-5 5 1.2 7L12 18l-6.2 3.4L7 14.4l-5-5 7-1Z" /></svg
+                    ><span class="mailtag">Personal</span></span
+                  >
+                </div>
+                <div tabindex="0" class="pick" data-record="work">
+                  <i class="face f2"></i
+                  ><span class="copy"
+                    ><b>Sam Reeves</b><span class="subject">Launch meeting</span
+                    ><span class="snippet">Thursday at 10 AM</span></span
+                  ><span class="meta"
+                    ><time>8:52 AM</time
+                    ><svg
+                      aria-hidden="true"
+                      class="g-star"
+                      viewBox="0 0 24 24"
+                      width="18"
+                      height="18"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m12 2 3 6.4 7 1-5 5 1.2 7L12 18l-6.2 3.4L7 14.4l-5-5 7-1Z" /></svg
+                    ><span class="mailtag">Work</span></span
+                  >
+                </div>
+              </div>
+              <div role="group" class="box chats" aria-label="WhatsApp">
+                <div class="chatname">
+                  Chats<span><img alt="" src="/media/whatsapp.svg" />WhatsApp</span>
+                </div>
+                <div tabindex="0" class="pick" data-record="maya">
+                  <i class="face f3"></i
+                  ><span class="copy"
+                    ><b>Maya</b><span class="snippet">Dinner at 7 tonight</span></span
+                  ><span class="meta"><time>10:14</time></span>
+                </div>
+                <div tabindex="0" class="pick" data-record="laura">
+                  <i class="face f4"></i
+                  ><span class="copy"
+                    ><b>Laura</b><span class="snippet">I booked Studio 12</span></span
+                  ><span class="meta"><time>10:08</time><em>1</em></span>
+                </div>
+                <div tabindex="0" class="pick" data-record="jamie">
+                  <i class="face f5"></i
+                  ><span class="copy"
+                    ><b>Jamie</b><span class="snippet">Practice moved to Friday</span></span
+                  ><span class="meta"><time>9:45</time></span>
+                </div>
+              </div>
+            </div>
+            <div class="lanes">
+              <div class="lane" role="group" aria-label="ChatGPT">
+                <div class="filters">
+                  <small>1 · Source filters</small>
+                  <div class="gate">
+                    <div class="marks"></div>
+                    <div class="rule">
+                      <b
+                        ><svg
+                          aria-hidden="true"
+                          class="g-filter"
+                          viewBox="0 0 24 24"
+                          width="18"
+                          height="18"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M3 5h18M6 12h12M10 19h4" /></svg
+                        >Search only</b
+                      >
+                      <div>
+                        <img src="/media/gmail.svg" alt="Gmail" /><span
+                          class="tag"
+                          data-match="travel"
+                          >Travel</span
+                        ><span class="tag" data-match="personal">Personal</span>
+                      </div>
+                      <div>
+                        <img src="/media/whatsapp.svg" alt="WhatsApp" /><span
+                          class="person"
+                          data-match="maya"
+                          ><svg
+                            aria-hidden="true"
+                            class="g-person"
+                            viewBox="0 0 24 24"
+                            width="18"
+                            height="18"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path
+                              d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2c0-7 16-7 16 0v2"
+                            /></svg
+                          >Maya</span
+                        ><span class="person" data-match="jamie"
+                          ><svg
+                            aria-hidden="true"
+                            class="g-person"
+                            viewBox="0 0 24 24"
+                            width="18"
+                            height="18"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path
+                              d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2c0-7 16-7 16 0v2"
+                            /></svg
+                          >Jamie</span
+                        >
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="policy">
+                  <small>2 · Written policy</small>
+                  <div class="gate" data-deny="personal">
+                    <div class="marks"></div>
+                    <div class="quote">“Share everything except health information.”</div>
+                  </div>
+                </div>
+                <div class="endpoint"><img src="/media/chatgpt.svg" alt="ChatGPT" /></div>
+              </div>
+              <div class="lane" role="group" aria-label="Claude">
+                <div class="filters">
+                  <small>1 · Source filters</small>
+                  <div class="gate">
+                    <div class="marks"></div>
+                    <div class="rule">
+                      <b
+                        ><svg
+                          aria-hidden="true"
+                          class="g-filter"
+                          viewBox="0 0 24 24"
+                          width="18"
+                          height="18"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M3 5h18M6 12h12M10 19h4" /></svg
+                        >Search only</b
+                      >
+                      <div>
+                        <img src="/media/gmail.svg" alt="Gmail" /><span
+                          class="tag"
+                          data-match="travel"
+                          >Travel</span
+                        ><span class="tag" data-match="work">Work</span>
+                      </div>
+                      <div>
+                        <img src="/media/whatsapp.svg" alt="WhatsApp" /><span
+                          class="person"
+                          data-match="maya"
+                          ><svg
+                            aria-hidden="true"
+                            class="g-person"
+                            viewBox="0 0 24 24"
+                            width="18"
+                            height="18"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path
+                              d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2c0-7 16-7 16 0v2"
+                            /></svg
+                          >Maya</span
+                        ><span class="person" data-match="laura"
+                          ><svg
+                            aria-hidden="true"
+                            class="g-person"
+                            viewBox="0 0 24 24"
+                            width="18"
+                            height="18"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path
+                              d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2c0-7 16-7 16 0v2"
+                            /></svg
+                          >Laura</span
+                        >
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="policy">
+                  <small>2 · Written policy</small>
+                  <div class="gate" data-ask="laura">
+                    <div class="marks"></div>
+                    <div class="quote">“Ask me before sharing anything I discuss with Laura.”</div>
+                  </div>
+                </div>
+                <div class="endpoint"><img src="/media/claude.svg" alt="Claude" /></div>
+              </div>
+            </div>
+            <svg class="routes" aria-hidden="true"></svg>
+          </div>
+          <div class="verdicts" hidden>
+            <span role="img" class="pass" aria-label="Allowed"
+              ><svg
+                aria-hidden="true"
+                class="g-check"
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="m4 12 5 5L20 6" /></svg
+            ></span>
+            <span role="img" class="filtered" aria-label="Excluded by source filters"
+              ><svg
+                aria-hidden="true"
+                class="g-cross"
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="m6 6 12 12M6 18 18 6" /></svg
+            ></span>
+            <span role="img" class="denied" aria-label="Blocked by policy"
+              ><svg
+                aria-hidden="true"
+                class="g-cross"
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="m6 6 12 12M6 18 18 6" /></svg
+            ></span>
+            <span role="img" class="ask" aria-label="Approval needed"
+              ><svg
+                aria-hidden="true"
+                class="g-bell"
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 16v-6a7 7 0 0114 0v6l2 2H3zM10 21h4" /></svg
+            ></span>
+          </div>
+        </div>
+      </section>
 
       <!-- ============================================================
        MULTIPLE SURFACES

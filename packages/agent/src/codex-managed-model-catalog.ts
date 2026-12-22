@@ -36,7 +36,6 @@ const fields = new Set([
   "default_verbosity",
   "apply_patch_tool_type",
   "web_search_tool_type",
-  "web_search_provider",
   "truncation_policy",
   "supports_image_detail_original",
   "context_window",
@@ -58,6 +57,14 @@ const fields = new Set([
   "multi_agent_version",
   "multi_agent_reasoning_effort",
   "multi_agent_tools_in_code_mode",
+  "skill_catalog_layout",
+  "defer_skill_tools",
+  "short_skill_tool_descriptions",
+  "deferred_message_user_tools",
+  "defer_environment_context",
+  "code_mode_all_tools_schema",
+  "compress_skill_paths",
+  "pathless_host_skills",
 ]);
 const refused = () =>
   new Error(
@@ -149,6 +156,16 @@ export function sanitizeManagedCodexModelCatalog(
       multi_agent_version: null,
       multi_agent_reasoning_effort: null,
       multi_agent_tools_in_code_mode: false,
+      // These select the environment_info and tool search tools, host skill
+      // reads and skill prompt variants, none of which a managed run offers.
+      skill_catalog_layout: null,
+      defer_skill_tools: false,
+      short_skill_tool_descriptions: false,
+      deferred_message_user_tools: false,
+      defer_environment_context: false,
+      code_mode_all_tools_schema: false,
+      compress_skill_paths: false,
+      pathless_host_skills: false,
     };
   });
   if (selectedSlugs.some((item) => !ids.has(item))) throw refused();
