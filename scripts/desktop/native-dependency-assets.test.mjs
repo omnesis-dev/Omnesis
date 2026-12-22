@@ -248,6 +248,33 @@ test("keeps only the per-platform llama.cpp package that serves the target archi
   }
 });
 
+test("leaves out the llama.cpp builds npm installs for another processor on Linux and Windows", async () => {
+  const kept = {
+    linux: { arm64: ["linux-arm64"], x64: ["linux-x64", "linux-x64-vulkan"] },
+    win32: { arm64: ["win-arm64"], x64: ["win-x64", "win-x64-vulkan"] },
+  };
+  const lock = JSON.parse(
+    await readFile(new URL("../../package-lock.json", import.meta.url), "utf8"),
+  );
+  const prefix = "node_modules/@node-llama-cpp/";
+  for (const [platform, architectures] of Object.entries(kept)) {
+    for (const [architecture, expected] of Object.entries(architectures)) {
+      const filter = createNativeDependencyFilter("/input", lock, architecture, platform);
+      const installed = Object.entries(lock.packages)
+        .filter(
+          ([path, { os, cpu }]) =>
+            path.startsWith(prefix) && os.includes(platform) && cpu.includes(architecture),
+        )
+        .map(([path]) => path);
+      const shipped = installed.filter((path) => filter(join("/input", path)));
+      expect(shipped.map((path) => path.slice(prefix.length))).toEqual(
+        expect.arrayContaining(expected),
+      );
+      for (const path of shipped) expect(path).toContain(`-${architecture}`);
+    }
+  }
+});
+
 test("does not filter an ordinary resource with a prebuild-shaped basename outside its package root", async () => {
   const f = await fixture();
   await put(
