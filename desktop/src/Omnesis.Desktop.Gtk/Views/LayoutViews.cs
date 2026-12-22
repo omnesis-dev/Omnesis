@@ -89,51 +89,74 @@ internal sealed class GroupView : GtkView<GroupProps>
 internal sealed class StackView : GtkView<StackProps>
 {
     private readonly ListSlot children = new(0);
-    private Alignment? align;
-    private bool vertical = true;
+    private StackProps shown = new();
+    private (bool Vertical, bool Wraps, int Gap, Alignment Justify)? arranged;
 
-    public StackView() => children.Changed += Align;
+    public StackView() => children.Changed += Arrange;
 
     public override Gtk.Widget Widget => children.Box;
 
     public override void Update(StackProps props, PropertyChanges changes)
     {
-        int gap = props.Gap switch
+        shown = props;
+        Arrange();
+    }
+
+    private void Arrange()
+    {
+        int gap = shown.Gap switch
         {
             Gap.None => 0,
             Gap.Tight => 6,
             null or Gap.Normal => 12,
             Gap.Loose => 24,
         };
-        vertical = props.Direction != Direction.Horizontal;
-        align = props.Align;
-        Alignment justify = props.Justify ?? (vertical ? Alignment.Start : Alignment.Fill);
-        if (changes.HasAny(nameof(StackProps.Wrap), nameof(StackProps.Direction), nameof(StackProps.Gap), nameof(StackProps.Justify)))
+        bool vertical = shown.Direction != Direction.Horizontal;
+        // A line of commands takes a second line rather than cutting any of their titles.
+        bool wraps = !vertical && (shown.Wrap == true || (children.Children.Any() && children.Children.All(child => child is ITitledButton)));
+        Alignment justify = shown.Justify ?? (vertical ? Alignment.Start : Alignment.Fill);
+        if (arranged != (vertical, wraps, gap, justify))
         {
-            if (props.Wrap == true && !vertical)
+            // The lines place themselves in the whole width, unless the parent has placed this stack.
+            if (wraps && arranged is { Vertical: false, Wraps: false } line && children.Box.GetHalign() == Place(line.Justify))
             {
-                WrapLayout layout = new(gap, gap)
-                {
-                    Justify = justify switch
-                    {
-                        Alignment.Start or Alignment.Fill => 0,
-                        Alignment.Center => 0.5,
-                        Alignment.End => 1,
-                    },
-                };
-                layout.Attach(children.Box);
+                children.Box.SetHalign(Gtk.Align.Fill);
             }
-            else
-            {
-                Gtk.BoxLayout layout = Gtk.BoxLayout.New(vertical ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal);
-                layout.SetSpacing((uint)gap);
-                children.Box.SetLayoutManager(layout);
-                if (vertical) children.Box.SetValign(Place(justify));
-                else children.Box.SetHalign(Place(justify));
-            }
+
+            arranged = (vertical, wraps, gap, justify);
+            Lay(vertical, wraps, gap, justify);
         }
 
-        Align();
+        if (shown.Align is not { } across) return;
+        foreach (GtkView child in children.Children)
+        {
+            if (vertical) child.Widget.SetHalign(Place(across));
+            else child.Widget.SetValign(Place(across));
+        }
+    }
+
+    private void Lay(bool vertical, bool wraps, int gap, Alignment justify)
+    {
+        if (wraps)
+        {
+            WrapLayout lines = new(gap, gap)
+            {
+                Justify = justify switch
+                {
+                    Alignment.Start or Alignment.Fill => 0,
+                    Alignment.Center => 0.5,
+                    Alignment.End => 1,
+                },
+            };
+            lines.Attach(children.Box);
+            return;
+        }
+
+        Gtk.BoxLayout line = Gtk.BoxLayout.New(vertical ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal);
+        line.SetSpacing((uint)gap);
+        children.Box.SetLayoutManager(line);
+        if (vertical) children.Box.SetValign(Place(justify));
+        else children.Box.SetHalign(Place(justify));
     }
 
     public static Gtk.Align Place(Alignment alignment) => alignment switch
@@ -145,16 +168,6 @@ internal sealed class StackView : GtkView<StackProps>
     };
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
-
-    private void Align()
-    {
-        if (align is not { } across) return;
-        foreach (GtkView child in children.Children)
-        {
-            if (vertical) child.Widget.SetHalign(Place(across));
-            else child.Widget.SetValign(Place(across));
-        }
-    }
 }
 
 /// <summary>

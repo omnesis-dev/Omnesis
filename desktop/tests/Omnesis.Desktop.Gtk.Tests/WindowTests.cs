@@ -245,13 +245,25 @@ public sealed class WindowTests
                "props":{"kind":"attention","title":"A device is asking to use your library."}},
               {"op":"create","node":6,"kind":"button","parent":5,"slot":"actions","index":0,"events":["activate"],
                "props":{"title":"Review the device"}},
+              {"op":"create","node":7,"kind":"stack","parent":1,"slot":"children","index":0,
+               "props":{"direction":"horizontal","justify":"center"}},
+              {"op":"create","node":8,"kind":"button","parent":7,"slot":"children","index":0,"events":["activate"],
+               "props":{"title":"I Already Have a Library"}},
+              {"op":"create","node":9,"kind":"button","parent":7,"slot":"children","index":1,"events":["activate"],
+               "props":{"title":"Create My First Library"}},
               {"op":"create","node":4,"kind":"text","parent":1,"slot":"footer","index":0,
                "props":{"text":"What is written below a narrow page wraps, and every line of it is shown."}}
             ]
             """)!.AsArray(), 0);
         Run();
-        string[] titles = ["Every privacy policy there is", "Connect another assistant…", "Review the device"];
-        foreach (Gtk.Label label in All(kit.Window).OfType<Gtk.Label>().Where(label => titles.Contains(label.GetText())))
+        string[] titles =
+        [
+            "Every privacy policy there is", "Connect another assistant…", "Review the device",
+            "I Already Have a Library", "Create My First Library",
+        ];
+        Gtk.Label[] shown = [.. All(kit.Window).OfType<Gtk.Label>().Where(label => titles.Contains(label.GetText()))];
+        Assert.Equal(titles.Length, shown.Length);
+        foreach (Gtk.Label label in shown)
         {
             Assert.False(label.GetLayout().IsEllipsized());
             Assert.True(label.ComputeBounds(kit.Window, out Graphene.Rect bounds));
