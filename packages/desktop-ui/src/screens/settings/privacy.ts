@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { providerName } from "../../library/model-names.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { capabilities, isOnHost, providerName, wordsForRole } from "./ai-choices.js";
+import { capabilities, isOnHost, wordsForRole } from "./ai-choices.js";
 import { privateMark } from "./ai-marks.js";
 import { Panel, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
