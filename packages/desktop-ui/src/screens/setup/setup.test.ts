@@ -99,6 +99,14 @@ describe("setup", () => {
     expect(ui.page.props.title).toBe("Create your Omnesis account");
   });
 
+  it("stays stopped on a computer that uses a library elsewhere until it is started", async () => {
+    const { ui, lifecycle } = await open({ phase: "waiting", mode: "joined", stopped: true });
+    expect(ui.get("waiting-stopped-summary").props.message).toContain("Nothing is collected");
+    expect(lifecycle.requests.map(({ command }) => command)).not.toContain("connect");
+    await ui.act("waiting-stopped-start");
+    expect(lifecycle.requests.at(-1)?.command).toBe("connect");
+  });
+
   it("joins in two approvals and opens each sign-in page once", async () => {
     const { ui, lifecycle } = await open({ phase: "welcome" });
     await ui.act("find-library");

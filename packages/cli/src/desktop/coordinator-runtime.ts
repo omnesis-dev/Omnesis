@@ -30,7 +30,7 @@ import { setDesktopCollecting } from "./collecting.js";
 import { desktopSearchModel } from "./search-model.js";
 import { previewDesktopRemoval, removeDesktopInstall, resumeRetiredDesktop } from "./removal.js";
 import { readDesktopRetirement } from "./retirement.js";
-import { restartDesktopCollector } from "./daemon-control.js";
+import { desktopDaemonListening, restartDesktopCollector } from "./daemon-control.js";
 import { prepareDesktopRuntime } from "./runtime-state.js";
 import { readDesktopConnection, requestDesktopGateway } from "./gateway-access.js";
 import { desktopKeyringLocked, unlockDesktopKeyring } from "./keyring-lock.js";
@@ -118,6 +118,7 @@ export interface CoordinatorDependencies {
     restoreActivation?: DesktopRestoreActivation,
     signal?: AbortSignal,
   ): Promise<void>;
+  daemonListening: typeof desktopDaemonListening;
   stopDaemon: typeof stopDesktopBackgroundDaemon;
   restartCollector: typeof restartDesktopCollector;
   readRetirement: typeof readDesktopRetirement;
@@ -200,6 +201,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
       name: () => computerDisplayName(),
       defaultCollectorName: () => `${deviceNameHost()}-collector`,
     }),
+  daemonListening: desktopDaemonListening,
   stopDaemon: stopDesktopBackgroundDaemon,
   restartCollector: restartDesktopCollector,
   readRetirement: readDesktopRetirement,

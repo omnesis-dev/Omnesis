@@ -181,6 +181,16 @@ internal sealed class BadgeView : GtkView<BadgeProps>
     }
 }
 
+/// <summary>A button that can have words on it.</summary>
+internal interface ITitledButton
+{
+    /// <summary>The words on the button. Null when it only shows an icon.</summary>
+    string? ShownTitle { get; }
+
+    /// <summary>Never cuts the words, whatever room that takes from what is beside the button.</summary>
+    void KeepWhole();
+}
+
 /// <summary>Icon, words and spinner of a button or a menu button.</summary>
 internal sealed class ButtonContent : IDisposable
 {
@@ -203,6 +213,10 @@ internal sealed class ButtonContent : IDisposable
 
     public Gtk.Box Widget { get; } = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
 
+    public string? ShownTitle { get; private set; }
+
+    public void KeepWhole() => label.SetEllipsize(Pango.EllipsizeMode.None);
+
     public void Show(Gtk.Widget button, string title, Icon? image, ButtonStyle? style, bool iconOnly, bool working, string? tooltip)
     {
         bool onlyIcon = iconOnly && image is not null;
@@ -210,6 +224,7 @@ internal sealed class ButtonContent : IDisposable
         busy.Show(working);
         label.SetText(title);
         label.SetVisible(!onlyIcon);
+        ShownTitle = onlyIcon ? null : title;
         button.SetTooltipText(tooltip ?? (onlyIcon ? title : null));
         button.SetAccessibleLabel(title);
         button.SetClass("image-button", onlyIcon);
@@ -229,7 +244,7 @@ internal sealed class ButtonContent : IDisposable
     public void Dispose() => icon.Dispose();
 }
 
-internal sealed class ButtonView : GtkView<ButtonProps>
+internal sealed class ButtonView : GtkView<ButtonProps>, ITitledButton
 {
     private readonly Gtk.Button button = Gtk.Button.New();
     private readonly ButtonContent content;
@@ -249,13 +264,16 @@ internal sealed class ButtonView : GtkView<ButtonProps>
 
     public override Gtk.Widget Widget => button;
 
+    public string? ShownTitle => content.ShownTitle;
+
     /// <summary>The button fits a narrow header bar.</summary>
-    public bool ShowsOnlyIcon { get; private set; }
+    public bool ShowsOnlyIcon => ShownTitle is null;
+
+    public void KeepWhole() => content.KeepWhole();
 
     public override void Update(ButtonProps props, PropertyChanges changes)
     {
         Icon? icon = ButtonContent.IconOf(props.Symbol, props.Icon);
-        ShowsOnlyIcon = props.IconOnly == true && icon is not null;
         content.Show(button, props.Title, icon, props.Style, props.IconOnly == true, props.Busy == true, props.Tooltip);
         button.SetSensitive(props.Disabled != true);
         if (changes.Has(nameof(ButtonProps.Selected)) && props.Selected is { } selected)
@@ -286,7 +304,7 @@ internal sealed class ButtonView : GtkView<ButtonProps>
     }
 }
 
-internal sealed class MenuButtonView : GtkView<MenuButtonProps>
+internal sealed class MenuButtonView : GtkView<MenuButtonProps>, ITitledButton
 {
     private readonly Gtk.MenuButton button = Gtk.MenuButton.New();
     private readonly ButtonContent content;
@@ -305,6 +323,10 @@ internal sealed class MenuButtonView : GtkView<MenuButtonProps>
     }
 
     public override Gtk.Widget Widget => button;
+
+    public string? ShownTitle => content.ShownTitle;
+
+    public void KeepWhole() => content.KeepWhole();
 
     public override void Update(MenuButtonProps props, PropertyChanges changes)
     {

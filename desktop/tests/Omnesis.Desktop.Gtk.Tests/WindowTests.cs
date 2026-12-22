@@ -174,6 +174,53 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void ANarrowRowShowsAllOfItsValueAndItsButtons()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = true;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"group","parent":0,"slot":"children","index":0,"props":{}},
+              {"op":"create","node":2,"kind":"row","parent":1,"slot":"children","index":0,"events":["activate"],
+               "props":{"title":"Answers questions","value":"Your own server · garden-1"}},
+              {"op":"create","node":3,"kind":"row","parent":1,"slot":"children","index":1,
+               "props":{"title":"Backup of the harbour library","subtitle":"Saved this morning, 12 MB"}},
+              {"op":"create","node":4,"kind":"menuButton","parent":3,"slot":"trailing","index":0,"events":["choose"],
+               "props":{"title":"Save a Copy","items":[{"id":"a","title":"As it is"}]}},
+              {"op":"create","node":5,"kind":"button","parent":3,"slot":"trailing","index":1,"events":["activate"],
+               "props":{"title":"Restore"}},
+              {"op":"create","node":6,"kind":"row","parent":1,"slot":"children","index":2,"events":["activate"],
+               "props":{"title":"Search model","value":"Ready"}},
+              {"op":"create","node":7,"kind":"row","parent":1,"slot":"children","index":3,"events":["menu"],
+               "props":{"title":"garden-computer","subtitle":"Connect it to keep its sources updating",
+                        "status":{"kind":"attention","label":"Needs reconnecting"},"menu":[{"id":"a","title":"Remove"}]}},
+              {"op":"create","node":8,"kind":"button","parent":7,"slot":"trailing","index":0,"events":["activate"],
+               "props":{"title":"Reconnect"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        string[] below = ["Your own server · garden-1", "Save a Copy", "Restore", "Needs reconnecting", "Reconnect"];
+        Assert.All(below, text => Assert.False(LabelOf(text).GetLayout().IsEllipsized()));
+        Assert.True(Top(below[0]) > Top("Answers questions"));
+        Assert.True(Top(below[1]) > Top("Saved this morning, 12 MB"));
+        Assert.True(Top(below[2]) > Top("Saved this morning, 12 MB"));
+        Assert.True(Top(below[3]) > Top("Connect it to keep its sources updating"));
+        Assert.InRange(Top("Ready") - Top("Search model"), -4, 4);
+        kit.Window.Destroy();
+
+        Gtk.Label LabelOf(string text) => All(kit.Window).OfType<Gtk.Label>().First(label => label.GetText() == text);
+        float Top(string text)
+        {
+            Assert.True(LabelOf(text).ComputeBounds(kit.Window, out Graphene.Rect bounds));
+            return bounds.GetY();
+        }
+    }
+
+    [Fact]
     public void CommandsOfANarrowPageTakeAsManyLinesAsTheyNeed()
     {
         (Kit kit, GtkViewFactory factory) = Open();
@@ -194,12 +241,16 @@ public sealed class WindowTests
                "props":{"title":"Every privacy policy there is"}},
               {"op":"create","node":3,"kind":"button","parent":1,"slot":"actions","index":1,"events":["activate"],
                "props":{"title":"Connect another assistant…"}},
+              {"op":"create","node":5,"kind":"statusCard","parent":1,"slot":"banner","index":0,
+               "props":{"kind":"attention","title":"A device is asking to use your library."}},
+              {"op":"create","node":6,"kind":"button","parent":5,"slot":"actions","index":0,"events":["activate"],
+               "props":{"title":"Review the device"}},
               {"op":"create","node":4,"kind":"text","parent":1,"slot":"footer","index":0,
                "props":{"text":"What is written below a narrow page wraps, and every line of it is shown."}}
             ]
             """)!.AsArray(), 0);
         Run();
-        string[] titles = ["Every privacy policy there is", "Connect another assistant…"];
+        string[] titles = ["Every privacy policy there is", "Connect another assistant…", "Review the device"];
         foreach (Gtk.Label label in All(kit.Window).OfType<Gtk.Label>().Where(label => titles.Contains(label.GetText())))
         {
             Assert.False(label.GetLayout().IsEllipsized());
@@ -207,6 +258,33 @@ public sealed class WindowTests
             Assert.InRange(bounds.GetY() + bounds.GetHeight(), 0, kit.Window.GetHeight());
         }
 
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void StateOfARowIsReadWholeInANarrowTable()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = true;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"table","parent":0,"slot":"children","index":0,"events":["activate"],
+               "props":{"label":"Sources",
+                "columns":[{"id":"source","title":"Source","weight":3,"priority":0},
+                           {"id":"state","title":"State","weight":2,"priority":0}],
+                "rows":[{"id":"files","cells":[
+                  {"text":"Local Files on this computer","icon":{"symbol":"computer"}},
+                  {"status":{"kind":"attention","label":"Needs reconnecting"}}]}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Label state = Assert.Single(All(kit.Window).OfType<Gtk.Label>(), label => label.GetText() == "Needs reconnecting");
+        Assert.Equal(2, state.GetLayout().GetLineCount());
+        Assert.False(state.GetLayout().IsEllipsized());
         kit.Window.Destroy();
     }
 

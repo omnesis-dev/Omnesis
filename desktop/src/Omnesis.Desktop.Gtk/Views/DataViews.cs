@@ -284,6 +284,7 @@ internal sealed class TableView : GtkView<TableProps>
             if (cell.Status is not null && status is null)
             {
                 status = new StatusMark();
+                status.AllowTwoLines();
                 status.Widget.SetHalign(across);
                 words.Prepend(status.Widget);
             }

@@ -102,12 +102,12 @@ const APP_DEVICE_COLLECTOR_WAIT_MS = 10_000;
 const APP_DEVICE_FIRST_BACKOFF_MS = 30_000;
 const APP_DEVICE_MAX_BACKOFF_MS = 30 * 60_000;
 /** A home library the owner stopped from Settings. */
-const desktopStoppedState: DesktopState = {
+const desktopStoppedState = (mode: DesktopInstall["mode"]): DesktopState => ({
   phase: "waiting",
-  mode: "home",
+  mode,
   stopped: true,
   message: desktopText("Omnesis is stopped on this Mac."),
-};
+});
 /**
  * What a join that found no library needs from the computer that keeps it, which may run the app,
  * the command-line install or a container.
@@ -136,23 +136,23 @@ export class DesktopCoordinator {
   /** When the next adoption pass may run, and how long the last failure waited. */
   private appDeviceRetryAt = 0;
   private appDeviceBackoffMs = 0;
-  /** The owner stopped this Mac's library; nothing starts it again until they ask. */
+  /** The owner stopped Omnesis on this Mac; nothing starts it again until they ask. */
   private ownerStopped = false;
-  /** Whether this app session already started a home library it found not running. */
-  private homeStartTried = false;
+  /** Whether this app session already started a background service it found not running. */
+  private startTried = false;
   /**
-   * Opening the app starts a home library that is not running: once per app session, so a
-   * library the owner stopped is started again by opening Omnesis, never by a later status check.
+   * Opening the app starts a background service that is not running: once per app session, so one
+   * the owner stopped is started again by opening Omnesis, never by a later status check.
    */
-  private async startHomeOnce(signal: AbortSignal): Promise<void> {
-    if (this.homeStartTried) return;
-    this.homeStartTried = true;
+  private async startOnce(signal: AbortSignal): Promise<void> {
+    if (this.startTried) return;
+    this.startTried = true;
     try {
       await this.deps.backgroundHandoff(this.profile, signal);
       await this.deps.startDaemon(this.profile, undefined, signal);
     } catch (error) {
       if (signal.aborted) throw error;
-      log.warn(`This computer's library could not be started: ${(error as Error).message}`);
+      log.warn(`The background service could not be started: ${(error as Error).message}`);
     }
   }
 
@@ -368,15 +368,8 @@ export class DesktopCoordinator {
               message: "Omnesis could not confirm that background collection stopped. Try again.",
             };
           await this.closeTransport();
-          if (install.mode === "home") {
-            this.ownerStopped = true;
-            return desktopStoppedState;
-          }
-          return {
-            phase: "waiting",
-            mode: install.mode,
-            message: "Background collection has stopped. Open Omnesis again to start it.",
-          };
+          this.ownerStopped = true;
+          return desktopStoppedState(install.mode);
         }
         case "respond":
         case "cancel":
@@ -474,8 +467,11 @@ export class DesktopCoordinator {
           desktopText("Unlock your Mac's Keychain to protect your Omnesis library."),
       };
     signal.throwIfAborted();
-    if (install.mode === "joined") return this.joinedState(signal);
-    if (this.ownerStopped) return desktopStoppedState;
+    if (this.ownerStopped) return desktopStoppedState(install.mode);
+    if (install.mode === "joined") {
+      if (!(await this.deps.daemonListening(this.profile))) await this.startOnce(signal);
+      return this.joinedState(signal);
+    }
     try {
       healthSchema.parse(await this.deps.request(this.profile, "/health", { signal }));
       let account = desktopAccountSchema.parse(
@@ -545,7 +541,7 @@ export class DesktopCoordinator {
       };
     } catch (error) {
       if (signal.aborted) throw error;
-      await this.startHomeOnce(signal);
+      await this.startOnce(signal);
       return {
         phase: "waiting",
         mode: "home",
@@ -585,7 +581,7 @@ export class DesktopCoordinator {
           await this.waitForHome(context.signal, deadline);
         } catch (error) {
           if (!deadline.aborted || context.signal.aborted) throw error;
-          this.homeStartTried = true;
+          this.startTried = true;
           log.warn("The local library is still starting after initial setup");
           return { phase: "waiting", mode: "home" };
         }

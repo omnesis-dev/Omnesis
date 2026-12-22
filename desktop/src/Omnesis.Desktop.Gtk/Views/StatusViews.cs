@@ -25,7 +25,11 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
     private readonly Gtk.Button close = Gtk.Button.NewFromIconName("window-close-symbolic");
     private readonly ListSlot children = new(8, hideWhenEmpty: true);
     private readonly ListSlot details = new(8);
-    private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 0));
+    // Its words wrap, so there is always room for a button.
+    private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 0))
+    {
+        Placing = child => (child as ITitledButton)?.KeepWhole(),
+    };
     private readonly Gtk.Box body = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
     private bool expanded;
     private bool strip;

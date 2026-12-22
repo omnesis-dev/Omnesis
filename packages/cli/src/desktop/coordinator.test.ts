@@ -193,6 +193,7 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
       tokens.set(path, value);
       return { encrypted: true };
     }),
+    daemonListening: vi.fn(async () => true),
     stopDaemon: vi.fn(async () => true),
     startDaemon: vi.fn(async () => {
       calls.push("daemon");
@@ -878,9 +879,28 @@ test("stopping reports success only after owned daemon acknowledgement and close
   expect(f.transport.close).not.toHaveBeenCalled();
   expect(await f.run("stop")).toMatchObject({
     phase: "waiting",
-    message: expect.stringContaining("has stopped"),
+    mode: "joined",
+    stopped: true,
   });
   expect(f.transport.close).toHaveBeenCalledOnce();
+  // Later status checks neither connect to the library nor start collecting again.
+  f.deps.daemonListening.mockResolvedValue(false);
+  f.deps.verifyTransport.mockClear();
+  expect(await f.run("status")).toMatchObject({ stopped: true });
+  expect(f.deps.verifyTransport).not.toHaveBeenCalled();
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+  expect(await f.run("connect")).toMatchObject({ phase: "ready", mode: "joined" });
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+});
+
+test("opening the app starts a joined Mac's service that is not running, once", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  f.deps.daemonListening.mockResolvedValue(false);
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  await f.run("status");
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
 });
 
 test("a home library the owner stopped stays stopped until they start it", async () => {
