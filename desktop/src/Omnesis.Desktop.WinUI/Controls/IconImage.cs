@@ -55,6 +55,8 @@ internal sealed class IconImage
         Draw();
     }
 
+    private static string InkOf(bool dark) => $"#{(dark ? Palette.Ink.Dark : Palette.Ink.Light):x6}";
+
     private void Draw()
     {
         frame.Show(icon is not null);
@@ -67,14 +69,14 @@ internal sealed class IconImage
         frame.CornerRadius = new CornerRadius(badge ? Math.Max(4, imageSize / 5.0) : 0);
         frame.ClearValue(Border.BackgroundProperty);
         if (icon.Background is { } background) frame.Background = new SolidColorBrush(Pictures.ColorFrom(background));
-        else if (badge) frame.Wear(null, ("Background", "SubtleFillColorTertiaryBrush"));
+        else if (badge) frame.Wear(null, ("Background", "SystemFillColorAttentionBackgroundBrush"));
         else frame.ClearValue(FrameworkElement.StyleProperty);
 
         int drawn = badge ? imageSize * 5 / 8 : imageSize;
         if (assets.Find(dark ? icon.DarkAsset ?? icon.Asset : icon.Asset) is { } asset)
         {
             double scale = frame.XamlRoot?.RasterizationScale ?? 1;
-            string? ink = icon.Template == true ? icon.Color ?? (dark ? "#ffffff" : "#1b1b1b") : null;
+            string? ink = icon.Template == true ? icon.Color ?? InkOf(dark) : null;
             image.Width = image.Height = drawn;
             image.Source = Pictures.Load(asset, (int)Math.Ceiling(drawn * scale), ink);
             frame.Child = image;
@@ -84,7 +86,7 @@ internal sealed class IconImage
         symbol.Glyph = Symbols.GlyphOf(icon.Symbol ?? SymbolName.Source);
         symbol.FontSize = badge ? imageSize / 2.0 : size;
         // A symbol on a pale square of its own would disappear in the dark theme's white.
-        string? color = icon.Color ?? (icon.Background is null ? null : "#1f2937");
+        string? color = icon.Color ?? (icon.Background is null ? null : InkOf(dark: false));
         if (color is null) symbol.ClearValue(IconElement.ForegroundProperty);
         else symbol.Foreground = new SolidColorBrush(Pictures.ColorFrom(color));
         frame.Child = symbol;

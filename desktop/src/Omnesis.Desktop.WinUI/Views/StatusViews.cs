@@ -113,11 +113,10 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         AutomationProperties.SetLiveSetting(title, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         card.Wear(null, ("Background", props.Kind switch
         {
-            StatusKind.Ready => "InfoBarSuccessSeverityBackgroundBrush",
-            StatusKind.Attention => "InfoBarWarningSeverityBackgroundBrush",
-            StatusKind.Failed => "InfoBarErrorSeverityBackgroundBrush",
-            StatusKind.Working or StatusKind.Info or StatusKind.Paused or StatusKind.Off => "InfoBarInformationalSeverityBackgroundBrush",
-        }), ("BorderBrush", "InfoBarBorderBrush"));
+            StatusKind.Attention => "SystemFillColorCautionBackgroundBrush",
+            StatusKind.Failed => "SystemFillColorCriticalBackgroundBrush",
+            StatusKind.Ready or StatusKind.Working or StatusKind.Info or StatusKind.Paused or StatusKind.Off => "CardBackgroundFillColorDefaultBrush",
+        }), ("BorderBrush", "CardStrokeColorDefaultBrush"));
     }
 
     protected override ISlot Slot(string name) => name switch
@@ -299,7 +298,7 @@ internal sealed class SkeletonView : WinView<SkeletonProps>
             HorizontalAlignment = double.IsNaN(width) ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        bone.Wear(null, ("Background", "ControlAltFillColorQuarternaryBrush"));
+        bone.Wear(null, ("Background", "OmnesisSelectedBrush"));
         return bone;
     }
 
@@ -387,7 +386,7 @@ internal sealed class MeterView : WinView<MeterProps>
         Grid.SetColumn(total, 1);
         heading.Children.Add(label);
         heading.Children.Add(total);
-        bar.Wear(null, ("Background", "ControlAltFillColorQuarternaryBrush"));
+        bar.Wear(null, ("Background", "OmnesisSelectedBrush"));
         panel.Children.Add(heading);
         panel.Children.Add(bar);
         panel.Children.Add(legend);
@@ -625,8 +624,8 @@ internal sealed class DiffView : WinView<DiffProps>
             (string mark, string background, TextTone? tone, string? spoken) = line.Kind switch
             {
                 DiffKind.Same => ("", "SubtleFillColorTransparentBrush", (TextTone?)null, (string?)null),
-                DiffKind.Added => ("+", "SystemFillColorSuccessBackgroundBrush", (TextTone?)TextTone.Success, (string?)"Added"),
-                DiffKind.Removed => ("−", "SystemFillColorCriticalBackgroundBrush", (TextTone?)TextTone.Danger, (string?)"Removed"),
+                DiffKind.Added => ("+", "SystemFillColorSuccessBackgroundBrush", (TextTone?)null, (string?)"Added"),
+                DiffKind.Removed => ("−", "SystemFillColorCriticalBackgroundBrush", (TextTone?)null, (string?)"Removed"),
                 DiffKind.Gap => ("⋯", "SubtleFillColorTransparentBrush", (TextTone?)TextTone.Secondary, (string?)null),
             };
             TextBlock sign = Look.NewText("BodyTextBlockStyle", tone, wrap: false);

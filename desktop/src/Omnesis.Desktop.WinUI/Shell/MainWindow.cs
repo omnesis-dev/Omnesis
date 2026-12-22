@@ -23,7 +23,7 @@ internal sealed class MainWindow
     // A start that is quicker than this shows no sign of waiting.
     private static readonly TimeSpan QuickStart = TimeSpan.FromMilliseconds(400);
     private readonly DesktopApplication application;
-    private readonly Window window = new() { Title = "Omnesis", ExtendsContentIntoTitleBar = true, SystemBackdrop = new MicaBackdrop() };
+    private readonly Window window = new() { Title = "Omnesis", ExtendsContentIntoTitleBar = true };
     private readonly Grid root = new();
     private readonly Border content = new();
     private readonly TitleBar bar = new() { Title = "Omnesis", IsBackButtonVisible = false, IsPaneToggleButtonVisible = false };
@@ -43,7 +43,10 @@ internal sealed class MainWindow
         root.Children.Add(content);
         root.Children.Add(overlays);
         root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        root.Wear(null, ("Background", "OmnesisWindowBrush"));
         window.Content = root;
+        root.ActualThemeChanged += (_, _) => PaintCaptionButtons();
+        root.Loaded += (_, _) => PaintCaptionButtons();
         window.SetTitleBar(bar);
         window.AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         window.AppWindow.SetIcon(Path.Combine(Folders.Assets, "Omnesis.ico"));
@@ -123,13 +126,11 @@ internal sealed class MainWindow
             Theme.Light => ElementTheme.Light,
             Theme.Dark => ElementTheme.Dark,
         };
-        window.AppWindow.TitleBar.PreferredTheme = theme switch
-        {
-            Theme.System => TitleBarTheme.UseDefaultAppMode,
-            Theme.Light => TitleBarTheme.Light,
-            Theme.Dark => TitleBarTheme.Dark,
-        };
     }
+
+    // The buttons that Windows draws do not follow a change of the system's theme by themselves.
+    private void PaintCaptionButtons() =>
+        window.AppWindow.TitleBar.PreferredTheme = root.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
 
     public void ShowRoot(UIElement? element)
     {
@@ -192,6 +193,7 @@ internal sealed class MainWindow
     {
         Kit.Layout = WindowLayout.Setup;
         Kit.GoBack = null;
+        bar.Wear(null, ("Background", "OmnesisWindowBrush"));
         bar.IsPaneToggleButtonVisible = false;
         bar.Title = "Omnesis";
         bar.Subtitle = "";

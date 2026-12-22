@@ -82,6 +82,10 @@ internal sealed class WindowView : WinView<WindowProps>
         }
 
         if (library && !ReferenceEquals(sidebar!.Navigation.Content, pages?.Element)) sidebar.Navigation.Content = pages?.Element;
+        // The title bar and the pane are one surface, on which the page lies.
+        string around = library ? "OmnesisSidebarBrush" : "OmnesisWindowBrush";
+        kit.Bar.Wear(null, ("Background", around));
+        content.Wear(null, ("Background", around));
         kit.Bar.IsPaneToggleButtonVisible = library;
         if (!library) kit.Bar.Subtitle = "";
     }

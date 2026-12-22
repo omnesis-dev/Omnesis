@@ -475,6 +475,7 @@ internal sealed class ComposerView : WinView<ComposerProps>
     private string value = "";
     private bool focused;
     private bool dropping;
+    private bool landing;
 
     public ComposerView(ComposerEvents events, Kit kit)
     {
@@ -618,6 +619,13 @@ internal sealed class ComposerView : WinView<ComposerProps>
         ToolTipService.SetToolTip(button, name);
     }
 
+    /// <summary>Gives the field the colours of the start page.</summary>
+    public void OnLanding()
+    {
+        landing = true;
+        Outline();
+    }
+
     private void Focused(bool next)
     {
         focused = next;
@@ -631,8 +639,8 @@ internal sealed class ComposerView : WinView<ComposerProps>
     }
 
     private void Outline() => frame.Wear(null,
-        ("Background", "SolidBackgroundFillColorQuarternaryBrush"),
-        ("BorderBrush", focused || dropping ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush"));
+        ("Background", landing ? "OmnesisLandingComposerBrush" : "SolidBackgroundFillColorQuarternaryBrush"),
+        ("BorderBrush", focused || dropping ? "OmnesisComposerFocusBrush" : landing ? "OmnesisLandingComposerBorderBrush" : "OmnesisComposerBorderBrush"));
 
     private async void Paste(object sender, TextControlPasteEventArgs paste)
     {

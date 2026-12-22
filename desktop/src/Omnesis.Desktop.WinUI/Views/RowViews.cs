@@ -570,7 +570,7 @@ internal sealed class RadioGroupView : WinView<RadioGroupProps>
 
                 rows = new StackPanel();
                 Border card = new() { Child = rows, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
-                card.Wear(null, ("Background", "CardBackgroundFillColorDefaultBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+                card.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
                 panel.Children.Add(card);
             }
 

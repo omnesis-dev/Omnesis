@@ -39,11 +39,7 @@ internal sealed partial class RowCard : SettingsCard
     public Action? Pressed { get; set; }
 
     /// <param name="nested">The row belongs to one above it and has no surface of its own.</param>
-    public void Stand(bool nested)
-    {
-        if (nested) Style = Look.Named("OmnesisNestedRowStyle");
-        else ClearValue(StyleProperty);
-    }
+    public void Stand(bool nested) => Style = Look.Named(nested ? "OmnesisNestedRowStyle" : "OmnesisRowStyle");
 
     public void Show(string name, string? explanation, Icon? picture)
     {

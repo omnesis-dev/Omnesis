@@ -152,8 +152,8 @@ internal sealed class SpanLabel
     private void Highlight()
     {
         Element.TextHighlighters.Clear();
-        AddHighlighter(span => span.Code == true, "SubtleFillColorTertiaryBrush");
-        AddHighlighter(span => span.Highlight == true, "SystemFillColorCautionBackgroundBrush");
+        AddHighlighter(span => span.Code == true, "OmnesisSelectedBrush");
+        AddHighlighter(span => span.Highlight == true, "OmnesisHighlightBrush");
     }
 
     private void AddHighlighter(Func<Span, bool> wanted, string resource)

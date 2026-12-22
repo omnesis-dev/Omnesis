@@ -204,10 +204,10 @@ internal sealed class TableView : WinView<TableProps>
         {
             DataRow? before = shown;
             shown = data;
-            foreach ((CellContent cell, Cell value) in cells.Zip(data.Cells)) cell.Show(value);
+            foreach ((CellContent cell, Cell value) in cells.Zip(data.Cells)) cell.Show(value, data.Selected == true);
             busy.Show(data.Busy == true);
             Element.Wear(null,
-                ("Background", data.Selected == true ? "SystemFillColorAttentionBackgroundBrush" : "SubtleFillColorTransparentBrush"),
+                ("Background", data.Selected == true ? "OmnesisSelectedBrush" : "SubtleFillColorTransparentBrush"),
                 ("BorderBrush", first ? "SubtleFillColorTransparentBrush" : "DividerStrokeColorDefaultBrush"));
             surface.Describe(string.Join(", ", data.Cells.Select(cell => cell.Text ?? cell.Status?.Label).Where(text => text is not null)));
             AutomationProperties.SetItemStatus(Element, data.Selected == true ? "Selected" : "");
@@ -263,14 +263,15 @@ internal sealed class TableView : WinView<TableProps>
 
         public Button LinkButton { get; } = new();
 
-        public void Show(Cell cell)
+        public void Show(Cell cell, bool selected)
         {
             if (cell == shown) return;
             shown = cell;
             icon.Show(cell.Icon);
             Element.ColumnSpacing = cell.Icon is null ? 0 : 12;
             status.Show(cell.Status);
-            text.Type("BodyTextBlockStyle", cell.Tone);
+            // On the surface of a selected row the tones are hard to read.
+            text.Type("BodyTextBlockStyle", selected ? null : cell.Tone);
             text.Show(cell.Link is null ? cell.Text : null);
             LinkButton.Show(cell.Link is not null);
             linkText.Text = cell.Text ?? cell.Link ?? "";

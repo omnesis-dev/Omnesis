@@ -245,7 +245,7 @@ internal sealed class BlockList(Kit kit, Action<string> openLink)
                         cells[(row, column)] = cell = newLabel();
                         if (row == 0) cell.Element.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
                         Border border = new() { Child = cell.Element, Padding = new Thickness(12, 7, 12, 8), BorderThickness = new Thickness(0, row == 0 ? 0 : 1, 0, 0) };
-                        border.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"), ("Background", row == 0 ? "SubtleFillColorSecondaryBrush" : "SubtleFillColorTransparentBrush"));
+                        border.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"), ("Background", row == 0 ? "CardBackgroundFillColorSecondaryBrush" : "SubtleFillColorTransparentBrush"));
                         Grid.SetRow(border, row);
                         Grid.SetColumn(border, column);
                         grid.Children.Add(border);

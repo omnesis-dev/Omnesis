@@ -277,7 +277,7 @@ internal sealed class SidePane
         updating = true;
         Element.DisplayMode = isNarrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         // Over the page, the pane needs a surface; beside it, it is part of the page.
-        Element.Wear(null, ("PaneBackground", isNarrow ? "SolidBackgroundFillColorQuarternaryBrush" : "LayerOnMicaBaseAltFillColorTransparentBrush"));
+        Element.Wear(null, ("PaneBackground", isNarrow ? "SolidBackgroundFillColorQuarternaryBrush" : "SubtleFillColorTransparentBrush"));
         Element.IsPaneOpen = filled && (!isNarrow || props.SecondaryOpen == true);
         updating = false;
     }

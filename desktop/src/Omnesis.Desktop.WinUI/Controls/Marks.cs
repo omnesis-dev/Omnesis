@@ -91,11 +91,11 @@ internal sealed class BadgeLabel
         BorderThickness = new Thickness(1),
     };
 
+    /// <summary>The tone colors the surface only. Words in the same color would be hard to read on it.</summary>
     public void Show(string? text, TextTone? tone = null)
     {
         Element.Show(text is not null);
         label.Text = text ?? "";
-        label.Type("CaptionTextBlockStyle", tone);
         Element.Wear(null, ("Background", tone is null or TextTone.Normal ? "SystemFillColorNeutralBackgroundBrush" : Look.SurfaceOf(tone)), ("BorderBrush", "CardStrokeColorDefaultBrush"));
     }
 }

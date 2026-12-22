@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Omnesis.Desktop.Shared.Client;
+using Windows.Foundation;
 using Windows.System;
 #if AUTOMATION
 using Omnesis.Desktop.Shared.Automation;
@@ -141,7 +142,7 @@ internal sealed class ImageView : WinView<ImageProps>
             else Motion.Stop(frame);
         }
 
-        frame.Wear(null, ("Background", props.Asset is null ? "SubtleFillColorTertiaryBrush" : "SubtleFillColorTransparentBrush"));
+        frame.Wear(null, ("Background", props.Asset is null ? "OmnesisSelectedBrush" : "SubtleFillColorTransparentBrush"));
         frame.CornerRadius = new CornerRadius(props.Rounded == true ? 8 : 0);
         AutomationProperties.SetName(image, props.Description);
         AutomationProperties.SetName(button, props.Description);
@@ -231,7 +232,7 @@ internal sealed class ButtonContent
             ButtonStyle.Flat => "SubtleButtonStyle",
             ButtonStyle.Link => "OmnesisLinkButtonStyle",
         };
-        if (selected) button.Wear(resource, ("Background", "SubtleFillColorTertiaryBrush"), ("Foreground", "AccentTextFillColorPrimaryBrush"));
+        if (selected) button.Wear(resource, ("Background", "OmnesisSelectedBrush"), ("Foreground", "AccentTextFillColorPrimaryBrush"));
         else button.Wear(resource);
         bool link = style == ButtonStyle.Link;
         bool pill = style == ButtonStyle.Pill;
@@ -479,7 +480,7 @@ internal sealed class ChipsView : WinView<ChipsProps>
             AutomationProperties.SetName(remove, $"Remove {chip.Title}");
             ToolTipService.SetToolTip(remove, $"Remove {chip.Title}");
             Element.Wear(null,
-                ("Background", selected ? "SystemFillColorAttentionBackgroundBrush" : "ControlFillColorDefaultBrush"),
+                ("Background", selected ? "SystemFillColorAttentionBackgroundBrush" : "CardBackgroundFillColorDefaultBrush"),
                 ("BorderBrush", selected ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush"));
             remove.Show(chip.Removable == true);
             main.Padding = new Thickness(12, 4, chip.Removable == true ? 6 : 12, 5);
@@ -537,7 +538,8 @@ internal sealed class EmptyView : WinView<EmptyProps>
 internal sealed class LandingView : WinView<LandingProps>
 {
     private const int Width = 640;
-    private readonly ScrollViewer scroller = new() { HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private const int HaloSide = 940;
+    private readonly Grid page = new();
     private readonly Grid grid = new() { Padding = PageView.SideMargin };
     private readonly TextBlock title = Look.NewText("TitleTextBlockStyle");
     private readonly TextBlock message = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
@@ -545,18 +547,17 @@ internal sealed class LandingView : WinView<LandingProps>
     // The composer takes the width; a button does not.
     private readonly PanelSlot children = new(new StackingPanel { Gap = 12, Margin = new Thickness(0, 16, 0, 0) })
     {
-        Placing = child => child.Element.HorizontalAlignment = child is ButtonView ? HorizontalAlignment.Center : HorizontalAlignment.Stretch,
+        Placing = child =>
+        {
+            child.Element.HorizontalAlignment = child is ButtonView ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            if (child is ComposerView composer) composer.OnLanding();
+        },
     };
 
     private readonly PanelSlot caption = PanelSlot.Line(8);
 
     public LandingView()
     {
-        Border glow = new() { Height = 560, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        glow.Wear(null, ("Background", "OmnesisGlowBrush"));
-        Canvas behind = new() { IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        Canvas.SetTop(glow, -330);
-        behind.Children.Add(glow);
         Viewbox mark = Look.NewMark(72);
         mark.Margin = new Thickness(0, 0, 0, 12);
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
@@ -569,20 +570,16 @@ internal sealed class LandingView : WinView<LandingProps>
         column.Children.Add(message);
         column.Children.Add(children.Panel);
         column.Children.Add(caption.Panel);
-        grid.Children.Add(behind);
         grid.Children.Add(column);
+        ScrollViewer scroller = new() { HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = grid };
         // In the middle of the page while it fits, from the top once it does not.
-        scroller.Content = grid;
-        scroller.SizeChanged += (_, change) =>
-        {
-            grid.MinHeight = change.NewSize.Height;
-            // The light fades out before the page ends, which would cut it.
-            glow.Width = Math.Min(1000, change.NewSize.Width);
-            Canvas.SetLeft(glow, -glow.Width / 2);
-        };
+        scroller.SizeChanged += (_, change) => grid.MinHeight = change.NewSize.Height;
+        page.Wear(null, ("Background", "OmnesisLandingBaseBrush"));
+        if (new Windows.UI.ViewManagement.UISettings().AdvancedEffectsEnabled) page.Children.Add(NewLight());
+        page.Children.Add(scroller);
     }
 
-    public override FrameworkElement Element => scroller;
+    public override FrameworkElement Element => page;
 
     public override bool FillsPage => true;
 
@@ -598,6 +595,28 @@ internal sealed class LandingView : WinView<LandingProps>
         Slots.Caption => caption,
         _ => base.Slot(name),
     };
+
+    /// <summary>The light behind the words, which fades towards the edges of the page.</summary>
+    private static Canvas NewLight()
+    {
+        Border lift = new();
+        lift.Wear(null, ("Background", "OmnesisLandingLiftBrush"));
+        Border halo = new() { Width = HaloSide, Height = HaloSide };
+        halo.Wear(null, ("Background", "OmnesisLandingHaloBrush"));
+        Border edge = new();
+        edge.Wear(null, ("Background", "OmnesisLandingEdgeBrush"));
+        Canvas light = new() { IsHitTestVisible = false, Children = { lift, halo, edge } };
+        light.SizeChanged += (_, change) =>
+        {
+            (double width, double height) = (change.NewSize.Width, change.NewSize.Height);
+            lift.Width = edge.Width = width;
+            lift.Height = edge.Height = height;
+            Canvas.SetLeft(halo, (width - HaloSide) / 2);
+            Canvas.SetTop(halo, height * 0.42 - HaloSide / 2.0);
+            light.Clip = new RectangleGeometry { Rect = new Rect(0, 0, width, height) };
+        };
+        return light;
+    }
 }
 
 /// <summary>Words of someone: a bubble when they were said in a conversation, a quotation otherwise.</summary>
