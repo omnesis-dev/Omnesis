@@ -257,6 +257,23 @@ describe("the list", () => {
     expect(activityRows()).toEqual(["audit-exchange-t1"]);
   });
 
+  it("says at once that older activity could not be loaded, and tries that again", async () => {
+    const older = { ...exchange, taskId: "t0", createdAt: exchange.createdAt - 1000 };
+    let failing = true;
+    library.on("GET", "/admin/privacy/exchanges", ({ query }) => {
+      if (!query.get("cursor")) return { exchanges: [exchange], nextCursor: "next" };
+      if (failing) throw refusal(500);
+      return { exchanges: [older], nextCursor: null };
+    });
+    await open();
+    await ui.act("audit-older");
+    expect(ui.get("audit-failure").props.title).toBe("Some activity could not be loaded.");
+    failing = false;
+    await ui.act("try-again");
+    expect(ui.find("audit-failure")).toBeUndefined();
+    expect(activityRows()).toContain("audit-exchange-t0");
+  });
+
   it("keeps what it could read and says that the rest is missing", async () => {
     library.on("GET", "/admin/privacy/exchanges", () => {
       throw refusal(500);

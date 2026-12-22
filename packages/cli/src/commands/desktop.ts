@@ -47,15 +47,21 @@ export const desktopCommand = defineCommand({
         const { serveApp } = await import("@omnesis/desktop-ui");
         const { BridgeLifecycle } = await import("../desktop/ui-lifecycle.js");
         const log = createLogger("cli:desktop:ui");
+        const record = (error: unknown): void =>
+          log.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+        // Work nobody waits for must not end the application the owner is using.
+        process.on("unhandledRejection", record);
+        const settings = desktopPlatform.settingsDirectory(homedir(), process.env);
         await serveApp(
           {
             input: process.stdin,
             output: process.stdout,
-            onError: (error) =>
-              log.error(error instanceof Error ? (error.stack ?? error.message) : String(error)),
-            preferencesPath: join(
-              desktopPlatform.settingsDirectory(homedir(), process.env),
-              "window.json",
+            onError: record,
+            preferencesPath: join(settings, "window.json"),
+            // The session's own directory, where there is one, never reaches a disk.
+            handoverPath: join(
+              process.env.XDG_RUNTIME_DIR ?? settings,
+              "omnesis-desktop-restart.json",
             ),
           },
           new BridgeLifecycle(),

@@ -1,0 +1,8 @@
+{
+  "extDescription": {
+    "message": "Koppelt mit Ihrem Omnesis-Gateway und erfasst gelesene Webseiten in Ihren privaten Index."
+  },
+  "commandTellOmnesis": {
+    "message": "Omnesis etwas zur aktuellen Seite oder Auswahl erzählen"
+  }
+}

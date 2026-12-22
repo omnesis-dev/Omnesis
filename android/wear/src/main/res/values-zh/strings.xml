@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Omnesis</string>
+    <string name="surface_description">说话，然后向 Omnesis 提问或告诉它。</string>
+</resources>

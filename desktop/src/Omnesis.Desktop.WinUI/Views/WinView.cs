@@ -95,8 +95,11 @@ internal abstract class WinView : INodeView
     /// <summary>What stands for the node on the screen, when that is not its element.</summary>
     protected virtual FrameworkElement Shown => Element;
 
+    /// <summary>The owner can see and reach the node.</summary>
+    protected virtual bool IsVisible => Stage.IsOnScreen(Shown);
+
     public AutomationState Describe() => new(
-        Stage.BoundsOf(Shown), Stage.IsOnScreen(Shown), Shown is not Control control || control.IsEnabled, Stage.HasFocusInside(Shown), [.. Parts()]);
+        Stage.BoundsOf(Shown), IsVisible, Shown is not Control control || control.IsEnabled, Stage.HasFocusInside(Shown), [.. Parts()]);
 #endif
 }
 

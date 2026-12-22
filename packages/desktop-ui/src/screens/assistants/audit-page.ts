@@ -87,8 +87,13 @@ export class AuditScreen extends Screen implements ShowsRequests {
 
   async #read(): Promise<void> {
     this.#lastRead = Date.now();
+    await this.#follow(this.#feed.refresh());
+  }
+
+  /** Says at once what a read could not get. */
+  async #follow(reading: Promise<void>): Promise<void> {
     await Promise.all([
-      this.#feed.refresh(),
+      reading,
       readReviewerTrouble(this.app.library).then(
         (trouble) => (this.#reviewerTrouble = trouble),
         () => undefined,
@@ -148,8 +153,8 @@ export class AuditScreen extends Screen implements ShowsRequests {
         ui.button({
           name: "try-again",
           title: "Try Again",
-          busy: feed.reading,
-          onActivate: () => void this.#read(),
+          busy: feed.reading || feed.readingOlder,
+          onActivate: () => void this.#follow(this.#feed.retry(this.#wanted)),
         }),
       ),
       pinned,
@@ -174,7 +179,7 @@ export class AuditScreen extends Screen implements ShowsRequests {
           name: "audit-older",
           title: "Show Older",
           busy: feed.readingOlder,
-          onActivate: () => void feed.readOlder(this.#wanted),
+          onActivate: () => void this.#follow(feed.readOlder(this.#wanted)),
         }),
       this.#directEnds(window.entries, window.next.length > 0) &&
         ui.text({

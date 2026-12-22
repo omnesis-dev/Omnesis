@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { needsReconnecting } from "../devices/kinds.js";
 import type { App } from "../../app/app.js";
 import type { HealthNotice, MemberHealth, SourceHealth } from "../../library/health.js";
 import type { SourceRow } from "../../library/library.js";
@@ -103,6 +104,10 @@ export function sourceStatus(
   if (!health) return undefined;
   const all = reports(health);
   const syncing = all.find(({ state }) => state === "syncing");
+  const lost = app.library.devices?.filter(needsReconnecting) ?? [];
+  if (lost.some(({ id }) => all.some(({ deviceId }) => deviceId === id))) {
+    return { kind: "attention", label: "Needs reconnecting" };
+  }
   if (all.some(needsAccess)) return { kind: "attention", label: "Needs permission" };
   if (all.some(needsSignIn)) return { kind: "attention", label: "Sign in again" };
   if (all.some(failed)) return { kind: "failed", label: "Needs attention" };

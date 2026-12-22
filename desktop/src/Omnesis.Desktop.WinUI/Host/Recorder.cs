@@ -17,12 +17,16 @@ internal sealed partial class Recorder(Action<double> level, Action<string> fail
     private const uint CallsEvent = 0x50000;
     private const uint Done = 1;
     private const uint NotAllowed = 1;
+    // Less than half a second is a slip of the finger, not a note.
+    private const int ShortestNote = Sound.SampleRate;
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(3);
     private Session? session;
 
     public void Start(string path)
     {
-        if (session is not null) throw new InvalidOperationException("A recording is already under way.");
+        if (session is { Ended: false }) throw new InvalidOperationException("A recording is already under way.");
+        // Nobody asked for the recording that ended by itself.
+        _ = Discard();
         Session next = new();
         Format format = new() { Kind = 1, Channels = 1, Rate = Sound.SampleRate, BytesPerSecond = Sound.SampleRate * 2, Block = 2, Bits = 16 };
         uint problem = WaveInOpen(out next.Device, DefaultDevice, format, next.Filled.SafeWaitHandle.DangerousGetHandle(), 0, CallsEvent);
@@ -35,20 +39,82 @@ internal sealed partial class Recorder(Action<double> level, Action<string> fail
         }
 
         session = next;
-        next.Result = Task.Factory.StartNew(() => Record(next, path), TaskCreationOptions.LongRunning);
+        next.Path = path;
+        next.Result = Task.Factory.StartNew(() => Keep(next), TaskCreationOptions.LongRunning);
     }
 
-    /// <returns>The path of the recording.</returns>
-    public async Task<string> Stop()
+    /// <summary>Ends the recording, or takes the one that ended by itself.</summary>
+    /// <returns>The path of the recording, or null when it is too short to be one.</returns>
+    public async Task<string?> Stop()
     {
         if (session is not { } current) throw new InvalidOperationException("Nothing is being recorded.");
         session = null;
-        current.Ending = true;
-        current.Filled.Set();
-        return await current.Result;
+        if (await End(current) >= ShortestNote) return current.Path;
+        Delete(current.Path);
+        return null;
     }
 
-    private unsafe string Record(Session own, string path)
+    /// <summary>Ends a recording nobody asks for any more, and keeps nothing of it.</summary>
+    public async Task Discard()
+    {
+        if (session is not { } current) return;
+        session = null;
+        await End(current);
+        Delete(current.Path);
+    }
+
+    private static async Task<int> End(Session session)
+    {
+        session.Ending = true;
+        session.Filled.Set();
+        int length = await session.Result;
+        session.Filled.Dispose();
+        return length;
+    }
+
+    private static void Delete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The scratch folder is removed with whatever is left in it.
+            Console.Error.WriteLine(error.Message);
+        }
+    }
+
+    /// <returns>How many bytes of sound the file holds.</returns>
+    private int Keep(Session own)
+    {
+        int length = 0;
+        string? problem;
+        try
+        {
+            problem = Record(own, ref length) ? null : "The microphone stopped.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The disk is full, for example. The file has no valid header then.
+            length = 0;
+            problem = error.Message;
+        }
+
+        if (problem is not null)
+        {
+            post(() =>
+            {
+                own.Ended = true;
+                if (session == own) failed(problem);
+            });
+        }
+
+        return length;
+    }
+
+    /// <returns>Whether it went on until somebody ended it.</returns>
+    private unsafe bool Record(Session own, ref int total)
     {
         int size = sizeof(Header);
         byte* memory = (byte*)NativeMemory.AllocZeroed((nuint)(Chunks * (size + ChunkLength)));
@@ -56,7 +122,7 @@ internal sealed partial class Recorder(Action<double> level, Action<string> fail
         bool silent = false;
         try
         {
-            using FileStream file = File.Create(path);
+            using FileStream file = File.Create(own.Path);
             file.Write(Sound.Header(0));
             for (int index = 0; index < Chunks; index++)
             {
@@ -113,20 +179,10 @@ internal sealed partial class Recorder(Action<double> level, Action<string> fail
         {
             _ = WaveInClose(own.Device);
             NativeMemory.Free(memory);
-            own.Filled.Dispose();
         }
 
-        if (silent)
-        {
-            post(() =>
-            {
-                if (session != own) return;
-                session = null;
-                failed("The microphone stopped.");
-            });
-        }
-
-        return path;
+        total = length;
+        return !silent;
 
         Header* HeaderAt(int index) => (Header*)(memory + (index * (size + ChunkLength)));
     }
@@ -156,7 +212,11 @@ internal sealed partial class Recorder(Action<double> level, Action<string> fail
     {
         public nint Device;
         public volatile bool Ending;
-        public Task<string> Result = null!;
+        public Task<int> Result = null!;
+        public string Path = "";
+
+        /// <summary>It stopped by itself and waits to be taken. Used from the interface thread only.</summary>
+        public bool Ended;
 
         public AutoResetEvent Filled { get; } = new(false);
     }

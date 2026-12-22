@@ -510,7 +510,7 @@ export class WatchChangeScreen extends RequestScreen<"watchChange"> {
                 onActivate: () =>
                   this.app.run(
                     this.app.call("openUrl", {
-                      url: new URL("/portal/watches", this.app.library.api.connection.url).href,
+                      url: this.app.library.api.webPage("/portal/watches"),
                     }),
                   ),
               }),

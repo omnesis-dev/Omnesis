@@ -37,6 +37,8 @@ export class AiSettings extends Model {
   #reads = 0;
   /** When each kind of work last got another model. */
   readonly #chosen = new Map<string, number>();
+  /** Private models the owner chose for some work that are still downloading. */
+  readonly #awaited = new Map<string, ModelChoice>();
 
   constructor(app: App) {
     super();
@@ -104,6 +106,7 @@ export class AiSettings extends Model {
       this.#overview = overview;
       this.#credentials = credentials.items;
       this.#failed = false;
+      this.#useDownloaded(overview);
     } catch (error) {
       if (this.disposed || read !== this.#reads || isAbort(error)) return;
       this.#failed = true;
@@ -127,7 +130,7 @@ export class AiSettings extends Model {
   // Choosing models
 
   /** Whether choosing this model starts sending information away from the library's computer. */
-  asksFirst(choice: ModelChoice): boolean {
+  asksFirst(choice: Pick<ModelChoice, "onHost">): boolean {
     return !choice.onHost && this.#overview?.inference.allowRemoteInference !== true;
   }
 
@@ -183,12 +186,28 @@ export class AiSettings extends Model {
 
   // Private models
 
-  async download(id: string): Promise<void> {
-    await this.#api.send("POST", "/admin/models/install", { body: { id } });
+  /** Downloads a model, and uses it for the work it was chosen for once it is here. */
+  async download(role: string, choice: ModelChoice): Promise<void> {
+    await this.#api.send("POST", "/admin/models/install", { body: { id: choice.model } });
+    this.#awaited.set(role, choice);
     await this.load();
   }
 
+  #useDownloaded(overview: ModelsOverview): void {
+    for (const [role, choice] of this.#awaited) {
+      if (!overview.installed.some(({ id }) => id === choice.model)) continue;
+      this.#awaited.delete(role);
+      this.#app.run(this.use(role, choice));
+    }
+  }
+
+  /** Another choice for the same work replaces the one that still downloads. */
+  forgetAwaited(role: string): void {
+    this.#awaited.delete(role);
+  }
+
   async cancelDownload(id: string): Promise<void> {
+    for (const [role, choice] of this.#awaited) if (choice.model === id) this.#awaited.delete(role);
     await this.#api.send("POST", "/admin/models/cancel-download", { body: { id } });
     await this.load();
   }
@@ -204,9 +223,9 @@ export class AiSettings extends Model {
    * Connects a service, and takes it away again when it refused the key, so a service that never
    * worked is not left behind.
    */
-  async connectPreset(preset: Preset, apiKey: string): Promise<ConnectOutcome> {
+  async connectPreset(preset: Preset, apiKey: string, allow: boolean): Promise<ConnectOutcome> {
     const existing = this.#overview && backendOf(preset, this.#overview);
-    return this.#connect(existing ?? preset.id, existing !== undefined, {
+    return this.#connect(existing ?? preset.id, existing !== undefined, allow, {
       type: "http",
       preset: preset.id,
       url: preset.defaultUrl,
@@ -215,24 +234,42 @@ export class AiSettings extends Model {
     });
   }
 
-  async connectServer(name: string, url: string, apiKey: string): Promise<ConnectOutcome> {
-    return this.#connect(name, false, { type: "http", url, ...(apiKey ? { apiKey } : {}) });
+  async connectServer(
+    name: string,
+    url: string,
+    apiKey: string,
+    allow: boolean,
+  ): Promise<ConnectOutcome> {
+    return this.#connect(name, false, allow, { type: "http", url, ...(apiKey ? { apiKey } : {}) });
   }
 
-  async replaceKey(backend: string, apiKey: string): Promise<ConnectOutcome> {
-    return this.#connect(backend, true, { apiKey });
+  async replaceKey(backend: string, apiKey: string, allow: boolean): Promise<ConnectOutcome> {
+    return this.#connect(backend, true, allow, { apiKey });
   }
 
-  async #connect(key: string, existed: boolean, change: object): Promise<ConnectOutcome> {
-    await this.#configure({ backends: { [key]: change } });
-    const answer = await this.#api.json(
-      "POST",
-      `/admin/inference/backends/${pathPart(key)}/probe`,
-      probeResult,
-      { timeoutMs: 60_000 },
-    );
-    if (!answer.ok && !existed) await this.#configure({ backends: { [key]: null } });
-    await this.load();
+  /** @param allow Whether the owner just agreed to use services outside the library's computer. */
+  async #connect(
+    key: string,
+    existed: boolean,
+    allow: boolean,
+    change: object,
+  ): Promise<ConnectOutcome> {
+    const permission = (value: boolean) => (allow ? { allowRemoteInference: value } : {});
+    await this.#configure({ ...permission(true), backends: { [key]: change } });
+    let answer: z.infer<typeof probeResult> | undefined;
+    try {
+      answer = await this.#api.json(
+        "POST",
+        `/admin/inference/backends/${pathPart(key)}/probe`,
+        probeResult,
+        { timeoutMs: 60_000 },
+      );
+    } finally {
+      if (!answer?.ok && !existed) {
+        await this.#configure({ ...permission(false), backends: { [key]: null } });
+      }
+      await this.load();
+    }
     if (answer.ok) return "connected";
     return /\b40[13]\b|key|auth|forbidden|denied/i.test(answer.reason ?? "")
       ? "refused"

@@ -8,6 +8,7 @@ import { Library } from "../library/library.js";
 import { failureText } from "./failures.js";
 import {
   canOpenLibrary,
+  isLoopback,
   isSecureUrl,
   LifecycleError,
   lifecycleState,
@@ -55,6 +56,16 @@ export class Session extends Model {
     this.#host = host;
     this.own(lifecycle.onInteraction((interaction) => this.#receive(interaction)));
     this.own(() => this.#library?.dispose());
+  }
+
+  /** What the owner has not sent, and the library it was written for. */
+  get unsent(): { readonly owner: string; readonly questions: Unsent } | undefined {
+    return this.#unsent;
+  }
+
+  /** Goes on with what was being written before the application was opened again. */
+  resume(owner: string, questions: Unsent): void {
+    this.#unsent = { owner, questions };
   }
 
   start(): void {
@@ -330,10 +341,5 @@ export class Session extends Model {
 export function isBrowsable(text: string): boolean {
   if (isSecureUrl(text)) return true;
   const url = URL.parse(text);
-  return (
-    url?.protocol === "http:" &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
-    !url.username &&
-    !url.password
-  );
+  return url?.protocol === "http:" && isLoopback(url.hostname) && !url.username && !url.password;
 }

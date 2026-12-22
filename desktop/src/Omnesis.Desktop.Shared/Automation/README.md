@@ -12,7 +12,7 @@ loopback address such as `127.0.0.1:17800`, which an SSH tunnel out of Windows n
 
 | Method     | Parameters                                        | Answer                                                          |
 | ---------- | ------------------------------------------------- | --------------------------------------------------------------- |
-| `snapshot` |                                                   | `window` and `nodes`                                            |
+| `snapshot` |                                                   | `window` and `nodes`, once no animation is about to move them   |
 | `events`   | `after`: skip this many                           | `events`: every event reported so far, `{node,kind,name,value}` |
 | `problems` |                                                   | `problems`: every warning and error the toolkit logged          |
 | `window`   | `state`: `normal`, `maximized`; `width`, `height` | `window`, after the change was asked for                        |
@@ -28,6 +28,8 @@ A node is `{id, kind, name, parent, slot, props, bounds, visible, enabled, focus
 `props` are the node's current properties, including what the user typed. `bounds` is `{x, y, width,
 height}` from the top left corner of the window, absent while the node is not on screen. `visible`
 is false for a node that is hidden, scrolled away or on a page behind the one in front.
+
+A sidebar that a narrow window hides has the part `open`: the button that shows it.
 
 `parts` are the places inside a node that act on their own and have no node: an alert's answers, the
 entries of an open menu, chips, tabs, a table's rows and headings, a composer's buttons. Each is

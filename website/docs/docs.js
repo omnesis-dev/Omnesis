@@ -3,6 +3,17 @@
 
 /* Shared docs-page behavior: frosted nav on scroll + theme toggle.
    Mirrors the landing page's inline script (minus landing-only hooks). */
+/* A chrome string in the page's language. A translated page sets
+   window.OMNESIS_I18N, keyed by the English string, before this script; a
+   {name} in the string is filled from `values`. */
+function tr(text, values) {
+  var table = window.OMNESIS_I18N;
+  var out = (table && table[text]) || text;
+  return out.replace(/\{(\w+)\}/g, function (whole, name) {
+    return values && name in values ? values[name] : whole;
+  });
+}
+
 (function () {
   // .js on <html> tells the stylesheet that the injected controls (burger,
   // "On this page") exist; without it the static fallbacks show. The head
@@ -48,7 +59,13 @@
   // inside the mount the reader is in.
   var path = window.location.pathname;
   var docsPage = !!(document.querySelector && document.querySelector(".docs-sidebar"));
-  var mount = docsPage ? path.replace(/[^/]*$/, "") : "/docs/";
+  // The landing page of the reader's language.
+  var home = window.OMNESIS_HOME || "/";
+  var mount = docsPage ? path.replace(/[^/]*$/, "") : home + "docs/";
+  // A string going into markup rather than a property.
+  var markup = function (text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  };
   var pageName = docsPage ? path.slice(mount.length).replace(/\.html$/, "") : "";
 
   // Sections that moved to another page or anchor. URLs printed by released
@@ -94,34 +111,54 @@
   if (navLinks && !navLinks.id) navLinks.id = "primary-navigation";
   if (navLinks) {
     navLinks.innerHTML =
-      '<li><a href="/"' +
-      (path === "/" ? ' aria-current="page"' : "") +
-      ">Context Layer</a></li>" +
+      '<li><a href="' +
+      home +
+      '"' +
+      (path === home ? ' aria-current="page"' : "") +
+      ">" +
+      markup(tr("Context Layer")) +
+      "</a></li>" +
       '<li><a href="' +
       mount +
       '"' +
       (docsPage ? ' aria-current="page"' : "") +
-      ">Docs</a></li>" +
+      ">" +
+      markup(tr("Docs")) +
+      "</a></li>" +
       '<li><a href="/blog/"' +
       (blogPage ? ' aria-current="page"' : "") +
-      ">Blog</a></li>";
+      ">" +
+      markup(tr("Blog")) +
+      "</a></li>";
   }
 
   var footerLinks = document.querySelector(".site-footer .footer-links");
   if (footerLinks) {
     footerLinks.innerHTML =
-      '<a href="/blog/">Blog</a>' +
+      '<a href="/blog/">' +
+      markup(tr("Blog")) +
+      "</a>" +
       '<a href="' +
       mount +
-      '">Docs</a>' +
-      '<a href="/privacy">Privacy</a>' +
-      '<a class="footer-mail" href="mailto:contact@omnesis.dev" aria-label="Email Omnesis support">' +
+      '">' +
+      markup(tr("Docs")) +
+      "</a>" +
+      '<a href="/privacy">' +
+      markup(tr("Privacy")) +
+      "</a>" +
+      '<a class="footer-mail" href="mailto:contact@omnesis.dev" aria-label="' +
+      markup(tr("Email Omnesis support")) +
+      '">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>' +
       "contact@omnesis.dev</a>" +
       '<a class="footer-gh" href="https://github.com/omnesis-dev/Omnesis">' +
       '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.605-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222 0 1.606-.014 2.898-.014 3.293 0 .322.216.694.825.576C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>GitHub</a>' +
-      '<a class="footer-social footer-x" href="https://x.com/Omnesisdev" target="_blank" rel="noopener noreferrer" aria-label="Omnesis on X"><span class="footer-social-icon" aria-hidden="true"></span>@Omnesisdev</a>' +
-      '<a class="footer-social footer-discord" href="https://discord.gg/QeaNZGAs2V" target="_blank" rel="noopener noreferrer" aria-label="Join Omnesis on Discord"><span class="footer-social-icon" aria-hidden="true"></span>Discord</a>';
+      '<a class="footer-social footer-x" href="https://x.com/Omnesisdev" target="_blank" rel="noopener noreferrer" aria-label="' +
+      markup(tr("Omnesis on X")) +
+      '"><span class="footer-social-icon" aria-hidden="true"></span>@Omnesisdev</a>' +
+      '<a class="footer-social footer-discord" href="https://discord.gg/QeaNZGAs2V" target="_blank" rel="noopener noreferrer" aria-label="' +
+      markup(tr("Join Omnesis on Discord")) +
+      '"><span class="footer-social-icon" aria-hidden="true"></span>Discord</a>';
   }
 
   function onScroll() {
@@ -135,8 +172,8 @@
     var github = document.createElement("a");
     github.className = "nav-icon-btn";
     github.href = "https://github.com/omnesis-dev/Omnesis";
-    github.setAttribute("aria-label", "Omnesis on GitHub");
-    github.title = "Omnesis on GitHub";
+    github.setAttribute("aria-label", tr("Omnesis on GitHub"));
+    github.title = tr("Omnesis on GitHub");
     github.innerHTML =
       '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.605-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222 0 1.606-.014 2.898-.014 3.293 0 .322.216.694.825.576C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>';
     navRight.appendChild(github);
@@ -148,8 +185,8 @@
     toggle.id = "theme-toggle";
     toggle.className = "theme-toggle";
     toggle.type = "button";
-    toggle.setAttribute("aria-label", "Switch between dark and light theme");
-    toggle.title = "Toggle theme";
+    toggle.setAttribute("aria-label", tr("Switch between dark and light theme"));
+    toggle.title = tr("Toggle theme");
     toggle.innerHTML =
       '<svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>' +
       '<svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
@@ -174,7 +211,7 @@
     burger.id = "nav-burger";
     burger.className = "nav-burger";
     burger.type = "button";
-    burger.setAttribute("aria-label", "Open navigation menu");
+    burger.setAttribute("aria-label", tr("Open navigation menu"));
     burger.setAttribute("aria-controls", "primary-navigation");
     burger.setAttribute("aria-expanded", "false");
     burger.innerHTML =
@@ -186,13 +223,16 @@
     burger.addEventListener("click", function () {
       var open = nav.classList.toggle("menu-open");
       burger.setAttribute("aria-expanded", String(open));
-      burger.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
+      burger.setAttribute(
+        "aria-label",
+        open ? tr("Close navigation menu") : tr("Open navigation menu"),
+      );
     });
     nav.querySelectorAll(".nav-links a").forEach(function (link) {
       link.addEventListener("click", function () {
         nav.classList.remove("menu-open");
         burger.setAttribute("aria-expanded", "false");
-        burger.setAttribute("aria-label", "Open navigation menu");
+        burger.setAttribute("aria-label", tr("Open navigation menu"));
       });
     });
   }
@@ -259,7 +299,7 @@
 
     var btn = document.createElement("button");
     var copyLabel =
-      (term.getAttribute && term.getAttribute("data-copy-label")) || "Copy to clipboard";
+      (term.getAttribute && term.getAttribute("data-copy-label")) || tr("Copy to clipboard");
     btn.type = "button";
     btn.className = "term-copy";
     btn.title = copyLabel;
@@ -271,8 +311,8 @@
       writeText(text)
         .then(function () {
           btn.classList.add("copied");
-          btn.title = "Copied";
-          btn.setAttribute("aria-label", "Copied to clipboard");
+          btn.title = tr("Copied");
+          btn.setAttribute("aria-label", tr("Copied to clipboard"));
           clearTimeout(reset);
           reset = setTimeout(function () {
             btn.classList.remove("copied");
@@ -1049,7 +1089,7 @@
     var link = document.createElement("a");
     link.className = "h-anchor";
     link.href = "#" + heading.id;
-    link.setAttribute("aria-label", "Link to section: " + text(heading));
+    link.setAttribute("aria-label", tr("Link to section: {title}", { title: text(heading) }));
     link.textContent = "#";
     heading.appendChild(link);
   });
@@ -1066,7 +1106,7 @@
     var toc = document.createElement("details");
     toc.className = "toc-mobile";
     var summary = document.createElement("summary");
-    summary.textContent = "On this page";
+    summary.textContent = tr("On this page");
     toc.appendChild(summary);
     var list = document.createElement("ul");
     each(sectionLinks, function (source) {
@@ -1141,7 +1181,7 @@
   each(content.querySelectorAll(".term-body, .table-wrap"), function (el) {
     var term = el.classList.contains("term-body") && el.parentElement;
     var title = term && term.querySelector(".term-title");
-    var kind = term ? "Terminal" : "Table";
+    var kind = term ? tr("Terminal") : tr("Table");
     var where = text(title) || sectionOf(el);
     regions.push({
       el: el,
@@ -1310,8 +1350,9 @@
         link.textContent = "Release docs";
         note.appendChild(link);
       } else {
-        note.textContent =
-          "These pages describe Omnesis v" + info.release + ", the current release.";
+        note.textContent = tr("These pages describe Omnesis v{release}, the current release.", {
+          release: info.release,
+        });
       }
       sidebar.appendChild(note);
       content.appendChild(note.cloneNode(true));

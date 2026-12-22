@@ -9,6 +9,8 @@ const connection = z.object({
   certificatePEM: z.string().optional(),
   deviceId: z.string().optional(),
   collectorDeviceId: z.string().optional(),
+  /** The library's own address, when `url` is only this computer's private route to it. */
+  capture: z.object({ url: z.string() }).optional(),
 });
 const admission = z.object({
   state: z.string(),
@@ -123,6 +125,10 @@ export function termsUrl(state: LifecycleState): string | undefined {
   const text = state.signup?.acmeTermsUrl;
   return text !== undefined && isSecureUrl(text) ? text : undefined;
 }
+
+/** Whether a host name means the computer it is used on, so nothing sent there leaves it. */
+export const isLoopback = (hostname: string): boolean =>
+  ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
 
 export function isSecureUrl(text: string): boolean {
   const url = URL.parse(text);

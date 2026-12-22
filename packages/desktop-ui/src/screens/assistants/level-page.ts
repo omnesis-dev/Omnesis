@@ -197,7 +197,7 @@ export class LevelEditorScreen extends Screen {
         title: isNew ? "New access level" : (level?.name ?? "Access level"),
         subtitle: isNew
           ? "Choose what its assistants and integrations may do."
-          : level && `${levelUsage(level)}. Changes apply to everything on this level.`,
+          : level && `${levelUsage(this.app, level)}. Changes apply to everything on this level.`,
         icon: { symbol: "key" },
         width: "reading",
         footer: form && this.#actions(isNew, problem),

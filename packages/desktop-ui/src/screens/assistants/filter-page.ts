@@ -55,6 +55,7 @@ export class SourceFilterScreen extends Screen {
   #preview: FilterPreview | undefined;
   #counted: string | undefined;
   #countFailed = false;
+  #isCounting = false;
   #counting = new AbortController();
   #unchecked: UncheckedPage | undefined;
   readonly #uncheckedTrouble = this.adopt(new Trouble("source-filter-inspect-failure"));
@@ -163,21 +164,25 @@ export class SourceFilterScreen extends Screen {
     this.#unchecked = undefined;
     if (!policy || !this.#connected || (this.#editable && this.#entries.length === 0)) {
       this.#preview = undefined;
+      this.#isCounting = false;
       return;
     }
+    this.#isCounting = true;
+    this.changed();
     await new Promise((resolve) => setTimeout(resolve, COUNT_DELAY_MS));
     if (counting.signal.aborted) return;
-    this.#countFailed = false;
     try {
       const preview = await previewFilter(this.app.library, policy, counting.signal);
       if (counting.signal.aborted) return;
       for (const { ref, label } of preview.items) if (label) this.#labels.set(refKey(ref), label);
       this.#preview = preview;
       this.#counted = policyIntent(policy);
+      this.#countFailed = false;
     } catch (error) {
       if (counting.signal.aborted || isAbort(error)) return;
       this.#countFailed = true;
     }
+    this.#isCounting = false;
     this.changed();
   }
 
@@ -441,6 +446,7 @@ export class SourceFilterScreen extends Screen {
           name: "source-filter-count-again",
           title: "Try Again",
           style: "link",
+          busy: this.#isCounting,
           onActivate: () => void this.#count(),
         }),
       );

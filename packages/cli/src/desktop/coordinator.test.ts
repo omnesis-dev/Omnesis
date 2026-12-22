@@ -683,6 +683,26 @@ test("turning collecting on signs the collector in before recording the choice",
   expect(order(f.deps.setCollecting)).toBeLessThan(order(f.deps.startDaemon));
 });
 
+test("reconnecting signs a revoked collector in again under the same key and restarts it", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  const collect = (params: object) =>
+    f.coordinator.handle({ version: 1, id: "c", command: "setCollecting", params }, f.context);
+  await collect({ collect: true });
+  expect(f.deps.enroll).not.toHaveBeenCalled();
+  expect(await collect({ collect: true, reconnect: true })).toMatchObject({
+    phase: "ready",
+    collecting: true,
+  });
+  expect(f.deps.enroll.mock.calls.map(([options]) => options.role)).toEqual(["collector"]);
+  expect(f.deps.enroll.mock.calls[0]![0].deviceKeyFile).toBe(
+    join(f.profile.configDir, "cloud-relay", "collector.key"),
+  );
+  expect(f.deps.stopDaemon).toHaveBeenCalledOnce();
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+});
+
 test("a collector sign-in that fails leaves the Mac only using its library", async () => {
   const f = fixture("joined", { collect: false });
   f.save("cli");

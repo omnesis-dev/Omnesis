@@ -76,7 +76,7 @@ async function play(journey: Journey, on: Target, folder: string): Promise<strin
     const input = on.input.type === "qmp" ? virtualMachineInput(on.input) : xInput();
     const stage = new Stage(automation, input, pictures);
     try {
-      await stage.open();
+      await stage.open(size);
       await journey.run(stage);
       await stage.clean();
     } catch (error) {
@@ -101,8 +101,12 @@ const { values, positionals } = parseArgs({
     target: { type: "string" },
     output: { type: "string" },
     list: { type: "boolean", default: false },
+    window: { type: "string" },
   },
 });
+const [, width, height] = /^(\d+)x(\d+)$/u.exec(values.window ?? "") ?? [];
+if (values.window !== undefined && !width) throw new Error("A window is given as WIDTHxHEIGHT.");
+const size = width && height ? { width: Number(width), height: Number(height) } : undefined;
 const print = (line: string): void => void process.stdout.write(`${line}\n`);
 const unknown = positionals.filter((id) => !journeys.some((journey) => journey.id === id));
 if (unknown.length > 0) throw new Error(`Unknown journeys: ${unknown.join(", ")}`);
@@ -112,7 +116,9 @@ if (values.list) {
   for (const { id, starts, title } of chosen) print(`${id}  [${starts}]  ${title}`);
 } else {
   if (!values.target || !values.output)
-    throw new Error("Usage: run.ts --target <target.json> --output <folder> [journey…]");
+    throw new Error(
+      "Usage: run.ts --target <target.json> --output <folder> [--window WIDTHxHEIGHT] [journey…]",
+    );
   const on = target.parse(JSON.parse(await readFile(values.target, "utf8")));
   const results: { id: string; result: "passed" | "failed" | "skipped"; failure?: string }[] = [];
   for (const journey of chosen) {

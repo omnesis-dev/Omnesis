@@ -13,6 +13,7 @@ import {
   needsReconnecting,
   thisDevice,
 } from "./kinds.js";
+import { openReconnect } from "./reconnect.js";
 import { RenameDeviceScreen } from "./rename.js";
 import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
@@ -159,11 +160,10 @@ export class DevicesScreen extends DeviceScreen {
       onMenu: (choice) => this.#choose(device, choice),
       trailing:
         reconnects &&
-        !here &&
         ui.button({
           name: `device-reconnect-${device.id}`,
           title: "Reconnect",
-          onActivate: () => app.nav.push(reconnectScreen(app, device)),
+          onActivate: () => openReconnect(app, device),
         }),
     });
   }
