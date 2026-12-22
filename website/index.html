@@ -3061,8 +3061,6 @@
         color: var(--text-primary);
       }
 
-      /* Assurance cards size to their content; the privacy card is taller
-         because it carries the external-agent policy explanation. */
       .priv-assure {
         display: grid;
         grid-template-rows: auto auto;
@@ -6748,7 +6746,7 @@
               </p>
             </div>
 
-            <!-- Safe-by-default agent + Omnesis Privacy Gate, color-keyed by capability. -->
+            <!-- Built-in agent safeguards and external agent audit trail. -->
             <div class="priv-assure">
               <div class="priv-card priv-card--safe reveal reveal-delay-2">
                 <span class="priv-ico" aria-hidden="true">
@@ -6787,17 +6785,13 @@
                     <path d="M12 15h.01" />
                   </svg>
                 </span>
-                <h3 class="priv-card-title">Omnesis Privacy Gate</h3>
+                <h3 class="priv-card-title">An audit trail for external agents</h3>
                 <p>
-                  Connect an external agent over MCP and give it an access level. For reviewed
-                  answers, Omnesis searches the sources you allow and checks the draft answer
-                  against your written policy.
+                  Open Audit to see what each connected agent asked and what left your machine.
+                  Filter by agent to review past requests, including answers Omnesis withheld or
+                  shared with details removed.
                 </p>
-                <p>
-                  The Privacy Gate can share the answer, remove details, ask for your approval on
-                  your phone or refuse the request.
-                </p>
-                <p><a href="#agent-access">See how two agents get different answers</a></p>
+                <p><a href="#agent-access">See how the Privacy Gate works</a></p>
               </div>
             </div>
           </div>
@@ -6808,11 +6802,11 @@
 
       <section class="section" id="agent-access" aria-labelledby="agent-access-title">
         <div class="container">
-          <div class="section-label">Agent access</div>
+          <div class="section-label">Omnesis Privacy Gate</div>
           <h2 class="section-title" id="agent-access-title">One index. Different answers.</h2>
           <p class="section-subtitle">
-            Choose which emails and chats Omnesis can search for each agent. Then say in your own
-            words what to share, what to leave out and when to ask you.
+            For each agent, choose which sources, labels and people Omnesis can search. Then write a
+            policy that tells Omnesis what to share, what to leave out and when to ask you.
           </p>
           <div class="trace">
             <span class="pointer-hint">Hover over an email or chat to trace both paths.</span
