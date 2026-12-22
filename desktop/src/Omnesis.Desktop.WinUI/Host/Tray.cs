@@ -87,7 +87,8 @@ internal sealed partial class Tray : IDisposable
     private void Refresh()
     {
         if (shown is null) return;
-        string file = Path.Combine(Folders.Assets, $"Tray{(TaskbarIsLight() ? "Light" : "Dark")}{(shown.Status.Kind is StatusKind.Attention or StatusKind.Failed ? "Attention" : "")}.ico");
+        // The files are named after the colour of the ring.
+        string file = Path.Combine(Folders.Assets, $"Tray{(TaskbarIsLight() ? "Dark" : "Light")}{(shown.Status.Kind is StatusKind.Attention or StatusKind.Failed ? "Attention" : "")}.ico");
         int side = GetSystemMetricsForDpi(49, GetDpiForWindow(window));
         string wanted = $"{file} {side}";
         nint before = 0;

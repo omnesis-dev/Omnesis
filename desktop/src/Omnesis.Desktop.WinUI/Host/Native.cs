@@ -27,6 +27,24 @@ internal static partial class Native
     [LibraryImport("user32.dll")]
     public static partial uint GetDpiForWindow(nint window);
 
+    /// <summary>
+    /// Tells the buttons of a hidden window that the pointer is on the title beside them. The one that closed
+    /// the window would else still look pressed when the window is shown again.
+    /// </summary>
+    public static void MovePointerOffButtons(nint window)
+    {
+        const uint PointerMoved = 0x00A0;
+        const nint OnTitle = 2;
+        nint title = FindWindowEx(window, 0, "InputNonClientPointerSource", null);
+        if (title != 0) SendMessage(title, PointerMoved, OnTitle, 0);
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindowEx(nint parent, nint after, string kind, string? title);
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static partial nint SendMessage(nint window, uint message, nint first, nint second);
+
 #if AUTOMATION
     [LibraryImport("user32.dll")]
     public static partial nint GetForegroundWindow();

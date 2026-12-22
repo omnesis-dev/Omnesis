@@ -109,8 +109,8 @@ internal sealed class MainWindow
         }
 
         window.AppWindow.Show();
-        window.Activate();
         Native.SetForegroundWindow(Handle);
+        window.Activate();
         if (!wasShown) application.Send(app => app.Visibility(true));
     }
 
@@ -118,6 +118,7 @@ internal sealed class MainWindow
     {
         if (IsShown) Remember();
         window.AppWindow.Hide();
+        Native.MovePointerOffButtons(Handle);
     }
 
     public void Follow(Theme theme)
