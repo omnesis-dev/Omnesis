@@ -6,6 +6,7 @@ using Omnesis.Desktop.Gnome.Controls;
 using Omnesis.Desktop.Gnome.Host;
 using Omnesis.Desktop.Gnome.Views;
 using Omnesis.Desktop.Shared.Client;
+using Omnesis.Desktop.Shared.Protocol;
 using Xunit;
 
 namespace Omnesis.Desktop.Gnome.Tests;
@@ -52,6 +53,27 @@ public sealed class WindowTests
         Assert.Contains("Opening your library…", words);
         Assert.Contains("title: \"Omnesis is starting…\"", setup, StringComparison.Ordinal);
         Assert.Contains("#starting(\"Opening your library…\")", setup, StringComparison.Ordinal);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void EveryIconOfARowTakesTheSameWidth()
+    {
+        (Kit kit, _) = Open();
+        int[] widths = [.. new[]
+        {
+            new Icon { Symbol = SymbolName.Computer },
+            new Icon { Symbol = SymbolName.Phone, Asset = "logo" },
+            new Icon { Symbol = SymbolName.Phone, Asset = "logo", Template = true },
+            new Icon { Symbol = SymbolName.Phone, Badge = true },
+        }.Select(icon =>
+        {
+            using IconImage image = IconImage.ForRow(kit);
+            image.Show(icon);
+            image.Widget.Measure(Gtk.Orientation.Horizontal, -1, out _, out int width, out _, out _);
+            return width;
+        })];
+        Assert.Equal([28, 28, 28, 28], widths);
         kit.Window.Destroy();
     }
 
