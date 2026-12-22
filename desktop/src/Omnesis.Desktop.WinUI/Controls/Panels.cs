@@ -33,6 +33,8 @@ internal sealed partial class StackingPanel : Panel
     protected override Size MeasureOverride(Size available)
     {
         Size inner = Inside(available);
+        // A hidden child that was never measured does not tell its parent when it shows.
+        foreach (UIElement child in Children.Where(child => child.Visibility == Visibility.Collapsed)) child.Measure(inner);
         Size size = !Horizontal ? MeasureColumn(inner) : Wrap ? Lines(inner.Width, measure: true).Size : MeasureLine(inner);
         return new Size(size.Width + Padding.Left + Padding.Right, size.Height + Padding.Top + Padding.Bottom);
     }

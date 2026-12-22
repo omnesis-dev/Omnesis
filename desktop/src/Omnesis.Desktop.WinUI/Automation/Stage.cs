@@ -29,7 +29,8 @@ internal static class Stage
         foreach (UIElement surface in VisualTreeHelper.GetOpenPopupsForXamlRoot(element.XamlRoot).Select(popup => popup.Child).Append(element.XamlRoot.Content))
         {
             if (surface is null) continue;
-            UIElement? hit = VisualTreeHelper.FindElementsInHostCoordinates(middle, surface, includeAllElements: false).FirstOrDefault();
+            UIElement? hit = VisualTreeHelper.FindElementsInHostCoordinates(middle, surface, includeAllElements: false)
+                .FirstOrDefault(candidate => Takes(candidate, middle, window));
             if (hit is null)
             {
                 if (IsInside(element, surface)) return true;
@@ -50,6 +51,17 @@ internal static class Stage
         IsOnScreen(element) && BoundsOf(element) is { } bounds
             ? [new AutomationPart(id, title, bounds, element is not Control control || control.IsEnabled, selected)]
             : [];
+
+    /// <summary>
+    /// What an open menu lays over the window to notice a press outside does not count, nor does the
+    /// menu for being its parent. The page behind them is still the one in front.
+    /// </summary>
+    private static bool Takes(UIElement candidate, Point point, Size window)
+    {
+        if (candidate is not FrameworkElement element || BoundsOf(element) is not { } bounds) return false;
+        if (element is Canvas && bounds.Width >= window.Width && bounds.Height >= window.Height) return false;
+        return point.X >= bounds.X && point.Y >= bounds.Y && point.X <= bounds.X + bounds.Width && point.Y <= bounds.Y + bounds.Height;
+    }
 
     private static bool IsInside(DependencyObject element, DependencyObject container) => Views.Elements.IsInside(element, container);
 }

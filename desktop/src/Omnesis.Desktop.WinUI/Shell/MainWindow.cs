@@ -64,6 +64,13 @@ internal sealed class MainWindow
 
         AddShortcuts();
         root.SizeChanged += (_, change) => Kit.Narrow = change.NewSize.Width < SidebarView.WideWindow;
+        // Before the control with the focus, because some take every arrow key.
+        root.PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key != VirtualKey.Left || !key.KeyStatus.IsMenuKeyDown || Kit.Overlays.Front is not null || Kit.GoBack is not { } back) return;
+            key.Handled = true;
+            back();
+        };
         root.KeyDown += (_, key) => key.Handled = key.Handled || Pressed(key.Key);
         root.PointerPressed += (_, press) =>
         {
@@ -282,7 +289,6 @@ internal sealed class MainWindow
             });
         }
 
-        Add(VirtualKey.Left, VirtualKeyModifiers.Menu, () => Kit.GoBack?.Invoke());
         Add(VirtualKey.Q, VirtualKeyModifiers.Control, application.AskToQuit);
         Add(VirtualKey.W, VirtualKeyModifiers.Control, Close);
 

@@ -220,6 +220,7 @@ internal sealed class SwitchRowView : CardRowView<SwitchRowProps>
         end.Children.Add(busy.Element);
         end.Children.Add(toggle);
         Card.Content = end;
+        Card.KeepEnd();
         Card.Pressed = () => toggle.IsOn = !toggle.IsOn;
         toggle.Toggled += (_, _) =>
         {
@@ -250,6 +251,7 @@ internal sealed class CheckRowView : CardRowView<CheckRowProps>
         : base(kit)
     {
         Card.Content = check;
+        Card.KeepEnd();
         Card.Pressed = () => check.IsChecked = check.IsChecked != true;
         check.Checked += (_, _) => Report();
         check.Unchecked += (_, _) => Report();
@@ -494,7 +496,14 @@ internal static class OptionContent
             grid.Children.Add(parts[column]);
         }
 
-        if (chosen is null) return grid;
+        if (chosen is null)
+        {
+            // Beside the title, as the mark of the radio button is.
+            icon.Element.VerticalAlignment = VerticalAlignment.Top;
+            icon.Element.Margin = new Thickness(0, 2, 0, 0);
+            return grid;
+        }
+
         FontIcon check = Symbols.NewIcon(SymbolName.Check, 14);
         check.Opacity = chosen == true ? 1 : 0;
         Grid.SetColumn(check, 3);

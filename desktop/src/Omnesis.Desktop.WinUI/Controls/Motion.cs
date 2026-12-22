@@ -21,24 +21,25 @@ internal static class Motion
     public static void Enter(UIElement element, float x = 0, float y = 0)
     {
         if (!Enabled) return;
-        Visual visual = ElementCompositionPreview.GetElementVisual(element);
-        Compositor compositor = visual.Compositor;
-        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        Compositor compositor = CompositionTarget.GetCompositorForCurrentThread();
         CompositionEasingFunction decelerate = compositor.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1));
         if (x != 0 || y != 0)
         {
             Vector3KeyFrameAnimation move = compositor.CreateVector3KeyFrameAnimation();
-            move.InsertKeyFrame(0, new Vector3(x, y, 0));
-            move.InsertKeyFrame(1, Vector3.Zero, decelerate);
+            // Its height over what is behind it, which gives it a shadow, stays.
+            move.InsertKeyFrame(0, element.Translation + new Vector3(x, y, 0));
+            move.InsertKeyFrame(1, element.Translation, decelerate);
             move.Duration = Usual;
-            visual.StartAnimation("Translation", move);
+            move.Target = "Translation";
+            element.StartAnimation(move);
         }
 
         ScalarKeyFrameAnimation fade = compositor.CreateScalarKeyFrameAnimation();
         fade.InsertKeyFrame(0, 0);
         fade.InsertKeyFrame(1, 1);
         fade.Duration = Quick;
-        visual.StartAnimation("Opacity", fade);
+        fade.Target = "Opacity";
+        element.StartAnimation(fade);
     }
 
     /// <summary>Dims and brightens an element for as long as it exists, a little later for each one after it.</summary>

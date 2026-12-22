@@ -556,8 +556,8 @@ internal sealed class TabsView(TabsEvents events, Kit kit) : WinView<TabsProps>
         {
             SelectorBarItem entry = new();
             tabs.Add(new Tab(item.Id, entry, new IconImage(kit.Assets, 14, 16)));
-            // The bar gives its margins only to a text of its own.
-            entry.Child = new Border { Child = tabs[^1].Content, Padding = new Thickness(12, 6, 12, 10) };
+            // The bar gives its margins only to a text of its own, and what has no background takes no click.
+            entry.Child = new Border { Child = tabs[^1].Content, Padding = new Thickness(12, 6, 12, 10), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
             bar.Items.Add(entry);
         }
 

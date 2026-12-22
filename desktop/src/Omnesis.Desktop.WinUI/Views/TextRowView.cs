@@ -104,19 +104,23 @@ internal sealed class TextRowView : WinView<TextRowProps>
             TextInput.Multiline => new ParagraphField(),
         };
         line.Children.Insert(0, field.Element);
-        field.Changed += () =>
-        {
-            if (field.Text == value) return;
-            value = field.Text;
-            events.Change(value);
-        };
+        field.Changed += TakeText;
         field.Input.LostFocus += (_, _) => events.Blur();
         field.Input.KeyDown += (_, key) =>
         {
             if (key.Key != VirtualKey.Enter || !events.HasSubmit || (input == TextInput.Multiline && !Keys.IsDown(VirtualKey.Control))) return;
             key.Handled = true;
+            // The field reports a change a little later than the key that made it, which can be after this one.
+            TakeText();
             events.Submit(field.Text);
         };
+
+        void TakeText()
+        {
+            if (field.Text == value) return;
+            value = field.Text;
+            events.Change(value);
+        }
     }
 }
 

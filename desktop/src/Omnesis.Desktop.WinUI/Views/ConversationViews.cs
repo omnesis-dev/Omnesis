@@ -488,9 +488,7 @@ internal sealed class ComposerView : WinView<ComposerProps>
         box.TextChanged += (_, _) =>
         {
             ShowReady();
-            if (Text == value) return;
-            value = Text;
-            events.Change(value);
+            TakeText();
         };
         box.PreviewKeyDown += (_, key) =>
         {
@@ -670,7 +668,17 @@ internal sealed class ComposerView : WinView<ComposerProps>
 
     private void Submit()
     {
-        if (CanSubmit()) events.Submit(Text);
+        if (!CanSubmit()) return;
+        // The field reports a change a little later than the key that made it, which can be after this one.
+        TakeText();
+        events.Submit(value);
+    }
+
+    private void TakeText()
+    {
+        if (Text == value) return;
+        value = Text;
+        events.Change(value);
     }
 
     private bool CanSubmit() =>

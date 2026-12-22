@@ -335,19 +335,26 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         panel.Children.Add(box);
         panel.Children.Add(busy.Element);
         panel.Children.Add(trailing.Panel);
-        box.TextChanged += (_, _) =>
+        box.TextChanged += (_, _) => TakeText();
+        box.QuerySubmitted += (_, _) =>
         {
-            if (box.Text == value) return;
-            value = box.Text;
-            events.Change(value);
+            // The field reports a change a little later than the key that made it, which can be after this one.
+            TakeText();
+            events.Submit(box.Text);
         };
-        box.QuerySubmitted += (_, _) => events.Submit(box.Text);
         box.KeyDown += (_, key) =>
         {
             if (key.Key != VirtualKey.Escape || box.Text.Length == 0) return;
             box.Text = "";
             key.Handled = true;
         };
+
+        void TakeText()
+        {
+            if (box.Text == value) return;
+            value = box.Text;
+            events.Change(value);
+        }
     }
 
     public override FrameworkElement Element => panel;
@@ -537,10 +544,9 @@ internal sealed class LandingView : WinView<LandingProps>
 
     public LandingView()
     {
-        Border glow = new() { Width = 1000, Height = 560, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        Border glow = new() { Height = 560, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         glow.Wear(null, ("Background", "OmnesisGlowBrush"));
         Canvas behind = new() { IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        Canvas.SetLeft(glow, -500);
         Canvas.SetTop(glow, -330);
         behind.Children.Add(glow);
         Viewbox mark = Look.NewMark(72);
@@ -559,7 +565,13 @@ internal sealed class LandingView : WinView<LandingProps>
         grid.Children.Add(column);
         // In the middle of the page while it fits, from the top once it does not.
         scroller.Content = grid;
-        scroller.SizeChanged += (_, change) => grid.MinHeight = change.NewSize.Height;
+        scroller.SizeChanged += (_, change) =>
+        {
+            grid.MinHeight = change.NewSize.Height;
+            // The light fades out before the page ends, which would cut it.
+            glow.Width = Math.Min(1000, change.NewSize.Width);
+            Canvas.SetLeft(glow, -glow.Width / 2);
+        };
     }
 
     public override FrameworkElement Element => scroller;

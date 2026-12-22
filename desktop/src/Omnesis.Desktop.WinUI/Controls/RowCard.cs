@@ -28,6 +28,13 @@ internal sealed partial class RowCard : SettingsCard
         Stand(nested: false);
     }
 
+    /// <summary>What stands at the end is narrow enough to stay there in any window, instead of moving below the title.</summary>
+    public void KeepEnd()
+    {
+        Resources["SettingsCardWrapThreshold"] = 0.0;
+        Resources["SettingsCardWrapNoIconThreshold"] = 0.0;
+    }
+
     /// <summary>What the pointer does anywhere on a row that is not a button itself, unless a control in it took it.</summary>
     public Action? Pressed { get; set; }
 
@@ -67,8 +74,15 @@ internal sealed partial class RowCard : SettingsCard
         base.OnApplyTemplate();
         holder = GetTemplateChild("PART_HeaderIconPresenterHolder") as Viewbox;
         if (holder is null) return;
-        if (icon.Element.Parent is Viewbox before) before.Child = null;
-        holder.Child = icon.Element;
+        if (icon.Element.Parent is Grid before) before.Children.Remove(icon.Element);
+        // The states of the template colour its own presenter, so that stays beside the picture.
+        UIElement presenter = holder.Child;
+        holder.Child = null;
+        presenter.Show(false);
+        Grid pictures = new();
+        pictures.Children.Add(presenter);
+        pictures.Children.Add(icon.Element);
+        holder.Child = pictures;
         holder.Stretch = Stretch.None;
         holder.Show(hasIcon);
     }
