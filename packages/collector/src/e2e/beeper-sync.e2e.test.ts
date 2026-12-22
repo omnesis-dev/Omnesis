@@ -3,9 +3,8 @@
 
 /**
  * Gateway-level E2E driving the REAL Beeper source through the full collector →
- * gateway → indexer → search pipeline. Beeper is experimental, so the gateway
- * runs in experimental mode; a second, stable gateway proves it is not offered
- * without that mode.
+ * gateway → indexer → search pipeline. The gateway runs in stable mode, so the
+ * source is offered without `OMNESIS_EXPERIMENTAL`.
  *
  * The `e2e-minimal` universe ships a Beeper inbox, so the synth twin runs the
  * real client, chat walk and normalizer over the in-memory Beeper server; only
@@ -162,7 +161,7 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
 
   beforeAll(async () => {
     harness = new SyntheticE2EHarness({
-      gatewayMode: "experimental",
+      gatewayMode: "stable",
       universe: "e2e-minimal",
       extraGatewayConfig: {
         // The install-level operator: the self person an `isSelf` mention resolves to.
@@ -296,29 +295,5 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
     expect(ctrl.server.writes()).toEqual([]);
     expect(new Set(ctrl.server.requests.map((r) => r.method))).toEqual(new Set(["GET"]));
     expect(ctrl.server.requests.some((r) => r.path.endsWith("/messages"))).toBe(true);
-  });
-});
-
-describe("Beeper on a stable gateway", () => {
-  let harness: SyntheticE2EHarness;
-
-  beforeAll(async () => {
-    harness = new SyntheticE2EHarness({ gatewayMode: "stable", universe: "e2e-minimal" });
-    await harness.start();
-  }, 180_000);
-
-  afterAll(async () => {
-    await harness?.destroy();
-  }, 30_000);
-
-  test("is not offered without experimental mode, although the universe seeds it", async () => {
-    const descriptor = harness.getDescriptors().find((d) => String(d.id) === "beeper");
-    expect(descriptor?.experimental).toBe(true);
-    expect(harness.getSourceIds()).not.toContain(SOURCE_ID);
-    const { items } = await harness.gatewayJson<{ items: Array<{ id: string }> }>("/admin/sources");
-    expect(items.map((s) => s.id)).not.toContain(SOURCE_ID);
-    for (const id of ALL_IDS) expect(items.map((s) => s.id)).not.toContain(id);
-    // Its siblings in the same universe are there.
-    expect(items.map((s) => s.id)).toContain("quo-messages:ORexample01");
   });
 });

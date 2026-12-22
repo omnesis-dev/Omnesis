@@ -158,6 +158,10 @@ describe("Synthetic providers — full pipeline", () => {
       // Slack groups API-shaped fixture arrays into one daily conversation.
       "slack",
       "slack-session",
+      // Beeper's one inbox fixture holds every network's chats, each network a
+      // source of its own with a document per chat per day;
+      // `beeper-sync.e2e.test.ts` pins the exact ids.
+      "beeper",
       // Quo's one workspace fixture also lists its numbers and contacts, and
       // texts it lists only once a test releases them.
       "quo-messages",
