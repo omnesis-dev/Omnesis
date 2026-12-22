@@ -200,11 +200,10 @@ export interface LaunchdDeps {
  * report, not a daemon that is merely slow.
  */
 const LAUNCHD_STOP_TIMEOUT_MS = GATEWAY_EXIT_TIMEOUT_SECONDS * 1000 + 30_000;
-/**
- * A job launchd is still spawning reports `running` within moments; one left
- * pended never does, and is reported as not started once this has passed.
- */
+// A pending job may never spawn. A job in xpcproxy is already launching,
+// but a busy Mac can take more than five seconds to exec the replacement.
 const LAUNCHD_START_CONFIRM_MS = 5_000;
+const LAUNCHD_PROXY_CONFIRM_MS = 30_000;
 const LAUNCHD_POLL_MS = 250;
 
 /** One `<key>` of a plist's EnvironmentVariables, as `generateLaunchdPlist` writes it. */
@@ -219,13 +218,17 @@ export function launchdPlistEnvValue(plist: string, key: string): string | null 
     .replace(/&amp;/g, "&");
 }
 
+function launchctlState(output: string): string | null {
+  return /^\s*state = (.+)$/m.exec(output)?.[1]?.trim() ?? null;
+}
+
 /**
  * Parse `launchctl print` output into a liveness reading. `runs` counts every
  * spawn since the job was loaded; a job that is not running is down whether
  * launchd has scheduled its next spawn after a crash or left it stopped.
  */
 export function parseLaunchctlLiveness(output: string): Omit<ServiceLiveness, "installed"> {
-  const state = /^\s*state = (.+)$/m.exec(output)?.[1]?.trim() ?? null;
+  const state = launchctlState(output);
   const pid = /^\s*pid = (\d+)$/m.exec(output);
   const runs = /^\s*runs = (\d+)$/m.exec(output);
   const lastExit = /^\s*last exit code = (.+)$/m.exec(output)?.[1]?.trim();
@@ -244,11 +247,11 @@ export function parseLaunchctlLiveness(output: string): Omit<ServiceLiveness, "i
 
 /** Parse `launchctl print` output into a state + pid. */
 export function parseLaunchctlPrint(output: string): { state: ServiceState; pid: number | null } {
-  const stateMatch = /^\s*state = (.+)$/m.exec(output);
+  const state = launchctlState(output);
   const pidMatch = /^\s*pid = (\d+)$/m.exec(output);
   const pid = pidMatch ? Number.parseInt(pidMatch[1], 10) : null;
-  if (!stateMatch) return { state: "unknown", pid };
-  return { state: stateMatch[1].trim() === "running" ? "running" : "stopped", pid };
+  if (!state) return { state: "unknown", pid };
+  return { state: state === "running" ? "running" : "stopped", pid };
 }
 
 export class LaunchdSupervisor implements Supervisor {
@@ -508,10 +511,9 @@ export class LaunchdSupervisor implements Supervisor {
     const target = this.target(component, instance);
     const res = await this.deps.exec("launchctl", ["kickstart", target]);
     if (res.code === 0 && !confirm) return;
-    const timeoutMs = this.deps.startConfirmTimeoutMs ?? LAUNCHD_START_CONFIRM_MS;
+    const startedAt = Date.now();
     const sleep =
       this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    const deadline = Date.now() + timeoutMs;
     let detail = "not loaded";
     for (;;) {
       const job = await this.deps.exec("launchctl", ["print", target]);
@@ -520,7 +522,11 @@ export class LaunchdSupervisor implements Supervisor {
         if (status.running) return;
         detail = status.detail;
       }
-      if (Date.now() >= deadline) break;
+      const spawning = job.code === 0 && launchctlState(job.stdout) === "xpcproxy";
+      const timeoutMs =
+        this.deps.startConfirmTimeoutMs ??
+        (spawning ? LAUNCHD_PROXY_CONFIRM_MS : LAUNCHD_START_CONFIRM_MS);
+      if (Date.now() - startedAt >= timeoutMs) break;
       await sleep(LAUNCHD_POLL_MS);
     }
     if (res.code === 0) {
