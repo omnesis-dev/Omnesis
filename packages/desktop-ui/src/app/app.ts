@@ -3,6 +3,7 @@
 
 import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { interactionContent, interactionTitle } from "../screens/interaction.js";
+import { ApprovalNotices } from "../screens/assistants/index.js";
 import { askQuestion } from "../screens/links.js";
 import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
@@ -40,6 +41,7 @@ export class App {
   readonly updates: Updates;
   readonly readiness: Readiness = { state: "ready" };
   readonly #tray: Tray | undefined;
+  readonly #notices: ApprovalNotices;
   #setup: Screen | undefined;
   #library: Library | undefined;
   #takeover: Screen | undefined;
@@ -75,6 +77,7 @@ export class App {
       this.#follow();
       runtime.invalidate();
     });
+    this.#notices = new ApprovalNotices(this);
     runtime.on("command", (command) => this.#command(command));
     runtime.on("visibility", (visible) => (this.#visible = visible));
     runtime.on("focus", (focused) => (this.#focused = focused));
@@ -90,6 +93,7 @@ export class App {
   }
 
   async close(): Promise<void> {
+    this.#notices.dispose();
     this.nav.dispose();
     this.#tray?.dispose();
     this.#takeover?.dispose();

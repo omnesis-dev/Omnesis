@@ -42,6 +42,8 @@ const report = z.looseObject({
     })
     .nullish(),
   unitName: z.string().nullish(),
+  /** The provider's account that signs in, for the sources that share one sign-in. */
+  providerId: z.string().nullish(),
 });
 export type MemberHealth = z.infer<typeof report>;
 

@@ -9,7 +9,6 @@ import { deviceInSentence, deviceName, sourceName } from "./identity.js";
 import { sourcePolicy, type SourcePolicy } from "./policy.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
-import type { MenuItem } from "../../protocol/shapes.js";
 
 const DONE_MS = 3_000;
 const FALLBACK = "Omnesis couldn’t finish this. Check that the computer collecting it is on.";
@@ -242,42 +241,4 @@ export class SourceActions extends Model {
     else this.#progress.delete(id);
     if (!this.disposed) this.changed();
   }
-}
-
-/** The commands of a source, for the menu of its row. */
-export function sourceMenu(app: App, source: SourceRow): MenuItem[] {
-  const policy = policyOf(app, source);
-  const history = app.library.descriptors.get(source.type)?.historyImport;
-  const items: (MenuItem | false | undefined)[] = [
-    policy.pulled &&
-      source.enabled && {
-        id: "sync",
-        title: "Collect now",
-        symbol: "refresh",
-        disabled: !policy.canSync,
-      },
-    !policy.historical &&
-      (source.enabled
-        ? { id: "pause", title: "Pause", symbol: "pause" }
-        : { id: "resume", title: "Resume", symbol: "play", disabled: !policy.canResume }),
-    ...policy.joinable.map((id) => ({
-      id: `join:${id}`,
-      title: `Also collect on ${deviceInSentence(app, id)}`,
-      symbol: "add" as const,
-    })),
-    ...policy.detachable.map((id) => ({
-      id: `detach:${id}`,
-      title: `Stop collecting on ${deviceInSentence(app, id)}…`,
-      symbol: "disconnect" as const,
-    })),
-    policy.canReadAgain && {
-      id: "read-again",
-      title: "Read everything again…",
-      symbol: "history",
-    },
-    history != null &&
-      !policy.historical && { id: "history", title: `${history.label}…`, symbol: "download" },
-    { id: "remove", title: "Remove…", symbol: "delete", destructive: true, sectionStart: true },
-  ];
-  return items.filter((item): item is MenuItem => Boolean(item));
 }

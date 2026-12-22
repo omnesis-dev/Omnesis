@@ -4,6 +4,7 @@
 import { places } from "../app/navigator.js";
 import { ui, type UiNode } from "../runtime/element.js";
 import { placeTitles } from "./titles.js";
+import { conversationsSection } from "./ask/index.js";
 import { libraryStatus } from "./library-status.js";
 import type { App } from "../app/app.js";
 import type { Place } from "../app/navigator.js";
@@ -45,5 +46,6 @@ export function sidebar(app: App): UiNode {
         onActivate: () => app.show(place),
       }),
     ),
+    conversationsSection(app),
   );
 }

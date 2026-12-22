@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { copyable } from "../copyable.js";
 import { remaining, type DevicePairing } from "./pairing.js";
 import type { App } from "../../app/app.js";
 
@@ -51,28 +52,28 @@ export const pairingWait = (pairing: DevicePairing): UiNode =>
 
 /** The code to type and the address beside it, on whichever page needs them. */
 export function codeCard(app: App, pairing: DevicePairing): Children {
-  const trouble = pairingTrouble(app, pairing, "inline-pairing-error");
-  if (trouble) return trouble;
-  if (pairing.joined) {
-    return ui.statusCard({
-      name: "pairing-joined",
-      kind: "ready",
-      title: `${pairing.joined.name} is connected`,
-    });
-  }
   const { code } = pairing;
-  if (!code) return pairingWait(pairing);
+  if (!code) return withoutCode(app, pairing);
   return ui.group(
     {},
-    ui.code({ name: "pairing-code", label: "Code", text: code.code, copyable: true }),
-    code.address !== undefined &&
-      ui.code({
-        name: "pairing-address",
-        label: "Your library’s address",
-        text: code.address,
-        copyable: true,
-        wrap: true,
-      }),
+    copyable(app, { name: "pairing-code", label: "Code", text: code.code }),
+    copyable(app, {
+      name: "pairing-address",
+      label: "Your library’s address",
+      text: code.address,
+      wrap: true,
+    }),
     expiry(pairing),
   );
+}
+
+/** Before there is a code, and once a device used it. */
+export function withoutCode(app: App, pairing: DevicePairing): UiNode {
+  const { joined } = pairing;
+  if (!joined) return pairingTrouble(app, pairing, "inline-pairing-error") || pairingWait(pairing);
+  return ui.statusCard({
+    name: "pairing-joined",
+    kind: "ready",
+    title: `${joined.name} is connected`,
+  });
 }
