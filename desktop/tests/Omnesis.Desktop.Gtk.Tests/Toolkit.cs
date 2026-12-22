@@ -15,6 +15,9 @@ public sealed class Toolkit
     public Toolkit()
     {
         Adw.Module.Initialize();
+        // Objects no longer in use are released on the main loop. With no owner of it, the garbage
+        // collector's thread releases them itself, in the middle of whatever a test is doing.
+        if (!GLib.MainContext.Default().Acquire()) throw new InvalidOperationException("Another thread owns the main loop.");
         if (!Gtk.Functions.InitCheck()) throw new InvalidOperationException("These tests need a display.");
         Adw.Functions.Init();
     }
