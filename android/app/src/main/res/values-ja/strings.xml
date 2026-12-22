@@ -539,4 +539,15 @@
     <string name="document_part_of">パート%1$d/%2$d</string>
     <string name="document_part_previous">前のパート</string>
     <string name="document_part_next">次のパート</string>
+    <!-- Models built into the operating system of the gateway's Mac. -->
+    <string name="models_native_built_in">gatewayのMacに内蔵</string>
+    <string name="models_native_needs_setup">設定が必要</string>
+    <string name="models_native_back">戻る</string>
+    <string name="models_native_use">%1$sを使用</string>
+    <string name="models_native_about_vision">macOSに内蔵されたテキスト認識で、画像やスキャンPDF内のテキストを読み取ります。gatewayのMac上で動作するため、外部には何も送信されず、モデルのダウンロードも不要です。</string>
+    <string name="models_native_about_speech">macOSに内蔵された音声モデルで音声メモを文字起こしします。音声はgatewayのMacから出ません。そのMacのmacOSで設定された優先言語の上位3つを認識し、各言語は初めて必要になったときにmacOSがダウンロードします。ほかの言語の録音にはWhisperモデルを使ってください。</string>
+    <string name="models_native_macos_too_old">%1$sを使うには、gatewayのMacにmacOS 26以降が必要です。</string>
+    <string name="models_native_tools_missing">%1$sを使うには、AppleのCommand Line Toolsが必要です。gatewayのMacのターミナルでこのコマンドを実行してから、ここに戻ってください：</string>
+    <string name="models_native_tools_too_old">%1$sを使うには、新しいCommand Line Toolsが必要です。gatewayのMacで「システム設定」→「一般」→「ソフトウェアアップデート」からアップデートしてから、ここに戻ってください。</string>
+    <string name="models_native_cannot_run">%1$sはまだgatewayで実行できません。</string>
 </resources>
