@@ -64,6 +64,7 @@ export class SourcesScreen extends Screen {
       for (const { source } of shown) {
         // A filter that cannot be edited would be lost with its account.
         if (!allowed && this.#locked(source.id)) continue;
+        if (allowed && !source.available) continue;
         next = allow(next, source.id, allowed);
       }
       form.setRule(capability, next);
@@ -113,7 +114,8 @@ export class SourcesScreen extends Screen {
                   subtitle: account || undefined,
                   icon,
                   value: allowed,
-                  disabled: allowed && this.#locked(source.id),
+                  // Nothing new is shared from an account that is no longer connected.
+                  disabled: allowed ? this.#locked(source.id) : !source.available,
                   onChange: (on) => form.setRule(capability, allow(rule, source.id, on)),
                 }),
                 opens &&

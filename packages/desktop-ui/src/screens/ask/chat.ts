@@ -121,7 +121,8 @@ export class Chat extends Model {
   #interrupted = false;
   #draft: string;
   #research = false;
-  #editing = false;
+  /** What was in the composer before an earlier question took its place, while that is edited. */
+  #setAside: string | undefined;
   /** Sent by itself as soon as the conversation can take it. */
   #held: HeldQuestion | undefined;
   #controls: Controls | undefined;
@@ -244,7 +245,7 @@ export class Chat extends Model {
   }
 
   get editing(): boolean {
-    return this.#editing;
+    return this.#setAside !== undefined;
   }
 
   /** The question that is sent as soon as a model can answer it. */
@@ -307,13 +308,21 @@ export class Chat extends Model {
 
   /** Puts an earlier question back in the composer, to be sent as a new one. */
   edit(text: string): void {
-    this.#editing = true;
+    this.#setAside ??= this.#draft;
     this.write(text);
   }
 
   cancelEdit(): void {
-    this.#editing = false;
-    this.write("");
+    const draft = this.#setAside ?? "";
+    this.#setAside = undefined;
+    this.write(draft);
+  }
+
+  /** Returns a question to the composer, before what was typed since. */
+  #putBack(question: string): void {
+    const before = (rest: string): string => (rest ? `${question}\n${rest}` : question);
+    if (this.#setAside !== undefined) this.#setAside = before(this.#setAside);
+    this.write(before(this.#draft));
   }
 
   dismissFailure(): void {
@@ -332,7 +341,7 @@ export class Chat extends Model {
   /** Keeps a question while no model can answer. Any other reason leaves it in the composer. */
   #hold(question: HeldQuestion): void {
     if (this.usable || this.#opening || this.#terminal || this.#missing || this.#held) return;
-    this.#editing = false;
+    this.#setAside = undefined;
     this.write("");
     this.#held = question;
     void this.#checkModel();
@@ -342,13 +351,13 @@ export class Chat extends Model {
   release(): void {
     const held = this.#held;
     this.#held = undefined;
-    if (held) this.write(this.#draft ? `${held.text}\n${this.#draft}` : held.text);
+    if (held) this.#putBack(held.text);
   }
 
   async #ask({ id, text: question }: HeldQuestion, interrupt = false): Promise<void> {
     const research = this.#research;
     this.#research = false;
-    this.#editing = false;
+    this.#setAside = undefined;
     this.#failure = undefined;
     this.write("");
     const clarification = this.#controls?.pendingClarification;
@@ -372,8 +381,7 @@ export class Chat extends Model {
       if (isAbort(error)) return;
       this.transcript.withdraw(id);
       this.#research = research;
-      // What was typed in the meantime follows the question it was typed after.
-      this.write(this.#draft ? `${question}\n${this.#draft}` : question);
+      this.#putBack(question);
       this.#refused(error);
     }
   }
@@ -719,9 +727,11 @@ export class Chat extends Model {
     const question = this.#held;
     if (question === undefined || !this.canSend) return;
     const draft = this.#draft;
+    const setAside = this.#setAside;
     this.#held = undefined;
     const sent = this.#ask(question);
     // What was typed since is the next question.
+    this.#setAside = setAside;
     if (draft) this.write(draft);
     await sent;
   }

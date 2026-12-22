@@ -105,7 +105,13 @@ export class BackupsPanel extends Panel {
       : date.getTime() > Date.now()
         ? `Backup dated ${formats.dateTime(date)}`
         : `Backed up ${formats.relative(date)}`;
-    return card(date ? "ready" : "attention", title, undefined, "Back Up Now");
+    const readable = isReadable(latest);
+    return card(
+      date && !readable ? "ready" : "attention",
+      title,
+      readable ? `${formats.bytes(latest.bytes)} · Not fully encrypted` : undefined,
+      "Back Up Now",
+    );
   }
 
   #files(artifacts: readonly Artifact[]): UiNode {

@@ -68,6 +68,11 @@ function compare<T>(before: readonly T[], after: readonly T[], maxCells: number)
   ];
 }
 
+const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+/** The characters as a reader sees them, so that an accent or an emoji is never cut in two. */
+const charactersOf = (text: string): string[] =>
+  Array.from(characters.segment(text), ({ segment }) => segment);
+
 /** One side of a replaced line, with the characters that differ marked. */
 function spansOf(changes: readonly Change<string>[], kind: Kind): Span[] {
   const spans: { text: string; highlight?: boolean }[] = [];
@@ -100,9 +105,13 @@ function lines(before: string, after: string): DiffLine[] {
     }
     const paired = Math.min(removed.length, added.length);
     for (let pair = 0; pair < paired; pair++) {
-      const characters = compare([...removed[pair]!], [...added[pair]!], MAX_CHARACTER_CELLS);
+      const changed = compare(
+        charactersOf(removed[pair]!),
+        charactersOf(added[pair]!),
+        MAX_CHARACTER_CELLS,
+      );
       for (const kind of ["removed", "added"] as const) {
-        result.push({ kind, spans: spansOf(characters, kind) });
+        result.push({ kind, spans: spansOf(changed, kind) });
       }
     }
     result.push(

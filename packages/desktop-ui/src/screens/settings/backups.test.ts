@@ -83,6 +83,19 @@ describe("the backups section", () => {
     expect(second.ui.get("backup-status").props.kind).toBe("failed");
   });
 
+  it("does not call a backup that others could read safe", async () => {
+    withBackups([{ ...sealed, protection: "partial" }]);
+    const readable = await tests.open("backups");
+    expect(readable.ui.get("backup-status").props).toMatchObject({
+      kind: "attention",
+      message: "5 kB · Not fully encrypted",
+    });
+    withBackups();
+    const { ui } = await tests.open("backups");
+    expect(ui.get("backup-status").props.kind).toBe("ready");
+    expect(ui.get("backup-status").props.message).toBeUndefined();
+  });
+
   it("says when the backup didn’t start", async () => {
     withBackups();
     tests.library.on("POST", "/admin/backup", () => {

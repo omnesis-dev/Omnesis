@@ -115,12 +115,47 @@ describe("choosing a model", () => {
     expect(patches()).toEqual([]);
   });
 
-  it("offers a recently used model without another question once sending is allowed", async () => {
+  it("says who receives information at every choice, also once sending is allowed", async () => {
     withModels(answeringModels());
     const { ui } = await tests.open("ai");
     await ui.act("model-capability-agent");
     await ui.act("model-recent-agent-acme/acme-small");
+    expect(ui.get("model-role-confirm-agent").props.title).toBe("Send information to Acme AI?");
+    await ui.act("model-role-confirm-agent", "choose", "cancel");
+    expect(tests.library.to("POST", "/admin/inference/backends/acme/verify")).toEqual([]);
+    expect(patches()).toEqual([]);
+    await ui.act("model-recent-agent-acme/acme-small");
+    await ui.act("model-role-confirm-agent", "choose", "confirm");
     expect(patches()).toEqual([{ inference: { assignments: { agent: "acme/acme-small" } } }]);
+  });
+
+  it("says that a service receives the documents, before it prepares the library for search", async () => {
+    withModels(answeringModels());
+    const { ui } = await tests.open("ai");
+    await ui.act("model-capability-embedder");
+    await ui.act("model-backend-embedder-acme");
+    await ui.act("model-others-toggle-embedder");
+    await ui.act("model-choice-embedder-acme/acme-large");
+    const { title, message } = ui.get("model-role-confirm-embedder").props;
+    expect(title).toBe("Send information to Acme AI?");
+    expect(message).toContain("Acme AI receives your documents");
+    expect(message).toContain("prepares everything in your library again");
+    await ui.act("model-role-confirm-embedder", "choose", "confirm");
+    expect(ui.find("model-reindex")).toBeUndefined();
+    expect(patches()).toEqual([{ inference: { assignments: { embedder: "acme/acme-large" } } }]);
+  });
+
+  it("says why no private model can do the work", async () => {
+    const reason = "A private model needs 3 GB free on this computer; it has 1 GB.";
+    withModels(modelsAnswer({}, { localSetup: { agent: { state: "unavailable", reason } } }));
+    const { ui } = await tests.open("ai");
+    expect(ui.get("model-capability-agent").props.value).toBe("Not set up");
+    await ui.act("model-capability-agent");
+    expect(ui.get("model-setup-agent").props).toMatchObject({
+      kind: "off",
+      title: "Not set up",
+      message: reason,
+    });
   });
 
   it("warns about a model that fails its check, and lets the owner decide", async () => {
@@ -132,6 +167,7 @@ describe("choosing a model", () => {
     const { ui } = await tests.open("ai");
     await ui.act("model-capability-agent");
     await ui.act("model-choice-agent-acme/acme-small");
+    await ui.act("model-role-confirm-agent", "choose", "confirm");
     await ui.act("model-use-anyway-agent", "choose", "cancel");
     expect(patches()).toEqual([]);
   });
@@ -144,6 +180,7 @@ describe("choosing a model", () => {
     const { ui } = await tests.open("ai");
     await ui.act("model-capability-agent");
     await ui.act("model-choice-agent-acme/acme-small");
+    await ui.act("model-role-confirm-agent", "choose", "confirm");
     expect(ui.get("settings-problem").props.title).toContain("acme-small didn’t answer");
     expect(patches()).toEqual([]);
   });
@@ -463,6 +500,34 @@ describe("signing in to a plan", () => {
     expect(tests.library.to("POST", "/admin/inference/codex/agent")[0]!.body).toEqual({
       model: "chat-1",
     });
+  }, 15_000);
+
+  it("says when another device started a sign-in instead, and leaves that one alone", async () => {
+    withModels(modelsAnswer());
+    const flow = (id: string) => ({
+      id,
+      status: "pending",
+      verificationUri: "https://login.example.com/device",
+      userCode: "ABCD-1234",
+    });
+    tests.library
+      .on("POST", "/admin/inference/codex/login", flow("here"))
+      .on("GET", "/admin/inference/codex/login", { flow: flow("elsewhere") })
+      .on("DELETE", "/admin/inference/codex/login", {});
+    const { ui, app } = await tests.open("ai");
+    await ui.act("ai-provider-more");
+    await ui.act("ai-provider-chatgpt");
+    await ui.act("chatgpt-sign-in");
+    expect(ui.find("chatgpt-code")).toBeDefined();
+    await vi.waitFor(() => expect(ui.find("chatgpt-ended")).toBeDefined(), { timeout: 10_000 });
+    expect(ui.get("chatgpt-ended").props.message).toBe(
+      "Another sign-in started. Start again to connect this computer.",
+    );
+    expect(ui.find("chatgpt-code")).toBeUndefined();
+    expect(ui.find("chatgpt-sign-in")).toBeDefined();
+    app.nav.back();
+    await ui.settle();
+    expect(tests.library.to("DELETE", "/admin/inference/codex/login")).toEqual([]);
   }, 15_000);
 
   it("ends the sign-in when the owner leaves the page", async () => {

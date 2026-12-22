@@ -499,12 +499,12 @@ export function serverAddressProblem(address: string): string | undefined {
   return undefined;
 }
 
-/** What the library is doing to prepare a private model, in one line. */
+/** What the library is doing to prepare a private model, or why it can’t, in one line. */
 export function setupLine(
   role: string,
   overview: ModelsOverview,
   bytes: (value: number) => string,
-): { readonly state: "working" | "failed"; readonly text: string } | undefined {
+): { readonly state: "working" | "failed" | "off"; readonly text: string } | undefined {
   const setup = overview.localSetup[role];
   if (!setup || overview.assignmentDisplays[role]?.configured) return undefined;
   const name = setup.name ? plainName(setup.name) : "a private model";
@@ -512,6 +512,12 @@ export function setupLine(
     return {
       state: "failed",
       text: `Setting up ${name} didn’t work. Omnesis tries again shortly.`,
+    };
+  }
+  if (setup.state === "unavailable") {
+    return {
+      state: "off",
+      text: setup.reason || "No private model can do this on your library’s computer.",
     };
   }
   if (setup.state !== "downloading") return undefined;
