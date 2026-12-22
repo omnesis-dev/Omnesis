@@ -6,6 +6,7 @@ import { answerRule, connection, level, MCP, overview, relay } from "../../testi
 import { StubApprovals } from "../../testing/approvals-stub.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
 import { readyState, refusal } from "../../testing/library-stub.js";
+import { pass, stopClock } from "../../testing/timers.js";
 import { HoldWatch } from "./relay.js";
 import { securityHoldBanner } from "./index.js";
 import type { App } from "../../app/app.js";
@@ -86,6 +87,28 @@ describe("the steps to connect an assistant", () => {
     await openGuide("claude");
     expect(ui.find("connect-account")).toBeDefined();
     expect(ui.find("copy-mcp-address")).toBeUndefined();
+  });
+
+  it.each([
+    ["an address that does not answer", { publicMcp: { ready: false, lastError: "timeout" } }],
+    ["an address that could not be secured", { certificate: { state: "failed" } }],
+    ["an account that was not connected", { account: { linked: false } }],
+  ])("goes on by itself after %s", async (_name, trouble) => {
+    library.on("GET", RELAY, relay(trouble));
+    library.on("GET", "/admin/access", overview({ oauth: { resources: [{ resource: MCP }] } }));
+    await open();
+    stopClock();
+    try {
+      await ui.act("assistant-connect");
+      await ui.act("connect-assistant-claude");
+      expect(ui.get("connect-address").props.kind).toBe("attention");
+      library.on("GET", RELAY, relay());
+      await pass(ui, 5_000);
+      expect(ui.find("connect-address")).toBeUndefined();
+      expect(ui.get("copy-mcp-address").props.text).toBe(MCP);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never gives out an address the library takes no sign-ins at", async () => {

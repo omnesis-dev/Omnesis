@@ -148,6 +148,27 @@ export class SourceFilterScreen extends Screen {
     );
   }
 
+  get #changed(): boolean {
+    const [saved, now] = [this.#saved, this.#policy].map(
+      (policy) => policy && policyIntent(policy),
+    );
+    return saved !== now;
+  }
+
+  async #cancel(): Promise<void> {
+    const { nav } = this.app;
+    const leaves =
+      !this.#changed ||
+      (await nav.confirm({
+        name: "source-filter-discard",
+        title: "Discard filter changes?",
+        action: "Discard Changes",
+        destructive: true,
+        cancel: "Keep Editing",
+      }));
+    if (leaves && !this.disposed) nav.leave(this);
+  }
+
   #set(entries: readonly ScopeRef[]): void {
     this.#entries = entries;
     this.changed();
@@ -266,7 +287,7 @@ export class SourceFilterScreen extends Screen {
               ui.button({
                 name: "source-filter-cancel",
                 title: "Cancel",
-                onActivate: () => app.nav.leave(this),
+                onActivate: () => void this.#cancel(),
               }),
               ui.button({
                 name: "source-filter-apply",
@@ -287,6 +308,14 @@ export class SourceFilterScreen extends Screen {
             : "Filters are turned off in your library’s settings. This one stays in force as saved.",
         }),
       this.#editable && this.#modes(),
+      this.#editable &&
+        this.#saved &&
+        !choosing &&
+        ui.text({
+          name: "source-filter-removes",
+          tone: "warning",
+          text: "This removes the saved filter. The entire account will be shared.",
+        }),
       choosing && this.#editable && this.#preparation(name),
       choosing && this.#editable && this.#builder(),
       choosing && this.#selection(),
@@ -412,12 +441,18 @@ export class SourceFilterScreen extends Screen {
         entries.map((ref) => {
           const key = refKey(ref);
           const item = counts.get(key);
+          const unreadable = item?.unreadableIdentifiers ?? [];
           const label =
             this.#labels.get(key) ?? (ref.capability === "person" ? ref.label : undefined);
           return ui.row({
             name: `source-filter-entry-${key}`,
             title: label ?? (item?.missing ? "No longer in this account" : "Saved selection"),
-            subtitle: this.#typeOf(ref),
+            subtitle: [
+              this.#typeOf(ref),
+              unreadable.length > 0 && `Couldn’t check ${unreadable.join(", ")}.`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
             value: item?.count == null ? "" : plural(this.app, item.count, "match", "matches"),
             trailing:
               this.#editable &&

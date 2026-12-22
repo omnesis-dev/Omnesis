@@ -192,6 +192,24 @@ describe("the list", () => {
     expect(ui.get("audit-activity-call:9").props.title).toBe("Desk helper deleted a watch");
   });
 
+  it("tells two connections of one assistant apart", async () => {
+    const through = (connectionName: string, more: object) => ({
+      ...exchange,
+      externalAgent: { ...agent, connectionName },
+      ...more,
+    });
+    exchanges(
+      through("Laptop", { taskId: "t1" }),
+      through("Studio", { taskId: "t2", watchFiring: { watchId: "w" } }),
+      through("Desk helper", { taskId: "t3" }),
+    );
+    await open();
+    const subtitle = (id: string) => ui.get(`audit-exchange-${id}`).props.subtitle;
+    expect(subtitle("t1")).toBe("“When does the ferry leave?”\nLaptop");
+    expect(subtitle("t2")).toBe("“When does the ferry leave?”\nStudio · About a watch that fired");
+    expect(subtitle("t3")).toBe("“When does the ferry leave?”");
+  });
+
   it("narrows by kind, outcome and assistant at once, without asking the library", async () => {
     exchanges(exchange, { ...exchange, taskId: "t2", outcome: "failed", createdAt: NOON - 1 });
     await open();

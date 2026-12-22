@@ -64,6 +64,8 @@ const previewItem = z.looseObject({
   label: z.string().nullish(),
   count: z.number().nullish(),
   missing: z.boolean().nullish(),
+  /** Saved addresses the library can’t check, which hide the whole account until they are gone. */
+  unreadableIdentifiers: z.array(z.string()).nullish(),
 });
 const pendingPreview = z.looseObject({
   status: z.literal("pending"),

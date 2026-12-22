@@ -26,6 +26,12 @@ export const callerName = (caller: Caller | null | undefined): string => {
   );
 };
 
+/** Which of its connections an assistant used, unless that only repeats its name. */
+export const connectionOf = (caller: Caller): string | undefined => {
+  const name = filled(caller.connectionName);
+  return name === callerName(caller) ? undefined : name;
+};
+
 export const sessionCaller = (session: DirectSession): string =>
   filled(session.principalName) ?? "An assistant";
 
