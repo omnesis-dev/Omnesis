@@ -16,6 +16,9 @@ omnesis-desktop: shared-library-is-executable *[usr/lib/omnesis-desktop/runtime/
 omnesis-desktop: statically-linked-binary *[usr/lib/omnesis-desktop/runtime/*]
 omnesis-desktop: unstripped-binary-or-object *[usr/lib/omnesis-desktop/runtime/*]
 
+# Codex for x64 is linked statically in a form that is mistaken for a library.
+omnesis-desktop: shared-library-lacks-prerequisites *[usr/lib/omnesis-desktop/runtime/node_modules/@openai/codex-*]
+
 # Published packages come with their tests, demonstration pages, development
 # settings and original file modes. Omnesis neither opens nor serves these.
 omnesis-desktop: broken-zip *[usr/lib/omnesis-desktop/runtime/*]
