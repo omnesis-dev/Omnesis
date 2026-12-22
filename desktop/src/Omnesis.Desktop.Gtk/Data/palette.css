@@ -57,7 +57,7 @@
 @define-color card_bg_color @palette_elevated;
 @define-color card_fg_color @palette_ink;
 @define-color card_shade_color @palette_separator;
-@define-color dialog_bg_color @palette_canvas;
+@define-color dialog_bg_color @palette_elevated;
 @define-color dialog_fg_color @palette_ink;
 @define-color popover_bg_color @palette_elevated;
 @define-color popover_fg_color @palette_ink;
