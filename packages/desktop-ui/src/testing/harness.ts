@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { App } from "../app/app.js";
+import { App, type AppOptions } from "../app/app.js";
 import {
   LifecycleError,
   type LibraryLocation,
@@ -207,10 +207,11 @@ export const testHello: Hello = {
 export async function openTestApp(
   state: LifecycleState,
   hello: Partial<Hello> = {},
+  options: AppOptions = {},
 ): Promise<{ app: App; ui: TestApplication; lifecycle: FakeLifecycle }> {
   const lifecycle = new FakeLifecycle(state);
   const application = new TestApplication(() => app.render());
-  const app: App = new App(application.runtime, { ...testHello, ...hello }, lifecycle);
+  const app: App = new App(application.runtime, { ...testHello, ...hello }, lifecycle, options);
   app.start();
   await application.settle();
   return { app, ui: application, lifecycle };

@@ -1,0 +1,8 @@
+{
+  "extDescription": {
+    "message": "Omnesisのgatewayとペアリングし、閲覧したWebページを自分専用のインデックスに取り込みます。"
+  },
+  "commandTellOmnesis": {
+    "message": "現在のページや選択範囲についてOmnesisに伝える"
+  }
+}

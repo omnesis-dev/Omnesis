@@ -1,0 +1,542 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Omnesis</string>
+    <string name="sign_in_with_apple">Apple로 로그인</string>
+    <string name="tile_tell_brain">Omnesis</string>
+    <!-- A Quick Settings tile's second line is about ten characters wide; a longer one scrolls. -->
+    <string name="tile_subtitle_ready">말하기</string>
+    <string name="tile_subtitle_unpaired">페어링 안 됨</string>
+    <!-- What a screen reader says for the tile, where there is room for the whole sentence. -->
+    <string name="tile_description_ready">Omnesis에 말하기</string>
+    <string name="tile_description_unpaired">Omnesis를 열어 페어링하세요</string>
+    <string name="shortcut_voice_short">Omnesis</string>
+    <string name="shortcut_voice_long">Omnesis에 말하기</string>
+    <string name="shortcut_tell_brain_short">Omnesis에 알리기</string>
+    <string name="shortcut_tell_brain_long">Omnesis에 알리기</string>
+    <string name="shortcut_ask_omnesis_short">Omnesis에 질문</string>
+    <string name="shortcut_ask_omnesis_long">Omnesis에 질문하기</string>
+    <!-- The tooltip and screen-reader text of the shield after a confidential backend or model name. -->
+    <string name="confidential_inference_explanation">기밀 추론: 요청은 gateway가 전송 전에 검증하는 하드웨어 보안 영역으로 암호화되어 전달되므로, 제공업체는 데이터를 읽을 수 없습니다.</string>
+
+    <!-- Custom App Action query patterns are matched after the app invocation phrase. -->
+    <string-array name="assistant_ask_query_patterns">
+        <item>$question 물어봐</item>
+        <item>$question 답해줘</item>
+        <item>질문 $question</item>
+    </string-array>
+    <string-array name="assistant_capture_query_patterns">
+        <item>메모 $note</item>
+        <item>$note 저장해</item>
+        <item>$note 기록해</item>
+        <item>$note 기억해</item>
+        <item>메모 저장 $note</item>
+    </string-array>
+
+    <!-- Settings & Language -->
+    <string name="settings_title">설정</string>
+    <string name="settings_done">완료</string>
+    <string name="settings_section_notifications">알림</string>
+    <string name="settings_section_permissions">권한</string>
+    <string name="settings_permissions_resolved">설정을 열게 한 권한 문제를 이 소스가 더 이상 보고하지 않습니다.</string>
+    <string name="settings_section_delivery">전송</string>
+    <string name="settings_section_gateway">Gateway</string>
+    <string name="settings_gateway_name">이름</string>
+    <string name="settings_gateway_url">URL</string>
+    <string name="settings_gateway_url_edit">편집</string>
+    <string name="settings_gateway_url_placeholder">https://gateway.local:7600</string>
+    <string name="settings_cancel">취소</string>
+    <string name="settings_save">저장</string>
+    <string name="settings_nav_lab">Omnesis Lab</string>
+    <string name="settings_nav_models">모델 구성</string>
+    <string name="settings_nav_devices">기기 구성</string>
+    <string name="settings_nav_policies">정책</string>
+    <string name="settings_nav_account">Omnesis 계정</string>
+    <string name="settings_nav_access">접근 권한</string>
+    <string name="settings_nav_mcp">MCP 연결 승인</string>
+    <string name="settings_action_repair">gateway와 다시 페어링</string>
+    <string name="settings_action_unpair">페어링 해제</string>
+    <string name="settings_section_sources">소스</string>
+    <string name="settings_section_appearance">화면 스타일</string>
+    <string name="settings_appearance_system">시스템</string>
+    <string name="settings_appearance_light">라이트</string>
+    <string name="settings_appearance_dark">다크</string>
+    <string name="settings_appearance_hint">라이트, 다크 또는 시스템 설정 따르기 중에서 선택하세요. 기본값은 다크입니다.</string>
+    <string name="settings_section_language">언어</string>
+    <string name="settings_language_auto">자동</string>
+    <string name="settings_language_hint">시스템 언어를 따르거나 직접 선택하세요.</string>
+    <string name="settings_section_voice">음성</string>
+    <string name="settings_voice_transcribe">Gateway에서 음성 메모 받아쓰기</string>
+    <string name="settings_voice_blocked_fallback">gateway의 받아쓰기를 실행할 수 있을 때까지 Omnesis에 알리기 메모는 이 휴대전화의 받아쓰기 결과를 유지합니다.</string>
+    <string name="settings_voice_error">설정을 변경할 수 없습니다: %1$s</string>
+    <string name="settings_voice_hint">켜면 원본 오디오가 gateway로 전송되어 받아쓰기됩니다. 워치/휴대전화의 로컬 받아쓰기 결과도 대체용으로 함께 전송됩니다.</string>
+    <string name="settings_section_about">정보</string>
+    <string name="settings_about_version">버전</string>
+    <string name="settings_about_build">빌드</string>
+    <string name="settings_about_wire_protocol">통신 프로토콜</string>
+    <string name="settings_about_privacy_policy">개인정보처리방침</string>
+    <string name="settings_unpair_title">이 기기의 페어링을 해제할까요?</string>
+    <string name="settings_unpair_message">다시 연결하려면 gateway의 페어링 코드를 다시 스캔해야 합니다. gateway에 색인된 데이터는 그대로 유지됩니다.</string>
+    <string name="settings_repair_confirm">다시 페어링</string>
+    <string name="settings_models_attention_cd">모델 기능에 확인이 필요합니다</string>
+    <!-- Access: actions and states shared by every access screen -->
+    <string name="access_action_back">뒤로</string>
+    <string name="access_action_cancel">취소</string>
+    <string name="access_action_change">변경</string>
+    <string name="access_action_close">닫기</string>
+    <string name="access_action_continue">계속</string>
+    <string name="access_action_delete">삭제</string>
+    <string name="access_action_done">완료</string>
+    <string name="access_action_ok">확인</string>
+    <string name="access_action_try_again">다시 시도</string>
+    <string name="access_state_loading">불러오는 중…</string>
+    <string name="access_state_saving">저장 중…</string>
+    <string name="access_level_new">새 접근 수준</string>
+    <string name="access_state_deleting">삭제 중…</string>
+
+    <!-- Access home: the list of access levels -->
+    <string name="access_home_title">접근 권한</string>
+    <string name="access_home_empty">아직 접근 수준이 없습니다.</string>
+    <string name="access_home_delete_hint">접근 수준을 삭제하려면 길게 누르세요.</string>
+    <string name="access_home_more_actions">추가 작업</string>
+    <string name="access_home_connect_agent">에이전트 연결</string>
+    <string name="access_home_delete_title">“%1$s”을(를) 삭제할까요?</string>
+    <string name="access_home_delete_body">이 작업은 되돌릴 수 없습니다.</string>
+    <string name="access_home_delete_in_use_title">아직 사용 중인 접근 수준입니다</string>
+    <string name="access_home_delete_failed_title">접근 수준을 삭제할 수 없습니다</string>
+
+    <!-- Access UI: building blocks shared by every access screen -->
+    <string name="access_ui_before">변경 전</string>
+    <string name="access_ui_after">변경 후</string>
+    <string name="access_ui_mark_added">추가됨</string>
+    <string name="access_ui_mark_removed">삭제됨</string>
+    <string name="access_ui_unchanged">변경 없음</string>
+    <!-- How many records a filter item matches; %1$s is the formatted count. -->
+    <plurals name="access_ui_match_count">
+        <item quantity="other">%1$s개 일치</item>
+    </plurals>
+    <!-- The label under the number of records a filter shares. -->
+    <plurals name="access_ui_stat_shared">
+        <item quantity="other">공유</item>
+    </plurals>
+    <!-- The label under the number of records a filter hides. -->
+    <plurals name="access_ui_stat_hidden">
+        <item quantity="other">숨김</item>
+    </plurals>
+
+    <!-- Access level review: what an edit changes and whom it reaches -->
+    <!-- What a screen reader says for "Change" on a decision; %1$s is the decision, e.g. "name" or "Answer data". -->
+    <string name="access_review_change_description">%1$s 변경</string>
+    <string name="access_review_changes">변경 사항</string>
+    <string name="access_review_no_changes">아직 변경 사항이 없습니다.</string>
+    <string name="access_review_affected">영향 대상</string>
+    <string name="access_review_no_connections">아직 이 접근 수준을 사용하는 연결이 없습니다.</string>
+    <string name="access_review_affected_note">연결된 에이전트는 새로고침할 때 새 권한을 받습니다. 다시 연결할 필요는 없습니다.</string>
+    <string name="access_review_integration_tag">연동</string>
+
+    <!-- Access level decisions: permissions, data, new sources and release -->
+    <string name="access_decision_answer_required">이 연동에는 Answer가 필요합니다.</string>
+    <string name="access_decision_no_accounts">연결된 계정이 없습니다. 데이터 접근을 허용하기 전에 소스를 연결하세요.</string>
+    <string name="access_decision_search_sources">소스 검색</string>
+    <!-- %1$d accounts allowed out of %2$d. -->
+    <string name="access_decision_allowed_count">%1$d/%2$d 허용</string>
+    <string name="access_decision_allow_all">모두 허용</string>
+    <string name="access_decision_block_all">모두 차단</string>
+    <string name="access_decision_no_match">검색과 일치하는 소스가 없습니다.</string>
+    <!-- What a screen reader says for "Change" on an account; %1$s is the source, %2$s the capability (Answer, Direct). -->
+    <string name="access_decision_change_account">%2$s의 %1$s 변경</string>
+    <string name="access_decision_filters_locked">지금은 저장된 필터를 변경할 수 없으며 계속 적용됩니다. 권한은 끌 수 있습니다.</string>
+    <string name="access_decision_no_accounts_selected">선택한 계정이 없습니다.</string>
+    <string name="access_decision_answer_and_direct">Answer 및 Direct</string>
+    <string name="access_decision_future_blocked">새 소스는 계속 차단</string>
+    <string name="access_decision_future_blocked_detail">준비가 되면 새 소스를 하나씩 허용하겠습니다.</string>
+    <string name="access_decision_future_allowed">새 소스 자동 허용</string>
+    <string name="access_decision_future_allowed_detail">새 소스가 추가 승인 없이 포함됩니다.</string>
+    <string name="access_decision_release_reviewed">개인정보 정책으로 답변 검토</string>
+    <string name="access_decision_release_reviewed_detail">선택한 개인정보 정책이 각 답변을 공개하기 전에 검토합니다.</string>
+    <string name="access_decision_no_policy">게시된 개인정보 정책이 없습니다. Privacy에서 게시한 다음 여기로 돌아오세요. 개인정보 검토 없이 공개하는 것은 아래의 별도 선택 항목입니다.</string>
+    <string name="access_decision_policy_unpublished">저장된 개인정보 정책이 더 이상 게시되어 있지 않습니다. 다른 공개 설정을 선택할 때까지 계속 적용됩니다.</string>
+    <string name="access_decision_read_policy">이 정책 읽기</string>
+    <string name="access_decision_release_unreviewed">개인정보 검토 없이 공개</string>
+    <string name="access_decision_release_unreviewed_detail">에이전트는 허용된 기록의 데이터만 볼 수 있지만, 답변을 확인하는 개인정보 검토자는 없습니다.</string>
+    <string name="access_decision_watches">Watch</string>
+    <string name="access_flow_question_watches">에이전트가 Watch를 유지할 수 있나요?</string>
+    <string name="access_flow_watch_approval_off">Watch 없음</string>
+    <string name="access_flow_watch_approval_off_detail">에이전트가 지속적인 알림을 요청할 수 없습니다.</string>
+    <string name="access_decision_policy_choose_label">개인정보 정책 선택</string>
+    <!-- What a screen reader says for the policy field; %1$s is the policy's name, or access_decision_policy_none. -->
+    <string name="access_decision_policy_field">개인정보 정책: %1$s</string>
+    <string name="access_decision_policy_none">선택 안 함</string>
+    <string name="access_decision_policy_placeholder">정책 선택</string>
+
+    <!-- Access level flow: the question each step of the level editor asks -->
+    <string name="access_flow_question_overview">무엇을 변경하시겠어요?</string>
+    <string name="access_flow_question_name">이 접근 수준의 이름을 무엇으로 할까요?</string>
+    <string name="access_flow_question_permissions">이 연결에 무엇을 허용할까요?</string>
+    <string name="access_flow_question_answer_data">Answer가 사용할 수 있는 소스는 무엇인가요?</string>
+    <string name="access_flow_question_direct_data">Direct가 읽을 수 있는 소스는 무엇인가요?</string>
+    <string name="access_flow_question_future">새 소스는 어떻게 할까요?</string>
+    <string name="access_flow_question_release">답변을 어떻게 공개할까요?</string>
+    <string name="access_flow_question_review_create">이 접근 수준을 만들까요?</string>
+    <string name="access_flow_question_review_edit">변경 사항 검토</string>
+    <string name="access_flow_direct_subtitle">Direct를 사용하면 에이전트가 Answer의 개인정보 검토 없이 허용된 원본 기록을 직접 읽을 수 있습니다.</string>
+    <!-- Access level flow: what each capability allows -->
+    <string name="access_flow_answer_explanation">허용된 소스를 사용해 Omnesis 에이전트에게 질문합니다. 개인정보 정책으로 모든 답변을 공개 전에 검토할 수 있습니다.</string>
+    <string name="access_flow_direct_explanation">허용된 소스에서 일치하는 원본 기록을 검색하고 읽습니다.</string>
+    <string name="access_flow_notes_explanation">Omnesis에 알리기로 메모를 저장합니다. 각 메모에는 에이전트 이름이 기록됩니다. 기존 메모를 읽을 권한은 부여되지 않습니다.</string>
+    <string name="access_flow_direct_warning">Direct는 개인정보 정책의 보호를 받지 않습니다.</string>
+    <!-- Access level flow: whether Direct reuses Answer's sources -->
+    <string name="access_flow_direct_same_as_answer">Answer와 같은 소스 및 필터 사용</string>
+    <string name="access_flow_direct_own_list">다른 소스 선택</string>
+    <!-- Access level flow: watches on the release step -->
+    <string name="access_flow_watches_detail">Watch는 어떤 일이 생기면 에이전트에게 알려 줍니다. 각 Watch를 누가 승인할지 선택하세요.</string>
+    <string name="access_flow_watches_blocked_detail">Watch를 허용하려면 모든 소스에 필터 없이 Answer 접근을 허용하고 새 소스를 자동 허용하세요.</string>
+    <string name="access_flow_watch_approval_policy">개인정보 정책 따르기</string>
+    <string name="access_flow_watch_approval_policy_detail">각 Watch를 답변처럼 검토합니다. 정책이 허용하거나, 거부하거나, 사용자에게 묻습니다.</string>
+    <string name="access_flow_watch_approval_ask">모든 Watch를 나에게 묻기</string>
+    <string name="access_flow_watch_approval_ask_detail">에이전트가 만든 항목은 승인하기 전까지 감시를 시작하지 않습니다.</string>
+    <string name="access_flow_question_agent_app">에이전트 앱에서 승인</string>
+    <string name="access_flow_agent_app_detail">Omnesis 앱, 포털 또는 webhook에서는 언제든지 승인할 수 있습니다.</string>
+    <string name="access_flow_agent_app_cards">채팅 앱의 카드</string>
+    <string name="access_flow_agent_app_cards_detail">ChatGPT, Claude처럼 카드를 표시할 수 있는 앱용입니다.</string>
+    <string name="access_flow_agent_app_terminal">터미널에서 질문</string>
+    <string name="access_flow_agent_app_terminal_detail">Claude Code처럼 이를 지원하는 터미널 에이전트용입니다. 에이전트는 거기서 답할 때까지 기다립니다.</string>
+    <string name="access_flow_agent_app_show">표시할 내용</string>
+    <string name="access_flow_agent_app_show_answer">답변과 공유 여부를 고르는 버튼</string>
+    <string name="access_flow_agent_app_show_link">Omnesis에서 답변을 검토하고 승인하는 링크</string>
+    <!-- Access level flow: the name field -->
+    <string name="access_flow_level_name_label">접근 수준 이름</string>
+    <!-- Access level editor -->
+    <string name="access_editor_edit_title">접근 수준 편집</string>
+    <string name="access_editor_caption_fallback">접근 수준</string>
+    <string name="access_editor_review_changes">변경 사항 검토</string>
+    <string name="access_editor_retry_save">저장 다시 시도</string>
+    <string name="access_editor_create">접근 수준 만들기</string>
+    <string name="access_editor_save_changes">변경 사항 저장</string>
+    <string name="access_editor_conflict">이 접근 수준이 다른 곳에서 변경되었습니다. 내 변경 사항은 유지됩니다. 저장하기 전에 최신 버전을 불러오세요.</string>
+    <string name="access_editor_conflict_reload">최신 버전을 불러오고 내 변경 사항 버리기</string>
+    <string name="access_editor_restore_answer">Answer 복원</string>
+    <string name="access_editor_retry_after_moving">연동을 옮긴 후 저장 다시 시도</string>
+    <string name="access_editor_discard_title">변경 사항을 버릴까요?</string>
+    <string name="access_editor_discard_body">저장된 접근 수준은 그대로 유지됩니다.</string>
+    <string name="access_editor_discard_confirm">변경 사항 버리기</string>
+    <string name="access_editor_discard_keep">계속 편집</string>
+
+    <!-- Access filter editor: title, steps and choices -->
+    <string name="access_filter_title">%1$s 필터</string>
+    <string name="access_filter_question_mode">무엇을 공유할까요?</string>
+    <string name="access_filter_question_review">이 필터 검토</string>
+    <string name="access_filter_question_choose">일치 콘텐츠 선택</string>
+    <string name="access_filter_apply">필터 적용</string>
+    <string name="access_filter_review">필터 검토</string>
+    <string name="access_filter_mode_all_detail">이 계정의 모든 콘텐츠를 허용합니다.</string>
+    <string name="access_filter_mode_only">일치하는 콘텐츠만</string>
+    <string name="access_filter_mode_only_detail">계속하여 어떤 콘텐츠를 공유할지 정하는 필터를 선택하세요.</string>
+    <string name="access_filter_mode_except">일치하는 콘텐츠를 제외한 전부</string>
+    <string name="access_filter_mode_except_detail">계속하여 어떤 콘텐츠를 절대 공유하지 않을지 정하는 필터를 선택하세요.</string>
+    <string name="access_filter_uneditable">이 필터는 이 편집기에서 바꿀 수 없는 설정을 사용합니다. 저장된 그대로 계속 적용됩니다.</string>
+    <string name="access_filter_editing_off">Omnesis Lab에서 소스 필터 편집이 꺼져 있습니다. 저장된 필터는 계속 적용되며 여기에 표시됩니다.</string>
+
+    <!-- Access filter editor: selected items, counts and the result -->
+    <string name="access_filter_selected_title">선택한 필터</string>
+    <plurals name="access_filter_selected_count">
+        <item quantity="other">%1$d개 선택됨</item>
+    </plurals>
+    <string name="access_filter_view_selected">선택 항목 보기</string>
+    <string name="access_filter_nothing_selected">선택한 항목이 없습니다.</string>
+    <string name="access_filter_none_left">남은 필터가 없습니다. 적용하면 이 계정의 모든 콘텐츠가 공유됩니다.</string>
+    <plurals name="access_filter_limit">
+        <item quantity="other">필터에는 최대 %1$d개 항목을 포함할 수 있습니다.</item>
+    </plurals>
+    <string name="access_filter_remove">제거</string>
+    <string name="access_filter_remove_item">%1$s 제거</string>
+    <string name="access_filter_result">결과</string>
+    <string name="access_filter_counting">세는 중…</string>
+    <string name="access_filter_counts_unavailable">개수를 불러올 수 없습니다.</string>
+    <!-- %1$s is the number of records shared, %2$s the number hidden, both already formatted. -->
+    <string name="access_filter_counts_line">%1$s 공유 · %2$s 숨김</string>
+
+    <!-- Access filter editor: a saved filter it cannot author, rule by rule -->
+    <string name="access_filter_saved_rules">저장된 규칙</string>
+    <string name="access_filter_saved_rule_share">일치하는 기록 공유</string>
+    <string name="access_filter_saved_rule_hide">일치하는 기록 숨기기</string>
+    <!-- %1$s is the rule's stored action, as the gateway names it. -->
+    <string name="access_filter_saved_rule_other">일치하는 기록: %1$s</string>
+    <!-- %1$s is what the filter does with records no rule matches, as the gateway names it. -->
+    <string name="access_filter_saved_rule_otherwise">그 외: %1$s</string>
+
+    <!-- Access filter picker: choices, folders and fields -->
+    <!-- %1$s is the provider's name for one entry of the field, such as "folder". -->
+    <string name="access_filter_select_this">이 %1$s 선택</string>
+    <string name="access_filter_select_this_device">이 기기 선택</string>
+    <!-- %1$s is the provider's plural name for the field's entries, such as "folders". -->
+    <string name="access_filter_choices_empty">여기에는 %1$s 항목이 없습니다.</string>
+    <string name="access_filter_choices_no_match">검색과 일치하는 %1$s 항목이 없습니다.</string>
+    <string name="access_filter_load_more">더 불러오기</string>
+    <string name="access_filter_open">%1$s 열기</string>
+    <string name="access_filter_location">위치</string>
+    <string name="access_filter_location_current">현재 위치: %1$s</string>
+    <string name="access_filter_location_go_up">%1$s(으)로 올라가기</string>
+    <!-- %1$s lists the first three addresses, %2$d is how many more there are. -->
+    <plurals name="access_filter_addresses_and_more">
+        <item quantity="other">%1$s 외 %2$d개</item>
+    </plurals>
+    <string name="access_filter_field_unavailable">이 버전의 Omnesis는 아직 이 필터를 사용할 수 없습니다.</string>
+    <string name="access_filter_wait">콘텐츠를 필터링하려면 이 계정을 다시 동기화하세요. 몇 시간에서 며칠까지 걸릴 수 있습니다.</string>
+    <string name="access_filter_preparation">필터 준비</string>
+    <string name="access_filter_start">다시 동기화 시작</string>
+    <string name="access_filter_duration">계정 전체를 다시 읽으며 몇 시간에서 며칠까지 걸릴 수 있습니다. 검색은 계속 사용할 수 있습니다. 이 화면을 닫았다가 돌아와 진행 상황을 확인할 수 있습니다.</string>
+    <string name="access_filter_saved_kept">변경할 때까지 저장된 필터가 계속 적용됩니다.</string>
+    <string name="access_filter_remove_warning">모든 콘텐츠를 선택하면 저장된 필터가 제거됩니다.</string>
+    <!-- %1$s is the source's name, such as Gmail. -->
+    <string name="access_filter_resync">%1$s 다시 동기화</string>
+    <string name="access_filter_resyncing">%1$s 다시 동기화 중…</string>
+    <string name="access_filter_resync_unavailable">이 gateway는 이 계정을 그 자리에서 다시 동기화할 수 없습니다. 다시 동기화를 시작하지 않았습니다.</string>
+    <string name="access_filter_refresh">새로고침</string>
+    <string name="access_filter_resync_failed">다시 동기화를 시작할 수 없습니다. 다시 시도하세요.</string>
+
+    <!-- Access filter picker: adding a typed address -->
+    <string name="access_filter_add_address">주소 추가</string>
+    <string name="access_filter_add_email">이메일 추가</string>
+    <string name="access_filter_add_domain">도메인 추가</string>
+    <string name="access_filter_add_phone">전화번호 추가</string>
+    <string name="access_filter_add_email_domain">이메일 또는 도메인 추가</string>
+    <string name="access_filter_add_email_phone">이메일 또는 전화번호 추가</string>
+    <string name="access_filter_add_domain_phone">도메인 또는 전화번호 추가</string>
+    <string name="access_filter_add_email_domain_phone">이메일, 도메인 또는 전화번호 추가</string>
+    <string name="access_filter_address_phone">전화번호</string>
+    <string name="access_filter_address_email">이메일 주소</string>
+    <string name="access_filter_address_domain">이메일 도메인</string>
+    <string name="access_filter_address_other">주소</string>
+    <string name="access_filter_address_add">추가</string>
+    <string name="access_filter_address_phone_hint">국가 번호를 포함하세요.</string>
+    <string name="access_filter_address_exact_hint">정확히 이 항목만 추가됩니다.</string>
+    <string name="access_filter_address_invalid">올바른 주소를 입력하세요.</string>
+    <string name="access_filter_address_already_selected">이미 선택한 항목입니다.</string>
+
+    <!-- Access authorization: approving an agent's connection request -->
+    <string name="access_auth_title_completion">승인</string>
+    <string name="access_auth_title_connect">에이전트 연결</string>
+    <string name="access_auth_code_heading">연결하려는 앱에 표시된 코드를 입력하세요.</string>
+    <string name="access_auth_code_explainer">알림에는 요청 세부 정보가 없습니다. 이 휴대전화에서 코드를 확인한 후에만 Omnesis가 연결 요청자를 표시합니다.</string>
+    <string name="access_auth_code_label">승인 코드</string>
+    <string name="access_auth_client_name_label">클라이언트 이름(자체 보고)</string>
+    <!-- A wizard step chip read aloud: the step's name, then its state. -->
+    <string name="access_auth_step_description">%1$s, %2$s</string>
+    <string name="access_auth_step_state_completed">완료됨</string>
+    <string name="access_auth_step_state_current">현재 단계</string>
+    <string name="access_auth_step_state_not_started">시작 전</string>
+    <string name="access_auth_filters_unavailable">필터가 있는 새 접근 권한은 사용할 수 없습니다. 기존 수준을 선택하거나 허용 기능을 변경하세요.</string>
+    <string name="access_auth_back_note">뒤로 가면 이 요청은 만료될 때까지 대기 상태로 남습니다. 코드를 다시 입력할 수 있습니다.</string>
+    <string name="access_auth_action_deny">거부</string>
+    <string name="access_auth_action_allow">접근 허용</string>
+    <!-- Access authorization: the Review step -->
+    <string name="access_auth_review_title">접근 권한 검토</string>
+    <string name="access_auth_review_row_connection">연결</string>
+    <string name="access_auth_review_row_level">접근 수준</string>
+    <string name="access_auth_review_row_replaces">대체 대상</string>
+    <!-- An access level this approval creates. %1$s is the level's name. -->
+    <string name="access_auth_review_new_level">%1$s(새 항목)</string>
+    <!-- %1$s is the name of the connection being replaced. -->
+    <string name="access_auth_review_replaces_value">%1$s의 현재 로그인</string>
+    <string name="access_auth_review_footnote">나중에 Omnesis 포털의 설정 → 접근 권한에서 편집하거나 해지할 수 있습니다.</string>
+    <!-- Access authorization: the privacy policy sheet -->
+    <string name="access_auth_policy_sheet_untitled">개인정보 정책</string>
+    <string name="access_auth_policy_sheet_note">이 에이전트에 보내는 답변은 공개 전에 이 정책에 따라 검토됩니다.</string>
+    <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
+    <string name="access_auth_completion_approved_title">접근이 허용됨</string>
+    <string name="access_auth_completion_denied_title">요청이 거부됨</string>
+    <string name="access_auth_completion_approved_named">이제 %1$s에서 연결을 마칠 수 있습니다.</string>
+    <string name="access_auth_completion_approved_unnamed">이제 요청한 앱에서 연결을 마칠 수 있습니다.</string>
+    <string name="access_auth_completion_denied_named">%1$s에 접근 권한이 부여되지 않았습니다.</string>
+    <string name="access_auth_completion_denied_unnamed">요청한 앱에 접근 권한이 부여되지 않았습니다.</string>
+
+    <!-- Access authorization: the Connection step -->
+    <string name="access_connect_name_heading">연결 이름</string>
+    <string name="access_connect_level_heading">접근 수준</string>
+    <string name="access_connect_level_explanation">같은 접근 수준을 쓰는 연결은 권한을 공유합니다.</string>
+    <string name="access_connect_suggested">추천</string>
+    <!-- %1$s is the name of a connection already using the suggested level. -->
+    <string name="access_connect_level_used_by">%1$s에서 이 접근 수준을 사용합니다.</string>
+    <string name="access_connect_switch_to_replace">다시 로그인하시나요? 연결 대체</string>
+    <string name="access_connect_replace_heading">연결 대체</string>
+    <string name="access_connect_replace_explanation">새 로그인이 선택한 연결의 이름과 접근 수준을 이어받습니다. 기존 로그인은 더 이상 작동하지 않습니다.</string>
+    <!-- %1$s is an access level's name. -->
+    <string name="access_connect_level_line">접근 수준: %1$s</string>
+    <string name="access_connect_already_on_device">이 기기에 이미 연결되어 있습니다.</string>
+    <string name="access_connect_switch_to_new">대신 새 연결로 추가</string>
+    <string name="access_connect_count_none">연결 없음</string>
+    <plurals name="access_connect_count">
+        <item quantity="other">연결 %1$d개</item>
+    </plurals>
+    <plurals name="access_connect_shared_level_footnote">
+        <item quantity="other">다른 연결 %1$d개에서도 사용합니다. 나중에 이 접근 수준을 변경하면 모두 변경됩니다.</item>
+    </plurals>
+    <!-- Document: who can read it, and the owner's filter details -->
+    <string name="document_access_title">누가 이 문서를 읽을 수 있나요?</string>
+    <string name="document_preview_loading">문서 불러오는 중…</string>
+    <string name="document_preview_unavailable">미리보기를 사용할 수 없음</string>
+    <string name="document_connections_loading">연결 불러오는 중…</string>
+    <string name="document_access_checking">각 접근 수준 확인 중…</string>
+    <string name="document_access_unreadable">이 페이지를 불러올 수 없습니다. 다시 시도하세요.</string>
+    <string name="document_access_no_levels">접근 수준이 없으므로 어떤 에이전트도 이 문서를 읽을 수 없습니다.</string>
+    <string name="document_access_no_connections">연결 없음</string>
+    <string name="document_access_can_read">읽기 가능</string>
+    <string name="document_access_cannot_read">읽기 불가</string>
+    <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
+    <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="document_filter_details_title">필터 세부 정보</string>
+    <string name="document_filter_none">없음</string>
+    <string name="document_filter_not_recorded">기록되지 않음</string>
+    <string name="document_filter_source_version">소스 버전</string>
+    <string name="watch_instruction_change_title">%1$s에서 이 Watch가 실행될 때의 동작을 변경하려고 합니다</string>
+    <string name="watch_instruction_change_agent">에이전트</string>
+    <string name="watch_instruction_change_lede">승인하기 전까지는 현재 지침이 계속 사용됩니다.</string>
+    <string name="watch_instruction_change_lede_asked">%1$s에 요청됨. 승인하기 전까지는 현재 지침이 계속 사용됩니다.</string>
+    <string name="watch_instruction_change_now">현재</string>
+    <string name="watch_instruction_change_proposed">제안</string>
+    <string name="watch_instruction_change_none">지침 없음.</string>
+    <string name="watch_instruction_change_removal">지침을 제거합니다.</string>
+    <string name="watch_instruction_change_portal_only">gateway는 이 결정을 웹 포털에서만 받습니다. 포털에서 Watch를 열어 결정하세요.</string>
+    <string name="watch_instruction_change_open_portal">포털에서 열기</string>
+    <string name="watch_instruction_change_passkey_hint">승인하면 gateway의 전용 페이지가 열리며 passkey로 확인합니다.</string>
+    <string name="watch_instruction_change_approve_passkey">passkey로 승인</string>
+    <string name="watch_instruction_change_approve">변경 승인</string>
+    <string name="watch_instruction_change_keep">현재 유지</string>
+    <string name="watch_instruction_change_approved">승인됨. 이제 새 지침에 따라 실행됩니다.</string>
+    <string name="watch_instruction_change_kept">현재 지침을 유지했습니다. 에이전트의 변경은 취소되었습니다.</string>
+    <string name="watch_instruction_change_already_decided">이미 결정된 변경입니다.</string>
+    <string name="watch_instruction_change_superseded">이후 에이전트가 다른 변경을 요청했습니다. 지금 대기 중인 내용은 다음과 같습니다.</string>
+    <string name="watch_instruction_change_not_saved">결정을 저장할 수 없습니다. 새로고침한 후 다시 시도하세요.</string>
+    <string name="privacy_watch_instruction_change_title">%1$s에서 Watch 실행 시 동작을 변경하려고 합니다</string>
+    <string name="privacy_watch_waiting_for_you">확인 대기</string>
+    <plurals name="privacy_watches_waiting">
+        <item quantity="other">Watch %d개가 확인을 기다리고 있습니다</item>
+    </plurals>
+
+    <!-- A Claude task an agent supplied as its watch's destination, waiting on an approved watch. -->
+    <string name="privacy_watch_task_waiting">확인을 기다리고 있습니다. 확인하기 전까지 아무것도 받지 않습니다.</string>
+    <string name="privacy_live_transcript_waiting">첫 단계를 기다리는 중…</string>
+    <string name="privacy_watch_task_confirm">작업 확인</string>
+    <string name="privacy_watch_task_remove">제거</string>
+    <string name="privacy_watch_task_cancel">취소</string>
+    <string name="privacy_watch_task_remove_title">이 Claude 작업을 제거할까요?</string>
+    <string name="privacy_watch_task_remove_message">Watch는 계속 실행되지만, 실행 결과가 더 이상 이 작업에 전달되지 않습니다.</string>
+    <string name="privacy_watch_task_removed">작업이 제거되었습니다. Watch 실행 결과가 더 이상 전달되지 않습니다.</string>
+    <string name="privacy_watch_task_failed">결정을 저장할 수 없습니다. 새로고침한 후 다시 시도하세요.</string>
+    <string name="privacy_watch_task_portal_only">gateway는 이 작업을 웹 포털에서만 확인합니다. 포털에서 Watch를 열어 확인하세요.</string>
+    <string name="privacy_watch_task_open_portal">포털에서 열기</string>
+    <string name="cloud_account_closed_title">이미 Omnesis 계정이 있으신가요?</string>
+    <string name="cloud_account_signup_closed">현재 Omnesis 계정 가입이 마감되었습니다. 다시 열리는 시점은 omnesis.dev에서 확인하세요.</string>
+    <string name="cloud_account_signup_invite_only">현재 Omnesis 계정은 초대 전용이며, 만들려면 초대 링크가 필요합니다. 초대로 계정을 만들려면 gateway의 포털을 여세요.</string>
+    <string name="watches_section_needs_approval">승인 필요</string>
+    <string name="watches_section_compiling">컴파일 중</string>
+    <string name="watch_status_needs_approval">승인 필요</string>
+    <string name="watch_status_change_needs_approval">변경 승인 필요</string>
+    <string name="watch_status_compiling">컴파일 중</string>
+    <string name="watch_request_asked_by">%1$s에서 요청함</string>
+    <string name="watch_compiling_asked">%1$s에서 Watch를 요청함</string>
+    <string name="watch_compiling_for_seconds">%1$d초째 컴파일 중</string>
+    <string name="watch_compiling_for_minutes">%1$d분 %2$d초째 컴파일 중</string>
+    <string name="watch_row_firings_one">%1$s · %2$d회 실행</string>
+    <string name="watch_row_firings_many">%1$s · %2$d회 실행</string>
+    <string name="watch_pending_line">이 Watch는 승인을 기다리고 있습니다.</string>
+    <string name="watch_review_request">요청 검토</string>
+    <string name="watch_request_you_approved">이 Watch 요청을 승인했습니다.</string>
+    <string name="watch_request_you_denied">이 Watch 요청을 거부했습니다.</string>
+    <string name="watch_request_hook_approved">승인 서비스가 이 Watch 요청을 승인했습니다.</string>
+    <string name="watch_request_hook_denied">승인 서비스가 이 Watch 요청을 거부했습니다.</string>
+    <string name="watch_request_policy_approved">개인정보 정책이 이 Watch 요청을 승인했습니다.</string>
+    <string name="watch_request_policy_denied">개인정보 정책이 이 Watch 요청을 거부했습니다.</string>
+    <string name="watch_request_expired">결정하기 전에 이 Watch 요청이 만료되었습니다.</string>
+    <string name="watch_compile_asked_by">%1$s에서 요청</string>
+    <string name="watch_compile_status">컴파일 중…</string>
+    <string name="watch_compile_refused">컴파일되지 않음</string>
+    <string name="watch_compile_asked_heading">요청 내용</string>
+    <string name="watch_compile_transcript_heading">컴파일</string>
+    <string name="watch_compile_transcript_heading_refused">컴파일 과정</string>
+    <string name="watch_compile_no_transcript">Omnesis가 요청을 Watch로 변환하고 있습니다. 완료되면 이 페이지가 업데이트됩니다.</string>
+    <string name="watch_compile_no_transcript_refused">컴파일러 기록은 더 이상 보관되지 않습니다.</string>
+    <string name="watch_compile_starting">컴파일러 시작 중…</string>
+    <string name="watch_compile_working">작업 중…</string>
+    <string name="watch_compile_truncated">이전 단계는 표시되지 않습니다.</string>
+    <string name="watch_compile_kind_request">요청</string>
+    <string name="watch_compile_kind_feedback">검사기</string>
+    <string name="watch_compile_kind_reply">컴파일러</string>
+    <string name="watch_compile_kind_thinking">생각</string>
+    <string name="watch_compile_kind_tool_call">도구</string>
+    <string name="watch_compile_kind_tool_result">결과</string>
+    <string name="watch_compile_kind_error">오류</string>
+    <string name="watch_compiling_queued_ahead">대기 중 · 앞에 %1$d개</string>
+    <string name="watch_compiling_queued_next">대기 중 · 다음 차례</string>
+    <string name="watch_compile_queued_ahead">컴파일 순서를 기다리는 중 · 앞에 %1$d개</string>
+    <string name="watch_compile_queued_next">컴파일 순서를 기다리는 중 · 다음 차례</string>
+    <string name="watch_compile_model">%1$s(으)로 컴파일됨</string>
+    <string name="watch_not_compiled_refused">%1$s의 Watch 요청을 컴파일할 수 없었습니다</string>
+    <string name="watch_not_compiled_failed">%1$s의 Watch 요청 컴파일에 실패했습니다</string>
+    <string name="watch_not_compiled_fallback">컴파일러가 Watch를 만들지 못했습니다.</string>
+    <string name="watch_compile_why_heading">컴파일할 수 없었던 이유</string>
+    <plurals name="access_filter_unchecked_count">
+        <item quantity="other">기록 %1$s개는 확인할 수 없어 계속 숨겨집니다.</item>
+    </plurals>
+    <plurals name="access_filter_preview_older">
+        <item quantity="other">기록 %1$s개에 이 필터에 필요한 최신 정보가 없어 에이전트가 볼 수 없습니다.</item>
+    </plurals>
+    <plurals name="access_filter_preview_unmatched">
+        <item quantity="other">Omnesis가 기록 %1$s개의 필터 일치 여부를 알 수 없어 계속 숨겨집니다.</item>
+    </plurals>
+    <string name="access_filter_coverage">이 동기화는 무엇을 포함하나요?</string>
+    <string name="access_filter_hide_coverage">동기화 세부 정보 숨기기</string>
+    <string name="access_filter_inspect">숨겨진 기록 검사</string>
+    <string name="access_filter_unchecked_title">숨김 상태로 유지되는 기록</string>
+    <string name="access_filter_unchecked_older">오래된 필터 정보</string>
+    <string name="access_filter_unchecked_unknown">누락된 필터 정보</string>
+    <string name="access_filter_unchecked_empty">확인되지 않은 기록이 없습니다.</string>
+    <string name="access_filter_repair_required">이 저장된 필터에는 이 gateway가 읽을 수 없는 식별자가 있습니다. 해당 기록은 계속 숨겨집니다. 저장하기 전에 영향받는 항목을 제거하거나 교체하세요.</string>
+    <string name="access_filter_pairing_changed">gateway 페어링이 변경되었습니다. 이 검사기를 닫고 접근 권한을 다시 여세요.</string>
+    <string name="watch_task_ask">Claude가 실행에 대해 질문할 때 사용할 수 있는 연결</string>
+    <string name="watch_task_default">이 Watch의 연결</string>
+    <string name="watch_task_waiting">작업 검토</string>
+    <string name="watch_task_retry">Claude 작업을 불러올 수 없습니다. 다시 시도하세요</string>
+    <string name="watch_task_request">%1$s에서 Claude 작업으로 알림을 보내려고 합니다</string>
+    <string name="watch_audit">감사</string>
+    <string name="watch_audit_title">Watch 감사</string>
+
+    <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="document_content_title">콘텐츠</string>
+    <string name="document_item_you">나</string>
+    <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
+    <string name="document_item_automated">자동</string>
+    <string name="document_item_edited">수정됨</string>
+    <string name="document_item_mentions_you">나를 언급함</string>
+    <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
+    <string name="document_item_open_person">%1$s 열기</string>
+    <!-- %1$s is a person's name. -->
+    <string name="document_item_reply_to">%1$s에 대한 답장</string>
+    <!-- %1$s is a person's name, %2$s a document's title. -->
+    <string name="document_item_reply_to_in_document">%2$s의 %1$s에 대한 답장</string>
+    <!-- "In reply to an earlier …", one per word a source may call one item; "entry" also stands for a source that names none, or a word not listed here. -->
+    <string name="document_item_reply_to_earlier_message">이전 메시지에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_call">이전 통화에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_voicemail">이전 음성 사서함에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_turn">이전 발화에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_comment">이전 댓글에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_entry">이전 항목에 대한 답장</string>
+    <!-- The same, for an item in another document; %1$s is that document's title. -->
+    <string name="document_item_reply_to_earlier_in_document_message">%1$s의 이전 메시지에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_in_document_call">%1$s의 이전 통화에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_in_document_voicemail">%1$s의 이전 음성 사서함에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_in_document_turn">%1$s의 이전 발화에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_in_document_comment">%1$s의 이전 댓글에 대한 답장</string>
+    <string name="document_item_reply_to_earlier_in_document_entry">%1$s의 이전 항목에 대한 답장</string>
+    <!-- %1$s is one of the "In reply to an earlier …" labels, for an item that cannot be opened from here. -->
+    <string name="document_item_reply_unavailable">%1$s(여기에서 볼 수 없음)</string>
+    <!-- What a screen reader says tapping a reply label does. -->
+    <string name="document_item_reply_show">답장 대상 보기</string>
+    <!-- An item's date and time: %1$s is the date, %2$s the time. -->
+    <string name="document_item_date_time">%1$s, %2$s</string>
+    <string name="document_item_reply_open">문서 열기</string>
+    <!-- A document too long for one is split into parts; %1$d is this part, %2$d how many there are. -->
+    <string name="document_part_of">%2$d개 중 %1$d번째 부분</string>
+    <string name="document_part_previous">이전 부분</string>
+    <string name="document_part_next">다음 부분</string>
+</resources>

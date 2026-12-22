@@ -3,9 +3,10 @@ name: site
 # Publishes omnesis.dev. scripts/site/build.mjs assembles the asset tree under
 # dist/site/ — website/ as checked out, with the docs and the installer files
 # taken from the newest stable release tag and the checkout's docs published
-# unlinked at /docs-edge/ — and wrangler (configured by wrangler.jsonc) uploads
-# it. Blog tooling is isolated; neither job installs the monorepo. The
-# generated blog pages and the links of both docs trees are verified before
+# unlinked at /docs-edge/, and the translated pages generated under /<lang>/ —
+# and wrangler (configured by wrangler.jsonc) uploads it. Blog and site tooling
+# are isolated; neither job installs the monorepo. The generated blog pages, the
+# links of both docs trees and those of the translated pages are verified before
 # wrangler reads the tree.
 #
 # A pull request that touches the site gets a dry run, which builds the tree
@@ -79,6 +80,9 @@ jobs:
         working-directory: scripts/blog
         run: exec node build.mjs --check
 
+      - name: Install site tooling
+        run: npm ci --prefix scripts/site --ignore-scripts --no-audit --no-fund
+
       - name: Build the site from this checkout and the newest release tag
         run: node scripts/site/build.mjs
 
@@ -123,6 +127,9 @@ jobs:
       - name: Verify blog pages
         working-directory: scripts/blog
         run: exec node build.mjs --check
+
+      - name: Install site tooling
+        run: npm ci --prefix scripts/site --ignore-scripts --no-audit --no-fund
 
       - name: Build the site from main and the newest release tag
         run: node scripts/site/build.mjs

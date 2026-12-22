@@ -1,0 +1,554 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Omnesis</string>
+    <string name="sign_in_with_apple">Iniciar sessão com a Apple</string>
+    <string name="tile_tell_brain">Omnesis</string>
+    <!-- A Quick Settings tile's second line is about ten characters wide; a longer one scrolls. -->
+    <string name="tile_subtitle_ready">Falar</string>
+    <string name="tile_subtitle_unpaired">Não pareado</string>
+    <!-- What a screen reader says for the tile, where there is room for the whole sentence. -->
+    <string name="tile_description_ready">Falar com o Omnesis</string>
+    <string name="tile_description_unpaired">Abra o Omnesis para parear</string>
+    <string name="shortcut_voice_short">Omnesis</string>
+    <string name="shortcut_voice_long">Falar com o Omnesis</string>
+    <string name="shortcut_tell_brain_short">Contar ao Omnesis</string>
+    <string name="shortcut_tell_brain_long">Contar algo ao Omnesis</string>
+    <string name="shortcut_ask_omnesis_short">Perguntar ao Omnesis</string>
+    <string name="shortcut_ask_omnesis_long">Fazer uma pergunta ao Omnesis</string>
+    <!-- The tooltip and screen-reader text of the shield after a confidential backend or model name. -->
+    <string name="confidential_inference_explanation">Inferência confidencial: as solicitações são criptografadas para um enclave de hardware que o gateway verifica antes de enviar qualquer coisa, para o provedor não ler seus dados.</string>
+
+    <!-- Custom App Action query patterns are matched after the app invocation phrase. -->
+    <string-array name="assistant_ask_query_patterns">
+        <item>perguntar $question</item>
+        <item>responder $question</item>
+        <item>pergunta $question</item>
+    </string-array>
+    <string-array name="assistant_capture_query_patterns">
+        <item>anotar $note</item>
+        <item>salvar $note</item>
+        <item>capturar $note</item>
+        <item>lembrar $note</item>
+        <item>salvar uma nota $note</item>
+    </string-array>
+
+    <!-- Settings & Language -->
+    <string name="settings_title">Configurações</string>
+    <string name="settings_done">Concluir</string>
+    <string name="settings_section_notifications">Notificações</string>
+    <string name="settings_section_permissions">Permissões</string>
+    <string name="settings_permissions_resolved">Esta fonte não informa mais o problema de permissão que abriu as Configurações.</string>
+    <string name="settings_section_delivery">Entrega</string>
+    <string name="settings_section_gateway">Gateway</string>
+    <string name="settings_gateway_name">Nome</string>
+    <string name="settings_gateway_url">URL</string>
+    <string name="settings_gateway_url_edit">Editar</string>
+    <string name="settings_gateway_url_placeholder">https://gateway.local:7600</string>
+    <string name="settings_cancel">Cancelar</string>
+    <string name="settings_save">Salvar</string>
+    <string name="settings_nav_lab">Omnesis Lab</string>
+    <string name="settings_nav_models">Configurar modelos</string>
+    <string name="settings_nav_devices">Configurar dispositivos</string>
+    <string name="settings_nav_policies">Políticas</string>
+    <string name="settings_nav_account">Conta Omnesis</string>
+    <string name="settings_nav_access">Acesso</string>
+    <string name="settings_nav_mcp">Autorizar uma conexão MCP</string>
+    <string name="settings_action_repair">Parear de novo com o gateway</string>
+    <string name="settings_action_unpair">Desparear</string>
+    <string name="settings_section_sources">Fontes</string>
+    <string name="settings_section_appearance">Aparência</string>
+    <string name="settings_appearance_system">Sistema</string>
+    <string name="settings_appearance_light">Claro</string>
+    <string name="settings_appearance_dark">Escuro</string>
+    <string name="settings_appearance_hint">Claro, escuro ou igual ao sistema. O padrão é escuro.</string>
+    <string name="settings_section_language">Idioma</string>
+    <string name="settings_language_auto">Automático</string>
+    <string name="settings_language_hint">Siga o idioma do sistema ou escolha um.</string>
+    <string name="settings_section_voice">Voz</string>
+    <string name="settings_voice_transcribe">Transcrever notas de voz no gateway</string>
+    <string name="settings_voice_blocked_fallback">As notas do Contar ao Omnesis mantêm a transcrição deste telefone até o transcritor do gateway poder rodar.</string>
+    <string name="settings_voice_error">Não foi possível mudar a configuração: %1$s</string>
+    <string name="settings_voice_hint">Quando ativado, o áudio bruto é enviado ao seu gateway para transcrição. A transcrição local do relógio/telefone continua sendo enviada como reserva.</string>
+    <string name="settings_section_about">Sobre</string>
+    <string name="settings_about_version">Versão</string>
+    <string name="settings_about_build">Compilação</string>
+    <string name="settings_about_wire_protocol">Protocolo de comunicação</string>
+    <string name="settings_about_privacy_policy">Política de privacidade</string>
+    <string name="settings_unpair_title">Desparear este dispositivo?</string>
+    <string name="settings_unpair_message">Será preciso escanear de novo o código de pareamento do gateway para reconectar. Os dados indexados no gateway não são alterados.</string>
+    <string name="settings_repair_confirm">Parear de novo</string>
+    <string name="settings_models_attention_cd">Os recursos de modelo precisam de atenção</string>
+    <!-- Access: actions and states shared by every access screen -->
+    <string name="access_action_back">Voltar</string>
+    <string name="access_action_cancel">Cancelar</string>
+    <string name="access_action_change">Alterar</string>
+    <string name="access_action_close">Fechar</string>
+    <string name="access_action_continue">Continuar</string>
+    <string name="access_action_delete">Excluir</string>
+    <string name="access_action_done">Concluir</string>
+    <string name="access_action_ok">OK</string>
+    <string name="access_action_try_again">Tentar de novo</string>
+    <string name="access_state_loading">Carregando…</string>
+    <string name="access_state_saving">Salvando…</string>
+    <string name="access_level_new">Novo nível de acesso</string>
+    <string name="access_state_deleting">Excluindo…</string>
+
+    <!-- Access home: the list of access levels -->
+    <string name="access_home_title">Acesso</string>
+    <string name="access_home_empty">Nenhum nível de acesso ainda.</string>
+    <string name="access_home_delete_hint">Toque e segure um nível de acesso para excluí-lo.</string>
+    <string name="access_home_more_actions">Mais ações</string>
+    <string name="access_home_connect_agent">Conectar um agente</string>
+    <string name="access_home_delete_title">Excluir “%1$s”?</string>
+    <string name="access_home_delete_body">Essa ação não pode ser desfeita.</string>
+    <string name="access_home_delete_in_use_title">Este nível de acesso ainda está em uso</string>
+    <string name="access_home_delete_failed_title">Não foi possível excluir o nível de acesso</string>
+
+    <!-- Access UI: building blocks shared by every access screen -->
+    <string name="access_ui_before">Antes</string>
+    <string name="access_ui_after">Depois</string>
+    <string name="access_ui_mark_added">Adicionado</string>
+    <string name="access_ui_mark_removed">Removido</string>
+    <string name="access_ui_unchanged">Inalterado</string>
+    <!-- How many records a filter item matches; %1$s is the formatted count. -->
+    <plurals name="access_ui_match_count">
+        <item quantity="one">%1$s correspondente</item>
+        <item quantity="other">%1$s correspondentes</item>
+    </plurals>
+    <!-- The label under the number of records a filter shares. -->
+    <plurals name="access_ui_stat_shared">
+        <item quantity="one">compartilhado</item>
+        <item quantity="other">compartilhados</item>
+    </plurals>
+    <!-- The label under the number of records a filter hides. -->
+    <plurals name="access_ui_stat_hidden">
+        <item quantity="one">oculto</item>
+        <item quantity="other">ocultos</item>
+    </plurals>
+
+    <!-- Access level review: what an edit changes and whom it reaches -->
+    <!-- What a screen reader says for "Change" on a decision; %1$s is the decision, e.g. "name" or "Answer data". -->
+    <string name="access_review_change_description">Alterar %1$s</string>
+    <string name="access_review_changes">Alterações</string>
+    <string name="access_review_no_changes">Nenhuma alteração ainda.</string>
+    <string name="access_review_affected">Afetados</string>
+    <string name="access_review_no_connections">Nenhuma conexão usa este nível de acesso ainda.</string>
+    <string name="access_review_affected_note">Os agentes conectados recebem as novas permissões ao atualizar. Não precisam se reconectar.</string>
+    <string name="access_review_integration_tag">Integração</string>
+
+    <!-- Access level decisions: permissions, data, new sources and release -->
+    <string name="access_decision_answer_required">Esta integração exige o Answer.</string>
+    <string name="access_decision_no_accounts">Não há contas conectadas. Conecte uma fonte antes de conceder acesso aos dados.</string>
+    <string name="access_decision_search_sources">Buscar fontes</string>
+    <!-- %1$d accounts allowed out of %2$d. -->
+    <string name="access_decision_allowed_count">%1$d de %2$d permitidas</string>
+    <string name="access_decision_allow_all">Permitir tudo</string>
+    <string name="access_decision_block_all">Bloquear tudo</string>
+    <string name="access_decision_no_match">Nenhuma fonte corresponde a esta busca.</string>
+    <!-- What a screen reader says for "Change" on an account; %1$s is the source, %2$s the capability (Answer, Direct). -->
+    <string name="access_decision_change_account">Alterar %1$s de %2$s</string>
+    <string name="access_decision_filters_locked">Os filtros salvos não podem ser alterados agora. Eles continuam valendo. Você ainda pode desativar uma permissão.</string>
+    <string name="access_decision_no_accounts_selected">Nenhuma conta selecionada.</string>
+    <string name="access_decision_answer_and_direct">Answer e Direct</string>
+    <string name="access_decision_future_blocked">Manter fontes novas bloqueadas</string>
+    <string name="access_decision_future_blocked_detail">Vou liberar cada fonte nova quando quiser.</string>
+    <string name="access_decision_future_allowed">Permitir fontes novas automaticamente</string>
+    <string name="access_decision_future_allowed_detail">Fontes novas serão incluídas sem nova aprovação.</string>
+    <string name="access_decision_release_reviewed">Revisar respostas com uma política de privacidade</string>
+    <string name="access_decision_release_reviewed_detail">A política de privacidade selecionada revisa cada resposta antes de liberá-la.</string>
+    <string name="access_decision_no_policy">Não há política de privacidade publicada. Publique uma em Privacidade e volte aqui. Liberar sem revisão é uma opção separada abaixo.</string>
+    <string name="access_decision_policy_unpublished">A política de privacidade salva não está mais publicada. Ela continua valendo até você escolher outra forma de liberação.</string>
+    <string name="access_decision_read_policy">Ler esta política</string>
+    <string name="access_decision_release_unreviewed">Liberar sem revisão de privacidade</string>
+    <string name="access_decision_release_unreviewed_detail">O agente só vê dados de registros permitidos, mas nenhum revisor de privacidade confere a resposta.</string>
+    <string name="access_decision_watches">Watches</string>
+    <string name="access_flow_question_watches">Os agentes podem manter Watches?</string>
+    <string name="access_flow_watch_approval_off">Sem Watches</string>
+    <string name="access_flow_watch_approval_off_detail">Os agentes não podem pedir alertas contínuos.</string>
+    <string name="access_decision_policy_choose_label">Escolha uma política de privacidade</string>
+    <!-- What a screen reader says for the policy field; %1$s is the policy's name, or access_decision_policy_none. -->
+    <string name="access_decision_policy_field">Política de privacidade: %1$s</string>
+    <string name="access_decision_policy_none">nenhuma escolhida</string>
+    <string name="access_decision_policy_placeholder">Escolher política</string>
+
+    <!-- Access level flow: the question each step of the level editor asks -->
+    <string name="access_flow_question_overview">O que você quer alterar?</string>
+    <string name="access_flow_question_name">Que nome este nível de acesso deve ter?</string>
+    <string name="access_flow_question_permissions">O que esta conexão pode fazer?</string>
+    <string name="access_flow_question_answer_data">Quais fontes o Answer pode usar?</string>
+    <string name="access_flow_question_direct_data">Quais fontes o Direct pode ler?</string>
+    <string name="access_flow_question_future">E as fontes novas?</string>
+    <string name="access_flow_question_release">Como as respostas devem ser liberadas?</string>
+    <string name="access_flow_question_review_create">Pronto para criar este nível de acesso?</string>
+    <string name="access_flow_question_review_edit">Revise suas alterações</string>
+    <string name="access_flow_direct_subtitle">O Direct permite que o agente leia diretamente os registros originais permitidos, sem a revisão de privacidade do Answer.</string>
+    <!-- Access level flow: what each capability allows -->
+    <string name="access_flow_answer_explanation">Faça perguntas ao agente do Omnesis usando as fontes permitidas. Uma política de privacidade pode revisar cada resposta antes de liberá-la.</string>
+    <string name="access_flow_direct_explanation">Busque e leia registros originais correspondentes das fontes permitidas.</string>
+    <string name="access_flow_notes_explanation">Salve notas com Contar ao Omnesis. O nome do agente é registrado em cada nota. Isso não dá acesso para ler notas existentes.</string>
+    <string name="access_flow_direct_warning">O Direct não é protegido por uma política de privacidade.</string>
+    <!-- Access level flow: whether Direct reuses Answer's sources -->
+    <string name="access_flow_direct_same_as_answer">Usar as mesmas fontes e filtros do Answer</string>
+    <string name="access_flow_direct_own_list">Escolher outras fontes</string>
+    <!-- Access level flow: watches on the release step -->
+    <string name="access_flow_watches_detail">Um Watch avisa um agente quando algo acontece. Escolha quem aprova cada Watch.</string>
+    <string name="access_flow_watches_blocked_detail">Para permitir Watches, dê ao Answer acesso a todas as fontes sem filtros e permita fontes novas automaticamente.</string>
+    <string name="access_flow_watch_approval_policy">Seguir a política de privacidade</string>
+    <string name="access_flow_watch_approval_policy_detail">Cada Watch é revisado como uma resposta: a política permite, recusa ou pergunta a você.</string>
+    <string name="access_flow_watch_approval_ask">Perguntar a mim a cada Watch</string>
+    <string name="access_flow_watch_approval_ask_detail">Nada que um agente crie começa a observar até você aprovar.</string>
+    <string name="access_flow_question_agent_app">Aprovar pelo app do agente</string>
+    <string name="access_flow_agent_app_detail">Você sempre pode aprovar no app Omnesis, no portal ou no seu webhook.</string>
+    <string name="access_flow_agent_app_cards">Cartões em apps de chat</string>
+    <string name="access_flow_agent_app_cards_detail">Para apps que mostram cartões, como ChatGPT e Claude.</string>
+    <string name="access_flow_agent_app_terminal">Perguntas no terminal</string>
+    <string name="access_flow_agent_app_terminal_detail">Para agentes de terminal compatíveis, como o Claude Code. O agente espera até você responder lá.</string>
+    <string name="access_flow_agent_app_show">O que mostrar</string>
+    <string name="access_flow_agent_app_show_answer">A resposta, com botões para compartilhar ou não</string>
+    <string name="access_flow_agent_app_show_link">Um link para revisar e aprovar a resposta no Omnesis</string>
+    <!-- Access level flow: the name field -->
+    <string name="access_flow_level_name_label">Nome do nível de acesso</string>
+    <!-- Access level editor -->
+    <string name="access_editor_edit_title">Editar nível de acesso</string>
+    <string name="access_editor_caption_fallback">Nível de acesso</string>
+    <string name="access_editor_review_changes">Revisar alterações</string>
+    <string name="access_editor_retry_save">Tentar salvar de novo</string>
+    <string name="access_editor_create">Criar nível de acesso</string>
+    <string name="access_editor_save_changes">Salvar alterações</string>
+    <string name="access_editor_conflict">Este nível de acesso mudou em outro lugar. Suas alterações foram mantidas. Carregue a versão mais recente antes de salvar.</string>
+    <string name="access_editor_conflict_reload">Carregar a versão mais recente e descartar minhas alterações</string>
+    <string name="access_editor_restore_answer">Restaurar Answer</string>
+    <string name="access_editor_retry_after_moving">Salvar de novo após mover as integrações</string>
+    <string name="access_editor_discard_title">Descartar estas alterações?</string>
+    <string name="access_editor_discard_body">Seu nível de acesso salvo continuará como está.</string>
+    <string name="access_editor_discard_confirm">Descartar alterações</string>
+    <string name="access_editor_discard_keep">Continuar editando</string>
+
+    <!-- Access filter editor: title, steps and choices -->
+    <string name="access_filter_title">Filtro de %1$s</string>
+    <string name="access_filter_question_mode">O que deve ser compartilhado?</string>
+    <string name="access_filter_question_review">Revise este filtro</string>
+    <string name="access_filter_question_choose">Escolha o conteúdo correspondente</string>
+    <string name="access_filter_apply">Aplicar filtro</string>
+    <string name="access_filter_review">Revisar filtro</string>
+    <string name="access_filter_mode_all_detail">Permitir todo o conteúdo desta conta.</string>
+    <string name="access_filter_mode_only">Somente o conteúdo correspondente</string>
+    <string name="access_filter_mode_only_detail">Continue para escolher filtros que definem o que é compartilhado.</string>
+    <string name="access_filter_mode_except">Tudo, menos o conteúdo correspondente</string>
+    <string name="access_filter_mode_except_detail">Continue para escolher filtros que definem o que nunca é compartilhado.</string>
+    <string name="access_filter_uneditable">Este filtro usa configurações que este editor não altera. Ele continua valendo como foi salvo.</string>
+    <string name="access_filter_editing_off">A edição de filtros de fonte está desativada no Omnesis Lab. Este filtro salvo continua valendo e é mostrado aqui.</string>
+
+    <!-- Access filter editor: selected items, counts and the result -->
+    <string name="access_filter_selected_title">Filtros selecionados</string>
+    <plurals name="access_filter_selected_count">
+        <item quantity="one">%1$d selecionado</item>
+        <item quantity="other">%1$d selecionados</item>
+    </plurals>
+    <string name="access_filter_view_selected">Ver selecionados</string>
+    <string name="access_filter_nothing_selected">Nada selecionado.</string>
+    <string name="access_filter_none_left">Não restam filtros. Aplicar compartilha todo o conteúdo desta conta.</string>
+    <plurals name="access_filter_limit">
+        <item quantity="one">Um filtro pode incluir no máximo %1$d item.</item>
+        <item quantity="other">Um filtro pode incluir no máximo %1$d itens.</item>
+    </plurals>
+    <string name="access_filter_remove">Remover</string>
+    <string name="access_filter_remove_item">Remover %1$s</string>
+    <string name="access_filter_result">Resultado</string>
+    <string name="access_filter_counting">Contando…</string>
+    <string name="access_filter_counts_unavailable">Não foi possível carregar as contagens.</string>
+    <!-- %1$s is the number of records shared, %2$s the number hidden, both already formatted. -->
+    <string name="access_filter_counts_line">%1$s compartilhados · %2$s ocultos</string>
+
+    <!-- Access filter editor: a saved filter it cannot author, rule by rule -->
+    <string name="access_filter_saved_rules">Regras salvas</string>
+    <string name="access_filter_saved_rule_share">Compartilhar registros correspondentes</string>
+    <string name="access_filter_saved_rule_hide">Ocultar registros correspondentes</string>
+    <!-- %1$s is the rule's stored action, as the gateway names it. -->
+    <string name="access_filter_saved_rule_other">%1$s registros correspondentes</string>
+    <!-- %1$s is what the filter does with records no rule matches, as the gateway names it. -->
+    <string name="access_filter_saved_rule_otherwise">Caso contrário: %1$s</string>
+
+    <!-- Access filter picker: choices, folders and fields -->
+    <!-- %1$s is the provider's name for one entry of the field, such as "folder". -->
+    <string name="access_filter_select_this">Selecionar: %1$s</string>
+    <string name="access_filter_select_this_device">Selecionar este dispositivo</string>
+    <!-- %1$s is the provider's plural name for the field's entries, such as "folders". -->
+    <string name="access_filter_choices_empty">Nenhum item de %1$s aqui.</string>
+    <string name="access_filter_choices_no_match">Nenhum resultado em %1$s para esta busca.</string>
+    <string name="access_filter_load_more">Carregar mais</string>
+    <string name="access_filter_open">Abrir %1$s</string>
+    <string name="access_filter_location">Local</string>
+    <string name="access_filter_location_current">Local atual: %1$s</string>
+    <string name="access_filter_location_go_up">Subir para %1$s</string>
+    <!-- %1$s lists the first three addresses, %2$d is how many more there are. -->
+    <plurals name="access_filter_addresses_and_more">
+        <item quantity="one">%1$s e mais %2$d</item>
+        <item quantity="other">%1$s e mais %2$d</item>
+    </plurals>
+    <string name="access_filter_field_unavailable">Esta versão do Omnesis ainda não pode usar este filtro.</string>
+    <string name="access_filter_wait">Ressincronize esta conta para filtrar o conteúdo. Pode levar horas ou dias.</string>
+    <string name="access_filter_preparation">Preparar filtros</string>
+    <string name="access_filter_start">Iniciar ressincronização</string>
+    <string name="access_filter_duration">Isto relê a conta inteira e pode levar horas ou dias. A busca continua disponível. Você pode fechar esta tela e voltar para ver o progresso.</string>
+    <string name="access_filter_saved_kept">Seu filtro salvo vale até você alterá-lo.</string>
+    <string name="access_filter_remove_warning">Escolher todo o conteúdo remove seu filtro salvo.</string>
+    <!-- %1$s is the source's name, such as Gmail. -->
+    <string name="access_filter_resync">Ressincronizar %1$s</string>
+    <string name="access_filter_resyncing">Ressincronizando %1$s…</string>
+    <string name="access_filter_resync_unavailable">Este gateway não consegue ressincronizar esta conta no lugar. Nenhuma ressincronização foi iniciada.</string>
+    <string name="access_filter_refresh">Atualizar</string>
+    <string name="access_filter_resync_failed">Não foi possível iniciar a ressincronização. Tente de novo.</string>
+
+    <!-- Access filter picker: adding a typed address -->
+    <string name="access_filter_add_address">Adicionar um endereço</string>
+    <string name="access_filter_add_email">Adicionar um e-mail</string>
+    <string name="access_filter_add_domain">Adicionar um domínio</string>
+    <string name="access_filter_add_phone">Adicionar um telefone</string>
+    <string name="access_filter_add_email_domain">Adicionar um e-mail ou domínio</string>
+    <string name="access_filter_add_email_phone">Adicionar um e-mail ou telefone</string>
+    <string name="access_filter_add_domain_phone">Adicionar um domínio ou telefone</string>
+    <string name="access_filter_add_email_domain_phone">Adicionar e-mail, domínio ou telefone</string>
+    <string name="access_filter_address_phone">Número de telefone</string>
+    <string name="access_filter_address_email">Endereço de e-mail</string>
+    <string name="access_filter_address_domain">Domínio de e-mail</string>
+    <string name="access_filter_address_other">Endereço</string>
+    <string name="access_filter_address_add">Adicionar</string>
+    <string name="access_filter_address_phone_hint">Inclua o código internacional do país.</string>
+    <string name="access_filter_address_exact_hint">Somente esta entrada exata será adicionada.</string>
+    <string name="access_filter_address_invalid">Digite um endereço válido.</string>
+    <string name="access_filter_address_already_selected">Este já está selecionado.</string>
+
+    <!-- Access authorization: approving an agent's connection request -->
+    <string name="access_auth_title_completion">Autorização</string>
+    <string name="access_auth_title_connect">Conectar um agente</string>
+    <string name="access_auth_code_heading">Digite o código mostrado pelo app que quer se conectar.</string>
+    <string name="access_auth_code_explainer">A notificação não tem detalhes do pedido. O Omnesis só mostra quem está se conectando depois que este telefone verifica o código.</string>
+    <string name="access_auth_code_label">Código de autorização</string>
+    <string name="access_auth_client_name_label">Nome do cliente, informado por ele</string>
+    <!-- A wizard step chip read aloud: the step's name, then its state. -->
+    <string name="access_auth_step_description">%1$s, %2$s</string>
+    <string name="access_auth_step_state_completed">Concluída</string>
+    <string name="access_auth_step_state_current">Etapa atual</string>
+    <string name="access_auth_step_state_not_started">Não iniciada</string>
+    <string name="access_auth_filters_unavailable">Não é possível criar um acesso novo com filtros. Escolha um nível existente ou altere os recursos permitidos.</string>
+    <string name="access_auth_back_note">Voltar deixa este pedido pendente até expirar. Você pode digitar o código de novo.</string>
+    <string name="access_auth_action_deny">Recusar</string>
+    <string name="access_auth_action_allow">Permitir acesso</string>
+    <!-- Access authorization: the Review step -->
+    <string name="access_auth_review_title">Revisar acesso</string>
+    <string name="access_auth_review_row_connection">Conexão</string>
+    <string name="access_auth_review_row_level">Nível de acesso</string>
+    <string name="access_auth_review_row_replaces">Substitui</string>
+    <!-- An access level this approval creates. %1$s is the level's name. -->
+    <string name="access_auth_review_new_level">%1$s (novo)</string>
+    <!-- %1$s is the name of the connection being replaced. -->
+    <string name="access_auth_review_replaces_value">O login atual de %1$s</string>
+    <string name="access_auth_review_footnote">O acesso pode ser editado ou revogado depois em Configurações → Acesso no portal do Omnesis.</string>
+    <!-- Access authorization: the privacy policy sheet -->
+    <string name="access_auth_policy_sheet_untitled">Política de privacidade</string>
+    <string name="access_auth_policy_sheet_note">As respostas a este agente são revisadas com esta política antes de serem liberadas.</string>
+    <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
+    <string name="access_auth_completion_approved_title">Acesso concedido</string>
+    <string name="access_auth_completion_denied_title">Pedido recusado</string>
+    <string name="access_auth_completion_approved_named">%1$s já pode concluir a conexão.</string>
+    <string name="access_auth_completion_approved_unnamed">O app solicitante já pode concluir a conexão.</string>
+    <string name="access_auth_completion_denied_named">Nenhum acesso foi concedido a %1$s.</string>
+    <string name="access_auth_completion_denied_unnamed">Nenhum acesso foi concedido ao app solicitante.</string>
+
+    <!-- Access authorization: the Connection step -->
+    <string name="access_connect_name_heading">Nome da conexão</string>
+    <string name="access_connect_level_heading">Nível de acesso</string>
+    <string name="access_connect_level_explanation">Conexões que usam o mesmo nível de acesso compartilham as permissões.</string>
+    <string name="access_connect_suggested">Sugerido</string>
+    <!-- %1$s is the name of a connection already using the suggested level. -->
+    <string name="access_connect_level_used_by">%1$s usa este nível de acesso.</string>
+    <string name="access_connect_switch_to_replace">Entrando de novo? Substitua uma conexão</string>
+    <string name="access_connect_replace_heading">Substituir uma conexão</string>
+    <string name="access_connect_replace_explanation">O novo login assume o nome e o nível de acesso da conexão escolhida. O login antigo para de funcionar.</string>
+    <!-- %1$s is an access level's name. -->
+    <string name="access_connect_level_line">Nível de acesso: %1$s</string>
+    <string name="access_connect_already_on_device">Já conectado neste dispositivo.</string>
+    <string name="access_connect_switch_to_new">Conectar como uma conexão nova</string>
+    <string name="access_connect_count_none">Nenhuma conexão</string>
+    <plurals name="access_connect_count">
+        <item quantity="one">%1$d conexão</item>
+        <item quantity="other">%1$d conexões</item>
+    </plurals>
+    <plurals name="access_connect_shared_level_footnote">
+        <item quantity="one">Também usado por outra %1$d conexão. Alterar este nível de acesso depois altera todas.</item>
+        <item quantity="other">Também usado por outras %1$d conexões. Alterar este nível de acesso depois altera todas.</item>
+    </plurals>
+    <!-- Document: who can read it, and the owner's filter details -->
+    <string name="document_access_title">Quem pode ler isto?</string>
+    <string name="document_preview_loading">Carregando documento…</string>
+    <string name="document_preview_unavailable">Prévia indisponível</string>
+    <string name="document_connections_loading">Carregando conexões…</string>
+    <string name="document_access_checking">Verificando cada nível de acesso…</string>
+    <string name="document_access_unreadable">Não foi possível carregar esta página. Tente de novo.</string>
+    <string name="document_access_no_levels">Não há níveis de acesso, então nenhum agente pode ler este documento.</string>
+    <string name="document_access_no_connections">Nenhuma conexão</string>
+    <string name="document_access_can_read">Pode ler</string>
+    <string name="document_access_cannot_read">Não pode ler</string>
+    <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
+    <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="document_filter_details_title">Detalhes do filtro</string>
+    <string name="document_filter_none">Nenhum</string>
+    <string name="document_filter_not_recorded">Não registrado</string>
+    <string name="document_filter_source_version">Versão da fonte</string>
+    <string name="watch_instruction_change_title">%1$s quer mudar o que acontece quando este Watch dispara</string>
+    <string name="watch_instruction_change_agent">O agente</string>
+    <string name="watch_instruction_change_lede">Até você aprovar, os disparos continuam usando as instruções atuais.</string>
+    <string name="watch_instruction_change_lede_asked">Pedido %1$s. Até você aprovar, os disparos continuam usando as instruções atuais.</string>
+    <string name="watch_instruction_change_now">Atual</string>
+    <string name="watch_instruction_change_proposed">Proposta</string>
+    <string name="watch_instruction_change_none">Sem instruções.</string>
+    <string name="watch_instruction_change_removal">Remover as instruções.</string>
+    <string name="watch_instruction_change_portal_only">Seu gateway só aceita esta decisão no portal web. Abra o Watch lá para decidir.</string>
+    <string name="watch_instruction_change_open_portal">Abrir no portal</string>
+    <string name="watch_instruction_change_passkey_hint">Aprovar abre a página do seu gateway, onde sua passkey confirma.</string>
+    <string name="watch_instruction_change_approve_passkey">Aprovar com passkey</string>
+    <string name="watch_instruction_change_approve">Aprovar alteração</string>
+    <string name="watch_instruction_change_keep">Manter as atuais</string>
+    <string name="watch_instruction_change_approved">Aprovado. Os disparos agora seguem as novas instruções.</string>
+    <string name="watch_instruction_change_kept">As instruções atuais foram mantidas. A alteração do agente foi descartada.</string>
+    <string name="watch_instruction_change_already_decided">Esta alteração já foi decidida.</string>
+    <string name="watch_instruction_change_superseded">O agente pediu outra alteração depois. É esta que aguarda agora.</string>
+    <string name="watch_instruction_change_not_saved">Não foi possível salvar sua decisão. Atualize e tente de novo.</string>
+    <string name="privacy_watch_instruction_change_title">%1$s quer mudar o que um Watch faz ao disparar</string>
+    <string name="privacy_watch_waiting_for_you">Esperando você</string>
+    <plurals name="privacy_watches_waiting">
+        <item quantity="one">Um Watch está esperando você</item>
+        <item quantity="other">%d Watches estão esperando você</item>
+    </plurals>
+
+    <!-- A Claude task an agent supplied as its watch's destination, waiting on an approved watch. -->
+    <string name="privacy_watch_task_waiting">Aguardando sua confirmação. Até lá, não recebe nada.</string>
+    <string name="privacy_live_transcript_waiting">Aguardando a primeira etapa…</string>
+    <string name="privacy_watch_task_confirm">Confirmar tarefa</string>
+    <string name="privacy_watch_task_remove">Remover</string>
+    <string name="privacy_watch_task_cancel">Cancelar</string>
+    <string name="privacy_watch_task_remove_title">Remover esta tarefa do Claude?</string>
+    <string name="privacy_watch_task_remove_message">O Watch continua rodando, mas os disparos não chegam mais a esta tarefa.</string>
+    <string name="privacy_watch_task_removed">Tarefa removida. Os disparos do Watch não chegam mais a ela.</string>
+    <string name="privacy_watch_task_failed">Não foi possível salvar sua decisão. Atualize e tente de novo.</string>
+    <string name="privacy_watch_task_portal_only">Seu gateway só confirma esta tarefa no portal web. Abra o Watch lá para confirmar.</string>
+    <string name="privacy_watch_task_open_portal">Abrir no portal</string>
+    <string name="cloud_account_closed_title">Você já tem uma conta Omnesis?</string>
+    <string name="cloud_account_signup_closed">As contas Omnesis estão fechadas por enquanto. Veja omnesis.dev para saber quando reabrem.</string>
+    <string name="cloud_account_signup_invite_only">As contas Omnesis são só por convite por enquanto: para criar uma é preciso um link de convite. Para criar com seu convite, abra o portal no seu gateway.</string>
+    <string name="watches_section_needs_approval">Requer aprovação</string>
+    <string name="watches_section_compiling">Compilando</string>
+    <string name="watch_status_needs_approval">Requer aprovação</string>
+    <string name="watch_status_change_needs_approval">Alteração requer aprovação</string>
+    <string name="watch_status_compiling">Compilando</string>
+    <string name="watch_request_asked_by">%1$s pediu isto</string>
+    <string name="watch_compiling_asked">%1$s pediu um Watch</string>
+    <string name="watch_compiling_for_seconds">Compilando há %1$d s</string>
+    <string name="watch_compiling_for_minutes">Compilando há %1$d min %2$d s</string>
+    <string name="watch_row_firings_one">%1$s · %2$d disparo</string>
+    <string name="watch_row_firings_many">%1$s · %2$d disparos</string>
+    <string name="watch_pending_line">Este Watch aguarda sua aprovação.</string>
+    <string name="watch_review_request">Revisar pedido</string>
+    <string name="watch_request_you_approved">Você aprovou este pedido de Watch.</string>
+    <string name="watch_request_you_denied">Você recusou este pedido de Watch.</string>
+    <string name="watch_request_hook_approved">Seu serviço de aprovação aprovou este pedido de Watch.</string>
+    <string name="watch_request_hook_denied">Seu serviço de aprovação recusou este pedido de Watch.</string>
+    <string name="watch_request_policy_approved">Sua política de privacidade aprovou este pedido de Watch.</string>
+    <string name="watch_request_policy_denied">Sua política de privacidade recusou este pedido de Watch.</string>
+    <string name="watch_request_expired">Este pedido de Watch expirou antes da sua decisão.</string>
+    <string name="watch_compile_asked_by">Pedido por %1$s</string>
+    <string name="watch_compile_status">Compilando…</string>
+    <string name="watch_compile_refused">Não compilado</string>
+    <string name="watch_compile_asked_heading">O que foi pedido</string>
+    <string name="watch_compile_transcript_heading">Compilando</string>
+    <string name="watch_compile_transcript_heading_refused">Como foi compilado</string>
+    <string name="watch_compile_no_transcript">O Omnesis está transformando o pedido em um Watch. Esta página atualiza quando terminar.</string>
+    <string name="watch_compile_no_transcript_refused">A transcrição do compilador não é mais mantida.</string>
+    <string name="watch_compile_starting">Iniciando o compilador…</string>
+    <string name="watch_compile_working">Trabalhando…</string>
+    <string name="watch_compile_truncated">Etapas anteriores não são mostradas.</string>
+    <string name="watch_compile_kind_request">Pedido</string>
+    <string name="watch_compile_kind_feedback">Verificador</string>
+    <string name="watch_compile_kind_reply">Compilador</string>
+    <string name="watch_compile_kind_thinking">Pensando</string>
+    <string name="watch_compile_kind_tool_call">Ferramenta</string>
+    <string name="watch_compile_kind_tool_result">Resultado</string>
+    <string name="watch_compile_kind_error">Erro</string>
+    <string name="watch_compiling_queued_ahead">Na fila · %1$d à frente</string>
+    <string name="watch_compiling_queued_next">Na fila · próximo</string>
+    <string name="watch_compile_queued_ahead">Aguardando vaga de compilação · %1$d à frente</string>
+    <string name="watch_compile_queued_next">Aguardando vaga de compilação · próximo</string>
+    <string name="watch_compile_model">Compilado por %1$s</string>
+    <string name="watch_not_compiled_refused">Não foi possível compilar o pedido de Watch de %1$s</string>
+    <string name="watch_not_compiled_failed">A compilação do pedido de Watch de %1$s falhou</string>
+    <string name="watch_not_compiled_fallback">O compilador não gerou um Watch.</string>
+    <string name="watch_compile_why_heading">Por que não foi possível compilar</string>
+    <plurals name="access_filter_unchecked_count">
+        <item quantity="one">%1$s registro não pode ser verificado e continua oculto.</item>
+        <item quantity="other">%1$s registros não podem ser verificados e continuam ocultos.</item>
+    </plurals>
+    <plurals name="access_filter_preview_older">
+        <item quantity="one">%1$s registro não tem dados atualizados para este filtro, então os agentes não o veem.</item>
+        <item quantity="other">%1$s registros não têm dados atualizados para este filtro, então os agentes não os veem.</item>
+    </plurals>
+    <plurals name="access_filter_preview_unmatched">
+        <item quantity="one">O Omnesis não consegue saber se %1$s registro corresponde a este filtro, então ele fica oculto.</item>
+        <item quantity="other">O Omnesis não consegue saber se %1$s registros correspondem a este filtro, então eles ficam ocultos.</item>
+    </plurals>
+    <string name="access_filter_coverage">O que esta sincronização abrange?</string>
+    <string name="access_filter_hide_coverage">Ocultar detalhes da sincronização</string>
+    <string name="access_filter_inspect">Ver registros ocultos</string>
+    <string name="access_filter_unchecked_title">Registros mantidos ocultos</string>
+    <string name="access_filter_unchecked_older">Dados de filtro desatualizados</string>
+    <string name="access_filter_unchecked_unknown">Dados de filtro ausentes</string>
+    <string name="access_filter_unchecked_empty">Não restam registros não verificados.</string>
+    <string name="access_filter_repair_required">Este filtro salvo tem identificadores que este gateway não lê. Os registros continuam ocultos. Remova ou substitua as entradas afetadas antes de salvar.</string>
+    <string name="access_filter_pairing_changed">O pareamento do gateway mudou. Feche este inspetor e reabra Acesso.</string>
+    <string name="watch_task_ask">Conexão que o Claude pode usar para perguntar sobre disparos</string>
+    <string name="watch_task_default">A conexão deste Watch</string>
+    <string name="watch_task_waiting">Revisar tarefa</string>
+    <string name="watch_task_retry">Não foi possível carregar a tarefa do Claude. Tente de novo</string>
+    <string name="watch_task_request">%1$s quer enviar alertas para uma tarefa do Claude</string>
+    <string name="watch_audit">Auditoria</string>
+    <string name="watch_audit_title">Auditoria do Watch</string>
+
+    <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="document_content_title">Conteúdo</string>
+    <string name="document_item_you">Você</string>
+    <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
+    <string name="document_item_automated">Automático</string>
+    <string name="document_item_edited">Editado</string>
+    <string name="document_item_mentions_you">Menciona você</string>
+    <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
+    <string name="document_item_open_person">Abrir %1$s</string>
+    <!-- %1$s is a person's name. -->
+    <string name="document_item_reply_to">Em resposta a %1$s</string>
+    <!-- %1$s is a person's name, %2$s a document's title. -->
+    <string name="document_item_reply_to_in_document">Em resposta a %1$s em %2$s</string>
+    <!-- "In reply to an earlier …", one per word a source may call one item; "entry" also stands for a source that names none, or a word not listed here. -->
+    <string name="document_item_reply_to_earlier_message">Em resposta a uma mensagem anterior</string>
+    <string name="document_item_reply_to_earlier_call">Em resposta a uma chamada anterior</string>
+    <string name="document_item_reply_to_earlier_voicemail">Em resposta a um correio de voz anterior</string>
+    <string name="document_item_reply_to_earlier_turn">Em resposta a um turno anterior</string>
+    <string name="document_item_reply_to_earlier_comment">Em resposta a um comentário anterior</string>
+    <string name="document_item_reply_to_earlier_entry">Em resposta a uma entrada anterior</string>
+    <!-- The same, for an item in another document; %1$s is that document's title. -->
+    <string name="document_item_reply_to_earlier_in_document_message">Em resposta a uma mensagem anterior em %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_call">Em resposta a uma chamada anterior em %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_voicemail">Em resposta a um correio de voz anterior em %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_turn">Em resposta a um turno anterior em %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_comment">Em resposta a um comentário anterior em %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_entry">Em resposta a uma entrada anterior em %1$s</string>
+    <!-- %1$s is one of the "In reply to an earlier …" labels, for an item that cannot be opened from here. -->
+    <string name="document_item_reply_unavailable">%1$s (não disponível aqui)</string>
+    <!-- What a screen reader says tapping a reply label does. -->
+    <string name="document_item_reply_show">Mostrar a que isto responde</string>
+    <!-- An item's date and time: %1$s is the date, %2$s the time. -->
+    <string name="document_item_date_time">%1$s, %2$s</string>
+    <string name="document_item_reply_open">Abrir o documento</string>
+    <!-- A document too long for one is split into parts; %1$d is this part, %2$d how many there are. -->
+    <string name="document_part_of">Parte %1$d de %2$d</string>
+    <string name="document_part_previous">Parte anterior</string>
+    <string name="document_part_next">Próxima parte</string>
+</resources>

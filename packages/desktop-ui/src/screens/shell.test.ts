@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openTestApp, type TestApplication } from "../testing/harness.js";
 import { readyState } from "../testing/library-stub.js";
 import { StubApprovals } from "../testing/approvals-stub.js";
 import { pass, stopClock } from "../testing/timers.js";
-import type { App } from "../app/app.js";
+import type { App, AppOptions } from "../app/app.js";
 
 const THIS_COMPUTER = "collector-1";
 const source = (id: string, more: object = {}) => ({
@@ -49,7 +52,7 @@ afterEach(async () => {
   library.restore();
 });
 
-async function open(hello = {}): Promise<void> {
+async function open(hello = {}, options: AppOptions = {}): Promise<void> {
   ({ app, ui } = await openTestApp(
     {
       ...readyState,
@@ -57,6 +60,7 @@ async function open(hello = {}): Promise<void> {
       connection: { ...readyState.connection!, collectorDeviceId: THIS_COMPUTER },
     },
     hello,
+    options,
   ));
 }
 
@@ -176,6 +180,60 @@ describe("a connection that ends and comes back", () => {
     ui.runtime.receive({ type: "app", name: "command", value: "refresh" });
     await ui.settle();
     expect(library.to("GET", "/admin/sources").length).toBeGreaterThan(reads);
+  });
+});
+
+describe("an application that opens itself again", () => {
+  let directory: string;
+  let handoverPath: string;
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "omnesis-handover-"));
+    handoverPath = join(directory, "restart.json");
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+  const write = async (): Promise<void> => {
+    await open({}, { handoverPath });
+    await ui.act("chat-input", "change", "When is the race?");
+    app.show("notes");
+    await ui.settle();
+    await ui.act("notes-composer", "change", "Buy new laces");
+    await ui.settle();
+  };
+
+  it("goes on in the same place with everything that was being written", async () => {
+    await write();
+    await app.updates.relaunch();
+    expect(ui.calls.at(-1)?.method).toBe("relaunch");
+    if (process.platform !== "win32") expect(statSync(handoverPath).mode & 0o777).toBe(0o600);
+    await app.close();
+    await open({}, { handoverPath });
+    expect(existsSync(handoverPath)).toBe(false);
+    expect(app.nav.place).toBe("notes");
+    expect(ui.get("notes-composer").props.value).toBe("Buy new laces");
+    app.show("ask");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("When is the race?");
+  });
+
+  it("keeps nothing for another library", async () => {
+    await write();
+    await app.updates.relaunch();
+    await app.close();
+    ({ app, ui } = await openTestApp(
+      { ...readyState, installationId: "home-2" },
+      {},
+      { handoverPath },
+    ));
+    expect(app.nav.place).toBe("ask");
+    expect(ui.get("chat-input").props.value).not.toBe("When is the race?");
+  });
+
+  it("starts normally from a damaged file", async () => {
+    writeFileSync(handoverPath, "{");
+    await open({}, { handoverPath });
+    expect(app.nav.place).toBe("ask");
+    expect(existsSync(handoverPath)).toBe(false);
   });
 });
 

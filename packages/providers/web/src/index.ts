@@ -78,6 +78,78 @@ export default defineStructuredSource<SyncCursor>({
         note: "L’estensione usa una propria credenziale di dispositivo con accesso limitato. Non riceve l’accesso amministrativo di questa app.",
         pairingLabel: "Già installata? Abbinala",
       },
+      de: {
+        title: "Browsererweiterung installieren",
+        paragraphs: [
+          "Installieren Sie Omnesis Browser Capture in Chrome oder einem kompatiblen Browser und koppeln Sie die Erweiterung dann in ihren Einstellungen mit dieser Bibliothek. Seiten erscheinen in Ihrer Bibliothek, sobald die Erweiterung verbunden ist.",
+        ],
+        linkLabels: ["Browsererweiterung installieren"],
+        note: "Die Erweiterung verwendet eigene Geräte-Zugangsdaten mit eingeschränktem Zugriff. Sie erhält nicht den Administratorzugriff dieser App.",
+        pairingLabel: "Schon installiert? Koppeln",
+      },
+      es: {
+        title: "Instalar la extensión del navegador",
+        paragraphs: [
+          "Instala Omnesis Browser Capture en Chrome o en un navegador compatible y vincúlala con esta biblioteca desde los ajustes de la extensión. Las páginas aparecen en tu biblioteca cuando la extensión se conecta.",
+        ],
+        linkLabels: ["Instalar la extensión del navegador"],
+        note: "La extensión usa su propia credencial de dispositivo con acceso limitado. No recibe el acceso de administración de esta app.",
+        pairingLabel: "¿Ya la tienes instalada? Vincúlala",
+      },
+      fr: {
+        title: "Installer l’extension de navigateur",
+        paragraphs: [
+          "Installez Omnesis Browser Capture dans Chrome ou un navigateur compatible, puis appairez-la avec cette bibliothèque depuis les réglages de l’extension. Les pages apparaissent dans votre bibliothèque une fois l’extension connectée.",
+        ],
+        linkLabels: ["Installer l’extension de navigateur"],
+        note: "L’extension utilise ses propres identifiants d’appareil à accès limité. Elle ne reçoit pas l’accès administrateur de cette application.",
+        pairingLabel: "Déjà installée ? Appairez-la",
+      },
+      ja: {
+        title: "ブラウザ拡張機能をインストール",
+        paragraphs: [
+          "Chrome または互換ブラウザに Omnesis Browser Capture をインストールし、拡張機能の設定からこのライブラリとペアリングしてください。拡張機能が接続すると、ページがライブラリに表示されます。",
+        ],
+        linkLabels: ["ブラウザ拡張機能をインストール"],
+        note: "拡張機能は、権限が限定された専用のデバイス認証情報を使います。このアプリの管理者アクセスは付与されません。",
+        pairingLabel: "インストール済みの場合はペアリング",
+      },
+      ko: {
+        title: "브라우저 확장 프로그램 설치",
+        paragraphs: [
+          "Chrome 또는 호환 브라우저에 Omnesis Browser Capture를 설치한 다음, 확장 프로그램 설정에서 이 라이브러리와 페어링하세요. 확장 프로그램이 연결되면 페이지가 라이브러리에 나타납니다.",
+        ],
+        linkLabels: ["브라우저 확장 프로그램 설치"],
+        note: "확장 프로그램은 접근 범위가 제한된 자체 기기 자격 증명을 사용합니다. 이 앱의 관리자 권한은 받지 않습니다.",
+        pairingLabel: "이미 설치했다면 페어링",
+      },
+      pt: {
+        title: "Instalar a extensão do navegador",
+        paragraphs: [
+          "Instale o Omnesis Browser Capture no Chrome ou em um navegador compatível e depois pareie a extensão com esta biblioteca pelas configurações dela. As páginas aparecem na sua biblioteca assim que a extensão se conecta.",
+        ],
+        linkLabels: ["Instalar a extensão do navegador"],
+        note: "A extensão usa sua própria credencial de dispositivo, com acesso limitado. Ela não recebe o acesso de administrador deste app.",
+        pairingLabel: "Já instalou? Pareie",
+      },
+      ru: {
+        title: "Установить расширение для браузера",
+        paragraphs: [
+          "Установите Omnesis Browser Capture в Chrome или совместимый браузер, затем выполните сопряжение с этой библиотекой в настройках расширения. Страницы появятся в библиотеке, когда расширение подключится.",
+        ],
+        linkLabels: ["Установить расширение для браузера"],
+        note: "Расширение использует собственные учётные данные устройства с ограниченным доступом. Административный доступ этого приложения оно не получает.",
+        pairingLabel: "Уже установлено? Выполните сопряжение",
+      },
+      zh: {
+        title: "安装浏览器扩展",
+        paragraphs: [
+          "在 Chrome 或兼容浏览器中安装 Omnesis Browser Capture，然后在扩展的设置中将它与此资料库配对。扩展连接后，页面就会出现在你的资料库中。",
+        ],
+        linkLabels: ["安装浏览器扩展"],
+        note: "该扩展使用自己的、权限受限的设备凭据，不会获得此应用的管理员访问权限。",
+        pairingLabel: "已经安装？进行配对",
+      },
     },
   },
   singleInstance: true,

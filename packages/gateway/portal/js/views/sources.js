@@ -53,7 +53,7 @@ import {
   getSourceDescriptorsUnion,
 } from "../api.js";
 import { sourceIcon, sourceLabel, refreshSourceMeta, sourceIconResolves } from "../lib/format.js";
-import { t, tRich } from "../lib/i18n.js";
+import { getLocale, t, tRich } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { ADD_SOURCE_PATH } from "./add-source.js";
 import { ExtensionPromoCard, shouldShowExtensionPromo } from "../components/extension-promo.js";
@@ -117,9 +117,10 @@ function fmtDateShort(iso) {
 function fmtTime(ms, now = Date.now()) {
   if (!ms) return "—";
   const diff = now - ms;
-  if (diff < 60_000) return `${Math.floor(diff / 1000)}s ago`;
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  const rtf = new Intl.RelativeTimeFormat(getLocale(), { style: "narrow", numeric: "always" });
+  if (diff < 60_000) return rtf.format(-Math.floor(diff / 1000), "second");
+  if (diff < 3_600_000) return rtf.format(-Math.floor(diff / 60_000), "minute");
+  if (diff < 86_400_000) return rtf.format(-Math.floor(diff / 3_600_000), "hour");
   return new Date(ms).toISOString().slice(0, 10);
 }
 

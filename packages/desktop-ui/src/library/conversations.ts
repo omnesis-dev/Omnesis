@@ -24,12 +24,14 @@ const WORKING_CHECK_MS = 3_000;
 const SEARCH_DELAY_MS = 250;
 const PAGE_SIZE = 50;
 
-/** Questions the owner wrote and has not sent. They outlive a connection that was lost. */
+/** What the owner wrote and has not sent. It outlives a connection that was lost. */
 export class Unsent {
   /** By conversation. The one being started is "". */
   readonly drafts = new Map<string, string>();
   /** A question for a new conversation that no model could answer yet. The next one sends it. */
   held: string | undefined;
+  /** For Tell Omnesis. */
+  note = "";
 }
 
 export const conversationTitle = (row: ConversationRow): string =>
