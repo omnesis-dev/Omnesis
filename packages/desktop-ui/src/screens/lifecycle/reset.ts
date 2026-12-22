@@ -20,11 +20,9 @@ const roleOf = (state: LifecycleState | undefined): Role | undefined =>
 export async function resetOmnesis(app: App): Promise<string | undefined> {
   const { session, nav, words } = app;
   const role = roleOf(session.state);
-  const installation = session.state?.installationId;
-  if (!role || !installation) return "Reopen Omnesis to check which library is connected.";
-  // The owner agrees to erase this library, not one that another setup opened meanwhile.
-  const same = () =>
-    roleOf(session.state) === role && session.state?.installationId === installation;
+  if (!role) return "Reopen Omnesis to check which library is connected.";
+  // The confirmation names the installation it was given for, so only what was said can go stale.
+  const same = () => roleOf(session.state) === role;
   const confirmation = await reviewRemoval(app, true);
   if (confirmation === undefined || !same()) {
     return "Omnesis couldn’t prepare the reset. Reopen the app and try again.";

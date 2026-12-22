@@ -22,11 +22,13 @@ const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 60_000;
 const STABLE_MS = 60_000;
 const STOP_TIMEOUT_MS = 75_000;
+const RECALL_CHECK_MS = 1_000;
 
 interface KeeperDependencies {
   spawn(activation?: DesktopRestoreActivation): ChildProcess;
   relaunch: typeof startDesktopKeeper;
   recall: typeof desktopKeeperRecall;
+  recallCheckMs: number;
   sleep(ms: number, signal: AbortSignal): Promise<void>;
   now(): number;
 }
@@ -42,6 +44,7 @@ const defaults: KeeperDependencies = {
   },
   relaunch: startDesktopKeeper,
   recall: desktopKeeperRecall,
+  recallCheckMs: RECALL_CHECK_MS,
   sleep: async (ms, signal) => {
     await delay(ms, undefined, { signal });
   },
@@ -64,9 +67,15 @@ export async function keepDesktopDaemon(
   const recall = await deps.recall(profile);
   while (!options.signal.aborted) {
     const started = deps.now();
-    const code = await runOnce(deps.spawn(activation), options.signal);
+    const recalled = new AbortController();
+    const ended = new AbortController();
+    const recalling = watchRecall(profile, recall, deps, ended.signal, () => recalled.abort());
+    const stop = AbortSignal.any([options.signal, recalled.signal]);
+    const code = await runOnce(deps.spawn(activation), stop);
+    ended.abort();
+    await recalling;
     activation = undefined;
-    if (code === 0 || options.signal.aborted) return;
+    if (code === 0 || stop.aborted) return;
     if (code === DESKTOP_CODE_CHANGED_EXIT) {
       await deps.relaunch(profile);
       return;
@@ -76,6 +85,21 @@ export async function keepDesktopDaemon(
     log.warn(`Background service ended (${code ?? "no exit code"}); starting it in ${wait} ms`);
     await deps.sleep(wait, options.signal).catch(() => undefined);
     if ((await deps.recall(profile)) !== recall) return;
+  }
+}
+
+/** A daemon that is still starting cannot be asked to stop, so its keeper looks for a recall. */
+async function watchRecall(
+  profile: DesktopProfile,
+  known: string | null,
+  deps: Pick<KeeperDependencies, "recall" | "recallCheckMs">,
+  ended: AbortSignal,
+  onRecall: () => void,
+): Promise<void> {
+  for (let waited = 0; waited < STABLE_MS; waited += deps.recallCheckMs) {
+    await delay(deps.recallCheckMs, undefined, { signal: ended }).catch(() => undefined);
+    if (ended.aborted) return;
+    if ((await deps.recall(profile)) !== known) return onRecall();
   }
 }
 

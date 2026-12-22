@@ -352,7 +352,7 @@ describe("settings while no library is open", () => {
   });
 
   it("offers no recovery key where the library is kept elsewhere", async () => {
-    const { ui } = await open({ phase: "waiting", mode: "joined", installationId: "joined-1" });
+    const { ui } = await open({ phase: "waiting", mode: "joined" });
     await ui.act("setup-settings");
     expect(ui.find("settings-recovery-key")).toBeUndefined();
     expect(ui.find("settings-restore")).toBeUndefined();

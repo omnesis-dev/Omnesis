@@ -194,6 +194,31 @@ describe("whether this computer is ready", () => {
     expect(app.nav.place).toBe("sources");
   });
 
+  it.each(["stop", "remove"])(
+    "says nothing about a library its owner closes with %s",
+    async (command) => {
+      let down = false;
+      library.sources = [source("notes")];
+      library.health = [{ sourceId: "notes:local", state: "synced" }];
+      library.on("GET", "/admin/sync/status", () => {
+        if (down) throw refusal(503);
+        return { items: library.health };
+      });
+      await open();
+      expect(app.readiness.state).toBe("ready");
+      let finish = (): void => {};
+      lifecycle.answers.set(command, () => new Promise<void>((resolve) => (finish = resolve)));
+      const closing = app.session.request(command);
+      down = true;
+      await pass(ui, 30_000);
+      expect(app.readiness.state).toBe("ready");
+      finish();
+      await closing;
+      await pass(ui, 15_000);
+      expect(app.readiness.title).toBe("Check your library connection");
+    },
+  );
+
   it("stays quiet when only the first question went unanswered", async () => {
     let asked = 0;
     library.sources = [source("notes")];

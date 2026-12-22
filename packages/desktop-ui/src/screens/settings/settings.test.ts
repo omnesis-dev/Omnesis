@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
 import { home, joined, settingsTests, useOnly } from "../../testing/settings.js";
 import { settingsScreen } from "./index.js";
+import type { LifecycleState } from "../../app/lifecycle.js";
 
 const tests = settingsTests();
 
@@ -142,8 +143,8 @@ describe("resetting this computer", () => {
     retirement: { mode: "erase-data", phase: "complete" },
   } as const;
 
-  async function openReset(state = home, review: () => unknown = () => plan) {
-    const harness = await tests.open("general", { ...state, installationId: "one" });
+  async function openReset(state: LifecycleState = home, review: () => unknown = () => plan) {
+    const harness = await tests.open("general", state);
     const { lifecycle } = harness;
     lifecycle.answers.set("removePreview", review);
     lifecycle.answers.set("remove", () => {
@@ -184,6 +185,14 @@ describe("resetting this computer", () => {
     await ui.act("maintenance-problem", "toggle", true);
     expect(ui.text()).toContain("Omnesis couldn’t finish this step.");
     expect(ui.text()).not.toContain("autostart");
+  });
+
+  it.each(["home", "joined"] as const)("works while a %s library does not open", async (mode) => {
+    // Only an open library names its installation.
+    const { ui, commands } = await openReset({ phase: "waiting", mode, stopped: true });
+    await ui.act("settings-reset-confirm", "choose", "confirm");
+    expect(commands()).toContain("remove");
+    expect(ui.get("reset-setup")).toBeDefined();
   });
 
   it("changes nothing when its owner cancels", async () => {

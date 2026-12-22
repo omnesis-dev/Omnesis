@@ -24,8 +24,10 @@ export async function stopDesktopBackgroundDaemon(
   signal: AbortSignal,
   dependencies: { service?: typeof desktopBackgroundService; stop?: typeof stopDesktopDaemon } = {},
 ): Promise<boolean> {
-  if (await (dependencies.stop ?? stopDesktopDaemon)(profile, signal)) return true;
   const service = await (dependencies.service ?? desktopBackgroundService)();
+  // Another keeper may be waiting for its next attempt while this daemon runs.
+  await service?.recall(profile);
+  if (await (dependencies.stop ?? stopDesktopDaemon)(profile, signal)) return true;
   return (await service?.cancel(profile, signal)) ?? false;
 }
 

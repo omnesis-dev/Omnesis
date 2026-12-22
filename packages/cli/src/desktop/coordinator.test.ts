@@ -893,6 +893,18 @@ test("stopping reports success only after owned daemon acknowledgement and close
   expect(f.deps.startDaemon).toHaveBeenCalledOnce();
 });
 
+test("a stopped joined Mac still says what it does, and changes it only once it runs again", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  await f.run("status");
+  expect(await f.run("stop")).toMatchObject({ stopped: true, collecting: true });
+  // The library would never learn that this Mac no longer collects.
+  await expect(f.run("setCollecting", { collect: false })).rejects.toThrow("Start Omnesis");
+  expect(f.deps.setCollecting).not.toHaveBeenCalled();
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+});
+
 test("opening the app starts a joined Mac's service that is not running, once", async () => {
   const f = fixture("joined");
   f.save("cli");
@@ -910,6 +922,7 @@ test("a home library the owner stopped stays stopped until they start it", async
   expect(await f.run("stop")).toEqual({
     phase: "waiting",
     mode: "home",
+    collecting: true,
     stopped: true,
     message: "Omnesis is stopped on this Mac.",
   });

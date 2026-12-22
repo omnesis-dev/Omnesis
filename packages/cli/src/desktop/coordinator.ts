@@ -102,9 +102,10 @@ const APP_DEVICE_COLLECTOR_WAIT_MS = 10_000;
 const APP_DEVICE_FIRST_BACKOFF_MS = 30_000;
 const APP_DEVICE_MAX_BACKOFF_MS = 30 * 60_000;
 /** A home library the owner stopped from Settings. */
-const desktopStoppedState = (mode: DesktopInstall["mode"]): DesktopState => ({
+const desktopStoppedState = (install: DesktopInstall): DesktopState => ({
   phase: "waiting",
-  mode,
+  mode: install.mode,
+  collecting: desktopInstallCollects(install),
   stopped: true,
   message: desktopText("Omnesis is stopped on this Mac."),
 });
@@ -369,7 +370,7 @@ export class DesktopCoordinator {
             };
           await this.closeTransport();
           this.ownerStopped = true;
-          return desktopStoppedState(install.mode);
+          return desktopStoppedState(install);
         }
         case "respond":
         case "cancel":
@@ -467,7 +468,7 @@ export class DesktopCoordinator {
           desktopText("Unlock your Mac's Keychain to protect your Omnesis library."),
       };
     signal.throwIfAborted();
-    if (this.ownerStopped) return desktopStoppedState(install.mode);
+    if (this.ownerStopped) return desktopStoppedState(install);
     if (install.mode === "joined") {
       if (!(await this.deps.daemonListening(this.profile))) await this.startOnce(signal);
       return this.joinedState(signal);
@@ -828,6 +829,8 @@ export class DesktopCoordinator {
       throw new Error(
         desktopText("Only a Mac connected to a library elsewhere can change whether it collects"),
       );
+    // The library learns of the change from the app, which reaches it only while Omnesis runs.
+    if (this.ownerStopped) throw new Error(desktopText("Start Omnesis on this Mac first."));
     if (desktopInstallCollects(install) === collect && !again)
       return this.joinedState(context.signal);
     if (collect) {
