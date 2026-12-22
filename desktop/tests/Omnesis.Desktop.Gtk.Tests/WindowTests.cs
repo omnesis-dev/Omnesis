@@ -83,6 +83,26 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void AScreenReaderHearsWhatAnAlertAsks()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"setup"}},
+              {"op":"create","node":2,"kind":"alert","parent":1,"slot":"overlays","index":0,"events":["choose"],
+               "props":{"title":"Delete this note?","message":"Omnesis forgets it.","actions":[{"id":"no","title":"Cancel","style":"cancel"}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget dialog = Assert.IsAssignableFrom<Gtk.Widget>(kit.Window.GetVisibleDialog());
+        AssertNamed("Delete this note?", dialog);
+        AssertDescribed("Omnesis forgets it.", dialog);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
     public void EveryIconOfARowTakesTheSameWidth()
     {
         (Kit kit, _) = Open();
@@ -154,10 +174,13 @@ public sealed class WindowTests
 
     /// <remarks>GTK says what differs, and nothing when the name is the one expected.</remarks>
     private static void AssertNamed(string name, Gtk.Widget widget) =>
-        Assert.Equal(0, CheckName(widget.Handle.DangerousGetHandle(), (int)Gtk.AccessibleProperty.Label, name));
+        Assert.Equal(0, CheckText(widget.Handle.DangerousGetHandle(), (int)Gtk.AccessibleProperty.Label, name));
+
+    private static void AssertDescribed(string description, Gtk.Widget widget) =>
+        Assert.Equal(0, CheckText(widget.Handle.DangerousGetHandle(), (int)Gtk.AccessibleProperty.Description, description));
 
     [DllImport("libgtk-4.so.1", EntryPoint = "gtk_test_accessible_check_property")]
-    private static extern nint CheckName(nint accessible, int property, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    private static extern nint CheckText(nint accessible, int property, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
 
     private static IEnumerable<string> Words(Gtk.Widget widget) => All(widget).OfType<Gtk.Label>().Select(label => label.GetText());
 
