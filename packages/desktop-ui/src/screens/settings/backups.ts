@@ -172,20 +172,27 @@ export class BackupsPanel extends Panel {
       title: `${kind} · ${date ? formats.dateTime(date) : "no date"}`,
       subtitle: details.filter(Boolean).join(" · "),
       icon: { symbol: backup ? "backup" : "document" },
-      trailing:
-        usable &&
-        ui.menuButton({
-          name: `backup-actions-${artifact.id}`,
-          title: "Save Copy",
-          disabled: this.#backups.copy !== undefined,
-          items: [
-            { id: "copy", title: "Save a Copy…" },
-            ...(!backup && artifact.encrypted
-              ? [{ id: "readable", title: "Save a Readable Copy…" }]
-              : []),
-          ],
-          onChoose: (choice) => void this.#save(artifact, choice === "readable"),
-        }),
+      trailing: usable && this.#saveButton(artifact, !backup && artifact.encrypted),
+    });
+  }
+
+  /** Only an encrypted export can also be saved in a form other programs open. */
+  #saveButton(artifact: Artifact, readable: boolean): UiNode {
+    const name = `backup-actions-${artifact.id}`;
+    const disabled = this.#backups.copy !== undefined;
+    if (!readable) {
+      const onActivate = () => void this.#save(artifact, false);
+      return ui.button({ name, title: "Save a Copy…", disabled, onActivate });
+    }
+    return ui.menuButton({
+      name,
+      title: "Save a Copy",
+      disabled,
+      items: [
+        { id: "copy", title: "Save Encrypted…" },
+        { id: "readable", title: "Save Readable…" },
+      ],
+      onChoose: (choice) => void this.#save(artifact, choice === "readable"),
     });
   }
 

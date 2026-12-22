@@ -114,7 +114,10 @@ describe("saving a copy", () => {
   const save = async (choice = "copy", state = joined) => {
     const harness = await tests.open("backups", state);
     harness.ui.results.set("saveFile", [join(folder, "copy.tar")]);
-    await harness.ui.act(`backup-actions-${id}`, "choose", choice);
+    const name = `backup-actions-${id}`;
+    await (harness.ui.get(name).kind === "button"
+      ? harness.ui.act(name)
+      : harness.ui.act(name, "choose", choice));
     return harness;
   };
 
