@@ -540,6 +540,38 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
+    func testCapabilityPageOffersTheModelBuiltIntoMacOSAndSaysHowToSetItUp() async throws {
+        func model(issue: String?) throws -> DesktopAISettingsModel {
+            let base = try Self.overview(chatGPTSignedIn: false, answering: false)
+            return DesktopAISettingsModel(context: nil, overview: ModelsOverview(
+                assignmentDisplays: ["transcriber": ModelDisplay(
+                    providerId: "local", providerLabel: "Local", modelName: "Apple Speech", available: issue == nil, configured: true
+                )],
+                capabilities: base.capabilities,
+                inference: InferenceOverview(
+                    backends: [:],
+                    assignments: ["transcriber": ResolvedAssignment(kind: "local", available: issue == nil, nativeRuntime: "apple-speech")],
+                    nativeRuntimes: [NativeRuntimeStatus(
+                        id: "apple-speech", role: "transcriber", name: "Apple Speech", available: issue == nil, issue: issue
+                    )]
+                ),
+                catalog: [], installed: []
+            ))
+        }
+        let ready = try DesktopModelCapabilityPage(role: "transcriber", model: model(issue: nil))
+        try await render(ready, store: store(), name: "ai-capability-native") { view in
+            XCTAssertTrue(try self.text("Using Apple Speech · Built into macOS", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-transcriber-apple-speech", in: view))
+            XCTAssertTrue(try self.text("first three preferred languages", in: view))
+        }
+        let missing = try DesktopModelCapabilityPage(role: "transcriber", model: model(issue: "tools-missing"))
+        try await render(missing, store: store(), name: "ai-capability-native-setup") { view in
+            XCTAssertTrue(try self.text("Apple Speech can’t run yet", in: view))
+            XCTAssertTrue(try self.text("xcode-select --install", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-choice-transcriber-apple-speech", in: view))
+        }
+    }
+
     // MARK: Other tabs
 
     func testConnectedCollectorHidesNearbyDiscovery() async throws {

@@ -1422,11 +1422,11 @@ describe("Pairing Flow", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     pairing.emitter.emit("connection.update", { connection: "open" });
 
-    // The refusal names the offending file, so an operator can see which
-    // entry stopped the pairing rather than being told only that one did.
-    await expect(flowPromise).rejects.toThrow(
-      "WhatsApp auth state cannot be promoted — unexpected.json: not a recognised auth file",
-    );
+    await expect(flowPromise).rejects.toMatchObject({
+      code: "credential-persist-failed",
+      message: "Could not save the WhatsApp link",
+      remedy: expect.stringContaining("Linked Devices"),
+    });
     const [stagingAccount] = stagingDirs(configDir);
     expect(stagingAccount).toBeDefined();
     expect(
@@ -1449,11 +1449,11 @@ describe("Pairing Flow", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     pairing.emitter.emit("connection.update", { connection: "open" });
 
-    // The refusal names the offending file, so an operator can see which
-    // entry stopped the pairing rather than being told only that one did.
-    await expect(flowPromise).rejects.toThrow(
-      "WhatsApp auth state cannot be promoted — unexpected.json: not a recognised auth file",
-    );
+    await expect(flowPromise).rejects.toMatchObject({
+      code: "credential-persist-failed",
+      message: "Could not save the WhatsApp link",
+      remedy: expect.stringContaining("Linked Devices"),
+    });
     expect(stagingDirs(configDir)).toEqual([]);
   });
 

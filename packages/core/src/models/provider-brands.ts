@@ -9,7 +9,7 @@
 
 import { assertNever } from "../utils.js";
 import { findPreset, getPreset } from "./provider-presets.js";
-import type { ResolvedAssignment } from "./backends.js";
+import type { NativeRuntime, ResolvedAssignment } from "./backends.js";
 
 export interface ProviderBrand {
   /** Stable provider identity carried on the wire. */
@@ -56,6 +56,14 @@ export const PROVIDER_BRANDS: Readonly<Record<string, ProviderBrand>> = {
   typesafe: { id: "typesafe", label: "TypeSafe" },
   http: { id: "http", label: "HTTP" },
   none: { id: "none", label: "Not configured" },
+};
+
+/** Display names of the built-in runtimes, which have no catalog entry. */
+export const NATIVE_RUNTIME_NAMES: Readonly<Record<NativeRuntime, string>> = {
+  "apple-vision": "Apple Vision",
+  "apple-speech": "Apple Speech",
+  tesseract: "Tesseract",
+  gguf: "llama.cpp vision model",
 };
 
 /** Look up a brand by id; `none` if unknown so callers never get undefined. */
@@ -123,7 +131,9 @@ export function resolveModelDisplay(assignment: ResolvedAssignment): ModelDispla
       return {
         providerId: brand.id,
         providerLabel: brand.label,
-        modelName: assignment.catalogEntry?.name ?? assignment.catalogId,
+        modelName: assignment.nativeRuntime
+          ? NATIVE_RUNTIME_NAMES[assignment.nativeRuntime]
+          : (assignment.catalogEntry?.name ?? assignment.catalogId),
         available: assignment.available,
         configured: true,
       };

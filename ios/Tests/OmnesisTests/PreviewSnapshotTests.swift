@@ -9321,6 +9321,23 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "111d-model-picker-model-list")
     }
 
+    /// A gateway on a Mac: the built-in model's card, its pane, and the pane when it needs setup.
+    func testModelPickerNativeRuntimes() throws {
+        for (name, role, issue, selected) in [
+            ("111v-model-picker-native-grid", "transcriber", String?.none, String?.none),
+            ("111w-model-picker-native-pane", "transcriber", nil, "apple-speech"),
+            ("111x-model-picker-native-setup", "ocr", "tools-missing", "apple-vision"),
+        ] {
+            let view = try ModelPickerSheet(
+                cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == role }),
+                overview: ModelsPreviewData.overviewOnMac(issue: issue),
+                currentlyConfigured: false,
+                previewSelectedBackend: selected
+            )
+            snapshot(view.environment(AppStore.preview()), name: name)
+        }
+    }
+
     /// Pane 1 with "Recently used": the flat provider-glyph + model + Use rows
     /// above the backend grid (not cards). A render smoke test — `snapshot()`
     /// writes PNGs for the self-critique loop and asserts nothing, so the

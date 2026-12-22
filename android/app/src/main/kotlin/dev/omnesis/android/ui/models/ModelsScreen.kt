@@ -639,7 +639,15 @@ fun ModelPickerContent(
         }
 
         val backendKey = selectedBackend
-        if (backendKey == null) {
+        val nativeRuntime = ModelManagement.nativeRuntimes(cap.role, overview).firstOrNull { it.id == backendKey }
+        if (nativeRuntime != null) {
+            NativeRuntimePane(
+                runtime = nativeRuntime,
+                busy = busy,
+                onBack = { selectedBackend = null },
+                onUse = { pickAndReturn(ModelManagement.nativeOption(nativeRuntime)) },
+            )
+        } else if (backendKey == null) {
             if (recent.isNotEmpty()) {
                 RecentlyUsedSection(
                     capRole = cap.role,
@@ -864,8 +872,9 @@ private fun BackendGridPane(
 ) {
     val c = OmTheme.colors
     val backends = ModelManagement.pickerBackends(cap.role, overview)
+    val nativeRuntimes = ModelManagement.nativeRuntimes(cap.role, overview)
 
-    if (backends.isEmpty()) {
+    if (backends.isEmpty() && nativeRuntimes.isEmpty()) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -883,12 +892,20 @@ private fun BackendGridPane(
     } else {
         // 2-col grid built from rows so it nests inside the sheet's scrolling
         // column without a nested-scroll conflict (a LazyVerticalGrid would).
-        backends.chunked(2).forEach { rowBackends ->
-            Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), modifier = Modifier.fillMaxWidth()) {
-                rowBackends.forEach { backend ->
-                    BackendTile(backend, Modifier.weight(1f), onClick = { onOpenBackend(backend.providerId) })
+        val tiles: List<@Composable (Modifier) -> Unit> =
+            nativeRuntimes.map { runtime ->
+                @Composable { modifier: Modifier ->
+                    NativeRuntimeTile(runtime, modifier, onClick = { onOpenBackend(runtime.id) })
                 }
-                if (rowBackends.size == 1) {
+            } + backends.map { backend ->
+                @Composable { modifier: Modifier ->
+                    BackendTile(backend, modifier, onClick = { onOpenBackend(backend.providerId) })
+                }
+            }
+        tiles.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { tile -> tile(Modifier.weight(1f)) }
+                if (row.size == 1) {
                     Box(Modifier.weight(1f))
                 }
             }

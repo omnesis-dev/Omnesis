@@ -184,6 +184,29 @@ enum ModelsPreviewData {
         ]
     }
 
+    /// Apple Vision and Apple Speech, runnable unless an issue is named.
+    static func nativeRuntimes(issue: String? = nil) -> [NativeRuntimeStatus] {
+        [
+            NativeRuntimeStatus(id: "apple-vision", role: "ocr", name: "Apple Vision", available: issue == nil, issue: issue),
+            NativeRuntimeStatus(id: "apple-speech", role: "transcriber", name: "Apple Speech", available: issue == nil, issue: issue),
+        ]
+    }
+
+    /// The same gateway running on a Mac.
+    static func overviewOnMac(issue: String? = nil) -> ModelsOverview {
+        ModelsOverview(
+            assignmentDisplays: assignmentDisplays(),
+            capabilities: capabilities,
+            inference: InferenceOverview(
+                backends: inference().backends,
+                assignments: inference().assignments,
+                nativeRuntimes: nativeRuntimes(issue: issue)
+            ),
+            catalog: catalog(),
+            installed: []
+        )
+    }
+
     private static func inference() -> InferenceOverview {
         InferenceOverview(
             backends: [

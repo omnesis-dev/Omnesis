@@ -1375,7 +1375,7 @@ omnesis storage cancel JOB_ID --yes</pre>
           <a href="updating#docker-update"><code>omnesis update</code></a> repairs affected homes
           before recreating the containers. Rerunning the installer with the same Docker options
           also regenerates Compose and recreates the services. The <code>ocr</code> role has three
-          local runtimes: <code>apple-vision</code> (macOS, with the Swift toolchain installed),
+          local runtimes: <code>apple-vision</code> (macOS, described below),
           <code>tesseract</code> (with the <code>tesseract</code> binary installed), and
           <code>gguf</code>, a llama.cpp vision model you supply, run through
           <code>llama-mtmd-cli</code> with its model and projector paths set under
@@ -1386,6 +1386,20 @@ omnesis storage cancel JOB_ID --yes</pre>
           collectors pause it for a few minutes. The <code>agent</code> role does not run a local
           GGUF model; to keep it on your machine, point it at a local OpenAI-compatible server such
           as Ollama, llama-server or vLLM.
+        </p>
+        <p>
+          When the gateway runs directly on a Mac, two models that ship with macOS are offered first
+          under <strong>Settings &rarr; Models</strong>. <strong>Apple Vision</strong> reads text in
+          images and scanned PDFs (<code>omnesis model assign ocr apple-vision</code>).
+          <strong>Apple Speech</strong> transcribes voice notes (<code
+            >omnesis model assign transcriber apple-speech</code
+          >) and needs macOS 26 or later. Both run on the Mac and send nothing out. Both need
+          Apple's Command Line Tools (<code>xcode-select --install</code>), at the version for macOS
+          26 or later for Apple Speech, and prepare a small helper program on first use. Apple
+          Speech has to be told which language to expect, so it tries the first three preferred
+          languages set in macOS and keeps the best match; macOS downloads each language the first
+          time it is needed. For recordings in other languages, use a Whisper model. A gateway in
+          Docker cannot use either.
         </p>
         <p>
           To transcribe on an NVIDIA or other GPU, run an OpenAI-compatible transcription server on

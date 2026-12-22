@@ -3875,7 +3875,8 @@ const inferenceAssignmentsObject = z
     "privacy-reviewer": assignmentValue.optional(),
     // Speech-to-text. A catalog Whisper model id (run in-process through
     // whisper.cpp), `"<httpBackend>/<model>"` (an OpenAI-compatible
-    // transcription server, such as a GPU whisper server), or `"replay"`.
+    // transcription server, such as a GPU whisper server), `"apple-speech"`
+    // (macOS 26 or later), or `"replay"`.
     transcriber: assignmentValue.optional(),
     // OCR. Besides `"<httpBackend>/<model>"` (a vLLM / llama-server
     // vision model) and `"replay"`, accepts the built-in runtimes

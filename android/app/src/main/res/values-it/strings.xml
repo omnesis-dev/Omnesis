@@ -544,4 +544,15 @@
     <string name="models_inherited">Usa il modello di %1$s</string>
     <string name="models_use_default">Usa il modello di %1$s</string>
     <string name="models_clear_assignment">Rimuovi assegnazione</string>
+    <!-- Models built into the operating system of the gateway's Mac. -->
+    <string name="models_native_built_in">Integrato nel Mac del gateway</string>
+    <string name="models_native_needs_setup">Da configurare</string>
+    <string name="models_native_back">Indietro</string>
+    <string name="models_native_use">Usa %1$s</string>
+    <string name="models_native_about_vision">Legge il testo nelle immagini e nei PDF scansionati con il riconoscimento del testo integrato in macOS. Funziona sul Mac del gateway: nulla viene inviato altrove e non c\'è alcun modello da scaricare.</string>
+    <string name="models_native_about_speech">Trascrive le note vocali con i modelli vocali integrati in macOS. L\'audio resta sul Mac del gateway. Riconosce le prime tre lingue preferite impostate lì in macOS, che scarica ogni lingua la prima volta che serve. Per registrazioni in altre lingue, usa un modello Whisper.</string>
+    <string name="models_native_macos_too_old">%1$s richiede macOS 26 o successivo sul Mac del gateway.</string>
+    <string name="models_native_tools_missing">%1$s richiede i Command Line Tools di Apple. Esegui questo comando nel Terminale sul Mac del gateway, poi torna qui:</string>
+    <string name="models_native_tools_too_old">%1$s richiede Command Line Tools più recenti. Aggiornali in Impostazioni di Sistema → Generali → Aggiornamento Software sul Mac del gateway, poi torna qui.</string>
+    <string name="models_native_cannot_run">%1$s non può ancora funzionare sul gateway.</string>
 </resources>

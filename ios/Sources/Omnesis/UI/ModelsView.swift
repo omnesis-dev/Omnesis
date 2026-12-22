@@ -717,6 +717,10 @@ struct ModelPickerSheet: View {
         ModelManagement.pickerBackends(capabilityRole: cap.role, overview: overview)
     }
 
+    private var nativeRuntimes: [NativeRuntimeStatus] {
+        ModelManagement.nativeRuntimes(capabilityRole: cap.role, overview: overview)
+    }
+
     /// Installable local GGUFs for this capability (empty for ocr).
     private var localModels: [ModelManagement.LocalModelRow] {
         ModelManagement.localModelRows(capabilityRole: cap.role, overview: overview, system: system)
@@ -727,6 +731,13 @@ struct ModelPickerSheet: View {
             Group {
                 if selectedBackend == nil {
                     backendGridPane
+                } else if let runtime = nativeRuntimes.first(where: { $0.id == selectedBackend }) {
+                    NativeRuntimePane(
+                        runtime: runtime,
+                        busy: busy,
+                        onBack: { selectedBackend = nil },
+                        onUse: { pickAndReturn(ModelManagement.nativeOption(runtime)) }
+                    )
                 } else {
                     modelListPane
                 }
@@ -796,13 +807,16 @@ struct ModelPickerSheet: View {
                     recentSection
                 }
 
-                if backends.isEmpty {
+                if backends.isEmpty, nativeRuntimes.isEmpty {
                     emptyBackends
                 } else {
                     LazyVGrid(
                         columns: [GridItem(.flexible(), spacing: Theme.Spacing.sm), GridItem(.flexible(), spacing: Theme.Spacing.sm)],
                         spacing: Theme.Spacing.sm
                     ) {
+                        ForEach(nativeRuntimes) { runtime in
+                            NativeRuntimeCard(runtime: runtime) { selectedBackend = runtime.id }
+                        }
                         ForEach(backends) { backend in
                             backendCard(backend)
                         }
@@ -1159,29 +1173,6 @@ struct ModelPickerSheet: View {
                 capabilityRole: cap.role
             )
         ))
-    }
-
-    private func localMetaLine(_ entry: CatalogEntry) -> String {
-        var parts: [String] = [ModelManagement.formatBytes(entry.sizeBytes)]
-        if let params = entry.params, !params.isEmpty { parts.append(params) }
-        if let quant = entry.quant, !quant.isEmpty { parts.append(quant) }
-        if let minRamGb = entry.minRamGb {
-            let ramText = minRamGb == minRamGb.rounded() ? String(Int(minRamGb)) : String(format: "%.1f", minRamGb)
-            parts.append("\(ramText) GB RAM")
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private func tag(_ text: String, color: Color) -> some View {
-        Text(text)
-            .scaledFont(size: 9, weight: .semibold)
-            .textCase(.uppercase)
-            .tracking(0.5)
-            .foregroundStyle(color)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.12))
-            .clipShape(Capsule())
     }
 
     private func optionRow(_ option: ModelManagement.PickerOption, logoProviderId: String) -> some View {

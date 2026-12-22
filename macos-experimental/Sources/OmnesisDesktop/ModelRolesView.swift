@@ -89,6 +89,7 @@ struct DesktopModelCapabilityPage: View {
                 if let selected {
                     serviceGroup(selected, groups: groups).id(selected.id)
                 }
+                DesktopNativeRuntimeNotes(runtimes: nativeRuntimes, selected: selected?.id)
                 if !groups.isEmpty || model.overview?.assignmentDisplays[role]?.configured == true || settingUp {
                     DesktopRowGroup { defaultRow }
                 }
@@ -135,6 +136,10 @@ struct DesktopModelCapabilityPage: View {
         }
     }
 
+    private var nativeRuntimes: [NativeRuntimeStatus] {
+        model.overview.map { DesktopModelSelection.nativeRuntimes(for: role, overview: $0) } ?? []
+    }
+
     private func footnote(_ groups: [DesktopModelChoiceGroup]) -> String? {
         groups.contains { !$0.onHost }
             ? "Models from an AI service receive the information each task needs. Private models keep it on your library’s computer."
@@ -145,12 +150,14 @@ struct DesktopModelCapabilityPage: View {
     private var current: some View {
         if let display = model.overview?.assignmentDisplays[role], display.configured {
             let name = DesktopAIProviderCatalog.plainModelName(display.modelName)
-            let provider = DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
+            let native = model.overview?.inference.assignments[role]?.nativeRuntime != nil
+            let provider = native ? "Built into macOS" : DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
             DesktopStatusCard(
                 kind: display.available ? .ready : .attention,
-                title: display.available ? "Using \(name) · \(provider)" : "\(name) · \(provider) isn’t responding",
+                title: display.available ? "Using \(name) · \(provider)" : native ? "\(name) can’t run yet" : "\(name) · \(provider) isn’t responding",
                 message: display.available
                     ? (followsAgent ? "Follows your choice for answers." : nil)
+                    : native ? "Choose another model below, or set \(name) up on your library’s computer."
                     : "Choose another model below, or reconnect \(provider).",
                 icon: AnyView(DesktopProviderMark(brandId: display.providerId, size: 40, context: model.context))
             )
@@ -267,6 +274,7 @@ struct DesktopModelCapabilityPage: View {
         switch choice.apply {
         case .assign(let value):
             let assigned = model.overview?.inference.assignments[role]
+            if let runtime = assigned?.nativeRuntime { return value == runtime }
             if let key = assigned?.backendKey, let used = assigned?.model { return value == key + "/" + used }
             if let assigned, assigned.kind == "codex" { return value == "codex/" + (assigned.model ?? display.modelName) }
             return value == display.providerId + "/" + display.modelName
