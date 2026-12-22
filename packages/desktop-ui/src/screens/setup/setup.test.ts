@@ -107,6 +107,27 @@ describe("setup", () => {
     expect(lifecycle.requests.at(-1)?.command).toBe("connect");
   });
 
+  it("keeps saying why a sign-in to a library elsewhere ended until it is continued", async () => {
+    const pending: LifecycleState = {
+      phase: "waiting",
+      mode: "joined",
+      pendingSignIn: "interactive",
+    };
+    const { ui, app, lifecycle } = await open(pending);
+    expect(ui.find("library-sign-in-failure")).toBeUndefined();
+    lifecycle.answers.set("connect", () => ({
+      phase: "error",
+      message: "Omnesis could not finish this step.",
+    }));
+    await ui.act("resume-library-sign-in");
+    app.session.accept(pending);
+    await ui.settle();
+    expect(ui.get("library-sign-in-failure").props.title).toContain("could not finish");
+    lifecycle.answers.set("connect", () => pending);
+    await ui.act("resume-library-sign-in");
+    expect(ui.find("library-sign-in-failure")).toBeUndefined();
+  });
+
   it("joins in two approvals and opens each sign-in page once", async () => {
     const { ui, lifecycle } = await open({ phase: "welcome" });
     await ui.act("find-library");

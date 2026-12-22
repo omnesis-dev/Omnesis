@@ -241,7 +241,10 @@ export class Session extends Model {
       this.#host.record(state.message);
       this.#failure = failureText(state.message);
     }
-    if (state.phase !== "error" && previous?.phase === "error") this.#failure = undefined;
+    // A sign-in that is still to be finished keeps the reason the last attempt ended.
+    if (state.phase !== "error" && previous?.phase === "error" && !state.pendingSignIn) {
+      this.#failure = undefined;
+    }
     this.#follow(state, previous);
     this.changed();
   }
