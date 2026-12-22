@@ -92,7 +92,7 @@ async function loadProvider(
       switch (resolved.nativeRuntime) {
         case "apple-vision": {
           if (!(await appleVisionAvailable(deps.runVisionHelper))) {
-            log.warn("Apple Vision OCR needs macOS with the Swift toolchain (swiftc) available.");
+            log.warn("Apple Vision OCR is unavailable on this installation.");
             return null;
           }
           return new AppleVisionOcr({ runHelper: deps.runVisionHelper });

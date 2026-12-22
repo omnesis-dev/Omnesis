@@ -1,13 +1,45 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { describe, test, expect, vi } from "vitest";
 import { AppleVisionOcr, appleVisionAvailable } from "./apple-vision-ocr.js";
 
+const { run } = vi.hoisted(() => ({ run: vi.fn() }));
+vi.mock("../process-launcher/index.js", async (original) => ({
+  ...(await original<typeof import("../process-launcher/index.js")>()),
+  processLauncher: () => ({ run }),
+}));
+vi.mock("@omnesis/core", async (original) => ({
+  ...(await original<typeof import("@omnesis/core")>()),
+  runsInManagedRuntime: () => true,
+}));
+
 const enc = (s: string) => new TextEncoder().encode(s);
 
 describe("AppleVisionOcr", () => {
+  test("a managed Mac probes and runs the bundled helper without launching developer tools", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    try {
+      const helper = fileURLToPath(new URL("./apple-vision-ocr", import.meta.url));
+      run
+        .mockResolvedValueOnce({ exitCode: 0 })
+        .mockResolvedValueOnce({ exitCode: 0, stdout: enc("Sample text") })
+        .mockResolvedValueOnce({ exitCode: 5 });
+      expect(await appleVisionAvailable()).toBe(true);
+      expect((await new AppleVisionOcr().recognize(enc("fixture"), "image/png")).text).toBe(
+        "Sample text",
+      );
+      expect(await appleVisionAvailable()).toBe(false);
+      expect(run.mock.calls.map(([program]) => program)).toEqual([helper, helper, helper]);
+      expect(run.mock.calls[0][1]).toEqual(["--check"]);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
   test("spills the image to a temp file and runs the Vision helper", async () => {
     let seenPath = "";
     let existedDuringRun = false;

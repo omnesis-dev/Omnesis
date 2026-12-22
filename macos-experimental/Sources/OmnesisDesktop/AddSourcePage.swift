@@ -29,12 +29,16 @@ enum DesktopAddSourceCatalog {
         }
     }
 
-    /// The first types to suggest to someone with no sources: the ranked, stable ones. A library whose
-    /// descriptors rank nothing suggests its stable types by name.
+    /// Prefer the library’s ranked suggestions. Without ranks, put sources that can be
+    /// connected with just a QR scan ahead of the alphabetical list.
     static func suggestions(_ descriptors: [DesktopDescriptor], limit: Int = 8) -> [DesktopDescriptor] {
         let stable = choices(descriptors).filter { $0.experimental != true }
         let ranked = stable.filter { $0.catalogRank != nil }
-        return Array((ranked.isEmpty ? stable : ranked).prefix(limit))
+        if !ranked.isEmpty { return Array(ranked.prefix(limit)) }
+        func quickPair(_ source: DesktopDescriptor) -> Bool {
+            source.authType == "qr" && source.hasAuthFlow && source.credentials == nil
+        }
+        return Array((stable.filter(quickPair) + stable.filter { !quickPair($0) }).prefix(limit))
     }
 
     /// The type whose own guide pairs a browser extension, read from what the descriptor declares.

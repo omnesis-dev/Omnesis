@@ -107,9 +107,19 @@ struct SourceCompanionGuideView: View {
     var openPortal: (() -> Void)?
     /// A pairing already under way, for a preview; normally the step starts its own.
     var pairingModel: DesktopCodePairing?
+    var safariCapture: DesktopSafariCapture?
+    @State private var showingSafari = false
+
     var body: some View {
         if let guide = SourceCompanionGuide.read(descriptor) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+                if guide.pairing?.deviceKind == "browser", let safariCapture,
+                   safariCapture.progress.available, safariCapture.progress.extensionState != .unknown {
+                    DesktopSafariCaptureTile(capture: safariCapture) { showingSafari = true }
+                        .desktopPage(isPresented: $showingSafari) {
+                            DesktopSafariCaptureGuide(capture: safariCapture) { showingSafari = false }
+                        }
+                }
                 SourceFieldGroup {
                     Text(verbatim: guide.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
                         .accessibilityIdentifier("source-guide-title").accessibilityAddTraits(.isHeader)
@@ -131,6 +141,9 @@ struct SourceCompanionGuideView: View {
                     }
                 }
                 if let pairing = guide.pairing { pairingStep(pairing) }
+            }
+            .task {
+                if guide.pairing?.deviceKind == "browser" { await safariCapture?.observe() }
             }
         } else {
             DesktopStatusCard(

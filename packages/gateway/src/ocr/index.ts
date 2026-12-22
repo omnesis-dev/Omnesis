@@ -8,11 +8,17 @@
  * and dispatches to one of several backends (Apple Vision, a llama.cpp vision
  * GGUF, an OpenAI-compatible vision server, Tesseract, or a synthetic replay
  * backend for tests). Images are held only for the duration of a request —
- * nothing is persisted. Gated behind the `ocr` experimental
- * feature.
+ * nothing is persisted.
  */
 
-// Only the service + its request-size cap are consumed outside this dir (by
-// the gateway wiring and the `/inference/ocr` route). The backends, the loader,
-// and the deps types are internal — imported directly by their siblings/tests.
+import { appleVisionAvailable } from "./apple-vision-ocr.js";
+import { tesseractDefaultAvailable } from "./tesseract-ocr.js";
+
+/** Prefer on-device Vision, then an existing local Tesseract installation. */
+export async function availableNativeOcr(): Promise<"apple-vision" | "tesseract" | undefined> {
+  if (await appleVisionAvailable()) return "apple-vision";
+  if (await tesseractDefaultAvailable()) return "tesseract";
+  return undefined;
+}
+
 export { OcrService, OcrTimeoutError, MAX_IMAGE_BYTES } from "./ocr-service.js";

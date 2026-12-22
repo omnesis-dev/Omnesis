@@ -138,7 +138,7 @@ public struct DesktopAccountProgress: Equatable, Sendable {
             }
         case .secureAddress(let step):
             switch step {
-            case "certificate": "Getting the certificate that lets your devices verify this Mac…"
+            case "certificate": "Getting the certificate that lets your devices verify this Mac. This can take a few minutes."
             case "tunnel": "Checking that your devices can reach this Mac…"
             default: "Registering this Mac with the Omnesis connection service…"
             }

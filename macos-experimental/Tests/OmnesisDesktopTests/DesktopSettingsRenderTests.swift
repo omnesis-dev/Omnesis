@@ -642,14 +642,33 @@ final class DesktopSettingsRenderTests: XCTestCase {
 
     func testPrivacyTabNamesEachServiceThatReceivesInformation() async throws {
         let store = try store()
+        let overview = try Self.decode(ModelsOverview.self, """
+        {"assignmentDisplays":{
+            "agent":{"providerId":"codex","providerLabel":"Codex","modelName":"Example","available":true,"configured":true},
+            "transcriber":{"providerId":"example","providerLabel":"Example Speech Service","modelName":"Example","available":true,"configured":true}},
+         "capabilities":\(Self.capabilities), "inference":{"backends":{},
+         "assignments":{"agent":{"kind":"codex"},"transcriber":{"kind":"http","onHost":false}},"allowRemoteInference":true},
+         "catalog":[],"installed":[]}
+        """)
         try await render(
-            DesktopPrivacySettingsView(context: nil, initialOverview: Self.overview(chatGPTSignedIn: true, answering: true)),
+            DesktopPrivacySettingsView(context: nil, initialOverview: overview),
             store: store, name: "privacy"
         ) { view in
             XCTAssertTrue(try self.text("External AI services", in: view))
             XCTAssertFalse(try self.text("Other apps", in: view))
             XCTAssertFalse(try self.text("Privacy policies", in: view))
-            XCTAssertTrue(try self.text("May send information to ChatGPT", in: view))
+            let elements = try DesktopAccessibilityDriver.elements(in: view)
+            @MainActor func titleFrame(_ provider: String) throws -> NSRect {
+                let title = "May send information to \(provider)"
+                return try XCTUnwrap(elements.first {
+                    $0.accessibilityTextValue() == title || $0.accessibilityLabel() == title
+                }).accessibilityFrame()
+            }
+            let answers = try titleFrame("ChatGPT")
+            let speech = try titleFrame("Example Speech Service")
+            XCTAssertGreaterThan(answers.width, 0)
+            XCTAssertGreaterThan(speech.width, 0)
+            XCTAssertEqual(answers.minX, speech.minX, accuracy: 1)
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("privacy-summary", in: view))
         }
     }

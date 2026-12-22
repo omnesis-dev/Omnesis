@@ -7,11 +7,8 @@
  * same isolation pattern the auth subprocess uses. Free, on-device, fast, and
  * multi-language; the recommended backend when the gateway runs on macOS.
  *
- * The helper Swift source is bundled here and compiled once with `swiftc` to a
- * cached binary on first use (any Mac with the Command Line Tools has swiftc),
- * so there's no build step and no npm/native dependency. When the gateway runs
- * off macOS, or swiftc is absent, the backend reports unavailable and OCR falls
- * back to another assignment.
+ * Desktop ships the compiled helper. Headless installations need the Swift
+ * toolchain to compile the same source to a cached binary on first use.
  *
  * The subprocess runner is injectable so unit tests run without macOS.
  */
@@ -20,37 +17,19 @@ import { existsSync } from "node:fs";
 import { writeFile, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { createLogger } from "@omnesis/core";
-import { processLauncher } from "../process-launcher/index.js";
+import { createLogger, runsInManagedRuntime } from "@omnesis/core";
+import { assertProcessCleanupConfirmed, processLauncher } from "../process-launcher/index.js";
+import { HELPER_SWIFT_SOURCE } from "./apple-vision-helper.js";
 import type { OcrCapability, OcrResult } from "@omnesis/core";
 
 const log = createLogger("gateway:ocr:apple-vision");
 
-/** Headless Vision OCR: read an image path (argv[1]), print recognized lines. */
-const HELPER_SWIFT_SOURCE = `import Foundation
-import Vision
-import AppKit
-
-guard CommandLine.arguments.count > 1 else { exit(2) }
-let path = CommandLine.arguments[1]
-guard let image = NSImage(contentsOfFile: path),
-      let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { exit(3) }
-let request = VNRecognizeTextRequest()
-request.recognitionLevel = .accurate
-request.usesLanguageCorrection = true
-if CommandLine.arguments.count > 2 { request.recognitionLanguages = [CommandLine.arguments[2]] }
-let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-do {
-  try handler.perform([request])
-  let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-  print(lines.joined(separator: "\\n"))
-} catch {
-  FileHandle.standardError.write("vision error: \\(error)".data(using: .utf8)!)
-  exit(4)
-}
-`;
-
+// The desktop package ships this helper next to the compiled OCR module.
+// Never launch the Swift toolchain in a managed runtime: on a consumer Mac
+// even a version probe can open a developer-tools installation prompt.
+const BUNDLED_HELPER = fileURLToPath(new URL("./apple-vision-ocr", import.meta.url));
 const CACHE_DIR = join(tmpdir(), "omnesis-ocr");
 const HELPER_BIN = join(CACHE_DIR, "apple-vision-ocr");
 /** A first compile of the helper takes tens of seconds; a hung compiler is killed. */
@@ -64,13 +43,15 @@ export type VisionHelperRunner = (
 
 async function commandPresent(cmd: string, args: string[]): Promise<boolean> {
   const run = await processLauncher().run(cmd, args, { timeoutMs: 5_000, captureStdout: false });
+  assertProcessCleanupConfirmed(run);
   return !run.failure && run.exitCode === 0;
 }
 
-/** Whether Apple Vision is usable: macOS with swiftc. Injected runner ⇒ true. */
+/** Whether the bundled helper or the Swift toolchain is usable. Injected runner ⇒ true. */
 export async function appleVisionAvailable(runner?: VisionHelperRunner): Promise<boolean> {
   if (runner) return true;
   if (process.platform !== "darwin") return false;
+  if (runsInManagedRuntime()) return commandPresent(BUNDLED_HELPER, ["--check"]);
   return commandPresent("swiftc", ["--version"]);
 }
 
@@ -105,13 +86,14 @@ function ensureHelperCompiled(): Promise<string> {
 }
 
 const defaultRunner: VisionHelperRunner = async (imagePath, opts) => {
-  const bin = await ensureHelperCompiled();
+  const bin = runsInManagedRuntime() ? BUNDLED_HELPER : await ensureHelperCompiled();
   const args = [imagePath];
   if (opts.language) args.push(opts.language);
   const run = await processLauncher().run(bin, args, {
     timeoutMs: opts.timeoutMs,
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
+  assertProcessCleanupConfirmed(run);
   if (run.failure === "timeout")
     throw new Error(`apple-vision helper timed out after ${opts.timeoutMs}ms`);
   if (run.failure === "aborted")
@@ -149,7 +131,7 @@ export class AppleVisionOcr implements OcrCapability {
     // The helper reads the image from a path, so spill the bytes to a temp file
     // for the call and remove it afterwards.
     const imagePath = join(tmpdir(), `omnesis-ocr-${randomUUID()}`);
-    await writeFile(imagePath, image);
+    await writeFile(imagePath, image, { mode: 0o600, flag: "wx" });
     try {
       const text = (
         await this.runHelper(imagePath, {

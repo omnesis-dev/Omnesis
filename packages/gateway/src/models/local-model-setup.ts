@@ -29,6 +29,8 @@ export interface LocalModelSetupDeps {
   isInstalled(modelId: string): boolean;
   isDownloading(modelId: string): boolean;
   install(modelId: string): void;
+  /** Built-in runtimes have no model download and use bare assignment ids. */
+  nativeOcr(): Promise<"apple-vision" | "tesseract" | undefined>;
   /** Whether this installation can run a private model for the role at all. */
   runtimeAvailable?(role: AutoLocalRole): Promise<boolean>;
 }
@@ -113,6 +115,14 @@ export class LocalModelSetup {
   }
 
   private async setUp(role: AutoLocalRole): Promise<void> {
+    if (role === "ocr") {
+      const runtime = await this.deps.nativeOcr();
+      if (runtime) {
+        await this.deps.assignIfUnassigned(role, runtime);
+        this.statuses.delete(role);
+        return;
+      }
+    }
     if (this.deps.runtimeAvailable && !(await this.deps.runtimeAvailable(role))) {
       this.statuses.set(role, {
         state: "unavailable",

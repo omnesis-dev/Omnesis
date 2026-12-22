@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { cpSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { assembleRuntime, checkHelperPolicy } from "../runtime/assemble-runtime.mjs";
@@ -44,6 +46,22 @@ export async function prepareRuntime({
       await stageDesktopAnalytics({ target, architecture, build: analytics });
       cpSync(runtimeExec, join(target, "runtime-exec"));
       chmodSync(join(target, "runtime-exec"), 0o755);
+      // Build the same Vision helper used by headless gateways before the
+      // runtime inventory is sealed. Users need neither Xcode nor a download.
+      const ocr = join(target, "packages/gateway/dist/ocr");
+      const { HELPER_SWIFT_SOURCE } = await import(
+        pathToFileURL(join(ocr, "apple-vision-helper.js")).href
+      );
+      const source = join(input, "apple-vision-ocr.swift");
+      const helper = join(ocr, "apple-vision-ocr");
+      writeFileSync(source, HELPER_SWIFT_SOURCE, { flag: "wx" });
+      const triple = architecture === "arm64" ? "arm64" : "x86_64";
+      execFileSync(
+        "/usr/bin/xcrun",
+        ["swiftc", "-O", "-target", `${triple}-apple-macosx14.0`, "-o", helper, source],
+        { timeout: 300_000 },
+      );
+      execFileSync(helper, ["--check"], { timeout: 10_000 });
       copyNodeTools(distribution, target);
       await writeDesktopUpdateMetadata(target, architecture, staged.productVersion);
       const inventory = await inventoryBundle(target, architecture);

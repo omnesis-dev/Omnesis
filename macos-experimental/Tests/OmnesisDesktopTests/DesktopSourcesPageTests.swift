@@ -167,6 +167,18 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(DesktopSourceSuggestions.assistants, [.claude, .chatgpt, .grok, .muse, .antigravity, .openclaw, .hermes])
     }
 
+    func testStarterSuggestionsIncludeQuickPairingEvenWhenItSortsLast() throws {
+        let descriptors = try decode([DesktopDescriptor].self, """
+        [
+          {"id":"files","name":"Files","description":"Local","hasAuthFlow":false,"hasDiscover":false},
+          {"id":"lab","name":"Lab","description":"Preview","hasAuthFlow":true,"hasDiscover":false,"authType":"qr","experimental":true},
+          {"id":"chat","name":"Web Chat","description":"Scan","hasAuthFlow":true,"hasDiscover":false,"authType":"qr"}
+        ]
+        """)
+        XCTAssertEqual(DesktopAddSourceCatalog.suggestions(descriptors, limit: 1).map(\.id), ["chat"])
+        XCTAssertEqual(DesktopAddSourceCatalog.suggestions(descriptors).map(\.id), ["chat", "files"])
+    }
+
     func testAddSourceCatalogGroupsByWhatEachDescriptorDeclares() throws {
         let descriptors = try decode([DesktopDescriptor].self, SourceRenderFixtures.descriptorsJSON())
         let byId = Dictionary(uniqueKeysWithValues: descriptors.map { ($0.id, $0) })
@@ -420,12 +432,16 @@ final class DesktopSourcesPageTests: XCTestCase {
         try await DesktopSnapshotRenderer.render(
             NavigationStack {
                 ScrollView {
-                    SourceCompanionGuideView(descriptor: web, openLink: { _ in }, pairingModel: pairing).padding(32)
+                    SourceCompanionGuideView(
+                        descriptor: web, openLink: { _ in }, pairingModel: pairing,
+                        safariCapture: DesktopSafariCapture(preview: .init(extensionState: .off, skipped: true))
+                    ).padding(32)
                 }
             }.environment(store),
             name: "source-browser-extension",
-            size: CGSize(width: 760, height: 720)
+            size: CGSize(width: 760, height: 880)
         ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("safari-capture-tile", in: hosting).isAccessibilityEnabled())
             XCTAssertEqual(try DesktopAccessibilityDriver.element("source-guide-link-0", in: hosting).accessibilityRole(), .button)
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Install browser extension", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Already installed? Pair it", in: hosting))

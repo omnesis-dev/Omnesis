@@ -62,6 +62,7 @@ struct DesktopPrivacySettingsView: View {
                                     Text(groups[detail, default: []].map(\.title).joined(separator: " · "))
                                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(DesktopDesignTokens.Space.medium)
                             }
