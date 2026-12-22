@@ -357,6 +357,9 @@ export async function admitKeeperRead(
   log: Logger,
   at: number,
 ): Promise<{ watchId: string | null; cursor: { sequence: number; issuedAt: number } | null }> {
+  // The SDK holds a 2026-07-28 request to its `Mcp-Name` header before this
+  // runs. A client with no per-request envelope need not send the header, but
+  // one that names another event is refused.
   const headerName = context.http?.req?.headers?.get("mcp-name");
   if (headerName !== null && headerName !== undefined && headerName !== input.name) {
     throw new ProtocolError(-32020, "The Mcp-Name header must match params.name.");
