@@ -55,11 +55,14 @@ jobs:
           # Lets a journey run the application in a network of its own.
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
       - name: Test the application
+        # The .NET version is pinned in desktop/global.json, which only applies from that folder.
+        working-directory: desktop
         run: |
-          dotnet test desktop/tests/Omnesis.Desktop.Shared.Tests
-          scripts/desktop/linux/session.sh dotnet test desktop/tests/Omnesis.Desktop.Gtk.Tests
+          dotnet test tests/Omnesis.Desktop.Shared.Tests
+          ../scripts/desktop/linux/session.sh dotnet test tests/Omnesis.Desktop.Gtk.Tests
       - name: Build the application the journeys drive
-        run: dotnet build desktop/src/Omnesis.Desktop.Gtk -p:OmnesisAutomation=true
+        working-directory: desktop
+        run: dotnet build src/Omnesis.Desktop.Gtk -p:OmnesisAutomation=true
       - name: Start a library with invented records
         env:
           OMNESIS_CONFIG_DIR: ${{ runner.temp }}/library

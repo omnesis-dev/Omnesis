@@ -54,9 +54,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/ci/build-windows-usearch.mjs
       - name: Test the application
-        run: dotnet test desktop/tests/Omnesis.Desktop.Shared.Tests
+        # The .NET version is pinned in desktop/global.json, which only applies from that folder.
+        working-directory: desktop
+        run: dotnet test tests/Omnesis.Desktop.Shared.Tests
       - name: Build the application the journeys drive
-        run: dotnet build desktop/src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
+        working-directory: desktop
+        run: dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
       - name: Start a library with invented records
         shell: bash
         run: |

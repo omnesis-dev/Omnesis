@@ -13,7 +13,7 @@ and so does any warning the native toolkit logs.
 On a Linux computer, `local.sh` plays them with the application built from this checkout, and
 `scripts/desktop/linux/session.sh` gives it a display, a session bus and a keyring of its own:
 
-    dotnet build desktop/src/Omnesis.Desktop.Gtk -p:OmnesisAutomation=true
+    (cd desktop && dotnet build src/Omnesis.Desktop.Gtk -p:OmnesisAutomation=true)
     scripts/dev-instance.sh start
     eval "$(scripts/dev-instance.sh info | grep '^export')"
     scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh /tmp/journeys [journey…]
@@ -25,7 +25,7 @@ on a computer that is thrown away afterwards:
 
     node scripts/ci/build-windows-sqlite.mjs
     node scripts/ci/build-windows-usearch.mjs
-    dotnet build desktop/src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
+    cd desktop; dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true; cd ..
     node --import tsx packages/desktop-ui/journeys/local-windows.ts C:\journeys [journey…]
 
 Pull requests that touch an application run all of its journeys this way (`linux-desktop.yml`,

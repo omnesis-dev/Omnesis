@@ -42,7 +42,7 @@ test("the application is tested and driven through its journeys", () => {
   const { steps } = jobs.application;
   const order = [
     "production-network.sh isolate",
-    "dotnet test desktop/tests/Omnesis.Desktop.Gtk.Tests",
+    "dotnet test tests/Omnesis.Desktop.Gtk.Tests",
     "-p:OmnesisAutomation=true",
     "dev-instance.sh start",
     "journeys/local.sh",
@@ -51,6 +51,9 @@ test("the application is tested and driven through its journeys", () => {
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((one, other) => one - other));
   for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+  // Elsewhere the pinned .NET version does not apply.
+  for (const step of steps)
+    if (step.run?.includes("dotnet ")) expect(step["working-directory"]).toBe("desktop");
 });
 
 test("the full validation run waits for the package, and no release builds it", () => {
