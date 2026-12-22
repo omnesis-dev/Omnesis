@@ -51,7 +51,7 @@ internal sealed class TableView : GtkView<TableProps>
         bool reshaped = changes.Has(nameof(TableProps.Columns)) && !columns.Columns.SequenceEqual(props.Columns);
         if (reshaped)
         {
-            columns.Columns = props.Columns;
+            columns.Reshape(props.Columns);
             headings.Clear();
             while (header.GetFirstChild() is { } old) header.Remove(old);
             foreach (Column column in props.Columns)
@@ -271,13 +271,13 @@ internal sealed class TableView : GtkView<TableProps>
             };
             Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 1);
             words.SetValign(Gtk.Align.Center);
+            words.Append(status.Widget);
             words.Append(text);
             words.Append(LinkButton);
             words.Append(detail);
             line = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
             line.SetHalign(across);
             line.Append(icon.Widget);
-            line.Append(status.Widget);
             line.Append(words);
             Widget = Adw.Bin.New();
             Widget.SetChild(line);
@@ -314,12 +314,19 @@ internal sealed class TableView : GtkView<TableProps>
 internal sealed class TableColumns
 {
     private const int Gap = 16;
-    private const int NarrowestShare = 96;
+    private const int NarrowestShare = 120;
     private readonly Dictionary<Gtk.Widget, RowLayout> rows = [];
     private int[] fitting = [];
     private int end;
 
-    public IReadOnlyList<Column> Columns { get; set; } = [];
+    public IReadOnlyList<Column> Columns { get; private set; } = [];
+
+    public void Reshape(IReadOnlyList<Column> columns)
+    {
+        Columns = columns;
+        fitting = new int[columns.Count];
+        end = 0;
+    }
 
     public void AddRow(Gtk.Box row)
     {
@@ -330,11 +337,12 @@ internal sealed class TableColumns
 
     public void RemoveRow(Gtk.Box row) => rows.Remove(row);
 
-    /// <summary>Finds the widest cell of each column. Called after the content changed.</summary>
+    /// <summary>
+    /// Finds the widest cell of each column. Called after the content changed. A column keeps the most it
+    /// ever needed, so the table stands still while a state comes and goes.
+    /// </summary>
     public void Measure()
     {
-        fitting = new int[Columns.Count];
-        end = 0;
         foreach (Gtk.Widget row in rows.Keys)
         {
             int index = 0;
@@ -360,19 +368,36 @@ internal sealed class TableColumns
         }
 
         int?[] widths = new int?[Columns.Count];
-        double weights = visible.Sum(index => Weight(index));
-        int spare = free - ((visible.Count - 1) * Gap) - visible.Sum(Least);
-        foreach (int index in visible)
+        foreach (int index in visible) widths[index] = Least(index);
+        int spare = Math.Max(0, free - ((visible.Count - 1) * Gap) - visible.Sum(Least));
+
+        // Room goes first to what is cut short, and only then to columns that already show everything.
+        List<int> cut = [.. visible.Where(index => widths[index] < fitting[index])];
+        while (spare > 0 && cut.Count > 0)
         {
-            widths[index] = weights <= 0 ? Least(index) + (index == visible[0] ? spare : 0) : Least(index) + (int)(Math.Max(0, spare) * Weight(index) / weights);
+            double weights = cut.Sum(Weight);
+            int given = 0;
+            foreach (int index in cut)
+            {
+                int more = Math.Min(fitting[index] - widths[index]!.Value, (int)(spare * Weight(index) / weights));
+                widths[index] += more;
+                given += more;
+            }
+
+            spare -= given;
+            if (given == 0) break;
+            cut.RemoveAll(index => widths[index] >= fitting[index]);
         }
 
+        double all = visible.Sum(Weight);
+        if (all <= 0) widths[visible[0]] += spare;
+        else foreach (int index in visible) widths[index] += (int)(spare * Weight(index) / all);
         return widths;
     }
 
     private double Weight(int index) => Columns[index].Weight ?? 1;
 
-    private int Least(int index) => Weight(index) <= 0 ? fitting[index] : Math.Min(fitting[index], NarrowestShare);
+    private int Least(int index) => Weight(index) <= 0 ? fitting[index] : Math.Min(fitting[index], (int)(NarrowestShare * Math.Max(1, Weight(index))));
 
     private sealed class RowLayout(TableColumns table) : LayoutRule
     {

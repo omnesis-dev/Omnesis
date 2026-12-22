@@ -252,6 +252,7 @@ internal sealed class NavSectionView : GtkView<NavSectionProps>
         header.Append(searchButton);
         search.AddCssClass("omn-section-search");
         searchArea.SetChild(search);
+        children.Box.AddCssClass("omn-section-children");
         box.Append(header);
         box.Append(searchArea);
         box.Append(children.Box);

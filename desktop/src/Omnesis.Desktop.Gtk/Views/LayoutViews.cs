@@ -16,14 +16,14 @@ internal sealed class GroupView : GtkView<GroupProps>
     private readonly BusyMark busy = new();
     private readonly ListSlot children = new(12);
     private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 6));
+    private readonly Gtk.Box suffix = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
 
     public GroupView()
     {
-        Gtk.Box suffix = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
         suffix.Append(busy.Widget);
         suffix.Append(actions.Box);
-        group.SetHeaderSuffix(suffix);
         group.Add(children.Box);
+        actions.Changed += ShowHeader;
     }
 
     public override Gtk.Widget Widget => group;
@@ -33,7 +33,11 @@ internal sealed class GroupView : GtkView<GroupProps>
         group.SetTitle(Markup.Escape(props.Title ?? ""));
         group.SetDescription(props.Description is null ? null : Markup.Escape(props.Description));
         busy.Show(props.Busy == true);
+        ShowHeader();
     }
+
+    /// <summary>A header with anything at its end takes a line of its own, even when that is empty.</summary>
+    private void ShowHeader() => group.SetHeaderSuffix(busy.Widget.GetVisible() || actions.Children.Count > 0 ? suffix : null);
 
     protected override ISlot Slot(string name) => name switch
     {

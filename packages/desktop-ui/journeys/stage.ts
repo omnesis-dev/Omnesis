@@ -145,12 +145,14 @@ export class Stage {
         ? node?.parts.find((entry) => entry.id === part)
         : node;
       const bounds = target?.bounds;
-      if (node?.visible && target?.enabled && bounds && bounds.width > 0 && bounds.height > 0) {
+      // The middle of a long list can be out of sight while the row that is wanted shows.
+      const shows = part ? target !== undefined : node?.visible === true;
+      if (node && shows && target?.enabled && bounds && bounds.width > 0 && bounds.height > 0) {
         if (last && same(last, bounds)) return { node, bounds };
         last = bounds;
       } else {
         last = undefined;
-        if (node && !node.visible) {
+        if (node && !shows) {
           const page = around(node, nodes);
           if (page?.bounds) {
             const { x, y } = await this.#onScreen(centre(page.bounds));

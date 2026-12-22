@@ -33,6 +33,8 @@ internal sealed class IconImage : IDisposable
         frame.SetVisible(false);
         frame.SetHexpand(false);
         image.SetHexpand(true);
+        image.SetHalign(Gtk.Align.Center);
+        image.SetValign(Gtk.Align.Center);
         image.SetAccessibleHidden();
         appearance.Changed += Draw;
         frame.OnNotify += (_, change) =>
@@ -81,7 +83,8 @@ internal sealed class IconImage : IDisposable
         bool badge = icon.Badge == true || icon.Background is not null;
         frame.SetClass("omn-icon-badge", badge);
         frame.SetClass("omn-icon-badge-large", badge && imageSize >= 40);
-        int side = badge ? imageSize : -1;
+        // A logo without a square takes the same room as one with, so the titles beside them line up.
+        int side = badge || icon.Asset is not null ? imageSize : -1;
         frame.SetSizeRequest(side, side);
         if (icon.Background is { } background) Paint(frame, "background-color", background);
 

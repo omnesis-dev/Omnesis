@@ -120,6 +120,14 @@ modelbutton.omn-destructive-item {
   padding-top: 0;
 }
 
+.omn-conversation:not(:selected) label {
+  color: alpha(currentColor, 0.75);
+}
+
+.omn-section-children > label {
+  padding: 6px 18px;
+}
+
 .omn-conversation menubutton > button {
   min-height: 24px;
   min-width: 24px;
@@ -167,8 +175,14 @@ row:focus-within .omn-on-hover,
   padding: 24px 18px;
 }
 
-.omn-mark {
-  color: @omnesis_blue;
+/* The one page with a colour of its own: a glow behind the mark. */
+.omn-glow {
+  background-image: radial-gradient(
+    ellipse 60% 55% at 50% 45%,
+    alpha(@omnesis_blue, 0.16),
+    alpha(@omnesis_blue, 0.05) 60%,
+    transparent
+  );
 }
 
 .omn-dialog {
@@ -268,15 +282,11 @@ row.omn-holder {
 
 .omn-icon-badge {
   background: alpha(currentColor, 0.08);
-  border-radius: 8px;
-  min-height: 32px;
-  min-width: 32px;
+  border-radius: 7px;
 }
 
 .omn-icon-badge-large {
   border-radius: 14px;
-  min-height: 64px;
-  min-width: 64px;
 }
 
 .omn-badge {
