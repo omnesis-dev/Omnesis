@@ -11,6 +11,7 @@ const send = (message) => process.stdout.write(JSON.stringify({ version: 1, ...m
 lines.on("line", (line) => {
   const { id, command, params } = JSON.parse(line);
   if (command === "die") process.exit(3);
+  if (command === "garble") return send({ id: null, ok: false, error: { code: "INVALID_REQUEST", message: "No." } });
   if (command === "refuse") return send({ id, ok: false, error: { code: "NO", message: "Not now." } });
   if (command === "ask") send({ event: "interaction", interaction: { id: "q", kind: "compareCode", code: "12" } });
   send({ id, ok: true, result: { command, params, pid: process.pid } });
@@ -42,6 +43,24 @@ it("starts a new helper after one ended", async () => {
   await expect(bridge.request("die")).rejects.toMatchObject({ code: "ENDED" });
   const second = (await bridge.request("status")) as { pid: number };
   expect(second.pid).not.toBe(first.pid);
+});
+
+it("replaces an idle helper before it runs out of requests", async () => {
+  const bridge = (lifecycle = new BridgeLifecycle(
+    { file: process.execPath, args: ["-e", helper] },
+    2,
+  ));
+  const pid = async (command: string) => ((await bridge.request(command)) as { pid: number }).pid;
+  const first = await pid("status");
+  expect(await pid("updateStatus")).toBe(first);
+  expect(await pid("updateStatus")).toBe(first);
+  const second = await pid("status");
+  expect(second).not.toBe(first);
+  expect(await pid("status")).toBe(second);
+});
+
+it("does not wait for a request the helper could not read", async () => {
+  await expect(start().request("garble")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
 });
 
 it("names the library after the computer when setup creates one", async () => {

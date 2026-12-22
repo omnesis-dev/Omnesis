@@ -22,6 +22,11 @@ export interface ServeOptions {
   readonly onError: (error: unknown) => void;
 }
 
+export interface ServeAppOptions extends ServeOptions {
+  /** Where choices about the window are kept. */
+  readonly preferencesPath?: string | undefined;
+}
+
 /** Talks to one application over a pair of streams until it closes its side. */
 export async function serve(
   options: ServeOptions,
@@ -55,5 +60,5 @@ export async function serve(
 }
 
 /** Runs the whole application interface over the given lifecycle. */
-export const serveApp = (options: ServeOptions, lifecycle: Lifecycle): Promise<void> =>
-  serve(options, (runtime, hello) => new App(runtime, hello, lifecycle));
+export const serveApp = (options: ServeAppOptions, lifecycle: Lifecycle): Promise<void> =>
+  serve(options, (runtime, hello) => new App(runtime, hello, lifecycle, options));

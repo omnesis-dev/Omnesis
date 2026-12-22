@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ui, type Children, type UiNode } from "../runtime/element.js";
+import { interactionContent, interactionTitle } from "../screens/interaction.js";
+import { updatesScreen } from "../screens/lifecycle/index.js";
 import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
 import { sidebar } from "../screens/sidebar.js";
@@ -9,10 +11,18 @@ import { Formats } from "./formats.js";
 import { Navigator, type Place, type Screen } from "./navigator.js";
 import { Session } from "./session.js";
 import { wordsFor, type Words } from "./words.js";
+import { Preferences } from "./preferences.js";
+import { Updates } from "./updates.js";
 import type { Lifecycle } from "./lifecycle.js";
 import type { UiRuntime } from "../runtime/runtime.js";
 import type { Hello, HostCallName, HostParams, HostResult } from "../protocol/host.js";
 import type { Library } from "../library/library.js";
+
+export interface AppOptions {
+  /** Where choices about the window are kept. Without it they end with the application. */
+  readonly preferencesPath?: string | undefined;
+  readonly onError?: ((error: unknown) => void) | undefined;
+}
 
 /** Everything a screen can reach. */
 export class App {
@@ -22,10 +32,15 @@ export class App {
   readonly formats: Formats;
   readonly session: Session;
   readonly nav: Navigator;
+  readonly preferences: Preferences;
+  readonly updates: Updates;
   #setup: Screen | undefined;
   #library: Library | undefined;
+  #takeover: Screen | undefined;
+  #visible: boolean;
+  #focused = false;
 
-  constructor(runtime: UiRuntime, hello: Hello, lifecycle: Lifecycle) {
+  constructor(runtime: UiRuntime, hello: Hello, lifecycle: Lifecycle, options: AppOptions = {}) {
     this.runtime = runtime;
     this.hello = hello;
     this.words = wordsFor(hello.platform);
@@ -33,7 +48,15 @@ export class App {
     this.session = new Session(lifecycle, {
       openUrl: (url) => this.run(this.call("openUrl", { url })),
       presentWindow: () => this.run(this.call("presentWindow", {})),
+      record: (error) => options.onError?.(error),
     });
+    this.preferences = new Preferences(options.preferencesPath);
+    this.#visible = hello.hidden !== true;
+    this.updates = new Updates(this.session, this.preferences, {
+      openInstaller: (path) => this.call("openInstaller", { path }),
+      inUse: () => this.#visible && this.#focused,
+    });
+    this.updates.subscribe(runtime.invalidate);
     this.nav = new Navigator((place) => placeScreens[place](this));
     this.nav.subscribe(runtime.invalidate);
     this.session.subscribe(() => {
@@ -41,17 +64,22 @@ export class App {
       runtime.invalidate();
     });
     runtime.on("command", (command) => this.#command(command));
+    runtime.on("visibility", (visible) => (this.#visible = visible));
+    runtime.on("focus", (focused) => (this.#focused = focused));
     runtime.on("ask", () => this.show("ask"));
     this.#follow();
   }
 
   start(): void {
     this.session.start();
+    this.updates.start();
     this.runtime.start();
   }
 
   async close(): Promise<void> {
     this.nav.dispose();
+    this.#takeover?.dispose();
+    this.updates.dispose();
     this.#setup?.dispose();
     this.session.dispose();
     this.runtime.close();
@@ -78,34 +106,100 @@ export class App {
     this.run(this.call("presentWindow", {}));
   }
 
+  /** Shows one page alone while the library behind it is replaced or removed. */
+  takeOver(screen: Screen): void {
+    if (this.#takeover === screen) return;
+    this.nav.detach(screen);
+    this.#takeover?.dispose();
+    this.#takeover = screen;
+    this.runtime.invalidate();
+  }
+
+  release(screen: Screen): void {
+    if (this.#takeover !== screen) {
+      this.nav.leave(screen);
+      return;
+    }
+    this.#takeover = undefined;
+    screen.dispose();
+    this.runtime.invalidate();
+  }
+
   render(): UiNode {
-    const open = this.#library !== undefined;
+    const open = this.#library !== undefined && !this.#takeover;
     return ui.window(
       {
         title: "Omnesis",
         layout: open ? "library" : "setup",
         sidebar: open && sidebar(this),
-        overlays: this.nav.overlays(),
+        overlays: [open && this.#question(), ...this.nav.overlays()],
       },
       ui.pageStack(
         { key: open ? "library" : "setup", onBack: () => this.nav.back() },
-        open ? this.#withBanner(this.nav.pages()) : this.#setup?.render(),
+        open ? this.#withBanner(this.nav.pages()) : this.#closedPages(),
       ),
+    );
+  }
+
+  /** Setup, or the page that took over with setup's sign-in and questions over it. */
+  #closedPages(): Children {
+    if (!this.#takeover) return [this.#setup?.render(), ...this.nav.pages()];
+    const { state, account, interaction, setup } = this.session;
+    const asks = account || interaction || setup || state?.phase === "accountRequired";
+    return [{ ...this.#takeover.render(), key: "takeover" }, asks && this.#asking().render()];
+  }
+
+  #asking(): Screen {
+    if (this.#setup) return this.#setup;
+    this.#setup = setupScreen(this);
+    this.#setup.subscribe(this.runtime.invalidate);
+    return this.#setup;
+  }
+
+  /** A question from an operation that runs while the library stays open. */
+  #question(): UiNode | undefined {
+    const { interaction } = this.session;
+    return (
+      interaction &&
+      ui.dialog(
+        {
+          key: `question-${interaction.id}`,
+          name: "runtime-prompt",
+          title: interactionTitle(interaction),
+          size: "small",
+          onClose: () => this.session.refuse(interaction),
+        },
+        interactionContent(this.session, interaction),
+      )
     );
   }
 
   /** The strip above the page in front, when something needs the owner. */
   #withBanner(pages: UiNode[]): Children {
     const failure = this.session.failure;
+    const version = this.updates.notice;
     const top = pages.at(-1);
-    if (!failure || !top) return pages;
-    const strip = ui.statusCard({
-      key: "failure",
-      name: "runtime-error",
-      kind: "failed",
-      title: failure,
-      onClose: () => this.session.dismissFailure(),
-    });
+    if (!top || (!failure && !version)) return pages;
+    const strip = failure
+      ? ui.statusCard({
+          key: "failure",
+          name: "runtime-error",
+          kind: "failed",
+          title: failure,
+          onClose: () => this.session.dismissFailure(),
+        })
+      : ui.statusCard({
+          key: "update",
+          name: "available-update",
+          kind: "info",
+          title: `Omnesis ${version} is available`,
+          onClose: () => this.updates.acknowledge(),
+          actions: ui.button({
+            name: "available-update-review",
+            title: "Review Update",
+            onActivate: () => this.nav.push(updatesScreen(this)),
+          }),
+        });
     const banner = [strip, ...(top.slots.banner ?? [])];
     return [...pages.slice(0, -1), { ...top, slots: { ...top.slots, banner } }];
   }
@@ -124,8 +218,7 @@ export class App {
       return;
     }
     if (wasOpen) this.nav.close();
-    this.#setup = setupScreen(this);
-    this.#setup.subscribe(this.runtime.invalidate);
+    this.#asking();
   }
 
   #command(command: string): void {

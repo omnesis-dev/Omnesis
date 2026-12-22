@@ -114,6 +114,7 @@ namespace Omnesis.Desktop.Shared.Protocol;
 [JsonSerializable(typeof(ComposerProps))]
 [JsonSerializable(typeof(OpenUrlParams))]
 [JsonSerializable(typeof(OpenPathParams))]
+[JsonSerializable(typeof(OpenInstallerParams))]
 [JsonSerializable(typeof(CopyTextParams))]
 [JsonSerializable(typeof(PickFolderParams))]
 [JsonSerializable(typeof(PickFilesParams))]

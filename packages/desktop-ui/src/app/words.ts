@@ -11,6 +11,8 @@ export interface Words {
   readonly keyStore: string;
   readonly fileManager: string;
   readonly defaultLocation: string;
+  /** How the owner removes the application itself. */
+  readonly uninstallHint: string;
 }
 
 const words: { readonly [P in Platform]: Words } = {
@@ -20,6 +22,7 @@ const words: { readonly [P in Platform]: Words } = {
     keyStore: "the login keyring",
     fileManager: "Files",
     defaultLocation: "Your home folder on this computer",
+    uninstallHint: "Remove Omnesis in your software app.",
   },
   windows: {
     thisComputer: "this PC",
@@ -27,6 +30,7 @@ const words: { readonly [P in Platform]: Words } = {
     keyStore: "Windows Credential Manager",
     fileManager: "File Explorer",
     defaultLocation: "Your user folder on this PC",
+    uninstallHint: "Uninstall Omnesis in Settings, under Apps.",
   },
 };
 

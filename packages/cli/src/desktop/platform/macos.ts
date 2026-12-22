@@ -12,6 +12,8 @@ export const macosDesktop: DesktopPlatform = {
   offersLan: true,
   supportDirectory: (home) => resolve(home, "Library", "Application Support", "Omnesis Desktop"),
   logDirectory: (home) => resolve(home, "Library", "Logs", "Omnesis Desktop"),
+  settingsDirectory: (home) =>
+    resolve(home, "Library", "Application Support", "Omnesis Desktop Settings"),
   // A short private directory avoids Darwin's small Unix-socket pathname limit.
   controlEndpoint: (identity) => {
     const directory = join("/tmp", `omnesis-desktop-${process.getuid?.() ?? "user"}-${identity}`);

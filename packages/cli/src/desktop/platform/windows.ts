@@ -23,6 +23,7 @@ export const windowsDesktop: DesktopPlatform = {
   offersLan: false,
   supportDirectory: (home, env) => win32.join(localAppData(home, env), "Omnesis Desktop"),
   logDirectory: (home, env) => win32.join(localAppData(home, env), "Omnesis Desktop Logs"),
+  settingsDirectory: (home, env) => win32.join(localAppData(home, env), "Omnesis Desktop Settings"),
   controlEndpoint: () => ({ kind: "recorded-pipe" }),
   releaseArtifact: (version, architecture) => `Omnesis-${version}-windows-${architecture}.exe`,
   // The store opens with the Windows session, so there is no separate lock to open.
