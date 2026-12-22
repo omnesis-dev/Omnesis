@@ -115,6 +115,8 @@ export type Capability = z.infer<typeof capability>;
 
 const localSetup = z.looseObject({
   state: z.string(),
+  /** Why no private model can do this work. */
+  reason: z.string().nullish(),
   name: z.string().nullish(),
   modelId: z.string().nullish(),
   sizeBytes: z.number().nullish(),
@@ -198,6 +200,7 @@ export const verifyResult = z.looseObject({
 });
 
 export const loginFlow = z.looseObject({
+  id: z.string().nullish(),
   status: z.string(),
   verificationUri: z.string().nullish(),
   userCode: z.string().nullish(),

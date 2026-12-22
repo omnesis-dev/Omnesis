@@ -49,7 +49,7 @@ async function askToReach(
   name: string,
   address: string | null | undefined,
 ): Promise<boolean | undefined> {
-  if (!ai.asksFirst({ onHost: isOnHost(address) })) return false;
+  if (!ai.needsPermission({ onHost: isOnHost(address) })) return false;
   const agreed = await app.nav.confirm({
     name: "ai-connect-confirm",
     title: `Let your library use ${name}?`,
@@ -616,7 +616,8 @@ class ChatGptScreen extends Screen {
   readonly #work = this.adopt(new Work());
   #flow: LoginFlow | undefined;
   #timer: NodeJS.Timeout | undefined;
-  #ended = false;
+  /** Why the last sign-in came to nothing. */
+  #ended: string | undefined;
 
   constructor(app: App, ai: AiSettings, done?: Connected) {
     super();
@@ -646,12 +647,13 @@ class ChatGptScreen extends Screen {
             }),
       },
       this.#work.card(),
-      this.#ended &&
+      !signedIn &&
+        this.#ended !== undefined &&
         ui.statusCard({
           name: "chatgpt-ended",
           kind: "attention",
           title: "Sign-in didn’t finish",
-          message: "It was cancelled or took too long. Try again.",
+          message: this.#ended,
         }),
       codex?.runtime?.supported === false
         ? ui.statusCard({
@@ -727,7 +729,7 @@ class ChatGptScreen extends Screen {
   }
 
   async #start(): Promise<void> {
-    this.#ended = false;
+    this.#ended = undefined;
     await this.#work.run(
       "start",
       "Omnesis couldn’t start the ChatGPT sign-in. Try again.",
@@ -757,22 +759,32 @@ class ChatGptScreen extends Screen {
   }
 
   async #poll(): Promise<void> {
+    const expected = this.#flow;
+    if (!expected) return;
     let flow: LoginFlow | undefined;
     try {
       flow = await this.#ai.chatGptSignIn();
     } catch {
       // The next check says whether the sign-in went on without an answer to this one.
-      if (!this.disposed && this.#flow) this.#watch();
+      if (!this.disposed && this.#flow === expected) this.#watch();
       return;
     }
-    if (this.disposed || !this.#flow) return;
+    if (this.disposed || this.#flow !== expected) return;
+    if (flow && flow.id !== expected.id) {
+      this.#flow = undefined;
+      this.#ended = `Another sign-in started. Start again to connect ${this.#app.words.thisComputer}.`;
+      this.changed();
+      // The other sign-in may be the one that connects ChatGPT.
+      void this.#ai.load();
+      return;
+    }
     if (flow?.status === "pending") {
       this.#watch();
       return;
     }
     this.#flow = undefined;
     if (flow?.status !== "complete") {
-      this.#ended = true;
+      this.#ended = "It was cancelled or took too long. Try again.";
       this.changed();
       return;
     }

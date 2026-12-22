@@ -89,7 +89,7 @@ export function mcpAddress(relay: RelayStatus, access: Access): string | undefin
 
 const RECHECK_MS = 5_000;
 
-/** The address an assistant signs in at, waited for while it is being set up. */
+/** The address an assistant signs in at, looked for until there is one. */
 export class ConnectAddress extends Model {
   #mcp: string | undefined;
   #access: Access | undefined;
@@ -99,7 +99,7 @@ export class ConnectAddress extends Model {
   constructor(app: App) {
     super();
     this.every(RECHECK_MS, async () => {
-      if (this.#mcp !== undefined || (this.#readiness && !this.waiting)) return;
+      if (this.#mcp !== undefined) return;
       try {
         const [relay, access] = await Promise.all([readRelay(app), readAccess(app.library.api)]);
         if (this.disposed) return;
@@ -110,7 +110,7 @@ export class ConnectAddress extends Model {
           this.#mcp !== undefined
             ? undefined
             : this.#readiness === "ready"
-              ? "Your library’s secure address isn’t available right now. Try again in a moment."
+              ? "Your library’s secure address isn’t available right now. Omnesis keeps trying."
               : problems[this.#readiness];
       } catch (error) {
         if (isAbort(error) || this.disposed) return;

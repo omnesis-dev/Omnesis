@@ -144,14 +144,15 @@ export class CapabilityScreen extends Screen {
 
   #setup(overview: ModelsOverview): UiNode | undefined {
     const setup = setupLine(this.#role, overview, (value) => this.#app.formats.bytes(value));
-    return (
-      setup &&
-      ui.statusCard({
-        name: `model-setup-${this.#role}`,
-        kind: setup.state === "failed" ? "attention" : "working",
-        title: setup.text,
-      })
-    );
+    if (!setup) return undefined;
+    const name = `model-setup-${this.#role}`;
+    return setup.state === "off"
+      ? ui.statusCard({ name, kind: "off", title: "Not set up", message: setup.text })
+      : ui.statusCard({
+          name,
+          kind: setup.state === "failed" ? "attention" : "working",
+          title: setup.text,
+        });
   }
 
   /** How hard the model in use thinks, when it lets the owner choose. */
@@ -499,8 +500,8 @@ export class CapabilityScreen extends Screen {
 
   async #choose(choice: ModelChoice, service: ModelService): Promise<void> {
     if (this.#work.busy) return;
-    const allow = this.#ai.asksFirst(choice);
     if (!(await this.#agrees(choice, service))) return;
+    const allow = this.#ai.needsPermission(choice);
     if (choice.download !== undefined) {
       await this.#work.run(
         choice.id,
@@ -524,15 +525,18 @@ export class CapabilityScreen extends Screen {
     );
   }
 
+  /** The owner learns who receives what before any model outside the library's computer is used. */
   async #agrees(choice: ModelChoice, service: ModelService): Promise<boolean> {
     const { nav } = this.#app;
-    if (this.#ai.asksFirst(choice)) {
+    const again =
+      "Omnesis prepares everything in your library again for this model. Search keeps working while it does.";
+    if (!choice.onHost) {
       return nav.confirm({
         name: `model-role-confirm-${this.#role}`,
         title: `Send information to ${service.name}?`,
         message:
           this.#role === "embedder"
-            ? `${service.name} receives your documents as Omnesis prepares them for search. Other models you chose outside your library’s computer may also receive information.`
+            ? `${service.name} receives your documents as Omnesis prepares them for search. ${again} Other models you chose outside your library’s computer may also receive information.`
             : `${service.name} receives what Omnesis needs for this work. Other models you chose outside your library’s computer may also receive information.`,
         action: `Use ${choice.name}`,
       });
@@ -541,8 +545,7 @@ export class CapabilityScreen extends Screen {
       return nav.confirm({
         name: "model-reindex",
         title: `Use ${choice.name}?`,
-        message:
-          "Omnesis prepares everything in your library again for this model. Search keeps working while it does.",
+        message: again,
         action: `Use ${choice.name}`,
       });
     }

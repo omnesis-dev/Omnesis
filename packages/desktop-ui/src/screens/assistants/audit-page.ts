@@ -13,6 +13,7 @@ import { ExchangeScreen } from "./audit-exchange.js";
 import { AuditFeed, type AuditEntry, type AuditKind } from "./audit-feed.js";
 import { activityText } from "./audit-watch-activity.js";
 import {
+  connectionOf,
   outcomeFilters,
   outcomeStatus,
   passesOutcome,
@@ -282,10 +283,12 @@ export class AuditScreen extends Screen implements ShowsRequests {
     switch (entry.source) {
       case "answer": {
         const { value } = entry;
+        const connection = connectionOf(value.externalAgent);
+        const about = [connection, value.watchFiring && "About a watch that fired"].filter(Boolean);
         return row({
           name: `audit-exchange-${value.taskId}`,
           title: `${entry.agent} asked`,
-          subtitle: `“${value.question}”${value.watchFiring ? "\nAbout a watch that fired" : ""}`,
+          subtitle: [`“${value.question}”`, about.join(" · ")].filter(Boolean).join("\n"),
           status: outcomeStatus(value.outcome),
           onActivate: () => app.nav.push(new ExchangeScreen(app, value)),
         });

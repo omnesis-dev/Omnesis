@@ -99,6 +99,16 @@ function resolveValue(
       available: true,
     };
   }
+  if (value === "apple-speech" || value === "apple-vision") {
+    return {
+      role,
+      kind: "local",
+      catalogId: value,
+      modelPath: "",
+      nativeRuntime: value,
+      available: value === "apple-speech",
+    };
+  }
   if (value === "gone/backend-model") {
     return { role, kind: "unresolved", reason: "Unknown backend" };
   }
@@ -163,6 +173,20 @@ describe("computeRecentModels", () => {
         apply: { type: "activate", catalogId: "northstar-chat-1b.Q4_K_M", catalogRole: "agent" },
       },
     ]);
+  });
+
+  test("offers a runtime built into the gateway's system by its name, only while it can run", () => {
+    const recent = (reference: "transcriber" | "ocr", value: string) =>
+      computeRecentModels({
+        reference,
+        current: {},
+        history: { [reference]: [value] },
+        resolveValue,
+      }).entries;
+    expect(recent("transcriber", "apple-speech")).toMatchObject([
+      { modelName: "Apple Speech", apply: { type: "assign", value: "apple-speech" } },
+    ]);
+    expect(recent("ocr", "apple-vision")).toEqual([]);
   });
 
   test("drops unresolvable history instead of offering a dead button", () => {

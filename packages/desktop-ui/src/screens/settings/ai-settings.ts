@@ -129,17 +129,17 @@ export class AiSettings extends Model {
 
   // Choosing models
 
-  /** Whether choosing this model starts sending information away from the library's computer. */
-  asksFirst(choice: Pick<ModelChoice, "onHost">): boolean {
+  /** Whether this model can only be used once the owner allows services outside the library's computer. */
+  needsPermission(choice: Pick<ModelChoice, "onHost">): boolean {
     return !choice.onHost && this.#overview?.inference.allowRemoteInference !== true;
   }
 
   async use(role: string, choice: ModelChoice): Promise<void> {
-    const allow = this.asksFirst(choice) ? { allowRemoteInference: true } : {};
+    const allow = this.needsPermission(choice) ? { allowRemoteInference: true } : {};
     if (choice.apply.type === "assign") {
       await this.#configure({ ...allow, assignments: { [role]: choice.apply.value } });
     } else {
-      if (!choice.onHost && this.asksFirst(choice)) await this.#configure(allow);
+      if (this.needsPermission(choice)) await this.#configure(allow);
       await this.#api.send("POST", "/admin/models/activate", {
         body: {
           id: choice.apply.catalogId,

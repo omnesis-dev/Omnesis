@@ -535,8 +535,10 @@ export const settings = {
   "settings.models.cap.disable": "Disable",
   "settings.models.cap.useAgentModel": "Use Agent model",
   "settings.models.cap.embedderHint": "Switching the embedder rebuilds the vector index gracefully — search stays live on the current model and switches automatically when the new index is ready. A hard cutover (offered when switching) stops the old model immediately, leaving keyword-only search until the rebuild finishes.",
-  "settings.models.cap.transcriberHint1": "A transcriber is a local Whisper model, or an HTTP backend that serves the OpenAI audio transcription API ({endpoint}): whisper.cpp's {whisperServer}, speaches, vLLM, llama-server or Ollama with a speech model such as Qwen3-ASR, or OpenAI. AssemblyAI is supported through its own API. A chat or embedding model cannot transcribe, whatever server lists it; Omnesis checks a backend before assigning it.",
+  "settings.models.cap.transcriberHint1": "A transcriber is a local Whisper model, Apple Speech on a Mac with macOS 26 or later, or an HTTP backend that serves the OpenAI audio transcription API ({endpoint}): whisper.cpp's {whisperServer}, speaches, vLLM, llama-server or Ollama with a speech model such as Qwen3-ASR, or OpenAI. AssemblyAI is supported through its own API. A chat or embedding model cannot transcribe, whatever server lists it; Omnesis checks a backend before assigning it.",
   "settings.models.cap.transcriberHint2": "Voice notes are transcribed as sources sync. Already-ingested voice notes are {not} re-transcribed automatically; resync a source to reprocess it.",
+  "settings.models.cap.nativeSuggestion": "{name} is built into this Mac and can do this without sending anything out.",
+  "settings.models.nowUses": "{capability} now uses {name}.",
   "settings.models.cap.ocrHint": "Images and scanned PDFs are OCR'd as sources sync. Already-ingested attachments are {not} re-OCR'd automatically; resync a source to reprocess them.",
   "settings.models.cap.notWord": "not",
 
@@ -597,6 +599,8 @@ export const settings = {
 
   "settings.modelCfg.grid.localServer": "Local server",
   "settings.modelCfg.grid.hostedApi": "Hosted API",
+  "settings.modelCfg.grid.nativeSub": "Built into this Mac",
+  "settings.modelCfg.grid.nativeSetup": "Needs setup",
   "settings.modelCfg.grid.localModel": "Local model",
   "settings.modelCfg.grid.localSub": "{models} to run on this machine",
   "settings.modelCfg.grid.configured": "Configured",
@@ -655,6 +659,12 @@ export const settings = {
   "settings.modelCfg.select.noSpeech": "No supported speech models are available.",
   "settings.modelCfg.select.noSuggested": "No suggested models for this capability — search, reveal other models, or type an id below.",
 
+  "settings.modelCfg.native.aboutVision": "Reads text in images and scanned PDFs with the text recognition built into macOS. Runs on this Mac: nothing is sent anywhere and there is no model to download.",
+  "settings.modelCfg.native.aboutSpeech": "Transcribes voice notes with the speech models built into macOS. Audio stays on this Mac. It listens for the first three preferred languages set in macOS, and macOS downloads each language the first time it is needed. For recordings in other languages, use a Whisper model.",
+  "settings.modelCfg.native.use": "Use {name}",
+  "settings.modelCfg.native.macosTooOld": "{name} needs macOS 26 or later on the gateway's Mac.",
+  "settings.modelCfg.native.toolsMissing": "{name} needs Apple's Command Line Tools. Run this in Terminal on the gateway's Mac, then come back:",
+  "settings.modelCfg.native.toolsTooOld": "{name} needs newer Command Line Tools. Update them in System Settings → General → Software Update on the gateway's Mac, then come back.",
   "settings.modelCfg.local.title": "Local models",
   "settings.modelCfg.local.recommended": "Recommended",
   "settings.modelCfg.local.fitWarn": "⚠ fit",

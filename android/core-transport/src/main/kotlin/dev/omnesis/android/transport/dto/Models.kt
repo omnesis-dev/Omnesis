@@ -222,6 +222,24 @@ data class InferenceOverview(
     val allowRemoteInference: Boolean = false,
     /** The TypeSafe endpoint the Decision model would use; absent on older gateways. */
     val typesafe: TypeSafeEndpointStatus? = null,
+    /** Models that ship with the gateway's operating system; empty off macOS and on older gateways. */
+    val nativeRuntimes: List<NativeRuntimeStatus> = emptyList(),
+)
+
+/**
+ * A model that ships with the gateway's operating system (Apple Vision and
+ * Apple Speech on a Mac), runnable or not. [id] is the assignment value that
+ * selects it. [issue] is a code clients translate; [reason] says the same
+ * thing in English, for a code this app does not know.
+ */
+@Serializable
+data class NativeRuntimeStatus(
+    val id: String,
+    val role: String,
+    val name: String,
+    val available: Boolean = false,
+    val issue: String? = null,
+    val reason: String? = null,
 )
 
 /**

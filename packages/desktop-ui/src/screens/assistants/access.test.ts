@@ -180,6 +180,36 @@ describe("an access level", () => {
     });
   });
 
+  it("shares nothing new from an account that is no longer connected", async () => {
+    const rules = [answerRule({ sources: { mode: "allowlist", sourceIds: ["old:kept"] } })];
+    const filter = {
+      sourceId: "old:gone",
+      audience: { accessLevel: "l1", capability: "answer" },
+      rules: [{ action: "share", match: [] }],
+      otherwise: "hide",
+    };
+    access({
+      levels: [
+        level("l1", "Everyday", { rules: [{ ...rules[0], scopePolicies: [filter] }] }),
+        level("l2", "Family"),
+      ],
+      sources: [
+        { id: "notes:one", name: "Notes" },
+        { id: "old:gone", name: "Old mail", available: false },
+        { id: "old:kept", name: "Old notes", available: false },
+      ],
+    });
+    await open();
+    await ui.act("access-level-l1");
+    await ui.act("assistant-access-sources");
+    const shown = (id: string) => ui.get(`assistant-access-sources-${id}`).props;
+    expect(shown("old:gone")).toMatchObject({ value: false, disabled: true });
+    await ui.act("assistant-access-sources-allow-all");
+    expect(shown("notes:one").value).toBe(true);
+    expect(shown("old:gone").value).toBe(false);
+    expect(shown("old:kept").value).toBe(true);
+  });
+
   it("is deleted only while nothing uses it, after asking", async () => {
     library.on("DELETE", `${LEVELS}/l2`, {});
     await open();
@@ -373,6 +403,83 @@ describe("the filter of one account", () => {
         },
       ],
     });
+  });
+
+  describe("that was saved", () => {
+    const person = (value: string) => ({
+      capability: "person",
+      label: "Maya",
+      identifiers: [{ type: "email", value }],
+    });
+    const broken = person("%20maya@example.com");
+    const sound = person("maya@example.com");
+
+    beforeEach(() => {
+      const saved = {
+        sourceId: "mail:two",
+        audience: { accessLevel: "l1", capability: "answer" },
+        rules: [{ action: "share", match: [broken, sound] }],
+        otherwise: "hide",
+      };
+      const rules = [answerRule({ scopePolicies: [saved], filterRevision: 2 })];
+      access({ levels: [level("l1", "Everyday", { rules })] });
+      library.on("GET", BASE, { sourceId: "mail:two", connected: true, fields: [field] });
+      library.on("GET", `${BASE}/options`, { sourceId: "mail:two", items: [] });
+      library.on("POST", `${BASE}/preview`, {
+        sourceId: "mail:two",
+        needsRepair: true,
+        items: [
+          { ref: broken, label: "Maya", unreadableIdentifiers: ["%20maya@example.com"] },
+          { ref: sound, label: "Maya", count: 2 },
+        ],
+      });
+    });
+
+    it("says which entry can’t be checked", async () => {
+      await openFilter();
+      await vi.waitFor(() => expect(ui.find("source-filter-repair")).toBeDefined());
+      const entries = ui.all().filter(({ name }) => name?.startsWith("source-filter-entry-"));
+      expect(entries.map(({ props }) => props.subtitle)).toEqual([
+        "Person\nCouldn’t check %20maya@example.com.",
+        "Person",
+      ]);
+    });
+
+    it("warns that all content includes everything the filter kept back", async () => {
+      await openFilter();
+      expect(ui.find("source-filter-removes")).toBeUndefined();
+      await ui.act("source-filter-mode", "change", "all");
+      expect(ui.get("source-filter-removes").props).toMatchObject({
+        tone: "warning",
+        text: "This removes the saved filter. The entire account will be shared.",
+      });
+    });
+
+    it("asks before a cancel drops changes, and only then", async () => {
+      await openFilter();
+      await ui.act("source-filter-mode", "change", "except");
+      await ui.act("source-filter-cancel");
+      await choose("source-filter-discard", "cancel");
+      expect(ui.page.name).toBe("source-filter");
+      expect(ui.get("source-filter-mode").props.value).toBe("except");
+      await ui.act("source-filter-mode", "change", "only");
+      await ui.act("source-filter-cancel");
+      expect(ui.page.name).toBe("level-sources");
+      await ui.act("assistant-access-sources-filter-mail:two");
+      await ui.act("source-filter-mode", "change", "all");
+      await ui.act("source-filter-cancel");
+      await choose("source-filter-discard", "confirm");
+      expect(ui.page.name).toBe("level-sources");
+      expect(ui.get("assistant-access-sources-filter-mail:two").props.value).toBe("Only 2 items");
+    });
+  });
+
+  it("does not warn about all content where no filter was saved", async () => {
+    library.on("GET", BASE, { sourceId: "mail:two", connected: true, fields: [field] });
+    await openFilter();
+    expect(ui.find("source-filter-removes")).toBeUndefined();
+    await ui.act("source-filter-cancel");
+    expect(ui.page.name).toBe("level-sources");
   });
 
   it("offers to read an account again when its filters need it, after asking", async () => {

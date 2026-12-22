@@ -345,6 +345,8 @@ public struct InferenceOverview: Decodable, Equatable, Sendable {
     public let allowRemoteInference: Bool?
     /// Where the built-in TypeSafe slot sends requests.
     public let typesafe: TypeSafeEndpointStatus?
+    /// Models that ship with the gateway's operating system. Absent off macOS and on older gateways.
+    public let nativeRuntimes: [NativeRuntimeStatus]?
 
     public init(
         backends: [String: BackendStatus],
@@ -352,7 +354,8 @@ public struct InferenceOverview: Decodable, Equatable, Sendable {
         assignments: [String: ResolvedAssignment],
         health: ModelHealth? = nil,
         allowRemoteInference: Bool? = nil,
-        typesafe: TypeSafeEndpointStatus? = nil
+        typesafe: TypeSafeEndpointStatus? = nil,
+        nativeRuntimes: [NativeRuntimeStatus]? = nil
     ) {
         self.backends = backends
         self.codex = codex
@@ -360,6 +363,7 @@ public struct InferenceOverview: Decodable, Equatable, Sendable {
         self.health = health
         self.allowRemoteInference = allowRemoteInference
         self.typesafe = typesafe
+        self.nativeRuntimes = nativeRuntimes
     }
 }
 
@@ -560,6 +564,8 @@ public struct ResolvedAssignment: Decodable, Equatable, Sendable {
     public let preset: String?
     public let onHost: Bool?
     public let hasApiKey: Bool?
+    /// Set when the assignment is a runtime built into the gateway host, such as `apple-speech`.
+    public let nativeRuntime: String?
 
     public init(
         kind: String,
@@ -569,7 +575,8 @@ public struct ResolvedAssignment: Decodable, Equatable, Sendable {
         backendKey: String? = nil,
         preset: String? = nil,
         onHost: Bool? = nil,
-        hasApiKey: Bool? = nil
+        hasApiKey: Bool? = nil,
+        nativeRuntime: String? = nil
     ) {
         self.kind = kind
         self.available = available
@@ -579,6 +586,7 @@ public struct ResolvedAssignment: Decodable, Equatable, Sendable {
         self.preset = preset
         self.onHost = onHost
         self.hasApiKey = hasApiKey
+        self.nativeRuntime = nativeRuntime
     }
 }
 

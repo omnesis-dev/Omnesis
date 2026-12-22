@@ -250,6 +250,34 @@ interface ResolvedBase {
  */
 export type OcrNativeRuntime = "apple-vision" | "tesseract" | "gguf";
 
+/**
+ * A built-in speech-to-text runtime that needs no model file from Omnesis:
+ *   - `apple-speech` — Apple's on-device speech models (macOS 26 or later).
+ *     macOS downloads and owns the language models.
+ * Selected by a bare assignment string, like {@link OcrNativeRuntime}.
+ */
+export type TranscriberNativeRuntime = "apple-speech";
+
+export type NativeRuntime = OcrNativeRuntime | TranscriberNativeRuntime;
+
+/** Why a runtime that ships with macOS cannot run on this Mac yet. */
+export type NativeRuntimeIssue = "macos-too-old" | "tools-missing" | "tools-too-old";
+
+/**
+ * A runtime that ships with the gateway's operating system, as the model
+ * picker offers it. `issue` is a code clients translate; `reason` is the same
+ * thing in English for logs and terminals.
+ */
+export interface NativeRuntimeStatus {
+  /** The assignment value that selects it. */
+  id: NativeRuntime;
+  role: CapabilityRole;
+  name: string;
+  available: boolean;
+  issue?: NativeRuntimeIssue;
+  reason?: string;
+}
+
 export interface ResolvedLocal extends ResolvedBase {
   kind: "local";
   catalogId: string;
@@ -259,10 +287,10 @@ export interface ResolvedLocal extends ResolvedBase {
   available: boolean;
   reason?: string;
   /**
-   * Set when this resolves to a built-in OCR runtime rather than a catalog
-   * GGUF model (`modelPath` is then empty). The OCR loader dispatches on it.
+   * Set when this resolves to a built-in runtime rather than a catalog model
+   * (`modelPath` is then empty). The role's loader dispatches on it.
    */
-  nativeRuntime?: OcrNativeRuntime;
+  nativeRuntime?: NativeRuntime;
 }
 
 export interface ResolvedHttp extends ResolvedBase {
@@ -789,6 +817,12 @@ export interface InferenceOverview {
    * TypeSafe Jev. Absent on gateways that predate chat-model decisions.
    */
   decisionChatModels?: boolean;
+  /**
+   * Runtimes the gateway's operating system provides (Apple Vision and Apple
+   * Speech on a Mac), runnable or not. Absent off macOS and on gateways that
+   * predate them.
+   */
+  nativeRuntimes?: NativeRuntimeStatus[];
   assignments: Record<CapabilityRole, ResolvedAssignment>;
 }
 

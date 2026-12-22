@@ -218,6 +218,12 @@ begin
   Result := LibraryRan and NothingWasOpen;
 end;
 
+{ The last page would stay behind the window that the update has opened again. }
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = wpFinished) and not NothingWasOpen;
+end;
+
 { Starts again what an update that did not happen has stopped. }
 procedure Reopen(Folder: String);
 var
