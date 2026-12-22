@@ -131,7 +131,7 @@ describe("access away from home", () => {
 
   it("does not call a connection good before its address was checked", async () => {
     tests.library.on("GET", "/admin/cloud-relay", relay);
-    const waiting = await tests.open();
+    const waiting = await tests.open("general", { ...home, remoteRoute: undefined });
     await waiting.ui.act("settings-connection");
     expect(waiting.ui.get("connection-status").props.kind).toBe("working");
     const ready = await tests.open("general", { ...home, remoteRoute: { state: "ready" } });
