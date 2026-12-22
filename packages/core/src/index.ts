@@ -14,6 +14,8 @@
 // roots before anything it imports can open a socket.
 import "./tls-distrust.js";
 export {
+  readWindowsDirectoryFlags,
+  type WindowsDirectoryFlags,
   ProcessOutput,
   PROCESS_OUTPUT_CHUNK_BYTES,
   type ProcessOutputConsumer,
