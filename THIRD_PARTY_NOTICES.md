@@ -500,11 +500,8 @@ are the encrypted HTTP body protocol `ehbp`, `hpke` and `@panva/hpke-noble`
 (MIT), the `@noble/*` cryptography libraries (`ciphers`, `curves`, `hashes`,
 `post-quantum`, MIT), the Sigstore and TUF verifiers
 `@freedomofpress/sigstore-browser` and `@freedomofpress/tuf-browser` (MIT) with
-`@freedomofpress/crypto-browser` (Apache-2.0), and, because the SDK also offers
-OpenAI and AI SDK clients, `openai`, `@ai-sdk/openai-compatible`,
-`@ai-sdk/provider`, `@ai-sdk/provider-utils` and `@workflow/serde` (Apache-2.0)
-with `@standard-schema/spec`, `eventsource-parser` and `@types/ws` (MIT) and
-`json-schema` (AFL-2.1 OR BSD-3-Clause).
+`@freedomofpress/crypto-browser` (Apache-2.0), and the WebSocket library `ws`
+with its types `@types/ws` (MIT).
 
 Notes on the non-normalized rows: the two `Apache 2.0` entries (`usearch`,
 `qrcode-terminal`) are Apache-2.0; the three bare `BSD` entries (`duck`,

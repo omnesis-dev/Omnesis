@@ -326,11 +326,10 @@ function HttpBackendRow({ backendKey: key, status, overview, testButton, onChang
 }
 
 const ATTESTATION_STEP_KEYS = {
-  fetchDigest: "settings.models.enclave.fetchDigest",
-  verifyCode: "settings.models.enclave.verifyCode",
-  verifyEnclave: "settings.models.enclave.verifyEnclave",
-  compareMeasurements: "settings.models.enclave.compareMeasurements",
-  verifyCertificate: "settings.models.enclave.verifyCertificate",
+  envelope: "settings.models.enclave.envelope",
+  provenance: "settings.models.enclave.provenance",
+  quote: "settings.models.enclave.quote",
+  policy: "settings.models.enclave.policy",
 };
 
 const shortHash = (value) => (value && value.length > 20 ? `${value.slice(0, 12)}…${value.slice(-8)}` : value);
