@@ -133,6 +133,10 @@
     {
       "reason": "A background service that the owner has to allow is a macOS rule; elsewhere the library page says when Omnesis is not running.",
       "controls": ["background-retry-connection"]
+    },
+    {
+      "reason": "macOS asks before an application may look for devices on the local network; Linux and Windows have no such permission to repair.",
+      "controls": ["nearby-privacy-settings"]
     }
   ]
 }
