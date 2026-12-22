@@ -82,6 +82,8 @@ const REBUILT_TABLES = new Set([
   "chunks_fts_retired_idx",
   "lexical_index_state",
   "vector_changes",
+  "vector_codes",
+  "vector_codes_pending",
 ]);
 
 // These tables contain bearer material or active delivery claims and may never

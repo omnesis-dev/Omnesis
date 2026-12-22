@@ -281,6 +281,7 @@ function makeDeps(overrides: Partial<IndexerLifecycleDeps> = {}): {
     reindexMissingIntervalMs: 3000,
     embedConcurrency: 2,
     indexerPageSize: 50,
+    compactRerank: { enabled: false, readers: 4 },
     indexerBetweenPageSleepMs: 0,
     indexerCatchUp: { enabled: true, maxPageSize: 1000, minSleepMs: 0 },
     reindexMissingAtBoot: false,

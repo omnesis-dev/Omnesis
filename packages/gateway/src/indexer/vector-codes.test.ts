@@ -9,10 +9,16 @@ import { closeTempDb } from "../search/test-utils.js";
 import {
   createIndexDatabase,
   deleteChunksByDocument,
+  openIndexDb,
   upsertChunks,
   type ChunkUpsertInput,
 } from "./db.js";
-import { clearVectorCodes, encodeVector, vectorCodesStep } from "./vector-codes.js";
+import {
+  clearVectorCodes,
+  encodeVector,
+  vectorCodesStep,
+  walBacklogPages,
+} from "./vector-codes.js";
 import type Database from "better-sqlite3";
 
 const DIM = 16;
@@ -155,6 +161,24 @@ describe("compact vector codes", () => {
     run();
     expectCodesMatchVectors();
     expect(codeCount()).toBe(2);
+  });
+
+  test("a read that holds the write-ahead log shows as backlog until it ends", () => {
+    upsertChunks(
+      db,
+      Array.from({ length: 1_500 }, (_, n) => chunk(`doc-${n}`, vector(n))),
+    );
+    db.pragma("wal_checkpoint(PASSIVE)");
+    expect(walBacklogPages(db)).toBe(0);
+    const reader = openIndexDb(db.name, { readonly: true });
+    reader.exec("BEGIN");
+    reader.prepare("SELECT count(*) FROM chunks").get();
+    run(true, 500);
+    expect(walBacklogPages(db)).toBeGreaterThan(0);
+    reader.exec("COMMIT");
+    reader.close();
+    db.pragma("wal_checkpoint(PASSIVE)");
+    expect(walBacklogPages(db)).toBe(0);
   });
 
   test("turned off, the codes stop being readable at once and are then removed", () => {

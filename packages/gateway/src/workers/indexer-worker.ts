@@ -85,7 +85,7 @@ import {
   readLexicalIndexState,
   switchLexicalIndex,
 } from "../indexer/lexical-index-store.js";
-import { vectorCodesStep, type VectorCodesStep } from "../indexer/vector-codes.js";
+import { vectorCodesStep, walBacklogPages, type VectorCodesStep } from "../indexer/vector-codes.js";
 import { computeRatePerSec, type IndexRateSample } from "./indexer-rate.js";
 import { shouldRunIndexCycle } from "./indexer-disk-guard.js";
 import { applyPendingPurges } from "./pending-source-purges.js";
@@ -1552,6 +1552,13 @@ const VECTOR_CODES_BATCH = 500;
 const VECTOR_CODES_PAUSE_MS = 50;
 /** Pause between batches while a user request is in flight. */
 const VECTOR_CODES_BUSY_PAUSE_MS = 500;
+/**
+ * With this much of the write-ahead log waiting (64 MB of 4 KB pages), a long
+ * read is holding it: batches slow down rather than stop, because a commit is
+ * also what has SQLite copy the log once the read ends.
+ */
+const VECTOR_CODES_WAL_PAGES = 16_384;
+const VECTOR_CODES_WAL_PAUSE_MS = 10_000;
 /** Check for changed vectors this often once every code is written. */
 const VECTOR_CODES_IDLE_MS = 5_000;
 
@@ -1595,6 +1602,9 @@ async function runVectorCodesTick(): Promise<number> {
   if (step === "idle") return state?.vectorCodes ? VECTOR_CODES_IDLE_MS : LEXICAL_IDLE_MS;
   if (step !== "filled-batch" && step !== "deleted-batch") {
     log("info", "indexer-worker", `compact vector codes: ${step}`);
+  }
+  if (state && !state.shuttingDown && walBacklogPages(state.indexDb) > VECTOR_CODES_WAL_PAGES) {
+    return VECTOR_CODES_WAL_PAUSE_MS;
   }
   return userActive ? VECTOR_CODES_BUSY_PAUSE_MS : VECTOR_CODES_PAUSE_MS;
 }

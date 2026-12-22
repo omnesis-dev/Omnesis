@@ -96,6 +96,16 @@ export function vectorCodesStep(
 }
 
 /**
+ * Pages of the write-ahead log SQLite has not copied into the database yet. A
+ * long read holds them there, and until it ends every batch makes the file
+ * longer, so the indexer slows down when there are many. Only reads the count.
+ */
+export function walBacklogPages(db: Db): number {
+  const [state] = db.pragma("wal_checkpoint(NOOP)") as Array<{ log: number; checkpointed: number }>;
+  return state && state.log > 0 ? state.log - state.checkpointed : 0;
+}
+
+/**
  * Drop every code before a statement that rewrites every vector, so its
  * per-row triggers find nothing to delete. Call it inside that transaction.
  */
