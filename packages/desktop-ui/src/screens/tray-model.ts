@@ -1,17 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { LibraryStatus } from "./library-status.js";
 import type { Formats } from "../app/formats.js";
 import type { Words } from "../app/words.js";
 import type { MenuItem, StatusKind } from "../protocol/shapes.js";
-
-/** The library's state in two or three words. */
-export interface LibraryStatus {
-  readonly kind: StatusKind;
-  readonly label: string;
-  /** What the owner has to do, when the library waits for that. */
-  readonly attention?: string;
-}
 
 export interface TrayFacts {
   readonly library: LibraryStatus;

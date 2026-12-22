@@ -34,6 +34,20 @@ export const notification = shape("Notification", {
   urgent: optional(boolean),
 });
 
+/** What decides whether this computer can be relied on while its owner is away. */
+export const computerState = shape("ComputerState", {
+  openAtLogin: optional(
+    boolean,
+    "Whether the application starts when the owner signs in. Absent when the system does not say.",
+  ),
+  portable: optional(boolean, "Runs from a battery, so closing it is expected."),
+  sleeps: optional(
+    boolean,
+    "Goes to sleep by itself while plugged in. Absent when the system does not say.",
+  ),
+});
+export type ComputerState = ShapeOf<(typeof computerState)["fields"]>;
+
 /** What the shared code asks the application to do with the operating system. */
 export const hostCalls = {
   openUrl: call({
@@ -104,6 +118,16 @@ export const hostCalls = {
   setOpenAtLogin: call({
     doc: "Start the application in the background when the owner signs in.",
     params: { enabled: required(boolean) },
+    result: null,
+  }),
+  readComputer: call({
+    doc: "Read the power and sign-in settings that decide whether Omnesis keeps running.",
+    params: {},
+    result: computerState,
+  }),
+  openSystemSettings: call({
+    doc: "Open the system's own settings at the page for power and sleep, or for apps at sign-in.",
+    params: { page: required(oneOf("SystemSettingsPage", "power", "startup")) },
     result: null,
   }),
   startRecording: call({ doc: "Record from the microphone.", params: {}, result: null }),

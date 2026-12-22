@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { Screen } from "../../app/navigator.js";
+import { usesLibraryOnly } from "../../app/lifecycle.js";
+import { loadProviderLogo, providerIcon } from "../../library/provider-logo.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { showAddSource, showSettings } from "../links.js";
+import { placeTitles } from "../titles.js";
+import { Chat, type ModelInfo, type Origin } from "./chat.js";
+import { composerView } from "./composer-view.js";
+import { sourcesView } from "./sources-view.js";
+import { documents, researchView, TurnsView } from "./turns-view.js";
+import type { App } from "../../app/app.js";
+import type { Evidence } from "./evidence.js";
+
+const CONFIDENTIAL_GREEN = "#3FA66B";
+
+const TASK_STATES: Readonly<Record<string, string>> = {
+  open: "Open",
+  snoozed: "Snoozed",
+  done: "Done",
+  dismissed: "Dismissed",
+};
+
+/** "Claude Sonnet (Anthropic API)" reads as "Claude Sonnet". */
+const withoutQualifier = (name: string): string => name.split("(", 1)[0]!.trim() || name;
+
+/** "ChatGPT · gpt-5": the service and the model that answer. */
+const modelLine = ({ providerLabel, modelName }: ModelInfo): string => {
+  const service = withoutQualifier(providerLabel);
+  const provider = service.toLowerCase().startsWith("codex") ? "ChatGPT" : service;
+  return [provider, withoutQualifier(modelName)].filter(Boolean).join(" · ");
+};
+
+/** Ask: a new conversation, or a stored one. */
+export class AskScreen extends Screen {
+  readonly #app: App;
+  readonly #chat: Chat;
+  readonly #turns: TurnsView;
+  #sourcesOpen = false;
+  #sources: { readonly evidence: readonly Evidence[]; readonly node: UiNode } | undefined;
+
+  constructor(app: App, conversation?: string, question?: string) {
+    super();
+    this.#app = app;
+    this.#chat = this.adopt(new Chat(app, conversation, question));
+    this.#turns = new TurnsView(
+      app,
+      {
+        edit: (text) => this.#chat.edit(text),
+        askAgain: (text) => app.run(this.#chat.send(text)),
+        showSources: () => this.#showSources(true),
+      },
+      () => this.changed(),
+    );
+    this.own(() => this.#turns.dispose());
+    this.own(
+      app.library.catalog.subscribe(() => {
+        this.#turns.reset();
+        this.#sources = undefined;
+      }),
+    );
+    let provider: string | undefined;
+    const followModel = (): void => {
+      const next = this.#chat.model?.providerId;
+      if (next === undefined || next === provider) return;
+      provider = next;
+      void loadProviderLogo(app, next).then(() => this.changed());
+    };
+    this.own(this.#chat.subscribe(followModel));
+    followModel();
+  }
+
+  override shown(): void {
+    this.#chat.present();
+  }
+
+  render(): UiNode {
+    const chat = this.#chat;
+    const { transcript } = chat;
+    const talking =
+      chat.opening ||
+      transcript.turns.length > 0 ||
+      chat.origin !== undefined ||
+      (chat.held !== undefined && !chat.needsModel);
+    return ui.page(
+      {
+        title: placeTitles.ask.title,
+        width: "full",
+        scrolls: false,
+        actions: ui.button({
+          name: "chat-new",
+          title: "New Conversation",
+          symbol: "edit",
+          style: "flat",
+          iconOnly: true,
+          onActivate: () => this.#app.show("ask"),
+        }),
+        footer: talking && !chat.missing && this.#footer(),
+      },
+      chat.missing ? this.#missing() : talking ? this.#conversation() : this.#start(),
+    );
+  }
+
+  #missing(): UiNode {
+    return ui.empty(
+      {
+        title: "This conversation is no longer in your library",
+        message: "It may have been deleted on another device.",
+        symbol: "chat",
+      },
+      this.#startNew(),
+    );
+  }
+
+  #startNew(): UiNode {
+    return ui.button({
+      name: "chat-start-new",
+      title: "Start a New Conversation",
+      style: "suggested",
+      onActivate: () => this.#app.show("ask"),
+    });
+  }
+
+  /** The page of a conversation that has not begun. */
+  #start(): UiNode {
+    const chat = this.#chat;
+    if (chat.needsModel) {
+      return ui.stack(
+        { key: "no-model", justify: "center", gap: "loose" },
+        ui.empty(
+          {
+            name: "chat-empty-title",
+            title: "Choose an AI model to get answers",
+            message:
+              "Omnesis uses an AI model to answer questions about your information. Until you choose one, you can still search your library and read past conversations.",
+            symbol: "model",
+          },
+          this.#chooseModel(),
+        ),
+        this.#notice(),
+        composerView(this.#app, chat),
+      );
+    }
+    return ui.landing(
+      {
+        name: "chat-empty-title",
+        title: "Ask Omnesis about your library",
+        ...this.#sourceHint(),
+        caption: this.#model(false),
+      },
+      this.#addSource(),
+      this.#notice(),
+      composerView(this.#app, chat),
+    );
+  }
+
+  get #withoutSources(): boolean {
+    return this.#app.library.sources?.length === 0;
+  }
+
+  get #useOnly(): boolean {
+    const { state } = this.#app.session;
+    return state !== undefined && usesLibraryOnly(state);
+  }
+
+  #sourceHint(): { message?: string } {
+    if (!this.#withoutSources) return {};
+    return {
+      message: this.#useOnly
+        ? `Add sources on the computer that keeps your library, or choose to collect from ${this.#app.words.thisComputer} too.`
+        : "Add your first source to give Omnesis information to search. Your originals stay where they are.",
+    };
+  }
+
+  #addSource(): Children {
+    if (!this.#withoutSources) return undefined;
+    const useOnly = this.#useOnly;
+    return ui.button({
+      name: "library-source-setup",
+      title: useOnly
+        ? this.#app.hello.platform === "windows"
+          ? "Collect from This PC"
+          : "Collect from This Computer"
+        : "Add a Source",
+      style: "suggested",
+      onActivate: () => {
+        if (useOnly) showSettings(this.#app, "general");
+        else showAddSource(this.#app);
+      },
+    });
+  }
+
+  #chooseModel(): UiNode {
+    return ui.button({
+      name: "chat-setup-model",
+      title: "Choose a Model",
+      style: "suggested",
+      onActivate: () => showSettings(this.#app, "ai"),
+    });
+  }
+
+  #conversation(): UiNode {
+    const chat = this.#chat;
+    const { transcript } = chat;
+    const evidence = transcript.evidence.items;
+    const { researchers, plan } = transcript;
+    return ui.split(
+      {
+        key: `conversation-${chat.key}`,
+        ratio: 0.66,
+        secondaryTitle: "Sources",
+        secondaryOpen: this.#sourcesOpen,
+        onToggle: (open) => this.#showSources(open),
+        secondary: evidence.length > 0 && this.#evidence(evidence),
+      },
+      chat.opening
+        ? ui.skeleton({ name: "chat-history-loading", shape: "conversation" })
+        : ui.transcript(
+            {
+              name: "chat-transcript",
+              conversation: chat.key,
+              ...(chat.hasOlder ? { onReachStart: () => void chat.loadOlder() } : {}),
+            },
+            chat.hasOlder &&
+              ui.progress({ key: "earlier-messages", label: "Loading earlier messages" }),
+            chat.origin && this.#origin(chat.origin),
+            this.#turns.draw(
+              transcript.turns,
+              transcript.waiting,
+              researchers.length > 0,
+              chat.canSend && !chat.busy,
+            ),
+            chat.held && ui.userMessage({ key: chat.held.id, text: chat.held.text, pending: true }),
+            plan.length > 0 &&
+              ui.group(
+                {
+                  name: "chat-plan",
+                  title: `Plan · ${plan.filter(({ status }) => status === "done").length} of ${plan.length} done`,
+                },
+                ui.steps({
+                  items: plan.map(({ id, label, status }) => ({
+                    id,
+                    title: label,
+                    state:
+                      status === "done" ? "done" : status === "in_progress" ? "active" : "pending",
+                  })),
+                }),
+              ),
+            researchers.length > 0 && researchView(this.#app, researchers),
+          ),
+    );
+  }
+
+  #evidence(evidence: readonly Evidence[]): UiNode {
+    if (this.#sources?.evidence !== evidence) {
+      this.#sources = { evidence, node: sourcesView(this.#app, evidence) };
+    }
+    return this.#sources.node;
+  }
+
+  #showSources(open: boolean): void {
+    this.#sourcesOpen = open;
+    this.changed();
+  }
+
+  #footer(): Children {
+    return [this.#notice(), composerView(this.#app, this.#chat), this.#model(true)];
+  }
+
+  /** One plain sentence about the state of the conversation, when there is something to say. */
+  #notice(): Children {
+    const chat = this.#chat;
+    if (chat.terminal) {
+      return ui.statusCard({
+        key: "notice-ended",
+        kind: "info",
+        title:
+          chat.terminal === "tooLong"
+            ? "This conversation no longer fits in the selected model’s context window. Start a new conversation to continue."
+            : "This conversation can’t continue. Start a new conversation to keep asking.",
+        actions: this.#startNew(),
+      });
+    }
+    if (chat.held && (chat.needsModel || chat.failure)) {
+      return ui.statusCard({
+        name: "chat-held-question",
+        kind: "info",
+        title: "Omnesis will send your question as soon as an AI model can answer it.",
+        message: chat.held.text,
+        actions: ui.button({
+          name: "chat-held-edit",
+          title: "Edit",
+          onActivate: () => chat.release(),
+        }),
+      });
+    }
+    if (chat.needsModel && chat.conversation !== undefined && !chat.opening) {
+      return ui.statusCard({
+        key: "notice-model",
+        kind: "info",
+        title: "Choose an AI model to keep asking. You can still read this conversation.",
+        actions: this.#chooseModel(),
+      });
+    }
+    return (
+      chat.failure !== undefined &&
+      ui.statusCard({
+        name: "chat-notice",
+        kind: "attention",
+        title: chat.failure,
+        ...(chat.canDismissFailure ? { onClose: () => chat.dismissFailure() } : {}),
+      })
+    );
+  }
+
+  /** Which model answers. Stored answers do not say who wrote them, so there it is the next one. */
+  #model(next: boolean): Children {
+    const { model, usable } = this.#chat;
+    if (!model || !usable) return undefined;
+    const line = modelLine(model);
+    return ui.stack(
+      {
+        name: "chat-model",
+        direction: "horizontal",
+        gap: "tight",
+        align: "center",
+        justify: "center",
+      },
+      ui.icon({ icon: providerIcon(this.#app, model.providerId), size: 12 }),
+      ui.text({ text: next ? `Next answer: ${line}` : line, style: "caption", tone: "tertiary" }),
+      model.confidential === true &&
+        ui.icon({
+          key: "confidential",
+          icon: { symbol: "shield", color: CONFIDENTIAL_GREEN },
+          size: 12,
+          description:
+            "Your questions reach this model only encrypted, inside verified secure hardware.",
+        }),
+    );
+  }
+
+  /** What the conversation was started from. */
+  #origin(origin: Origin): Children {
+    const { watch, task } = origin;
+    if (origin.kind === "watch_firing" && watch) {
+      const noticed = this.#app.formats.dateTime(watch.firedAt);
+      return this.#originCard(
+        "Watch",
+        "eye",
+        watch.name,
+        `${watch.condition} · Noticed ${noticed}`,
+      );
+    }
+    if (origin.kind === "task" && task) {
+      const details = [
+        TASK_STATES[task.state] ?? task.state,
+        task.due && `Due ${task.due}`,
+        task.sourceCount && documents(task.sourceCount),
+      ];
+      return this.#originCard("Task", "checklist", task.title, details.filter(Boolean).join(" · "));
+    }
+    return (
+      origin.kind === "daily_brief" &&
+      this.#originCard(
+        "Morning brief",
+        "calendar",
+        "Your morning brief",
+        "Reply to ask about anything in it.",
+      )
+    );
+  }
+
+  #originCard(
+    kind: string,
+    symbol: "eye" | "checklist" | "calendar",
+    title: string,
+    detail: string,
+  ): UiNode {
+    return ui.card(
+      { name: "chat-origin", padded: true },
+      ui.stack(
+        { direction: "horizontal" },
+        ui.icon({ icon: { symbol, badge: true } }),
+        ui.stack(
+          { gap: "tight" },
+          ui.text({ text: kind, style: "caption", tone: "tertiary" }),
+          ui.text({ text: title, style: "heading", maxLines: 2 }),
+          ui.text({ text: detail, tone: "secondary", maxLines: 3 }),
+        ),
+      ),
+    );
+  }
+}
