@@ -171,6 +171,14 @@ internal sealed class StatusMark
     public void KeepWhole(bool whole) =>
         label.SetEllipsize(whole ? Pango.EllipsizeMode.None : Pango.EllipsizeMode.End);
 
+    /// <summary>Lets the words take a second line where one is too short for them.</summary>
+    public void AllowTwoLines()
+    {
+        label.SetWrap(true);
+        label.SetLines(2);
+        label.SetXalign(0);
+    }
+
     public void Show(Status? status)
     {
         Widget.SetVisible(status is not null);

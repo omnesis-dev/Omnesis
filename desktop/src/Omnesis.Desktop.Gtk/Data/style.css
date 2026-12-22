@@ -305,7 +305,7 @@ row.omn-destructive .omn-icon-badge {
 .omn-badge,
 .omn-capsule {
   background: @palette_selected;
-  border-radius: 99px;
+  border-radius: 12px;
   font-size: 0.82em;
   font-weight: 600;
   padding: 2px 8px;

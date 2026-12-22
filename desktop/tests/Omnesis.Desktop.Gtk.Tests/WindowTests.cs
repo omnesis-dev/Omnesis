@@ -241,12 +241,16 @@ public sealed class WindowTests
                "props":{"title":"Every privacy policy there is"}},
               {"op":"create","node":3,"kind":"button","parent":1,"slot":"actions","index":1,"events":["activate"],
                "props":{"title":"Connect another assistant…"}},
+              {"op":"create","node":5,"kind":"statusCard","parent":1,"slot":"banner","index":0,
+               "props":{"kind":"attention","title":"A device is asking to use your library."}},
+              {"op":"create","node":6,"kind":"button","parent":5,"slot":"actions","index":0,"events":["activate"],
+               "props":{"title":"Review the device"}},
               {"op":"create","node":4,"kind":"text","parent":1,"slot":"footer","index":0,
                "props":{"text":"What is written below a narrow page wraps, and every line of it is shown."}}
             ]
             """)!.AsArray(), 0);
         Run();
-        string[] titles = ["Every privacy policy there is", "Connect another assistant…"];
+        string[] titles = ["Every privacy policy there is", "Connect another assistant…", "Review the device"];
         foreach (Gtk.Label label in All(kit.Window).OfType<Gtk.Label>().Where(label => titles.Contains(label.GetText())))
         {
             Assert.False(label.GetLayout().IsEllipsized());
@@ -254,6 +258,33 @@ public sealed class WindowTests
             Assert.InRange(bounds.GetY() + bounds.GetHeight(), 0, kit.Window.GetHeight());
         }
 
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void StateOfARowIsReadWholeInANarrowTable()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = true;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"table","parent":0,"slot":"children","index":0,"events":["activate"],
+               "props":{"label":"Sources",
+                "columns":[{"id":"source","title":"Source","weight":3,"priority":0},
+                           {"id":"state","title":"State","weight":2,"priority":0}],
+                "rows":[{"id":"files","cells":[
+                  {"text":"Local Files on this computer","icon":{"symbol":"computer"}},
+                  {"status":{"kind":"attention","label":"Needs reconnecting"}}]}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Label state = Assert.Single(All(kit.Window).OfType<Gtk.Label>(), label => label.GetText() == "Needs reconnecting");
+        Assert.Equal(2, state.GetLayout().GetLineCount());
+        Assert.False(state.GetLayout().IsEllipsized());
         kit.Window.Destroy();
     }
 
