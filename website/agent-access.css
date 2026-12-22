@@ -21,29 +21,7 @@
     font-size: 16px;
     line-height: 1.5;
     max-width: 810px;
-  }
-  .trace,
-  .example-note {
-    font-size: 14px;
-    color: var(--sub);
-    margin-block: 14px;
-    line-height: 1.5;
-  }
-  .example-note {
-    border-top: 1px solid var(--border);
-    padding-top: 10px;
-    margin-bottom: 0;
-  }
-  .touch-hint {
-    display: none;
-  }
-  @media (hover: none) {
-    .pointer-hint {
-      display: none;
-    }
-    .touch-hint {
-      display: inline;
-    }
+    padding-bottom: 36px;
   }
   .journeys {
     display: grid;
@@ -515,10 +493,6 @@
       grid-template-columns: 1fr 1fr;
       gap: 10px;
     }
-    .inbox small {
-      grid-column: 1/-1;
-      margin: 0;
-    }
     .box + .box {
       margin-top: 0;
     }
@@ -602,19 +576,16 @@
     }
   }
   .trace-result {
+    position: absolute;
+    margin-top: -29px;
     color: var(--text-primary);
     font-size: 14px;
     line-height: 1.5;
-  }
-  .trace-result:not(:empty) {
-    margin-block: 14px;
-  }
-  .trace:has(+ .trace-result:not(:empty, [hidden])) {
-    display: none;
+    pointer-events: none;
   }
   @media (max-width: 940px) {
-    .trace:has(+ .trace-result:not(:empty)) {
-      display: block;
+    .section-subtitle {
+      padding-bottom: 20px;
     }
     .trace-result:not(:empty) {
       position: fixed;
@@ -626,7 +597,6 @@
       border-radius: 8px;
       padding: 10px;
       margin: 0;
-      pointer-events: none;
     }
   }
 }
