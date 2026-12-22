@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import type { App } from "../../app/app.js";
+import type { DeviceRow, SourceRow } from "../../library/library.js";
+import type { Icon } from "../../protocol/shapes.js";
+
+type Named = Pick<SourceRow, "type" | "accountId">;
+
+export const sourceName = (app: App, source: Named): string =>
+  app.library.catalog.name(source.type, source.accountId);
+
+export const sourceIcon = (app: App, source: Named): Icon =>
+  app.library.catalog.icon(app.runtime, source.type, source.accountId);
+
+/** The account in the owner's words, or nothing when the name already says it all. */
+export function accountLabel(app: App, source: SourceRow): string | undefined {
+  const { accountId, type } = source;
+  const name = sourceName(app, source);
+  const label = source.account?.label?.trim();
+  if (label && label !== name) {
+    const twins = (app.library.sources ?? []).filter(
+      (other) =>
+        other.type === type && other.id !== source.id && other.account?.label?.trim() === label,
+    );
+    return twins.length > 0 && accountId !== label ? `${label} · ${accountId}` : label;
+  }
+  return ["local", "default", type, name].includes(accountId) ? undefined : accountId;
+}
+
+/** This computer as the library knows it, when it collects. */
+export const thisCollector = (app: App): string | undefined =>
+  app.library.api.connection.collectorDeviceId;
+
+export function deviceName(app: App, id: string, source?: SourceRow): string {
+  if (id === thisCollector(app)) return app.words.ThisComputer;
+  const device = app.library.devices?.find((row) => row.id === id);
+  const archived = source?.archivedDevices?.find(({ deviceId }) => deviceId === id);
+  return device?.name ?? archived?.name ?? "Another computer";
+}
+
+/** In the middle of a sentence. */
+export const deviceInSentence = (app: App, id: string): string =>
+  id === thisCollector(app) ? app.words.thisComputer : deviceName(app, id);
+
+export const canCollect = (device: DeviceRow | undefined): boolean =>
+  device !== undefined && device.revokedAt == null && device.needsPairing !== true;
+
+/** "1 document", "3,204 messages". */
+export function amount(app: App, count: number, unit: string | null | undefined): string {
+  const plural = unit?.trim() || "items";
+  const singular = /ies$/.test(plural)
+    ? plural.replace(/ies$/, "y")
+    : /(?:sses|xes|ches|shes)$/.test(plural)
+      ? plural.replace(/es$/, "")
+      : plural.replace(/s$/, "");
+  return `${app.formats.number(count)} ${count === 1 ? singular : plural}`;
+}
