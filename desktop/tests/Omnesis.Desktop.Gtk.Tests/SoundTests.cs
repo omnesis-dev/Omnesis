@@ -3,6 +3,7 @@
 
 using System.Buffers.Binary;
 using Omnesis.Desktop.Gnome.Host;
+using Omnesis.Desktop.Shared.Client;
 using Xunit;
 
 namespace Omnesis.Desktop.Gnome.Tests;
