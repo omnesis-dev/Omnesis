@@ -5,7 +5,7 @@ import { z } from "zod";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { capabilities, isOnHost, providerName, wordsForRole } from "./ai-choices.js";
 import { privateMark } from "./ai-marks.js";
-import { libraryComputer, Panel, Work } from "./shared.js";
+import { Panel, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings } from "./ai-settings.js";
 import type { ModelsOverview } from "./ai-schema.js";
@@ -20,7 +20,7 @@ type Telemetry = z.infer<typeof telemetry>;
 
 const QUIET_KINDS = new Set(["local", "disabled", "unresolved", "replay"]);
 
-export interface OutsideService {
+interface OutsideService {
   readonly role: string;
   readonly task: string;
   readonly provider: string;
@@ -34,7 +34,7 @@ export interface OutsideService {
  * The work done by a service outside the library's computer. Work this application doesn't offer
  * a choice for is listed too, because it also sends information.
  */
-export function outsideServices(overview: ModelsOverview): OutsideService[] {
+function outsideServices(overview: ModelsOverview): OutsideService[] {
   const { assignments, backends } = overview.inference;
   const offered = capabilities(overview);
   const roles = offered.map(({ role }) => role);
@@ -61,7 +61,14 @@ export function outsideServices(overview: ModelsOverview): OutsideService[] {
   });
 }
 
-/** Where the library is, what leaves it, and what Omnesis reports about itself. */
+/** The work of each service together, so that a service is named once. */
+const receivers = (services: readonly OutsideService[]): OutsideService[][] => [
+  ...Map.groupBy(services, ({ brand, provider, available, confidential }) =>
+    JSON.stringify([provider, brand, available, confidential]),
+  ).values(),
+];
+
+/** What Omnesis reports about itself, and which AI services receive information. */
 export class PrivacyPanel extends Panel {
   readonly #app: App;
   readonly #ai: AiSettings;
@@ -98,16 +105,7 @@ export class PrivacyPanel extends Panel {
     const overview = this.#ai.overview;
     return [
       this.#work.card(),
-      ui.group(
-        {},
-        ui.row({
-          name: "privacy-summary",
-          title: `Your library is stored on ${libraryComputer(this.#app)}`,
-          subtitle:
-            "The connection service only carries encrypted traffic between your devices. It can’t read your library.",
-          icon: { symbol: "lock" },
-        }),
-      ),
+      this.#telemetry && this.#reporting(this.#telemetry),
       overview
         ? this.#services(overview)
         : this.#ai.failed
@@ -117,7 +115,12 @@ export class PrivacyPanel extends Panel {
               title: "Omnesis couldn’t read which AI services are in use",
             })
           : ui.skeleton({ shape: "rows", count: 3 }),
-      this.#telemetry && this.#reporting(this.#telemetry),
+      ui.text({
+        name: "privacy-connection",
+        style: "caption",
+        tone: "secondary",
+        text: "The connection service only carries encrypted traffic between your devices. It can’t read your library.",
+      }),
     ];
   }
 
@@ -125,7 +128,11 @@ export class PrivacyPanel extends Panel {
     const allowed = this.#remote ?? overview.inference.allowRemoteInference;
     const services = outsideServices(overview);
     return ui.group(
-      { title: "AI services", description: "Search works without any AI service." },
+      {
+        name: "privacy-summary",
+        title: "External AI services",
+        description: "Search works without any AI service.",
+      },
       ui.switchRow({
         name: "privacy-remote",
         title: "Use AI services outside your library’s computer",
@@ -137,21 +144,22 @@ export class PrivacyPanel extends Panel {
         onChange: (value) => void this.#setRemote(value, services),
       }),
       allowed &&
-        services.map((service) =>
-          ui.row({
-            name: `privacy-service-${service.role}`,
-            title: service.task,
-            subtitle: service.available ? service.provider : `${service.provider} · Not responding`,
-            icon: this.#ai.icon(service.brand, "cloud"),
-            trailing: service.confidential && privateMark(),
-          }),
-        ),
+        receivers(services).map((tasks) => {
+          const { role, brand, provider, available, confidential } = tasks[0]!;
+          return ui.row({
+            name: `privacy-service-${role}`,
+            title: available ? `May send information to ${provider}` : `${provider} · Unavailable`,
+            subtitle: tasks.map(({ task }) => task).join(" · "),
+            icon: this.#ai.icon(brand, "cloud"),
+            trailing: confidential && privateMark(),
+          });
+        }),
       allowed &&
         services.length === 0 &&
         ui.text({
           name: "privacy-no-services",
           tone: "secondary",
-          text: "None of your models is outside your library’s computer.",
+          text: "No external AI services are listed for your tasks.",
         }),
     );
   }

@@ -19,7 +19,6 @@ import {
   reviewOutcome,
   sessionLabel,
 } from "./audit-wording.js";
-import { PoliciesScreen } from "./policies-page.js";
 import { plural, Trouble } from "./shared.js";
 import { openWatch } from "./watches-page.js";
 import type { App } from "../../app/app.js";
@@ -137,12 +136,6 @@ export class AuditScreen extends Screen implements ShowsRequests {
         name: "audit",
         title: "Audit",
         subtitle: "What assistants asked, read and watched, and what left your library.",
-        actions: ui.button({
-          name: "audit-policies",
-          title: "Privacy Policies",
-          symbol: "privacy",
-          onActivate: () => app.nav.push(new PoliciesScreen(app)),
-        }),
       },
       this.#reviewerTrouble &&
         ui.statusCard({

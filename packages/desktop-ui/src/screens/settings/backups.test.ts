@@ -93,6 +93,16 @@ describe("the backups section", () => {
     expect(ui.get("settings-problem").props.title).toBe("The backup didn’t start. Try again.");
   });
 
+  it("explains how to move a library, only where it is kept", async () => {
+    withBackups();
+    const { ui } = await tests.open("backups");
+    await ui.act("backup-move");
+    expect(ui.page.props.title).toBe("Move a library to another computer");
+    expect(ui.text()).toContain("On the new computer");
+    const elsewhere = await tests.open("backups", joined);
+    expect(elsewhere.ui.find("backup-move")).toBeUndefined();
+  });
+
   it("names the computer that keeps the backups", async () => {
     withBackups();
     const { ui } = await tests.open("backups", joined);

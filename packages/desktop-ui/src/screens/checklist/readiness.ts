@@ -17,8 +17,9 @@ const RENEWAL_MS = 15_000;
 const OFFLINE_MS = 60_000;
 
 /** What can keep this computer from doing its part, the one to put right first at the top. */
-const order = ["power", "storage", "route", "access", "sources", "devices"] as const;
+const order = ["power", "storage", "route", "connection", "access", "sources", "devices"] as const;
 export type RequirementId = (typeof order)[number];
+const fromLibrary: readonly RequirementId[] = ["access", "sources", "devices"];
 
 export interface Requirement {
   readonly id: RequirementId;
@@ -86,7 +87,10 @@ export class ChecklistReadiness extends Model implements Readiness {
       this.#installation = state.installationId;
       this.#known.clear();
     }
+    const unreachable = this.#find("connection", state).state === "attention";
     const missing = order.flatMap((id): Requirement[] => {
+      // The rest comes from the library, so what it last said waits until it answers again.
+      if (unreachable && fromLibrary.includes(id)) return [];
       const found = this.#find(id, state);
       if (found.state !== "checking") this.#known.set(id, found);
       const shown = found.state === "checking" ? (this.#known.get(id) ?? found) : found;
@@ -162,12 +166,30 @@ export class ChecklistReadiness extends Model implements Readiness {
           detail: `Keep ${words.thisComputer} online for access away from home. You can still use your library here.`,
         };
       }
+      case "connection":
+        return this.#answers(state)
+          ? READY
+          : {
+              state: "attention",
+              title: "Check your library connection",
+              detail:
+                "Omnesis couldn’t check your sources. Check your connection to the library. Omnesis keeps trying.",
+            };
       case "access":
       case "sources":
         return this.#collection(id, state);
       case "devices":
         return this.#connected(state);
     }
+  }
+
+  /** Whether the library answers questions about the sources this computer collects. */
+  #answers(state: LifecycleState): boolean {
+    const { failure, health, api } = this.#app.library;
+    if (usesLibraryOnly(state)) return true;
+    if (failure !== undefined) return false;
+    const local = api.connection.collectorDeviceId;
+    return local === undefined || !health.unanswered || this.#own(local).length === 0;
   }
 
   /** The sources this computer collects, by what stops them. */
@@ -241,6 +263,7 @@ export class ChecklistReadiness extends Model implements Readiness {
         return "Checking free space…";
       case "route":
         return "Checking remote access…";
+      case "connection":
       case "access":
       case "sources":
       case "devices":

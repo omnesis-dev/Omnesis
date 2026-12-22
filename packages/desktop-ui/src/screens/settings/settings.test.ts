@@ -127,6 +127,99 @@ describe("the general section", () => {
   });
 });
 
+describe("resetting this computer", () => {
+  const confirmationId = "a".repeat(64);
+  const plan = {
+    available: true,
+    mode: "erase-data",
+    confirmationId,
+    dataKept: false,
+    keyKept: false,
+  };
+  const erased = {
+    phase: "waiting",
+    retired: true,
+    retirement: { mode: "erase-data", phase: "complete" },
+  } as const;
+
+  async function openReset(state = home, review: () => unknown = () => plan) {
+    const harness = await tests.open("general", { ...state, installationId: "one" });
+    const { lifecycle } = harness;
+    lifecycle.answers.set("removePreview", review);
+    lifecycle.answers.set("remove", () => {
+      lifecycle.state = erased;
+      return { status: "retired", data: "erased", keyring: "cleared" };
+    });
+    await harness.ui.act("settings-reset");
+    return harness;
+  }
+
+  it("erases this library only after its owner agreed, then offers setup again", async () => {
+    const { ui, lifecycle, commands } = await openReset();
+    const question = ui.get("settings-reset-confirm").props;
+    expect(question.message).toContain("permanently deletes the library on this computer");
+    expect(question.message).toContain("Save a backup and your recovery file");
+    expect(JSON.stringify(question.actions)).toMatch(/Erase \w+ and Reset/);
+    expect(lifecycle.requests).toContainEqual({
+      command: "removePreview",
+      params: { eraseData: true },
+    });
+    expect(commands()).not.toContain("remove");
+    await ui.act("settings-reset-confirm", "choose", "confirm");
+    expect(lifecycle.requests).toContainEqual({
+      command: "remove",
+      params: { eraseData: true, confirmationId },
+    });
+    expect(ui.calls).toContainEqual({ method: "setOpenAtLogin", params: { enabled: false } });
+    expect(ui.get("reset-setup")).toBeDefined();
+  });
+
+  it("changes nothing when its owner cancels", async () => {
+    const { ui, commands } = await openReset();
+    await ui.act("settings-reset-confirm", "choose", "cancel");
+    expect(commands()).not.toContain("remove");
+    expect(ui.calls.map(({ method }) => method)).not.toContain("setOpenAtLogin");
+    expect(ui.find("settings-problem")).toBeUndefined();
+  });
+
+  it.each([joined, useOnly])("keeps the library when it is on another computer", async (state) => {
+    const { ui } = await openReset(state);
+    const question = ui.get("settings-reset-confirm").props;
+    expect(question.message).toContain("Your library on the other computer");
+    expect(question.message).not.toContain("backup");
+    expect(JSON.stringify(question.actions)).toContain("Reset This Computer");
+  });
+
+  it("asks nothing when the plan is not to erase", async () => {
+    const { ui, commands } = await openReset(home, () => ({ ...plan, dataKept: true }));
+    expect(ui.find("settings-reset-confirm")).toBeUndefined();
+    expect(ui.get("settings-problem").props.title).toContain("couldn’t prepare the reset");
+    expect(commands()).not.toContain("remove");
+  });
+
+  it("erases nothing when another library opened while its owner read the question", async () => {
+    const { ui, app, commands } = await openReset();
+    app.session.accept({ ...home, installationId: "two" });
+    await ui.settle();
+    await ui.act("settings-reset-confirm", "choose", "confirm");
+    expect(commands()).not.toContain("remove");
+  });
+
+  it("shows the step that is left when erasing stopped halfway", async () => {
+    const harness = await openReset();
+    harness.lifecycle.answers.set("remove", () => {
+      harness.lifecycle.state = {
+        ...erased,
+        retirement: { mode: "erase-data", phase: "keyCleanupPending" },
+      };
+      throw new Error("The keyring is locked");
+    });
+    await harness.ui.act("settings-reset-confirm", "choose", "confirm");
+    expect(harness.ui.get("waiting-review-removal")).toBeDefined();
+    expect(harness.ui.find("reset-setup")).toBeUndefined();
+  });
+});
+
 describe("access away from home", () => {
   it("reconnects when other devices can’t reach the library", async () => {
     tests.library

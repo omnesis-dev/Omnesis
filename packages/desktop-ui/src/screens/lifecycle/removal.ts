@@ -1,33 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { z } from "zod";
 import { failureText } from "../../app/failures.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type UiNode } from "../../runtime/element.js";
+import { removalFinished, removeReviewed, reviewRemoval, type RemovalOutcome } from "./removing.js";
 import type { App } from "../../app/app.js";
-
-const removalPlan = z.looseObject({
-  available: z.literal(true),
-  mode: z.enum(["keep-data", "erase-data"]),
-  confirmationId: z.string().regex(/^[a-f0-9]{64}$/),
-  dataKept: z.boolean(),
-  keyKept: z.boolean(),
-});
-const removalOutcome = z.looseObject({
-  status: z.enum(["not-installed", "retired", "key-cleanup-pending"]),
-  data: z.enum(["absent", "retained", "erased"]),
-  keyring: z.enum(["unchanged", "retained", "cleared", "pending"]),
-});
-export type RemovalOutcome = z.infer<typeof removalOutcome>;
-
-/** Only an outcome that accounts for the data and its key together is a finished one. */
-export const removalFinished = ({ status, data, keyring }: RemovalOutcome): boolean =>
-  [
-    "not-installed absent unchanged",
-    "retired retained retained",
-    "retired erased cleared",
-  ].includes(`${status} ${data} ${keyring}`);
 
 export class RemovalScreen extends Screen {
   readonly #app: App;
@@ -181,13 +159,10 @@ export class RemovalScreen extends Screen {
     this.#failure = undefined;
     this.changed();
     try {
-      const plan = removalPlan.safeParse(await session.request("removePreview", { eraseData }));
-      const matches =
-        plan.success &&
-        plan.data.mode === (eraseData ? "erase-data" : "keep-data") &&
-        plan.data.dataKept === !eraseData &&
-        plan.data.keyKept === !eraseData;
-      if (!matches) throw new Error("Omnesis couldn’t prepare the removal. Try again.");
+      const confirmation = await reviewRemoval(this.#app, eraseData);
+      if (confirmation === undefined) {
+        throw new Error("Omnesis couldn’t prepare the removal. Try again.");
+      }
       const agreed = await nav.confirm({
         name: "removal-question",
         title: !eraseData
@@ -200,13 +175,7 @@ export class RemovalScreen extends Screen {
         destructive: true,
       });
       if (!agreed || this.disposed) return;
-      await this.#app.call("setOpenAtLogin", { enabled: false });
-      const outcome = removalOutcome.parse(
-        await session.request("remove", {
-          eraseData,
-          confirmationId: plan.data.confirmationId,
-        }),
-      );
+      const outcome = await removeReviewed(this.#app, eraseData, confirmation);
       // The library closes with the removal, and the pages opened from it go too.
       this.#app.takeOver(this);
       this.#outcome = outcome;

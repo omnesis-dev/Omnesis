@@ -47,7 +47,7 @@ const answerEntry = (value: Exchange): AuditEntry => ({
   id: value.taskId,
   at: value.createdAt,
   agent: callerName(value.externalAgent),
-  client: value.externalAgent.clientName ?? undefined,
+  client: value.externalAgent.clientName ?? value.externalAgent.integrationSlug ?? undefined,
   value,
 });
 const directEntry = (value: DirectSession): AuditEntry => ({
@@ -71,7 +71,10 @@ const activityEntry = (value: WatchActivity): AuditEntry => ({
   id: `${value.kind}:${value.id}`,
   at: value.at,
   agent: callerName(value.connection.externalAgent),
-  client: value.connection.externalAgent.clientName ?? undefined,
+  client:
+    value.connection.externalAgent.clientName ??
+    value.connection.externalAgent.integrationSlug ??
+    undefined,
   value,
 });
 

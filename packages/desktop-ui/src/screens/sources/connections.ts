@@ -13,6 +13,8 @@ const REFRESH_MS = 30_000;
 const PHONES = ["ios", "android"];
 
 const access = z.looseObject({
+  /** Absent while assistants have no address to connect to. */
+  oauth: z.looseObject({}).nullish(),
   principals: z.array(z.looseObject({ revokedAt: z.number().nullish() })).nullish(),
 });
 
@@ -26,10 +28,24 @@ export const phones = (app: App): DeviceRow[] =>
       PHONES.includes(kind) && (revokedAt == null || needsPairing === true),
   );
 
+/** A phone brought one of the sources, even if it is no longer connected. */
+function phoneCollected(app: App): boolean {
+  const { sources, devices } = app.library;
+  const known = new Set(
+    (devices ?? []).flatMap(({ id, kind }) => (PHONES.includes(kind) ? id : [])),
+  );
+  return (sources ?? []).some(
+    ({ deviceId, members, archivedDevices }) =>
+      [deviceId, ...(members ?? [])].some((id) => known.has(id)) ||
+      (archivedDevices ?? []).some(({ kind }) => kind != null && PHONES.includes(kind)),
+  );
+}
+
 /** What else can be connected to the library, leaving out what already is. */
 export class Connections extends Model {
   readonly #app: App;
   #assistants: number | undefined;
+  #takesAssistants = false;
 
   constructor(app: App) {
     super();
@@ -43,7 +59,14 @@ export class Connections extends Model {
   }
 
   get offersPhone(): boolean {
-    return this.#app.library.devices !== undefined && !phones(this.#app).some(paired);
+    const { sources, devices } = this.#app.library;
+    if (!sources || !devices) return false;
+    return !phones(this.#app).some(paired) && !phoneCollected(this.#app);
+  }
+
+  /** No assistant uses the library yet, and one can be connected. */
+  get offersAssistant(): boolean {
+    return this.#takesAssistants && this.#assistants === 0;
   }
 
   /** The kind a browser extension collects, while no browser is connected. */
@@ -58,9 +81,14 @@ export class Connections extends Model {
 
   async #read(): Promise<void> {
     try {
-      const { principals } = await this.#app.library.api.json("GET", "/admin/access", access);
+      const { principals, oauth } = await this.#app.library.api.json(
+        "GET",
+        "/admin/access",
+        access,
+      );
       if (this.disposed) return;
       this.#assistants = (principals ?? []).filter(({ revokedAt }) => revokedAt == null).length;
+      this.#takesAssistants = oauth != null;
       this.changed();
     } catch (error) {
       if (isAbort(error)) return;

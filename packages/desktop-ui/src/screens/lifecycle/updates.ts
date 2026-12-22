@@ -40,8 +40,10 @@ export class UpdatesScreen extends Screen {
       update ? this.#card(update) : this.#unknown(),
       update?.codeCleanup && this.#cleanup(update.codeCleanup),
       session.library && update && !update.codeCleanup && this.#checks(update),
-      update?.recovery !== "snapshot" &&
+      session.state?.mode === "home" &&
+        update?.recovery !== "snapshot" &&
         ui.text({
+          name: "update-backup-advice",
           style: "caption",
           tone: "secondary",
           text: "To keep a copy of your library, make a backup before updating. Once the new version starts, you can’t switch back.",
@@ -97,23 +99,16 @@ export class UpdatesScreen extends Screen {
         return status(
           "attention",
           `${target} is ready`,
-          "Finish the update to keep collecting. Updates don’t create a backup.",
+          "It’s downloaded and checked. Its installer opens when you finish the update.",
           this.#next(update),
         );
       case "application-replaced":
-        return update.targetVersion === update.currentVersion
-          ? status(
-              "attention",
-              `Switch to this copy of ${current}`,
-              "The version is the same. Omnesis checks this copy before switching.",
-              this.#next(update),
-            )
-          : status(
-              "attention",
-              `Omnesis was updated to ${update.targetVersion ?? update.currentVersion}`,
-              "Finish the update to keep collecting. Updates don’t create a backup.",
-              this.#next(update),
-            );
+        return status(
+          "attention",
+          "Finish updating Omnesis",
+          "Finish the update to keep collecting.",
+          this.#next(update),
+        );
       case "application-relaunch":
         return status(
           "attention",

@@ -9,6 +9,8 @@ import { UpdatesScreen } from "./updates.js";
 import type { App } from "../../app/app.js";
 import type { Screen } from "../../app/navigator.js";
 
+export { startFresh } from "./removing.js";
+export { resetOmnesis } from "./reset.js";
 export { relaunchButton } from "./updates.js";
 
 /** New versions of Omnesis for this computer. */

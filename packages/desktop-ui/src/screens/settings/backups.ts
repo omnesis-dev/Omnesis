@@ -218,6 +218,14 @@ export class BackupsPanel extends Panel {
       }),
       home &&
         ui.row({
+          name: "backup-move",
+          title: "Move a library to another computer",
+          subtitle: "How to transfer a backup and reconnect your devices.",
+          icon: { symbol: "computer" },
+          onActivate: () => nav.push(new MoveLibraryScreen()),
+        }),
+      home &&
+        ui.row({
           name: "backup-restore",
           title: "Restore from a backup",
           subtitle: "Replace this library with one you saved earlier.",
@@ -255,6 +263,56 @@ const exportFormats: readonly { value: ExportFormat; title: string; detail: stri
     detail: "A table of your documents and measurements, for spreadsheets.",
   },
 ];
+
+/** What to do on each computer to move a library. It changes nothing itself. */
+class MoveLibraryScreen extends Screen {
+  render(): UiNode {
+    return ui.page(
+      {
+        name: "backup-move-page",
+        title: "Move a library to another computer",
+        subtitle:
+          "A backup copies your data. Each computer keeps its own identity and connections.",
+      },
+      ui.group(
+        { title: "On the original computer" },
+        ui.row({
+          title: "Save your recovery file and code",
+          subtitle:
+            "Open Settings, General, Recovery key before you make the backup. Keep the code apart from the file.",
+          icon: { symbol: "key" },
+        }),
+        ui.row({
+          title: "Save an encrypted backup",
+          subtitle:
+            "In Backups, choose Back Up Now. When it’s done, choose Save Copy next to the new backup. Take it and the recovery file to the new computer safely.",
+          icon: { symbol: "backup" },
+        }),
+        ui.row({
+          title: "Stop Omnesis",
+          subtitle:
+            "Open Settings, General, Stop Omnesis. Leave it stopped, and keep its library until you have checked the new one.",
+          icon: { symbol: "stop" },
+        }),
+      ),
+      ui.group(
+        { title: "On the new computer" },
+        ui.row({
+          title: "Set up an empty library and restore the backup",
+          subtitle:
+            "In Settings, Backups, choose Restore from a backup, unlock it and check what it holds. It replaces the library on the new computer.",
+          icon: { symbol: "restore" },
+        }),
+        ui.row({
+          title: "Start Omnesis and check the library",
+          subtitle:
+            "Look at your documents and chats. Reconnect your devices and assistants, then check your AI models and sources.",
+          icon: { symbol: "check" },
+        }),
+      ),
+    );
+  }
+}
 
 /** Making files other programs can read. */
 class ExportScreen extends Screen {
