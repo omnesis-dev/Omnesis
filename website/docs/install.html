@@ -378,6 +378,29 @@
           version from <code>https://packages.omnesis.dev/apt</code>. On a fresh machine run
           <code>sudo apt install omnesis</code>, then <code>omnesis setup</code> as your own user.
         </p>
+        <h3 id="linux-desktop">Desktop application for Linux</h3>
+        <p>
+          The desktop application comes as its own package, <code>omnesis-desktop</code>, for Ubuntu
+          24.04, Debian 13 and newer. If the
+          <a href="https://github.com/omnesis-dev/Omnesis/releases/latest">release</a> lists
+          <code>Omnesis-&lt;version&gt;-linux-x64.deb</code> and
+          <code>Omnesis-&lt;version&gt;-linux-arm64.deb</code>, download the file for your
+          processor, install it, and open Omnesis from your applications:
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">sudo apt install ./Omnesis-&lt;version&gt;-linux-x64.deb</span>
+            </p>
+          </div>
+        </div>
+        <p>
+          It brings its own Node and does not add an <code>omnesis</code> command. Its library and
+          background service are separate from those of the <code>omnesis</code> package. The
+          library's key is kept in your login keyring.
+        </p>
         <h3 id="switch-package">Switch packages on the same computer</h3>
         <p>
           For source, Homebrew, APT or npm services, use
@@ -1969,6 +1992,12 @@ node --import tsx packages/cli/src/index.ts status</pre>
           On macOS and Linux, <code>omnesis uninstall</code> removes Omnesis from the machine it
           runs on: everything it finds, or only the parts you name. Your data stays in the config
           directory unless you add <code>--purge</code>, which deletes it.
+        </p>
+        <p>
+          Remove the <a href="#linux-desktop">Linux desktop application</a> with
+          <code>sudo apt remove omnesis-desktop</code>. Its background service stops within a
+          minute. The library stays in <code>~/.local/share/omnesis-desktop</code>, and installing
+          the package again picks it up.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>

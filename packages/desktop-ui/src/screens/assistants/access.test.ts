@@ -58,7 +58,7 @@ describe("the assistants page", () => {
     expect(ui.find("assistants-none")).toBeDefined();
     expect(ui.get("access-level-create").props.style).not.toBe("suggested");
     await ui.act("assistant-connect-first");
-    expect(ui.find("assistants-none")).toBeUndefined();
+    expect(ui.find("connect-assistant-chatgpt")).toBeDefined();
   });
 
   it("says why the list cannot be shown, and shows it once it can", async () => {

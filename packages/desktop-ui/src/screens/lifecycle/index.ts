@@ -9,6 +9,8 @@ import { UpdatesScreen } from "./updates.js";
 import type { App } from "../../app/app.js";
 import type { Screen } from "../../app/navigator.js";
 
+export { relaunchButton } from "./updates.js";
+
 /** New versions of Omnesis for this computer. */
 export const updatesScreen = (app: App): Screen => new UpdatesScreen(app);
 /** Replacing this computer's library with a saved backup. */

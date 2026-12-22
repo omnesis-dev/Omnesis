@@ -331,8 +331,9 @@ changesets produce a different one — naming the version they do produce. It
 also refuses while a note in `desktop/parity/notes` says that one desktop
 application still lacks something another has, and removes the settled notes. The
 native files are `ios/project.yml` and `macos-experimental/project.yml` (`MARKETING_VERSION`), both iOS Info plists
-(`CFBundleShortVersionString`) and `android/app/build.gradle.kts`
-(`versionName`). Their build counters — `CURRENT_PROJECT_VERSION`,
+(`CFBundleShortVersionString`), `android/app/build.gradle.kts`
+(`versionName`) and `desktop/Directory.Build.props` (`Version`, for the Linux
+and Windows desktop applications). Their build counters — `CURRENT_PROJECT_VERSION`,
 `CFBundleVersion`, `versionCode` — are deliberately untouched: they advance per
 store upload, independently of the product version. The Wear OS app
 (`android/wear`) has no version of its own to edit: its build reads the
@@ -851,6 +852,9 @@ changes which npm package publishes and moves its publication after GitHub.
   build, qualify, sign and notarize their complete apps and canonical DMGs.
   Missing credentials or either failed architecture blocks subsequent publication.
   Disabled desktop jobs leave the headless release path unchanged.
+- **desktop-linux**, when `OMNESIS_DESKTOP_LINUX_RELEASE` is `1` — builds the
+  Debian packages of the desktop application with the workflow that validates
+  them, on both architectures. A failure blocks subsequent publication.
 - **packages** — build, then the local-registry round trip: publish the staged
   graph to a throwaway Verdaccio, install it through
   `install.sh --method package`, and check the installed `--version` against the
@@ -934,7 +938,9 @@ The following switches are independent.
 | `1`          | Off                       | Installer, checksums and eight distribution assets | None                    |
 | `1`          | `1`                       | Same eight assets plus installer and checksums     | Only `@omnesis/omnesis` |
 
-Both `preview` and `1` attach signed DMGs. With both
+Both `preview` and `1` attach signed DMGs, and `OMNESIS_DESKTOP_LINUX_RELEASE=1`
+attaches both Debian packages of the desktop application; the two switches are
+independent. With both
 Desktop and distribution enabled, the tap includes the cask. Image publication
 keeps its existing switch. Enabling distribution alone publishes GitHub assets.
 To rehearse without publishing anything, dispatch `distribution.yml` directly.
@@ -1216,6 +1222,11 @@ draft, uploads the complete attachment set, then checks GitHub's actual asset
 sizes, uploaded states and SHA-256 digests before publishing. The desktop updater
 continues to require that canonical filename, official URL and GitHub digest,
 then independently assesses the downloaded application signature.
+
+The Linux attachments are `Omnesis-X.Y.Z-linux-arm64.deb` and
+`Omnesis-X.Y.Z-linux-x64.deb`, with the same manifest, checks and draft upload.
+They carry no signature of their own: the updater trusts the official URL and
+the digest GitHub publishes. The APT repository does not carry them.
 
 An interrupted upload leaves a draft, not a partially advertised desktop release.
 Rerunning resumes matching attachments without overwriting them. Conflicting

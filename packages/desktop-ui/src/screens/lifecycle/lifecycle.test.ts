@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LifecycleError, type LifecycleState } from "../../app/lifecycle.js";
-import { openTestApp } from "../../testing/harness.js";
+import { openTestApp, type TestApplication } from "../../testing/harness.js";
 import { removalFinished } from "./removal.js";
 import { recoveryScreen, removalScreen, restoreScreen, updatesScreen } from "./index.js";
 import type { App } from "../../app/app.js";
@@ -54,6 +54,42 @@ async function open(
   const commands = () => harness.lifecycle.requests.map(({ command }) => command);
   return { ...harness, commands };
 }
+
+describe("an application whose files were replaced", () => {
+  const replaced: LifecycleState = { phase: "waiting", mode: "home", pending: "relaunch" };
+
+  const relaunches = (ui: TestApplication) =>
+    ui.calls.filter(({ method }) => method === "relaunch").length;
+
+  it("opens itself again, once", async () => {
+    const { ui, app } = await open(replaced);
+    expect(relaunches(ui)).toBe(1);
+    app.session.accept({ ...replaced, message: "Still waiting" });
+    await ui.settle();
+    expect(relaunches(ui)).toBe(1);
+  });
+
+  it("leaves it to the owner when it was just opened again without success", async () => {
+    const { ui, app } = await open({ phase: "preparing" });
+    app.preferences.set("updates", { checks: true, relaunchedAt: Date.now() });
+    app.session.accept(replaced);
+    await ui.settle();
+    expect(relaunches(ui)).toBe(0);
+    expect(ui.text()).toContain("Omnesis was updated");
+    await ui.act("application-relaunch");
+    expect(relaunches(ui)).toBe(1);
+  });
+
+  it("is only offered while the new files may still be unpacking", async () => {
+    const { ui } = await open(home, updatesScreen, {
+      updateStatus: () => ({ ...idle, phase: "application-relaunch", currentVersion: "1.3.0" }),
+    });
+    expect(ui.get("update-status").props.title).toBe("Omnesis was updated to 1.3.0");
+    expect(ui.calls.map(({ method }) => method)).not.toContain("relaunch");
+    await ui.act("application-relaunch");
+    expect(ui.calls.map(({ method }) => method)).toContain("relaunch");
+  });
+});
 
 describe("updates", () => {
   const available = {

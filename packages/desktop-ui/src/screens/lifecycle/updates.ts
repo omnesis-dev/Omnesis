@@ -7,6 +7,15 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import type { App } from "../../app/app.js";
 import type { StatusKind } from "../../protocol/shapes.js";
 
+/** Opens the application again after another version was installed over it. */
+export const relaunchButton = (app: App): UiNode =>
+  ui.button({
+    name: "application-relaunch",
+    title: "Reopen Omnesis",
+    style: "suggested",
+    onActivate: () => void app.updates.relaunch(),
+  });
+
 export class UpdatesScreen extends Screen {
   readonly #app: App;
 
@@ -105,6 +114,13 @@ export class UpdatesScreen extends Screen {
               "Finish the update to keep collecting. Updates don’t create a backup.",
               this.#next(update),
             );
+      case "application-relaunch":
+        return status(
+          "attention",
+          `Omnesis was updated to ${update.currentVersion}`,
+          "Open it again to use the new version.",
+          relaunchButton(this.#app),
+        );
       case "application-older":
         return status(
           "failed",
