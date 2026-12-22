@@ -369,11 +369,14 @@ On a host without Xcode (e.g. the Linux dev box), `scripts/ios-snapshot.sh` brid
 
 ## Desktop applications: one change, three systems
 
+The Linux and Windows applications are experimental: the website does not mention them, their changes get no
+changeset, and no release builds, attaches or publishes them or `@omnesis/desktop-ui`.
+
 macOS is a SwiftUI application (`macos-experimental/`). Linux (GTK) and Windows (WinUI) are native shells in
 `desktop/` that draw the screens of `packages/desktop-ui`. A change to what one of them does or says is made
 in all of them, in the same pull request. `npm run desktop:parity` compares them and runs on every pull
 request; read `desktop/parity/README.md` before you change either side, and do not write a note there to
-avoid the work: a `pending` note blocks the next release.
+avoid the work: a `pending` note is a debt that every later run names.
 
 ## Portal development workflow
 

@@ -8,13 +8,11 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
   ANDROID_GRADLE,
-  DESKTOP_PROPS,
   IOS_PLISTS,
   IOS_PROJECT,
   MACOS_PROJECT,
   NATIVE_VERSION_FILES,
   applyAndroidVersionName,
-  applyDesktopVersion,
   applyIosProjectVersion,
   applyPlistShortVersion,
   assertStrictSemver,
@@ -56,11 +54,6 @@ function writeFixture(version) {
     join(fixture, "android/app/build.gradle.kts"),
     `        versionCode = 1\n        versionName = "${version}"\n`,
   );
-  mkdirSync(join(fixture, "desktop"), { recursive: true });
-  writeFileSync(
-    join(fixture, DESKTOP_PROPS),
-    `<Project><PropertyGroup><LangVersion>latest</LangVersion><Version>${version}</Version></PropertyGroup></Project>\n`,
-  );
 }
 
 const readFixture = (relativePath) => readFileSync(join(fixture, relativePath), "utf8");
@@ -99,7 +92,6 @@ test("a missing field fails the release instead of silently leaving a stale vers
   expect(() => applyIosProjectVersion("settings: {}\n", "1.2.3")).toThrow(/MARKETING_VERSION/u);
   expect(() => applyPlistShortVersion("<dict/>", "1.2.3")).toThrow(/CFBundleShortVersionString/u);
   expect(() => applyAndroidVersionName("android {}", "1.2.3")).toThrow(/versionName/u);
-  expect(() => applyDesktopVersion("<Project/>", "1.2.3")).toThrow(/Version/u);
 });
 
 test("an ambiguous field fails rather than rewriting the wrong one", () => {
@@ -115,19 +107,12 @@ test("only strict SemVer is accepted", () => {
 });
 
 test("writes the new version into every native file, and only the version", () => {
-  expect(NATIVE_VERSION_FILES).toEqual([
-    IOS_PROJECT,
-    ...IOS_PLISTS,
-    MACOS_PROJECT,
-    ANDROID_GRADLE,
-    DESKTOP_PROPS,
-  ]);
+  expect(NATIVE_VERSION_FILES).toEqual([IOS_PROJECT, ...IOS_PLISTS, MACOS_PROJECT, ANDROID_GRADLE]);
   expect(writeNativeVersions(fixture, "1.2.3")).toEqual(NATIVE_VERSION_FILES);
   for (const path of NATIVE_VERSION_FILES) expect(readFixture(path)).toContain("1.2.3");
   expect(readFixture(IOS_PROJECT)).toContain('CURRENT_PROJECT_VERSION: "243"');
   expect(readFixture("ios/Info.plist")).toContain("<string>243</string>");
   expect(readFixture(ANDROID_GRADLE)).toContain("versionCode = 1");
-  expect(readFixture(DESKTOP_PROPS)).toContain("<LangVersion>latest</LangVersion>");
 });
 
 test("re-running with the same version is a no-op, which is what makes it idempotent", () => {
@@ -145,7 +130,6 @@ test("writes only the files that are behind", () => {
     "ios/Info-Demo.plist",
     MACOS_PROJECT,
     ANDROID_GRADLE,
-    DESKTOP_PROPS,
   ]);
 });
 

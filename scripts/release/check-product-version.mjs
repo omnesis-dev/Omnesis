@@ -112,14 +112,6 @@ export function checkProductVersion(root = defaultRoot, expectedTag) {
   if (macosVersion !== productVersion)
     mismatches.push(`macos-experimental/project.yml: ${macosVersion}`);
 
-  const desktopVersion = capture(
-    readFileSync(join(root, "desktop/Directory.Build.props"), "utf8"),
-    /<Version>([^<]+)<\/Version>/,
-    "Linux and Windows desktop version",
-  );
-  if (desktopVersion !== productVersion)
-    mismatches.push(`desktop/Directory.Build.props: ${desktopVersion}`);
-
   const android = readFileSync(join(root, "android/app/build.gradle.kts"), "utf8");
   const androidVersion = capture(android, /versionName\s*=\s*"([^"]+)"/, "Android version name");
   const androidCode = capture(android, /versionCode\s*=\s*(\d+)/, "Android version code");

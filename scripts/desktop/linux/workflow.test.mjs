@@ -8,7 +8,7 @@ import { desktopActions, missingLibraries } from "./verify-installed.mjs";
 
 const workflow = (name) =>
   parse(readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), "utf8"));
-const { on, permissions, jobs } = workflow("linux-desktop.yml");
+const { permissions, jobs } = workflow("linux-desktop.yml");
 const { steps, strategy } = jobs.package;
 const position = (part) => steps.findIndex((step) => step.run?.includes(part));
 
@@ -22,7 +22,7 @@ test("each processor builds its own package with nothing to publish it", () => {
   for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
 });
 
-test("a package is installed and started away from production before anyone receives it", () => {
+test("a package is installed and started away from production", () => {
   const order = [
     "production-network.sh isolate",
     "prepare-runtime.mjs",
@@ -31,16 +31,11 @@ test("a package is installed and started away from production before anyone rece
     "lintian --fail-on error,warning",
     'verify-package.sh "$RUNNER_TEMP"',
     "verify-package.sh /package",
-    "desktop-artifacts.mjs describe",
     "production-network.sh verify",
   ].map(position);
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((one, other) => one - other));
-  const upload = steps.findIndex(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
-  expect(upload).toBeGreaterThan(position("verify-package.sh /package"));
-  expect(steps[upload].if).toBe("${{ inputs.keep_packages }}");
-  expect(steps[upload].with.name).toBe("desktop-release-linux-${{ matrix.arch }}");
-  expect(on.workflow_call.inputs.keep_packages.default).toBe(false);
+  expect(steps.some(({ uses }) => uses?.startsWith("actions/upload-artifact@"))).toBe(false);
 });
 
 test("the application is tested and driven through its journeys", () => {
@@ -58,11 +53,12 @@ test("the application is tested and driven through its journeys", () => {
   for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
 });
 
-test("the full validation run waits for the package", () => {
+test("the full validation run waits for the package, and no release builds it", () => {
   const validation = workflow("full-validation.yml").jobs;
   expect(validation["linux-desktop"].uses).toBe("./.github/workflows/linux-desktop.yml");
   expect(validation.verdict.needs).toContain("linux-desktop");
   expect(validation.verdict.steps[0].run).toContain('"linux-desktop": "linux_desktop"');
+  expect(JSON.stringify(workflow("release.yml"))).not.toContain("linux-desktop");
 });
 
 test("the verifier reads the actions of a desktop entry", () => {

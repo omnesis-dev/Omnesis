@@ -452,3 +452,8 @@ during replacement startup received a due time beyond the restored frozen clock.
 The follow-up initializes the explicitly enabled virtual test clock before
 startup work is admitted, using the harness's last saved instant. Production's
 normal clock is unchanged. Fresh Windows verification remains required.
+
+On Windows on ARM, `npm-ci.mjs` installs without running install scripts, applies the
+patches, and then builds the packages that need it. `ffmpeg-static` publishes no
+Windows ARM binary, so its installer downloads the x64 one, which Windows 11 runs in
+emulation; Omnesis finds it beside the package.

@@ -2366,13 +2366,13 @@ describe("release.yml verification permissions", () => {
     const steps = workflow.jobs["github-release"].steps;
     const create = steps.find((step) => step.name === "Create the GitHub Release");
     expect(create.if).toBe(
-      "needs.verify.outputs.desktop_armed != 'true' && needs.verify.outputs.linux_desktop_armed != 'true' && needs.verify.outputs.distribution == 'false'",
+      "needs.verify.outputs.desktop_armed != 'true' && needs.verify.outputs.distribution == 'false'",
     );
     const desktop = steps.find(
       (step) => step.name === "Publish complete verified desktop release from a draft",
     );
     expect(desktop.if).toBe(
-      "(needs.verify.outputs.desktop_armed == 'true' || needs.verify.outputs.linux_desktop_armed == 'true') && needs.verify.outputs.distribution == 'false'",
+      "needs.verify.outputs.desktop_armed == 'true' && needs.verify.outputs.distribution == 'false'",
     );
     expect(desktop.run).toBe("node scripts/release/github-release.mjs release --publish-desktop");
     const notes = steps.find((step) => step.name === "Compose the release notes");

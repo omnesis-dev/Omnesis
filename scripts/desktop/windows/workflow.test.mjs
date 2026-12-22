@@ -7,7 +7,7 @@ import { parse } from "yaml";
 
 const workflow = (name) =>
   parse(readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), "utf8"));
-const { on, permissions, jobs } = workflow("windows-desktop.yml");
+const { permissions, jobs } = workflow("windows-desktop.yml");
 const { steps, strategy } = jobs.installer;
 const position = (part) => steps.findIndex((step) => step.run?.includes(part));
 
@@ -24,7 +24,7 @@ test("each processor builds and checks its own installer, with nothing to sign o
   );
 });
 
-test("an installer is installed, updated and removed away from production before anyone receives it", () => {
+test("an installer is installed, updated and removed away from production", () => {
   const order = [
     "production-network.sh isolate",
     "npm-ci.mjs",
@@ -36,10 +36,7 @@ test("an installer is installed, updated and removed away from production before
   ].map(position);
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((one, other) => one - other));
-  const upload = steps.findIndex(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
-  expect(upload).toBeGreaterThan(position("verify-installer.mjs"));
-  expect(steps[upload].if).toBe("${{ inputs.keep_installers }}");
-  expect(on.workflow_call.inputs.keep_installers.default).toBe(false);
+  expect(steps.some(({ uses }) => uses?.startsWith("actions/upload-artifact@"))).toBe(false);
 });
 
 test("the full validation run waits for the installers, and no release builds them", () => {

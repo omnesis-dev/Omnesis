@@ -362,7 +362,7 @@ internal sealed class SearchFieldView : GtkView<SearchFieldProps>
             if (!updating) events.Change(entry.GetText());
         };
         entry.OnActivate += (_, _) => events.Submit(entry.GetText());
-        entry.OnStopSearch += (_, _) => entry.SetText("");
+        entry.OnStopSearch += (_, _) => Escape();
     }
 
     public override Gtk.Widget Widget => box;
@@ -384,6 +384,14 @@ internal sealed class SearchFieldView : GtkView<SearchFieldProps>
     }
 
     protected override ISlot Slot(string name) => name == Slots.Trailing ? trailing : base.Slot(name);
+
+    /// <summary>GTK's search field keeps Escape for itself. With nothing to clear, it means what it means elsewhere.</summary>
+    private void Escape()
+    {
+        if (entry.GetText().Length > 0) entry.SetText("");
+        else if (entry.GetAncestor(Adw.Dialog.GetGType()) is Adw.Dialog dialog) dialog.Close();
+        else (entry.GetAncestor(Adw.NavigationView.GetGType()) as Adw.NavigationView)?.Pop();
+    }
 }
 
 internal sealed class ChipsView : GtkView<ChipsProps>

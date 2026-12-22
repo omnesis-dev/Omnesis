@@ -37,8 +37,9 @@ When the other side is right as it is, or cannot be finished now, add `notes/<sh
 
 `changed` is the side that changed: `macos` or `shared`, or `gtk` or `winui` for the area `renderers`.
 `settled` means that the other side needs nothing. `pending` means that it still does: the reason says
-exactly what is missing, and **no release can be cut while a pending note exists**. A note only covers
-changes in the pull request that adds or edits it. Cutting a release removes the settled ones.
+exactly what is missing, and every run of the check repeats it until the work is done and the note is
+deleted. A note only covers changes in the pull request that adds or edits it, so delete a settled one
+that has already been merged.
 
 Before writing a note, open the matching page on the other side and look. "It is only for macOS" is a
 reason when the file is about something Linux and Windows do not have, not when it was edited there first.

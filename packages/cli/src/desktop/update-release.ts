@@ -49,6 +49,8 @@ export function parseDesktopUpdateRelease(
   if (!gt(version, currentVersion)) return null;
   const name = desktopPlatform.releaseArtifact(version, architecture);
   const assets = release.assets.filter((asset) => asset.name === name);
+  // The Linux and Windows applications are experimental, so a release may not carry them.
+  if (assets.length === 0 && desktopPlatform.codeOwner === "installer") return null;
   if (assets.length !== 1)
     throw new Error(desktopText("This release has no unique installer for this Mac"));
   const asset = assets[0]!;

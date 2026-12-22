@@ -6,7 +6,7 @@
 // desktop/parity/README.md explains the rules and what to do when this check fails.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
@@ -247,22 +247,13 @@ export function readNotes(root = repository) {
     .map((name) => ({ path: NOTES + name, note: read(root, NOTES + name) }));
 }
 
-/** What a release still owes: a change that one application has and another does not. */
-export const releaseErrors = (notes) =>
+/** Work that one application still owes the others, repeated by every run until it is done. */
+export const owed = (notes) =>
   notes
     .filter(({ note }) => note.status === "pending")
-    .map(
-      ({ path, note }) => `${path}: ${note.area} is not the same everywhere yet. ${note.reason}`,
-    );
+    .map(({ path, note }) => `${path}: ${note.area} is not the same everywhere. ${note.reason}`);
 
-/** Settled notes have done their work once a release is cut. */
-export function removeSettledNotes(root = repository) {
-  const settled = readNotes(root).filter(({ note }) => note.status === "settled");
-  for (const { path } of settled) rmSync(join(root, path));
-  return settled.map(({ path }) => path);
-}
-
-export function checkDesktopParity({ root = repository, base, release = false } = {}) {
+export function checkDesktopParity({ root = repository, base } = {}) {
   const map = read(root, `${PARITY}areas.json`);
   const notes = readNotes(root);
   const present = (...paths) =>
@@ -303,7 +294,6 @@ export function checkDesktopParity({ root = repository, base, release = false } 
       ),
     );
   }
-  if (release) errors.push(...releaseErrors(notes));
   return errors;
 }
 
@@ -313,9 +303,14 @@ function main(args) {
   if (at >= 0 && !from) throw new Error("--base needs a commit.");
   const base =
     from && (args.includes("--exact") ? from : git(repository, "merge-base", from, "HEAD").trim());
-  const errors = checkDesktopParity({ base, release: args.includes("--release") });
+  const errors = checkDesktopParity({ base });
+  const pending = owed(readNotes());
   if (errors.length === 0) {
-    process.stdout.write("The macOS, Linux and Windows applications match.\n");
+    process.stdout.write(
+      pending.length === 0
+        ? "The macOS, Linux and Windows applications match.\n"
+        : `Still to do (${pending.length}):\n${pending.map((line) => `  - ${line}\n`).join("")}`,
+    );
     return;
   }
   process.stderr.write(
