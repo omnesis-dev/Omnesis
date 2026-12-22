@@ -337,7 +337,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
     private readonly PanelSlot trailing = PanelSlot.Line(8);
     private string value = "";
 
-    public SearchFieldView(SearchFieldEvents events)
+    public SearchFieldView(SearchFieldEvents events, Kit kit)
     {
         // The field itself is the part that takes the width.
         box.Tag = this;
@@ -351,10 +351,13 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
             TakeText();
             events.Submit(box.Text);
         };
-        box.KeyDown += (_, key) =>
+        // Seen before the field itself, which would keep the key from the dialog it stands in.
+        box.PreviewKeyDown += (_, key) =>
         {
-            if (key.Key != VirtualKey.Escape || box.Text.Length == 0) return;
-            box.Text = "";
+            if (key.Key != VirtualKey.Escape) return;
+            if (box.Text.Length > 0) box.Text = "";
+            else if (kit.Overlays.Front is { } front) front.Dismiss();
+            else return;
             key.Handled = true;
         };
 
@@ -685,9 +688,7 @@ internal sealed class CodeView : WinView<CodeProps>
 /// <summary>A code on white in either theme, in whole device pixels so its edges stay sharp for a camera.</summary>
 internal sealed class QrView : WinView<QrProps>
 {
-    private const int QuietZone = 4;
-    private const double Side = 220;
-    private readonly Image image = new() { Width = Side, Height = Side, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Image image = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Border frame = new() { CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Center };
     private IReadOnlyList<string> modules = [];
 
@@ -702,6 +703,7 @@ internal sealed class QrView : WinView<QrProps>
     public override void Update(QrProps props, PropertyChanges changes)
     {
         modules = props.Modules;
+        image.Width = image.Height = QrLayout.Side(modules.Count);
         AutomationProperties.SetName(image, props.Description);
         ToolTipService.SetToolTip(image, props.Description);
         Draw();
@@ -710,8 +712,8 @@ internal sealed class QrView : WinView<QrProps>
     private void Draw()
     {
         if (modules.Count == 0 || frame.XamlRoot is not { } root) return;
-        int side = (int)Math.Round(Side * root.RasterizationScale);
-        int cell = Math.Max(1, side / (modules.Count + (2 * QuietZone)));
+        int side = (int)Math.Round(image.Width * root.RasterizationScale);
+        int cell = Math.Max(1, side / (modules.Count + (2 * QrLayout.QuietZone)));
         int margin = (side - (cell * modules.Count)) / 2;
         byte[] pixels = new byte[4 * side * side];
         Array.Fill(pixels, (byte)255);

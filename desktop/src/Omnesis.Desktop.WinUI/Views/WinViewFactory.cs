@@ -76,7 +76,7 @@ internal sealed class WinViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<MenuButtonProps> MenuButton(MenuButtonEvents events) => new MenuButtonView(events, kit);
 
-    public INodeView<SearchFieldProps> SearchField(SearchFieldEvents events) => new SearchFieldView(events);
+    public INodeView<SearchFieldProps> SearchField(SearchFieldEvents events) => new SearchFieldView(events, kit);
 
     public INodeView<ChipsProps> Chips(ChipsEvents events) => new ChipsView(events, kit);
 

@@ -129,6 +129,7 @@ internal sealed class SidebarView : WinView<SidebarProps>
             // The pane marks the entry at once. The shared code can still have stayed where it was.
             Kit.After(AnswerTime, Select);
         };
+        Navigation.Loaded += (_, _) => FillPane(Navigation);
         Navigation.PaneOpening += (_, _) => Fold(false);
         Navigation.PaneClosing += (_, _) => Fold(true);
         Navigation.DisplayModeChanged += (_, _) => Fold(!Navigation.IsPaneOpen);
@@ -174,6 +175,22 @@ internal sealed class SidebarView : WinView<SidebarProps>
         Slots.Footer => footer,
         _ => base.Slot(name),
     };
+
+    /// <summary>
+    /// Lets the entries take all the height above the footer. The pane limits them to a height it measured
+    /// earlier, and once the footer is lower than then, that would centre them with a gap above the first.
+    /// </summary>
+    private static void FillPane(DependencyObject root)
+    {
+        if (root is ScrollViewer { Name: "MenuItemsScrollViewer" } entries)
+        {
+            entries.MaxHeight = double.PositiveInfinity;
+            entries.RegisterPropertyChangedCallback(FrameworkElement.MaxHeightProperty, (_, _) => entries.MaxHeight = double.PositiveInfinity);
+            return;
+        }
+
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++) FillPane(VisualTreeHelper.GetChild(root, index));
+    }
 
     private void Toggle(TitleBar bar, object arguments) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
 
