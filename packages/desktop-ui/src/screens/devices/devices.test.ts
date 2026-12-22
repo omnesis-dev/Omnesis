@@ -315,6 +315,21 @@ describe("collecting on this computer", () => {
     await ui.settle();
     await ui.act(`device-reconnect-${HERE}`);
     expect(ui.find("collecting-stop")).toBeUndefined();
+    lifecycle.raise({
+      id: "a",
+      kind: "accountConnect",
+      intent: "find",
+      role: "collector",
+      stage: "signIn",
+      url: "https://example.com/sign-in",
+      code: "ABCD-EF23",
+      connectUrl: "https://example.com/connect",
+    });
+    await ui.settle();
+    // The browser asks the owner to compare this code.
+    expect(ui.get("account-step-code").props.text).toBe("ABCD-EF23");
+    lifecycle.raise({ id: "a", kind: "ended" });
+    await ui.settle();
     lifecycle.answers.set("setCollecting", () => {
       library.devices[here] = row;
       return joinedState;

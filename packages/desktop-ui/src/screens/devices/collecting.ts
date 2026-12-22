@@ -8,6 +8,7 @@ import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { isAbort, pathPart, query } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { signInCode } from "../setup/sign-in-code.js";
 import { needsReconnecting } from "./kinds.js";
 import type { App } from "../../app/app.js";
 import type { AccountProgress } from "../../app/progress.js";
@@ -159,6 +160,7 @@ export class CollectingScreen extends Screen {
               onActivate: () => session.reopenAccountPage(),
             }),
         ),
+      signInCode(this.#app, account),
     );
   }
 

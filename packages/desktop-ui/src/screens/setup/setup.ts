@@ -19,6 +19,7 @@ import {
   updatesScreen,
 } from "../lifecycle/index.js";
 import { interactionContent, interactionTitle } from "../interaction.js";
+import { signInCode } from "./sign-in-code.js";
 import type { App } from "../../app/app.js";
 
 type Step =
@@ -589,30 +590,13 @@ class SetupScreen extends Screen {
 
   #account(progress: AccountProgress): StepView {
     const { session, words } = this.#app;
-    const stage = progress.stage;
-    const code = stage.stage === "signIn" ? stage.code : undefined;
-    const elsewhere = stage.stage === "signIn" ? stage.connectUrl : undefined;
     return {
       title: this.#accountTitle(progress),
       subtitle: this.#approvalExplanation(progress),
       body: [
         ui.steps({ name: "account-steps", items: progress.steps(words) }),
         ui.text({ name: "account-step-detail", text: progress.detail(words) }),
-        code &&
-          elsewhere &&
-          ui.group(
-            {
-              title: "Signing in on another device?",
-              description: `Go to ${elsewhere.replace(/^https:\/\//, "").replace(/\/$/, "")} and enter this code.`,
-            },
-            ui.code({
-              name: "account-step-code",
-              label: "Sign-in code",
-              text: code,
-              copyable: true,
-              onCopy: () => this.#app.run(this.#app.call("copyText", { text: code })),
-            }),
-          ),
+        signInCode(this.#app, progress),
       ],
       buttons: !progress.finished && [
         ui.button({
