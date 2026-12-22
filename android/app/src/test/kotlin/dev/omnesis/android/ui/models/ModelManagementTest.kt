@@ -21,6 +21,7 @@ import dev.omnesis.android.transport.dto.RecentModelApply
 import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.ResolvedAssignment
 import dev.omnesis.android.transport.dto.SystemInfo
+import dev.omnesis.android.transport.dto.TranscriptionPreset
 import dev.omnesis.android.transport.http.GatewayHttp
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -687,10 +688,13 @@ class ModelManagementTest {
         assertEquals("OpenAI-compatible models", ModelManagement.servesLabel(chat))
         assertEquals("OpenAI-compatible and decision models", ModelManagement.servesLabel(chat.copy(decision = decision)))
         assertEquals("Decision models", ModelManagement.servesLabel(BackendStatus(type = "http", decision = decision)))
+        assertEquals("Speech-to-text models", ModelManagement.servesLabel(chat.copy(transcriptionOnly = true)))
         val presets = sampleDecisionPresets().associateBy { it.id }
         assertEquals("OpenAI-compatible and decision models", ModelManagement.servesLabel(presets.getValue("fireworks")))
         assertEquals("Decision models", ModelManagement.servesLabel(presets.getValue("ollaya")))
         assertEquals("OpenAI-compatible models", ModelManagement.servesLabel(samplePresets().first()))
+        val speech = samplePresets().first().copy(transcription = TranscriptionPreset("assemblyai"))
+        assertEquals("Speech-to-text models", ModelManagement.servesLabel(speech))
         // An older gateway's backend has a URL and no decision API.
         assertFalse(ModelManagement.BackendRow("old", chat).decisionOnly)
     }

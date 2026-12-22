@@ -13,7 +13,8 @@
  *                OpenAI-compatible transcription endpoint (a GPU whisper
  *                server, speaches, vLLM, llama-server, Ollama, a hosted API)
  *                or, for a speech model served only through a chat API, a
- *                chat completion carrying the audio. The inference URL policy
+ *                chat completion carrying the audio, or AssemblyAI's own
+ *                API. The inference URL policy
  *                keeps it on loopback unless the operator allows remote
  *                inference.
  *   - `replay` → the synthetic transcriber for tests.
@@ -36,6 +37,7 @@ import {
 import { SyntheticTranscriber } from "./synthetic-transcriber.js";
 import { HttpTranscriber } from "./http-transcriber.js";
 import { ChatAudioTranscriber } from "./chat-audio-transcriber.js";
+import { AssemblyAiTranscriber } from "./assemblyai-transcriber.js";
 import {
   audioDecoderAvailable,
   AUDIO_DECODER_UNAVAILABLE,
@@ -190,11 +192,20 @@ async function loadProvider(
           fetchFn: deps.fetchFn,
           decodeAudio: deps.decodeAudio,
         };
-        // The protocol the operator set, else the one the transcription probe
-        // found the backend answers on; the transcription API when neither.
-        return resolved.transcription?.protocol === "chat-audio"
-          ? new ChatAudioTranscriber(options)
-          : new HttpTranscriber(options);
+        // The protocol the operator set or the provider is known by, else the
+        // one the transcription probe found the backend answers on; the
+        // transcription API when none.
+        const protocol = resolved.transcription?.protocol ?? "audio";
+        switch (protocol) {
+          case "assemblyai":
+            return new AssemblyAiTranscriber(options);
+          case "chat-audio":
+            return new ChatAudioTranscriber(options);
+          case "audio":
+            return new HttpTranscriber(options);
+          default:
+            return assertNever(protocol);
+        }
       }
     case "anthropic":
       log.warn(

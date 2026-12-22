@@ -2148,6 +2148,107 @@ describe("InferenceRegistry.verifyModel", () => {
     expect(v.detail).toMatch(/policy/i);
   });
 
+  // ── AssemblyAI: its own API, known by the backend's address ──
+
+  function assemblyAi(transcribe: () => Response) {
+    const fn = routeFetch({
+      "/v1/warm": () => jsonRes({ warm: "yes" }),
+      "/v1/transcribe": transcribe,
+    });
+    const reg = makeRegistry();
+    reg.loadConfig({
+      inference: {
+        allowRemoteInference: true,
+        backends: {
+          speech: { type: "http", url: "https://sync.eu.assemblyai.com", apiKey: "example-key" },
+        },
+        assignments: { transcriber: "speech/universal-3-6-pro" },
+      },
+    } as OmnesisConfig);
+    return { reg, fn };
+  }
+
+  it("lists AssemblyAI's models for the transcriber role alone, keeping the key out of the probe", async () => {
+    const { reg, fn } = assemblyAi(() => jsonRes({ text: "" }));
+    await reg.probeBackends();
+    expect(reg.getOverview().backends["speech"]).toMatchObject({
+      status: "ok",
+      models: ["universal-3-6-pro"],
+      modelRoles: { "universal-3-6-pro": ["transcriber"] },
+      transcriptionOnly: true,
+    });
+    const urls = fn.mock.calls.map((c) => String(c[0]));
+    expect(urls.length).toBeGreaterThan(0);
+    expect(new Set(urls)).toEqual(new Set(["https://sync.eu.assemblyai.com/v1/warm"]));
+    const headers = new Headers((fn.mock.calls[0]![1] as RequestInit).headers);
+    expect(headers.has("authorization")).toBe(false);
+    expect(headers.get("x-aai-model")).toBe("universal-3-6-pro");
+  });
+
+  it("verifies an AssemblyAI transcriber through its own API and resolves its protocol", async () => {
+    const { reg, fn } = assemblyAi(() => jsonRes({ text: "" }));
+    await reg.probeBackends();
+    expect(await reg.verifyAssignedTranscriber()).toMatchObject({ supported: true });
+    expect(reg.resolve("transcriber")).toMatchObject({
+      available: true,
+      transcription: { protocol: "assemblyai" },
+    });
+    const call = fn.mock.calls.find((c) => String(c[0]).endsWith("/v1/transcribe"))!;
+    const headers = new Headers((call[1] as RequestInit).headers);
+    expect(headers.get("authorization")).toBe("example-key");
+    expect(headers.get("x-aai-model")).toBe("universal-3-6-pro");
+    expect(fn.mock.calls.some((c) => /audio\/transcriptions|chat/.test(String(c[0])))).toBe(false);
+  });
+
+  it("refuses AssemblyAI over a rejected key, but not over a busy service", async () => {
+    const rejected = assemblyAi(() => jsonRes({ detail: "Invalid API key" }, 401)).reg;
+    await rejected.probeBackends();
+    expect(await rejected.vetAssignment("transcriber", "speech/universal-3-6-pro")).toEqual({
+      ok: false,
+      reason: expect.stringContaining("HTTP 401: Invalid API key"),
+    });
+    const busy = assemblyAi(() => jsonRes({ detail: "Capacity exceeded" }, 503)).reg;
+    await busy.probeBackends();
+    expect(await busy.vetAssignment("transcriber", "speech/universal-3-6-pro")).toEqual({
+      ok: true,
+    });
+    expect(busy.transcriberAwaitsVerification()).toBe(true);
+  });
+
+  it("says when AssemblyAI answers for a model name it was never asked to check", async () => {
+    const { reg } = assemblyAi(() => jsonRes({ text: "" }));
+    await reg.probeBackends();
+    const known = await reg.verifyModel("speech", "universal-3-6-pro", "transcriber");
+    expect(known).toMatchObject({ supported: true, detail: "AssemblyAI returned a transcript" });
+    const unknown = await reg.verifyModel("speech", "universal-9-pro", "transcriber");
+    expect(unknown).toMatchObject({
+      supported: true,
+      detail: expect.stringContaining("does not check model names"),
+    });
+  });
+
+  it("asks a backend again after its transcription protocol changes", async () => {
+    routeFetch({
+      "/audio/transcriptions": () => jsonRes({ text: "" }),
+      "/transcribe": () => jsonRes({ text: "" }),
+    });
+    const reg = makeRegistry();
+    const load = (transcription?: { protocol: "assemblyai" }) =>
+      reg.loadConfig({
+        inference: {
+          backends: { speech: { type: "http", url: "http://localhost:8000", transcription } },
+          assignments: { transcriber: "speech/m" },
+        },
+      } as OmnesisConfig);
+    load();
+    await reg.probeBackends();
+    await reg.verifyAssignedTranscriber();
+    expect(reg.transcriberAwaitsVerification()).toBe(false);
+    load({ protocol: "assemblyai" });
+    await reg.probeBackends();
+    expect(reg.transcriberAwaitsVerification()).toBe(true);
+  });
+
   // ── the transcriber verdict in resolution, the overview and assignment vetting ──
 
   /** The shape of a chat-only server: it lists models and has no transcription endpoint. */

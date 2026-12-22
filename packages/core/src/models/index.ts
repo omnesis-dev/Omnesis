@@ -224,6 +224,7 @@ export {
   getPresetByUrl,
   providerPresetView,
   splitPresetViews,
+  backendTranscriptionProtocol,
 } from "./provider-presets.js";
 
 export {

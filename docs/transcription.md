@@ -49,14 +49,17 @@ The `transcriber` role resolves to one of:
   the backend presets mark as transcribing providers. A backend off loopback
   needs `inference.allowRemoteInference`, and personal vocabulary hints are
   sent only to a loopback backend;
+- **AssemblyAI** (`AssemblyAiTranscriber`), an HTTP backend that speaks its
+  own API instead; it too needs `inference.allowRemoteInference`, and never
+  receives vocabulary hints;
 - the **replay** transcriber for tests.
 
 The chat backends (Anthropic, Codex, Claude Code) have no transcription
 model and resolve to nothing with a log line.
 
-### Two wire protocols
+### Three wire protocols
 
-An HTTP backend reaches its speech model one of two ways
+An HTTP backend reaches its speech model one of three ways
 (`TranscriptionProtocol`):
 
 - **`audio`**: `POST /audio/transcriptions`, multipart with a WAV file
@@ -68,8 +71,24 @@ An HTTP backend reaches its speech model one of two ways
   OpenAI's audio chat models. One-minute chunks, since an audio language model
   is accurate over a short stretch at a time (Qwen3-ASR holds to about a
   minute and falls off by two).
+- **`assemblyai`**: `POST /transcribe` on AssemblyAI's Sync API
+  (`AssemblyAiTranscriber`), multipart with a JSON `config` and the WAV, the
+  model in `X-AAI-Model` and the key as the bare `Authorization` value.
+  Two-minute chunks: AssemblyAI gives a request 30 seconds, and a chunk under
+  4 MB uploads well within that. A chunk under 100 ms is padded with silence,
+  since the API refuses audio under 80 ms, and a language hint it does not
+  accept is left out. 429 and 503 (a model starting, or a full concurrency
+  cap) are retried. Timed words are grouped into segments by sentence and by
+  pauses of a second (`assemblyAiSegments`).
 
-The operator can pin either, and the chunk length, per backend:
+A backend made from the AssemblyAI preset, or on `assemblyai.com` or a host
+under it (the `sync.us.` and `sync.eu.` regions), uses `assemblyai` without
+being told (`backendTranscriptionProtocol`), so a client that knows nothing of
+the protocol still adds a working backend. AssemblyAI has no model list:
+the gateway asks its keyless `/warm` whether it is up and offers
+`ASSEMBLYAI_MODELS`, for the transcriber role only.
+
+The operator can pin any of them, and the chunk length, per backend:
 
 ```json
 "inference": {
@@ -85,8 +104,8 @@ The operator can pin either, and the chunk length, per backend:
 
 Unset, the transcription probe finds out (below) and the resolved assignment
 carries `transcription: { protocol, maxChunkSeconds? }`, which the loader
-reads to build the right client. Both clients split at the quietest moment
-near each chunk limit (`splitPcm`) and join the chunks' words.
+reads to build the right client. Every client splits at the quietest moment
+near each chunk limit (`splitPcm`) and joins the chunks' words.
 
 ### Deadlines
 
@@ -140,6 +159,8 @@ records a `CapabilityVerdict`:
   transcript back means `chat-audio`; a refusal (vLLM, llama-server and
   Ollama all answer 400 for a model without audio input) is conclusive and
   names both failures;
+- an AssemblyAI backend is asked through its own API only; a 429 or 5xx from
+  it is inconclusive, since a busy service says nothing about the key;
 - refused, with the backend's words, on any other 4xx or 5xx (a model the
   server does not have, a rejected key);
 - `inconclusive` when there was no answer at all (a timeout, a refused

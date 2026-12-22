@@ -424,12 +424,15 @@ object ModelManagement {
     }
 
     /** What a backend serves, as its row says it. */
-    fun servesLabel(status: BackendStatus): String = servesLabel(status.hasOpenAiApi, status.decision != null)
+    fun servesLabel(status: BackendStatus): String =
+        servesLabel(status.hasOpenAiApi, status.decision != null, status.transcriptionOnly)
 
     /** What a backend made from [preset] would serve, as its add card says it. */
-    fun servesLabel(preset: ProviderPreset): String = servesLabel(preset.hasOpenAiApi, preset.decision != null)
+    fun servesLabel(preset: ProviderPreset): String =
+        servesLabel(preset.hasOpenAiApi, preset.decision != null, preset.transcription != null)
 
-    private fun servesLabel(openAi: Boolean, decision: Boolean): String = when {
+    private fun servesLabel(openAi: Boolean, decision: Boolean, transcriptionOnly: Boolean): String = when {
+        transcriptionOnly -> "Speech-to-text models"
         decision && openAi -> "OpenAI-compatible and decision models"
         decision -> "Decision models"
         else -> "OpenAI-compatible models"

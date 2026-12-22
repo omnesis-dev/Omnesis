@@ -91,6 +91,12 @@ function shownConnectFailure(error: unknown): ConnectFailure | undefined {
     : undefined;
 }
 const PROBE_RETRIES = 20;
+const ROUTINE_LAUNCH_MS = 60 * 60_000;
+/**
+ * When a certificate that could not be issued is tried again, after the address rechecks; then
+ * hourly. Few enough to stay under the CA's limit of failed validations per name and hour.
+ */
+const CERTIFICATE_RETRY_MS = [60_000, 10 * 60_000, 30 * 60_000];
 /**
  * How long the relay's answer about who may sign up is kept for showing. Short, because the relay's
  * operator may change it at any time; starting a connection asks again, and the relay still decides.
@@ -199,6 +205,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
   private abort = new AbortController();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private registrationRetries = 0;
+  private certificateRetries = 0;
   private google: GatewayGoogleWeb | undefined;
   private account: GatewayAccountLink | undefined;
   private connection: NonNullable<CloudRelayManagementStatus["connect"]> = { state: "idle" };
@@ -926,6 +933,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         }
         signal.throwIfAborted();
         this.certificateError = undefined;
+        this.certificateRetries = 0;
         this.launchStep = "tunnel";
         this.revision++;
         // The relay drops public connections until it has accepted the tunnel, so a look taken
@@ -991,9 +999,13 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         ? setTimeout(() => {
             void this.recheck(attempt + 1).catch(() => {});
           }, soon)
-        : setTimeout(() => this.launch(true), 60 * 60_000);
+        : setTimeout(() => this.launch(true), this.nextLaunchMs());
     }
     this.timer.unref();
+  }
+  private nextLaunchMs(): number {
+    if (!this.certificateError) return ROUTINE_LAUNCH_MS;
+    return CERTIFICATE_RETRY_MS[this.certificateRetries++] ?? ROUTINE_LAUNCH_MS;
   }
   private recheckMs(): number {
     return this.options.probeRetryMs ?? 15_000;
@@ -1251,6 +1263,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     await this.admitted(() => this.persist());
     this.enrollment = { state: "unconfigured" };
     this.certificateError = this.publicError = this.lastRenewedAt = undefined;
+    this.certificateRetries = 0;
     this.registrationRetries = 0;
   }
   /**
@@ -1930,6 +1943,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         this.pendingGatewayId = undefined;
         this.enrollment = { state: "unconfigured" };
         this.certificateError = this.publicError = this.lastRenewedAt = undefined;
+        this.certificateRetries = 0;
         this.fingerprint = this.spkiFingerprint = undefined;
         this.registrationRetries = 0;
         this.notice = undefined;

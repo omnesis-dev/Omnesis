@@ -206,7 +206,7 @@ export interface ModelsOverview {
   inference: InferenceOverview;
   modelsDir: string;
   /**
-   * Well-known providers with an OpenAI-compatible API (id, name, default
+   * Well-known providers with an OpenAI-compatible or speech-to-text API (id, name, default
    * URL, and their decision API with its models when they have one). Served
    * so every client renders the add-backend form and model suggestions from
    * one source of truth rather than a hardcoded copy. Every entry has

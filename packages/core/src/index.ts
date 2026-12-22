@@ -1263,6 +1263,7 @@ export {
   fillDecisionPresetUrl,
   providerPresetView,
   splitPresetViews,
+  backendTranscriptionProtocol,
   decisionUrlPlaceholders,
   isWorkersAiModelId,
   NATIVE_RUNTIME_NAMES,

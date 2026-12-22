@@ -36,6 +36,7 @@ export const PROVIDER_BRANDS: Readonly<Record<string, ProviderBrand>> = {
   regolo: { id: "regolo", label: "Regolo AI" },
   tinfoil: { id: "tinfoil", label: "Tinfoil" },
   openrouter: { id: "openrouter", label: "OpenRouter" },
+  assemblyai: { id: "assemblyai", label: "AssemblyAI" },
   ollama: { id: "ollama", label: "Ollama" },
   ollaya: { id: "ollaya", label: "Ollaya" },
   "ollama-cloud": { id: "ollama-cloud", label: "Ollama Cloud" },

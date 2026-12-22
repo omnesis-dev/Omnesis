@@ -647,7 +647,8 @@ extension ModelManagement {
 
     /// What a backend serves, as its row in the Backends list says it.
     static func servesLabel(_ status: BackendStatus) -> String {
-        switch (status.servesOpenAI, status.decision != nil) {
+        if status.transcriptionOnly == true { return "Speech-to-text models" }
+        return switch (status.servesOpenAI, status.decision != nil) {
         case (true, true): "OpenAI-compatible and decision models"
         case (false, true): "Decision models"
         default: "OpenAI-compatible models"

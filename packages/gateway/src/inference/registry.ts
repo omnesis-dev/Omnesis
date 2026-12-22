@@ -19,6 +19,7 @@ import {
   findManifestEntry,
   classifyModels,
   normalizeApiPathPrefix,
+  backendTranscriptionProtocol,
   extractModelIds,
   CLOUD_EGRESS_DISABLED_REASON,
   parseConfigSecretRef,
@@ -75,6 +76,13 @@ import {
   chatAudioRequestBody,
   transcriptFromChatCompletion,
 } from "../transcribe/chat-audio-transcriber.js";
+import {
+  ASSEMBLYAI_MODELS,
+  ASSEMBLYAI_TRANSCRIBE_PATH,
+  ASSEMBLYAI_WARM_PATH,
+  assemblyAiHeaders,
+  assemblyAiRequestBody,
+} from "../transcribe/assemblyai-transcriber.js";
 import { InferenceHealth } from "./model-health.js";
 import type { OmnesisConfig } from "@omnesis/config";
 
@@ -287,6 +295,11 @@ function sameOrigin(a: string | undefined, b: string | undefined): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether a backend speaks AssemblyAI's API, which serves transcription and nothing else. */
+function isAssemblyAi(cfg: ChatBackendConfig): boolean {
+  return backendTranscriptionProtocol(cfg) === "assemblyai";
 }
 
 function normalizeBackendConfig(cfg: ChatBackendConfig): ChatBackendConfig {
@@ -531,6 +544,7 @@ export class InferenceRegistry {
           prev.config.apiKeySecret === typedCfg.apiKeySecret &&
           prev.config.apiKeySecretError === typedCfg.apiKeySecretError &&
           prev.config.apiPathPrefix === typedCfg.apiPathPrefix &&
+          backendTranscriptionProtocol(prev.config) === backendTranscriptionProtocol(typedCfg) &&
           sameConfidentialConfig(prev.config.confidential, typedCfg.confidential) &&
           previousAllowRemoteInference === this.allowRemoteInference;
         if (secretError) {
@@ -892,14 +906,19 @@ export class InferenceRegistry {
     const hasApiKey = !!entry.config.apiKey;
     const lag = sampleLoopLag();
     try {
-      const headers: Record<string, string> = {};
-      if (entry.config.apiKey) {
+      // AssemblyAI lists no models: its keyless warm-up call shows the service
+      // answers, and the key is checked when a model is assigned.
+      const assemblyAi = isAssemblyAi(entry.config);
+      const headers: Record<string, string> = assemblyAi
+        ? assemblyAiHeaders(ASSEMBLYAI_MODELS[0]!, undefined)
+        : {};
+      if (entry.config.apiKey && !assemblyAi) {
         headers["Authorization"] = `Bearer ${entry.config.apiKey}`;
       }
       // On a confidential backend the first request verifies the enclave;
       // a failed verification throws here and the backend is unreachable.
       const res = await fetchWithInferenceUrlPolicy(
-        `${url}${prefix}/models`,
+        `${url}${prefix}${assemblyAi ? ASSEMBLYAI_WARM_PATH : "/models"}`,
         {
           signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
           headers,
@@ -907,7 +926,8 @@ export class InferenceRegistry {
         this.backendFetchPolicy(entry.config),
       );
       if (res.ok) {
-        const models = extractModelIds(await res.json());
+        const models = assemblyAi ? [...ASSEMBLYAI_MODELS] : extractModelIds(await res.json());
+        if (assemblyAi) await res.body?.cancel().catch(() => undefined);
         entry.status = {
           type: "http",
           url: entry.config.url,
@@ -1113,9 +1133,11 @@ export class InferenceRegistry {
 
     const url = entry.config.url.replace(/\/+$/, "");
     const prefix = normalizeApiPathPrefix(entry.config.apiPathPrefix);
-    const auth: Record<string, string> = entry.config.apiKey
-      ? { Authorization: `Bearer ${entry.config.apiKey}` }
-      : {};
+    const auth: Record<string, string> = isAssemblyAi(entry.config)
+      ? assemblyAiHeaders(model, entry.config.apiKey)
+      : entry.config.apiKey
+        ? { Authorization: `Bearer ${entry.config.apiKey}` }
+        : {};
 
     const send = (
       path: string,
@@ -1136,7 +1158,7 @@ export class InferenceRegistry {
       role,
       model,
       send,
-      entry.config.transcription?.protocol,
+      backendTranscriptionProtocol(entry.config),
     );
     // A verdict reached without an answer from the backend is not knowledge
     // about it; it is reported but not kept, so the next verification asks
@@ -1301,7 +1323,8 @@ export class InferenceRegistry {
    * completion carrying the audio. The verdict is about the endpoint and the
    * model, not the words, so the transcript is not inspected beyond being
    * present, except that an answer in Qwen3-ASR's own format shows a model
-   * that takes about a minute at a time, which the verdict records.
+   * that takes about a minute at a time, which the verdict records. A backend
+   * on AssemblyAI is asked through its own API only.
    */
   private async probeTranscriber(
     model: string,
@@ -1314,6 +1337,32 @@ export class InferenceRegistry {
     errorDetail: (res: Response) => Promise<string>,
     pinned?: TranscriptionProtocol,
   ): Promise<CapabilityVerdict> {
+    if (pinned === "assemblyai") {
+      const { body, contentType } = assemblyAiRequestBody(probePcm());
+      const res = await send(ASSEMBLYAI_TRANSCRIBE_PATH, {
+        headers: { "Content-Type": contentType },
+        body,
+        timeoutMs: TRANSCRIBE_PROBE_TIMEOUT_MS,
+      });
+      // Busy, starting its model or failing on its own side says nothing
+      // about the key or the model, so it is no ground to refuse them.
+      if (res.status === 429 || res.status >= 500) throw new Error(await errorDetail(res));
+      if (!res.ok) return fail(await errorDetail(res));
+      const json = (await res.json().catch(() => null)) as { text?: unknown } | null;
+      return typeof json?.text === "string"
+        ? {
+            // AssemblyAI answers an id it does not know with its current model
+            // and never names the model it used, so only a listed id is known.
+            ...ok(
+              ASSEMBLYAI_MODELS.includes(model)
+                ? "AssemblyAI returned a transcript"
+                : `AssemblyAI returned a transcript, but it does not check model names: "${model}" is not a model Omnesis knows, and AssemblyAI may be using another`,
+            ),
+            transcription: { protocol: pinned },
+          }
+        : fail("AssemblyAI answered without a transcript");
+    }
+
     const wav = probeWav();
     const found = (
       protocol: TranscriptionProtocol,
@@ -1481,6 +1530,7 @@ export class InferenceRegistry {
       backends[key] = {
         ...entry.status,
         modelRoles: this.classifyBackendModels(key, entry),
+        ...(isAssemblyAi(entry.config) ? { transcriptionOnly: true as const } : {}),
         ...(verdicts.length > 0 ? { verdicts } : {}),
         apiPathPrefix: entry.config.apiPathPrefix,
         protocol: entry.config.protocol,
@@ -1524,6 +1574,11 @@ export class InferenceRegistry {
     backendKey: string,
     entry: { config: ChatBackendConfig; status: BackendStatus },
   ): Record<string, CapabilityRole[]> {
+    if (isAssemblyAi(entry.config)) {
+      return Object.fromEntries(
+        (entry.status.models ?? []).map((model) => [model, ["transcriber" as const]]),
+      );
+    }
     const roles = classifyModels([...(entry.status.models ?? [])]);
     if (
       speechToSpeechAssignment(`${backendKey}/${SPEECH_TO_SPEECH_MODEL}`, {
@@ -1742,7 +1797,7 @@ export class InferenceRegistry {
       const verdict = this.verifyCache.get(`${backendKey}::${resolvedModel}::transcriber`);
       transcription = {
         protocol:
-          entry.config.transcription?.protocol ?? verdict?.transcription?.protocol ?? "audio",
+          backendTranscriptionProtocol(entry.config) ?? verdict?.transcription?.protocol ?? "audio",
         ...((entry.config.transcription?.maxChunkSeconds ??
           verdict?.transcription?.maxChunkSeconds) !== undefined
           ? {
