@@ -24,6 +24,7 @@ internal sealed class Tray
     private readonly string iconFolder;
     private TrayProps? shown;
     private TrayEvents? events;
+    private readonly Dictionary<(string Item, bool Separator), int> numbers = [];
     private uint revision = 1;
     private bool exported;
 
@@ -38,12 +39,18 @@ internal sealed class Tray
             "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus", Watcher, Gio.DBusSignalFlags.None,
             (_, _, _, _, _, _) =>
             {
+                IsAvailable = HasHost(connection);
                 if (shown is not null) Announce();
             });
+        foreach (string change in new[] { "StatusNotifierHostRegistered", "StatusNotifierHostUnregistered" })
+        {
+            connection.SignalSubscribe(
+                Watcher, Watcher, change, WatcherPath, null, Gio.DBusSignalFlags.None, (_, _, _, _, _, _) => IsAvailable = HasHost(connection));
+        }
     }
 
-    /// <summary>Whether the desktop shows tray icons.</summary>
-    public bool IsAvailable { get; }
+    /// <summary>Whether the desktop shows tray icons now.</summary>
+    public bool IsAvailable { get; private set; }
 
     public void Show(TrayProps props, TrayEvents listener)
     {
@@ -171,7 +178,7 @@ internal sealed class Tray
                 case "GetGroupProperties":
                     GLib.Variant ids = parameters.GetChildValue(0);
                     IEnumerable<int> wanted = ids.NChildren() == 0
-                        ? Enumerable.Range(0, Entries().Count + 1)
+                        ? [0, .. Entries().Select(entry => entry.Number)]
                         : Enumerable.Range(0, (int)ids.NChildren()).Select(index => ids.GetChildValue((nuint)index).GetInt32());
                     return $"(@a(ia{{sv}}) [{string.Join(", ", wanted.Select(id => $"({id}, {Properties(id)})"))}],)";
                 case "GetProperty":
@@ -206,23 +213,37 @@ internal sealed class Tray
             _ => throw new NotSupportedException(name),
         };
 
-        /// <summary>The items with their separators. An entry's number is its place here, from 1.</summary>
-        private List<MenuItem?> Entries()
+        /// <summary>
+        /// The items with their separators, which have no item. An entry keeps its number while others
+        /// come and go, so a click on a menu that is out of date never reaches another item.
+        /// </summary>
+        private List<(int Number, MenuItem? Item)> Entries()
         {
-            List<MenuItem?> entries = [];
+            List<(int, MenuItem?)> entries = [];
             foreach (MenuItem item in tray.shown?.Items ?? [])
             {
-                if (item.SectionStart == true && entries.Count > 0) entries.Add(null);
-                entries.Add(item);
+                if (item.SectionStart == true && entries.Count > 0) entries.Add((NumberOf(item, separator: true), null));
+                entries.Add((NumberOf(item, separator: false), item));
             }
 
             return entries;
         }
 
+        private int NumberOf(MenuItem item, bool separator)
+        {
+            if (!tray.numbers.TryGetValue((item.Id, separator), out int number))
+            {
+                number = tray.numbers.Count + 1;
+                tray.numbers.Add((item.Id, separator), number);
+            }
+
+            return number;
+        }
+
         private string Layout(int id)
         {
             IEnumerable<string> children = id == 0
-                ? Enumerable.Range(1, Entries().Count).Select(child => $"<({child}, {Properties(child)}, @av [])>")
+                ? Entries().Select(entry => $"<({entry.Number}, {Properties(entry.Number)}, @av [])>")
                 : [];
             return $"({id}, {Properties(id)}, @av [{string.Join(", ", children)}])";
         }
@@ -230,9 +251,9 @@ internal sealed class Tray
         private string Properties(int id)
         {
             if (id == 0) return "@a{sv} {'children-display': <'submenu'>}";
-            List<MenuItem?> entries = Entries();
-            if (id > entries.Count) return "@a{sv} {}";
-            if (entries[id - 1] is not { } item) return "@a{sv} {'type': <'separator'>}";
+            (int number, MenuItem? shown) = Entries().Find(entry => entry.Number == id);
+            if (number == 0) return "@a{sv} {}";
+            if (shown is not { } item) return "@a{sv} {'type': <'separator'>}";
             StringBuilder properties = new($"@a{{sv}} {{'label': <{Bus.Quote(item.Title.Replace("_", "__", StringComparison.Ordinal))}>");
             if (item.Disabled == true) properties.Append(", 'enabled': <false>");
             if (item.Checked is { } on) properties.Append($", 'toggle-type': <'checkmark'>, 'toggle-state': <{(on ? 1 : 0)}>");
@@ -241,8 +262,8 @@ internal sealed class Tray
 
         private void Choose(int id, string what)
         {
-            List<MenuItem?> entries = Entries();
-            if (what == "clicked" && id >= 1 && id <= entries.Count && entries[id - 1] is { } item) tray.events?.Choose(item.Id);
+            if (what != "clicked") return;
+            if (Entries().Find(entry => entry.Number == id).Item is { } item && item.Disabled != true) tray.events?.Choose(item.Id);
         }
     }
 
