@@ -117,7 +117,6 @@ internal sealed class SidebarView : WinView<SidebarProps>
     public const double WideWindow = 721;
 
     private static readonly ConditionalWeakTable<WinView, NavigationViewItemHeader> Wrappers = [];
-    private static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(1);
     private readonly Kit kit;
     private readonly ListSlot children;
     private readonly PanelSlot footer = PanelSlot.Column(4);
@@ -128,12 +127,7 @@ internal sealed class SidebarView : WinView<SidebarProps>
         children = new ListSlot(Changed);
         footer.Panel.Margin = new Thickness(4, 4, 4, 4);
         Navigation.PaneFooter = footer.Panel;
-        Navigation.ItemInvoked += (_, invoked) =>
-        {
-            (invoked.InvokedItemContainer?.Tag as IDestination)?.Activate();
-            // The pane marks the entry at once. The shared code can still have stayed where it was.
-            Kit.After(AnswerTime, Select);
-        };
+        Navigation.ItemInvoked += (_, invoked) => (invoked.InvokedItemContainer?.Tag as IDestination)?.Activate();
         // Left to find its first shape by itself, the pane starts folded and then unfolds, and until that
         // movement ends a click on an entry goes to what is behind the pane.
         Navigation.PaneDisplayMode = kit.Narrow ? NavigationViewPaneDisplayMode.LeftMinimal : NavigationViewPaneDisplayMode.Left;
@@ -309,7 +303,8 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
         };
     }
 
-    public NavigationViewItem Item { get; } = new();
+    // The shared code says which entry is selected.
+    public NavigationViewItem Item { get; } = new() { SelectsOnInvoked = false };
 
     public override FrameworkElement Element => Item;
 
@@ -485,6 +480,7 @@ internal sealed class ConversationItemView : WinView<ConversationItemProps>, IDe
     public NavigationViewItem Item { get; } = new()
     {
         HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        SelectsOnInvoked = false,
     };
 
     public override FrameworkElement Element => Item;
