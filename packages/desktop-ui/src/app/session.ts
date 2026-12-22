@@ -8,6 +8,7 @@ import { Library } from "../library/library.js";
 import { failureText } from "./failures.js";
 import {
   canOpenLibrary,
+  isLoopback,
   isSecureUrl,
   LifecycleError,
   lifecycleState,
@@ -330,10 +331,5 @@ export class Session extends Model {
 export function isBrowsable(text: string): boolean {
   if (isSecureUrl(text)) return true;
   const url = URL.parse(text);
-  return (
-    url?.protocol === "http:" &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
-    !url.username &&
-    !url.password
-  );
+  return url?.protocol === "http:" && isLoopback(url.hostname) && !url.username && !url.password;
 }

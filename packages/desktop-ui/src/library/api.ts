@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Agent, request, type RequestOptions } from "node:https";
-import type { IncomingMessage } from "node:http";
+import * as http from "node:http";
+import * as https from "node:https";
+import { isLoopback, type LibraryConnection } from "../app/lifecycle.js";
 import type { z } from "zod";
-import type { LibraryConnection } from "../app/lifecycle.js";
 
 export class LibraryRefusal extends Error {
   constructor(
@@ -70,16 +70,21 @@ export function query(
  * Requests to the library this computer is connected to. The connection's certificate is the only
  * one trusted, and no request can leave the library's own address, so its credential never can.
  * Closing it ends every request that is still running.
+ *
+ * A computer that joined a library elsewhere reaches it through the lifecycle's own proxy on this
+ * computer, which encrypts everything on its way and checks the library's certificate. Only that
+ * route, which never leaves the computer, may be plain HTTP.
  */
 export class LibraryApi {
   readonly connection: LibraryConnection;
   readonly #origin: URL;
-  readonly #agent: Agent;
+  readonly #agent: http.Agent;
   readonly #closed = new AbortController();
 
   constructor(connection: LibraryConnection) {
     const origin = new URL(connection.url);
-    if (origin.protocol !== "https:") {
+    const proxied = origin.protocol === "http:" && isLoopback(origin.hostname);
+    if (origin.protocol !== "https:" && !proxied) {
       throw new Error("Omnesis requires an encrypted connection to your library.");
     }
     if (origin.username || origin.password || origin.search || origin.hash) {
@@ -87,14 +92,21 @@ export class LibraryApi {
     }
     this.connection = connection;
     this.#origin = origin;
-    this.#agent = new Agent({
-      keepAlive: true,
-      ...(connection.certificatePEM ? { ca: connection.certificatePEM } : {}),
-    });
+    this.#agent = proxied
+      ? new http.Agent({ keepAlive: true })
+      : new https.Agent({
+          keepAlive: true,
+          ...(connection.certificatePEM ? { ca: connection.certificatePEM } : {}),
+        });
   }
 
   get signal(): AbortSignal {
     return this.#closed.signal;
+  }
+
+  /** A page of the library's website for the owner's browser, at the library's own address. */
+  webPage(path: string): string {
+    return new URL(path, this.connection.capture?.url ?? this.#origin).href;
   }
 
   close(): void {
@@ -134,7 +146,7 @@ export class LibraryApi {
   }
 
   /** The raw answer, for a download written straight to disk. */
-  download(path: string, options: LibraryRequest = {}): Promise<IncomingMessage> {
+  download(path: string, options: LibraryRequest = {}): Promise<http.IncomingMessage> {
     return this.open("GET", path, "*/*", options);
   }
 
@@ -180,7 +192,7 @@ export class LibraryApi {
     path: string,
     accept: string,
     options: LibraryRequest,
-  ): Promise<IncomingMessage> {
+  ): Promise<http.IncomingMessage> {
     const url = new URL(path, this.#origin);
     if (!path.startsWith("/") || url.origin !== this.#origin.origin) {
       return Promise.reject(new Error("Omnesis received an invalid request path."));
@@ -196,7 +208,7 @@ export class LibraryApi {
       this.#closed.signal,
       ...(options.signal ? [options.signal] : []),
     ]);
-    const settings: RequestOptions = {
+    const settings: https.RequestOptions = {
       method,
       agent: this.#agent,
       signal,
@@ -212,6 +224,7 @@ export class LibraryApi {
         ...options.headers,
       },
     };
+    const { request } = url.protocol === "http:" ? http : https;
     return new Promise((resolve, reject) => {
       const outgoing = request(url, settings, (response) => {
         outgoing.setTimeout(0);
@@ -253,7 +266,7 @@ export class LibraryApi {
   }
 }
 
-async function readAll(response: IncomingMessage, limit: number): Promise<Buffer> {
+async function readAll(response: http.IncomingMessage, limit: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of response as AsyncIterable<Buffer>) {

@@ -405,10 +405,7 @@ export class WatchScreen extends Screen {
             onActivate: () =>
               app.run(
                 app.call("openUrl", {
-                  url: new URL(
-                    `/portal/watches/${encodeURIComponent(watch.id)}`,
-                    app.library.api.connection.url,
-                  ).href,
+                  url: app.library.api.webPage(`/portal/watches/${encodeURIComponent(watch.id)}`),
                 }),
               ),
           }),

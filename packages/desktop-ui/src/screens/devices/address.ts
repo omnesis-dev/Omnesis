@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { isLoopback } from "../../app/lifecycle.js";
 import type { App } from "../../app/app.js";
 
 const relay = z.looseObject({
@@ -18,8 +19,6 @@ const relay = z.looseObject({
 });
 type Relay = z.infer<typeof relay>;
 
-const LOCAL = ["localhost", "127.0.0.1", "[::1]"];
-
 export type AddressState =
   | { readonly state: "ready"; readonly url: string }
   /** It becomes ready by itself; the page keeps checking. */
@@ -31,7 +30,7 @@ export function addressState(status: Relay, connection: string, where: string): 
   const { certificate, tunnel, publicMcp } = status;
   const linked = status.enabled === true && status.account?.linked !== false;
   const direct = new URL(connection);
-  const isDirect = direct.protocol === "https:" && !LOCAL.includes(direct.hostname);
+  const isDirect = direct.protocol === "https:" && !isLoopback(direct.hostname);
   if (!linked) {
     return isDirect
       ? { state: "ready", url: direct.origin }

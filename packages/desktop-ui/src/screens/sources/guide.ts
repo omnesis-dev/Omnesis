@@ -28,12 +28,7 @@ export function companionGuide(
         symbol: "external",
         style: "suggested",
         onActivate: () =>
-          open(
-            new URL(
-              `/portal/sources/add/${encodeURIComponent(descriptor.id)}`,
-              app.library.api.connection.url,
-            ).href,
-          ),
+          open(app.library.api.webPage(`/portal/sources/add/${encodeURIComponent(descriptor.id)}`)),
       }),
     });
   }

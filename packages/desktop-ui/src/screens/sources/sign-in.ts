@@ -3,6 +3,7 @@
 
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { isLoopback } from "../../app/lifecycle.js";
 import { isBrowsable } from "../../app/session.js";
 import { isAbort, LibraryRefusal, pathPart } from "../../library/api.js";
 import { settingField, sourceParam, type SourceDescriptor } from "../../library/descriptors.js";
@@ -314,8 +315,8 @@ export class SignIn extends Model {
         style: "suggested",
         onActivate: () => {
           const type = pathPart(this.#request.descriptor.id);
-          const url = new URL(`/portal/sources/add/${type}`, this.#library.api.connection.url);
-          this.#app.run(this.#app.call("openUrl", { url: url.href }));
+          const url = this.#library.api.webPage(`/portal/sources/add/${type}`);
+          this.#app.run(this.#app.call("openUrl", { url }));
         },
       }),
     });
@@ -527,5 +528,5 @@ function typed(kind: string, value: string): string | number | boolean {
 export function returnsToLoopback(authorize: string): boolean {
   const target = URL.parse(authorize)?.searchParams.get("redirect_uri");
   const host = target ? URL.parse(target)?.hostname : undefined;
-  return host !== undefined && ["localhost", "127.0.0.1", "[::1]"].includes(host);
+  return host !== undefined && isLoopback(host);
 }
