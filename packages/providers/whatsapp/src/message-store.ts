@@ -158,6 +158,18 @@ export function isDownloadableMedia(m: StoredMessage): boolean {
   );
 }
 
+/**
+ * SQL: whether a row holds no content, as when a message could not be decrypted
+ * on arrival. Another copy of the same message may hold what it lacks.
+ */
+const CONTENTLESS = (table: string): string =>
+  `(${table}.type IN ('system', 'unknown') AND ${table}.text = '')`;
+
+/** The same test on a row already read. */
+function isContentless(row: MessageRow): boolean {
+  return (row.type === "system" || row.type === "unknown") && row.text === "";
+}
+
 /** UTC `YYYY-MM-DD` for a unix-seconds timestamp (matches SQLite `strftime(... 'unixepoch')`). */
 function messageDate(timestamp: number): string {
   return new Date(timestamp * 1000).toISOString().split("T")[0];
@@ -873,10 +885,12 @@ export class MessageStore {
     this.stmts = {
       // `media_state` / `media_next_attempt` are set on INSERT (so new
       // downloadable media starts `pending`, due immediately) but deliberately
-      // left OUT of the DO UPDATE SET clause: a re-delivery / edit of an existing
+      // kept by the DO UPDATE SET clause: a re-delivery / edit of an existing
       // message must NOT reset its media lifecycle (that's owned by
-      // `recordMediaOutcome` / `resetMediaForResync`). Nor may re-sent history,
-      // which can predate them, undo an edit or a deletion.
+      // `recordMediaOutcome` / `resetMediaForResync`), except when the stored
+      // copy had no content to process. Re-sent history is often poorer than
+      // what arrived live, so it fills gaps and never blanks a stored field,
+      // nor undoes an edit or a deletion.
       insertMessage: this.db.prepare(`
         INSERT INTO messages (chat_jid, id, sender_jid, sender_name, from_me, ts, type, text,
           media_json, reaction_emoji, reaction_target_id, quoted_text, quoted_sender, quoted_id,
@@ -885,14 +899,27 @@ export class MessageStore {
           @media_json, @reaction_emoji, @reaction_target_id, @quoted_text, @quoted_sender, @quoted_id,
           @mentioned_json, @edited, @deleted, @media_state, @media_next_attempt, @address_jid)
         ON CONFLICT(chat_jid, id) DO UPDATE SET
-          sender_jid = excluded.sender_jid, sender_name = excluded.sender_name,
-          from_me = excluded.from_me, ts = excluded.ts, type = excluded.type,
-          text = CASE WHEN messages.edited = 1 AND excluded.edited = 0
+          sender_jid = excluded.sender_jid,
+          sender_name = COALESCE(NULLIF(excluded.sender_name, ''), messages.sender_name),
+          from_me = excluded.from_me, ts = excluded.ts,
+          type = CASE WHEN ${CONTENTLESS("excluded")} THEN messages.type ELSE excluded.type END,
+          text = CASE WHEN ${CONTENTLESS("excluded")}
+            OR (messages.edited = 1 AND excluded.edited = 0)
             THEN messages.text ELSE excluded.text END,
-          media_json = excluded.media_json, reaction_emoji = excluded.reaction_emoji,
-          reaction_target_id = excluded.reaction_target_id, quoted_text = excluded.quoted_text,
-          quoted_sender = excluded.quoted_sender, quoted_id = excluded.quoted_id,
-          mentioned_json = excluded.mentioned_json, address_jid = excluded.address_jid,
+          media_state = CASE WHEN ${CONTENTLESS("messages")}
+            THEN excluded.media_state ELSE messages.media_state END,
+          media_next_attempt = CASE WHEN ${CONTENTLESS("messages")}
+            THEN excluded.media_next_attempt ELSE messages.media_next_attempt END,
+          address_jid = CASE WHEN excluded.media_json IS NULL
+            THEN messages.address_jid ELSE excluded.address_jid END,
+          media_json = COALESCE(excluded.media_json, messages.media_json),
+          reaction_emoji = CASE WHEN ${CONTENTLESS("excluded")}
+            THEN messages.reaction_emoji ELSE excluded.reaction_emoji END,
+          reaction_target_id = COALESCE(excluded.reaction_target_id, messages.reaction_target_id),
+          quoted_text = COALESCE(excluded.quoted_text, messages.quoted_text),
+          quoted_sender = COALESCE(excluded.quoted_sender, messages.quoted_sender),
+          quoted_id = COALESCE(excluded.quoted_id, messages.quoted_id),
+          mentioned_json = COALESCE(excluded.mentioned_json, messages.mentioned_json),
           edited = MAX(messages.edited, excluded.edited),
           deleted = MAX(messages.deleted, excluded.deleted)
       `),
@@ -1371,22 +1398,37 @@ export class MessageStore {
   }
 
   /**
-   * Fold a second copy of a message into the one that stays. A transcript, an
-   * edit and a deletion each survive from either copy; media still unread on
-   * the copy that stays takes the other copy's outcome or its fresher keys.
+   * Fold a second copy of a message into the one that stays. Each fills what
+   * the other lacks: content, a sender's name, the message quoted. A
+   * transcript, an edit and a deletion survive from either copy; media still
+   * unread on the copy that stays takes the other's outcome or its fresher keys.
    */
   private foldDuplicate(kept: MessageRow, copy: MessageRow): void {
     const key = { chat: kept.chat_jid, id: kept.id };
+    const content = isContentless(kept) ? copy : kept;
     this.db
       .prepare(
-        `UPDATE messages SET text = @text, edited = @edited, deleted = @deleted
+        `UPDATE messages SET type = @type, text = @text, edited = @edited, deleted = @deleted,
+           sender_name = @sender_name, media_json = @media_json,
+           reaction_emoji = @reaction_emoji, reaction_target_id = @reaction_target_id,
+           quoted_text = @quoted_text, quoted_sender = @quoted_sender, quoted_id = @quoted_id,
+           mentioned_json = @mentioned_json
          WHERE chat_jid = @chat AND id = @id`,
       )
       .run({
         ...key,
-        text: copy.edited && !kept.edited ? copy.text : kept.text,
+        type: content.type,
+        text: copy.edited && !kept.edited ? copy.text : content.text,
         edited: Math.max(kept.edited, copy.edited),
         deleted: Math.max(kept.deleted, copy.deleted),
+        sender_name: kept.sender_name || copy.sender_name,
+        media_json: kept.media_json ?? copy.media_json,
+        reaction_emoji: content.reaction_emoji,
+        reaction_target_id: content.reaction_target_id,
+        quoted_text: kept.quoted_text ?? copy.quoted_text,
+        quoted_sender: kept.quoted_sender ?? copy.quoted_sender,
+        quoted_id: kept.quoted_id ?? copy.quoted_id,
+        mentioned_json: kept.mentioned_json ?? copy.mentioned_json,
       });
     const settled =
       kept.transcript !== null || kept.media_state === "done" || kept.media_state === "empty";

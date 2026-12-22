@@ -142,6 +142,31 @@ describe("a message arriving under the chat's other id", () => {
     expect(store.getMessageById(LID, "a")?.text).toBe("corrected again");
   });
 
+  test("a poorer copy blanks nothing, and a richer one fills the gaps", () => {
+    store.addMessages([
+      msg("a", LID, { quotedId: "q", quotedText: "when?" }),
+      msg("undecrypted", LID, { type: "unknown", text: "" }),
+    ]);
+    store.addMessages([
+      msg("a", PN, { type: "system", text: "", senderName: "" }),
+      { ...pdf("undecrypted", PN), senderName: "" },
+    ]);
+    expect(store.getMessageById(LID, "a")).toMatchObject({
+      type: "text",
+      text: "text of a",
+      senderName: "Maya Reeves",
+      quotedId: "q",
+      quotedText: "when?",
+    });
+    expect(store.getMessageById(LID, "undecrypted")).toMatchObject({
+      type: "document",
+      senderName: "Maya Reeves",
+      mediaState: "pending",
+      media: { filename: "plan.pdf" },
+      addressJid: PN,
+    });
+  });
+
   test("an imported backup counts it as already present", () => {
     store.addMessages([msg("a", LID)]);
     expect(store.importMessages([msg("a", PN), msg("b", PN)])).toEqual({ imported: 1, merged: 1 });
@@ -202,6 +227,32 @@ describe("days already stored under both ids", () => {
     expect(store.getMessageById(LID, "e")).toMatchObject({ text: "corrected", edited: true });
     expect(store.getMessageById(LID, "x")?.deleted).toBe(true);
     expect(store.hasDueMedia()).toBe(false);
+  });
+
+  test("take from the other copy what the kept one lacks", () => {
+    store.addMessages([
+      msg("a", LID),
+      msg("undecrypted", LID, { type: "unknown", text: "" }),
+      msg("notice", LID, { type: "system", text: "Message deleted" }),
+    ]);
+    store.addMessages([
+      msg("a", PN, { senderName: "", quotedId: "q", quotedSender: PN }),
+      { ...pdf("undecrypted", PN), senderName: "" },
+      msg("notice", PN, { type: "system", text: "" }),
+    ]);
+    store.setLIDPhone(LID, PHONE);
+    expect(store.getMessageById(LID, "a")).toMatchObject({
+      senderName: "Maya Reeves",
+      quotedId: "q",
+      quotedSender: PN,
+    });
+    expect(store.getMessageById(LID, "undecrypted")).toMatchObject({
+      type: "document",
+      mediaState: "pending",
+      media: { filename: "plan.pdf" },
+      addressJid: PN,
+    });
+    expect(store.getMessageById(LID, "notice")?.text).toBe("Message deleted");
   });
 
   test("read an attachment again when its text went with the other day's document", () => {
