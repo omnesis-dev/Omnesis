@@ -56,6 +56,9 @@ describe("the assistants page", () => {
     access({ principals: [], levels: [] });
     await open();
     expect(ui.find("assistants-none")).toBeDefined();
+    expect(ui.get("access-level-create").props.style).not.toBe("suggested");
+    await ui.act("assistant-connect-first");
+    expect(ui.find("assistants-none")).toBeUndefined();
   });
 
   it("says why the list cannot be shown, and shows it once it can", async () => {

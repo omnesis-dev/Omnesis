@@ -187,6 +187,15 @@ describe("a question from outside the page", () => {
     expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1);
   });
 
+  it("does not ask for the agent’s events while no model can answer", async () => {
+    library.on("GET", "/agent/model", { ...testModel, configured: false });
+    await open();
+    const before = library.to("GET", "/agent/events").length;
+    app.show("ask");
+    await ui.settle();
+    expect(library.to("GET", "/agent/events")).toHaveLength(before);
+  });
+
   it("can be taken back while it waits", async () => {
     library.on("GET", "/agent/model", { ...testModel, available: false });
     await open();

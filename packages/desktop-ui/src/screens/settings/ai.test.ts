@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
-import { answeringModels, credentialsAnswer, modelsAnswer, settingsTests } from "./testing.js";
+import {
+  answeringModels,
+  credentialsAnswer,
+  modelsAnswer,
+  settingsTests,
+} from "../../testing/settings.js";
 
 const tests = settingsTests();
 const SECRET = "sk-invented-secret-123";

@@ -79,25 +79,21 @@ describe("whether this computer is ready", () => {
         storageAdmission: { state: "blocked", validUntil: LONG },
         remoteRoute: { state: "blocked", validUntil: LONG },
       },
-      { openAtLogin: false, sleeps: true },
+      { sleeps: true },
     );
-    expect(needs()).toEqual(["startup", "power", "storage", "route", "access", "sources"]);
-    expect(app.readiness.title).toBe("Open Omnesis when you sign in");
-    expect(ui.get("setup-hero").props.title).toBe("6 things need you on this computer");
+    expect(needs()).toEqual(["power", "storage", "route", "access", "sources"]);
+    expect(app.readiness.title).toBe("Keep this computer awake");
+    expect(ui.get("setup-hero").props.title).toBe("5 things need you on this computer");
     const suggested = ui
       .all()
       .filter(({ kind: type, props }) => type === "button" && props.style === "suggested");
-    expect(suggested.map(({ name }) => name)).toEqual(["startup-enable"]);
+    expect(suggested.map(({ name }) => name)).toEqual(["setup-power"]);
   });
 
-  it("opens Omnesis at sign-in, or shows the system’s page when it stays off", async () => {
+  it("leaves opening at sign-in to the settings: the library runs without the application", async () => {
     await open(collectingState, { openAtLogin: false });
-    await ui.act("startup-enable");
-    expect(ui.calls).toContainEqual({ method: "setOpenAtLogin", params: { enabled: true } });
-    expect(ui.calls).toContainEqual({ method: "openSystemSettings", params: { page: "startup" } });
-    ui.results.set("readComputer", { openAtLogin: true, sleeps: false });
-    await ui.act("startup-enable");
-    expect(ui.find("setup-requirement-startup")).toBeUndefined();
+    expect(needs()).toEqual([]);
+    expect(app.readiness).toMatchObject({ state: "ready", opensAtLogin: false });
   });
 
   it("asks to keep a desktop computer awake, as advice the owner may refuse", async () => {

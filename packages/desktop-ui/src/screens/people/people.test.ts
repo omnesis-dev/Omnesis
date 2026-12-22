@@ -166,6 +166,20 @@ describe("who the owner is", () => {
     library.on("PUT", "/admin/self", answer);
   });
 
+  it("waits for the first people before it asks an owner nobody suggested", async () => {
+    library.on("GET", "/admin/self/candidate", { candidate: null });
+    library.on("GET", "/people/stats", { ...stats, totalPeople: 0, selfDetected: false });
+    library.on("GET", "/people", page([]));
+    const { app, ui } = await open();
+    expect(ui.find("owner-question")).toBeUndefined();
+    expect(ui.find("people-choose-owner")).toBeUndefined();
+    library.on("GET", "/people/stats", { ...stats, selfDetected: false });
+    library.on("GET", "/people", page([maya]));
+    app.show("people");
+    await ui.settle();
+    expect(ui.get("owner-question").props.title).toBe("Who are you in your library?");
+  });
+
   it("confirms the address the library suggests and opens the owner's page", async () => {
     library.on("GET", "/people/p1", { id: "p1", canonicalName: "Maya Reeves", isSelf: true });
     const { ui } = await open();

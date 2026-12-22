@@ -61,6 +61,14 @@ export class PeopleScreen extends Screen {
     }
   }
 
+  /** A library without people has nobody to choose, so the question waits for the first ones. */
+  get #asksOwner(): boolean {
+    const { state } = this.#owner;
+    if (state.kind === "asking" && state.candidate === undefined)
+      return (this.#stats?.totalPeople ?? 0) > 0;
+    return state.kind === "asking" || state.kind === "saved";
+  }
+
   get #subtitle(): string | undefined {
     const total = this.#stats?.totalPeople ?? 0;
     if (total === 0) return undefined;
@@ -95,7 +103,7 @@ export class PeopleScreen extends Screen {
         focus: true,
         onChange: (value) => list.type(value),
         trailing:
-          this.#owner.needsOwner &&
+          this.#asksOwner &&
           !this.#owner.showsCard &&
           ui.button({
             name: "people-choose-owner",
@@ -103,7 +111,10 @@ export class PeopleScreen extends Screen {
             onActivate: () => app.nav.push(new OwnerChooserScreen(app, this.#owner)),
           }),
       }),
-      list.query === "" && [ownerQuestionCard(app, this.#owner), this.#duplicates()],
+      list.query === "" && [
+        this.#asksOwner && ownerQuestionCard(app, this.#owner),
+        this.#duplicates(),
+      ],
       this.#list(),
     );
   }

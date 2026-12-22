@@ -527,6 +527,7 @@ class SetupScreen extends Screen {
         ui.text({
           tone: "secondary",
           style: "caption",
+          align: "center",
           text: "Your browser opens for a secure sign-in. Omnesis moves on by itself when you’re done.",
         }),
       ],

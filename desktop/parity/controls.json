@@ -131,6 +131,10 @@
       ]
     },
     {
+      "reason": "The library runs in the background from sign-in on Linux and Windows, so opening the application then is a setting and not something set-up asks for.",
+      "controls": ["startup-enable"]
+    },
+    {
       "reason": "The provider's sign-in page opens in the browser by itself; source-auth-reopen opens it again.",
       "controls": ["source-auth-open"]
     },

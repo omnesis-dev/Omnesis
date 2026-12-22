@@ -17,7 +17,7 @@ const RENEWAL_MS = 15_000;
 const OFFLINE_MS = 60_000;
 
 /** What can keep this computer from doing its part, the one to put right first at the top. */
-const order = ["startup", "power", "storage", "route", "access", "sources", "devices"] as const;
+const order = ["power", "storage", "route", "access", "sources", "devices"] as const;
 export type RequirementId = (typeof order)[number];
 
 export interface Requirement {
@@ -108,6 +108,11 @@ export class ChecklistReadiness extends Model implements Readiness {
     return this.#app.session.state?.mode === "home" && this.#computer?.portable === true;
   }
 
+  /** Whether the application opens when its owner signs in. Undefined until the system says. */
+  get opensAtLogin(): boolean | undefined {
+    return this.#computer?.openAtLogin;
+  }
+
   /** Reads what the system says about this computer again. */
   async refreshComputer(): Promise<void> {
     let read: ComputerState;
@@ -126,15 +131,6 @@ export class ChecklistReadiness extends Model implements Readiness {
     const { words } = this.#app;
     const home = state.mode === "home";
     switch (id) {
-      case "startup":
-        if (!this.#computer) return CHECKING;
-        return this.#computer.openAtLogin === false
-          ? {
-              state: "attention",
-              title: "Open Omnesis when you sign in",
-              detail: "Off. Omnesis stops after a restart until you open it.",
-            }
-          : READY;
       case "power":
         if (!home) return READY;
         if (!this.#computer) return CHECKING;
@@ -239,8 +235,6 @@ export class ChecklistReadiness extends Model implements Readiness {
 
   #checking(id: RequirementId): string {
     switch (id) {
-      case "startup":
-        return "Checking what opens when you sign in…";
       case "power":
         return "Checking sleep settings…";
       case "storage":
