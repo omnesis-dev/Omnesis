@@ -16,6 +16,8 @@ public sealed partial class App : Microsoft.UI.Xaml.Application
         InitializeComponent();
         // Omnesis keeps collecting while its window is closed.
         DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
+        // Every color comes from a theme resource, which already is one of the owner's contrast colors.
+        HighContrastAdjustment = ApplicationHighContrastAdjustment.None;
         Trouble.Watch(this);
     }
 
