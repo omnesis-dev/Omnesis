@@ -95,6 +95,33 @@ describe("the list of devices", () => {
     expect(ui.find("device-removed-old")).toBeDefined();
   });
 
+  it("answers a device that asks to join, and says why new ones are held, on every pairing page", async () => {
+    library.on("GET", "/admin/cloud-relay", relay({ incidentHold: { certificates: ["ab"] } }));
+    library.on("GET", "/admin/cloud-pairing/requests", {
+      items: [
+        {
+          requestId: "r1",
+          kind: "ios",
+          name: "Maya’s phone",
+          status: "pending",
+          verificationCode: "0417 92",
+          expiresAt: Date.now() + 600_000,
+          signIn: "passkey",
+        },
+      ],
+    });
+    await open();
+    const drawn = (name: string) => ui.all().filter((node) => node.name === name).length;
+    // The pages behind stay drawn, so each one opened adds its own.
+    for (const pages of [1, 2, 3]) {
+      expect(drawn("security-hold-banner")).toBe(pages);
+      expect(drawn("approval-device-r1")).toBe(pages);
+      expect(ui.find("approval-strip")).toBeUndefined();
+      if (pages === 1) await ui.act("devices-connect");
+      if (pages === 2) await ui.act("connect-device-ios");
+    }
+  });
+
   it("invites the first device", async () => {
     library.devices = [];
     await open();

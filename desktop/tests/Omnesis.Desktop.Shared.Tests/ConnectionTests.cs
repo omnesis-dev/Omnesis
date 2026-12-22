@@ -132,6 +132,16 @@ public class ConnectionTests
     }
 
     [Fact]
+    public void RenamesANodeThatStays()
+    {
+        Apply(Group);
+        Apply("""[{"op":"update","node":2,"name":"second"}]""");
+        Assert.Equal("second", Assert.Single(tree.Describe(), node => node.Id == 2).Name);
+        Apply("""[{"op":"update","node":2,"name":null}]""");
+        Assert.Null(Assert.Single(tree.Describe(), node => node.Id == 2).Name);
+    }
+
+    [Fact]
     public void KeepsTextTypedAfterTheSenderLastLooked()
     {
         Apply(Group);

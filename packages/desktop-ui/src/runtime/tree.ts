@@ -35,10 +35,7 @@ export function sameValue(left: unknown, right: unknown): boolean {
 
 const definitionOf = (node: UiNode): NodeDefinition => nodes[node.kind];
 
-/**
- * Siblings match by key, or by kind and order among the siblings without one. A node keeps its name
- * for life, so one with another name is another node.
- */
+/** Siblings match by key, or by kind and order among the siblings without one. */
 function identities(children: readonly UiNode[]): string[] {
   const counts = new Map<string, number>();
   return children.map((child) => {
@@ -48,8 +45,7 @@ function identities(children: readonly UiNode[]): string[] {
     if (child.key !== undefined && seen > 0) {
       throw new Error(`Two sibling ${child.kind} nodes share the key "${child.key}".`);
     }
-    const identity = child.key === undefined ? `${base}${seen}` : base;
-    return child.name === undefined ? identity : `${identity} ${child.name}`;
+    return child.key === undefined ? `${base}${seen}` : base;
   });
 }
 
@@ -135,10 +131,12 @@ export class Tree {
     }
     const events = Object.keys(next.handlers);
     const eventsChanged = previous !== next && !sameValue(Object.keys(previous.handlers), events);
-    if (Object.keys(changed).length > 0 || eventsChanged) {
+    const renamed = previous.name !== next.name;
+    if (Object.keys(changed).length > 0 || eventsChanged || renamed) {
       operations.push({
         op: "update",
         node: mounted.id,
+        ...(renamed ? { name: next.name ?? null } : {}),
         ...(Object.keys(changed).length > 0 ? { props: changed as JsonObject } : {}),
         ...(eventsChanged ? { events } : {}),
       });

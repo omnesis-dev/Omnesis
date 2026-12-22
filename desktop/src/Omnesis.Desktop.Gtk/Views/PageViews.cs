@@ -100,6 +100,8 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly Gtk.MenuButton menu = PrimaryMenu.NewButton();
     private readonly Gtk.Box introduction = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
     private readonly Gtk.Label subtitle = Gtk.Label.New(null);
+    private readonly Gtk.Box welcome = Gtk.Box.New(Gtk.Orientation.Vertical, 18);
+    private readonly Gtk.Label heading = Gtk.Label.New(null);
     private readonly IconImage icon;
     private readonly Adw.Bin body = Adw.Bin.New();
     private readonly Adw.Clamp clamp = Adw.Clamp.New();
@@ -111,7 +113,9 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly BoxSlot actions;
     private readonly BoxSlot banner;
     private readonly BoxSlot footer;
+    private Adw.ToolbarView footerPlace;
     private bool? scrolls;
+    private bool hidesTitle;
 
     public PageView(PageEvents events, Kit kit)
     {
@@ -134,15 +138,25 @@ internal sealed class PageView : GtkView<PageProps>
         footer = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
         footer.Box.AddCssClass("omn-page-footer");
         footerClamp.SetChild(footer.Box);
+        footerPlace = view;
         view.AddBottomBar(footerClamp);
         view.AddBottomBar(lowerActions);
 
         subtitle.SetWrap(true);
         subtitle.SetWrapMode(Pango.WrapMode.WordChar);
-        subtitle.SetXalign(0);
         subtitle.AddCssClass("dim-label");
         introduction.Append(icon.Widget);
         introduction.Append(subtitle);
+        subtitle.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
+        subtitle.SetMaxWidthChars(72);
+        Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
+        mark.SetPixelSize(72);
+        heading.AddCssClass("title-1");
+        heading.SetWrap(true);
+        heading.SetJustify(Gtk.Justification.Center);
+        welcome.Append(mark);
+        welcome.Append(heading);
+        column.Append(welcome);
         column.Append(introduction);
         column.Append(children.Box);
         children.Box.SetVexpand(true);
@@ -165,6 +179,18 @@ internal sealed class PageView : GtkView<PageProps>
 
     public void RemoveButton(Gtk.Widget button) => header.Remove(button);
 
+    /// <summary>Moves the footer below one part of the page, or back below all of it.</summary>
+    public void PutFooterIn(Adw.ToolbarView? part)
+    {
+        Adw.ToolbarView next = part ?? view;
+        if (footerPlace == next) return;
+        Gtk.Widget? focused = Focus.Inside(footerClamp);
+        footerPlace.Remove(footerClamp);
+        next.AddBottomBar(footerClamp);
+        footerPlace = next;
+        focused?.GrabFocus();
+    }
+
     public Adw.NavigationPage Page { get; }
 
     public override Gtk.Widget Widget => Page;
@@ -173,14 +199,16 @@ internal sealed class PageView : GtkView<PageProps>
     {
         Page.SetTitle(props.Title);
         title.SetTitle(props.Title);
-        header.SetShowTitle(props.HidesTitle != true);
+        heading.SetText(props.Title);
+        hidesTitle = props.HidesTitle == true;
+        header.SetShowTitle(!hidesTitle && kit.Layout != WindowLayout.Setup);
         bool scrolling = props.Scrolls ?? true;
         // A sentence belongs above the content; a page that scrolls itself has no room for one.
         title.SetSubtitle(scrolling ? "" : props.Subtitle ?? "");
         subtitle.SetText(props.Subtitle ?? "");
         subtitle.SetVisible(props.Subtitle is not null);
         introduction.SetVisible(scrolling && (props.Subtitle is not null || props.Icon is not null));
-        if (changes.Has(nameof(PageProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         if (changes.Has(nameof(PageProps.Width)))
         {
             int width = (props.Width ?? PageWidth.Reading) switch
@@ -189,11 +217,9 @@ internal sealed class PageView : GtkView<PageProps>
                 PageWidth.Wide => WideWidth + Margins,
                 PageWidth.Full => int.MaxValue,
             };
-            foreach (Adw.Clamp limit in new[] { clamp, footerClamp })
-            {
-                limit.SetMaximumSize(width);
-                limit.SetTighteningThreshold(width);
-            }
+            Limit(clamp, width);
+            // What is written or decided below a page is never wider than what people read above it.
+            Limit(footerClamp, Math.Min(width, ReadingWidth + Margins));
         }
 
         if (scrolls != scrolling) SetScrolling(scrolling);
@@ -207,6 +233,12 @@ internal sealed class PageView : GtkView<PageProps>
         Slots.Footer => footer,
         _ => base.Slot(name),
     };
+
+    private static void Limit(Adw.Clamp clamp, int width)
+    {
+        clamp.SetMaximumSize(width);
+        clamp.SetTighteningThreshold(width);
+    }
 
     private void SetScrolling(bool scrolling)
     {
@@ -231,6 +263,7 @@ internal sealed class PageView : GtkView<PageProps>
 
     private void FillHeight()
     {
+        view.SetClass("omn-glow", children.Children.Any(child => child is LandingView));
         foreach (GtkView child in children.Children)
         {
             if (scrolls == false || child.FillsPage) child.Widget.SetVexpand(true);
@@ -239,7 +272,15 @@ internal sealed class PageView : GtkView<PageProps>
 
     private void Follow()
     {
-        menu.SetVisible(kit.Layout == WindowLayout.Setup);
+        bool setup = kit.Layout == WindowLayout.Setup;
+        menu.SetVisible(setup);
+        // A step of the setup is all there is to see, so it stands in the middle of the window.
+        column.SetValign(setup ? Gtk.Align.Center : Gtk.Align.Fill);
+        welcome.SetVisible(setup);
+        header.SetShowTitle(!hidesTitle && !setup);
+        introduction.SetHalign(setup ? Gtk.Align.Center : Gtk.Align.Fill);
+        subtitle.SetXalign(setup ? 0.5f : 0);
+        subtitle.SetJustify(setup ? Gtk.Justification.Center : Gtk.Justification.Left);
         PlaceActions();
     }
 

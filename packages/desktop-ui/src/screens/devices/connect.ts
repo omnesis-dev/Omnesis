@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Screen } from "../../app/navigator.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { browserChoice } from "../sources/choices.js";
 import { SourceSetupScreen } from "../sources/setup.js";
@@ -9,6 +8,8 @@ import { CodePairingScreen } from "./code-pairing.js";
 import { ComputerScreen } from "./computer.js";
 import { DeviceIcons, isPhone, kindTitle } from "./kinds.js";
 import { PhonePairingScreen } from "./phone.js";
+import { DeviceScreen } from "./device-screen.js";
+import type { Screen } from "../../app/navigator.js";
 import type { App } from "../../app/app.js";
 import type { DeviceRow } from "../../library/library.js";
 
@@ -35,21 +36,19 @@ export const reconnectScreen = (app: App, device: DeviceRow): Screen =>
     : new CodePairingScreen(app, device.kind, device);
 
 /** What can be connected, or only the phones when that is what the owner asked for. */
-export class ConnectDeviceScreen extends Screen {
-  readonly #app: App;
+export class ConnectDeviceScreen extends DeviceScreen {
   readonly #phones: boolean;
   readonly #icons: DeviceIcons;
 
   constructor(app: App, phones = false) {
-    super();
-    this.#app = app;
+    super(app);
     this.#phones = phones;
     this.#icons = this.adopt(new DeviceIcons(app));
     void app.library.descriptors.refresh();
   }
 
   render(): UiNode {
-    const app = this.#app;
+    const app = this.app;
     return ui.page(
       {
         name: "connect-device",
@@ -57,6 +56,7 @@ export class ConnectDeviceScreen extends Screen {
         subtitle: this.#phones ? "Which phone do you use?" : "Choose what you want to connect.",
         width: "reading",
       },
+      this.waiting(),
       ui.grid(
         { minTileWidth: 168, maxColumns: this.#phones ? 2 : 3 },
         offered

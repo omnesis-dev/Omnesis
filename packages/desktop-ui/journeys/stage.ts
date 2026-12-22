@@ -9,8 +9,6 @@ import type { Input, MouseButton } from "./input.js";
 
 const LOOK_MS = 100;
 const WAIT_MS = 15_000;
-/** Turns of the wheel that reach the end of any page. */
-const SCROLLS = 25;
 /** How long a click may take to show that it did something. */
 const REACTION_MS = 3_000;
 
@@ -55,38 +53,6 @@ export class Stage {
       `Nothing named "${name}" appeared.`,
       ({ nodes }) => named(name, nodes),
       timeoutMs,
-    );
-  }
-
-  /** The first control whose name starts like this, such as the first of a list. */
-  async first(prefix: string, timeoutMs = WAIT_MS): Promise<string> {
-    return this.#until(
-      `Nothing named "${prefix}…" appeared.`,
-      ({ nodes }) =>
-        nodes.find((node) => node.name?.startsWith(prefix) && shown(node, nodes))?.name ??
-        undefined,
-      timeoutMs,
-    );
-  }
-
-  /** The control with this title among those whose names start with a prefix. */
-  async titled(prefix: string, title: string, timeoutMs = WAIT_MS): Promise<string> {
-    return this.#until(
-      `Nothing named "${prefix}…" is titled "${title}".`,
-      ({ nodes }) =>
-        nodes.find(
-          (node) =>
-            node.name?.startsWith(prefix) && node.props?.["title"] === title && shown(node, nodes),
-        )?.name ?? undefined,
-      timeoutMs,
-    );
-  }
-
-  /** The place with this title inside a node, such as a row of a table. */
-  async part(name: string, title: string): Promise<string> {
-    return this.#until(
-      `"${name}" has no "${title}".`,
-      ({ nodes }) => named(name, nodes)?.parts.find((part) => part.title === title)?.id,
     );
   }
 
@@ -142,11 +108,6 @@ export class Stage {
     );
   }
 
-  /** Leaves the page in front, with the shortcut both desktops use for it. */
-  back(): Promise<void> {
-    return this.#input.press("alt+Left");
-  }
-
   press(keys: string): Promise<void> {
     return this.#input.press(keys);
   }
@@ -174,7 +135,7 @@ export class Stage {
   async #reach(name: string, part?: string): Promise<{ node: SeenNode; bounds: Bounds }> {
     await this.see(name);
     const label = part ? `"${name}" (${part})` : `"${name}"`;
-    let deadline = Date.now() + WAIT_MS;
+    const deadline = Date.now() + WAIT_MS;
     let last: Bounds | undefined;
     let turns = 0;
     while (Date.now() < deadline) {
@@ -184,27 +145,19 @@ export class Stage {
         ? node?.parts.find((entry) => entry.id === part)
         : node;
       const bounds = target?.bounds;
-      // A place inside a node is only named while it is on screen, whatever the rest of the node is.
-      if (
-        node &&
-        (part || node.visible) &&
-        target?.enabled &&
-        bounds &&
-        bounds.width > 0 &&
-        bounds.height > 0
-      ) {
+      // The middle of a long list can be out of sight while the row that is wanted shows.
+      const shows = part ? target !== undefined : node?.visible === true;
+      if (node && shows && target?.enabled && bounds && bounds.width > 0 && bounds.height > 0) {
         if (last && same(last, bounds)) return { node, bounds };
         last = bounds;
       } else {
         last = undefined;
-        if (node && !(part ? target : node.visible)) {
+        if (node && !shows) {
           const page = around(node, nodes);
           if (page?.bounds) {
             const { x, y } = await this.#onScreen(centre(page.bounds));
             // Down to the end first, then back up.
-            await this.#input.scroll(x, y, turns++ < SCROLLS ? 4 : -4);
-            // A long list on a slow computer takes longer than a control takes to appear.
-            if (turns <= 2 * SCROLLS) deadline = Date.now() + WAIT_MS;
+            await this.#input.scroll(x, y, turns++ < 12 ? 4 : -4);
           }
         }
       }
