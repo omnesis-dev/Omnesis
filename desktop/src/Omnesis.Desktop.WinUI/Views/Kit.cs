@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Omnesis.Desktop.Shared.Client;
+using Windows.ApplicationModel.DataTransfer;
+
+namespace Omnesis.Desktop.WinUI.Views;
+
+/// <summary>What the views reach outside their own element.</summary>
+internal sealed class Kit
+{
+    private readonly List<Action> afterPatch = [];
+    private WindowLayout layout = WindowLayout.Setup;
+    private bool narrow;
+    private Action? goBack;
+
+    public required Window Window { get; init; }
+
+    public required TitleBar Bar { get; init; }
+
+    public required AssetStore Assets { get; init; }
+
+    public required string ScratchFolder { get; init; }
+
+    /// <summary>The recording's loudness, for the composer that asked for it.</summary>
+    public event Action<double>? RecordingLevel;
+
+    /// <summary>The window became narrow or wide, or moved between setup and the library.</summary>
+    public event Action? ShapeChanged;
+
+    public WindowLayout Layout
+    {
+        get => layout;
+        set
+        {
+            if (layout == value) return;
+            layout = value;
+            ShapeChanged?.Invoke();
+        }
+    }
+
+    /// <summary>There is no room for a side pane beside a page.</summary>
+    public bool Narrow
+    {
+        get => narrow;
+        set
+        {
+            if (narrow == value) return;
+            narrow = value;
+            ShapeChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Surfaces over the page, the last one in front.</summary>
+    public required OverlayLayer Overlays { get; init; }
+
+    public List<ButtonView> Buttons { get; } = [];
+
+    /// <summary>Leaves the page in front. Nothing while it is the first one.</summary>
+    public Action? GoBack
+    {
+        get => goBack;
+        set
+        {
+            goBack = value;
+            Bar.IsBackButtonVisible = value is not null;
+        }
+    }
+
+    /// <summary>What the numbers on the keyboard open, in the order of the navigation pane.</summary>
+    public IReadOnlyList<Action> Destinations { get; set; } = [];
+
+    /// <summary>Runs work once, when the patch being applied is complete.</summary>
+    public void AfterPatch(Action work)
+    {
+        if (!afterPatch.Contains(work)) afterPatch.Add(work);
+    }
+
+    public void PatchApplied()
+    {
+        // Work can ask for more work of the same kind.
+        while (afterPatch.Count > 0)
+        {
+            Action[] due = [.. afterPatch];
+            afterPatch.Clear();
+            foreach (Action work in due) work();
+        }
+    }
+
+    /// <summary>Runs work after a time. The result cancels it.</summary>
+    public static Action After(TimeSpan time, Action work)
+    {
+        DispatcherQueueTimer timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        timer.Interval = time;
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => work();
+        timer.Start();
+        return timer.Stop;
+    }
+
+    /// <summary>A path for a file that only has to last until the application ends.</summary>
+    public string ScratchFile(string name, string extension)
+    {
+        string folder = Path.Combine(ScratchFolder, Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(folder);
+        return Path.Combine(folder, $"{name}.{extension}");
+    }
+
+    public void ReportRecordingLevel(double level) => RecordingLevel?.Invoke(level);
+
+    public void Copy(string text, bool sensitive = false)
+    {
+        DataPackage data = new();
+        data.SetText(text);
+        ClipboardContentOptions options = new() { IsAllowedInHistory = !sensitive, IsRoamable = !sensitive };
+        if (!Clipboard.SetContentWithOptions(data, options)) return;
+        // Without this the text would go away with the application.
+        Clipboard.Flush();
+        Say("Copied");
+    }
+
+    public void Say(string text)
+    {
+        if (Window.Content is not FrameworkElement root) return;
+        AutomationPeer? peer = FrameworkElementAutomationPeer.FromElement(root) ?? FrameworkElementAutomationPeer.CreatePeerForElement(root);
+        peer?.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.ImportantMostRecent, text, "omnesis");
+    }
+
+    /// <summary>Gives every button with words a letter of its own that Alt shows.</summary>
+    public void AssignAccessKeys()
+    {
+        HashSet<char> taken = [];
+        // The last button is in front, for example in a dialog.
+        foreach (ButtonView button in Buttons.AsEnumerable().Reverse())
+        {
+            char key = button.Title.ToUpperInvariant().FirstOrDefault(letter => letter is >= 'A' and <= 'Z' && taken.Add(letter));
+            button.Element.AccessKey = key == default ? "" : key.ToString();
+        }
+    }
+
+    /// <summary>Presses the button that Enter stands for inside a part of the window.</summary>
+    public bool PressDefault(DependencyObject inside)
+    {
+        ButtonView? button = Buttons.FindLast(candidate => candidate.IsDefault && candidate.Element.IsInside(inside));
+        button?.Press();
+        return button is not null;
+    }
+}
+
+internal static class Elements
+{
+    public static bool IsInside(this DependencyObject element, DependencyObject container)
+    {
+        for (DependencyObject? at = element; at is not null; at = VisualTreeHelper.GetParent(at))
+        {
+            if (at == container) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Takes the keyboard focus as soon as the control can have it.</summary>
+    public static void FocusWhenShown(this Control control)
+    {
+        if (control.IsLoaded)
+        {
+            Take();
+            return;
+        }
+
+        control.Loaded += Loaded;
+
+        void Loaded(object sender, RoutedEventArgs arguments)
+        {
+            control.Loaded -= Loaded;
+            Take();
+        }
+
+        void Take() => control.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => control.Focus(FocusState.Programmatic));
+    }
+}

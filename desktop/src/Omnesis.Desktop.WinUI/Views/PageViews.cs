@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Input;
+
+namespace Omnesis.Desktop.WinUI.Views;
+
+/// <summary>Pages over one another. The last one is in view; the others keep where the reader was.</summary>
+internal sealed class PageStackView : WinView<PageStackProps>
+{
+    // A page that is still in the tree this long after the owner left it was meant to stay.
+    private static readonly TimeSpan LeaveTime = TimeSpan.FromSeconds(1);
+    private readonly PageStackEvents events;
+    private readonly Kit kit;
+    private readonly Grid stack = new();
+    private readonly ListSlot pages;
+    private readonly HashSet<WinView> left = [];
+    private WinView[] shown = [];
+
+    public PageStackView(PageStackEvents events, Kit kit)
+    {
+        this.events = events;
+        this.kit = kit;
+        pages = new ListSlot(() => kit.AfterPatch(Arrange));
+        AtEnd(() => kit.GoBack = null);
+    }
+
+    public override FrameworkElement Element => stack;
+
+    public override void Update(PageStackProps props, PropertyChanges changes)
+    {
+    }
+
+    protected override ISlot Slot(string name) => name == Slots.Children ? pages : base.Slot(name);
+
+    private void Leave()
+    {
+        if (shown.Length < 2) return;
+        WinView gone = shown[^1];
+        left.Add(gone);
+        Arrange();
+        events.Back();
+        Kit.After(LeaveTime, () =>
+        {
+            if (left.Remove(gone)) Arrange();
+        });
+    }
+
+    /// <summary>Goes from the pages on show to the wanted ones, with the movement that says what happened.</summary>
+    private void Arrange()
+    {
+        left.IntersectWith(pages.Children);
+        WinView[] wanted = [.. pages.Children.Where(page => !left.Contains(page))];
+        if (wanted.SequenceEqual(shown)) return;
+        WinView[] before = shown;
+        shown = wanted;
+        foreach (WinView gone in before.Except(wanted)) stack.Children.Remove(gone.Element);
+        for (int index = 0; index < wanted.Length; index++)
+        {
+            FrameworkElement page = wanted[index].Element;
+            if (page.Parent is null) stack.Children.Add(page);
+            page.Show(index == wanted.Length - 1);
+        }
+
+        kit.GoBack = wanted.Length > 1 ? Leave : null;
+        if (wanted.Length == 0 || (before.Length > 0 && before[^1] == wanted[^1])) return;
+        FrameworkElement front = wanted[^1].Element;
+        bool deeper = before.Length > 0 && wanted.Length > before.Length;
+        bool back = before.Contains(wanted[^1]);
+        if (before.Length > 0) Motion.Enter(front, x: deeper ? 40 : back ? -40 : 0, y: deeper || back ? 0 : 16);
+        front.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => TakeFocus(front));
+    }
+
+    /// <summary>Moves the keyboard into the new page when the one it was in is gone.</summary>
+    private static void TakeFocus(FrameworkElement page)
+    {
+        if (page.XamlRoot is not { } root || !page.IsLoaded || page.Visibility != Visibility.Visible) return;
+        if (FocusManager.GetFocusedElement(root) is Control { IsLoaded: true } focused && focused is not ScrollViewer && focused.ActualWidth > 0 && focused.IsInside(root.Content)) return;
+        if (FocusManager.FindFirstFocusableElement(page) is Control first) first.Focus(FocusState.Programmatic);
+    }
+}
+
+internal sealed class PageView : WinView<PageProps>
+{
+    /// <summary>The width of a page meant for reading, with its margins. A footer never gets wider.</summary>
+    public const double ReadingWidth = 848;
+    private const double WideWidth = 1168;
+    private readonly PageEvents events;
+    private readonly Kit kit;
+    private readonly Grid frame = new();
+    private readonly Grid header = new() { ColumnSpacing = 12 };
+    private readonly Border headerPlace = new() { Padding = SideMargin };
+    private readonly TextBlock title = Look.NewText("TitleTextBlockStyle", wrap: false);
+    private readonly TextBlock shortSubtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
+    private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Grid introduction = new() { ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 24) };
+    private readonly TextBlock subtitle = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
+    private readonly IconImage icon;
+    private readonly Border body = new();
+    private readonly Grid column = new();
+    private readonly ScrollViewer scroller = new() { HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly Grid centre = new();
+    private readonly Border limit = new() { Padding = SideMargin };
+    private readonly Border lowerActions = new() { Padding = new Thickness(16, 8, 16, 8), Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0, 1, 0, 0) };
+    private readonly PanelSlot children;
+    private readonly PanelSlot actions;
+    private readonly PanelSlot banner;
+    private readonly PanelSlot footer;
+    private bool? scrolls;
+
+    public PageView(PageEvents events, Kit kit)
+    {
+        this.events = events;
+        this.kit = kit;
+        icon = new IconImage(kit.Assets, 24, 32);
+        children = new PanelSlot(new StackingPanel { Gap = 24 }) { Placing = Prepare };
+        actions = new PanelSlot(new StackingPanel { Horizontal = true, Gap = 8 })
+        {
+            Placing = child =>
+            {
+                child.Element.VerticalAlignment = VerticalAlignment.Center;
+                kit.AfterPatch(PlaceActions);
+            },
+        };
+        banner = new PanelSlot(new StackingPanel()) { Placing = child => (child as StatusCardView)?.BecomeStrip() };
+        footer = new PanelSlot(new StackingPanel { Gap = 8, Padding = new Thickness(0, 8, 0, 16) });
+
+        StackPanel titles = new() { VerticalAlignment = VerticalAlignment.Center };
+        titles.Children.Add(title);
+        titles.Children.Add(shortSubtitle);
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
+        header.ColumnDefinitions.Add(new ColumnDefinition());
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(buttons, 1);
+        header.Children.Add(titles);
+        header.Children.Add(buttons);
+        buttons.Children.Add(actions.Panel);
+        headerPlace.Child = header;
+
+        introduction.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        introduction.ColumnDefinitions.Add(new ColumnDefinition());
+        subtitle.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(subtitle, 1);
+        introduction.Children.Add(icon.Element);
+        introduction.Children.Add(subtitle);
+        column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        column.RowDefinitions.Add(new RowDefinition());
+        Grid.SetRow(children.Panel, 1);
+        column.Children.Add(introduction);
+        column.Children.Add(children.Panel);
+        children.Changed += FillHeight;
+
+        Border footerPlace = new() { Child = footer.Panel, MaxWidth = ReadingWidth, Padding = SideMargin };
+        lowerActions.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
+        FrameworkElement[] rows = [banner.Panel, headerPlace, body, footerPlace, lowerActions];
+        for (int row = 0; row < rows.Length; row++)
+        {
+            frame.RowDefinitions.Add(new RowDefinition { Height = rows[row] == body ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            Grid.SetRow(rows[row], row);
+            frame.Children.Add(rows[row]);
+        }
+
+        scroller.SizeChanged += (_, _) => FillHeight();
+        new EdgeWatcher(() => scrolls != false && events.HasReachEnd, events.ReachEnd).Watch(scroller);
+        frame.KeyDown += (_, key) =>
+        {
+            if (!key.Handled && key.Key == Windows.System.VirtualKey.Enter) key.Handled = kit.PressDefault(frame);
+        };
+        kit.ShapeChanged += PlaceActions;
+        AtEnd(() => kit.ShapeChanged -= PlaceActions);
+    }
+
+    /// <summary>What stays free at both sides of a page.</summary>
+    public static Thickness SideMargin { get; } = new(24, 0, 24, 0);
+
+    public override FrameworkElement Element => frame;
+
+    /// <summary>Puts a button for a part of the page into its header.</summary>
+    public void AddButton(Button button) => buttons.Children.Insert(0, button);
+
+    public void RemoveButton(Button button) => buttons.Children.Remove(button);
+
+    public override void Update(PageProps props, PropertyChanges changes)
+    {
+        bool scrolling = props.Scrolls ?? true;
+        title.Show(props.HidesTitle == true ? null : props.Title);
+        title.Type(scrolling ? "TitleTextBlockStyle" : "SubtitleTextBlockStyle");
+        AutomationProperties.SetName(frame, props.Title);
+        // A sentence belongs above the content; a page that scrolls itself has no room for one.
+        shortSubtitle.Show(scrolling ? null : props.Subtitle);
+        subtitle.Show(props.Subtitle);
+        introduction.Show(scrolling && (props.Subtitle is not null || props.Icon is not null));
+        header.Margin = scrolling ? new Thickness(0, 24, 0, 16) : new Thickness(0, 8, 0, 8);
+        header.MinHeight = scrolling ? 0 : 40;
+        if (changes.Has(nameof(PageProps.Icon))) icon.Show(props.Icon);
+        if (changes.Has(nameof(PageProps.Width)))
+        {
+            limit.MaxWidth = headerPlace.MaxWidth = (props.Width ?? PageWidth.Reading) switch
+            {
+                PageWidth.Reading => ReadingWidth,
+                PageWidth.Wide => WideWidth,
+                PageWidth.Full => double.PositiveInfinity,
+            };
+        }
+
+        if (scrolls != scrolling) SetScrolling(scrolling);
+        ShowHeader();
+    }
+
+    protected override ISlot Slot(string name) => name switch
+    {
+        Slots.Children => children,
+        Slots.Actions => actions,
+        Slots.Banner => banner,
+        Slots.Footer => footer,
+        _ => base.Slot(name),
+    };
+
+    private void ShowHeader() =>
+        headerPlace.Show(title.Visibility == Visibility.Visible || buttons.Children.Any(child => child.Visibility == Visibility.Visible));
+
+    private void SetScrolling(bool scrolling)
+    {
+        scrolls = scrolling;
+        body.Child = null;
+        limit.Child = null;
+        centre.Children.Clear();
+        ((StackingPanel)children.Panel).LastFills = !scrolling;
+        column.Padding = new Thickness(0, 0, 0, scrolling ? 32 : 0);
+        if (scrolling)
+        {
+            limit.Child = column;
+            // A scroller misplaces content that is narrower than itself by its own limit; a grid does not.
+            centre.Children.Add(limit);
+            scroller.Content = centre;
+            body.Child = scroller;
+        }
+        else
+        {
+            scroller.Content = null;
+            body.Child = column;
+        }
+
+        foreach (WinView child in children.Children) Prepare(child);
+        FillHeight();
+    }
+
+    /// <summary>On a page without a scroller of its own, what has no margins of its own gets them here.</summary>
+    private void Prepare(WinView child)
+    {
+        bool bare = scrolls == false && !child.FillsPage && child is not SplitView;
+        child.Element.Margin = bare ? SideMargin : new Thickness(0);
+    }
+
+    /// <summary>Gives the content at least the height of the page when something in it wants to be in its middle.</summary>
+    private void FillHeight()
+    {
+        bool fills = scrolls == true && children.Children.Any(child => child.FillsPage);
+        column.MinHeight = fills ? Math.Max(0, scroller.ViewportHeight) : 0;
+    }
+
+    /// <summary>Moves commands that would squeeze the title of a narrow window below the page.</summary>
+    private void PlaceActions()
+    {
+        bool lower = kit.Narrow && actions.Children.Any(child => child is not ButtonView { ShowsOnlyIcon: true } and not MenuButtonView);
+        bool isLower = lowerActions.Child is not null;
+        lowerActions.Show(lower);
+        if (lower != isLower)
+        {
+            if (lower)
+            {
+                buttons.Children.Remove(actions.Panel);
+                lowerActions.Child = actions.Panel;
+            }
+            else
+            {
+                lowerActions.Child = null;
+                buttons.Children.Add(actions.Panel);
+            }
+        }
+
+        actions.Panel.HorizontalAlignment = lower ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        ShowHeader();
+    }
+}

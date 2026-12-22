@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+using Microsoft.UI.Xaml.Automation;
+
+namespace Omnesis.Desktop.WinUI.Controls;
+
+/// <summary>A small ring that takes no room while nothing is under way.</summary>
+internal sealed class BusyMark
+{
+    public BusyMark(double size = 16)
+    {
+        Element = new ProgressRing { Width = size, Height = size, MinWidth = 0, MinHeight = 0, IsActive = false, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(Element, "Working");
+        Element.Show(false);
+    }
+
+    public ProgressRing Element { get; }
+
+    public void Show(bool busy)
+    {
+        Element.IsActive = busy;
+        Element.Show(busy);
+    }
+}
+
+/// <summary>A state as an icon with an optional word beside it. Never colour alone.</summary>
+internal sealed class StatusMark
+{
+    private readonly FontIcon icon;
+    private readonly BusyMark busy;
+    private readonly TextBlock label = Look.NewText("BodyTextBlockStyle", TextTone.Secondary, wrap: false);
+    private readonly bool showsLabel;
+
+    public StatusMark(bool showsLabel = true, double size = 16)
+    {
+        this.showsLabel = showsLabel;
+        icon = Symbols.NewIcon("", size);
+        busy = new BusyMark(size);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        Element.Children.Add(icon);
+        Element.Children.Add(busy.Element);
+        Element.Children.Add(label);
+        Element.Show(false);
+    }
+
+    public StackPanel Element { get; } = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+
+    public void Show(Status? status)
+    {
+        Element.Show(status is not null);
+        if (status is null)
+        {
+            busy.Show(false);
+            return;
+        }
+
+        string? glyph = Symbols.GlyphOf(status.Kind);
+        icon.Show(glyph is not null);
+        if (glyph is not null) icon.Glyph = glyph;
+        icon.Wear(null, ("Foreground", Look.ColorOf(Symbols.ToneOf(status.Kind))!));
+        busy.Show(glyph is null);
+        string words = status.Label ?? Symbols.Describe(status.Kind);
+        bool written = showsLabel && status.Label is not null;
+        label.Show(written ? words : null);
+        ToolTipService.SetToolTip(Element, written ? null : words);
+        AutomationProperties.SetName(glyph is null ? busy.Element : icon, words);
+    }
+}
+
+/// <summary>A short label in a small capsule. Hidden while it has no text.</summary>
+internal sealed class BadgeLabel
+{
+    private readonly TextBlock label = Look.NewText("CaptionTextBlockStyle", wrap: false);
+
+    public BadgeLabel(IconImage? icon = null)
+    {
+        StackPanel content = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+        if (icon is not null) content.Children.Add(icon.Element);
+        content.Children.Add(label);
+        Element.Child = content;
+        Element.Show(false);
+    }
+
+    public Border Element { get; } = new()
+    {
+        CornerRadius = new CornerRadius(4),
+        Padding = new Thickness(6, 1, 6, 2),
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Center,
+        BorderThickness = new Thickness(1),
+    };
+
+    public void Show(string? text, TextTone? tone = null)
+    {
+        Element.Show(text is not null);
+        label.Text = text ?? "";
+        label.Type("CaptionTextBlockStyle", tone);
+        Element.Wear(null, ("Background", tone is null or TextTone.Normal ? "SystemFillColorNeutralBackgroundBrush" : Look.SurfaceOf(tone)), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+    }
+}

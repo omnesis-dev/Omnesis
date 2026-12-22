@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+using Omnesis.Desktop.WinUI.Host;
+
+namespace Omnesis.Desktop.WinUI.Views;
+
+/// <summary>The native control for every kind of node.</summary>
+internal sealed class WinViewFactory(Kit kit, Tray tray) : INodeViewFactory
+{
+    public INodeView<WindowProps> Window() => new WindowView(kit);
+
+    public INodeView<SidebarProps> Sidebar() => new SidebarView(kit);
+
+    public INodeView<NavItemProps> NavItem(NavItemEvents events) => new NavItemView(events);
+
+    public INodeView<NavSectionProps> NavSection(NavSectionEvents events) => new NavSectionView(events);
+
+    public INodeView<ConversationItemProps> ConversationItem(ConversationItemEvents events) => new ConversationItemView(events);
+
+    public INodeView<SidebarStatusProps> SidebarStatus(SidebarStatusEvents events) => new SidebarStatusView(events);
+
+    public INodeView<TrayProps> Tray(TrayEvents events) => new TrayView(events, tray);
+
+    public INodeView<PageStackProps> PageStack(PageStackEvents events) => new PageStackView(events, kit);
+
+    public INodeView<PageProps> Page(PageEvents events) => new PageView(events, kit);
+
+    public INodeView<DialogProps> Dialog(DialogEvents events) => new DialogView(events, kit);
+
+    public INodeView<AlertProps> Alert(AlertEvents events) => new AlertView(events, kit);
+
+    public INodeView<GroupProps> Group() => new GroupView();
+
+    public INodeView<StackProps> Stack() => new StackView();
+
+    public INodeView<SplitProps> Split(SplitEvents events) => new SplitView(events, kit);
+
+    public INodeView<GridProps> Grid() => new GridView();
+
+    public INodeView<TileProps> Tile(TileEvents events) => new TileView(events, kit);
+
+    public INodeView<CardProps> Card(CardEvents events) => new CardView(events);
+
+    public INodeView<DividerProps> Divider() => new DividerView();
+
+    public INodeView<TabsProps> Tabs(TabsEvents events) => new TabsView(events, kit);
+
+    public INodeView<RowProps> Row(RowEvents events) => new RowView(events, kit);
+
+    public INodeView<ExpanderProps> Expander(ExpanderEvents events) => new ExpanderView(events, kit);
+
+    public INodeView<SwitchRowProps> SwitchRow(SwitchRowEvents events) => new SwitchRowView(events, kit);
+
+    public INodeView<CheckRowProps> CheckRow(CheckRowEvents events) => new CheckRowView(events, kit);
+
+    public INodeView<SelectRowProps> SelectRow(SelectRowEvents events) => new SelectRowView(events, kit);
+
+    public INodeView<RadioGroupProps> RadioGroup(RadioGroupEvents events) => new RadioGroupView(events, kit);
+
+    public INodeView<TextRowProps> TextRow(TextRowEvents events) => new TextRowView(events, kit);
+
+    public INodeView<SliderRowProps> SliderRow(SliderRowEvents events) => new SliderRowView(events, kit);
+
+    public INodeView<TextProps> Text(TextEvents events) => new TextView(events);
+
+    public INodeView<RichTextProps> RichText(RichTextEvents events) => new RichTextView(events, kit);
+
+    public INodeView<ImageProps> Image(ImageEvents events) => new ImageView(events, kit.Assets);
+
+    public INodeView<IconProps> Icon() => new IconView(kit);
+
+    public INodeView<BadgeProps> Badge() => new BadgeView(kit);
+
+    public INodeView<ButtonProps> Button(ButtonEvents events) => new ButtonView(events, kit);
+
+    public INodeView<MenuButtonProps> MenuButton(MenuButtonEvents events) => new MenuButtonView(events, kit);
+
+    public INodeView<SearchFieldProps> SearchField(SearchFieldEvents events) => new SearchFieldView(events);
+
+    public INodeView<ChipsProps> Chips(ChipsEvents events) => new ChipsView(events, kit);
+
+    public INodeView<StatusCardProps> StatusCard(StatusCardEvents events) => new StatusCardView(events);
+
+    public INodeView<ProgressProps> Progress() => new ProgressView();
+
+    public INodeView<StepsProps> Steps() => new StepsView();
+
+    public INodeView<SkeletonProps> Skeleton() => new SkeletonView();
+
+    public INodeView<EmptyProps> Empty() => new EmptyView();
+
+    public INodeView<CodeProps> Code(CodeEvents events) => new CodeView(events, kit);
+
+    public INodeView<QrProps> Qr() => new QrView();
+
+    public INodeView<TableProps> Table(TableEvents events) => new TableView(events, kit);
+
+    public INodeView<TimelineProps> Timeline() => new TimelineView(kit);
+
+    public INodeView<TimelineItemProps> TimelineItem(TimelineItemEvents events) => new TimelineItemView(events, kit);
+
+    public INodeView<QuotationProps> Quotation() => new QuotationView();
+
+    public INodeView<LandingProps> Landing() => new LandingView();
+
+    public INodeView<DiffProps> Diff() => new DiffView();
+
+    public INodeView<MeterProps> Meter(MeterEvents events) => new MeterView(events);
+
+    public INodeView<HistogramProps> Histogram() => new HistogramView();
+
+    public INodeView<TranscriptProps> Transcript(TranscriptEvents events) => new TranscriptView(events, kit);
+
+    public INodeView<UserMessageProps> UserMessage(UserMessageEvents events) => new UserMessageView(events, kit);
+
+    public INodeView<AnswerProps> Answer(AnswerEvents events) => new AnswerView(events, kit);
+
+    public INodeView<ToolActivityProps> ToolActivity(ToolActivityEvents events) => new ToolActivityView(events, kit);
+
+    public INodeView<ComposerProps> Composer(ComposerEvents events) => new ComposerView(events, kit);
+}
