@@ -7,6 +7,7 @@ import type { AuditEvent } from "./audit.js";
 
 const step = (kind: string): AuditEvent => ({
   id: "e1",
+  taskId: "t1",
   kind,
   createdAt: 1,
   display: { title: "Outbound response", text: "The canonical response.", reductions: [] },

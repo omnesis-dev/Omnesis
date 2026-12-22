@@ -16,7 +16,10 @@ describe("serving an application", () => {
     const asked = vi.spyOn(App.prototype, "start").mockImplementation(function (this: App) {
       this.run(this.call("openUrl", { url: "https://example.com" }));
     });
-    const served = serveApp({ input, output: new PassThrough(), onError }, new FakeLifecycle());
+    const served = serveApp(
+      { input, output: new PassThrough(), onError },
+      new FakeLifecycle({ phase: "welcome" }),
+    );
     input.end(
       `${JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, platform: "linux", appVersion: "1.0.0", locale: "en-US", timeZone: "UTC", hidden: false, hasTray: false })}\n`,
     );
