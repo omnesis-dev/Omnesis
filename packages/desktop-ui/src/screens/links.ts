@@ -28,6 +28,11 @@ export const askQuestion = (app: App, question: string): void =>
   app.nav.show("ask", askScreen(app, undefined, question));
 export const showSearch = (app: App, query: string): void =>
   app.nav.show("search", searchScreen(app, query));
+/** One source, in its place in the sidebar. */
+export function showSource(app: App, id: string): void {
+  app.nav.show("sources");
+  openSource(app, id);
+}
 /** The page that adds a source, at one type when it is named. */
 export const showAddSource = (app: App, type = ""): void =>
   app.nav.show("sources", sourcesScreen(app, type));
