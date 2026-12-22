@@ -62,14 +62,12 @@ jobs:
         run: dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
       - name: Start a library with invented records
         shell: bash
-        run: |
-          export OMNESIS_CONFIG_DIR="$(cygpath -m "$RUNNER_TEMP")/library"
-          scripts/dev-instance.sh start
+        # A library refuses a folder that other accounts can write to, as they can the runner's own.
+        run: OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh start
       - name: Play the journeys
         shell: bash
         run: |
-          export OMNESIS_CONFIG_DIR="$(cygpath -m "$RUNNER_TEMP")/library"
-          eval "$(scripts/dev-instance.sh info | grep '^export')"
+          eval "$(OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh info | grep '^export')"
           node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/journeys"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
