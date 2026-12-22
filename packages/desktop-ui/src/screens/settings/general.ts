@@ -163,9 +163,9 @@ export class GeneralPanel extends Panel {
         subtitle:
           "For requests and notifications. " +
           (home
-            ? "Your library is available after a restart either way."
+            ? "Your library starts when you sign in either way."
             : collects
-              ? "Collection resumes after a restart either way."
+              ? "Collection starts when you sign in either way."
               : "Your library stays where it is either way."),
         icon: { symbol: "power" },
         value: this.#login ?? opensAtLogin(this.#app),
