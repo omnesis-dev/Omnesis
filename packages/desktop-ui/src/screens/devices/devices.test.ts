@@ -202,6 +202,7 @@ describe("connecting a phone", () => {
     await pass(ui, 3_000);
     expect(ui.page.props.title).toBe("Maya’s phone is connected");
     await ui.act("phone-pairing-done");
+    expect(ui.page.props.title).toBe("Devices");
     expect(library.to("DELETE", PAIR)).toEqual([]);
   });
 

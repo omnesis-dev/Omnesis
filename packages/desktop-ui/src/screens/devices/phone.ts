@@ -7,6 +7,7 @@ import { kindTitle } from "./kinds.js";
 import { DevicePairing } from "./pairing.js";
 import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
+import type { Screen } from "../../app/navigator.js";
 import type { DeviceRow } from "../../library/library.js";
 
 const stores: { readonly [kind: string]: { readonly name: string; readonly url: string } } = {
@@ -21,10 +22,13 @@ const stores: { readonly [kind: string]: { readonly name: string; readonly url: 
 export class PhonePairingScreen extends DeviceScreen {
   readonly #kind: string;
   readonly #repairs: DeviceRow | undefined;
+  readonly #opener: Screen;
   readonly #pairing: DevicePairing;
 
-  constructor(app: App, kind: string, repairs?: DeviceRow) {
+  /** @param opener The page the owner chose this on, which is done with once a device joined. */
+  constructor(app: App, kind: string, repairs?: DeviceRow, opener?: Screen) {
     super(app);
+    this.#opener = opener ?? this;
     this.#kind = kind;
     this.#repairs = repairs;
     this.#pairing = this.adopt(new DevicePairing(app, { kind, repairs, scanned: true }));
@@ -59,7 +63,7 @@ export class PhonePairingScreen extends DeviceScreen {
         title: "Done",
         style: "suggested",
         isDefault: true,
-        onActivate: () => this.app.nav.leave(this),
+        onActivate: () => this.app.nav.leave(this.#opener),
       }),
     });
   }
