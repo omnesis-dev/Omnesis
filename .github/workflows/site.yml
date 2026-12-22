@@ -124,6 +124,10 @@ jobs:
         working-directory: scripts/blog
         run: exec node build.mjs --check
 
+      # Tag deploys check out main, whose site builder has its own lockfile.
+      - name: Install site tooling
+        run: npm ci --prefix scripts/site --ignore-scripts --no-audit --no-fund
+
       - name: Build the site from main and the newest release tag
         run: node scripts/site/build.mjs
 

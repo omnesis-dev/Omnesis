@@ -72,6 +72,12 @@ test("the site refreshes from main after publication, with no triggering artifac
   const deploy = site.jobs.deploy;
   expect(deploy.if).toContain("workflow_run.conclusion == 'success'");
   expect(deploy.steps[0].with.ref).toBe("refs/heads/main");
+  const install = deploy.steps.findIndex((s) =>
+    s.run?.includes("npm ci --prefix scripts/site --ignore-scripts"),
+  );
+  const build = deploy.steps.findIndex((s) => s.run?.includes("node scripts/site/build.mjs"));
+  expect(install).toBeGreaterThan(0);
+  expect(build).toBeGreaterThan(install);
   expect(deploy.steps.some((s) => s.uses?.includes("download-artifact"))).toBe(false);
   expect(deploy.steps.at(-2).run).toContain("node scripts/site/desktop-downloads.mjs");
 });
