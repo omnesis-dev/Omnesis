@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { Model } from "../runtime/model.js";
 import { isAbort, type LibraryApi } from "./api.js";
+import { Approvals } from "./approvals.js";
 import { SourceCatalog } from "./catalog.js";
 import { SourceDescriptors } from "./descriptors.js";
 import { HealthMonitor } from "./health.js";
@@ -67,6 +68,8 @@ export class Library extends Model {
   readonly health: HealthMonitor;
   #descriptors: SourceDescriptors | undefined;
   readonly conversations: Conversations;
+  /** What waits for the owner's decision. */
+  readonly approvals: Approvals;
   #sources: readonly SourceRow[] | undefined;
   #devices: readonly DeviceRow[] | undefined;
   #removing: readonly SourceRemoval[] = [];
@@ -83,12 +86,14 @@ export class Library extends Model {
     this.catalog = this.adopt(new SourceCatalog(api));
     this.health = this.adopt(new HealthMonitor(api));
     this.conversations = this.adopt(new Conversations(api));
+    this.approvals = this.adopt(new Approvals(api));
   }
 
   start(): void {
     this.every(REFRESH_MS, () => this.refresh());
     this.conversations.start();
     this.health.start();
+    this.approvals.start();
   }
 
   /** The kinds of source that can be added, read when a page first needs them. */
