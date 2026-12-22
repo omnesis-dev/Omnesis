@@ -3,6 +3,7 @@
 
 using Microsoft.Win32;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.AppNotifications;
 
 namespace Omnesis.Desktop.WinUI.Host;
 
@@ -23,6 +24,35 @@ internal static class Registration
         ActivationRegistrationManager.RegisterForProtocolActivation("omnesis", $"{Program},0", Name, Program);
         if (Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue(Name) is not null) WriteRunKey();
         JumpList.Show();
+    }
+
+    /// <summary>Forgets all of it, for an application about to be deleted. Entries of a copy in another folder stay.</summary>
+    /// <returns>Whether everything is gone.</returns>
+    public static bool Remove()
+    {
+        bool complete = true;
+        Try(() => ActivationRegistrationManager.UnregisterForProtocolActivation("omnesis", Program));
+        Try(RemoveRunKey);
+        Try(JumpList.Remove);
+        Try(() =>
+        {
+            if (AppNotificationManager.IsSupported()) AppNotificationManager.Default.UnregisterAll();
+        });
+        return complete;
+
+        // One part Windows refuses must not keep the others.
+        void Try(Action part)
+        {
+            try
+            {
+                part();
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error.Message);
+                complete = false;
+            }
+        }
     }
 
     /// <summary>Whether Windows will start the application, which the owner can have turned off on Windows' own page.</summary>
@@ -46,6 +76,15 @@ internal static class Registration
 
         using RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKey);
         run.DeleteValue(Name, throwOnMissingValue: false);
+    }
+
+    private static void RemoveRunKey()
+    {
+        using RegistryKey? run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+        if (run?.GetValue(Name) is not string line || !line.StartsWith($"\"{Program}\"", StringComparison.OrdinalIgnoreCase)) return;
+        run.DeleteValue(Name);
+        using RegistryKey? approval = Registry.CurrentUser.OpenSubKey(ApprovalKey, writable: true);
+        approval?.DeleteValue(Name, throwOnMissingValue: false);
     }
 
     private static void WriteRunKey()
