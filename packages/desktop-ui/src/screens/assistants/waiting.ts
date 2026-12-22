@@ -16,6 +16,11 @@ type RequestOf<K extends WaitingKind> = Extract<Waiting, { readonly kind: K }>["
 const requestOf = <K extends WaitingKind>(item: WaitingFor<K>): RequestOf<K> =>
   (item as unknown as { readonly request: RequestOf<K> }).request;
 
+interface DecisionButton {
+  readonly name: string;
+  readonly title: string;
+}
+
 /** The page that decides one request. The strip above other pages leaves its request out. */
 export abstract class RequestScreen<K extends WaitingKind = WaitingKind> extends Screen {
   protected readonly trouble = this.adopt(new Trouble("decision-failure"));
@@ -86,30 +91,20 @@ export abstract class RequestScreen<K extends WaitingKind = WaitingKind> extends
   }
 
   protected buttons(
-    name: string,
-    titles: {
-      readonly approve: string;
-      readonly deny: string;
-      /** Declining leaves something as it is, rather than refusing it. */
-      readonly keeps?: boolean;
-      /** The name of the button that approves, where it is not the page's own. */
-      readonly approveName?: string;
-    },
+    { approve, deny }: { readonly approve: DecisionButton; readonly deny: DecisionButton },
     ready = true,
   ): Children {
     if (this.gone) return this.answered();
     return ui.stack(
       { direction: "horizontal", justify: "end", gap: "normal" },
       ui.button({
-        name: `${name}-${titles.keeps ? "keep" : "deny"}`,
-        title: titles.deny,
+        ...deny,
         busy: this.#deciding === "deny",
         disabled: this.deciding,
         onActivate: () => void this.decide("deny"),
       }),
       ui.button({
-        name: titles.approveName ?? `${name}-approve`,
-        title: titles.approve,
+        ...approve,
         style: "suggested",
         busy: this.#deciding === "approve",
         disabled: this.deciding || !ready,

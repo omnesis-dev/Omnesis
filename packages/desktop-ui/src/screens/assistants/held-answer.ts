@@ -104,7 +104,10 @@ export class HeldAnswerScreen extends RequestScreen<"answer"> {
             tone: "secondary",
           }),
         detail.status === "pending"
-          ? this.buttons("held-answer", { approve: "Approve", deny: "Deny" })
+          ? this.buttons({
+              approve: { name: "held-answer-approve", title: "Approve" },
+              deny: { name: "held-answer-deny", title: "Deny" },
+            })
           : this.answered(),
       ],
     );

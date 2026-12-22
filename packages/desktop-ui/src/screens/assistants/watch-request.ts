@@ -349,13 +349,16 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
           : undefined,
       ]),
       pending &&
-        this.buttons("watch-request", {
-          deny: "Don’t Allow",
-          approve: this.#needsPasskey
-            ? "Approve with Passkey"
-            : this.#confirmsTask
-              ? "Approve Watch and Task"
-              : "Approve Watch",
+        this.buttons({
+          deny: { name: "watch-request-deny", title: "Don’t Allow" },
+          approve: {
+            name: "watch-request-approve",
+            title: this.#needsPasskey
+              ? "Approve with Passkey"
+              : this.#confirmsTask
+                ? "Approve Watch and Task"
+                : "Approve Watch",
+          },
         }),
     ];
   }
@@ -495,10 +498,9 @@ export class WatchChangeScreen extends RequestScreen<"watchChange"> {
             ),
           ),
           decidesHere
-            ? this.buttons("watch-change", {
-                deny: "Keep Current",
-                approve: "Use New Instructions",
-                keeps: true,
+            ? this.buttons({
+                deny: { name: "watch-change-keep", title: "Keep Current" },
+                approve: { name: "watch-change-approve", title: "Use New Instructions" },
               })
             : ui.button({
                 name: "watch-change-browser",

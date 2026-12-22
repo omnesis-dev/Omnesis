@@ -38,14 +38,16 @@ const explained: { readonly [K in Capability]: string } = {
   notes:
     "Save notes under the assistant’s name. This does not let it read the notes you already have.",
 };
+const capabilityControl: { readonly [K in Capability]: string } = {
+  answer: "assistant-access-answer",
+  direct: "assistant-access-direct",
+  notes: "assistant-access-notes",
+};
 const models = z.looseObject({
   inference: z.looseObject({
     assignments: z.looseObject({ agent: z.unknown() }).nullish(),
   }),
 });
-
-/** Names here are those of the macOS application's controls. */
-const PREFIX = "assistant-access";
 
 export interface RulesFormOptions {
   /** The level these permissions belong to, or "new". */
@@ -169,12 +171,12 @@ export class RulesForm extends Model {
     return [
       ui.group(
         {
-          name: `${PREFIX}-permissions`,
+          name: "assistant-access-permissions",
           title: "What should it be allowed to do?",
         },
         capabilities.map((capability) =>
           ui.switchRow({
-            name: `${PREFIX}-${capability}`,
+            name: capabilityControl[capability],
             title: capabilityName[capability],
             subtitle: explained[capability],
             icon: { symbol: capabilitySymbol[capability] },
@@ -198,6 +200,13 @@ export class RulesForm extends Model {
             onActivate: () => showSettings(this.app, "ai"),
           }),
         }),
+      !this.access.filters &&
+        this.#hasFilters() &&
+        ui.text({
+          name: "assistant-access-filters-note",
+          text: "Filters are turned off in your library’s settings. The ones here stay in force as saved.",
+          tone: "secondary",
+        }),
       this.#rules.answer && this.#answer(this.#rules.answer, disabled),
       this.#rules.direct && this.#direct(this.#rules.direct, disabled),
     ];
@@ -211,11 +220,11 @@ export class RulesForm extends Model {
     const mode = watchMode(this.#rules);
     const offersWatches = this.app.library.approvals.features.watches || mode !== "off";
     return ui.group(
-      { name: `${PREFIX}-answer-options`, title: capabilityName.answer },
+      { name: "assistant-access-answer-options", title: capabilityName.answer },
       this.#sourcesRow("answer", rule, disabled),
       this.#newSourcesRow("answer", rule, disabled),
       ui.switchRow({
-        name: `${PREFIX}-reviewed`,
+        name: "assistant-access-reviewed",
         title: "Check answers first",
         subtitle:
           reviewed === undefined
@@ -245,7 +254,7 @@ export class RulesForm extends Model {
           onChange: (policy) => this.#release(rule, policy),
         }),
         ui.button({
-          name: `${PREFIX}-policy-open`,
+          name: "assistant-access-policy-open",
           title: "Read This Policy",
           style: "link",
           onActivate: () => openPolicy(this.app, reviewed),
@@ -253,7 +262,7 @@ export class RulesForm extends Model {
       ],
       offersWatches &&
         ui.selectRow({
-          name: `${PREFIX}-watches`,
+          name: "assistant-access-watches",
           title: "Watches",
           subtitle: everything
             ? "An assistant can ask Omnesis to tell it when something happens."
@@ -300,7 +309,7 @@ export class RulesForm extends Model {
       this.setRule("answer", { ...rule, agentAppApprovals: { ...chosen, ...change } });
     return ui.expander(
       {
-        name: `${PREFIX}-approvals`,
+        name: "assistant-access-approvals",
         title: "Approve from the assistant’s own app",
         subtitle: appApprovalsTerm(this.#rules),
         icon: { symbol: "check" },
@@ -311,7 +320,7 @@ export class RulesForm extends Model {
         },
       },
       ui.switchRow({
-        name: `${PREFIX}-approval-cards`,
+        name: "assistant-access-approval-cards",
         title: "Cards in chat apps",
         subtitle: "For apps that can show cards, such as ChatGPT and Claude.",
         value: chosen.cards,
@@ -319,7 +328,7 @@ export class RulesForm extends Model {
         onChange: (cards) => set({ cards }),
       }),
       ui.switchRow({
-        name: `${PREFIX}-approval-terminal`,
+        name: "assistant-access-approval-terminal",
         title: "Questions in the terminal",
         subtitle:
           "For terminal assistants that support it, such as Claude Code. It waits until you answer there.",
@@ -329,7 +338,7 @@ export class RulesForm extends Model {
       }),
       (chosen.cards || chosen.terminal) &&
         ui.selectRow({
-          name: `${PREFIX}-approval-show`,
+          name: "assistant-access-approval-show",
           title: "What to show",
           value: chosen.show,
           disabled,
@@ -344,10 +353,10 @@ export class RulesForm extends Model {
 
   #direct(rule: Rule, disabled: boolean): UiNode {
     return ui.group(
-      { name: `${PREFIX}-direct-options`, title: capabilityName.direct },
+      { name: "assistant-access-direct-options", title: capabilityName.direct },
       this.#rules.answer &&
         ui.switchRow({
-          name: `${PREFIX}-separate-sources`,
+          name: "assistant-access-separate-sources",
           title: "Choose different sources for Direct",
           subtitle: this.linked
             ? "Direct reads what Answer may use, with the same filters."
@@ -371,8 +380,10 @@ export class RulesForm extends Model {
   /** One choice that both capabilities follow has one name, whichever of them it is drawn under. */
   sourcesName(capability: ReadingCapability): string {
     const { answer, direct } = this.#rules;
-    const separate = !!answer && !!direct && !this.linked;
-    return separate ? `${PREFIX}-${capability}-sources` : `${PREFIX}-sources`;
+    if (!answer || !direct || this.linked) return "assistant-access-sources";
+    return capability === "answer"
+      ? "assistant-access-answer-sources"
+      : "assistant-access-direct-sources";
   }
 
   #sourcesRow(capability: ReadingCapability, rule: Rule, disabled: boolean): UiNode {
