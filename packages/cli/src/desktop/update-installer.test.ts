@@ -14,7 +14,11 @@ vi.hoisted(() => {
 import { assertDesktopDataAuthority, desktopDataOperationInvocation } from "./data-authority.js";
 import { desktopProfileForGeneration } from "./generation.js";
 import { DesktopInteractionBroker, type DesktopProtocolContext } from "./protocol.js";
-import { readDesktopActiveRuntime, writeDesktopActiveRuntime } from "./update-active.js";
+import {
+  desktopRuntimeMayFollow,
+  readDesktopActiveRuntime,
+  writeDesktopActiveRuntime,
+} from "./update-active.js";
 import { DesktopInstallerUpdates, adoptInstalledDesktopRuntime } from "./update-installer.js";
 import type { DesktopProfile } from "./environment.js";
 
@@ -37,7 +41,6 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 describe("newly installed code", () => {
   const operations = (newer: boolean) => ({
     epoch: () => newEpoch,
-    installed: () => newEpoch,
     metadata: () => metadata("1.3.0"),
     mayFollow: vi.fn(async () => newer),
     stop: vi.fn(async () => true),
@@ -66,20 +69,57 @@ describe("newly installed code", () => {
 });
 
 describe("an app left open while its code was replaced", () => {
-  it("leaves the library to the new code, even of the same version", async () => {
-    await writeDesktopActiveRuntime(profile, newEpoch, "1.3.0");
+  const installed = (version: string) => ({
+    replaced: (epoch: string) => epoch !== newEpoch,
+    metadata: () => metadata(version),
+  });
+
+  it.each(["1.2.0", "1.3.0"])("leaves the library to installed %s", async (version) => {
+    await writeDesktopActiveRuntime(profile, newEpoch, version);
     const stop = vi.fn(async () => true);
+    const disk = installed(version);
     await expect(
       adoptInstalledDesktopRuntime(profile, signal, {
         epoch: () => oldEpoch,
-        installed: () => newEpoch,
-        metadata: () => metadata("1.3.0"),
-        mayFollow: async () => true,
+        metadata: disk.metadata,
+        mayFollow: (active, epoch) => desktopRuntimeMayFollow(active, epoch, disk),
         stop,
       }),
     ).resolves.toBe("older");
     expect(stop).not.toHaveBeenCalled();
     await expect(readDesktopActiveRuntime(profile)).resolves.toMatchObject({ epoch: newEpoch });
+  });
+
+  it("lets only the installed code follow the version the library last ran", async () => {
+    await writeDesktopActiveRuntime(profile, oldEpoch, "1.2.0");
+    const active = (await readDesktopActiveRuntime(profile))!;
+    const disk = installed("1.3.0");
+    await expect(desktopRuntimeMayFollow(active, "c".repeat(64), disk)).resolves.toBe(false);
+    await expect(desktopRuntimeMayFollow(active, newEpoch, disk)).resolves.toBe(true);
+    await expect(desktopRuntimeMayFollow(active, newEpoch, installed("1.1.0"))).resolves.toBe(
+      false,
+    );
+  });
+
+  it("asks to be opened again whatever update step it is given", async () => {
+    await writeDesktopActiveRuntime(profile, newEpoch, "1.3.0");
+    const adopt = vi.fn(async () => {});
+    const discover = vi.fn(async () => null);
+    const interactions = new DesktopInteractionBroker(async () => {});
+    const updates = new DesktopInstallerUpdates(profile, adopt, {
+      epoch: () => oldEpoch,
+      replaced: () => true,
+      metadata: () => metadata("1.3.0"),
+      discover,
+    });
+    for (const command of ["updateStatus", "updateCheck", "updateApplyCurrent"] as const) {
+      await expect(updates.handle(command, {}, { signal, interactions })).resolves.toMatchObject({
+        phase: "application-relaunch",
+        currentVersion: "1.3.0",
+      });
+    }
+    expect(adopt).not.toHaveBeenCalled();
+    expect(discover).not.toHaveBeenCalled();
   });
 });
 
@@ -100,6 +140,7 @@ describe("installer updates", () => {
   const updates = (found: typeof release | null) =>
     new DesktopInstallerUpdates(profile, async () => {}, {
       epoch: () => newEpoch,
+      replaced: () => false,
       metadata: () => metadata("1.2.0"),
       mayFollow: async () => true,
       discover: async () => found,

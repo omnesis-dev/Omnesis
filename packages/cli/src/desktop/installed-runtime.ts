@@ -42,6 +42,23 @@ export function runningDesktopEpoch(): string | null {
 }
 
 /**
+ * Whether an installer replaced or removed the code this process runs. Such a process describes
+ * itself with files of another version, so it may neither take a library over nor speak for the
+ * installed application.
+ */
+export function desktopRuntimeReplaced(
+  running: string | null = runningDesktopEpoch(),
+  read: () => string | null = () => installedDesktopEpoch(),
+): boolean {
+  if (running === null) return false;
+  try {
+    return read() !== running;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Resolves once other code, or none, has stayed in the runtime folder for two looks in a row, so a
  * half-written installation is not taken for a finished one.
  */

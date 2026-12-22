@@ -9,7 +9,7 @@ import { createLogger } from "@omnesis/core";
 import { z } from "zod";
 import { withDesktopInstallLease } from "./bootstrap.js";
 import { stopDesktopDaemon } from "./daemon-control.js";
-import { installedDesktopEpoch } from "./installed-runtime.js";
+import { desktopRuntimeReplaced } from "./installed-runtime.js";
 import { desktopPlatform } from "./platform/index.js";
 import { ProtocolFailure, type DesktopProtocolContext } from "./protocol.js";
 import { desktopRootIdentity } from "./retirement.js";
@@ -35,7 +35,7 @@ const log = createLogger("cli:desktop:update");
 
 interface InstallerOperations {
   epoch: typeof desktopRuntimeEpoch;
-  installed: () => string | null;
+  replaced: typeof desktopRuntimeReplaced;
   metadata: typeof readCurrentDesktopMetadata;
   mayFollow: typeof desktopRuntimeMayFollow;
   stop: typeof stopDesktopDaemon;
@@ -44,7 +44,7 @@ interface InstallerOperations {
 }
 const defaults: InstallerOperations = {
   epoch: desktopRuntimeEpoch,
-  installed: () => installedDesktopEpoch(),
+  replaced: desktopRuntimeReplaced,
   metadata: readCurrentDesktopMetadata,
   mayFollow: desktopRuntimeMayFollow,
   stop: stopDesktopDaemon,
@@ -66,8 +66,6 @@ export async function adoptInstalledDesktopRuntime(
   const follows = async (): Promise<"current" | "older" | "newer"> => {
     const active = await readDesktopActiveRuntime(profile);
     if (!active || epoch === null || active.epoch === epoch) return "current";
-    // An app left open while its code was replaced must not take the library back from the new code.
-    if (deps.installed() !== epoch) return "older";
     return (await deps.mayFollow(active, epoch)) ? "newer" : "older";
   };
   if (desktopPlatform.codeOwner === "application") return "current";
@@ -126,6 +124,7 @@ export class DesktopInstallerUpdates {
   ): Promise<DesktopUpdateResult> {
     try {
       context.signal.throwIfAborted();
+      if (this.deps.replaced(this.deps.epoch())) return await this.status();
       switch (command) {
         case "updateStatus":
         case "updateCheck":
@@ -170,6 +169,13 @@ export class DesktopInstallerUpdates {
   private async status(): Promise<DesktopUpdateResult> {
     const metadata = await this.metadata();
     const active = await readDesktopActiveRuntime(this.profile);
+    if (this.deps.replaced(this.deps.epoch()))
+      return {
+        kind: "desktopUpdate",
+        phase: "application-relaunch",
+        currentVersion: metadata.productVersion,
+        message: new DesktopUpdateFailure("UPDATE_RELAUNCH").message,
+      };
     if (active && !(await this.deps.mayFollow(active, this.deps.epoch())))
       return {
         kind: "desktopUpdate",
