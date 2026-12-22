@@ -10,6 +10,7 @@ namespace Omnesis.Desktop.WinUI.Controls;
 /// <summary>Draws an icon of the protocol: a symbol of the system or an image, optionally on a rounded square.</summary>
 internal sealed class IconImage
 {
+    private const int SmallestBadge = 28;
     private readonly AssetStore assets;
     private readonly Border frame = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly FontIcon symbol = new();
@@ -59,7 +60,8 @@ internal sealed class IconImage
         frame.Show(icon is not null);
         if (icon is null) return;
         bool dark = frame.ActualTheme == ElementTheme.Dark;
-        bool badge = icon.Badge == true || icon.Background is not null;
+        // At the size of a row's icon, a square of its own would only shrink the symbol in it.
+        bool badge = icon.Background is not null || (icon.Badge == true && imageSize >= SmallestBadge);
         frame.Width = badge ? imageSize : double.NaN;
         frame.Height = badge ? imageSize : double.NaN;
         frame.CornerRadius = new CornerRadius(badge ? Math.Max(4, imageSize / 5.0) : 0);

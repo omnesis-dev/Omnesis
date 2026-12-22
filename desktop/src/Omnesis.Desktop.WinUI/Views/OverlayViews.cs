@@ -97,6 +97,7 @@ internal sealed partial class OverlaySurface : ContentControl
         BackgroundSizing = BackgroundSizing.InnerBorderEdge,
     };
 
+    private readonly Grid head = new() { Padding = new Thickness(24, 24, 16, 0) };
     private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle");
     private readonly TextBlock subtitle = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
     private readonly ScrollViewer scroller = new() { HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -113,7 +114,6 @@ internal sealed partial class OverlaySurface : ContentControl
         VerticalAlignment = VerticalContentAlignment = VerticalAlignment.Stretch;
         TabFocusNavigation = KeyboardNavigationMode.Cycle;
 
-        Grid head = new() { Padding = new Thickness(24, 24, 16, 0) };
         head.ColumnDefinitions.Add(new ColumnDefinition());
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         StackPanel titles = new() { Spacing = 8 };
@@ -179,7 +179,11 @@ internal sealed partial class OverlaySurface : ContentControl
 
     public void ShowCommands(bool any) => strip.Show(any);
 
-    public void ShowContent(bool any) => scroller.Show(any);
+    public void ShowContent(bool any)
+    {
+        scroller.Show(any);
+        head.Padding = new Thickness(24, 24, 16, any ? 0 : 24);
+    }
 
     public void Dismiss() => dismiss();
 
