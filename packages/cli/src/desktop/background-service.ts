@@ -42,7 +42,8 @@ const daemonCommand = (...options: string[]): NodeCommandInvocation => {
 };
 
 /** The daemon's log beside the app's own, wherever the app that started it logs. */
-const logEnvironment = () => ({ OMNESIS_LOG_FILE: join(desktopLogDirectory(), "background.log") });
+export const desktopBackgroundLog = () => join(desktopLogDirectory(), "background.log");
+const logEnvironment = () => ({ OMNESIS_LOG_FILE: desktopBackgroundLog() });
 
 export const desktopUnitName = (profile: DesktopProfile): string =>
   `omnesis-${profile.instance}.service`;
