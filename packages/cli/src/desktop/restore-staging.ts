@@ -7,7 +7,7 @@ import { z } from "zod";
 import { DesktopRestoreFailure } from "./restore-errors.js";
 import { readDesktopRestoreFile } from "./restore-files.js";
 import { sameDesktopRoot, type DesktopRootIdentity } from "./retirement.js";
-import { ownerOnlyMode } from "./platform/private-path.js";
+import { ownerOnlyMode, persistentIdentity } from "./platform/private-path.js";
 import type { DesktopProfile } from "./environment.js";
 
 const identity = z
@@ -26,8 +26,8 @@ const ownerSchema = z
   .strict();
 interface Entry {
   path: string;
-  device: bigint;
-  inode: bigint;
+  device: string;
+  inode: string;
   directory: boolean;
   size: bigint;
   mtime: bigint;
@@ -84,8 +84,8 @@ export async function removeDesktopRestoreStaging(
         owner.instance !== profile.instance ||
         owner.secretService !== profile.secretService ||
         !sameDesktopRoot(owner.root, root) ||
-        owner.directory.device !== String(entry.device) ||
-        owner.directory.inode !== String(entry.inode)
+        owner.directory.device !== entry.device ||
+        owner.directory.inode !== entry.inode
       )
         throw new Error("The restore staging slot belongs to another installation or was replaced");
     }
@@ -142,8 +142,7 @@ async function privateEntry(path: string): Promise<Entry> {
     throw new Error("Unowned or linked restore staging was retained; its key was kept");
   return {
     path,
-    device: item.dev,
-    inode: item.ino,
+    ...persistentIdentity(item),
     directory,
     size: item.size,
     mtime: item.mtimeNs,

@@ -149,6 +149,7 @@ const defaults: DaemonDependencies = {
       {
         env: { ...env, ...desktopComponentLog(component) },
         stdio: ["ignore", "ignore", "ignore", "ipc"],
+        windowsHide: true,
       },
     );
     const channel =

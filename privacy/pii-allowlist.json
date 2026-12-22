@@ -2877,6 +2877,16 @@
   ],
   "names": [
     {
+      "value": "Pause Collecting",
+      "paths": ["packages/desktop-ui/src/screens/tray-model.test.ts"],
+      "reason": "title of a menu item, not a person"
+    },
+    {
+      "value": "Resume Collecting",
+      "paths": ["packages/desktop-ui/src/screens/tray-model.test.ts"],
+      "reason": "title of a menu item, not a person"
+    },
+    {
       "value": "Remove Legacy",
       "paths": ["packages/gateway/portal/js/components/source-filter-editor.test.ts"],
       "reason": "Generated Remove button label for an invented legacy contact fixture."

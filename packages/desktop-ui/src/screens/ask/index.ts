@@ -6,4 +6,5 @@ import type { App } from "../../app/app.js";
 import type { Screen } from "../../app/navigator.js";
 
 /** A new conversation, or the one named. */
-export const askScreen = (_app: App, _conversation?: string): Screen => new PendingScreen("ask");
+export const askScreen = (_app: App, _conversation?: string, _question?: string): Screen =>
+  new PendingScreen("ask");

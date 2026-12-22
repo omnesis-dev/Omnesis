@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { failureText } from "./failures.js";
+import { readRecoveryFile, selectFile } from "./files.js";
+import { Preferences } from "./preferences.js";
+
+let folder: string;
+beforeEach(() => void (folder = mkdtempSync(join(tmpdir(), "omnesis-parts-"))));
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+describe("preferences", () => {
+  const theme = z.enum(["system", "dark"]);
+
+  it("keeps choices for the next start, readable only by their owner", () => {
+    const path = join(folder, "settings", "window.json");
+    new Preferences(path).set("theme", "dark");
+    expect(new Preferences(path).get("theme", theme, "system")).toBe("dark");
+    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+
+  it("falls back when the file or one choice is damaged", () => {
+    const path = join(folder, "window.json");
+    writeFileSync(path, "{");
+    expect(new Preferences(path).get("theme", theme, "system")).toBe("system");
+    writeFileSync(path, JSON.stringify({ theme: 4, other: true }));
+    const preferences = new Preferences(path);
+    expect(preferences.get("theme", theme, "system")).toBe("system");
+    expect(preferences.get("other", z.boolean(), false)).toBe(true);
+  });
+});
+
+describe("failure wording", () => {
+  it.each([
+    ["Turn on Bluetooth and try again.", true],
+    ["Choose a folder on a disk connected to this computer.", true],
+    ["connect ECONNREFUSED 127.0.0.1:7600", false],
+    ["The request failed with status 502.", false],
+    ["Cannot read properties of undefined.", false],
+    ["Could not open /home/maya/file.", false],
+  ])("%s", (text, shown) => {
+    expect(failureText(new Error(text), "Other.")).toBe(shown ? text : "Other.");
+  });
+});
+
+describe("chosen files", () => {
+  it("accepts one ordinary file of a fitting size", async () => {
+    const path = join(folder, "a.tar");
+    writeFileSync(path, "abc");
+    await expect(selectFile(path, 3)).resolves.toMatchObject({ path, bytes: 3 });
+    await expect(selectFile(path, 2)).rejects.toThrow();
+    writeFileSync(path, "");
+    await expect(selectFile(path, 3)).rejects.toThrow();
+  });
+
+  it("refuses folders and links", async () => {
+    mkdirSync(join(folder, "sub"));
+    await expect(selectFile(join(folder, "sub"), 1e9)).rejects.toThrow();
+    if (process.platform === "win32") return;
+    writeFileSync(join(folder, "real"), "x");
+    symlinkSync(join(folder, "real"), join(folder, "link"));
+    await expect(selectFile(join(folder, "link"), 1e9)).rejects.toThrow();
+  });
+
+  it("reads only one small object as a recovery file", async () => {
+    const path = join(folder, "key.json");
+    for (const content of ["[]", "null", "text", JSON.stringify({ a: "x".repeat(20_000) })]) {
+      writeFileSync(path, content);
+      await expect(readRecoveryFile(path)).rejects.toThrow();
+    }
+  });
+});

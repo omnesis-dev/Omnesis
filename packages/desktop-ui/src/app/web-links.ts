@@ -16,6 +16,12 @@ export function canOpen(address: string | null | undefined): address is string {
 }
 
 /** Where an item opens outside Omnesis: in its own application, else at its web address. */
+export const originalAddress = (
+  appUrl: string | null | undefined,
+  sourceUrl: string | null | undefined,
+): string | undefined => [appUrl, sourceUrl].find(canOpen);
+
+/** The same choice as every address worth trying, the best one first. */
 export const originalAddresses = (
   appUrl: string | null | undefined,
   sourceUrl: string | null | undefined,

@@ -20,6 +20,7 @@ import { DesktopBackupRestoreService } from "./restore-service.js";
 import { handleDesktopRestore, isDesktopRestoreCommand } from "./coordinator-restore.js";
 import { handleDesktopRetention, isDesktopRetentionCommand } from "./coordinator-retention.js";
 import { DesktopUpdateController } from "./update-controller.js";
+import { DesktopInstallerUpdates } from "./update-installer.js";
 import { desktopStorageAdmission } from "./desktop-state.js";
 import { desktopRemoteRoute } from "./remote-route.js";
 import {
@@ -86,7 +87,7 @@ import {
   healthSchema,
   desktopSecretOptions,
 } from "./coordinator-input.js";
-import { desktopText } from "./platform/index.js";
+import { desktopPlatform, desktopText } from "./platform/index.js";
 
 const log = createLogger("cli:desktop");
 /** How soon the app's device is looked at again while this Mac's collector is still pairing. */
@@ -116,7 +117,7 @@ export class DesktopCoordinator {
   private readonly fresh: DesktopFreshInstallService;
   private readonly restore: DesktopBackupRestoreService;
   private readonly recovery: DesktopRecoveryService;
-  private readonly update: DesktopUpdateController;
+  private readonly update: Pick<DesktopUpdateController, "handle" | "close">;
   private readonly deps: CoordinatorDependencies;
   private transport: DesktopSessionTransport | undefined;
   private transportStartupCleanup?: () => Promise<void>;
@@ -203,16 +204,27 @@ export class DesktopCoordinator {
     this.fresh = new DesktopFreshInstallService(profile);
     this.restore = new DesktopBackupRestoreService(profile);
     this.recovery = new DesktopRecoveryService(profile);
-    this.update = new DesktopUpdateController(profile, {
-      dataOperation: (...args) => this.deps.updateDataOperation(...args),
-      closeTransport: () => this.closeTransport(),
-      startCurrent: async (signal) => {
-        await this.deps.backgroundHandoff(profile, signal);
-        await this.deps.startDaemon(profile, undefined, signal);
-        if ((await this.deps.readInstall(profile))?.mode === "home") await this.waitForHome(signal);
-      },
-      ready: (signal) => this.status(signal),
-    });
+    this.update =
+      desktopPlatform.codeOwner === "installer"
+        ? new DesktopInstallerUpdates(profile, (signal) => this.adoptInstalledRuntime(signal))
+        : new DesktopUpdateController(profile, {
+            dataOperation: (...args) => this.deps.updateDataOperation(...args),
+            closeTransport: () => this.closeTransport(),
+            startCurrent: async (signal) => {
+              await this.deps.backgroundHandoff(profile, signal);
+              await this.deps.startDaemon(profile, undefined, signal);
+              if ((await this.deps.readInstall(profile))?.mode === "home")
+                await this.waitForHome(signal);
+            },
+            ready: (signal) => this.status(signal),
+          });
+  }
+
+  /** The first command after an installer replaced the app moves a running library to it. */
+  private async adoptInstalledRuntime(signal: AbortSignal): Promise<void> {
+    if ((await this.deps.adoptInstalled(this.profile, signal)) !== "adopted") return;
+    if ((await this.deps.readInstall(this.profile))?.phase === "configured")
+      await this.deps.startDaemon(this.profile, undefined, signal);
   }
 
   handle(
@@ -238,6 +250,7 @@ export class DesktopCoordinator {
     try {
       context.signal.throwIfAborted();
       assertDesktopProfileGeneration(this.profile);
+      await this.adoptInstalledRuntime(context.signal);
       if (isDesktopFreshInstallCommand(request.command))
         return handleDesktopFreshInstall(
           this.fresh,

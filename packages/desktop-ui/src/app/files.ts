@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { constants, type BigIntStats } from "node:fs";
+import { open, unlink, type FileHandle } from "node:fs/promises";
+
+const MAX_RECOVERY_BYTES = 16_384;
+
+/** Names one local file exactly, so the program that reads it later can tell it is the same one. */
+export interface FileSelection {
+  readonly path: string;
+  readonly device: string;
+  readonly inode: string;
+  readonly bytes: number;
+  readonly mtimeSeconds: string;
+  readonly mtimeNanoseconds: string;
+}
+
+/** Opens a regular file without following a link or waiting on a pipe. */
+async function openRegular(path: string): Promise<{ file: FileHandle; info: BigIntStats }> {
+  const file = await open(
+    path,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+  );
+  try {
+    const info = await file.stat({ bigint: true });
+    if (!info.isFile() || info.size === 0n) throw new Error("Not a regular file.");
+    return { file, info };
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+}
+
+export async function selectFile(path: string, maxBytes: number): Promise<FileSelection> {
+  const { file, info } = await openRegular(path);
+  await file.close();
+  const owned = process.getuid === undefined || info.uid === BigInt(process.getuid());
+  if (!owned || info.nlink !== 1n || info.size > BigInt(maxBytes)) {
+    throw new Error("That file cannot be used.");
+  }
+  return {
+    path,
+    device: String(info.dev),
+    inode: String(info.ino),
+    bytes: Number(info.size),
+    mtimeSeconds: String(info.mtimeNs / 1_000_000_000n),
+    mtimeNanoseconds: String(info.mtimeNs % 1_000_000_000n),
+  };
+}
+
+/** The content of a recovery file: one small JSON object. */
+export async function readRecoveryFile(path: string): Promise<Record<string, unknown>> {
+  const { file, info } = await openRegular(path);
+  try {
+    if (info.size > BigInt(MAX_RECOVERY_BYTES)) throw new Error("Too large for a recovery file.");
+    const value: unknown = JSON.parse(await file.readFile("utf8"));
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new Error("Not a recovery file.");
+    }
+    return value as Record<string, unknown>;
+  } finally {
+    await file.close();
+  }
+}
+
+/** Creates a file only its owner can read. It never replaces or follows an existing one. */
+export async function savePrivateFile(path: string, content: string | Uint8Array): Promise<void> {
+  const file = await open(path, "wx", 0o600);
+  try {
+    await file.writeFile(content);
+    await file.sync();
+  } catch (error) {
+    await file.close();
+    await unlink(path).catch(() => {});
+    throw error;
+  }
+  await file.close();
+}

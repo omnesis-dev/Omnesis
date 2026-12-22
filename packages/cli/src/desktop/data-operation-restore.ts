@@ -4,7 +4,8 @@
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { assertManagedDesktopDataAuthority, readPackageVersion } from "@omnesis/core";
+import { readPackageVersion } from "@omnesis/core";
+import { assertDesktopDataAuthority } from "./data-authority.js";
 import { readDesktopRestoreFile } from "./restore-files.js";
 import { readDesktopRestoreIntent } from "./restore-intent.js";
 import { sameDesktopRoot } from "./retirement.js";
@@ -15,7 +16,7 @@ import { DesktopRestoreStoreKeys } from "./restore-store-keys.js";
 import { applyDesktopRestoreTransaction } from "./restore-transaction.js";
 import { buildDesktopRestorePublication } from "./restore-publication.js";
 import { assertDesktopRestoreCapacity, desktopRestoreExpandedBytes } from "./restore-capacity.js";
-import { ownerOnlyMode } from "./platform/private-path.js";
+import { ownerOnlyMode, persistentIdentity } from "./platform/private-path.js";
 import type { DesktopDataRequest } from "./data-operation-channel.js";
 
 const rootSchema = z
@@ -58,9 +59,9 @@ const ownerSchema = z
 export async function restoreUnderDesktopDataAuthority(
   request: DesktopDataRequest,
   signal: AbortSignal,
-  dependencies: { authorize?: typeof assertManagedDesktopDataAuthority } = {},
+  dependencies: { authorize?: typeof assertDesktopDataAuthority } = {},
 ): Promise<{ operationId: string; sourcesPaused: number; watchesPaused: number }> {
-  const authorize = dependencies.authorize ?? assertManagedDesktopDataAuthority;
+  const authorize = dependencies.authorize ?? assertDesktopDataAuthority;
   authorize(request.profile, "restore", request.operationId);
   const payload = payloadSchema.parse(request.payload);
   const { profile, operationId } = request;
@@ -106,13 +107,13 @@ export async function restoreUnderDesktopDataAuthority(
     } finally {
       raw.fill(0);
     }
+    const slot = persistentIdentity(metadata);
     if (
       owner.importId !== id ||
       owner.instance !== profile.instance ||
       owner.secretService !== profile.secretService ||
       !sameDesktopRoot(owner.root, intent.root) ||
-      owner.directory.device !== String(metadata.dev) ||
-      owner.directory.inode !== String(metadata.ino)
+      !sameDesktopRoot(owner.directory, slot)
     )
       throw new Error("The import slot belongs to a different operation");
     const protection = await DesktopRestoreProtection.capture(profile, signal);
