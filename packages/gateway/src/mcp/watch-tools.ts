@@ -73,14 +73,10 @@ const WATCHES_FOLLOW_PLUGIN =
 const WATCHES_SUBSCRIBE =
   "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. ";
 
-/** The headers a helper's hand-written `events/poll` or `events/stream` request is refused without. */
-const WATCHES_HELPER_HEADERS = `On MCP 2026-07-28 each of the helper's requests needs the HTTP headers MCP-Protocol-Version, Mcp-Method (the method) and Mcp-Name (${WATCH_FIRED_EVENT}). `;
-
 /** How any client that cannot keep a subscription finds its firings. */
 const WATCHES_CHECK =
   "Call check_watch_firings whenever you start a run or check in for the user: it lists the firings of your watches you have not asked about yet, each with its watchId and firingId, and answers in a few words when there are none. " +
-  "A helper process that runs without a model can poll instead with the MCP events/poll method, using this connection's sign-in or a ticket from get_watch_ticket, and wake you only when a firing comes back. " +
-  WATCHES_HELPER_HEADERS;
+  "A helper process that runs without a model can poll instead with the MCP events/poll method, using this connection's sign-in or a ticket from get_watch_ticket, and wake you only when a firing comes back. ";
 
 const WATCHES_PUSH_FALLBACK =
   "If your client cannot receive pushed events, check for firings instead. " + WATCHES_CHECK;
@@ -833,7 +829,7 @@ export function registerWatchMcpTools(
       description:
         "Issue a receive-only ticket for one of your watches, for a helper process that receives its firings without this connection's sign-in, such as a scheduled script with no model in it. " +
         "The helper sends MCP events/poll (or holds events/stream open) at the returned resource with the ticket as its bearer token, starting from the returned cursor; the ticket reads that watch's firings and nothing else. " +
-        WATCHES_HELPER_HEADERS +
+        `On MCP 2026-07-28 each request needs the HTTP headers MCP-Protocol-Version, Mcp-Method (the method) and Mcp-Name (${WATCH_FIRED_EVENT}). ` +
         "Call it once for each helper and keep the ticket: a watch holds at most four, and each new one revokes the oldest. " +
         "The Omnesis Claude Code plugin calls it itself after create_watch.",
       inputSchema: watchIdInputSchema,
