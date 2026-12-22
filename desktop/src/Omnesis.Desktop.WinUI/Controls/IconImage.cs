@@ -30,7 +30,8 @@ internal sealed class IconImage
         this.size = size;
         this.imageSize = imageSize;
         frame.Show(false);
-        AutomationProperties.SetAccessibilityView(frame, AccessibilityView.Raw);
+        // The words beside an icon say what it means.
+        foreach (UIElement part in new UIElement[] { frame, symbol, image }) AutomationProperties.SetAccessibilityView(part, AccessibilityView.Raw);
         frame.ActualThemeChanged += (_, _) => Draw();
         frame.Loaded += (_, _) =>
         {
