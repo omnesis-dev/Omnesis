@@ -16,6 +16,7 @@ import { defaultExecRunner, type ExecRunner } from "../service/supervisor.js";
 import { systemdEnvLine } from "../service/units.js";
 import { desktopDaemonListening } from "./daemon-control.js";
 import { desktopEnvironment, desktopLogDirectory, type DesktopProfile } from "./environment.js";
+import { DESKTOP_CODE_CHANGED_EXIT } from "./installed-runtime.js";
 import { desktopPlatform, desktopPlatformTestEnvironment } from "./platform/index.js";
 import {
   desktopRestoreActivationArguments,
@@ -69,11 +70,15 @@ export function desktopSystemdUnit(
     "[Service]",
     "Type=exec",
     // Present only for the start that finishes a restore; expands to no argument otherwise.
+    systemdEnvLine(ACTIVATION_VARIABLE, ""),
     `EnvironmentFile=-%t/${desktopUnitName(profile)}.start`,
     `ExecStart=${[command.command, ...command.args].map(systemdEscapeArg).join(" ")} $${ACTIVATION_VARIABLE}`,
     ...Object.entries(environment).map(([key, value]) => systemdEnvLine(key, value)),
     "UMask=0077",
     "Restart=on-failure",
+    // Ending to run newly installed code is no failure, but still starts it again.
+    `SuccessExitStatus=${DESKTOP_CODE_CHANGED_EXIT}`,
+    `RestartForceExitStatus=${DESKTOP_CODE_CHANGED_EXIT}`,
     "RestartSec=1",
     "RestartSteps=6",
     "RestartMaxDelaySec=60",

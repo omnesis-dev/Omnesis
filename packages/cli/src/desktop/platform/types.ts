@@ -19,6 +19,8 @@ export interface DesktopPlatform {
   readonly name: "macos" | "linux" | "windows";
   /** Never a file or passphrase fallback. */
   readonly secretBackend: OsSecretStoreBackend;
+  /** What the owner does when that store is locked, where it can also be missing. */
+  readonly secretRecovery?: string;
   /**
    * Who replaces application code. `application`: the app verifies, archives and swaps signed
    * bundles itself. `installer`: a package manager or installer owns one runtime folder, and the
