@@ -23,8 +23,45 @@ describe("a locked login keyring", () => {
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(false)
       .mockResolvedValue(true);
-    await waitForDesktopKeyring(profile, signal, { available, pollMs: 1 });
+    const desktopShown = () => Promise.resolve(false);
+    await waitForDesktopKeyring(profile, signal, { available, desktopShown, pollMs: 1 });
     expect(available).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks once per sign-in, when the desktop can show the prompt", async () => {
+    let open = false;
+    let shown = 0;
+    const claims = [true, false, false];
+    const prompt = vi.fn(() => Promise.reject(new Error("dismissed")));
+    const claimPrompt = vi.fn(() => {
+      const first = claims.shift() ?? false;
+      if (claims.length === 0) open = true;
+      return Promise.resolve(first);
+    });
+    await waitForDesktopKeyring(profile, signal, {
+      available: () => Promise.resolve(open),
+      desktopShown: () => Promise.resolve(++shown > 2),
+      claimPrompt,
+      prompt,
+      pollMs: 1,
+    });
+    expect(claimPrompt).toHaveBeenCalledTimes(3);
+    expect(prompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts as soon as the owner answers the prompt", async () => {
+    let open = false;
+    await waitForDesktopKeyring(profile, signal, {
+      available: () => Promise.resolve(open),
+      desktopShown: () => Promise.resolve(true),
+      claimPrompt: () => Promise.resolve(true),
+      prompt: () => {
+        open = true;
+        return Promise.resolve();
+      },
+      pollMs: 1,
+    });
+    expect(open).toBe(true);
   });
 
   it("lets a waiting background service stop", async () => {
@@ -43,7 +80,7 @@ describe("a locked login keyring", () => {
     await unlockDesktopKeyring(profile, "status", signal, run, locked);
     await unlockDesktopKeyring(profile, "prepare", signal, run, () => Promise.resolve(true));
     expect(run).not.toHaveBeenCalled();
-    await unlockDesktopKeyring(profile, "prepare", signal, run, locked);
+    await unlockDesktopKeyring(profile, "unlock", signal, run, locked);
     expect(run).toHaveBeenCalledTimes(2);
   });
 

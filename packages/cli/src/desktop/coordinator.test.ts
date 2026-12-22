@@ -130,6 +130,8 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
       keyring: options.eraseData ? "cleared" : "retained",
     })),
     protected: vi.fn(async () => true),
+    keyringLocked: vi.fn(async () => false),
+    unlockKeyring: vi.fn(async () => {}),
     restartCollector: vi.fn(async () => ({
       kind: "desktopCollectorRestart" as const,
       status: "ready" as const,
@@ -405,6 +407,19 @@ test("an unavailable or unprotected home never claims readiness", async () => {
   const state = await f.run("status");
   expect(state.phase).toBe("waiting");
   expect(JSON.stringify(state)).not.toContain("fictional-private-error");
+});
+
+test("a library behind a locked keyring says so until unlock opens it", async () => {
+  const f = fixture("home");
+  f.deps.protected.mockResolvedValue(false);
+  expect(await f.run("status")).not.toHaveProperty("locked");
+  f.deps.keyringLocked.mockResolvedValue(true);
+  expect(await f.run("status")).toMatchObject({ phase: "error", mode: "home", locked: true });
+  f.deps.unlockKeyring.mockImplementation(async () => {
+    f.deps.protected.mockResolvedValue(true);
+  });
+  expect(await f.run("unlock")).not.toHaveProperty("locked");
+  expect(f.deps.unlockKeyring.mock.lastCall).toContain("unlock");
 });
 
 test("linked home waits for local search readiness and respects explicit download retry", async () => {

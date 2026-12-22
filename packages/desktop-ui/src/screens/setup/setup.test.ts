@@ -163,6 +163,14 @@ describe("setup", () => {
     });
   });
 
+  it("unlocks the keyring that holds the library's key", async () => {
+    const { ui, lifecycle } = await open({ phase: "error", mode: "home", locked: true });
+    expect(ui.page.props.title).toBe("Unlock the login keyring");
+    lifecycle.answers.set("unlock", () => Promise.resolve({ phase: "waiting", mode: "home" }));
+    await ui.act("unlock-library");
+    expect(ui.page.props.title).toBe("Omnesis is starting…");
+  });
+
   it("names the computer as its system does", async () => {
     const { ui } = await open({ phase: "waiting", mode: "home" }, { platform: "windows" });
     expect(ui.text()).toContain("on this PC");

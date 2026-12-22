@@ -749,6 +749,13 @@ class SetupScreen extends Screen {
 
   #error(state: LifecycleState): StepView {
     const { session, words } = this.#app;
+    if (state.locked)
+      return {
+        title: `Unlock ${words.keyStore}`,
+        subtitle: "It holds the key to your library. Your library starts as soon as it’s unlocked.",
+        body: this.#inlineFailure(),
+        buttons: this.#primary("unlock-library", "Unlock", () => session.command("unlock")),
+      };
     const search = state.searchModel?.state === "needs-download";
     return {
       title: search ? "Finish setting up search" : "Something needs your attention",

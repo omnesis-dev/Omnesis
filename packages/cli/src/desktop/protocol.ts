@@ -19,6 +19,7 @@ const requestSchema = z
     id: z.string().min(1).max(128),
     command: z.enum([
       "status",
+      "unlock",
       "prepare",
       "dismissHomeChoice",
       "connect",
