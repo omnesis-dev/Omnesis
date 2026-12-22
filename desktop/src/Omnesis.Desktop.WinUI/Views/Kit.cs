@@ -141,8 +141,8 @@ internal sealed class Kit
 
     public void Say(string text)
     {
-        if (Window.Content is not FrameworkElement root) return;
-        AutomationPeer? peer = FrameworkElementAutomationPeer.FromElement(root) ?? FrameworkElementAutomationPeer.CreatePeerForElement(root);
+        // A panel, such as the content of the window, cannot speak. The title bar is a control and always there.
+        AutomationPeer? peer = FrameworkElementAutomationPeer.FromElement(Bar) ?? FrameworkElementAutomationPeer.CreatePeerForElement(Bar);
         peer?.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.ImportantMostRecent, text, "omnesis");
     }
 
