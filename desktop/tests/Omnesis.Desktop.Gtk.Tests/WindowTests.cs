@@ -174,6 +174,53 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void ANarrowRowShowsAllOfItsValueAndItsButtons()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(360, 600);
+        kit.Narrow = true;
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"group","parent":0,"slot":"children","index":0,"props":{}},
+              {"op":"create","node":2,"kind":"row","parent":1,"slot":"children","index":0,"events":["activate"],
+               "props":{"title":"Answers questions","value":"Your own server · garden-1"}},
+              {"op":"create","node":3,"kind":"row","parent":1,"slot":"children","index":1,
+               "props":{"title":"Backup of the harbour library","subtitle":"Saved this morning, 12 MB"}},
+              {"op":"create","node":4,"kind":"menuButton","parent":3,"slot":"trailing","index":0,"events":["choose"],
+               "props":{"title":"Save a Copy","items":[{"id":"a","title":"As it is"}]}},
+              {"op":"create","node":5,"kind":"button","parent":3,"slot":"trailing","index":1,"events":["activate"],
+               "props":{"title":"Restore"}},
+              {"op":"create","node":6,"kind":"row","parent":1,"slot":"children","index":2,"events":["activate"],
+               "props":{"title":"Search model","value":"Ready"}},
+              {"op":"create","node":7,"kind":"row","parent":1,"slot":"children","index":3,"events":["menu"],
+               "props":{"title":"garden-computer","subtitle":"Connect it to keep its sources updating",
+                        "status":{"kind":"attention","label":"Needs reconnecting"},"menu":[{"id":"a","title":"Remove"}]}},
+              {"op":"create","node":8,"kind":"button","parent":7,"slot":"trailing","index":0,"events":["activate"],
+               "props":{"title":"Reconnect"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        string[] below = ["Your own server · garden-1", "Save a Copy", "Restore", "Needs reconnecting", "Reconnect"];
+        Assert.All(below, text => Assert.False(LabelOf(text).GetLayout().IsEllipsized()));
+        Assert.True(Top(below[0]) > Top("Answers questions"));
+        Assert.True(Top(below[1]) > Top("Saved this morning, 12 MB"));
+        Assert.True(Top(below[2]) > Top("Saved this morning, 12 MB"));
+        Assert.True(Top(below[3]) > Top("Connect it to keep its sources updating"));
+        Assert.InRange(Top("Ready") - Top("Search model"), -4, 4);
+        kit.Window.Destroy();
+
+        Gtk.Label LabelOf(string text) => All(kit.Window).OfType<Gtk.Label>().First(label => label.GetText() == text);
+        float Top(string text)
+        {
+            Assert.True(LabelOf(text).ComputeBounds(kit.Window, out Graphene.Rect bounds));
+            return bounds.GetY();
+        }
+    }
+
+    [Fact]
     public void CommandsOfANarrowPageTakeAsManyLinesAsTheyNeed()
     {
         (Kit kit, GtkViewFactory factory) = Open();

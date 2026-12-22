@@ -167,6 +167,10 @@ internal sealed class StatusMark
 
     public Gtk.Box Widget { get; }
 
+    /// <summary>Shows all of the words, whatever room that takes from what is beside them.</summary>
+    public void KeepWhole(bool whole) =>
+        label.SetEllipsize(whole ? Pango.EllipsizeMode.None : Pango.EllipsizeMode.End);
+
     public void Show(Status? status)
     {
         Widget.SetVisible(status is not null);

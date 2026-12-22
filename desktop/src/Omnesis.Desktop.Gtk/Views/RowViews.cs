@@ -9,17 +9,25 @@ using Omnesis.Desktop.Shared.Automation;
 
 namespace Omnesis.Desktop.Gnome.Views;
 
-/// <summary>The end of a row: badge, state, value, controls and what a click does.</summary>
+/// <summary>
+/// The end of a row: badge, state, value, controls and what a click does. In a narrow window, what
+/// would be cut there goes below the row's words instead.
+/// </summary>
 internal sealed class RowSuffix
 {
+    /// <summary>The characters that fit beside the words of a row in a narrow window.</summary>
+    private const int Room = 14;
+
     private readonly BadgeLabel badge = new();
     private readonly StatusMark status = new();
     private readonly Gtk.Label value = Gtk.Label.New(null);
     private readonly BusyMark busy = new();
     private readonly Gtk.Image arrow = Gtk.Image.New();
+    private readonly Gtk.Box below = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly Gtk.Widget row;
     private readonly Kit kit;
-    private bool crowded;
+    private int statusLength;
+    private int valueLength;
 
     public RowSuffix(Gtk.Widget row, Kit kit, Action<string>? menu = null)
     {
@@ -27,10 +35,15 @@ internal sealed class RowSuffix
         this.kit = kit;
         value.AddCssClass("dim-label");
         value.SetMaxWidthChars(32);
-        value.SetXalign(1);
         arrow.AddCssClass("dim-label");
         arrow.SetAccessibleHidden();
-        Trailing = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, 6));
+        new WrapLayout(10, 6).Attach(below);
+        below.SetMarginTop(4);
+        Trailing = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, 6))
+        {
+            Placing = child => (child as ITitledButton)?.KeepWhole(),
+        };
+        Trailing.Changed += () => kit.AfterPatch(Arrange);
         Trailing.Box.SetValign(Gtk.Align.Center);
         Widget.SetValign(Gtk.Align.Center);
         Widget.Append(badge.Widget);
@@ -57,30 +70,61 @@ internal sealed class RowSuffix
     {
         badge.Show(badgeText);
         status.Show(state);
+        statusLength = state is null ? 0 : (state.Label?.Length ?? 0) + 2;
         value.SetVisible(valueText is not null);
         value.SetText(valueText ?? "");
-        // A date or a number says nothing when it is cut.
-        value.SetEllipsize(valueText is { Length: > 16 } ? Pango.EllipsizeMode.End : Pango.EllipsizeMode.None);
         value.SetTooltipText(valueText is { Length: > 32 } ? valueText : null);
+        valueLength = valueText?.Length ?? 0;
         busy.Show(working);
         arrow.SetVisible(arrowName is not null && !working);
         if (arrowName is not null) arrow.SetFromIconName(arrowName);
-        crowded = state?.Label is { } words && (valueText is not null || words.Length > 16);
-        PlaceStatus();
+        Arrange();
     }
 
-    /// <summary>In a narrow window, a state that would be cut at the end of its row goes below the row's words.</summary>
-    public void PlaceStatus()
+    public void Arrange()
     {
-        if (RowWords.SubtitleOf(row)?.GetParent() is not Gtk.Box words) return;
-        Gtk.Box place = crowded && kit.Narrow ? words : Widget;
-        if (status.Widget.GetParent() is not Gtk.Box now || now.Handle.Equals(place.Handle)) return;
-        now.Remove(status.Widget);
-        bool below = place == words;
-        status.Widget.SetHalign(below ? Gtk.Align.Start : Gtk.Align.Center);
-        status.Widget.SetMarginTop(below ? 4 : 0);
-        if (below) words.Append(status.Widget);
-        else Widget.InsertChildAfter(status.Widget, badge.Widget);
+        int taken = 0;
+        bool valueBelow = !Fits(valueLength);
+        bool statusBelow = !Fits(statusLength);
+        int titles = Trailing.Children.OfType<ITitledButton>().Sum(button => button.ShownTitle is { } title ? title.Length + 4 : 0);
+        // What is below needs the room that a button would take beside it.
+        bool controlsBelow = titles > 0 && (valueBelow || statusBelow || !Fits(titles));
+        // A date or a number says nothing when it is cut.
+        value.SetEllipsize(valueLength > 16 && !valueBelow ? Pango.EllipsizeMode.End : Pango.EllipsizeMode.None);
+        value.SetWrap(valueBelow);
+        value.SetXalign(valueBelow ? 0 : 1);
+        status.KeepWhole(kit.Narrow && !statusBelow);
+        Place(status.Widget, statusBelow, badge.Widget, null);
+        Place(value, valueBelow, status.Widget, status.Widget);
+        Place(Trailing.Box, controlsBelow, value, value);
+        if (below.GetParent() is null && RowWords.SubtitleOf(row)?.GetParent() is Gtk.Box words) words.Append(below);
+        below.SetVisible(valueBelow || controlsBelow || statusBelow);
+
+        bool Fits(int length)
+        {
+            if (kit.Narrow && taken + length > Room) return false;
+            taken += length;
+            return true;
+        }
+    }
+
+    /// <summary>Puts a part of the end after the others that are in the same place.</summary>
+    private void Place(Gtk.Widget part, bool lower, Gtk.Widget before, Gtk.Widget? beforeBelow)
+    {
+        Gtk.Box place = lower ? below : Widget;
+        if (part.GetParent() is Gtk.Box now)
+        {
+            if (now == place) return;
+            now.Remove(part);
+        }
+
+        Gtk.Widget? previous = lower ? beforeBelow : before;
+        while (previous is not null && previous.GetParent() != place)
+        {
+            previous = previous == value ? status.Widget : lower ? null : badge.Widget;
+        }
+
+        place.InsertChildAfter(part, previous);
     }
 }
 
@@ -117,8 +161,8 @@ internal sealed class RowView : GtkView<RowProps>
         icon = IconImage.ForRow(kit);
         AtEnd(icon.Dispose);
         suffix = new RowSuffix(row, kit, events.Menu);
-        kit.ShapeChanged += suffix.PlaceStatus;
-        AtEnd(() => kit.ShapeChanged -= suffix.PlaceStatus);
+        kit.ShapeChanged += suffix.Arrange;
+        AtEnd(() => kit.ShapeChanged -= suffix.Arrange);
         context = new ContextMenu(row, events.Menu);
         AtEnd(context.Close);
         kit.Appearance.Changed += ShowSubtitle;
@@ -199,8 +243,8 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
         icon = IconImage.ForRow(kit);
         AtEnd(icon.Dispose);
         suffix = new RowSuffix(row, kit);
-        kit.ShapeChanged += suffix.PlaceStatus;
-        AtEnd(() => kit.ShapeChanged -= suffix.PlaceStatus);
+        kit.ShapeChanged += suffix.Arrange;
+        AtEnd(() => kit.ShapeChanged -= suffix.Arrange);
         row.AddPrefix(icon.Widget);
         row.AddSuffix(suffix.Widget);
         row.OnNotify += (_, change) =>
