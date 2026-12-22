@@ -7,6 +7,7 @@ import { isAbort, type LibraryApi } from "./api.js";
 import { SourceCatalog } from "./catalog.js";
 import { SourceDescriptors } from "./descriptors.js";
 import { HealthMonitor } from "./health.js";
+import { Conversations } from "./conversations.js";
 import { OwnerApi } from "./owner.js";
 
 export const sourceRow = z.looseObject({
@@ -65,6 +66,7 @@ export class Library extends Model {
   /** How collection of each source is going. */
   readonly health: HealthMonitor;
   #descriptors: SourceDescriptors | undefined;
+  readonly conversations: Conversations;
   #sources: readonly SourceRow[] | undefined;
   #devices: readonly DeviceRow[] | undefined;
   #removing: readonly SourceRemoval[] = [];
@@ -80,10 +82,12 @@ export class Library extends Model {
     this.own(() => api.close());
     this.catalog = this.adopt(new SourceCatalog(api));
     this.health = this.adopt(new HealthMonitor(api));
+    this.conversations = this.adopt(new Conversations(api));
   }
 
   start(): void {
     this.every(REFRESH_MS, () => this.refresh());
+    this.conversations.start();
     this.health.start();
   }
 
