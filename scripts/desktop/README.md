@@ -78,7 +78,9 @@ validates its ticket. None of this publishes an artifact.
 
 The stable-tag release workflow optionally owns both native architecture builds,
 signing and notarization. Use `OMNESIS_DESKTOP_RELEASE=qa` for private encrypted
-installers on 0.10. The public mode (`1`) is disabled on that line. Its release-only wrapper
+installers. From 0.10.2, `preview` publishes both DMGs and includes a Homebrew
+cask in the distribution archive. The website keeps the 0.10 desktop app unlisted.
+Full launch (`1`) is disabled on that line. The release-only wrapper
 requires notarization and an isolated temporary signing Keychain. Public mode uploads only
 canonical `Omnesis-X.Y.Z-macos-{arm64,x64}.dmg` files and bounded manifests, then
 verifies actual GitHub asset digests in a draft before publication. Both installers
