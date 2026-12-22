@@ -184,6 +184,21 @@ export async function startDesktopDaemonControl(
   };
 }
 
+/** Whether a service of this profile accepts requests now. */
+export async function desktopDaemonListening(profile: DesktopProfile): Promise<boolean> {
+  const path = await clientPath(profile);
+  if (path === null) return false;
+  return new Promise((resolve) => {
+    const socket = createConnection({ path });
+    const settle = (listening: boolean) => {
+      socket.destroy();
+      resolve(listening);
+    };
+    socket.once("connect", () => settle(true));
+    socket.once("error", () => settle(false));
+  });
+}
+
 /** Success acknowledges completed draining, never a PID lookup or a signal sent. */
 export async function stopDesktopDaemon(
   profile: DesktopProfile,

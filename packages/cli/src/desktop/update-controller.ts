@@ -81,6 +81,8 @@ export interface DesktopUpdateResult {
   confirmationId?: string;
   recovery?: ReturnType<typeof desktopUpdateRecovery>;
   codeCleanup?: DesktopCodeCleanupSummary;
+  /** A downloaded installer for the app to open, where installers replace the application. */
+  installerPath?: string;
 }
 /** Steps the app names while one update action runs from start to finish. */
 export type DesktopUpdateStage =

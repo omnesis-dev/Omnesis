@@ -39,6 +39,8 @@ const messages = {
     "The new version has already started. The previous version cannot safely open this library.",
   UPDATE_NOT_READY:
     "The new version hasn't opened your protected library yet. Wait a moment, then try again.",
+  UPDATE_INSTALLER_MANAGED:
+    "The installer replaces the application on this computer, so there is no update step to finish or undo here.",
   UPDATE_FAILED:
     "Omnesis couldn't finish this update step. Your library and any recovery copy are kept. Try again in Settings › Updates.",
 } as const;

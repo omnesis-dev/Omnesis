@@ -8,6 +8,9 @@ import {
   verifyManagedDesktopBackgroundOwner,
 } from "@omnesis/core";
 import { runDesktopDaemon } from "./daemon.js";
+import { runningDesktopEpoch, watchInstalledRuntime } from "./installed-runtime.js";
+import { installDesktopParentLifetime } from "./parent-lifetime.js";
+import { desktopPlatform } from "./platform/index.js";
 import type { Readable, Writable } from "node:stream";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopRestoreActivation } from "./restore-start-arguments.js";
@@ -19,10 +22,15 @@ interface Operations {
   verify: typeof verifyManagedDesktopBackgroundOwner;
   assert: typeof assertManagedDesktopBackgroundOwner;
   run: typeof runDesktopDaemon;
+  epoch: typeof runningDesktopEpoch;
+  watchInstalled: typeof watchInstalledRuntime;
   input: Readable;
   output: Writable;
 }
-/** The selector is never authority. Native signed-parent verification precedes all daemon admission. */
+/**
+ * The selector is never authority. Native signed-parent verification precedes all daemon admission.
+ * "replaced" means an installer put other code in place and the service must start again from it.
+ */
 export async function runDesktopDaemonEntry(
   profile: DesktopProfile,
   options: {
@@ -31,12 +39,14 @@ export async function runDesktopDaemonEntry(
     signal?: AbortSignal;
   },
   dependencies: Partial<Operations> = {},
-): Promise<void> {
+): Promise<"stopped" | "replaced"> {
   const ops: Operations = {
     required: managedDesktopBackgroundRequired,
     verify: verifyManagedDesktopBackgroundOwner,
     assert: assertManagedDesktopBackgroundOwner,
     run: runDesktopDaemon,
+    epoch: runningDesktopEpoch,
+    watchInstalled: watchInstalledRuntime,
     input: process.stdin,
     output: process.stdout,
     ...dependencies,
@@ -57,6 +67,18 @@ export async function runDesktopDaemonEntry(
     ops.input.resume();
     if (ops.input.readableEnded || ops.input.destroyed) abort();
   }
+  // A keeper asks over its channel, and its disappearance ends this service too.
+  const releaseKeeper = native ? undefined : installDesktopParentLifetime();
+  let replaced = false;
+  if (desktopPlatform.codeOwner === "installer" && ops.epoch() !== null)
+    void ops.watchInstalled(signal).then(
+      (change) => {
+        replaced = change === "replaced";
+        log.info(`The installed application was ${change}; stopping`);
+        abort();
+      },
+      () => {}, // Stopping for another reason ends the watch.
+    );
   try {
     signal.throwIfAborted();
     const owner = native ? ops.verify(profile) : undefined;
@@ -97,6 +119,7 @@ export async function runDesktopDaemonEntry(
           }
         : {}),
     });
+    return replaced ? "replaced" : "stopped";
   } catch (error) {
     // The native helper discards this process's output; the private log keeps the cause.
     if (!signal.aborted)
@@ -105,6 +128,8 @@ export async function runDesktopDaemonEntry(
       );
     throw error;
   } finally {
+    abort();
+    releaseKeeper?.();
     process.off("SIGINT", abort);
     process.off("SIGTERM", abort);
     if (native) {

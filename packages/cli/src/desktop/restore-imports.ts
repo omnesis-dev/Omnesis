@@ -18,7 +18,7 @@ import { readDesktopInstall } from "./bootstrap.js";
 import { withDesktopPublication } from "./publication.js";
 import { desktopRootIdentity, sameDesktopRoot, type DesktopRootIdentity } from "./retirement.js";
 import { extractDesktopBackupArchive, type DesktopBackupArchive } from "./restore-archive.js";
-import { ownerOnlyMode } from "./platform/private-path.js";
+import { ownerOnlyMode, persistentIdentity } from "./platform/private-path.js";
 import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
@@ -378,7 +378,7 @@ async function privateDirectory(path: string): Promise<DesktopRootIdentity> {
     (await realpath(path)) !== resolve(path)
   )
     throw new Error("The backup import folder must be private and owned by this app");
-  return { device: String(metadata.dev), inode: String(metadata.ino) };
+  return persistentIdentity(metadata);
 }
 function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;

@@ -48,6 +48,7 @@ import { adoptDesktopAppDevice, type DesktopAppDeviceOutcome } from "./app-devic
 import { declareDesktopManagedDevices } from "./managed-installation.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
 import { runDesktopUpdateDataOperation } from "./update-data-operation.js";
+import { adoptInstalledDesktopRuntime } from "./update-installer.js";
 import { desktopSecretBackend } from "./platform/index.js";
 
 /**
@@ -74,6 +75,7 @@ export interface DesktopSessionTransport {
   close(): Promise<void>;
 }
 export interface CoordinatorDependencies {
+  adoptInstalled: typeof adoptInstalledDesktopRuntime;
   backgroundHandoff: typeof prepareDesktopBackgroundHandoff;
   /** Native EX owns the fixed snapshot/rollback entry; portable lifecycle checks remain shared. */
   updateDataOperation: typeof runDesktopUpdateDataOperation;
@@ -129,6 +131,7 @@ export interface CoordinatorDependencies {
   sleep(signal: AbortSignal): Promise<void>;
 }
 export const desktopCoordinatorDefaults: CoordinatorDependencies = {
+  adoptInstalled: adoptInstalledDesktopRuntime,
   backgroundHandoff: prepareDesktopBackgroundHandoff,
   updateDataOperation: runDesktopUpdateDataOperation,
   remoteProtection: readDesktopRemoteProtection,
