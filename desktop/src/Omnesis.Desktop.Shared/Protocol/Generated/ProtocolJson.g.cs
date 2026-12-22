@@ -58,6 +58,8 @@ namespace Omnesis.Desktop.Shared.Protocol;
 [JsonSerializable(typeof(ActivityState))]
 [JsonSerializable(typeof(Notification))]
 [JsonSerializable(typeof(Theme))]
+[JsonSerializable(typeof(ComputerState))]
+[JsonSerializable(typeof(SystemSettingsPage))]
 [JsonSerializable(typeof(AppCommand))]
 [JsonSerializable(typeof(WindowProps))]
 [JsonSerializable(typeof(SidebarProps))]
@@ -126,5 +128,6 @@ namespace Omnesis.Desktop.Shared.Protocol;
 [JsonSerializable(typeof(AnnounceParams))]
 [JsonSerializable(typeof(SetThemeParams))]
 [JsonSerializable(typeof(SetOpenAtLoginParams))]
+[JsonSerializable(typeof(OpenSystemSettingsParams))]
 [JsonSerializable(typeof(StopRecordingParams))]
 public sealed partial class ProtocolJson : JsonSerializerContext;

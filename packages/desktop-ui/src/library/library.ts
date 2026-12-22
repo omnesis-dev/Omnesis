@@ -5,6 +5,8 @@ import { z } from "zod";
 import { Model } from "../runtime/model.js";
 import { isAbort, type LibraryApi } from "./api.js";
 import { SourceCatalog } from "./catalog.js";
+import { SourceDescriptors } from "./descriptors.js";
+import { HealthMonitor } from "./health.js";
 import { OwnerApi } from "./owner.js";
 
 export const sourceRow = z.looseObject({
@@ -39,6 +41,7 @@ export const deviceRow = z.looseObject({
   pairedAt: z.number().nullish(),
   revokedAt: z.number().nullish(),
   needsPairing: z.boolean().nullish(),
+  capabilities: z.looseObject({ sourceSettings: z.boolean().nullish() }).nullish().catch(null),
 });
 export type DeviceRow = z.infer<typeof deviceRow>;
 
@@ -59,6 +62,9 @@ export class Library extends Model {
   readonly owner: OwnerApi;
   /** Names and icons of the sources. */
   readonly catalog: SourceCatalog;
+  /** How collection of each source is going. */
+  readonly health: HealthMonitor;
+  #descriptors: SourceDescriptors | undefined;
   #sources: readonly SourceRow[] | undefined;
   #devices: readonly DeviceRow[] | undefined;
   #removing: readonly SourceRemoval[] = [];
@@ -73,10 +79,17 @@ export class Library extends Model {
     this.owner = new OwnerApi(api);
     this.own(() => api.close());
     this.catalog = this.adopt(new SourceCatalog(api));
+    this.health = this.adopt(new HealthMonitor(api));
   }
 
   start(): void {
     this.every(REFRESH_MS, () => this.refresh());
+    this.health.start();
+  }
+
+  /** The kinds of source that can be added, read when a page first needs them. */
+  get descriptors(): SourceDescriptors {
+    return (this.#descriptors ??= this.adopt(new SourceDescriptors(this.api)));
   }
 
   /** Undefined until they are first read. */
