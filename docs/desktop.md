@@ -475,7 +475,8 @@ node scripts/desktop/linux/package.mjs --runtime /tmp/runtime --shell /tmp/shell
 (`scripts/runtime/assemble-runtime.mjs`) and starts the result before it
 returns. `package.mjs` refuses binaries for another processor and a runtime
 that changed after it was built. The same inputs give the same file. Pass
-`--revision` to repackage one product version.
+`--revision` to repackage one product version, and `--automation` to
+`publish-shell.mjs` for an application that the journey suite can drive.
 
 | Path                                     | Contents                                                       |
 | ---------------------------------------- | -------------------------------------------------------------- |

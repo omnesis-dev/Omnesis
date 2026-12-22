@@ -23,7 +23,7 @@ export const SHELL_PROGRAM = "omnesis-desktop";
 /** Needs a tracing library that no desktop has; .NET runs without it. */
 const UNUSED = ["libcoreclrtraceptprovider.so"];
 
-export function publishArguments({ architecture, version, output }) {
+export function publishArguments({ architecture, version, output, automation = false }) {
   if (!["arm64", "x64"].includes(architecture)) throw new Error("Unsupported architecture");
   assertStrictSemver(version);
   return [
@@ -43,6 +43,8 @@ export function publishArguments({ architecture, version, output }) {
     // Paths of the build machine stay out of the binaries.
     "-p:ContinuousIntegrationBuild=true",
     `-p:PathMap=${repository}=/omnesis/`,
+    // Tells the journey suite what it shows. Never for a release.
+    ...(automation ? ["-p:OmnesisAutomation=true"] : []),
   ];
 }
 
@@ -79,6 +81,7 @@ export function publishShell({
   output,
   version,
   dotnet = "dotnet",
+  automation = false,
   run = execFileSync,
 }) {
   if (existsSync(output)) throw new Error("The application output must not already exist");
@@ -89,7 +92,7 @@ export function publishShell({
     DOTNET_CLI_TELEMETRY_OPTOUT: "1",
     DOTNET_NOLOGO: "1",
   };
-  run(dotnet, publishArguments({ architecture, version, output }), {
+  run(dotnet, publishArguments({ architecture, version, output, automation }), {
     cwd: join(repository, "desktop"),
     env: environment,
     stdio: "inherit",
@@ -118,6 +121,7 @@ export function publishShell({
 if (import.meta.main) {
   const args = parseArguments(process.argv.slice(2), {
     values: ["out", "arch", "version", "dotnet"],
+    booleans: ["automation"],
     required: ["out"],
   });
   publishShell({
@@ -127,5 +131,6 @@ if (import.meta.main) {
       args.get("version") ??
       JSON.parse(readFileSync(join(repository, "packages/cli/package.json"), "utf8")).version,
     dotnet: args.get("dotnet"),
+    automation: args.has("automation"),
   });
 }
