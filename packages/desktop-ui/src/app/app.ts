@@ -9,6 +9,7 @@ import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
 import { sidebar } from "../screens/sidebar.js";
 import { Formats } from "./formats.js";
+import { restoreAppearance } from "./desktop-choices.js";
 import { Navigator, type Place, type Screen } from "./navigator.js";
 import { Session } from "./session.js";
 import { wordsFor, type Words } from "./words.js";
@@ -77,6 +78,7 @@ export class App {
     this.session.start();
     this.updates.start();
     this.runtime.start();
+    this.run(restoreAppearance(this));
   }
 
   async close(): Promise<void> {
