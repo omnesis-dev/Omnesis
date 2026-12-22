@@ -3,6 +3,7 @@
 
 import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { interactionContent, interactionTitle } from "../screens/interaction.js";
+import { ChecklistReadiness } from "../screens/checklist/index.js";
 import { askQuestion } from "../screens/links.js";
 import { updatesScreen } from "../screens/lifecycle/index.js";
 import { setupScreen } from "../screens/setup/setup.js";
@@ -35,6 +36,8 @@ export class App {
   readonly nav: Navigator;
   readonly preferences: Preferences;
   readonly updates: Updates;
+  /** Whether this computer is set up to do its part. */
+  readonly readiness: ChecklistReadiness;
   #setup: Screen | undefined;
   #library: Library | undefined;
   #takeover: Screen | undefined;
@@ -60,6 +63,8 @@ export class App {
       inUse: () => this.#visible && this.#focused,
     });
     this.updates.subscribe(runtime.invalidate);
+    this.readiness = new ChecklistReadiness(this);
+    this.readiness.subscribe(runtime.invalidate);
     this.nav = new Navigator((place) => placeScreens[place](this));
     this.nav.subscribe(runtime.invalidate);
     this.session.subscribe(() => {
@@ -76,6 +81,7 @@ export class App {
   start(): void {
     this.session.start();
     this.updates.start();
+    this.readiness.start();
     this.runtime.start();
   }
 
@@ -83,6 +89,7 @@ export class App {
     this.nav.dispose();
     this.#takeover?.dispose();
     this.updates.dispose();
+    this.readiness.dispose();
     this.#setup?.dispose();
     this.session.dispose();
     this.runtime.close();
