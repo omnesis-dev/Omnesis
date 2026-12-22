@@ -87,7 +87,9 @@ end
   );
   if (!desktop && !revision) return;
   if (!desktop || !revision) throw new Error("Cask requires --desktop-artifacts and --revision");
-  const installers = desktopReleaseArtifacts(realpathSync(desktop), { version, sha: revision });
+  const installers = desktopReleaseArtifacts(realpathSync(desktop), { version, sha: revision }, [
+    "macos",
+  ]);
   if (installers.length !== 2) throw new Error("Cask requires verified signed desktop installers");
   const digest = (arch) => installers.find((d) => d.architecture === arch).sha256;
   mkdirSync(join(output, "Casks"));

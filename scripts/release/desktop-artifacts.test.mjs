@@ -14,12 +14,15 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import {
   assertUploadedReleaseAssets,
+  desktopArtifactFolder,
   desktopArtifactName,
   desktopReleaseArtifacts,
   desktopReleaseEnabled,
   writeDesktopArtifact,
   writeDesktopReleasePolicy,
 } from "./desktop-artifacts.mjs";
+import { linuxDesktop } from "../../packages/cli/src/desktop/platform/linux.js";
+import { macosDesktop } from "../../packages/cli/src/desktop/platform/macos.js";
 import { parseDesktopUpdateRelease } from "../../packages/cli/src/desktop/update-release.js";
 const roots = [],
   binding = { version: "1.2.3", sha: "a".repeat(40) };
@@ -45,6 +48,38 @@ test("desktop publication is explicitly enabled and invalid configuration cannot
   for (const value of [undefined, "", "0"]) expect(desktopReleaseEnabled(value)).toBe(false);
   expect(desktopReleaseEnabled("1")).toBe(true);
   for (const value of ["true", "2", " 1"]) expect(() => desktopReleaseEnabled(value)).toThrow();
+});
+test("every system's updater looks for the names a release attaches", () => {
+  for (const architecture of ["arm64", "x64"]) {
+    expect(desktopArtifactName("1.2.3", architecture)).toBe(
+      macosDesktop.releaseArtifact("1.2.3", architecture),
+    );
+    expect(desktopArtifactName("1.2.3", architecture, "linux")).toBe(
+      linuxDesktop.releaseArtifact("1.2.3", architecture),
+    );
+  }
+  expect(() => desktopArtifactName("1.2.3", "arm64", "beos")).toThrow(/platform/);
+});
+test("a release carries the Debian packages only when its policy says so", () => {
+  const root = fixture();
+  for (const architecture of ["arm64", "x64"]) {
+    const directory = join(root, desktopArtifactFolder(architecture, "linux"));
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, desktopArtifactName(binding.version, architecture, "linux")),
+      `invented-deb-${architecture}`,
+    );
+    writeDesktopArtifact(directory, { ...binding, architecture, platform: "linux" });
+  }
+  const names = () => desktopReleaseArtifacts(root, binding).map(({ name }) => name);
+  expect(names()).toEqual(["Omnesis-1.2.3-macos-arm64.dmg", "Omnesis-1.2.3-macos-x64.dmg"]);
+  rmSync(join(root, "desktop-release.json"));
+  writeDesktopReleasePolicy(root, { ...binding, enabled: false, linux: true });
+  expect(names()).toEqual(["Omnesis-1.2.3-linux-arm64.deb", "Omnesis-1.2.3-linux-x64.deb"]);
+  expect(desktopReleaseArtifacts(root, binding, ["macos"])).toEqual([]);
+  const manifest = join(root, "desktop/linux-x64/manifest.json");
+  writeFileSync(manifest, readFileSync(manifest, "utf8").replace('"linux"', '"macos"'));
+  expect(() => desktopReleaseArtifacts(root, binding)).toThrow(/binding/);
 });
 test("both actual installer byte streams produce exactly the asset names the existing updater discovers", () => {
   const assets = desktopReleaseArtifacts(fixture(), binding);

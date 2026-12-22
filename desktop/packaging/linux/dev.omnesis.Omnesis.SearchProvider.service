@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=dev.omnesis.Omnesis.SearchProvider
+Exec=/usr/lib/omnesis-desktop/omnesis-desktop --search-provider

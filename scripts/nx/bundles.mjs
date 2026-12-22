@@ -316,6 +316,7 @@ const desktopRuntimeBuildInputs = new Set(
     "analytics-sources.mjs",
     "arguments.mjs",
     "assemble-app.mjs",
+    "bridge-probe.mjs",
     "build-analytics.mjs",
     "codex-notices.mjs",
     "distribute.mjs",
