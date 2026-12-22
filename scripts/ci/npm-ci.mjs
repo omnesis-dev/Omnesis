@@ -159,6 +159,64 @@ function positiveInteger(value, fallback, name, allowZero = false) {
   return number;
 }
 
+/** Optional packages an installation continues without. */
+const OPTIONAL_BUILDS = new Set(["ffmpeg-static", "smart-whisper"]);
+
+/** Installed packages of the lock with install scripts of their own, except the optional ones. */
+export async function packagesToBuild(cwd) {
+  const { packages } = JSON.parse(await readFile(join(cwd, "package-lock.json"), "utf8"));
+  const names = new Set();
+  for (const [path, record] of Object.entries(packages)) {
+    const name = path.split("node_modules/").at(-1);
+    if (!record.hasInstallScript || !path.includes("node_modules/") || OPTIONAL_BUILDS.has(name))
+      continue;
+    if (await isDirectory(join(cwd, path))) names.add(name);
+  }
+  return [...names].sort();
+}
+
+async function isDirectory(path) {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes(error.code)) return false;
+    throw error;
+  }
+}
+
+/**
+ * Windows on ARM has no prebuilt usearch, and its sources compile there only with this
+ * repository's patch. npm would compile them before the root's postinstall applies it, so the
+ * scripts run afterwards, in the order npm uses. ffmpeg-static publishes no ARM build: its x64
+ * program runs there through Windows' own emulation, and `audio-decode.ts` looks for it.
+ */
+async function installThenBuild({ npm, node, cwd, args, requireOptional }) {
+  for (const step of [
+    () => npm(["ci", "--ignore-scripts", ...args]),
+    () => node([join(cwd, "node_modules", "patch-package", "index.js"), "--error-on-fail"]),
+    async () => npm(["rebuild", ...(await packagesToBuild(cwd))]),
+    () => npm(["run", "postinstall", "--if-present"]),
+    () => npm(["run", "prepare", "--if-present"]),
+  ]) {
+    const code = await step();
+    if (code !== 0) return { code, dropped: [], lacking: [] };
+  }
+  const dropped = [];
+  const lacking = [];
+  const ffmpeg = join(cwd, "node_modules", "ffmpeg-static");
+  if (
+    (await isDirectory(ffmpeg)) &&
+    (await node([join(ffmpeg, "install.js")], { npm_config_arch: "x64" })) !== 0
+  )
+    dropped.push("ffmpeg-static");
+  if (
+    (await isDirectory(join(cwd, "node_modules", "smart-whisper"))) &&
+    (await npm(["rebuild", "smart-whisper"])) !== 0
+  )
+    (requireOptional ? dropped : lacking).push("smart-whisper");
+  return { code: 0, dropped, lacking };
+}
+
 /** One isolated header installation precedes all npm retries; it is retained until every child joins. */
 export async function npmCi(
   args = [],
@@ -176,6 +234,7 @@ export async function npmCi(
 ) {
   const attempts = positiveInteger(env.NPM_CI_ATTEMPTS, 3, "NPM_CI_ATTEMPTS");
   const retrySeconds = positiveInteger(env.NPM_CI_RETRY_SECONDS, 10, "NPM_CI_RETRY_SECONDS", true);
+  const requireOptional = env.NPM_CI_REQUIRE_OPTIONAL === "1";
   const npmCli = await npmJavaScriptEntry(env, nodePath, cwd);
   const nodeGyp = createRequire(pathToFileURL(npmCli)).resolve("node-gyp/bin/node-gyp.js");
   const scratch = await mkdtemp(join(tmpdir(), "omnesis-npm-ci-"));
@@ -233,32 +292,41 @@ export async function npmCi(
       signal?.throwIfAborted();
       await rm(logs, { recursive: true, force: true });
       await mkdir(logs);
-      let code;
-      try {
-        code = await run([npmCli, "ci", "--logs-dir", logs, ...args], {
-          env: childEnv,
+      const node = (command, extra = {}) =>
+        run(command, {
+          env: { ...childEnv, ...extra },
           cwd,
           signal,
           timeoutMs: 20 * 60_000,
           completion: "root",
         });
+      const npm = (command) => node([npmCli, command[0], "--logs-dir", logs, ...command.slice(1)]);
+      let result;
+      try {
+        result =
+          platform === "win32" && arch === "arm64"
+            ? await installThenBuild({ npm, node, cwd, args, requireOptional })
+            : { code: await npm(["ci", ...args]) };
       } catch (error) {
         if (hasCleanupFailure(error)) throw error;
         signal?.throwIfAborted();
         output(`npm ci subprocess failed: ${error.message}\n`);
-        code = 1;
+        result = { code: 1 };
       }
+      const { code } = result;
       let problem = "npm ci failed";
       if (code === 0) {
-        const entries = await readdir(logs);
-        const text = (
-          await Promise.all(
-            entries
-              .filter((name) => name.endsWith(".log"))
-              .map((name) => readFile(join(logs, name), "utf8")),
-          )
-        ).join("\n");
-        const result = droppedOptionalPackages(text, env.NPM_CI_REQUIRE_OPTIONAL === "1");
+        if (!result.dropped) {
+          const entries = await readdir(logs);
+          const text = (
+            await Promise.all(
+              entries
+                .filter((name) => name.endsWith(".log"))
+                .map((name) => readFile(join(logs, name), "utf8")),
+            )
+          ).join("\n");
+          Object.assign(result, droppedOptionalPackages(text, requireOptional));
+        }
         lacking = result.lacking;
         if (result.dropped.length === 0) {
           if (lacking.length)
@@ -274,7 +342,7 @@ export async function npmCi(
           output(`npm ci failed after ${attempt} attempts\n`);
           return 1;
         }
-        if (env.NPM_CI_REQUIRE_OPTIONAL === "1") {
+        if (requireOptional) {
           output(`${problem}, after ${attempt} attempts, and this build requires them\n`);
           return 1;
         }
