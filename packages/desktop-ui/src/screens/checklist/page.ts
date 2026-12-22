@@ -159,6 +159,12 @@ export class ChecklistScreen extends Screen {
           title: "Review",
           run: () => showSettings(app, "general"),
         };
+      case "connection":
+        return {
+          name: "setup-source-connection",
+          title: "Open Sources",
+          run: () => app.show("sources"),
+        };
       case "access":
         return {
           name: "setup-collection-access",

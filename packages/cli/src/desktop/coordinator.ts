@@ -316,6 +316,8 @@ export class DesktopCoordinator {
         case "dismissHomeChoice":
           this.homeChoice = undefined;
           return await this.status(context.signal);
+        // The keyring prompt every owner-started command opens has been answered by now.
+        case "unlock":
         case "status":
           return await this.status(context.signal);
         case "prepare":
@@ -462,6 +464,7 @@ export class DesktopCoordinator {
       return {
         phase: "error",
         mode: install.mode,
+        ...((await this.deps.keyringLocked(this.profile)) ? { locked: true } : {}),
         // A keyring made now cannot open a library an earlier one protects.
         message:
           (install.phase === "configured" ? undefined : desktopPlatform.secretRecovery) ??

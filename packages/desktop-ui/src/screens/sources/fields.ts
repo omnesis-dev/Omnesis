@@ -31,9 +31,13 @@ export interface FieldOptions {
   readonly onSubmit?: () => void;
 }
 
-export const paramShape = (param: SourceParam): FieldShape => ({ ...param, kind: param.type });
+export const paramShape = (param: SourceParam, list?: SettingField): FieldShape => ({
+  ...param,
+  ...(list ? settingShape({ ...list, ...param, kind: "list" }) : { kind: param.type }),
+});
 export const settingShape = (field: SettingField): FieldShape => ({
   ...field,
+  mustExist: field.of?.mustExist ?? field.mustExist,
   entry: field.of?.kind,
 });
 
@@ -82,7 +86,7 @@ export function sourceField(app: App, options: FieldOptions): UiNode {
     label: field.required === false ? `${label} (optional)` : label,
     value: String(value),
     placeholder: field.placeholder ?? undefined,
-    help: list ? [help, "One for each line."].filter(Boolean).join(" ") : help,
+    help: list ? (help ?? "One for each line.") : help,
     error: options.error,
     input: list
       ? "multiline"

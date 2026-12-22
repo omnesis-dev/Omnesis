@@ -58,15 +58,21 @@ internal sealed class DesktopApplication
 
     public Adw.Application Toolkit { get; }
 
-    /// <summary>Whether to start the application again once this one has ended.</summary>
-    public bool StartAgain { get; private set; }
+    /// <summary>The arguments to start again with once this one has ended, if it should.</summary>
+    public IReadOnlyList<string>? NextStart { get; private set; }
 
     public static string Version =>
         typeof(DesktopApplication).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
     public int Run(string[] arguments)
     {
-        GLib.UnhandledException.SetHandler(error => Console.Error.WriteLine(error));
+        GLib.UnhandledException.SetHandler(error =>
+        {
+            Console.Error.WriteLine(error);
+#if AUTOMATION
+            Automation.ToolkitLog.Add(error.ToString());
+#endif
+        });
         try
         {
             Toolkit.Register(null);
@@ -93,7 +99,7 @@ internal sealed class DesktopApplication
     {
         if (leaving) return;
         leaving = true;
-        StartAgain = startAgain;
+        if (startAgain) NextStart = window is { IsShown: true } ? [] : [HostCalls.AutostartArgument];
         window?.Leave();
         if (process is { } running) await running.Stop(StopPatience);
         Toolkit.Quit();
@@ -167,6 +173,10 @@ internal sealed class DesktopApplication
         try
         {
             await current.Run(NewHello(hidden), CancellationToken.None);
+        }
+        catch (Exception) when (leaving)
+        {
+            // The shared code went first, as it was told to.
         }
         catch (Exception error)
         {

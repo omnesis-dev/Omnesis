@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { assertNever } from "@omnesis/core";
+import { assertNever, createLogger } from "@omnesis/core";
 import { z } from "zod";
 import { DesktopRestoreFailure } from "./restore-errors.js";
 import { DesktopRestoreTransactionError } from "./restore-transaction.js";
@@ -15,6 +15,8 @@ import {
   type DesktopRestoreReply,
 } from "./restore-contract.js";
 import type { DesktopBackupRestoreService } from "./restore-service.js";
+
+const log = createLogger("cli:desktop:restore");
 
 export function isDesktopRestoreCommand(command: string): command is DesktopRestoreCommand {
   return [
@@ -76,6 +78,10 @@ export async function handleDesktopRestore(
     if (error instanceof DesktopRestoreFailure) throw error;
     if (error instanceof DesktopRestoreTransactionError)
       throw new DesktopRestoreFailure(error.code);
+    const reason = error instanceof Error && error.cause ? error.cause : error;
+    log.warn(
+      `Desktop ${command} failed: ${reason instanceof Error ? reason.message : String(reason)}`,
+    );
     throw new DesktopRestoreFailure(
       command === "restorePrepareImport"
         ? "RESTORE_PREPARE_REQUIRED"

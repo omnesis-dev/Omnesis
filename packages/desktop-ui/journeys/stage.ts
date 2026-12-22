@@ -90,6 +90,14 @@ export class Stage {
     );
   }
 
+  /** Waits until this control is the one selected among its kind. */
+  async selected(kind: string, name: string): Promise<void> {
+    await this.#until(`"${name}" is not the selected ${kind}.`, ({ nodes }) => {
+      const chosen = nodes.filter((node) => node.kind === kind && node.props?.["selected"]);
+      return chosen.length === 1 && chosen[0]?.name === name ? true : undefined;
+    });
+  }
+
   async gone(name: string, timeoutMs = WAIT_MS): Promise<void> {
     await this.#until(
       `"${name}" stayed.`,

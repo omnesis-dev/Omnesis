@@ -341,6 +341,37 @@ describe("notifications and the strip", () => {
     });
   });
 
+  it("notifies about a held answer while the window is in front, without leaving the page", async () => {
+    await open();
+    app.show("search");
+    await ui.settle();
+    answers(answer);
+    await arrive("answers");
+    expect(posted()).toMatchObject([{ params: { notification: { urgent: true } } }]);
+    expect(app.nav.place).toBe("search");
+    expect(ui.page.name).not.toBe("held-answer");
+    devices(device);
+    await arrive("devices");
+    expect(posted()).toHaveLength(1);
+  });
+
+  it("keeps a newer request when an older, slower read ends after it", async () => {
+    await open({ hidden: true });
+    let finish = (_: object): void => {};
+    library.on(
+      "GET",
+      "/admin/privacy/approvals",
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    await arrive("answers");
+    answers(answer);
+    await arrive("answers");
+    finish({ approvals: [] });
+    await ui.settle();
+    expect(app.session.library!.approvals.waiting).toHaveLength(1);
+    expect(ui.calls.some(({ method }) => method === "withdrawNotification")).toBe(false);
+  });
+
   it("opens the request that a notification was about", async () => {
     answers(answer);
     library.on("GET", "/admin/privacy/approvals/a1", { approval: answerDetail });

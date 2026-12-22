@@ -20,7 +20,8 @@ const SECOND_MS = 1_000;
 const pending = z.object({ pairingCode: z.string(), expiresAt: z.number() });
 const plan = z.object({
   addresses: z.array(
-    z.looseObject({ kind: z.string(), usable: z.boolean(), gatewayUrl: z.string() }),
+    // Only an address with a role of its own, such as the relay's, names a kind.
+    z.looseObject({ kind: z.string().optional(), usable: z.boolean(), gatewayUrl: z.string() }),
   ),
 });
 

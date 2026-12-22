@@ -122,7 +122,7 @@ describe("the list of sources", () => {
         },
       }),
     ];
-    library.on("GET", "/admin/access", { principals: [] });
+    library.on("GET", "/admin/access", { principals: [], oauth: {} });
     await open();
     for (const name of ["sources-phone", "sources-browser-extension", "sources-assistant"]) {
       expect(ui.find(name)).toBeDefined();
@@ -131,7 +131,35 @@ describe("the list of sources", () => {
       computer("p1", "Maya’s phone", { kind: "ios" }),
       computer("b1", "Browser", { kind: "browser" }),
     );
-    library.on("GET", "/admin/access", { principals: [{ id: "a1" }] });
+    library.on("GET", "/admin/access", { principals: [{ id: "a1" }], oauth: {} });
+    await pass(ui, 30_000);
+    expect(ui.text()).not.toContain("More connections");
+  });
+
+  it("shows the logos of assistants the library has a logo for", async () => {
+    library.sources = [source("notes")];
+    library.on("GET", "/admin/access", { principals: [], oauth: {} });
+    library.on("GET", "/portal/img/agents/claude.svg", {
+      mime: "image/svg+xml",
+      data: Buffer.from("<svg/>"),
+    });
+    await open();
+    await ui.settle();
+    const logos = ui.all().filter(({ kind: type }) => type === "icon");
+    expect(logos.map(({ props }) => props.icon)).toMatchObject([
+      { asset: "/portal/img/agents/claude.svg" },
+    ]);
+  });
+
+  it("offers no assistant without an address for one, and no phone after one collected", async () => {
+    library.sources = [
+      source("steps", { archivedDevices: [{ deviceId: "p1", name: "Pocket", kind: "android" }] }),
+    ];
+    library.on("GET", "/admin/access", { principals: [], oauth: null });
+    await open();
+    expect(ui.text()).not.toContain("More connections");
+    library.sources = [source("steps", { deviceId: "p2" })];
+    library.devices.push(computer("p2", "Pocket", { kind: "ios", revokedAt: 4 }));
     await pass(ui, 30_000);
     expect(ui.text()).not.toContain("More connections");
   });
@@ -146,6 +174,7 @@ describe("the list of sources", () => {
       connection: { url: "https://library.example.com", token: "test-token" },
     });
     expect(ui.find("add-source")).toBeUndefined();
+    expect(ui.text()).not.toContain("More connections");
     expect(menu("notes:local")).toEqual(["recent"]);
     expect(ui.find(`source-fix-notes:local-${THERE}`)).toBeUndefined();
     await ui.act("sources-start-collecting");

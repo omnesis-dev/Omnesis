@@ -51,6 +51,7 @@ export const lifecycleState = z.object({
   remoteRoute: admission.optional(),
   retired: z.boolean().optional(),
   retirement: z.object({ mode: z.string(), phase: z.string() }).optional(),
+  locked: z.boolean().optional(),
   stopped: z.boolean().optional(),
   pending: z.string().optional(),
   collecting: z.boolean().optional(),

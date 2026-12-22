@@ -68,6 +68,9 @@ export const galleryJourneys: readonly Journey[] = [
       await stage.click("gallery-check");
       await stage.click("gallery-select");
       await stage.click("gallery-select", { part: "b" });
+      await stage.click("gallery-select");
+      await stage.click("gallery-select", { part: "a" });
+      await stage.read(/select = "a"/u);
       await stage.click("gallery-slider", { part: "slider" });
       await stage.picture("controls");
       await stage.click("gallery-radio", { part: "b" });

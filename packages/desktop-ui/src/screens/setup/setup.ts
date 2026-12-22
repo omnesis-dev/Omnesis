@@ -11,7 +11,13 @@ import {
 } from "../../app/lifecycle.js";
 import { setupSteps, setupTitle, type AccountProgress } from "../../app/progress.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { relaunchButton, removalScreen, restoreScreen, updatesScreen } from "../lifecycle/index.js";
+import {
+  relaunchButton,
+  removalScreen,
+  restoreScreen,
+  startFresh,
+  updatesScreen,
+} from "../lifecycle/index.js";
 import { interactionContent, interactionTitle } from "../interaction.js";
 import type { App } from "../../app/app.js";
 
@@ -61,6 +67,8 @@ class SetupScreen extends Screen {
   #patienceKey = "";
   #prolonged = false;
   #patience: NodeJS.Timeout | undefined;
+  /** Starting over after an erase: under way, or refused. */
+  #fresh: "working" | "failed" | undefined;
 
   constructor(app: App) {
     super();
@@ -673,6 +681,9 @@ class SetupScreen extends Screen {
 
   #waiting(state: LifecycleState): StepView {
     const { session, words } = this.#app;
+    if (state.retirement?.mode === "erase-data" && state.retirement.phase === "complete") {
+      return this.#erased();
+    }
     if (state.retired || state.stopped) {
       const canReturn =
         state.retirement?.mode === "keep-data" && state.retirement.phase === "complete";
@@ -747,8 +758,46 @@ class SetupScreen extends Screen {
     };
   }
 
+  /** Nothing is left here, also when the application was closed since the erase. */
+  #erased(): StepView {
+    const { words } = this.#app;
+    return {
+      title: "Ready to set up Omnesis",
+      subtitle: `Omnesis erased its local data and saved connections from ${words.thisComputer}. You can now create a library or connect to an existing one.`,
+      body:
+        this.#fresh === "failed" &&
+        ui.statusCard({
+          name: "reset-setup-failure",
+          kind: "failed",
+          title: "Omnesis couldn’t restart setup. Quit and reopen the app to continue.",
+        }),
+      buttons: this.#primary(
+        "reset-setup",
+        "Set Up Omnesis Again",
+        () => this.#startFresh(),
+        this.#fresh === "working",
+      ),
+    };
+  }
+
+  async #startFresh(): Promise<void> {
+    this.#change(() => (this.#fresh = "working"));
+    try {
+      await startFresh(this.#app);
+    } catch {
+      if (!this.disposed) this.#change(() => (this.#fresh = "failed"));
+    }
+  }
+
   #error(state: LifecycleState): StepView {
     const { session, words } = this.#app;
+    if (state.locked)
+      return {
+        title: `Unlock ${words.keyStore}`,
+        subtitle: "It holds the key to your library. Your library starts as soon as it’s unlocked.",
+        body: false,
+        buttons: this.#primary("unlock-library", "Unlock", () => session.command("unlock")),
+      };
     const search = state.searchModel?.state === "needs-download";
     return {
       title: search ? "Finish setting up search" : "Something needs your attention",

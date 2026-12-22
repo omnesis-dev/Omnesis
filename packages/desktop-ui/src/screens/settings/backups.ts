@@ -172,20 +172,27 @@ export class BackupsPanel extends Panel {
       title: `${kind} · ${date ? formats.dateTime(date) : "no date"}`,
       subtitle: details.filter(Boolean).join(" · "),
       icon: { symbol: backup ? "backup" : "document" },
-      trailing:
-        usable &&
-        ui.menuButton({
-          name: `backup-actions-${artifact.id}`,
-          title: "Save Copy",
-          disabled: this.#backups.copy !== undefined,
-          items: [
-            { id: "copy", title: "Save a Copy…" },
-            ...(!backup && artifact.encrypted
-              ? [{ id: "readable", title: "Save a Readable Copy…" }]
-              : []),
-          ],
-          onChoose: (choice) => void this.#save(artifact, choice === "readable"),
-        }),
+      trailing: usable && this.#saveButton(artifact, !backup && artifact.encrypted),
+    });
+  }
+
+  /** Only an encrypted export can also be saved in a form other programs open. */
+  #saveButton(artifact: Artifact, readable: boolean): UiNode {
+    const name = `backup-actions-${artifact.id}`;
+    const disabled = this.#backups.copy !== undefined;
+    if (!readable) {
+      const onActivate = () => void this.#save(artifact, false);
+      return ui.button({ name, title: "Save a Copy…", disabled, onActivate });
+    }
+    return ui.menuButton({
+      name,
+      title: "Save a Copy",
+      disabled,
+      items: [
+        { id: "copy", title: "Save Encrypted…" },
+        { id: "readable", title: "Save Readable…" },
+      ],
+      onChoose: (choice) => void this.#save(artifact, choice === "readable"),
     });
   }
 
@@ -216,6 +223,14 @@ export class BackupsPanel extends Panel {
         icon: { symbol: "upload" },
         onActivate: () => nav.push(new ExportScreen(this.#app, this.#backups)),
       }),
+      home &&
+        ui.row({
+          name: "backup-move",
+          title: "Move a library to another computer",
+          subtitle: "How to transfer a backup and reconnect your devices.",
+          icon: { symbol: "computer" },
+          onActivate: () => nav.push(new MoveLibraryScreen()),
+        }),
       home &&
         ui.row({
           name: "backup-restore",
@@ -255,6 +270,56 @@ const exportFormats: readonly { value: ExportFormat; title: string; detail: stri
     detail: "A table of your documents and measurements, for spreadsheets.",
   },
 ];
+
+/** What to do on each computer to move a library. It changes nothing itself. */
+class MoveLibraryScreen extends Screen {
+  render(): UiNode {
+    return ui.page(
+      {
+        name: "backup-move-page",
+        title: "Move a library to another computer",
+        subtitle:
+          "A backup copies your data. Each computer keeps its own identity and connections.",
+      },
+      ui.group(
+        { title: "On the original computer" },
+        ui.row({
+          title: "Save your recovery file and code",
+          subtitle:
+            "Open Settings, General, Recovery key before you make the backup. Keep the code apart from the file.",
+          icon: { symbol: "key" },
+        }),
+        ui.row({
+          title: "Save an encrypted backup",
+          subtitle:
+            "In Backups, choose Back Up Now. When it’s done, choose Save Copy next to the new backup. Take it and the recovery file to the new computer safely.",
+          icon: { symbol: "backup" },
+        }),
+        ui.row({
+          title: "Stop Omnesis",
+          subtitle:
+            "Open Settings, General, Stop Omnesis. Leave it stopped, and keep its library until you have checked the new one.",
+          icon: { symbol: "stop" },
+        }),
+      ),
+      ui.group(
+        { title: "On the new computer" },
+        ui.row({
+          title: "Set up an empty library and restore the backup",
+          subtitle:
+            "In Settings, Backups, choose Restore from a backup, unlock it and check what it holds. It replaces the library on the new computer.",
+          icon: { symbol: "restore" },
+        }),
+        ui.row({
+          title: "Start Omnesis and check the library",
+          subtitle:
+            "Look at your documents and chats. Reconnect your devices and assistants, then check your AI models and sources.",
+          icon: { symbol: "check" },
+        }),
+      ),
+    );
+  }
+}
 
 /** Making files other programs can read. */
 class ExportScreen extends Screen {

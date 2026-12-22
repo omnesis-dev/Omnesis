@@ -88,6 +88,17 @@ export function kindIcon(app: App, kind: AgentKind): Icon {
   };
 }
 
+/** The kinds to show as examples of what can be connected, each logo once. */
+export const suggestedAgents = [
+  "claude",
+  "chatgpt",
+  "grok",
+  "muse",
+  "antigravity",
+  "openclaw",
+  "hermes",
+] as const satisfies readonly AgentKind[];
+
 export const agentIcon = (app: App, reported: string | null | undefined): Icon =>
   kindIcon(app, agentKind(reported));
 

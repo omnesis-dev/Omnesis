@@ -103,8 +103,8 @@ internal sealed class ImageView : GtkView<ImageProps>
         picture.SetCanShrink(true);
         frame.Append(picture);
         button.AddCssClass("omn-image-button");
-        button.SetHalign(Gtk.Align.Start);
         button.OnClicked += (_, _) => events.Activate();
+        bin.SetHalign(Gtk.Align.Start);
         bin.SetChild(frame);
         EventsChanged();
     }
@@ -185,7 +185,7 @@ internal sealed class BadgeView : GtkView<BadgeProps>
 internal sealed class ButtonContent : IDisposable
 {
     private static readonly string[] StyleClasses =
-        ["suggested-action", "destructive-action", "flat", "omn-link", "omn-pill"];
+        ["omn-standard", "suggested-action", "destructive-action", "flat", "omn-link", "omn-pill"];
 
     private readonly IconImage icon;
     private readonly BusyMark busy = new();
@@ -215,7 +215,7 @@ internal sealed class ButtonContent : IDisposable
         button.SetClass("image-button", onlyIcon);
         button.SetOneClass(StyleClasses, (style ?? ButtonStyle.Normal) switch
         {
-            ButtonStyle.Normal => null,
+            ButtonStyle.Normal => "omn-standard",
             ButtonStyle.Suggested => "suggested-action",
             ButtonStyle.Destructive => "destructive-action",
             ButtonStyle.Flat => "flat",
@@ -764,14 +764,11 @@ internal sealed class CodeCard
 
 internal sealed class QrView : GtkView<QrProps>
 {
-    private const int QuietZone = 4;
     private readonly Gtk.DrawingArea area = Gtk.DrawingArea.New();
     private IReadOnlyList<string> modules = [];
 
     public QrView()
     {
-        area.SetContentWidth(220);
-        area.SetContentHeight(220);
         area.SetHalign(Gtk.Align.Center);
         area.AddCssClass("omn-qr");
         area.SetOverflow(Gtk.Overflow.Hidden);
@@ -782,7 +779,7 @@ internal sealed class QrView : GtkView<QrProps>
             if (modules.Count == 0) return;
             // Whole device pixels, so the edges stay sharp for a camera.
             int scale = area.GetScaleFactor();
-            int cell = Math.Max(1, Math.Min(width, height) * scale / (modules.Count + (2 * QuietZone)));
+            int cell = Math.Max(1, Math.Min(width, height) * scale / (modules.Count + (2 * QrLayout.QuietZone)));
             double side = (double)cell / scale;
             double left = Math.Floor((width - (modules.Count * side)) / 2 * scale) / scale;
             double top = Math.Floor((height - (modules.Count * side)) / 2 * scale) / scale;
@@ -804,6 +801,9 @@ internal sealed class QrView : GtkView<QrProps>
     public override void Update(QrProps props, PropertyChanges changes)
     {
         modules = props.Modules;
+        int side = QrLayout.Side(modules.Count);
+        area.SetContentWidth(side);
+        area.SetContentHeight(side);
         area.SetAccessibleLabel(props.Description);
         area.SetTooltipText(props.Description);
         area.QueueDraw();
