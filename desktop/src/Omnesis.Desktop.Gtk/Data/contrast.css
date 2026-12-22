@@ -24,12 +24,21 @@
 @define-color palette_success @success_color;
 @define-color palette_warning @warning_color;
 @define-color palette_danger @error_color;
+@define-color palette_accent_tint @view_bg_color;
+@define-color palette_accent_words @window_fg_color;
+@define-color palette_success_tint @view_bg_color;
+@define-color palette_success_words @window_fg_color;
+@define-color palette_warning_tint @view_bg_color;
+@define-color palette_warning_words @window_fg_color;
+@define-color palette_danger_tint @view_bg_color;
+@define-color palette_danger_words @window_fg_color;
 @define-color palette_violet @purple_4;
 @define-color palette_mint @green_5;
 @define-color palette_rose @red_4;
 
 .omn-count,
 .omn-badge,
+.omn-capsule,
 .omn-user-bubble,
 .omn-meter {
   box-shadow: 0 0 0 1px @palette_border;

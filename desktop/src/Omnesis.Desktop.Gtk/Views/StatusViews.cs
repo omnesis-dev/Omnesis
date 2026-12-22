@@ -12,9 +12,6 @@ namespace Omnesis.Desktop.Gnome.Views;
 
 internal sealed class StatusCardView : GtkView<StatusCardProps>
 {
-    private static readonly string[] ToneClasses =
-        ["omn-tone-secondary", "omn-tone-accent", "omn-tone-success", "omn-tone-warning", "omn-tone-danger"];
-
     private readonly StatusCardEvents events;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
     private readonly StatusMark mark = new(showsLabel: false, size: 20);
@@ -108,14 +105,7 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         toggle.SetVisible(props.DetailsTitle is not null);
         toggleTitle.SetText(props.DetailsTitle ?? "");
         Expand(props.Expanded == true);
-        box.SetOneClass(ToneClasses, props.Kind switch
-        {
-            StatusKind.Ready => "omn-tone-success",
-            StatusKind.Attention => "omn-tone-warning",
-            StatusKind.Failed => "omn-tone-danger",
-            StatusKind.Working or StatusKind.Info => "omn-tone-accent",
-            StatusKind.Paused or StatusKind.Off => "omn-tone-secondary",
-        });
+        box.SetGround(props.Kind);
     }
 
     protected override ISlot Slot(string name) => name switch

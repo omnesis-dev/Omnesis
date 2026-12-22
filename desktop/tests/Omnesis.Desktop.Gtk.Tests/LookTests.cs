@@ -59,6 +59,7 @@ public sealed partial class LookTests
         foreach (string ground in (string[])["accent", "accent_hover", "accent_pressed"]) pairs.Add("accent_foreground", ground);
         foreach (string ground in (string[])["danger", "danger_hover", "danger_pressed"]) pairs.Add("danger_ink", ground);
         pairs.Add("accent", "selected");
+        foreach (string tone in (string[])["accent", "success", "warning", "danger"]) pairs.Add($"{tone}_words", $"{tone}_tint");
         return pairs;
     }
 

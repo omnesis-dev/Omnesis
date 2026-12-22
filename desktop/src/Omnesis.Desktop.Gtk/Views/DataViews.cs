@@ -277,13 +277,14 @@ internal sealed class TableView : GtkView<TableProps>
             shown = cell;
             if (cell.Icon is not null && icon is null)
             {
-                icon = new IconImage(kit.Assets, kit.Appearance, 16, 24);
+                icon = new IconImage(kit.Assets, kit.Appearance, 16, 24, badgesSymbols: true);
                 line.Prepend(icon.Widget);
             }
 
             if (cell.Status is not null && status is null)
             {
                 status = new StatusMark();
+                status.Widget.SetHalign(across);
                 words.Prepend(status.Widget);
             }
 

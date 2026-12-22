@@ -9,6 +9,16 @@
 /* Between a list and a hovered button, so words in the colour of a state stay readable on it. */
 @define-color palette_row_hover mix(@palette_grouped, @palette_hover, 0.5);
 
+/* What a state is written on, and its words: a little darker than its icon, to be readable there. */
+@define-color palette_accent_tint mix(@palette_elevated, @palette_accent, 0.12);
+@define-color palette_accent_words mix(@palette_accent, @palette_ink, 0.15);
+@define-color palette_success_tint mix(@palette_elevated, @palette_success, 0.12);
+@define-color palette_success_words mix(@palette_success, @palette_ink, 0.15);
+@define-color palette_warning_tint mix(@palette_elevated, @palette_warning, 0.14);
+@define-color palette_warning_words mix(@palette_warning, @palette_ink, 0.15);
+@define-color palette_danger_tint @palette_danger_surface;
+@define-color palette_danger_words mix(@palette_danger, @palette_ink, 0.15);
+
 @define-color accent_bg_color @palette_accent;
 @define-color accent_fg_color @palette_accent_foreground;
 @define-color accent_color @palette_accent;
@@ -230,10 +240,6 @@ popover.menu modelbutton:active,
 popover.menu listview > row:active,
 popover.menu list > row:active {
   background-color: @palette_pressed;
-}
-
-row .prefixes .omn-symbol {
-  color: @palette_accent;
 }
 
 /* Sidebar */

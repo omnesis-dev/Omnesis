@@ -150,6 +150,9 @@ internal static class Symbols
 
 internal static class Tones
 {
+    private static readonly string[] Grounds =
+        ["omn-tone-secondary", "omn-tone-accent", "omn-tone-success", "omn-tone-warning", "omn-tone-danger"];
+
     private static readonly string[] All = ["dim-label", "omn-tertiary", "accent", "success", "warning", "error"];
 
     public static string? ClassOf(TextTone tone) => tone switch
@@ -173,6 +176,18 @@ internal static class Tones
         TextTone.Success => "palette_success",
         TextTone.Warning => "palette_warning",
         TextTone.Danger => "palette_danger",
+    };
+
+    /// <summary>Draws a card or a capsule in the soft colour of a state, or in none.</summary>
+    public static void SetGround(this Gtk.Widget widget, StatusKind? kind) => widget.SetOneClass(Grounds, kind is { } state ? GroundOf(state) : null);
+
+    private static string GroundOf(StatusKind kind) => kind switch
+    {
+        StatusKind.Ready => "omn-tone-success",
+        StatusKind.Attention => "omn-tone-warning",
+        StatusKind.Failed => "omn-tone-danger",
+        StatusKind.Working or StatusKind.Info => "omn-tone-accent",
+        StatusKind.Paused or StatusKind.Off => "omn-tone-secondary",
     };
 
     public static void SetTone(this Gtk.Widget widget, TextTone? tone) =>

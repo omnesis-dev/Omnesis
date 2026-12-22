@@ -19,17 +19,20 @@ internal sealed class IconImage : IDisposable
     private int size;
     private int imageSize;
     private readonly bool alwaysBadge;
+    private readonly bool badgesSymbols;
 
     /// <param name="size">The side of a symbol in logical pixels.</param>
     /// <param name="imageSize">The side of a picture or logo, and of the rounded square behind either.</param>
     /// <param name="alwaysBadge">Puts every icon on a rounded square, so different ones beside each other have one size.</param>
-    public IconImage(AssetStore assets, Appearance appearance, int size, int imageSize, bool alwaysBadge = false)
+    /// <param name="badgesSymbols">Puts a symbol on a rounded square, so it is as large as the logos in other rows.</param>
+    public IconImage(AssetStore assets, Appearance appearance, int size, int imageSize, bool alwaysBadge = false, bool badgesSymbols = false)
     {
         this.assets = assets;
         this.appearance = appearance;
         this.size = size;
         this.imageSize = imageSize;
         this.alwaysBadge = alwaysBadge;
+        this.badgesSymbols = badgesSymbols;
         frame.Append(image);
         frame.SetHalign(Gtk.Align.Center);
         frame.SetValign(Gtk.Align.Center);
@@ -48,7 +51,7 @@ internal sealed class IconImage : IDisposable
 
     public Gtk.Widget Widget => frame;
 
-    public static IconImage ForRow(Views.Kit kit) => new(kit.Assets, kit.Appearance, 16, 28);
+    public static IconImage ForRow(Views.Kit kit) => new(kit.Assets, kit.Appearance, 16, 28, badgesSymbols: true);
 
     /// <param name="next">Nothing hides the icon and leaves no gap.</param>
     public void Show(Icon? next)
@@ -83,8 +86,7 @@ internal sealed class IconImage : IDisposable
         LeaveNoGap();
         if (icon is null) return;
 
-        bool badge = alwaysBadge || icon.Badge == true || icon.Background is not null;
-        frame.SetClass("omn-symbol", !badge && icon.Asset is null);
+        bool badge = alwaysBadge || icon.Badge == true || icon.Background is not null || (badgesSymbols && icon.Asset is null);
         frame.SetClass("omn-icon-badge", badge);
         frame.SetClass("omn-icon-badge-large", badge && imageSize >= 40);
         // A logo without a square takes the same room as one with, so the titles beside them line up.
@@ -138,28 +140,29 @@ internal sealed class IconImage : IDisposable
     private string SurroundingColor() => appearance.ColorOf("palette_ink");
 }
 
-/// <summary>A state as an icon with an optional word beside it. Never colour alone.</summary>
+/// <summary>A state: a capsule with an icon and words, or the icon alone. Never colour alone.</summary>
 internal sealed class StatusMark
 {
+    private const int CapsuleIcon = 13;
     private static readonly string[] ToneClasses = ["success", "accent", "warning", "error", "dim-label"];
     private readonly Gtk.Image image = Gtk.Image.New();
     private readonly Gtk.Spinner spinner = Gtk.Spinner.New();
     private readonly Gtk.Label label = Gtk.Label.New(null);
     private readonly bool showsLabel;
+    private readonly int size;
 
     public StatusMark(bool showsLabel = true, int size = 16)
     {
         this.showsLabel = showsLabel;
-        Widget = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        Widget = Gtk.Box.New(Gtk.Orientation.Horizontal, 5);
+        Widget.SetHalign(Gtk.Align.Center);
         Widget.SetValign(Gtk.Align.Center);
         Widget.Append(image);
         Widget.Append(spinner);
         Widget.Append(label);
         Widget.SetVisible(false);
-        image.SetPixelSize(size);
-        spinner.SetSizeRequest(size, size);
+        this.size = size;
         label.SetEllipsize(Pango.EllipsizeMode.End);
-        label.AddCssClass("omn-status-label");
     }
 
     public Gtk.Box Widget { get; }
@@ -178,6 +181,11 @@ internal sealed class StatusMark
         bool written = showsLabel && status.Label is not null;
         label.SetVisible(written);
         label.SetText(words);
+        Widget.SetClass("omn-capsule", written);
+        Widget.SetGround(written ? status.Kind : null);
+        int side = written ? CapsuleIcon : size;
+        image.SetPixelSize(side);
+        spinner.SetSizeRequest(side, side);
         Widget.SetTooltipText(written ? null : words);
         Gtk.Widget speaker = name is null ? spinner : image;
         speaker.SetAccessibleLabel(words);
