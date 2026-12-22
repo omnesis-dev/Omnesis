@@ -66,7 +66,13 @@ internal sealed class DesktopApplication
 
     public int Run(string[] arguments)
     {
-        GLib.UnhandledException.SetHandler(error => Console.Error.WriteLine(error));
+        GLib.UnhandledException.SetHandler(error =>
+        {
+            Console.Error.WriteLine(error);
+#if AUTOMATION
+            Automation.ToolkitLog.Add(error.ToString());
+#endif
+        });
         try
         {
             Toolkit.Register(null);
