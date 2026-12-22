@@ -1,28 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { copyable } from "../copyable.js";
 import { codeCard, expiry, withoutCode } from "./code-card.js";
 import { kindTitle } from "./kinds.js";
 import { numbered } from "./numbered.js";
 import { DevicePairing } from "./pairing.js";
+import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
 import type { DeviceRow } from "../../library/library.js";
 
 const INSTALL_PAGE = "https://omnesis.dev/#install";
 
 /** Connects something that its owner types a code into, or brings it back. */
-export class CodePairingScreen extends Screen {
-  readonly #app: App;
+export class CodePairingScreen extends DeviceScreen {
   readonly #kind: string;
   readonly #repairs: DeviceRow | undefined;
   readonly #pairing: DevicePairing;
 
   constructor(app: App, kind: string, repairs?: DeviceRow) {
-    super();
-    this.#app = app;
+    super(app);
     this.#kind = kind;
     this.#repairs = repairs;
     this.#pairing = this.adopt(new DevicePairing(app, { kind, repairs }));
@@ -32,6 +30,7 @@ export class CodePairingScreen extends Screen {
     const { joined } = this.#pairing;
     return ui.page(
       { name: "code-pairing", title: this.#title(), width: "reading" },
+      this.waiting(),
       joined
         ? ui.statusCard({
             name: "pairing-joined",
@@ -42,7 +41,7 @@ export class CodePairingScreen extends Screen {
               title: "Done",
               style: "suggested",
               isDefault: true,
-              onActivate: () => this.#app.nav.leave(this),
+              onActivate: () => this.app.nav.leave(this),
             }),
           })
         : [numbered(this.#steps()), this.#code()],
@@ -93,7 +92,7 @@ export class CodePairingScreen extends Screen {
   }
 
   #code(): Children {
-    const app = this.#app;
+    const app = this.app;
     const pairing = this.#pairing;
     const { code } = pairing;
     if (this.#kind === "cli") {

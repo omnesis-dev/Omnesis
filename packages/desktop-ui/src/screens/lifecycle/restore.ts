@@ -4,6 +4,7 @@
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { showSettings } from "../links.js";
+import { RecordingReview } from "./recording-review.js";
 import type { App } from "../../app/app.js";
 import type { RestoreFlow, RestorePreview, RestoreReview } from "./restore-flow.js";
 
@@ -15,11 +16,18 @@ export class RestoreScreen extends Screen {
   #here = false;
   #code = "";
   #readable = false;
+  #recordings: RecordingReview | undefined;
 
   constructor(app: App, flow: RestoreFlow) {
     super();
     this.#app = app;
     this.#flow = this.adopt(flow);
+    this.own(
+      flow.subscribe(() => {
+        if (flow.step !== "finished" || flow.outcome?.status === "rolled-back") return;
+        this.#recordings ??= this.adopt(new RecordingReview(app, true));
+      }),
+    );
     flow.onReplacing = () => app.takeOver(this);
     // Leaving the page drops the imported copy. A library being replaced keeps the page instead.
     this.own(() => void flow.cancel());
@@ -31,7 +39,6 @@ export class RestoreScreen extends Screen {
 
   render(): UiNode {
     const flow = this.#flow;
-    const { step } = flow;
     return ui.page(
       { name: "restore", title: this.#title(), width: "reading" },
       ui.stack(
@@ -317,6 +324,7 @@ export class RestoreScreen extends Screen {
           ? "Its sources are paused. Resume the ones you want to collect from."
           : undefined,
       }),
+      this.#recordings?.card(),
       restored &&
         ui.group(
           { title: "Review before Omnesis goes on" },

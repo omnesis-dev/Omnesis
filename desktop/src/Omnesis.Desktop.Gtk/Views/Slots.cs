@@ -14,7 +14,7 @@ internal sealed class BoxSlot : ISlot
     {
         Box = box;
         HidesWhenEmpty = hideWhenEmpty;
-        ShowOrHide();
+        Settle();
     }
 
     public Gtk.Box Box { get; }
@@ -24,6 +24,8 @@ internal sealed class BoxSlot : ISlot
     /// <summary>Prepares a child before it is placed.</summary>
     public Action<GtkView>? Placing { get; init; }
 
+    public event Action? Changed;
+
     private bool HidesWhenEmpty { get; }
 
     public void Insert(int index, GtkView child)
@@ -31,7 +33,7 @@ internal sealed class BoxSlot : ISlot
         Placing?.Invoke(child);
         Box.InsertChildAfter(child.Widget, index == 0 ? null : children[index - 1].Widget);
         children.Insert(index, child);
-        ShowOrHide();
+        Settle();
     }
 
     public void Move(int from, int to, GtkView child)
@@ -45,12 +47,13 @@ internal sealed class BoxSlot : ISlot
     {
         children.RemoveAt(index);
         Box.Remove(child.Widget);
-        ShowOrHide();
+        Settle();
     }
 
-    private void ShowOrHide()
+    private void Settle()
     {
         if (HidesWhenEmpty) Box.SetVisible(children.Count > 0);
+        Changed?.Invoke();
     }
 }
 
@@ -210,10 +213,13 @@ internal static class Focus
 
         widget.OnMap += (_, _) =>
         {
-            if (taken) return;
-            taken = true;
             // A dialog or a page that opens chooses its own first focus before this.
-            MainLoop.Soon(take);
+            MainLoop.Soon(() =>
+            {
+                if (taken || !widget.GetMapped()) return;
+                taken = true;
+                take();
+            });
         };
     }
 }

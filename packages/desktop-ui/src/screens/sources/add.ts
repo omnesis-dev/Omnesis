@@ -12,12 +12,12 @@ import type { SourceDescriptor } from "../../library/descriptors.js";
 export const TILE_WIDTH = 140;
 
 /** One kind of source, to connect it or one more account of it. */
-export function choiceTile(app: App, { id: type }: SourceDescriptor, prefix: string): UiNode {
+export function choiceTile(app: App, { id: type }: SourceDescriptor, name: string): UiNode {
   const added = alreadyAdded(app.library.sources ?? [], type);
   const named = { type, accountId: "" };
   return ui.tile({
     key: type,
-    name: `${prefix}${type}`,
+    name,
     title: sourceName(app, named),
     icon: sourceIcon(app, named),
     square: true,
@@ -99,7 +99,7 @@ export class AddSourceScreen extends Screen {
             { key: id, title },
             ui.grid(
               { minTileWidth: TILE_WIDTH },
-              members.map((choice) => choiceTile(app, choice, "add-source-")),
+              members.map((choice) => choiceTile(app, choice, `add-source-${choice.id}`)),
             ),
           )
         );

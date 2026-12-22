@@ -141,7 +141,10 @@ export class DeviceRequestScreen extends RequestScreen<"device"> {
         }),
       request.status === "approving"
         ? ui.progress({ label: "Being approved" })
-        : this.buttons("device-request", { approve: "Yes, Approve", deny: "No, Deny" }),
+        : this.buttons({
+            approve: { name: "device-request-approve", title: "Yes, Approve" },
+            deny: { name: "device-request-deny", title: "No, Deny" },
+          }),
     ];
   }
 
@@ -237,7 +240,10 @@ export class JoinRequestScreen extends RequestScreen<"join"> {
           style: "caption",
           tone: "secondary",
         }),
-      this.buttons("tailscale-join", { approve: "Approve", deny: "Deny" }),
+      this.buttons({
+        approve: { name: "tailscale-join-approve", title: "Approve" },
+        deny: { name: "tailscale-join-deny", title: "Deny" },
+      }),
     );
   }
 }

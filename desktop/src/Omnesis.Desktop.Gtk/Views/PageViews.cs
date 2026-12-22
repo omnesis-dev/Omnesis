@@ -91,6 +91,9 @@ internal sealed class PageView : GtkView<PageProps>
     private const int ReadingWidth = 680;
     private const int WideWidth = 1100;
 
+    // Wider than any screen. A clamp computes with multiples of its limit, so the largest integer overflows.
+    private const int Unlimited = 100_000;
+
     // The style sheet leaves this much on both sides together.
     private const int Margins = 36;
     private readonly Kit kit;
@@ -111,6 +114,8 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly BoxSlot actions;
     private readonly BoxSlot banner;
     private readonly BoxSlot footer;
+    private Adw.ToolbarView footerPlace;
+    private GtkView? landed;
     private bool? scrolls;
 
     public PageView(PageEvents events, Kit kit)
@@ -134,15 +139,18 @@ internal sealed class PageView : GtkView<PageProps>
         footer = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
         footer.Box.AddCssClass("omn-page-footer");
         footerClamp.SetChild(footer.Box);
+        footerPlace = view;
         view.AddBottomBar(footerClamp);
         view.AddBottomBar(lowerActions);
 
         subtitle.SetWrap(true);
         subtitle.SetWrapMode(Pango.WrapMode.WordChar);
-        subtitle.SetXalign(0);
         subtitle.AddCssClass("dim-label");
+        subtitle.SetXalign(0);
         introduction.Append(icon.Widget);
         introduction.Append(subtitle);
+        subtitle.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
+        subtitle.SetMaxWidthChars(72);
         column.Append(introduction);
         column.Append(children.Box);
         children.Box.SetVexpand(true);
@@ -165,6 +173,18 @@ internal sealed class PageView : GtkView<PageProps>
 
     public void RemoveButton(Gtk.Widget button) => header.Remove(button);
 
+    /// <summary>Moves the footer below one part of the page, or back below all of it.</summary>
+    public void PutFooterIn(Adw.ToolbarView? part)
+    {
+        Adw.ToolbarView next = part ?? view;
+        if (footerPlace == next) return;
+        Gtk.Widget? focused = Focus.Inside(footerClamp);
+        footerPlace.Remove(footerClamp);
+        next.AddBottomBar(footerClamp);
+        footerPlace = next;
+        focused?.GrabFocus();
+    }
+
     public Adw.NavigationPage Page { get; }
 
     public override Gtk.Widget Widget => Page;
@@ -180,20 +200,18 @@ internal sealed class PageView : GtkView<PageProps>
         subtitle.SetText(props.Subtitle ?? "");
         subtitle.SetVisible(props.Subtitle is not null);
         introduction.SetVisible(scrolling && (props.Subtitle is not null || props.Icon is not null));
-        if (changes.Has(nameof(PageProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         if (changes.Has(nameof(PageProps.Width)))
         {
             int width = (props.Width ?? PageWidth.Reading) switch
             {
                 PageWidth.Reading => ReadingWidth + Margins,
                 PageWidth.Wide => WideWidth + Margins,
-                PageWidth.Full => int.MaxValue,
+                PageWidth.Full => Unlimited,
             };
-            foreach (Adw.Clamp limit in new[] { clamp, footerClamp })
-            {
-                limit.SetMaximumSize(width);
-                limit.SetTighteningThreshold(width);
-            }
+            Limit(clamp, width);
+            // What is written or decided below a page is never wider than what people read above it.
+            Limit(footerClamp, Math.Min(width, ReadingWidth + Margins));
         }
 
         if (scrolls != scrolling) SetScrolling(scrolling);
@@ -207,6 +225,12 @@ internal sealed class PageView : GtkView<PageProps>
         Slots.Footer => footer,
         _ => base.Slot(name),
     };
+
+    private static void Limit(Adw.Clamp clamp, int width)
+    {
+        clamp.SetMaximumSize(width);
+        clamp.SetTighteningThreshold(width);
+    }
 
     private void SetScrolling(bool scrolling)
     {
@@ -231,9 +255,15 @@ internal sealed class PageView : GtkView<PageProps>
 
     private void FillHeight()
     {
+        GtkView? start = children.Children.FirstOrDefault(child => child is LandingView);
+        view.SetClass("omn-glow", start is not null);
+        // Another start is another page to the reader, which begins at its top.
+        if (start != landed) scroller.GetVadjustment()!.SetValue(0);
+        landed = start;
         foreach (GtkView child in children.Children)
         {
             if (scrolls == false || child.FillsPage) child.Widget.SetVexpand(true);
+            if (child is LandingView landing) landing.ScrollsByItself(scrolls == false);
         }
     }
 

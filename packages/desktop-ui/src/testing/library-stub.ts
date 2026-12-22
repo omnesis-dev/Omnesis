@@ -12,7 +12,7 @@ export interface StubRequest {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-type Answer = unknown | ((request: StubRequest) => unknown);
+type Answer = ((request: StubRequest) => unknown) | object | string | number | boolean | null;
 
 const PICTURE = { mime: "image/png", data: Buffer.from("picture"), name: undefined };
 

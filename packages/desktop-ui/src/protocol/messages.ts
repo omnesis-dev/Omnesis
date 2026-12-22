@@ -30,6 +30,8 @@ export type PatchOperation =
   | {
       readonly op: "update";
       readonly node: number;
+      /** Present when the name changed; null when the node no longer has one. */
+      readonly name?: string | null;
       readonly props?: JsonObject;
       readonly events?: readonly string[];
     }

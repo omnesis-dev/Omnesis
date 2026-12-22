@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Screen } from "../../app/navigator.js";
 import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -15,6 +14,7 @@ import {
   thisDevice,
 } from "./kinds.js";
 import { RenameDeviceScreen } from "./rename.js";
+import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
 import type { DeviceRow } from "../../library/library.js";
 import type { MenuItem, Status } from "../../protocol/shapes.js";
@@ -22,23 +22,21 @@ import type { MenuItem, Status } from "../../protocol/shapes.js";
 const REFRESH_MS = 10_000;
 
 /** The phones and computers that use the library. */
-export class DevicesScreen extends Screen {
-  readonly #app: App;
+export class DevicesScreen extends DeviceScreen {
   readonly #icons: DeviceIcons;
   /** What is being done to each device now. */
   readonly #working = new Map<string, string>();
   #failure: string | undefined;
 
   constructor(app: App) {
-    super();
-    this.#app = app;
+    super(app);
     this.#icons = this.adopt(new DeviceIcons(app));
     this.every(REFRESH_MS, () => app.library.refresh());
     this.own(app.runtime.on("focus", (focused) => focused && void app.library.refresh()));
   }
 
   render(): UiNode {
-    const app = this.#app;
+    const app = this.app;
     const { devices, failure } = app.library;
     const listed = devices && listedDevices(app, devices);
     return ui.page(
@@ -49,6 +47,7 @@ export class DevicesScreen extends Screen {
         width: "reading",
         actions: listed && listed.length > 0 && this.#connect("normal"),
       },
+      this.waiting(),
       this.#failure !== undefined &&
         ui.statusCard({
           name: "devices-failure",
@@ -78,7 +77,7 @@ export class DevicesScreen extends Screen {
       title: "Connect a device",
       symbol: "add",
       style,
-      onActivate: () => this.#app.nav.push(new ConnectDeviceScreen(this.#app)),
+      onActivate: () => this.app.nav.push(new ConnectDeviceScreen(this.app)),
     });
   }
 
@@ -113,7 +112,7 @@ export class DevicesScreen extends Screen {
               icon: this.#icons.icon(device.kind),
               status: this.#progress(device),
               menu: [{ id: "forget", title: "Forget…", symbol: "delete", destructive: true }],
-              onMenu: () => this.#app.run(this.#forget(device)),
+              onMenu: () => this.app.run(this.#forget(device)),
             }),
           ),
         ),
@@ -121,7 +120,7 @@ export class DevicesScreen extends Screen {
   }
 
   #row(device: DeviceRow): UiNode {
-    const app = this.#app;
+    const app = this.app;
     const here = device.id === thisDevice(app);
     const kind = here ? app.words.ThisComputer : kindTitle(device.kind);
     const reconnects = needsReconnecting(device);
@@ -146,7 +145,8 @@ export class DevicesScreen extends Screen {
       },
     ];
     return ui.row({
-      key: device.id,
+      // A control keeps the name it was made with, and this one carries the device's.
+      key: `${device.id} ${device.name}`,
       name: `device-row-${device.name}`,
       title: device.name,
       subtitle: reconnects
@@ -174,7 +174,7 @@ export class DevicesScreen extends Screen {
   }
 
   #choose(device: DeviceRow, choice: string): void {
-    const app = this.#app;
+    const app = this.app;
     switch (choice) {
       case "rename":
         return app.nav.present(new RenameDeviceScreen(app, device));
@@ -186,7 +186,7 @@ export class DevicesScreen extends Screen {
   }
 
   async #remove(device: DeviceRow): Promise<void> {
-    const agreed = await this.#app.nav.confirm({
+    const agreed = await this.app.nav.confirm({
       name: "device-remove",
       title: `Remove ${device.name}?`,
       message:
@@ -198,7 +198,7 @@ export class DevicesScreen extends Screen {
   }
 
   async #forget(device: DeviceRow): Promise<void> {
-    const agreed = await this.#app.nav.confirm({
+    const agreed = await this.app.nav.confirm({
       name: "device-forget",
       title: `Forget ${device.name}?`,
       message: "It disappears from this list for good.",
@@ -210,7 +210,7 @@ export class DevicesScreen extends Screen {
 
   async #delete(device: DeviceRow, how: string, label: string, done: string): Promise<void> {
     if (this.#working.has(device.id) || this.disposed) return;
-    const { library } = this.#app;
+    const { library } = this.app;
     this.#failure = undefined;
     this.#working.set(device.id, label);
     this.changed();

@@ -26,7 +26,61 @@
     "recovery-copy-confirmation-details": "confirm-remove-recovery-copy",
     "recovery-copy-confirmation-explanation": "confirm-remove-recovery-copy",
     "confirm-recovery-copy-understood": "confirm-remove-recovery-copy",
-    "keep-recovery-copy": "confirm-remove-recovery-copy"
+    "keep-recovery-copy": "confirm-remove-recovery-copy",
+    "source-review-updated-settings": "source-recovery-sign-in",
+    "source-auth-complete": "source-setup-progress",
+    "source-legacy-auth-answer": "source-auth-answer",
+    "source-choose-*": "source-param-*",
+    "source-list-*": "source-param-*",
+    "source-settings-save-shared": "source-settings-omnesis-save",
+    "source-settings-save-local": "source-settings-omnesis-save",
+    "source-settings-message": "source-settings-status",
+    "source-access-*": "source-settings-computer-*",
+    "source-health-*": "source-settings-computer-*",
+    "source-row-*": "sources-table",
+    "source-actions-*": "sources-table",
+    "source-move-details": "source-move-title",
+    "collecting-data-*": "collecting-data",
+    "computer-address-failure": "inline-pairing-error",
+    "computer-address-waiting": "phone-pairing-waiting",
+    "pairing-install-extension": "source-guide-link-*",
+    "mac-server-power-status": "setup-requirement-*",
+    "mac-server-open-settings": "setup-power",
+    "assistant-comparison-code-label": "assistant-comparison-code",
+    "starting-title": "starting-progress",
+    "account-step-*": "account-steps",
+    "account-step-copy-code": "account-step-code",
+    "account-terms-unavailable-explanation": "account-terms-unavailable",
+    "invitation-code-label": "invitation-code",
+    "setup-step-*": "setup-progress",
+    "setup-step-detail": "setup-progress",
+    "onboarding-startup-progress": "starting-progress",
+    "waiting-local-login-items": "waiting-local-prolonged",
+    "home-this-mac": "home-choice",
+    "home-elsewhere": "home-choice",
+    "home-find-library": "home-elsewhere-sign-in",
+    "use-this-mac": "use-this-computer",
+    "library-capacity": "library-location",
+    "join-collect": "join-choice",
+    "join-use-only": "join-choice",
+    "recovery-import-code-label": "recovery-import-code",
+    "recovery-protection-code": "recovery-code",
+    "recovery-protection-confirm": "recovery-confirm",
+    "recovery-protection-content": "recovery",
+    "recovery-protection-error": "recovery-error",
+    "recovery-protection-reveal": "recovery-reveal",
+    "removal-content": "removal",
+    "removal-outcome-message": "removal-outcome",
+    "remove-erase-data": "removal-choice",
+    "restore-backup-code": "restore-code",
+    "restore-backup-code-label": "restore-code",
+    "restore-invitation-code": "invitation-code",
+    "restore-invitation-code-label": "invitation-code",
+    "restore-start-and-verify": "restore-start",
+    "runtime-prompt-content": "runtime-prompt",
+    "background-review-recovery": "pending-restore",
+    "menu-*": "tray",
+    "update-confirm": "update-go-back"
   },
   "macosOnly": [
     {
@@ -75,6 +129,73 @@
         "startup-approve",
         "application-installation-recovery"
       ]
+    },
+    {
+      "reason": "The provider's sign-in page opens in the browser by itself; source-auth-reopen opens it again.",
+      "controls": ["source-auth-open"]
+    },
+    {
+      "reason": "A text row carries its own label, error and state, and a card its own details, so these parts have no node of their own.",
+      "controls": [
+        "source-legacy-auth-answer-label",
+        "source-setting-problem-*",
+        "source-setting-status-*",
+        "source-problem-toggle",
+        "source-health-details-*",
+        "source-settings-omnesis"
+      ]
+    },
+    {
+      "reason": "Linux and Windows have no privacy settings to open, so the page only waits for access and moves on once there is.",
+      "controls": [
+        "collection-access-settings",
+        "collection-access-waiting",
+        "collection-access-granted",
+        "collection-access-resumed"
+      ]
+    },
+    {
+      "reason": "Setup has one row for sleep, which the system answers; what macOS needs to restart by itself and sign in without a person has no such check elsewhere.",
+      "controls": [
+        "mac-server-steps",
+        "mac-server-automatic-login",
+        "mac-server-restart-status",
+        "mac-server-restart-title",
+        "mac-server-apple-guide",
+        "mac-server-guide-automatic-login"
+      ]
+    },
+    {
+      "reason": "A background service that the owner has to allow is a macOS rule; elsewhere the library page says when Omnesis is not running.",
+      "controls": ["background-retry-connection"]
+    },
+    {
+      "reason": "macOS asks before an application may look for devices on the local network; Linux and Windows have no such permission to repair.",
+      "controls": ["nearby-privacy-settings"]
+    },
+    {
+      "reason": "No host call tells whether the system shows notifications; requests always show in the window too.",
+      "controls": ["approval-notifications-off"]
+    },
+    {
+      "reason": "Disconnecting returns to the list, where the assistant is gone, so no message repeats it.",
+      "controls": ["assistant-notice"]
+    },
+    {
+      "reason": "The macOS application unpacks its own runtime at launch, which can take long enough to cancel; elsewhere the installer put it in place.",
+      "controls": ["starting-cancel"]
+    },
+    {
+      "reason": "The title and subtitle of a setup page belong to its `landing`, not to controls of their own.",
+      "controls": ["onboarding-page-title", "onboarding-page-subtitle"]
+    },
+    {
+      "reason": "The macOS application replaces itself. On Linux and Windows the system's installer does, after the owner agrees, so nothing installs by itself or asks to relaunch.",
+      "controls": ["update-relaunch", "update-install-automatically"]
+    },
+    {
+      "reason": "A login item that has to be repaired before Omnesis can start is a macOS rule.",
+      "controls": ["startup-repair-explanation"]
     }
   ]
 }

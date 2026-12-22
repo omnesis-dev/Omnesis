@@ -4,6 +4,7 @@
 import { sourceIdentity } from "../../library/catalog.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { RecordingReview } from "../lifecycle/recording-review.js";
 import {
   gigabytes,
   isActive,
@@ -75,6 +76,7 @@ function threeMonthsAgo(): string {
 export class StoragePanel extends Panel {
   readonly #app: App;
   readonly #work = this.adopt(new Work());
+  readonly #recordings: RecordingReview;
   #snapshot: StorageSnapshot | undefined;
   #failed = false;
   #reads = 0;
@@ -87,6 +89,7 @@ export class StoragePanel extends Panel {
   constructor(app: App) {
     super();
     this.#app = app;
+    this.#recordings = this.adopt(new RecordingReview(app));
     this.every(
       1000,
       paced(
@@ -129,6 +132,10 @@ export class StoragePanel extends Panel {
   }
 
   render(): Children {
+    return [this.#recordings.card(), this.#storage()];
+  }
+
+  #storage(): Children {
     const snapshot = this.#snapshot;
     if (!snapshot) {
       return this.#failed

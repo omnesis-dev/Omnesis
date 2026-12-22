@@ -71,14 +71,19 @@ export class ChecklistScreen extends Screen {
 
   #hero(): UiNode | false {
     const { words } = this.#app;
-    const { state, title } = this.#readiness;
-    if (state === "ready") return false;
+    const { state, requirements } = this.#readiness;
+    // One thing to put right says so in its own row.
+    if (requirements.length < 2) return false;
+    const attention = requirements.filter((one) => one.state === "attention").length;
     return state === "attention"
       ? ui.statusCard({
           name: "setup-hero",
           kind: "attention",
-          title: title ?? `Review setup on ${words.thisComputer}`,
-          message: "Fix it below. Omnesis continues by itself.",
+          title:
+            attention === 1
+              ? `One thing needs you on ${words.thisComputer}`
+              : `${this.#app.formats.number(attention)} things need you on ${words.thisComputer}`,
+          message: "Start with the first. Omnesis continues by itself.",
         })
       : ui.statusCard({
           name: "setup-hero",
@@ -95,7 +100,9 @@ export class ChecklistScreen extends Screen {
     if (requirements.length === 0 && !pausesWhileAsleep && !useOnly) return null;
     return ui.group(
       { name: "setup-readiness", title: words.ThisComputer },
-      requirements.map((requirement) => this.#requirement(requirement, requirement === first)),
+      requirements.map((requirement) =>
+        this.#requirement(requirement, requirement.id === first?.id),
+      ),
       pausesWhileAsleep &&
         ui.row({
           name: "setup-sleep",

@@ -27,6 +27,11 @@ export const showConversation = (app: App, id: string): void =>
 /** Starts a conversation with a question asked outside the page. */
 export const askQuestion = (app: App, question: string): void =>
   app.nav.show("ask", askScreen(app, undefined, question));
+/** Starts a conversation with a question written but not sent. */
+export function draftQuestion(app: App, question: string): void {
+  app.library.conversations.drafts.set("", question);
+  app.nav.show("ask");
+}
 export const showSearch = (app: App, query: string): void =>
   app.nav.show("search", searchScreen(app, query));
 /** One source, in its place in the sidebar. */

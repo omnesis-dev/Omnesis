@@ -10,6 +10,7 @@ import {
   type LifecycleState,
 } from "../app/lifecycle.js";
 import { UiRuntime } from "../runtime/runtime.js";
+import { nodes, type NodeDefinition, type NodeKind } from "../protocol/nodes.js";
 import type { Hello, HostCallName } from "../protocol/host.js";
 import type { JsonObject, PatchOperation, ToApplication } from "../protocol/messages.js";
 
@@ -60,7 +61,7 @@ export class FakeLifecycle implements Lifecycle {
 export interface ShownNode {
   readonly id: number;
   readonly kind: string;
-  readonly name: string | undefined;
+  name: string | undefined;
   readonly props: Record<string, unknown>;
   events: readonly string[];
   readonly parent: ShownNode | undefined;
@@ -132,6 +133,9 @@ export class TestApplication {
     const node = this.get(name);
     if (node.props.disabled) throw new Error(`${name} is disabled.`);
     if (!node.events.includes(event)) throw new Error(`${name} does not listen for ${event}.`);
+    // A control shows what its owner did to it before the interface answers.
+    const { edits }: NodeDefinition = nodes[node.kind as NodeKind];
+    if (edits?.event === event) node.props[edits.property] = value;
     this.runtime.receive({
       type: "event",
       seq: ++this.#sequence,
@@ -177,6 +181,7 @@ export class TestApplication {
     }
     const node = this.#nodes.get(operation.node)!;
     if (operation.op === "update") {
+      if (operation.name !== undefined) node.name = operation.name ?? undefined;
       node.events = operation.events ?? node.events;
       for (const [name, value] of Object.entries(operation.props ?? {})) {
         if (value === null) delete node.props[name];

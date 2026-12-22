@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openTestApp, type TestApplication } from "../testing/harness.js";
 import { readyState } from "../testing/library-stub.js";
 import { StubApprovals } from "../testing/approvals-stub.js";
+import { pass, stopClock } from "../testing/timers.js";
 import type { App } from "../app/app.js";
 
 const THIS_COMPUTER = "collector-1";
@@ -146,5 +147,22 @@ describe("a question asked outside the window", () => {
     await ui.settle();
     expect(app.nav.place).toBe("ask");
     expect(ui.text()).toContain("When is the workshop?");
+  });
+
+  it("is only written, not sent, once its answer can no longer be expected", async () => {
+    stopClock();
+    const opened = await openTestApp({ phase: "welcome" });
+    ({ app, ui } = opened);
+    expect(ui.find("held-question-notice")).toBeUndefined();
+    ui.runtime.receive({ type: "app", name: "ask", value: "When is the workshop?" });
+    await ui.settle();
+    expect(ui.find("held-question-notice")).toBeDefined();
+    await pass(ui, 120_000);
+    expect(ui.find("held-question-notice")).toBeUndefined();
+    opened.lifecycle.state = readyState;
+    await app.session.command("status");
+    await ui.settle();
+    expect(ui.get("chat-input").props.value).toBe("When is the workshop?");
+    expect(library.to("POST", "/agent/sessions")).toHaveLength(0);
   });
 });

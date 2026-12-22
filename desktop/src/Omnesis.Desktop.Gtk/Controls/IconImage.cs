@@ -18,21 +18,26 @@ internal sealed class IconImage : IDisposable
     private bool drawnOnce;
     private int size;
     private int imageSize;
+    private readonly bool alwaysBadge;
 
     /// <param name="size">The side of a symbol in logical pixels.</param>
     /// <param name="imageSize">The side of a picture or logo, and of the rounded square behind either.</param>
-    public IconImage(AssetStore assets, Appearance appearance, int size, int imageSize)
+    /// <param name="alwaysBadge">Puts every icon on a rounded square, so different ones beside each other have one size.</param>
+    public IconImage(AssetStore assets, Appearance appearance, int size, int imageSize, bool alwaysBadge = false)
     {
         this.assets = assets;
         this.appearance = appearance;
         this.size = size;
         this.imageSize = imageSize;
+        this.alwaysBadge = alwaysBadge;
         frame.Append(image);
         frame.SetHalign(Gtk.Align.Center);
         frame.SetValign(Gtk.Align.Center);
         frame.SetVisible(false);
         frame.SetHexpand(false);
         image.SetHexpand(true);
+        image.SetHalign(Gtk.Align.Center);
+        image.SetValign(Gtk.Align.Center);
         image.SetAccessibleHidden();
         appearance.Changed += Draw;
         frame.OnNotify += (_, change) =>
@@ -78,10 +83,11 @@ internal sealed class IconImage : IDisposable
         LeaveNoGap();
         if (icon is null) return;
 
-        bool badge = icon.Badge == true || icon.Background is not null;
+        bool badge = alwaysBadge || icon.Badge == true || icon.Background is not null;
         frame.SetClass("omn-icon-badge", badge);
         frame.SetClass("omn-icon-badge-large", badge && imageSize >= 40);
-        int side = badge ? imageSize : -1;
+        // A logo without a square takes the same room as one with, so the titles beside them line up.
+        int side = badge || icon.Asset is not null ? imageSize : -1;
         frame.SetSizeRequest(side, side);
         if (icon.Background is { } background) Paint(frame, "background-color", background);
 
@@ -104,7 +110,18 @@ internal sealed class IconImage : IDisposable
     /// <summary>A row keeps a gap for the place before its title even when nothing in it shows.</summary>
     private void LeaveNoGap()
     {
-        if (frame.GetParent() is not { } place || !place.HasCssClass("prefixes")) return;
+        if (frame.GetParent() is not { } place) return;
+        // A row that opens keeps a box of its own inside the usual one.
+        if (place.GetParent() is { } outer && outer.HasCssClass("prefixes"))
+        {
+            HideWhenEmpty(place);
+            HideWhenEmpty(outer);
+        }
+        else if (place.HasCssClass("prefixes")) HideWhenEmpty(place);
+    }
+
+    private static void HideWhenEmpty(Gtk.Widget place)
+    {
         bool shows = false;
         for (Gtk.Widget? child = place.GetFirstChild(); child is not null; child = child.GetNextSibling()) shows |= child.GetVisible();
         place.SetVisible(shows);

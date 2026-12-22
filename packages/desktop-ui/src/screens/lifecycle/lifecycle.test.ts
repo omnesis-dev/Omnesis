@@ -404,6 +404,38 @@ describe("restoring a backup", () => {
     expect(commands()).not.toContain("restoreImportCancel");
   });
 
+  it("signs in within the restore when the restored library needs an account", async () => {
+    const accountRequired = {
+      phase: "accountRequired",
+      mode: "home",
+      encrypted: true,
+      signup: { policy: "invite", acmeTermsUrl: "https://example.com/terms" },
+    } as const;
+    let phase = "pending";
+    const { answers } = backup({ restoreStatus: () => status(phase, { operationId: id }) });
+    const { ui, lifecycle } = await open(
+      { phase: "waiting", mode: "home", pending: "restore" },
+      undefined,
+      { ...answers, connect: () => (lifecycle.state = accountRequired) },
+    );
+    await ui.act("pending-restore");
+    await ui.act("restore-start");
+    await ui.act("invitation-code", "change", "INVITE-1");
+    await ui.act("account-terms", "change", true);
+    lifecycle.answers.set("connect", () => {
+      phase = "complete";
+      return (lifecycle.state = home);
+    });
+    await ui.act("connect-account");
+    expect(lifecycle.requests.findLast(({ command }) => command === "connect")?.params).toEqual({
+      intent: "create",
+      termsAccepted: true,
+      invite: "INVITE-1",
+    });
+    expect(ui.find("connect-account")).toBeUndefined();
+    expect(ui.find("restore-finished")).toBeDefined();
+  });
+
   it("does not call a library restored that was never checked", async () => {
     const { answers } = backup({
       restoreStatus: () => status("pending", { canRecover: true, operationId: id }),

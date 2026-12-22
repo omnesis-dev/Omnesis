@@ -1,0 +1,360 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openTestApp, type FakeLifecycle, type TestApplication } from "../../testing/harness.js";
+import {
+  collectingState,
+  CollectingLibrary,
+  computer,
+  HERE,
+  joinedState,
+  THERE,
+} from "../../testing/collecting-library.js";
+import { refusal } from "../../testing/library-stub.js";
+import { pass, stopClock } from "../../testing/timers.js";
+import { openCollecting } from "../links.js";
+import type { App } from "../../app/app.js";
+import type { MenuItem } from "../../protocol/shapes.js";
+
+vi.mock("node:timers/promises", () => import("../../testing/timers.js"));
+
+const PAIR = "/admin/devices/pair";
+const PHONE = "phone-1";
+
+let library: CollectingLibrary;
+let app: App;
+let ui: TestApplication;
+let lifecycle: FakeLifecycle;
+let codes: number;
+
+const phone = (more: object = {}) => computer(PHONE, "Maya’s phone", { kind: "ios", ...more });
+const relay = (more: object = {}) => ({
+  enabled: true,
+  account: { linked: true },
+  certificate: { state: "valid" },
+  tunnel: { state: "online" },
+  publicMcp: { ready: true },
+  publicOrigin: "https://home.example.com",
+  ...more,
+});
+
+beforeEach(() => {
+  stopClock();
+  codes = 0;
+  library = new CollectingLibrary();
+  library.on("GET", "/admin/cloud-relay", relay());
+  library.on("POST", PAIR, () => ({
+    pairingCode: `CODE-${++codes}`,
+    expiresAt: Date.now() + 60_000,
+  }));
+  library.on("DELETE", PAIR, {});
+  library.on("POST", "/admin/devices/pair-addresses", {
+    addresses: [
+      { kind: "lan", usable: true, gatewayUrl: "https://lan.example.com" },
+      { kind: "relay", usable: true, gatewayUrl: "https://home.example.com" },
+    ],
+  });
+  library.on("POST", "/admin/devices/pair-qr", { qrPayload: "invented-payload" });
+});
+
+afterEach(async () => {
+  await app.close();
+  library.restore();
+  vi.useRealTimers();
+});
+
+async function open(state = collectingState): Promise<void> {
+  ({ app, ui, lifecycle } = await openTestApp(state));
+  app.show("devices");
+  await ui.settle();
+}
+
+const rows = () =>
+  ui.all().flatMap(({ name }) => (name?.startsWith("device-row-") ? [name.slice(11)] : []));
+const menu = (name: string) => (ui.get(name).props.menu as MenuItem[]).map(({ id }) => id);
+
+describe("the list of devices", () => {
+  it("puts first what needs its owner, names this computer and hides the app’s own access", async () => {
+    library.devices = [
+      computer("own", "This application", { kind: "cli" }),
+      computer(HERE, "Desk"),
+      computer(THERE, "Studio", { online: false, lastSeenAt: Date.now() - 3_600_000 }),
+      phone({ needsPairing: true, revokedAt: 5 }),
+      computer("old", "Old laptop", { revokedAt: 5 }),
+    ];
+    await open({
+      ...collectingState,
+      connection: { ...collectingState.connection!, deviceId: "own" },
+    });
+    expect(rows()).toEqual(["Maya’s phone", "Desk", "Studio"]);
+    expect(ui.get("device-row-Desk").props.subtitle).toBe("This computer");
+    expect(ui.get("device-row-Studio").props.subtitle).toContain("last seen");
+    expect(menu("device-row-Desk")).toEqual(["rename"]);
+    expect(ui.get("device-row-Maya’s phone").props.status).toMatchObject({ kind: "attention" });
+    expect(ui.find("device-removed-old")).toBeDefined();
+  });
+
+  it("answers a device that asks to join, and says why new ones are held, on every pairing page", async () => {
+    library.on("GET", "/admin/cloud-relay", relay({ incidentHold: { certificates: ["ab"] } }));
+    library.on("GET", "/admin/cloud-pairing/requests", {
+      items: [
+        {
+          requestId: "r1",
+          kind: "ios",
+          name: "Maya’s phone",
+          status: "pending",
+          verificationCode: "0417 92",
+          expiresAt: Date.now() + 600_000,
+          signIn: "passkey",
+        },
+      ],
+    });
+    await open();
+    const drawn = (name: string) => ui.all().filter((node) => node.name === name).length;
+    // The pages behind stay drawn, so each one opened adds its own.
+    for (const pages of [1, 2, 3]) {
+      expect(drawn("security-hold-banner")).toBe(pages);
+      expect(drawn("approval-device-r1")).toBe(pages);
+      expect(ui.find("approval-strip")).toBeUndefined();
+      if (pages === 1) await ui.act("devices-connect");
+      if (pages === 2) await ui.act("connect-device-ios");
+    }
+  });
+
+  it("invites the first device", async () => {
+    library.devices = [];
+    await open();
+    expect(ui.text()).toContain("Use your library everywhere");
+    await ui.act("devices-connect");
+    expect(ui.page.name).toBe("connect-device");
+  });
+
+  it("renames a device, and says when the name is taken", async () => {
+    library.devices.push(phone());
+    library.on("PATCH", `/admin/devices/${PHONE}`, () => {
+      throw refusal(409, "DEVICE_NAME_TAKEN");
+    });
+    await open();
+    await ui.act("device-row-Maya’s phone", "menu", "rename");
+    await ui.act("device-rename-name", "change", "  ");
+    expect(ui.get("device-rename-save").props.disabled).toBe(true);
+    await ui.act("device-rename-name", "change", " Desk ");
+    await ui.act("device-rename-save");
+    expect(ui.get("device-rename-name").props.error).toBe("Another device already has that name.");
+    library.on("PATCH", `/admin/devices/${PHONE}`, ({ body }: { body: unknown }) => {
+      Object.assign(library.devices[1]!, body);
+    });
+    await ui.act("device-rename-name", "change", "Pocket");
+    await ui.act("device-rename-save");
+    expect(ui.find("device-rename")).toBeUndefined();
+    expect(rows()).toContain("Pocket");
+  });
+
+  it("removes a device after asking, then forgets it for good", async () => {
+    library.devices.push(phone());
+    library.on("DELETE", `/admin/devices/${PHONE}`, ({ query }: { query: URLSearchParams }) => {
+      if (query.get("forget")) library.devices.pop();
+      else library.devices[1]!.revokedAt = 9;
+    });
+    await open();
+    await ui.act("device-row-Maya’s phone", "menu", "remove");
+    await ui.act("device-remove", "choose", "cancel");
+    expect(library.to("DELETE", `/admin/devices/${PHONE}`)).toEqual([]);
+    await ui.act("device-row-Maya’s phone", "menu", "remove");
+    await ui.act("device-remove", "choose", "confirm");
+    expect(rows()).toEqual(["Desk"]);
+    await ui.act(`device-removed-${PHONE}`, "menu", "forget");
+    await ui.act("device-forget", "choose", "confirm");
+    expect(ui.find(`device-removed-${PHONE}`)).toBeUndefined();
+  });
+
+  it("says when a device could not be removed", async () => {
+    library.devices.push(phone());
+    library.on("DELETE", `/admin/devices/${PHONE}`, () => {
+      throw refusal(502);
+    });
+    await open();
+    await ui.act("device-row-Maya’s phone", "menu", "remove");
+    await ui.act("device-remove", "choose", "confirm");
+    expect(ui.find("devices-failure")).toBeDefined();
+    expect(rows()).toContain("Maya’s phone");
+  });
+});
+
+describe("connecting a phone", () => {
+  const connect = async (kind = "ios"): Promise<void> => {
+    await open();
+    await ui.act("devices-connect");
+    await ui.act(`connect-device-${kind}`);
+  };
+
+  it("draws a code for the address that works away from home, and notices the phone", async () => {
+    await connect();
+    expect(library.to("POST", "/admin/devices/pair-qr")[0]!.body).toEqual({
+      pairingCode: "CODE-1",
+      gatewayUrl: "https://home.example.com",
+    });
+    expect((ui.get("phone-pairing-qr").props.modules as string[]).length).toBeGreaterThan(20);
+    await ui.act("phone-pairing-store");
+    expect(ui.calls.at(-1)?.params.url).toContain("apps.apple.com");
+    library.devices.push(phone());
+    await pass(ui, 3_000);
+    expect(ui.page.props.title).toBe("Maya’s phone is connected");
+    await ui.act("phone-pairing-done");
+    expect(library.to("DELETE", PAIR)).toEqual([]);
+  });
+
+  it("replaces a code that ran out and withdraws one nobody used", async () => {
+    await connect("android");
+    expect(ui.get("pairing-expiry").props.text).toContain("1:00");
+    await pass(ui, 61_000);
+    expect(library.to("DELETE", PAIR)[0]!.body).toEqual({ pairingCode: "CODE-1" });
+    expect(library.to("POST", "/admin/devices/pair-qr")).toHaveLength(2);
+    app.nav.back();
+    await ui.settle();
+    expect(library.to("DELETE", PAIR)[1]!.body).toEqual({ pairingCode: "CODE-2" });
+  });
+
+  it("waits while the secure address is being set up, and goes on by itself", async () => {
+    library.on("GET", "/admin/cloud-relay", relay({ certificate: { state: "issuing" } }));
+    await connect();
+    expect(ui.get("phone-pairing-waiting").props.detail).toContain("still setting up");
+    library.on("GET", "/admin/cloud-relay", relay());
+    await pass(ui, 5_000);
+    expect(ui.find("phone-pairing-qr")).toBeDefined();
+  });
+
+  it("leads to Setup when the library has no address a phone can use", async () => {
+    library.on("GET", "/admin/cloud-relay", relay({ certificate: { state: "failed" } }));
+    await connect();
+    expect(ui.get("phone-pairing-error").props.message).toContain("couldn’t secure the address");
+    expect(library.to("POST", PAIR)).toEqual([]);
+    await ui.act("phone-pairing-setup");
+    expect(app.nav.place).toBe("setup");
+  });
+
+  it("asks for the owner’s passkey when the library wants it, and says when it was not given", async () => {
+    library.on("POST", PAIR, () => {
+      throw refusal(403, "STEP_UP_REQUIRED");
+    });
+    library.on("POST", "/admin/step-up/page", {
+      ceremony: "c1",
+      page: "https://library.example.com/confirm",
+    });
+    await connect();
+    await ui.act("passkey-cancel");
+    expect(ui.get("phone-pairing-error").props.message).toContain("passkey is needed");
+  });
+
+  it("brings a phone back as itself, not as a new one", async () => {
+    library.devices.push(phone({ needsPairing: true, revokedAt: 5 }));
+    await open();
+    await ui.act(`device-reconnect-${PHONE}`);
+    expect(library.to("POST", PAIR)[0]!.body).toEqual({ kind: "ios", repairDeviceId: PHONE });
+    expect(ui.text()).toContain("choose Reconnect");
+    library.devices[1] = phone({ pairedAt: 77 });
+    await pass(ui, 3_000);
+    expect(ui.page.props.title).toBe("Maya’s phone is connected");
+  });
+});
+
+describe("connecting something without the app", () => {
+  it("gives the command line one command with everything in it", async () => {
+    await open();
+    await ui.act("devices-connect");
+    await ui.act("connect-device-cli");
+    expect(ui.text()).toContain("omnesis pair CODE-1 --gateway-url https://home.example.com");
+  });
+
+  it("explains another computer first, and keeps the terminal behind it", async () => {
+    await open();
+    await ui.act("devices-connect");
+    await ui.act("connect-device-collector");
+    expect(library.to("POST", PAIR)).toEqual([]);
+    expect(ui.text()).toContain("Use the same Omnesis account");
+    await ui.act("pairing-without-app");
+    expect(ui.text()).toContain("--collector --gateway-url https://home.example.com");
+    expect(ui.text()).toContain("CODE-1");
+  });
+});
+
+describe("collecting on this computer", () => {
+  const IMPACT = `/admin/devices/${HERE}/forget-impact`;
+  const collecting = async (state = joinedState): Promise<void> => {
+    ({ app, ui, lifecycle } = await openTestApp(state));
+    openCollecting(app);
+    await ui.settle();
+  };
+  const forgotten = () =>
+    library.to("DELETE", `/admin/devices/${HERE}`).map(({ query }) => Object.fromEntries(query));
+  const commands = () => lifecycle.requests.filter(({ command }) => command === "setCollecting");
+  const impact = (fingerprint: string) => ({
+    fingerprint,
+    sources: [{ id: "notes:local", type: "notes", otherDeviceCount: 1 }],
+  });
+
+  beforeEach(() => {
+    library.on("GET", IMPACT, impact("v1"));
+    library.on("DELETE", `/admin/devices/${HERE}`, {});
+  });
+
+  it("cannot be switched off where the library lives", async () => {
+    await collecting(collectingState);
+    expect(ui.get("collecting-on").props.message).toBe("Your library is kept here too.");
+    expect(ui.find("collecting-stop")).toBeUndefined();
+  });
+
+  it("stops and keeps what it collected", async () => {
+    await collecting();
+    await ui.act("collecting-stop");
+    expect(ui.text()).toContain("Your other computers keep collecting it");
+    await ui.act("collecting-confirm-stop");
+    expect(forgotten()).toEqual([{ forget: "true", data: "keep", impactFingerprint: "v1" }]);
+    expect(commands()).toEqual([{ command: "setCollecting", params: { collect: false } }]);
+  });
+
+  it("deletes only after asking a second time", async () => {
+    await collecting();
+    await ui.act("collecting-stop");
+    await ui.act("collecting-data", "change", "delete");
+    await ui.act("collecting-confirm-stop");
+    await ui.act("collecting-delete", "choose", "cancel");
+    expect(forgotten()).toEqual([]);
+    await ui.act("collecting-confirm-stop");
+    await ui.act("collecting-delete", "choose", "confirm");
+    expect(forgotten()).toMatchObject([{ data: "delete" }]);
+  });
+
+  it("asks again when the sources changed in the meantime", async () => {
+    await collecting();
+    await ui.act("collecting-stop");
+    library.on("GET", IMPACT, impact("v2"));
+    library.on("DELETE", `/admin/devices/${HERE}`, () => {
+      throw refusal(409, "DEVICE_FORGET_IMPACT_CHANGED");
+    });
+    await ui.act("collecting-confirm-stop");
+    expect(ui.get("collecting-failure").props.title).toContain("changed. Review them");
+    expect(commands()).toEqual([]);
+    library.on("DELETE", `/admin/devices/${HERE}`, {});
+    await ui.act("collecting-confirm-stop");
+    expect(forgotten().at(-1)).toMatchObject({ impactFingerprint: "v2" });
+  });
+
+  it("starts from here", async () => {
+    await collecting({ ...joinedState, collecting: false });
+    await ui.act("collecting-start");
+    expect(commands()).toEqual([{ command: "setCollecting", params: { collect: true } }]);
+  });
+
+  it("says when starting failed", async () => {
+    await collecting({ ...joinedState, collecting: false });
+    lifecycle.answers.set("setCollecting", () => {
+      throw new Error("socket closed");
+    });
+    await ui.act("collecting-start");
+    expect(ui.get("collecting-failure").props.title).toBe(
+      "This computer couldn’t start collecting. Try again.",
+    );
+  });
+});

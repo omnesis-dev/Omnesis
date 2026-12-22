@@ -23,6 +23,7 @@ import {
   readOrCreateScopedGatewayKey,
 } from "./gateway-secret-storage.js";
 import { isJoinedPrivateFileError } from "./private-file-errors.js";
+import { issueSelfSignedCertificate } from "./self-signed-certificate.js";
 import { publicKeyFingerprint } from "./gateway-key-auth.js";
 import { bindingOrigin, validateCertificateDates } from "./gateway-binding.js";
 import { readPrivateInput, identityArtifactPresent } from "./private-inputs.js";
@@ -95,8 +96,6 @@ export async function ensureAcmeBootstrap(options: {
     throw new Error("ACME requires one DNS hostname");
   const secretFileOptions =
     options.secretFileOptions ?? gatewayCredentialOptions(options.configDir);
-  if (secretFileOptions && process.platform === "win32")
-    throw new Error("Managed ACME key input requires a supported private pipe adapter");
   const key = await privateKey(
     options.privateKeyFile,
     options.certificateFile,
@@ -159,7 +158,15 @@ export async function ensureAcmeBootstrap(options: {
       "-addext",
       "basicConstraints=critical,CA:FALSE",
     ];
-    if (secretFileOptions) {
+    if (secretFileOptions && process.platform === "win32") {
+      const certificate = issueSelfSignedCertificate({
+        key: createPrivateKey(key),
+        commonName: hostname,
+        dnsNames: [hostname],
+        days: 7,
+      });
+      await writeFile(temporary, certificate, { mode: 0o600, flag: "wx" });
+    } else if (secretFileOptions) {
       // Public metadata only: req's configuration works across OS OpenSSL/LibreSSL
       // variants without requiring their optional -addext argument support.
       await writeFile(

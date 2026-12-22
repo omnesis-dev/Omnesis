@@ -131,8 +131,8 @@ export class ChecklistReadiness extends Model implements Readiness {
         return this.#computer.openAtLogin === false
           ? {
               state: "attention",
-              title: "Turn on Open at Login",
-              detail: "Omnesis then keeps working after a restart, without you opening it.",
+              title: "Open Omnesis when you sign in",
+              detail: "Off. Omnesis stops after a restart until you open it.",
             }
           : READY;
       case "power":
@@ -182,7 +182,9 @@ export class ChecklistReadiness extends Model implements Readiness {
     if (!sources || !devices) return CHECKING;
     const local = api.connection.collectorDeviceId;
     if (sources.length === 0) return READY;
-    if (local === undefined || !health.loaded || health.failed) return CHECKING;
+    // Without a collector of its own this computer has no source to check.
+    if (local === undefined) return READY;
+    if (!health.loaded || health.failed) return CHECKING;
     const own = this.#own(local).flatMap((source) => {
       const report = health.get(source.id);
       const alone = policyOf(app, source).members.length === 1;
@@ -210,11 +212,12 @@ export class ChecklistReadiness extends Model implements Readiness {
     if (usesLibraryOnly(state)) return READY;
     if (!sources || !devices) return CHECKING;
     const local = api.connection.collectorDeviceId;
-    if (local === undefined) return sources.length === 0 ? READY : CHECKING;
-    if (this.#own(local).length === 0) return READY;
+    if (local === undefined ? sources.length === 0 : this.#own(local).length === 0) return READY;
     const device = devices.find(({ id }) => id === local);
-    const refused = !device || device.revokedAt != null || device.needsPairing === true;
-    if (!refused && device.online !== false) {
+    // Its collector gets an identity soon after it starts, so a missing one gets the same moment.
+    const refused =
+      local !== undefined && (!device || device.revokedAt != null || device.needsPairing === true);
+    if (device && !refused && device.online !== false) {
       this.#offlineSince = undefined;
       return READY;
     }
@@ -237,7 +240,7 @@ export class ChecklistReadiness extends Model implements Readiness {
   #checking(id: RequirementId): string {
     switch (id) {
       case "startup":
-        return "Checking Open at Login…";
+        return "Checking what opens when you sign in…";
       case "power":
         return "Checking sleep settings…";
       case "storage":

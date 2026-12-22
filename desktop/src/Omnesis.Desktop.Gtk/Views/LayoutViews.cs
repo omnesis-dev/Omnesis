@@ -16,14 +16,14 @@ internal sealed class GroupView : GtkView<GroupProps>
     private readonly BusyMark busy = new();
     private readonly ListSlot children = new(12);
     private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 6));
+    private readonly Gtk.Box suffix = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
 
     public GroupView()
     {
-        Gtk.Box suffix = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
         suffix.Append(busy.Widget);
         suffix.Append(actions.Box);
-        group.SetHeaderSuffix(suffix);
         group.Add(children.Box);
+        actions.Changed += ShowHeader;
     }
 
     public override Gtk.Widget Widget => group;
@@ -33,6 +33,14 @@ internal sealed class GroupView : GtkView<GroupProps>
         group.SetTitle(Markup.Escape(props.Title ?? ""));
         group.SetDescription(props.Description is null ? null : Markup.Escape(props.Description));
         busy.Show(props.Busy == true);
+        ShowHeader();
+    }
+
+    /// <summary>A header with anything at its end takes a line of its own, even when that is empty.</summary>
+    private void ShowHeader()
+    {
+        bool wanted = busy.Widget.GetVisible() || actions.Children.Count > 0;
+        if (wanted != (suffix.GetParent() is not null)) group.SetHeaderSuffix(wanted ? suffix : null);
     }
 
     protected override ISlot Slot(string name) => name switch
@@ -188,6 +196,7 @@ internal sealed class SidePane
     private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
     private readonly Gtk.Button close = Gtk.Button.NewFromIconName("window-close-symbolic");
     private readonly Gtk.ToggleButton open = Gtk.ToggleButton.New();
+    private readonly Adw.ToolbarView reading = Adw.ToolbarView.New();
     private PageView? page;
     private bool updating;
 
@@ -199,6 +208,7 @@ internal sealed class SidePane
         close.OnClicked += (_, _) => Widget.SetShowSidebar(false);
         header.SetShowStartTitleButtons(false);
         header.SetShowEndTitleButtons(false);
+        header.SetShowBackButton(false);
         header.SetTitleWidget(title);
         header.PackEnd(close);
         side.AddCssClass("omn-side-pane");
@@ -212,7 +222,8 @@ internal sealed class SidePane
         Widget.SetSidebarPosition(Gtk.PackType.End);
         Widget.SetMinSidebarWidth(280);
         Widget.SetMaxSidebarWidth(400);
-        Widget.SetContent(content);
+        reading.SetContent(content);
+        Widget.SetContent(reading);
         Widget.SetSidebar(view);
         Widget.OnNotify += (_, change) =>
         {
@@ -226,6 +237,8 @@ internal sealed class SidePane
             if (page is not null) return;
             page = kit.Pages.Find(candidate => Widget.IsAncestor(candidate.Page));
             page?.AddButton(open);
+            // The page's footer belongs to what is read, not to the pane beside it.
+            page?.PutFooterIn(reading);
         };
     }
 
@@ -245,7 +258,11 @@ internal sealed class SidePane
         updating = false;
     }
 
-    public void Leave() => page?.RemoveButton(open);
+    public void Leave()
+    {
+        page?.RemoveButton(open);
+        page?.PutFooterIn(null);
+    }
 
 #if AUTOMATION
     public IEnumerable<AutomationPart> Parts() =>
@@ -333,7 +350,7 @@ internal sealed class TileView : GtkView<TileProps>
     public TileView(TileEvents events, Kit kit)
     {
         this.events = events;
-        icon = new IconImage(kit.Assets, kit.Appearance, 24, 40);
+        icon = new IconImage(kit.Assets, kit.Appearance, 24, 40, alwaysBadge: true);
         AtEnd(icon.Dispose);
         content.AddCssClass("omn-tile");
         surface = new Surface(content, events.Activate);
@@ -353,6 +370,7 @@ internal sealed class TileView : GtkView<TileProps>
         {
             label.SetWrap(true);
             label.SetWrapMode(Pango.WrapMode.WordChar);
+            label.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
             label.SetLines(2);
             label.SetEllipsize(Pango.EllipsizeMode.End);
         }
@@ -376,14 +394,14 @@ internal sealed class TileView : GtkView<TileProps>
     {
         bool centred = props.Square == true;
         Gtk.Align across = centred ? Gtk.Align.Center : Gtk.Align.Start;
-                foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
+        foreach (Gtk.Widget part in new Gtk.Widget[] { icon.Widget, title, detail, marks }) part.SetHalign(across);
         foreach (Gtk.Label label in new[] { title, detail })
         {
             label.SetJustify(centred ? Gtk.Justification.Center : Gtk.Justification.Left);
             label.SetXalign(centred ? 0.5f : 0);
         }
 
-        if (changes.Has(nameof(TileProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         title.SetText(props.Title);
         detail.SetVisible(props.Detail is not null);
         detail.SetText(props.Detail ?? "");

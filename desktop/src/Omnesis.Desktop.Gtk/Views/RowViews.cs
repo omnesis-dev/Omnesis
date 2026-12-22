@@ -21,7 +21,6 @@ internal sealed class RowSuffix
     public RowSuffix(Action<string>? menu = null)
     {
         value.AddCssClass("dim-label");
-        value.SetEllipsize(Pango.EllipsizeMode.End);
         value.SetMaxWidthChars(32);
         value.SetXalign(1);
         arrow.AddCssClass("dim-label");
@@ -55,6 +54,8 @@ internal sealed class RowSuffix
         status.Show(state);
         value.SetVisible(valueText is not null);
         value.SetText(valueText ?? "");
+        // A date or a number says nothing when it is cut.
+        value.SetEllipsize(valueText is { Length: > 16 } ? Pango.EllipsizeMode.End : Pango.EllipsizeMode.None);
         value.SetTooltipText(valueText is { Length: > 32 } ? valueText : null);
         busy.Show(working);
         arrow.SetVisible(arrowName is not null && !working);
@@ -100,7 +101,7 @@ internal sealed class RowView : GtkView<RowProps>
     {
         shown = props;
         row.SetTitle(Markup.Escape(props.Title));
-        if (changes.Has(nameof(RowProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         row.SetSubtitleLines(props.MaxLines ?? 0);
         ShowSubtitle();
         row.SetSensitive(props.Disabled != true);
@@ -199,7 +200,7 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
     {
         row.SetTitle(Markup.Escape(props.Title));
         row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
-        if (changes.Has(nameof(ExpanderProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         suffix.Show(null, props.Status, props.Value, working: false, arrowName: null);
         updating = true;
         if (row.GetExpanded() != props.Expanded) row.SetExpanded(props.Expanded);
@@ -265,7 +266,7 @@ internal sealed class SwitchRowView : GtkView<SwitchRowProps>
     {
         row.SetTitle(Markup.Escape(props.Title));
         row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
-        if (changes.Has(nameof(SwitchRowProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         row.SetSensitive(props.Disabled != true);
         busy.Show(props.Busy == true);
         updating = true;
@@ -304,7 +305,7 @@ internal sealed class CheckRowView : GtkView<CheckRowProps>
         row.SetTitle(Markup.Escape(props.Title));
         row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
         check.SetAccessibleLabel(props.Title);
-        if (changes.Has(nameof(CheckRowProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         row.SetSensitive(props.Disabled != true);
         updating = true;
         if (check.GetActive() != props.Value) check.SetActive(props.Value);
@@ -402,7 +403,7 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
         shown = props;
         row.SetTitle(Markup.Escape(props.Title));
         row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
-        if (changes.Has(nameof(SelectRowProps.Icon))) icon.Show(props.Icon);
+        icon.Show(props.Icon);
         string? chosen = props.Options.FirstOrDefault(option => option.Value == props.Value)?.Title;
         value.SetText(chosen ?? props.Placeholder ?? "");
         value.SetClass("dim-label", chosen is null);
@@ -621,12 +622,11 @@ internal sealed class SliderRowView : GtkView<SliderRowProps>
     private bool held;
     private bool updating;
 
-    public SliderRowView(SliderRowEvents events)
+    public SliderRowView(SliderRowEvents events, Kit kit)
     {
         this.events = events;
         value.AddCssClass("dim-label");
         value.AddCssClass("numeric");
-        scale.SetSizeRequest(200, -1);
         scale.SetValign(Gtk.Align.Center);
         scale.SetDrawValue(false);
         scale.OnValueChanged += (_, _) => Change();
@@ -648,6 +648,12 @@ internal sealed class SliderRowView : GtkView<SliderRowProps>
         scale.AddController(pointer);
         row.AddSuffix(value);
         row.AddSuffix(scale);
+
+        // The words beside it need the room more in a narrow window.
+        void Follow() => scale.SetSizeRequest(kit.Narrow ? 110 : 200, -1);
+        kit.ShapeChanged += Follow;
+        AtEnd(() => kit.ShapeChanged -= Follow);
+        Follow();
         AtEnd(() => pending?.Invoke());
     }
 

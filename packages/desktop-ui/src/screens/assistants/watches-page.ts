@@ -35,7 +35,9 @@ const REFRESH_MS = 15_000;
 const PAGE = 25;
 const MOST = 200;
 
-type AnyWatch = WatchItem | WatchDetail;
+/** What any reading of a watch says; the pages show it until they have read the rest. */
+type AnyWatch = Pick<WatchItem | WatchDetail, "id" | "name" | "status"> &
+  Partial<WatchItem | WatchDetail>;
 
 const iconFor = (app: App, watch: AnyWatch): Icon => {
   const keeper = keeperOf(watch);
@@ -173,6 +175,10 @@ export class WatchesScreen extends Screen implements ShowsRequests {
     });
   };
 }
+
+/** Opens a watch that another page only names; the page reads the rest. */
+export const openWatch = (app: App, id: string, name = "Watch"): void =>
+  app.nav.push(new WatchScreen(app, { id, name, status: "unread" }));
 
 /** One watch: what it looks for, what it caught, and where its matches go. */
 export class WatchScreen extends Screen {

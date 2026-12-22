@@ -168,7 +168,7 @@ jobs:
       # Keychain. These operations run only in the networkless account container.
       - name: Pair Desktop with the installed gateway and collector in both directions
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
-        run: exec node scripts/desktop/test-account-container.mjs --headless-peer "$RUNNER_TEMP/installed"
+        run: exec node scripts/desktop/test-account-container.mjs --system linux --headless-peer "$RUNNER_TEMP/installed"
       - name: Switch every installation pair with a live gateway and collector
         run: |
           # The matrix retains several separate installations on the same host.

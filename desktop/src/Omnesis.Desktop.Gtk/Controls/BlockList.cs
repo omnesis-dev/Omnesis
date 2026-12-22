@@ -220,7 +220,8 @@ internal sealed class BlockList : IDisposable
     private sealed class TableBlock : BlockWidget
     {
         private readonly Func<SpanLabel> newLabel;
-        private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
+        private const int NarrowestCell = 10;
+        private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
         private readonly Gtk.Grid grid = Gtk.Grid.New();
         private readonly Dictionary<(int Row, int Column), SpanLabel> cells = [];
 
@@ -229,12 +230,14 @@ internal sealed class BlockList : IDisposable
         {
             this.newLabel = newLabel;
             grid.AddCssClass("omn-rich-table");
+            Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
             scroller.SetPolicy(Gtk.PolicyType.Automatic, Gtk.PolicyType.Never);
-            scroller.SetPropagateNaturalHeight(true);
             scroller.SetChild(grid);
+            box.Append(scroller);
+            new SidewaysLayout(grid).Attach(box);
         }
 
-        public override Gtk.Widget Widget => scroller;
+        public override Gtk.Widget Widget => box;
 
         public override bool TryShow(Block block)
         {
@@ -252,7 +255,9 @@ internal sealed class BlockList : IDisposable
                         grid.Attach(cell.Label, column, row, 1, 1);
                     }
 
-                    cell.Show(rows[row].Cells[column]);
+                    IReadOnlyList<Span> spans = rows[row].Cells[column];
+                    cell.Label.SetWidthChars(Math.Min(NarrowestCell, Markup.PlainText(spans).Length));
+                    cell.Show(spans);
                 }
             }
 

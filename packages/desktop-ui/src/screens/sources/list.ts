@@ -142,7 +142,7 @@ export class SourcesScreen extends Screen {
             { title: "Pick one to start" },
             ui.grid(
               { minTileWidth: TILE_WIDTH },
-              first.map((choice) => choiceTile(app, choice, "sources-start-")),
+              first.map((choice) => choiceTile(app, choice, `sources-start-${choice.id}`)),
             ),
           ),
       this.#more(),

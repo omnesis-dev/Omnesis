@@ -19,7 +19,7 @@ internal static class Symbols
         SymbolName.Ask => "omnesis-ask-symbolic",
         SymbolName.Assistants => "omnesis-assistants-symbolic",
         SymbolName.Attach => "mail-attachment-symbolic",
-        SymbolName.Audit => "omnesis-audit-symbolic",
+        SymbolName.Audit => "omnesis-shield-symbolic",
         SymbolName.Back => "go-previous-symbolic",
         SymbolName.Backup => "omnesis-backup-symbolic",
         SymbolName.Browser => "web-browser-symbolic",
@@ -27,7 +27,7 @@ internal static class Symbols
         SymbolName.Camera => "camera-photo-symbolic",
         SymbolName.Chat => "omnesis-answer-symbolic",
         SymbolName.Check => "object-select-symbolic",
-        SymbolName.Checklist => "omnesis-audit-symbolic",
+        SymbolName.Checklist => "omnesis-checklist-symbolic",
         SymbolName.ChevronDown => "pan-down-symbolic",
         SymbolName.ChevronRight => "go-next-symbolic",
         SymbolName.Clock => "document-open-recent-symbolic",
@@ -69,7 +69,7 @@ internal static class Symbols
         SymbolName.Model => "omnesis-model-symbolic",
         SymbolName.More => "view-more-symbolic",
         SymbolName.Move => "omnesis-move-symbolic",
-        SymbolName.Network => "network-workgroup-symbolic",
+        SymbolName.Network => "network-wired-symbolic",
         SymbolName.Note => "omnesis-note-symbolic",
         SymbolName.Notification => "preferences-system-notifications-symbolic",
         SymbolName.Off => "omnesis-off-symbolic",
@@ -175,6 +175,18 @@ internal static class Tones
         }
 
         if (chosen is not null) widget.AddCssClass(chosen);
+    }
+
+    /// <summary>Shows the whole text in a tooltip, but only while the label has no room for it.</summary>
+    public static void TellWhenCut(this Gtk.Label label)
+    {
+        label.SetHasTooltip(true);
+        label.OnQueryTooltip += (_, asked) =>
+        {
+            if (!label.GetLayout().IsEllipsized()) return false;
+            asked.Tooltip.SetText(label.GetText());
+            return true;
+        };
     }
 
     public static void SetClass(this Gtk.Widget widget, string name, bool present)

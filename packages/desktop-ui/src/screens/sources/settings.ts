@@ -276,7 +276,7 @@ export class SettingsEditor extends Model {
         title: origin,
         subtitle: draft ? effect(field) : undefined,
         trailing: ui.button({
-          name: `source-setting-${draft ? "undo" : "reset"}-${key}`,
+          name: draft ? `source-setting-undo-${key}` : `source-setting-reset-${key}`,
           title: draft ? "Undo" : "Use the usual value",
           style: "link",
           disabled: this.#saving,

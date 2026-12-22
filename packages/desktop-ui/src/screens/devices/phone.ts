@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { expiry, pairingTrouble, pairingWait } from "./code-card.js";
 import { kindTitle } from "./kinds.js";
 import { DevicePairing } from "./pairing.js";
+import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
 import type { DeviceRow } from "../../library/library.js";
 
@@ -18,15 +18,13 @@ const stores: { readonly [kind: string]: { readonly name: string; readonly url: 
 };
 
 /** Connects a phone, or one the owner had before, with a code it scans. */
-export class PhonePairingScreen extends Screen {
-  readonly #app: App;
+export class PhonePairingScreen extends DeviceScreen {
   readonly #kind: string;
   readonly #repairs: DeviceRow | undefined;
   readonly #pairing: DevicePairing;
 
   constructor(app: App, kind: string, repairs?: DeviceRow) {
-    super();
-    this.#app = app;
+    super(app);
     this.#kind = kind;
     this.#repairs = repairs;
     this.#pairing = this.adopt(new DevicePairing(app, { kind, repairs, scanned: true }));
@@ -45,6 +43,7 @@ export class PhonePairingScreen extends Screen {
             : `Connect your ${phone}`,
         width: "reading",
       },
+      this.waiting(),
       joined ? this.#connected() : this.#code(phone),
     );
   }
@@ -60,13 +59,13 @@ export class PhonePairingScreen extends Screen {
         title: "Done",
         style: "suggested",
         isDefault: true,
-        onActivate: () => this.#app.nav.leave(this),
+        onActivate: () => this.app.nav.leave(this),
       }),
     });
   }
 
   #code(phone: string): Children {
-    const app = this.#app;
+    const app = this.app;
     const pairing = this.#pairing;
     const store = stores[this.#kind]!;
     const { code } = pairing;

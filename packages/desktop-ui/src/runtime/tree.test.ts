@@ -101,6 +101,17 @@ describe("Tree", () => {
     expect(tree.render(rows("c", "a", "b"))).toEqual([{ op: "move", node: 4, index: 0 }]);
   });
 
+  it("renames a node that stays", () => {
+    const tree = new Tree();
+    tree.render(ui.page({ key: "setup", name: "first", title: "Setup" }));
+    expect(tree.render(ui.page({ key: "setup", name: "second", title: "Setup" }))).toEqual([
+      { op: "update", node: 1, name: "second" },
+    ]);
+    expect(tree.render(ui.page({ key: "setup", title: "Setup" }))).toEqual([
+      { op: "update", node: 1, name: null },
+    ]);
+  });
+
   it("replaces a child whose kind changed", () => {
     const tree = new Tree();
     tree.render(ui.group({}, ui.skeleton({ shape: "rows" })));

@@ -104,7 +104,10 @@ export class HeldAnswerScreen extends RequestScreen<"answer"> {
             tone: "secondary",
           }),
         detail.status === "pending"
-          ? this.buttons("held-answer", { approve: "Approve", deny: "Deny" })
+          ? this.buttons({
+              approve: { name: "held-answer-approve", title: "Approve" },
+              deny: { name: "held-answer-deny", title: "Deny" },
+            })
           : this.answered(),
       ],
     );
@@ -125,7 +128,9 @@ export function citationRow(app: App, citation: Citation, index: number): UiNode
 }
 
 /** Shows where a link leads beside its words, since the assistant receives the address too. */
-function revealLinks(blocks: ReturnType<typeof markdownBlocks>): ReturnType<typeof markdownBlocks> {
+export function revealLinks(
+  blocks: ReturnType<typeof markdownBlocks>,
+): ReturnType<typeof markdownBlocks> {
   type Spans = NonNullable<(typeof blocks)[number]["spans"]>;
   const reveal = (spans: Spans): Spans =>
     spans.flatMap(({ link, ...span }) =>

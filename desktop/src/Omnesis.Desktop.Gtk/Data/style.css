@@ -101,7 +101,7 @@ modelbutton.omn-destructive-item {
 }
 
 .omn-section-header {
-  padding: 6px 12px 0 18px;
+  padding: 6px 12px 0 14px;
 }
 
 .omn-section-search {
@@ -118,6 +118,14 @@ modelbutton.omn-destructive-item {
   min-height: 32px;
   padding-bottom: 0;
   padding-top: 0;
+}
+
+.omn-conversation:not(:selected) label {
+  color: alpha(currentColor, 0.75);
+}
+
+.omn-section-children > label {
+  padding: 6px 14px;
 }
 
 .omn-conversation menubutton > button {
@@ -156,7 +164,7 @@ row:focus-within .omn-on-hover,
 }
 
 .omn-page-footer {
-  padding: 0 18px 18px;
+  padding: 12px 18px 18px;
 }
 
 .omn-side-pane {
@@ -167,8 +175,14 @@ row:focus-within .omn-on-hover,
   padding: 24px 18px;
 }
 
-.omn-mark {
-  color: @omnesis_blue;
+/* The one page with a colour of its own: a glow behind the mark. */
+.omn-glow {
+  background-image: radial-gradient(
+    ellipse 60% 55% at 50% 45%,
+    alpha(@omnesis_blue, 0.16),
+    alpha(@omnesis_blue, 0.05) 60%,
+    transparent
+  );
 }
 
 .omn-dialog {
@@ -206,6 +220,16 @@ button.omn-surface:active {
 
 .omn-card-padding {
   padding: 16px;
+}
+
+/* A card is already a surface: what is written in it needs no second one. */
+.omn-card-padding list.boxed-list {
+  background: none;
+  box-shadow: none;
+}
+
+.omn-card-padding .omn-paragraph-row {
+  padding: 0;
 }
 
 .card.omn-chosen {
@@ -268,15 +292,11 @@ row.omn-holder {
 
 .omn-icon-badge {
   background: alpha(currentColor, 0.08);
-  border-radius: 8px;
-  min-height: 32px;
-  min-width: 32px;
+  border-radius: 7px;
 }
 
 .omn-icon-badge-large {
   border-radius: 14px;
-  min-height: 64px;
-  min-width: 64px;
 }
 
 .omn-badge {
@@ -348,6 +368,7 @@ row.omn-text-row > box > box.header {
 
 /* The row places its placeholder where its title rests, on top of the title that made way. */
 row.omn-text-row text > placeholder {
+  color: alpha(currentColor, 0.55);
   transform: translateY(8px);
 }
 
@@ -361,6 +382,12 @@ row.omn-text-row > box > box.header > .suffixes {
 
 .omn-paragraph-row {
   padding: 10px 12px;
+}
+
+/* Text to read can be selected, but nothing can be typed at a cursor in it. */
+label,
+textview.omn-paragraph > text {
+  caret-color: transparent;
 }
 
 textview.omn-paragraph,
@@ -801,6 +828,20 @@ textview.omn-composer-text > text {
 .omn-composer-text,
 .omn-composer overlay > label {
   padding: 7px 8px;
+}
+
+/* A line and its padding always show, however little room the window has. */
+.omn-composer scrolledwindow {
+  min-height: 2.5em;
+}
+
+/* One line is enough until there is more to write; a long handle would keep it taller. */
+.omn-composer scrollbar slider {
+  min-height: 12px;
+}
+
+.omn-landing .omn-composer-text {
+  min-height: 48px;
 }
 
 .omn-composer-recording {
