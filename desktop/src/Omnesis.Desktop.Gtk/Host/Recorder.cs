@@ -43,6 +43,21 @@ internal sealed class Recorder(Action<double> level, Action<string> failed)
         return await result;
     }
 
+    /// <summary>Ends a recording nobody asks for any more, and keeps nothing of it.</summary>
+    public async Task Discard()
+    {
+        if (process is null) return;
+        try
+        {
+            File.Delete(await Stop());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The scratch folder is removed with whatever is left in it.
+            Console.Error.WriteLine(error.Message);
+        }
+    }
+
     private static Process? StartTool()
     {
         foreach ((string program, string[] arguments) in Tools)

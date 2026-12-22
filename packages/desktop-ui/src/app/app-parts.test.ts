@@ -24,6 +24,17 @@ describe("preferences", () => {
     if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
   });
 
+  it("keeps a choice until the end when it cannot be saved", () => {
+    const failures: unknown[] = [];
+    writeFileSync(join(folder, "taken"), "");
+    const preferences = new Preferences(join(folder, "taken", "window.json"), (error) =>
+      failures.push(error),
+    );
+    preferences.set("theme", "dark");
+    expect(preferences.get("theme", theme, "system")).toBe("dark");
+    expect(failures).toHaveLength(1);
+  });
+
   it("falls back when the file or one choice is damaged", () => {
     const path = join(folder, "window.json");
     writeFileSync(path, "{");

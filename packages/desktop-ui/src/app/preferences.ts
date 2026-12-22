@@ -14,12 +14,14 @@ const values = z.record(z.string(), z.unknown());
  */
 export class Preferences extends Model {
   readonly #path: string | undefined;
+  readonly #onError: (error: unknown) => void;
   #values: Record<string, unknown>;
 
   /** Without a path the choices last as long as the application runs. */
-  constructor(path?: string) {
+  constructor(path?: string, onError: (error: unknown) => void = () => {}) {
     super();
     this.#path = path;
+    this.#onError = onError;
     this.#values = path === undefined ? {} : read(path);
   }
 
@@ -28,14 +30,19 @@ export class Preferences extends Model {
     return saved.success ? saved.data : fallback;
   }
 
+  /** A choice that cannot be saved still holds until the application closes. */
   set(name: string, value: unknown): void {
     this.#values = { ...this.#values, [name]: value };
     this.changed();
     if (this.#path === undefined) return;
-    mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
-    const next = `${this.#path}.${process.pid}`;
-    writeFileSync(next, JSON.stringify(this.#values), { mode: 0o600 });
-    renameSync(next, this.#path);
+    try {
+      mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
+      const next = `${this.#path}.${process.pid}`;
+      writeFileSync(next, JSON.stringify(this.#values), { mode: 0o600 });
+      renameSync(next, this.#path);
+    } catch (error) {
+      this.#onError(error);
+    }
   }
 }
 

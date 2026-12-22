@@ -78,10 +78,19 @@ export function macosControls(source) {
   return found;
 }
 
-/** Every text in TypeScript that could name a control, in the same form. */
+/** Where a text in TypeScript is a value and never the name of a control. */
+const VALUE =
+  /(?:\bcase |[!=]== |\bfrom |\bimport |\b(?:gap|icon|kind|mode|phase|size|status|style|symbol|tone|type|width): )$/;
+
+/**
+ * Every text in TypeScript that could name a control, in the same form. Names also reach a control
+ * through the functions that draw it, so not only those written beside `name:` count.
+ */
 export function sharedNames(source) {
   const found = new Set();
-  for (const [, , text] of source.matchAll(/(["'])([a-z0-9-]+)\1/g)) found.add(text);
+  for (const { 2: text, index } of source.matchAll(/(["'])([a-z0-9-]+)\1/g)) {
+    if (!VALUE.test(source.slice(Math.max(0, index - 16), index))) found.add(text);
+  }
   for (const [, text, end] of source.matchAll(/`([a-z0-9-]+)(`|\$\{)/g)) {
     found.add(end === "`" ? text : `${text}*`);
   }

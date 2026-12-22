@@ -55,6 +55,8 @@ export type ToApplication =
       /** Base64. */
       readonly data: string;
     }
+  /** Images nothing draws any more. One that is needed again is sent again. */
+  | { readonly type: "release"; readonly ids: readonly string[] }
   | {
       readonly type: "host";
       readonly call: number;

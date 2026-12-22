@@ -32,8 +32,11 @@ export class RestoreScreen extends Screen {
       }),
     );
     flow.onReplacing = () => app.takeOver(this);
-    // Leaving the page drops the imported copy. A library being replaced keeps the page instead.
-    this.own(() => void flow.cancel());
+    // Leaving the page drops the imported copy. A library being replaced keeps the page, and one
+    // that is being replaced as the application closes is left to finish or to be recovered.
+    this.own(() => {
+      if (!flow.holdsLibrary) void flow.cancel();
+    });
   }
 
   override shown(): void {

@@ -14,10 +14,24 @@ internal static class Folders
     public static string NewScratch()
     {
         string? runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
-        string parent = Directory.Exists(runtime) ? runtime : Path.GetTempPath();
-        string folder = Path.Combine(parent, $"omnesis-desktop-{Environment.ProcessId}");
-        Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return folder;
+        // The runtime folder is this user's own. Anybody can write to the temporary one, so there the name is made up
+        // and the folder is certain to be new.
+        if (!Directory.Exists(runtime)) return Directory.CreateTempSubdirectory("omnesis-desktop-").FullName;
+        string folder = Path.Combine(runtime, $"omnesis-desktop-{Guid.NewGuid():n}");
+        return Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+    }
+
+    /// <summary>Removes a scratch folder. What cannot be removed must not keep the application from ending.</summary>
+    public static void Remove(string scratch)
+    {
+        try
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(error.Message);
+        }
     }
 
     private static string Base(string variable, string fallback)

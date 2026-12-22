@@ -96,6 +96,8 @@ internal sealed class PageView : GtkView<PageProps>
 
     // The style sheet leaves this much on both sides together.
     private const int Margins = 36;
+
+    private const int ActionGap = 6;
     private readonly Kit kit;
     private readonly Gtk.Overlay layers = Gtk.Overlay.New();
     private readonly Adw.ToolbarView view = Adw.ToolbarView.New();
@@ -115,7 +117,11 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly BoxSlot actions;
     private readonly BoxSlot banner;
     private readonly BoxSlot footer;
-    private Adw.ToolbarView footerPlace;
+
+    // What is below a page stands in its column: the bottom bars of a toolbar view are given the height of a
+    // single line, however many they need at the width of the page.
+    private readonly Gtk.Box stage = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+    private Gtk.Box footerPlace;
     private GtkView? landed;
     private LandingGround? ground;
     private bool? scrolls;
@@ -134,19 +140,20 @@ internal sealed class PageView : GtkView<PageProps>
 
         banner = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0)) { Placing = child => (child as StatusCardView)?.BecomeStrip() };
         view.AddTopBar(banner.Box);
-        actions = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, 6)) { Placing = _ => kit.AfterPatch(PlaceActions) };
+        actions = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap)) { Placing = _ => kit.AfterPatch(PlaceActions) };
         header.PackEnd(menu);
         header.PackEnd(actions.Box);
         lowerActions.AddCssClass("toolbar");
-        lowerActions.SetHalign(Gtk.Align.Center);
         lowerActions.SetVisible(false);
 
         footer = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
         footer.Box.AddCssClass("omn-page-footer");
         footerClamp.SetChild(footer.Box);
-        footerPlace = view;
-        view.AddBottomBar(footerClamp);
-        view.AddBottomBar(lowerActions);
+        footerPlace = stage;
+        body.SetVexpand(true);
+        stage.Append(body);
+        stage.Append(footerClamp);
+        stage.Append(lowerActions);
 
         subtitle.SetWrap(true);
         subtitle.SetWrapMode(Pango.WrapMode.WordChar);
@@ -160,7 +167,7 @@ internal sealed class PageView : GtkView<PageProps>
         column.Append(children.Box);
         children.Box.SetVexpand(true);
         children.Changed += FillHeight;
-        view.SetContent(body);
+        view.SetContent(stage);
 
         new EdgeWatcher(() => scrolls != false && events.HasReachEnd, events.ReachEnd).Watch(scroller.GetVadjustment());
         scroller.SetPolicy(Gtk.PolicyType.Never, Gtk.PolicyType.Automatic);
@@ -179,13 +186,13 @@ internal sealed class PageView : GtkView<PageProps>
     public void RemoveButton(Gtk.Widget button) => header.Remove(button);
 
     /// <summary>Moves the footer below one part of the page, or back below all of it.</summary>
-    public void PutFooterIn(Adw.ToolbarView? part)
+    public void PutFooterIn(Gtk.Box? part)
     {
-        Adw.ToolbarView next = part ?? view;
+        Gtk.Box next = part ?? stage;
         if (footerPlace == next) return;
         Gtk.Widget? focused = Focus.Inside(footerClamp);
         footerPlace.Remove(footerClamp);
-        next.AddBottomBar(footerClamp);
+        next.InsertChildAfter(footerClamp, next.GetFirstChild());
         footerPlace = next;
         focused?.GrabFocus();
     }
@@ -300,11 +307,17 @@ internal sealed class PageView : GtkView<PageProps>
         if (lower)
         {
             header.Remove(actions.Box);
+            new WrapLayout(ActionGap, ActionGap) { Justify = 0.5 }.Attach(actions.Box);
+            actions.Box.SetHexpand(true);
             lowerActions.Append(actions.Box);
         }
         else
         {
             lowerActions.Remove(actions.Box);
+            actions.Box.SetHexpand(false);
+            Gtk.BoxLayout line = Gtk.BoxLayout.New(Gtk.Orientation.Horizontal);
+            line.SetSpacing(ActionGap);
+            actions.Box.SetLayoutManager(line);
             header.PackEnd(actions.Box);
         }
     }

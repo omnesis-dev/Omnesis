@@ -99,6 +99,15 @@ describe("requests as they arrive", () => {
     expect(ui.find("approvals-none")).toBeUndefined();
     expect(ui.find("approvals-failure")).toBeDefined();
   });
+
+  it("says so too when it could not learn what the library offers", async () => {
+    library.on("GET", "/status", () => {
+      throw refusal(500);
+    });
+    await open();
+    expect(ui.find("approvals-none")).toBeUndefined();
+    expect(ui.find("approvals-failure")).toBeDefined();
+  });
 });
 
 describe("a held answer", () => {
@@ -190,6 +199,12 @@ describe("a new device", () => {
     expect(ui.get("device-code").props.text).toBe("0417 92");
     await ui.act("device-request-approve");
     expect(decisions().map(({ body }) => body)).toEqual([{ requestId: "r1", approve: true }]);
+  });
+
+  it("does not approve a device that signed in differently than it was shown", async () => {
+    devices({ ...device, otherGoogleAccount: true });
+    await ui.act("device-request-approve");
+    expect(decisions()).toHaveLength(0);
   });
 
   it("does not approve a device whose code changed under the same request", async () => {

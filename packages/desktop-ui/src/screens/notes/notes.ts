@@ -64,7 +64,9 @@ export class NotesScreen extends Screen {
     this.#model = NotesModel.of(app);
     this.own(this.#model.subscribe(() => this.changed()));
     this.own(app.runtime.on("recordingLevel", (level) => this.#model.setLevel(level)));
-    this.own(app.runtime.on("recordingFailed", (reason) => this.#model.recordingFailed(reason)));
+    this.own(
+      app.runtime.on("recordingFailed", (reason) => void this.#model.recordingEnded(reason)),
+    );
     // A microphone never stays on behind the owner's back; what they said waits here for them.
     this.own(() => app.run(this.#model.stopRecording("keep")));
     this.every(TICK_MS, () => this.#tick());

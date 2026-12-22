@@ -36,6 +36,8 @@ export interface UiRuntimeOptions {
 type AppListener = (value: unknown) => void;
 
 const FRAME_MS = 16;
+/** How much of the pictures that can be loaded again the application keeps. */
+const PICTURE_BYTES = 64 * 1024 * 1024;
 const helloSchema = schemaFor(helloShape);
 
 /** What a request to the application ends with when the application goes first. */
@@ -54,7 +56,10 @@ export class UiRuntime {
     number,
     { resolve(value: unknown): void; reject(error: Error): void }
   >();
-  readonly #assets = new Map<string, string>();
+  readonly #assets = new Set<string>();
+  /** The sizes of the pictures that can be loaded again, the oldest first. */
+  readonly #pictures = new Map<string, number>();
+  #pictureBytes = 0;
   #nextCall = 1;
   #seen = 0;
   #scheduled = false;
@@ -83,6 +88,7 @@ export class UiRuntime {
         if (operations.length > 0) {
           this.#options.channel.send({ type: "patch", seen: this.#seen, operations });
         }
+        this.#releasePictures();
       } catch (error) {
         this.#options.onError(error);
       }
@@ -103,9 +109,8 @@ export class UiRuntime {
    * when the content never changes for it, such as an icon's address.
    */
   asset(mime: string, data: Uint8Array | string, id: string = randomUUID()): string {
-    const known = this.#assets.get(id);
-    if (known === undefined) {
-      this.#assets.set(id, mime);
+    if (!this.#assets.has(id)) {
+      this.#assets.add(id);
       this.#options.channel.send({
         type: "asset",
         id,
@@ -114,6 +119,14 @@ export class UiRuntime {
       });
     }
     return id;
+  }
+
+  /** An image that is dropped once many others were shown, and has to be sent again after that. */
+  picture(mime: string, data: Uint8Array, id: string): void {
+    if (this.#assets.has(id)) return;
+    this.asset(mime, data, id);
+    this.#pictures.set(id, data.length);
+    this.#pictureBytes += data.length;
   }
 
   hasAsset(id: string): boolean {
@@ -161,6 +174,21 @@ export class UiRuntime {
       pending.reject(new ApplicationClosedError());
     }
     this.#calls.clear();
+  }
+
+  #releasePictures(): void {
+    if (this.#pictureBytes <= PICTURE_BYTES) return;
+    const shown = this.#tree.strings();
+    const ids: string[] = [];
+    for (const [id, bytes] of this.#pictures) {
+      if (this.#pictureBytes <= PICTURE_BYTES) break;
+      if (shown.has(id)) continue;
+      ids.push(id);
+      this.#pictures.delete(id);
+      this.#assets.delete(id);
+      this.#pictureBytes -= bytes;
+    }
+    if (ids.length > 0) this.#options.channel.send({ type: "release", ids });
   }
 
   #settle(call: number) {

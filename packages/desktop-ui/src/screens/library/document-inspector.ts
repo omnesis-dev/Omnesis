@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { canOpen, openAddress } from "../../app/web-links.js";
+import { canFollow, canOpen, openAddress } from "../../app/web-links.js";
 import { friendlyDate, friendlyDay } from "../../app/friendly-date.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -353,7 +353,7 @@ function fileRow(state: InspectorState, file: DocumentFile, index: number): UiNo
     icon: { symbol: fileSymbol(listed?.mimeType ?? document?.mimeType) },
     ...(document
       ? { onActivate: () => openDocument(app, document.id) }
-      : canOpen(address)
+      : canFollow(address)
         ? { external: true, onActivate: () => app.run(openAddress(app, address)) }
         : {}),
   });
@@ -379,7 +379,7 @@ function outsideRow(state: InspectorState, link: Connection): UiNode {
   const { app } = state;
   const target = link.target ?? "";
   const isAddress = link.linkType === "" || link.linkType === "url";
-  const opens = isAddress && canOpen(target);
+  const opens = isAddress && canFollow(target);
   return ui.row({
     name: `document-outside-${link.key}`,
     title: target,

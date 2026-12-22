@@ -103,6 +103,7 @@ describe("timedSegments", () => {
       timedSegments([
         { text: " Hello there.", from: 0, to: 1_520 },
         { text: "  ", from: 1_520, to: 1_600 },
+        { text: " [BLANK_AUDIO]", from: 1_520, to: 1_600 },
         { text: "No timing." },
         { text: " Goodbye.", from: 1_600.4, to: 2_999.6 },
       ]),

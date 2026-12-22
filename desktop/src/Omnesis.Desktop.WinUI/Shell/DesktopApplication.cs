@@ -131,6 +131,9 @@ internal sealed class DesktopApplication(bool startsHidden)
             case Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs notification:
                 notifications.Answer(notification);
                 break;
+            case ILaunchActivatedEventArgs launch when again && launch.Arguments.Contains(Program.QuitArgument, StringComparison.Ordinal):
+                AskToQuit();
+                break;
             case ILaunchActivatedEventArgs launch when JumpList.CommandOf(launch.Arguments) is { } command:
                 Present();
                 Send(app => app.Command(command));
