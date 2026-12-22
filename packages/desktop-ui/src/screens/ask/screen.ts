@@ -207,6 +207,7 @@ export class AskScreen extends Screen {
     return ui.split(
       {
         key: `conversation-${chat.key}`,
+        name: "chat-panes",
         ratio: 0.66,
         secondaryTitle: "Sources",
         secondaryOpen: this.#sourcesOpen,

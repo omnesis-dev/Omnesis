@@ -187,6 +187,11 @@ internal sealed class PageView : WinView<PageProps>
 
     public override FrameworkElement Element => frame;
 
+#if AUTOMATION
+    /// <summary>The page in front stays that when a menu lies over its middle.</summary>
+    protected override bool IsVisible => frame is { IsLoaded: true, Visibility: Visibility.Visible };
+#endif
+
     /// <summary>Puts a button for a part of the page into its header.</summary>
     public void AddButton(Button button) => buttons.Children.Insert(0, button);
 

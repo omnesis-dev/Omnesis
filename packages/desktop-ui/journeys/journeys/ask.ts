@@ -20,6 +20,11 @@ export const askJourneys: readonly Journey[] = [
       await stage.click(sources);
       await stage.first("chat-document-");
       await stage.picture("sources");
+      // In a narrow window the sources lie over the conversation until they are closed.
+      const { nodes } = await stage.look();
+      const panes = nodes.find((node) => node.name === "chat-panes");
+      if (panes?.parts.some(({ id }) => id === "close"))
+        await stage.click("chat-panes", { part: "close" });
       await stage.click("chat-new");
       await stage.see("chat-empty-title");
       await stage.click(conversation);
