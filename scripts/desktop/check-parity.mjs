@@ -118,6 +118,45 @@ export function controlErrors(controls, macos, shared) {
   return errors;
 }
 
+const THEME = `${MACOS}OmnesisDesktop/DesktopTheme.swift`;
+const PALETTE = "desktop/palette.json";
+
+/** The palette of the macOS application: each colour's name with its light and dark value. */
+export function macosPalette(source) {
+  const colours = new Map();
+  const canvas = /lightCanvas: UInt32 = 0x(\w{6})[^]*?darkCanvas: UInt32 = 0x(\w{6})/.exec(source);
+  if (canvas) colours.set("canvas", [canvas[1], canvas[2]]);
+  const landing = /enum Landing \{[^}]*\}/.exec(source)?.[0] ?? "";
+  const read = (text, named) => {
+    for (const [, name, light, dark] of text.matchAll(
+      /static let (\w+) = adaptive\(0x(\w{6}), 0x(\w{6})\)/g,
+    )) {
+      colours.set(named(name), [light, dark]);
+    }
+  };
+  read(source.replace(landing, ""), (name) => name);
+  read(landing, (name) => `landing${name[0].toUpperCase()}${name.slice(1)}`);
+  return new Map(
+    [...colours].map(([name, values]) => [
+      name,
+      values.map((value) => `#${value.toUpperCase()}`).join(" / "),
+    ]),
+  );
+}
+
+/** The three applications wear the same colours. */
+export function paletteErrors(macos, palette) {
+  const shared = new Map(
+    Object.entries(palette).map(([name, { light, dark }]) => [name, `${light} / ${dark}`]),
+  );
+  return [...new Set([...macos.keys(), ...shared.keys()])]
+    .filter((name) => macos.get(name) !== shared.get(name))
+    .map(
+      (name) =>
+        `The colour "${name}" is ${macos.get(name) ?? "missing"} in ${THEME} and ${shared.get(name) ?? "missing"} in ${PALETTE}. Make them the same, then run npm run desktop:protocol.`,
+    );
+}
+
 export function noteErrors(map, notes) {
   return notes.flatMap(({ path, note }) => {
     const known = note.area === RENDERERS || Object.hasOwn(map.areas, note.area);
@@ -241,6 +280,9 @@ export function checkDesktopParity({ root = repository, base, release = false } 
     ...mapErrors(map, macosFiles),
     ...controlErrors(read(root, `${PARITY}controls.json`), macos, shared),
     ...noteErrors(map, notes),
+    ...(existsSync(join(root, THEME))
+      ? paletteErrors(macosPalette(readFileSync(join(root, THEME), "utf8")), read(root, PALETTE))
+      : []),
   ];
   if (base && hasMap(root, base)) {
     const changed = changedFiles(root, base);

@@ -14,6 +14,9 @@ whoever makes it finishes it everywhere, in the same pull request.
 - **A macOS control is missing.** Every `accessibilityIdentifier` in the macOS application is also the
   `name` of a node in `packages/desktop-ui`. `controls.json` lists the few that have another name, or
   none, with the reason.
+- **The colours differ.** `desktop/palette.json` holds the palette of the Linux and Windows
+  applications. Every colour in `DesktopTheme.swift` is in it with the same light and dark value.
+  `npm run desktop:protocol` then writes it for both native applications.
 - **A macOS file is in no area.** A new file is added to its area, or to `macosOnly` with the reason.
 
 A new node kind or property needs no rule here: the generated C# interfaces do not compile until both
