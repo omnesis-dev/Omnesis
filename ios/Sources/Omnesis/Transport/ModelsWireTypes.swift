@@ -285,6 +285,14 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
     /// (`"typed-decision"`), or nil when an ordinary model serves it. Absent on
     /// older gateways → nil.
     public let backendFamily: String?
+    /// Only gateways that support a default model advertise its role.
+    public let fallbackRole: String?
+
+    /// The effective model can match an explicit override, so use the saved assignment.
+    public func followsAgent(in overview: ModelsOverview) -> Bool {
+        fallbackRole == "agent" && overview.modelSettings[role]?.assignment == nil
+    }
+
     public var id: String {
         role
     }
@@ -302,7 +310,8 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         description: String,
         icon: String,
         section: String? = nil,
-        backendFamily: String? = nil
+        backendFamily: String? = nil,
+        fallbackRole: String? = nil
     ) {
         self.role = role
         self.title = title
@@ -310,6 +319,7 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         self.icon = icon
         self.section = section
         self.backendFamily = backendFamily
+        self.fallbackRole = fallbackRole
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -319,6 +329,7 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         case icon
         case section
         case backendFamily
+        case fallbackRole
     }
 
     public init(from decoder: Decoder) throws {
@@ -329,6 +340,7 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         icon = try values.decode(String.self, forKey: .icon)
         section = try values.decodeIfPresent(String.self, forKey: .section)
         backendFamily = try values.decodeIfPresent(String.self, forKey: .backendFamily)
+        fallbackRole = try values.decodeIfPresent(String.self, forKey: .fallbackRole)
     }
 }
 

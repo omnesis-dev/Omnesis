@@ -948,11 +948,9 @@ describe("REST Answer boundary — spawned replay gateway", () => {
   }, 120_000);
 
   // Last: it mutates the live assignment and restores it.
-  test("an install with no privacy reviewer assigned denies every unattended answer without consulting a model, and releases again the moment one is assigned", async () => {
-    const setReviewerAssignment = async (value: string | null): Promise<void> => {
+  test("an unresolved reviewer override denies unattended answers instead of falling back to Agent", async () => {
+    const setReviewerAssignment = async (value: string): Promise<void> => {
       const { config } = await harness.gatewayJson<{ config: GatewayConfig }>("/admin/config");
-      // An explicit null resolves to `{kind: "disabled"}`. A merge-PATCH
-      // cannot express it — RFC 7386 reads null as delete — so this is a PUT.
       config.inference = {
         ...config.inference,
         assignments: { ...config.inference?.assignments, "privacy-reviewer": value },
@@ -963,10 +961,10 @@ describe("REST Answer boundary — spawned replay gateway", () => {
       });
     };
 
-    await setReviewerAssignment(null);
+    await setReviewerAssignment("missing-backend/reviewer");
     // The config listener chain is fire-and-forget, so the PUT's 200 does not
     // imply the registry reloaded. `/admin/models` is the registry's own view.
-    await vi.waitFor(async () => expect((await reviewerAssignment()).kind).toBe("disabled"), {
+    await vi.waitFor(async () => expect((await reviewerAssignment()).kind).toBe("unresolved"), {
       timeout: 30_000,
       interval: 200,
     });

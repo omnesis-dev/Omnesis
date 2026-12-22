@@ -71,7 +71,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
       gatewayMode: "stable",
       universe: "default",
       agentBackend: "replay",
-      extraInference: { assignments: { "privacy-reviewer": "replay" } },
+      // The reviewer inherits the Agent backend and selects its own verdict cassettes.
     });
     await harness.start();
     // These answer cassettes cite synthetic Gmail messages through the real

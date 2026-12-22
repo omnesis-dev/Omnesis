@@ -505,6 +505,29 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
+    func testPrivacyReviewDefaultsToAnswersUntilOverridden() async throws {
+        let store = try store()
+        for overridden in [false, true] {
+            let saved = overridden ? #""codex/fictional-chat-5""# : "null"
+            let overview = try Self.decode(ModelsOverview.self, """
+            {
+              "assignmentDisplays": {"privacy-reviewer":{"providerId":"codex","providerLabel":"Codex","modelName":"fictional-chat-5","available":true,"configured":true}},
+              "capabilities": [{"role":"privacy-reviewer","title":"Privacy reviewer","description":"Checks answers.","icon":"shield","fallbackRole":"agent"}],
+              "inference": {"backends":{},"assignments":{"privacy-reviewer":{"kind":"codex","available":true,"model":"fictional-chat-5"}}},
+              "modelSettings": {"privacy-reviewer":{"assignment":\(saved),"values":{}}},
+              "catalog": [], "installed": []
+            }
+            """)
+            let model = DesktopAISettingsModel(context: nil, overview: overview)
+            let page = DesktopModelCapabilityPage(role: "privacy-reviewer", model: model)
+            try await render(page, store: store, name: overridden ? "ai-reviewer-override" : "ai-reviewer-default") { view in
+                XCTAssertTrue(try self.text("Use answer model", in: view))
+                XCTAssertEqual(try self.text("Follows your choice for answers.", in: view), !overridden)
+                XCTAssertFalse(try self.text("This work is skipped.", in: view))
+            }
+        }
+    }
+
     func testCapabilityPageWithNoModelOffersOnlyServicesThatCanDoTheWork() async throws {
         let store = try store()
         let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: false, answering: false))

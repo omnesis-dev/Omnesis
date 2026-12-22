@@ -211,9 +211,8 @@ type ChatBackendConfig = ResolvedHttpBackendConfig & { url: string };
 /**
  * Map capability roles to catalog roles for default resolution. Only the
  * embedder auto-defaults to its recommended catalog model (search can't run
- * without it); every other role — agent, transcriber, … — stays disabled
- * until explicitly assigned, so transcription never starts on its own just
- * because a Whisper model happens to be on disk.
+ * without it). Other roles require an explicit or inherited assignment.
+ * Installing a Whisper model alone never starts transcription.
  */
 const ROLE_TO_CATALOG_ROLE = {
   embedder: "embed",
@@ -586,8 +585,7 @@ export class InferenceRegistry {
     this.modelSettings = { ...(config.inference?.modelSettings ?? {}) };
 
     for (const role of CAPABILITY_ROLES) {
-      const settingsRole =
-        role === "watch-compiler" && this.assignmentValues[role] == null ? "agent" : role;
+      const settingsRole = this.assignmentRole(role);
       const value = this.assignmentValues[settingsRole];
       const assignment =
         typeof value === "string"
@@ -648,10 +646,16 @@ export class InferenceRegistry {
    *   - bare string without `/`     → local GGUF (backward compat)
    */
   resolve(role: CapabilityRole): ResolvedAssignment {
-    if (role === "watch-compiler" && this.assignmentValues[role] == null) {
-      return { ...this.resolve("agent"), role };
-    }
-    return this.resolveValue(role, this.assignmentValues[role]);
+    const source = this.assignmentRole(role);
+    const resolved = this.resolveValue(source, this.assignmentValues[source]);
+    return source === role ? resolved : { ...resolved, role };
+  }
+
+  private assignmentRole(role: CapabilityRole): CapabilityRole {
+    // A broken explicit choice must never redirect private data to another model.
+    return this.assignmentValues[role] == null
+      ? (CAPABILITY_METADATA[role].fallbackRole ?? role)
+      : role;
   }
 
   /**
@@ -1438,8 +1442,8 @@ export class InferenceRegistry {
   /**
    * Roles whose assignment is *degraded* — it points at a model or backend
    * that doesn't resolve (a typo, a removed backend, a stale id). These are
-   * the `unresolved` resolutions; an intentionally-unset/null role resolves
-   * to `disabled` and is a normal state, so it is NOT reported here.
+   * the `unresolved` resolutions. Disabled and inherited roles have no
+   * assignment of their own to report.
    *
    * Fail-loud signal: surfaced onto `/status` (and `omnesis status`) as
    * `configHealth.degradedRoles` so a capability silently disabling itself
@@ -1449,8 +1453,8 @@ export class InferenceRegistry {
   degradedAssignments(): DegradedRole[] {
     const degraded: DegradedRole[] = [];
     for (const role of CAPABILITY_ROLES) {
-      // The inherited compiler has no independent configuration to repair.
-      if (role === "watch-compiler" && this.assignmentValues[role] == null) continue;
+      // Report an inherited configuration error only on the role that owns it.
+      if (this.assignmentRole(role) !== role) continue;
       const resolved = this.resolve(role);
       if (resolved.kind === "unresolved") {
         degraded.push({ role, reason: resolved.reason });

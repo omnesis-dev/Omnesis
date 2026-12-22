@@ -155,7 +155,7 @@ struct ModelsView: View {
         return "\(option.label) assigned."
     }
 
-    /// Disable one capability (`PATCH /admin/config` with a null assignment),
+    /// Clear one capability’s explicit model (`PATCH /admin/config` with a null assignment),
     /// then reload. Returns the banner text or throws.
     private func clear(role: String) async throws -> String {
         guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
@@ -354,7 +354,9 @@ struct ModelsContent: View {
                         cap: cap,
                         overview: overview,
                         system: system,
-                        currentlyConfigured: ModelManagement.isConfigured(overview.inference.assignments[cap.role]),
+                        currentlyConfigured: cap.fallbackRole == "agent"
+                            ? !cap.followsAgent(in: overview)
+                            : ModelManagement.isConfigured(overview.inference.assignments[cap.role]),
                         busy: busy,
                         onPick: { option in runAssign(role: cap.role, option: option) },
                         onClear: { runClear(role: cap.role) },
@@ -430,7 +432,9 @@ struct ModelsContent: View {
             state: overview.inference.health?.warnings.contains { $0.role == cap.role } == true
                 ? .warn : ModelManagement.state(overview.inference.assignments[cap.role]),
             reason: overview.inference.assignments[cap.role]?.reason,
-            behaviorSummary: ModelManagement.behaviorSummary(role: cap.role, overview: overview),
+            behaviorSummary: cap.followsAgent(in: overview) && overview.assignmentDisplays[cap.role]?.configured == true
+                ? String(localized: "Uses the Agent model")
+                : ModelManagement.behaviorSummary(role: cap.role, overview: overview),
             onTap: DecisionModelSetup.isConfigurable(cap, in: overview) ? { pickerRole = cap } : nil,
             disabled: busy
         )
@@ -827,7 +831,7 @@ struct ModelPickerSheet: View {
 
                 if currentlyConfigured {
                     Button(role: .destructive, action: onClear) {
-                        Text("Clear assignment")
+                        Text(cap.fallbackRole == "agent" ? LocalizedStringKey("Use Agent model") : "Clear assignment")
                             .scaledFont(size: 14, weight: .semibold)
                             .foregroundStyle(Theme.danger)
                             .frame(maxWidth: .infinity)
@@ -1257,7 +1261,7 @@ enum ModelCapabilityIcon {
 
 #if DEBUG
 @available(iOS 17.0, *)
-#Preview("ModelsView — capabilities") {
+#Preview("ModelsView — privacy review using Agent") {
     NavigationStack {
         ModelsView(
             previewOverview: ModelsPreviewData.overview(),
@@ -1284,6 +1288,16 @@ enum ModelCapabilityIcon {
             .environment(AppStore.preview())
     }
     .preferredColorScheme(.dark)
+}
+
+@available(iOS 17.0, *)
+#Preview("ModelPickerSheet — privacy override") {
+    ModelPickerSheet(
+        cap: ModelsPreviewData.capabilities.first { $0.role == "privacy-reviewer" }!,
+        overview: ModelsPreviewData.overview(reviewerOverride: true),
+        system: ModelsPreviewData.systemInfo(),
+        currentlyConfigured: true
+    )
 }
 
 @available(iOS 17.0, *)

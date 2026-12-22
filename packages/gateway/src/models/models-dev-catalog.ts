@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
+  CAPABILITY_METADATA,
   createLogger,
   assertNever,
   getPreset,
@@ -615,7 +616,7 @@ export class ModelsDevCatalog {
       // reports its previous HTTP assignment during an asynchronous update.
       const configured = config.inference?.assignments?.[cap];
       const active =
-        cap === "watch-compiler" && configured == null
+        CAPABILITY_METADATA[cap].fallbackRole && configured == null
           ? null
           : configured === undefined
             ? assignmentId(resolved)

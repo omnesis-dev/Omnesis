@@ -24,8 +24,9 @@ enum ModelsPreviewData {
         CapabilityMeta(
             role: "privacy-reviewer",
             title: "Privacy reviewer",
-            description: "Reviews answers before they leave the Omnesis sandbox.",
-            icon: "shield-check"
+            description: "Checks answers before sharing them. Uses the Agent model unless you choose another model here.",
+            icon: "shield-check",
+            fallbackRole: "agent"
         ),
         CapabilityMeta(
             role: "transcriber",
@@ -65,12 +66,18 @@ enum ModelsPreviewData {
         ),
     ]
 
-    static func overview(health: ModelHealth? = nil) -> ModelsOverview {
-        ModelsOverview(
-            assignmentDisplays: assignmentDisplays(),
+    static func overview(health: ModelHealth? = nil, reviewerOverride: Bool = false) -> ModelsOverview {
+        var displays = assignmentDisplays()
+        var assignments = inference().assignments
+        if !reviewerOverride {
+            displays["privacy-reviewer"] = displays["agent"]
+            assignments["privacy-reviewer"] = assignments["agent"]
+        }
+        return ModelsOverview(
+            assignmentDisplays: displays,
             capabilities: capabilities,
             inference: InferenceOverview(
-                backends: inference().backends, assignments: inference().assignments, health: health
+                backends: inference().backends, assignments: assignments, health: health
             ),
             catalog: catalog(),
             installed: [ManifestEntry(id: "nomic-embed-text-v1.5.Q8_0")],
@@ -79,6 +86,10 @@ enum ModelsPreviewData {
             decisionProviders: DecisionPreviewData.decisionProviders,
             modelControls: ["openai/gpt-example-frontier": PreviewMocks.modelReasoningControls],
             modelSettings: [
+                "privacy-reviewer": ModelSettings(
+                    assignment: reviewerOverride ? "codex/gpt-example-frontier" : nil,
+                    values: ModelBehaviorValues()
+                ),
                 "agent": ModelSettings(
                     assignment: "openai/gpt-example-frontier",
                     values: PreviewMocks.modelReasoningValues

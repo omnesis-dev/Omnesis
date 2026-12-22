@@ -9281,6 +9281,20 @@ final class PreviewSnapshotTests: XCTestCase {
 
     // MARK: - Model picker — two-level flow (backend grid → model list)
 
+    func testModelPickerPrivacyOverride() throws {
+        let overview = ModelsPreviewData.overview(reviewerOverride: true)
+        let cap = try XCTUnwrap(overview.capabilities.first { $0.role == "privacy-reviewer" })
+        XCTAssertFalse(cap.followsAgent(in: overview))
+        XCTAssertTrue(cap.followsAgent(in: ModelsPreviewData.overview()))
+        let view = ModelPickerSheet(
+            cap: cap,
+            overview: overview,
+            system: ModelsPreviewData.systemInfo(),
+            currentlyConfigured: true
+        )
+        snapshot(view.environment(AppStore.preview()), name: "111-reviewer-override", size: CGSize(width: 393, height: 1300))
+    }
+
     /// Pane 1: the backend grid. Tiles for Local, Anthropic, and each HTTP
     /// backend (count or URL subtitle), the "+ Add HTTP backend" button, and the
     /// Clear-assignment affordance.

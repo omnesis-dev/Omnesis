@@ -3871,9 +3871,7 @@ const inferenceAssignmentsObject = z
   .object({
     embedder: assignmentValue.optional(),
     agent: assignmentValue.optional(),
-    // Privacy gate reviewer. It is deliberately independent
-    // from `agent`: selecting a reviewer must never change the conversational
-    // model assignment, and an omitted reviewer fails closed at the gate.
+    // Optional override. Omission and null both follow the Agent model.
     "privacy-reviewer": assignmentValue.optional(),
     // Speech-to-text. A catalog Whisper model id (run in-process through
     // whisper.cpp), `"<httpBackend>/<model>"` (an OpenAI-compatible

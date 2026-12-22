@@ -366,40 +366,42 @@ describe("Models.dev gateway catalog", () => {
     expect(future.modalities?.input).toEqual(["text"]);
   });
 
-  it("offers separate compiler reasoning controls only for an explicit compiler model", () => {
-    const service = new ModelsDevCatalog({ configDir: dir(), bundled: BUNDLED });
-    const assignments = {
-      ...inference.assignments,
-      "watch-compiler": { ...inference.assignments.agent!, role: "watch-compiler" as const },
-    };
-    for (const compiler of [undefined, null]) {
+  describe.each(["watch-compiler", "privacy-reviewer"] as const)("%s", (role) => {
+    it("offers separate reasoning controls only for an explicit model", () => {
+      const service = new ModelsDevCatalog({ configDir: dir(), bundled: BUNDLED });
+      const assignments = {
+        ...inference.assignments,
+        [role]: { ...inference.assignments.agent!, role },
+      };
+      for (const override of [undefined, null]) {
+        const view = service.overview(
+          { ...inference, assignments },
+          omnesisConfigSchema.parse({
+            inference: {
+              assignments: { agent: "google/models/gemini-example", [role]: override },
+            },
+          }),
+        );
+        expect(view.modelSettings[role]).toEqual({ assignment: null, values: {} });
+      }
       const view = service.overview(
         { ...inference, assignments },
         omnesisConfigSchema.parse({
           inference: {
-            assignments: { agent: "google/models/gemini-example", "watch-compiler": compiler },
+            assignments: { [role]: "google/models/gemini-example" },
+            modelSettings: {
+              [role]: {
+                assignment: "google/models/gemini-example",
+                values: { reasoningEnabled: true },
+              },
+            },
           },
         }),
       );
-      expect(view.modelSettings["watch-compiler"]).toEqual({ assignment: null, values: {} });
-    }
-    const view = service.overview(
-      { ...inference, assignments },
-      omnesisConfigSchema.parse({
-        inference: {
-          assignments: { "watch-compiler": "google/models/gemini-example" },
-          modelSettings: {
-            "watch-compiler": {
-              assignment: "google/models/gemini-example",
-              values: { reasoningEnabled: true },
-            },
-          },
-        },
-      }),
-    );
-    expect(view.modelSettings["watch-compiler"]).toEqual({
-      assignment: "google/models/gemini-example",
-      values: { reasoningEnabled: true },
+      expect(view.modelSettings[role]).toEqual({
+        assignment: "google/models/gemini-example",
+        values: { reasoningEnabled: true },
+      });
     });
   });
 

@@ -290,7 +290,9 @@ enum DesktopAIRolePresentation {
         case "transcriber": .init(title: "Transcribes voice", detail: "Turns voice notes and recordings into text.", symbol: "waveform")
         case "privacy-reviewer": .init(
                 title: "Reviews privacy",
-                detail: "Checks answers before other apps receive them.",
+                detail: capability.fallbackRole == "agent"
+                    ? "Checks answers before sharing. Uses the answer model by default."
+                    : "Checks answers before other apps receive them.",
                 symbol: "checkmark.shield"
             )
         default: .init(title: capability.title, detail: capability.description, symbol: "sparkles")

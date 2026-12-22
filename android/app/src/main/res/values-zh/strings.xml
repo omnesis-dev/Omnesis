@@ -539,4 +539,7 @@
     <string name="document_part_of">第 %1$d 部分，共 %2$d 部分</string>
     <string name="document_part_previous">上一部分</string>
     <string name="document_part_next">下一部分</string>
+    <string name="models_inherited">正在使用 %1$s 的模型</string>
+    <string name="models_use_default">使用 %1$s 的模型</string>
+    <string name="models_clear_assignment">清除分配</string>
 </resources>

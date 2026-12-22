@@ -285,6 +285,8 @@ export const CLAUDE_CODE_SUPPORTED_ROLES: readonly CapabilityRole[] = CODEX_SUPP
 export interface CapabilityMetadata {
   /** Stable role id. */
   readonly role: CapabilityRole;
+  /** Model to inherit when the assignment is omitted or cleared. */
+  readonly fallbackRole?: "agent";
   /** Human-readable title shown on the card and detail page. */
   readonly title: string;
   /** Plain-language description of what it is used for. */
@@ -356,9 +358,10 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityRole, CapabilityMeta
   },
   "privacy-reviewer": {
     role: "privacy-reviewer",
+    fallbackRole: "agent",
     title: "Privacy reviewer",
     description:
-      "Reviews answers before they leave the Omnesis sandbox and applies the operator's privacy policy without access to tools.",
+      "Checks answers against your privacy policy without using tools before sharing them with external agents. Uses the Agent model unless you choose a different model here.",
     icon: "shield-check",
     section: "core",
   },
@@ -390,6 +393,7 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityRole, CapabilityMeta
   },
   "watch-compiler": {
     role: "watch-compiler",
+    fallbackRole: "agent",
     title: "Watch compiler",
     description:
       "Turns requests into Watches using read tools over your corpus. Uses the Agent model unless you choose a separate model here; independent of the Brain.",

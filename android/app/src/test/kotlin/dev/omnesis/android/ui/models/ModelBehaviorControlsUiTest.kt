@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +48,32 @@ class ModelBehaviorControlsUiTest {
             ModelControlDescriptor("reasoningBudgetTokens", "integer", "Reasoning token budget", min = 128, max = 8192, exclusiveWith = listOf("reasoningEffort")),
         ),
     )
+
+    @Test fun privacy_reviewer_can_return_to_the_agent_even_when_the_models_match() {
+        val base = sampleModelsOverview()
+        val cap = base.capabilities.first { it.role == "privacy-reviewer" }
+        var assignment by mutableStateOf<String?>("codex/gpt-example-frontier")
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(
+                        assignmentDisplays = base.assignmentDisplays + (cap.role to base.assignmentDisplays.getValue("agent")),
+                        modelSettings = mapOf(cap.role to ModelBehaviorSettings(assignment)),
+                    ),
+                    currentlyConfigured = true,
+                    onClear = { assignment = null },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Uses the Agent model").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").performScrollTo().performClick()
+        compose.onNodeWithText("Uses the Agent model").assertExists()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+        compose.onNodeWithText("Clear assignment").assertDoesNotExist()
+        compose.onNodeWithText("Assigned model").assertDoesNotExist()
+    }
 
     @Test fun capability_description_precedes_the_assigned_model_card() {
         val base = sampleModelsOverview()

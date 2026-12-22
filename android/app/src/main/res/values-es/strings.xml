@@ -551,4 +551,7 @@
     <string name="document_part_of">Parte %1$d de %2$d</string>
     <string name="document_part_previous">Parte anterior</string>
     <string name="document_part_next">Parte siguiente</string>
+    <string name="models_inherited">Usa el modelo de %1$s</string>
+    <string name="models_use_default">Usar el modelo de %1$s</string>
+    <string name="models_clear_assignment">Quitar asignación</string>
 </resources>

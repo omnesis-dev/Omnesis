@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ getStatus: vi.fn(), patchAdminConfig: vi.fn(), getModelsOverview: vi.fn(), getSystemInfo: vi.fn(), getCodexRuntimeUpdate: vi.fn() }));
+const api = vi.hoisted(() => ({ assignCapability: vi.fn(), getStatus: vi.fn(), patchAdminConfig: vi.fn(), getModelsOverview: vi.fn(), getSystemInfo: vi.fn(), getCodexRuntimeUpdate: vi.fn() }));
 vi.mock("../api.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 import { CapabilityDetail, ModelsView, NoteAgentSetting } from "./models.js";
 
@@ -61,7 +61,7 @@ describe("Note agent setting", () => {
 
   it("labels inherited Watch compiler models and only offers reset for an override", async () => {
     const overview = {
-      capabilities: [{ role: "watch-compiler", title: "Watch compiler", description: "Compiles requests", icon: "scan-search" }],
+      capabilities: [{ role: "watch-compiler", title: "Watch compiler", fallbackRole: "agent", description: "Compiles requests", icon: "scan-search" }],
       inference: { assignments: { "watch-compiler": { kind: "http", available: true, model: "reasoning-model" } }, backends: {} },
       assignmentDisplays: { "watch-compiler": { providerId: "example", providerLabel: "Example", modelName: "Reasoning model" } },
       modelSettings: { "watch-compiler": { assignment: null, values: {} } },
@@ -73,6 +73,31 @@ describe("Note agent setting", () => {
     await act(async () => render(h(CapabilityDetail, { role: "watch-compiler", overview }), host));
     expect(host.textContent).not.toContain("Uses the Agent model");
     expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Use Agent model")).toBe(true);
+  });
+
+  it("clears only the privacy reviewer override and then shows the inherited Agent model", async () => {
+    const role = "privacy-reviewer";
+    const overview = (override) => ({
+      capabilities: [{ role, title: "Privacy reviewer", fallbackRole: "agent", icon: "shield-check" }],
+      inference: { assignments: { [role]: { kind: "http", available: true, model: override ?? "main" } }, backends: {} },
+      assignmentDisplays: { [role]: { providerId: "example", providerLabel: "Example", modelName: override ?? "Main model" } },
+      modelSettings: { [role]: { assignment: override, values: {} } },
+      catalog: [], installed: [], presets: [],
+    });
+    api.getModelsOverview.mockResolvedValueOnce(overview("example/reviewer")).mockResolvedValue(overview(null));
+    api.assignCapability.mockResolvedValue({ ok: true });
+    await act(async () => render(h(ModelsView, { section: role }), host));
+    await settle();
+    const reset = () => [...host.querySelectorAll(".cap-detail-actions button")].find((button) => button.textContent === "Use Agent model");
+    expect(host.textContent).not.toContain("Uses the Agent model");
+    await act(async () => reset().dispatchEvent(new window.Event("click")));
+    expect(host.querySelector("[role=dialog]").textContent).toContain("Use the Agent model for Privacy reviewer?");
+    await act(async () => host.querySelector("[role=dialog] .btn-primary").dispatchEvent(new window.Event("click")));
+    await settle();
+    expect(api.assignCapability).toHaveBeenCalledExactlyOnceWith(role, null);
+    expect(host.textContent).toContain("Main model");
+    expect(host.textContent).toContain("Uses the Agent model");
+    expect(reset()).toBeUndefined();
   });
 
   it("rechecks readiness when model settings refresh without remounting", async () => {
