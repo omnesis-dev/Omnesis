@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { z } from "zod";
 import { Screen } from "../../app/navigator.js";
-import { isAbort } from "../../library/api.js";
+import { OwnerQuestion } from "../../library/owner-question.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openPerson, showAddSource } from "../links.js";
+import { OwnerChooserScreen, ownerQuestionCard } from "../owner-question.js";
 import { MergeCandidates } from "./merge-candidates.js";
 import { MergeRules } from "./merge-rules.js";
-import { OwnerChooser, OwnerQuestion, ownerCard, peopleStats, type PeopleStats } from "./owner.js";
 import { listEnd, listFailure, peopleSearch, personRow, type PersonSummary } from "./person-row.js";
 import type { App } from "../../app/app.js";
 import type { PagedSearch } from "./paged-search.js";
+
+const peopleStats = z.looseObject({
+  totalPeople: z.number(),
+  pendingMergeCandidates: z.number().nullish(),
+});
+type PeopleStats = z.infer<typeof peopleStats>;
 
 /** Everyone the sources mention, with a search field and the possible duplicates to review. */
 export class PeopleScreen extends Screen {
@@ -18,12 +25,14 @@ export class PeopleScreen extends Screen {
   readonly #people: PagedSearch<PersonSummary>;
   readonly #owner: OwnerQuestion;
   #stats: PeopleStats | undefined;
+  #ownerSaved = false;
 
   constructor(app: App) {
     super();
     this.#app = app;
     this.#people = this.adopt(peopleSearch(app));
     this.#owner = this.adopt(new OwnerQuestion(app));
+    this.own(this.#owner.subscribe(() => this.#ownerChanged()));
     this.own(app.library.subscribe(() => this.changed()));
   }
 
@@ -31,6 +40,14 @@ export class PeopleScreen extends Screen {
   override shown(): void {
     void this.#people.reload();
     void this.#readStats();
+    void this.#owner.load();
+  }
+
+  /** The owner's own row says "You" once they have answered. */
+  #ownerChanged(): void {
+    const saved = this.#owner.state.kind === "saved";
+    if (saved && !this.#ownerSaved) void this.#people.reload();
+    this.#ownerSaved = saved;
   }
 
   async #readStats(): Promise<void> {
@@ -39,10 +56,8 @@ export class PeopleScreen extends Screen {
       if (this.disposed) return;
       this.#stats = stats;
       this.changed();
-      await this.#owner.load(stats);
-    } catch (error) {
+    } catch {
       // The list says for itself when the library cannot be read.
-      if (!isAbort(error)) return;
     }
   }
 
@@ -52,10 +67,6 @@ export class PeopleScreen extends Screen {
     return total === 1
       ? "1 person across your sources"
       : `${this.#app.formats.number(total)} people across your sources`;
-  }
-
-  #chooseOwner(): void {
-    this.#app.nav.push(new OwnerChooser(this.#app, this.#owner, undefined, () => {}));
   }
 
   render(): UiNode {
@@ -84,22 +95,15 @@ export class PeopleScreen extends Screen {
         focus: true,
         onChange: (value) => list.type(value),
         trailing:
-          this.#owner.isDeferred &&
+          this.#owner.needsOwner &&
+          !this.#owner.showsCard &&
           ui.button({
             name: "people-choose-owner",
             title: "Who Are You?",
-            onActivate: () => this.#chooseOwner(),
+            onActivate: () => app.nav.push(new OwnerChooserScreen(app, this.#owner)),
           }),
       }),
-      list.query === "" && [
-        ownerCard(this.#owner, {
-          choose: () => this.#chooseOwner(),
-          answer: (choice) =>
-            app.run(this.#owner.answer(choice).then((id) => (id ? list.reload() : undefined))),
-          open: (id) => openPerson(app, id),
-        }),
-        this.#duplicates(),
-      ],
+      list.query === "" && [ownerQuestionCard(app, this.#owner), this.#duplicates()],
       this.#list(),
     );
   }

@@ -92,7 +92,7 @@ export class NotesScreen extends Screen {
       ],
       "notes-no-transcription",
     );
-    if (choice === "settings") showSettings(this.#app, "models");
+    if (choice === "settings") showSettings(this.#app, "ai");
   }
 
   async #discard(previous: Submission): Promise<void> {

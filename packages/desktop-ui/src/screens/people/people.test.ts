@@ -8,7 +8,6 @@ import { openPerson } from "../links.js";
 import { judgeNote } from "./judgement.js";
 import { clustersOf } from "./merge-candidates.js";
 import { undoPaths } from "./merge-rules.js";
-import { typedOwner } from "./owner.js";
 import type { App } from "../../app/app.js";
 
 const maya = {
@@ -184,7 +183,7 @@ describe("who the owner is", () => {
     });
     const { ui } = await open();
     await ui.act("owner-question-yes");
-    expect(ui.get("owner-question-failed").props.title).toBe("That could not be saved. Try again.");
+    expect(ui.text()).toContain("That could not be saved. Try again.");
     expect(ui.find("owner-question-yes")).toBeDefined();
   });
 
@@ -222,16 +221,7 @@ describe("who the owner is", () => {
     await ui.act("owner-typed", "change", "+1 (555) 010-0123");
     await ui.act("owner-typed-use");
     expect(library.to("PUT", "/admin/self")[0]!.body).toEqual({ phone: "+1 (555) 010-0123" });
-    expect(ui.get("owner-failed").props.title).toBe(
-      "Check the phone number and include the country code.",
-    );
-  });
-
-  it("tells an address from a number", () => {
-    expect(typedOwner(" maya@example.com ")).toEqual({ email: "maya@example.com" });
-    expect(typedOwner("+44 7700 900123")).toEqual({ phone: "+44 7700 900123" });
-    expect(typedOwner("12")).toBeUndefined();
-    expect(typedOwner("Maya")).toBeUndefined();
+    expect(ui.text()).toContain("Check the phone number and include the country code.");
   });
 });
 
@@ -529,7 +519,10 @@ describe("a person", () => {
   it("lets the owner change who they are from their own page", async () => {
     library.on("GET", "/people/p1", { ...record, isSelf: true });
     library.on("GET", "/people/p2", { id: "p2", canonicalName: "Jamie Lopez", isSelf: true });
-    library.on("PUT", "/admin/self", { personId: "p2", self: { name: "Jamie Lopez" } });
+    library.on("PUT", "/admin/self", {
+      personId: "p2",
+      self: { name: "Jamie Lopez", emails: [], phones: [] },
+    });
     const { ui } = await openMaya();
     await ui.act("person-change-owner");
     expect(ui.find("owner-choice-p1")).toBeUndefined();

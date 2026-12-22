@@ -71,7 +71,7 @@ export function mapErrors(map, macosFiles) {
 export function macosControls(source) {
   const found = new Set();
   const literal =
-    /(?:accessibilityIdentifier\(|\bidentifier: )\(?"((?:[^"\\]|\\(?!\())*)(\\\(|"(\s*\+)?)/g;
+    /(?:accessibilityIdentifier\(|(?<!\b(?:Locale|TimeZone|Calendar|loginItem)\()\bidentifier: )\(?"((?:[^"\\]|\\(?!\())*)(\\\(|"(\s*\+)?)/g;
   for (const [, name, end, joined] of source.matchAll(literal)) {
     if (name !== "") found.add(end === "\\(" || joined ? `${name}*` : name);
   }

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { z } from "zod";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { Model } from "../../runtime/model.js";
+import { showSettings } from "../links.js";
 import { sourcesFor, type Access, type LevelSource } from "./access.js";
 import { openPolicy } from "./policy-page.js";
 import {
@@ -36,6 +38,12 @@ const explained: { readonly [K in Capability]: string } = {
   notes:
     "Save notes under the assistant’s name. This does not let it read the notes you already have.",
 };
+const models = z.looseObject({
+  inference: z.looseObject({
+    assignments: z.looseObject({ agent: z.unknown() }).nullish(),
+  }),
+});
+
 /** Names here are those of the macOS application's controls. */
 const PREFIX = "assistant-access";
 
@@ -58,6 +66,8 @@ export class RulesForm extends Model {
   /** The policy to come back to when reviewing is switched on again. */
   #policy: string | undefined;
   #approvalsOpen = false;
+  /** Known only once the library said so. */
+  #answersWithoutModel = false;
 
   constructor(
     readonly app: App,
@@ -71,6 +81,18 @@ export class RulesForm extends Model {
     this.#requiresAnswer = requiresAnswer;
     this.#rules = draft;
     this.#linked = mirrorsAnswer(draft);
+    void this.#checkModel();
+  }
+
+  async #checkModel(): Promise<void> {
+    try {
+      const { inference } = await this.app.library.api.json("GET", "/admin/models", models);
+      if (this.disposed || !inference.assignments || inference.assignments.agent) return;
+      this.#answersWithoutModel = true;
+      this.changed();
+    } catch {
+      // The permissions are the same with or without this advice.
+    }
   }
 
   get rules(): Rules {
@@ -163,6 +185,19 @@ export class RulesForm extends Model {
           }),
         ),
       ),
+      this.#rules.answer &&
+        this.#answersWithoutModel &&
+        ui.statusCard({
+          name: "assistant-no-model",
+          kind: "attention",
+          title: "Omnesis can’t answer questions until you choose an AI model",
+          message: "Until then, allow Direct so the assistant can search your library directly.",
+          actions: ui.button({
+            name: "assistant-choose-model",
+            title: "Choose a Model",
+            onActivate: () => showSettings(this.app, "ai"),
+          }),
+        }),
       this.#rules.answer && this.#answer(this.#rules.answer, disabled),
       this.#rules.direct && this.#direct(this.#rules.direct, disabled),
     ];

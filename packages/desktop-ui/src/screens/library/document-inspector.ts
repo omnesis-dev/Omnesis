@@ -216,13 +216,20 @@ function enrichment(state: InspectorState): Children {
   );
 }
 
+const MORE_NAMES: Record<PagedList, string> = {
+  annotations: "document-more-annotations",
+  outbound: "document-more-outbound",
+  inbound: "document-more-inbound",
+  similar: "document-more-similar",
+};
+
 function more(state: InspectorState, list: PagedList, title: string): Children {
   if (state.surroundings[list]?.next === undefined) return null;
   return [
     state.failedMore.has(list) &&
       ui.text({ key: "failed", tone: "danger", text: "The rest could not be loaded. Try again." }),
     ui.button({
-      name: `document-more-${list}`,
+      name: MORE_NAMES[list],
       title,
       style: "flat",
       busy: state.loadingMore.has(list),
