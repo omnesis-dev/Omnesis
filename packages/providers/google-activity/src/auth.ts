@@ -49,7 +49,8 @@ const ACCOUNT_CHALLENGE: FieldsChallenge = {
   instructions:
     "Enter the address of the Google account whose activity you want. Google does not tell " +
     "Omnesis which account signs in for this kind of access, so this is how the connection " +
-    "is named. Sign in with the same account on the next screen.",
+    "is named. Sign in with the same account on the next screen. Google allows this only for " +
+    "accounts in the European Economic Area, Switzerland and the United Kingdom.",
   schema: configSchema.object({
     account: configSchema.string({
       label: "Google account email",

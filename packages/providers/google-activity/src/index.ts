@@ -110,8 +110,8 @@ export default defineProvider<GoogleActivityContext>({
       description:
         "Your Google activity (Search, YouTube, Maps, Play, Shopping, Chrome history) and what " +
         "you kept there (bookmarks, starred places, saved lists, reviews, subscriptions, " +
-        "playlists, Play purchases), exported through Google's Data Portability API (accounts " +
-        "in the EEA, Switzerland and the UK)",
+        "playlists, Play purchases), exported through Google's Data Portability API. " +
+        "Only for Google accounts in the EEA, Switzerland and the UK.",
       unitName: "records",
       primaryCount: "analytics",
       // Regional, on a consent that ends, and unproven against the range of

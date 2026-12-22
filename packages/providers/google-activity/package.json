@@ -6,6 +6,7 @@
   "main": "src/index.ts",
   "dependencies": {
     "@omnesis/core": "*",
+    "@omnesis/provider-web": "*",
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*",
     "yauzl": "^2.10.0"

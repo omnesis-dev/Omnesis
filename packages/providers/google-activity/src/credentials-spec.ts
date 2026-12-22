@@ -45,13 +45,15 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
   ],
   wizard: {
     intro:
+      "This works only for Google accounts in the European Economic Area (the EU countries, " +
+      "Iceland, Liechtenstein and Norway), Switzerland and the United Kingdom. " +
       "To read what Google keeps for your account (your search, YouTube and Maps activity, " +
       "Chrome history and bookmarks, saved places and lists, reviews, subscriptions, playlists " +
       "and Play purchases), Omnesis needs a client ID and a client secret from a Google Cloud " +
       "project of your own.",
     why:
-      "Google offers this data through its Data Portability API, to accounts in the European " +
-      "Economic Area, Switzerland and the United Kingdom. An app many people sign in to needs " +
+      "Google offers this data through its Data Portability API, and only where the law requires " +
+      "it to, which is why other countries are left out. An app many people sign in to needs " +
       "a paid security review to use it; a project of your own reads only your own account. " +
       "You can reuse the project you made for Gmail and Calendar, but this needs the extra " +
       "steps below.",

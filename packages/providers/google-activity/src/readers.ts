@@ -3,6 +3,7 @@
 
 import { normalizeActivity, activityId } from "./activity.js";
 import { readCsvTable } from "./csv.js";
+import { withoutSecrets } from "./redact.js";
 import { savedItemId } from "./saved-items.js";
 import { asRecord, contentId, httpUrl, isoTime, text } from "./values.js";
 import type { ActivityEvent } from "./activity.js";
@@ -484,7 +485,14 @@ const READERS: Record<Resource, (ctx: ReaderContext) => ExportReader> = {
   play_purchases: playPurchasesReader,
 };
 
-/** The reader for one resource's export. */
+/** The reader for one resource's export. What it hands on carries no credentials. */
 export function readerFor(resource: Resource, account: string, sink: RecordSink): ExportReader {
-  return READERS[resource]({ resource, account, sink });
+  return READERS[resource]({
+    resource,
+    account,
+    sink: {
+      add: (record, at) => sink.add(withoutSecrets(record), at),
+      unreadable: () => sink.unreadable(),
+    },
+  });
 }
