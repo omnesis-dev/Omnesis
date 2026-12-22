@@ -575,4 +575,15 @@
     <string name="document_part_of">Часть %1$d из %2$d</string>
     <string name="document_part_previous">Предыдущая часть</string>
     <string name="document_part_next">Следующая часть</string>
+    <!-- Models built into the operating system of the gateway's Mac. -->
+    <string name="models_native_built_in">Встроено в Mac, где работает gateway</string>
+    <string name="models_native_needs_setup">Требуется настройка</string>
+    <string name="models_native_back">Назад</string>
+    <string name="models_native_use">Использовать %1$s</string>
+    <string name="models_native_about_vision">Распознаёт текст на изображениях и в отсканированных PDF с помощью встроенного в macOS распознавания текста. Выполняется на Mac, где работает gateway: ничего никуда не отправляется, и скачивать модель не нужно.</string>
+    <string name="models_native_about_speech">Распознаёт речь в голосовых заметках с помощью встроенных в macOS речевых моделей. Аудио остаётся на Mac, где работает gateway. Распознаются первые три предпочитаемых языка, заданных там в macOS; macOS скачивает каждый язык, когда он впервые понадобится. Для записей на других языках используйте модель Whisper.</string>
+    <string name="models_native_macos_too_old">Для работы %1$s нужна macOS 26 или новее на Mac, где работает gateway.</string>
+    <string name="models_native_tools_missing">Для работы %1$s нужны Command Line Tools от Apple. Выполните эту команду в Терминале на Mac, где работает gateway, затем вернитесь сюда:</string>
+    <string name="models_native_tools_too_old">Для работы %1$s нужны более новые Command Line Tools. Обновите их в разделе «Системные настройки» → «Основные» → «Обновление ПО» на Mac, где работает gateway, затем вернитесь сюда.</string>
+    <string name="models_native_cannot_run">%1$s пока не может работать на gateway.</string>
 </resources>
