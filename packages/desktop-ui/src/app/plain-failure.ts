@@ -2,6 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { LibraryRefusal } from "../library/api.js";
+import { PasskeyError } from "../library/step-up.js";
+
+/** An error whose message is written for the owner. */
+export class OwnerError extends Error {}
 
 const UNREACHABLE = new Set([
   "ECONNREFUSED",
@@ -19,6 +23,7 @@ const UNREACHABLE = new Set([
  * a refusal is explained by what it means here, and anything else by the page's own sentence.
  */
 export function plainFailure(error: unknown, fallback: string): string {
+  if (error instanceof OwnerError || error instanceof PasskeyError) return error.message;
   if (error instanceof LibraryRefusal) {
     if (error.status === 401) return "This computer is no longer signed in to your library.";
     if (error.status === 403) return "This computer does not have permission to do that.";
@@ -36,3 +41,8 @@ export const isRefusal = (error: unknown, status: number, code?: string): boolea
   error instanceof LibraryRefusal &&
   error.status === status &&
   (code === undefined || error.code === code);
+
+/** Whether asking again later may succeed: the library was out of reach or busy. */
+export const isTransient = (error: unknown): boolean =>
+  !(error instanceof OwnerError) &&
+  (!(error instanceof LibraryRefusal) || error.status >= 500 || error.status === 429);

@@ -715,6 +715,25 @@ public enum Theme
     Dark,
 }
 
+public sealed record ComputerState
+{
+    /// <summary>Whether the application starts when the owner signs in. Absent when the system does not say.</summary>
+    public bool? OpenAtLogin { get; init; }
+    /// <summary>Runs from a battery, so closing it is expected.</summary>
+    public bool? Portable { get; init; }
+    /// <summary>Goes to sleep by itself while plugged in. Absent when the system does not say.</summary>
+    public bool? Sleeps { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<SystemSettingsPage>))]
+public enum SystemSettingsPage
+{
+    [JsonStringEnumMemberName("power")]
+    Power,
+    [JsonStringEnumMemberName("startup")]
+    Startup,
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter<AppCommand>))]
 public enum AppCommand
 {

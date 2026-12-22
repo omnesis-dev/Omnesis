@@ -21,7 +21,7 @@ import { readDesktopInstall } from "./bootstrap.js";
 import { withDesktopKeyRecoveryAdmission } from "./recovery-import-admission.js";
 import { desktopRootIdentity, sameDesktopRoot } from "./retirement.js";
 import { ownerOnlyMode } from "./platform/private-path.js";
-import { desktopSecretBackend, desktopText } from "./platform/index.js";
+import { desktopPlatform, desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopProfile } from "./environment.js";
 
 export interface DesktopRecoveryImportOutcome {
@@ -91,10 +91,13 @@ export class DesktopRecoveryImportService {
         configDir: this.profile.configDir,
         service: this.profile.secretService,
         runCommand: async (...args: Parameters<typeof defaultSecretCommandRunner>) => {
-          if (args[1][0] === "add-generic-password") await assertMutation();
+          if (["add-generic-password", "store"].includes(args[1][0] ?? "")) await assertMutation();
           return defaultSecretCommandRunner(args[0], args[1], {
             ...args[2],
-            keyRecovery: admission.context,
+            // The signed app owns the entry's access; elsewhere the system's store has no such owner.
+            ...(desktopPlatform.codeOwner === "application"
+              ? { keyRecovery: admission.context }
+              : {}),
           });
         },
       };
