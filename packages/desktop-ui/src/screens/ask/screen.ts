@@ -186,7 +186,7 @@ export class AskScreen extends Screen {
         : "Add a Source",
       style: "suggested",
       onActivate: () => {
-        if (useOnly) showSettings(this.#app, "collecting");
+        if (useOnly) showSettings(this.#app, "general");
         else showAddSource(this.#app);
       },
     });
