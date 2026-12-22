@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { plainName, providerName } from "../../library/model-names.js";
+import { notResponding, plainName, providerName } from "../../library/model-names.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { aiServices, capabilities, setupLine, wordsForRole } from "./ai-choices.js";
 import { CapabilityScreen } from "./ai-capability.js";
@@ -70,7 +70,7 @@ export class AiPanel extends Panel {
           name: "ai-hero",
           kind: "attention",
           title: "Omnesis can’t answer right now",
-          message: `${plainName(display.modelName)} from ${providerName(display.providerLabel)} isn’t responding. Choose another model or reconnect the service.`,
+          message: `${notResponding(display)} Choose another model or reconnect the service.`,
           actions: choose,
         })
       : ui.statusCard({

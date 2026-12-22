@@ -4,6 +4,7 @@
 using Omnesis.Desktop.Gnome.Application;
 using Omnesis.Desktop.Gnome.Controls;
 using Omnesis.Desktop.Gnome.Views;
+using Omnesis.Desktop.Shared.Host;
 using Omnesis.Desktop.Shared.Protocol;
 
 namespace Omnesis.Desktop.Gnome.Host;
@@ -15,7 +16,8 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
 
     public async Task OpenUrl(OpenUrlParams parameters)
     {
-        if (!await Gtk.UriLauncher.New(parameters.Url).LaunchAsync(Parent)) throw new InvalidOperationException("No application opened the address.");
+        string address = SafeLink.Check(parameters.Url) ?? throw new InvalidOperationException("Omnesis does not open this kind of address.");
+        if (!await Gtk.UriLauncher.New(address).LaunchAsync(Parent)) throw new InvalidOperationException("No application opened the address.");
     }
 
     public async Task OpenPath(OpenPathParams parameters)
@@ -171,6 +173,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
             return Task.CompletedTask;
         }
 
+        // The file outlives a removed package. TryExec makes the session pass over it then.
         Directory.CreateDirectory(Path.GetDirectoryName(AutostartFile)!);
         File.WriteAllText(AutostartFile, $"""
             [Desktop Entry]
@@ -178,6 +181,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
             Name=Omnesis
             Icon={Program.AppId}
             Exec="{Program.Executable}" {AutostartArgument}
+            TryExec={Program.Executable}
             NoDisplay=true
             X-GNOME-UsesNotifications=true
 
@@ -185,17 +189,12 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
         return Task.CompletedTask;
     }
 
-    public Task StartRecording()
-    {
-        recorder.Start(kit.ScratchFile("Recording", "wav"));
-        return Task.CompletedTask;
-    }
+    public Task StartRecording() => recorder.Start(kit.ScratchFile("Recording", "wav"));
 
     public async Task<IReadOnlyList<string>> StopRecording(StopRecordingParams parameters)
     {
-        string path = await recorder.Stop();
-        if (parameters.Discard != true) return [path];
-        File.Delete(path);
+        if (parameters.Discard != true) return await recorder.Stop() is { } path ? [path] : [];
+        await recorder.Discard();
         return [];
     }
 

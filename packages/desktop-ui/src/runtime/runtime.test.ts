@@ -69,7 +69,7 @@ describe("UiRuntime", () => {
 
   it("drops the oldest pictures nothing draws, which can then be sent again", () => {
     let shown = "first";
-    const { runtime, flush } = harness(() => ui.image({ asset: shown, label: "A picture" }));
+    const { runtime, flush } = harness(() => ui.image({ asset: shown, description: "A picture" }));
     const picture = new Uint8Array(25 * 1024 * 1024);
     runtime.start();
     for (const id of ["first", "second", "third"]) runtime.picture("image/png", picture, id);

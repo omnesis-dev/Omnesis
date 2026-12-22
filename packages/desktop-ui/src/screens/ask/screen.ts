@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { plainName, providerName } from "../../library/model-names.js";
+import { notResponding, plainName, providerName } from "../../library/model-names.js";
 import { Screen } from "../../app/navigator.js";
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { loadProviderLogo, providerIcon } from "../../library/provider-logo.js";
@@ -125,9 +125,16 @@ export class AskScreen extends Screen {
       return ui.landing(
         {
           name: "chat-empty-title",
-          title: "Choose an AI model to get answers",
-          message:
-            "Omnesis uses an AI model to answer questions about your information. Until you choose one, you can still search your library and read past conversations.",
+          ...(chat.model?.configured
+            ? {
+                title: "Omnesis can’t answer right now",
+                message: `${notResponding(chat.model)} Until it does, or you choose another model, you can still search your library and read past conversations.`,
+              }
+            : {
+                title: "Choose an AI model to get answers",
+                message:
+                  "Omnesis uses an AI model to answer questions about your information. Until you choose one, you can still search your library and read past conversations.",
+              }),
         },
         this.#chooseModel(),
         this.#notice(),
@@ -290,8 +297,15 @@ export class AskScreen extends Screen {
     if (chat.needsModel && chat.conversation !== undefined && !chat.opening) {
       return ui.statusCard({
         key: "notice-model",
-        kind: "info",
-        title: "Choose an AI model to keep asking. You can still read this conversation.",
+        ...(chat.model?.configured
+          ? {
+              kind: "attention",
+              title: `${notResponding(chat.model)} You can still read this conversation.`,
+            }
+          : {
+              kind: "info",
+              title: "Choose an AI model to keep asking. You can still read this conversation.",
+            }),
         actions: this.#chooseModel(),
       });
     }
