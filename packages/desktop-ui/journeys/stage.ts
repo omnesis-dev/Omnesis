@@ -186,8 +186,8 @@ export class Stage {
       const bounds = target?.bounds;
       // A place inside a node is only named while it is on screen, whatever the rest of the node is.
       if (
-        (part || node?.visible) &&
         node &&
+        (part || node.visible) &&
         target?.enabled &&
         bounds &&
         bounds.width > 0 &&
@@ -197,7 +197,7 @@ export class Stage {
         last = bounds;
       } else {
         last = undefined;
-        if (node && !(node.visible || target)) {
+        if (node && !(part ? target : node.visible)) {
           const page = around(node, nodes);
           if (page?.bounds) {
             const { x, y } = await this.#onScreen(centre(page.bounds));

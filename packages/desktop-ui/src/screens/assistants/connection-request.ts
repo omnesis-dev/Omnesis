@@ -307,8 +307,10 @@ export class ConnectionRequestScreen extends RequestScreen<"connection"> {
       }),
       problem && ui.text({ name: "connection-request-problem", text: problem, tone: "secondary" }),
       this.buttons(
-        "assistant",
-        { approve: "Allow", deny: "Deny", approveName: "assistant-allow" },
+        {
+          approve: { name: "assistant-allow", title: "Allow" },
+          deny: { name: "assistant-deny", title: "Deny" },
+        },
         problem === undefined,
       ),
     ];

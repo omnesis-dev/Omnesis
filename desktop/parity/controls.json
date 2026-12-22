@@ -45,7 +45,8 @@
     "computer-address-waiting": "phone-pairing-waiting",
     "pairing-install-extension": "source-guide-link-*",
     "mac-server-power-status": "setup-requirement-*",
-    "mac-server-open-settings": "setup-power"
+    "mac-server-open-settings": "setup-power",
+    "assistant-comparison-code-label": "assistant-comparison-code"
   },
   "macosOnly": [
     {
@@ -137,6 +138,14 @@
     {
       "reason": "macOS asks before an application may look for devices on the local network; Linux and Windows have no such permission to repair.",
       "controls": ["nearby-privacy-settings"]
+    },
+    {
+      "reason": "No host call tells whether the system shows notifications; requests always show in the window too.",
+      "controls": ["approval-notifications-off"]
+    },
+    {
+      "reason": "Disconnecting returns to the list, where the assistant is gone, so no message repeats it.",
+      "controls": ["assistant-notice"]
     }
   ]
 }

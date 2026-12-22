@@ -493,7 +493,8 @@ const sameDevice = (now: DeviceRequest, shown: DeviceRequest): boolean =>
     (field) => (now[field] ?? undefined) === (shown[field] ?? undefined),
   );
 
-function item<K extends WaitingKind>(
+/** A request under the key it waits by. */
+export function item<K extends WaitingKind>(
   kind: K,
   id: string,
   request: WaitingFor<K>["request"],
