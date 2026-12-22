@@ -169,7 +169,8 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
     {
         if (!parameters.Enabled)
         {
-            File.Delete(AutostartFile);
+            // Deleting a file fails when its folder was never made, which a new account's was not.
+            if (File.Exists(AutostartFile)) File.Delete(AutostartFile);
             return Task.CompletedTask;
         }
 

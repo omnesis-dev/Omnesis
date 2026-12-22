@@ -852,6 +852,8 @@ public sealed record StatusCardProps
     public string? DetailsTitle { get; init; }
     /// <summary>Whether the details slot shows.</summary>
     public bool? Expanded { get; init; }
+    /// <summary>Whether the page scrolls to the card once it appears, because it answers what the owner just did further down.</summary>
+    public bool? Reveal { get; init; }
 }
 
 public sealed class StatusCardEvents(NodeEvents events)

@@ -5,6 +5,7 @@ import { failureText } from "../../app/failures.js";
 import { LifecycleError } from "../../app/lifecycle.js";
 import { LibraryRefusal } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
+import { HostCallError } from "../../runtime/runtime.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import type { App } from "../../app/app.js";
 
@@ -29,7 +30,7 @@ function explain(error: unknown): string {
   if (error instanceof LibraryRefusal) {
     return failureText(error, "Your library didn’t accept this change.");
   }
-  if (error instanceof LifecycleError) {
+  if (error instanceof LifecycleError || error instanceof HostCallError) {
     return failureText(error, "Omnesis couldn’t finish this step.");
   }
   if (UNWRITABLE.has((error as { code?: unknown } | null)?.code)) {
@@ -109,6 +110,7 @@ export class Work extends Model {
       name,
       kind: "failed",
       title: problem.title,
+      reveal: true,
       ...(problem.details
         ? {
             detailsTitle: "Details",

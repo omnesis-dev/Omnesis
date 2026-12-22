@@ -110,6 +110,19 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         toggleTitle.SetText(props.DetailsTitle ?? "");
         Expand(props.Expanded == true);
         box.SetGround(props.Kind);
+        if (changes.Has(nameof(StatusCardProps.Reveal)) && props.Reveal == true) Reveal();
+    }
+
+    /// <summary>Scrolls the page to the card, once it has its place on it.</summary>
+    private void Reveal()
+    {
+        int frames = 0;
+        box.AddTickCallback((_, _) =>
+        {
+            if (++frames < 2) return true;
+            (box.GetAncestor(Gtk.Viewport.GetGType()) as Gtk.Viewport)?.ScrollTo(box, null);
+            return false;
+        });
     }
 
     protected override ISlot Slot(string name) => name switch

@@ -174,6 +174,18 @@ describe("resetting this computer", () => {
     expect(ui.get("reset-setup")).toBeDefined();
   });
 
+  it("shows a failure where the owner is, without blaming the library for this computer", async () => {
+    const { ui, commands } = await openReset();
+    const missing = "Could not find a part of the path '/home/maya/.config/autostart'.";
+    ui.results.set("setOpenAtLogin", new Error(missing));
+    await ui.act("settings-reset-confirm", "choose", "confirm");
+    expect(commands()).not.toContain("remove");
+    expect(ui.get("maintenance-problem").props.reveal).toBe(true);
+    await ui.act("maintenance-problem", "toggle", true);
+    expect(ui.text()).toContain("Omnesis couldn’t finish this step.");
+    expect(ui.text()).not.toContain("autostart");
+  });
+
   it("changes nothing when its owner cancels", async () => {
     const { ui, commands } = await openReset();
     await ui.act("settings-reset-confirm", "choose", "cancel");
