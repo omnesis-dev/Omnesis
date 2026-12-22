@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CliError } from "@omnesis/cli-shared";
 import {
   LaunchdSupervisor,
@@ -638,6 +638,7 @@ describe("LaunchdSupervisor", () => {
       spawn: "running" | "spawn scheduled";
       refusePlain: number;
       printsUntilRunning?: number;
+      sleep?: LaunchdDeps["sleep"];
       startConfirmTimeoutMs?: number;
     }) {
       const calls: string[][] = [];
@@ -664,7 +665,7 @@ describe("LaunchdSupervisor", () => {
           case "print": {
             if (!loaded) return Promise.resolve({ code: 113, stdout: "", stderr: "not found" });
             if (state === "xpcproxy" && --printsUntilRunning <= 0) state = opts.spawn;
-            const pid = state === "running" ? "pid = 4242\n" : "";
+            const pid = state === "running" ? "pid = 4242\n" : "last exit code = (never exited)\n";
             return Promise.resolve({ code: 0, stdout: `state = ${state}\n${pid}`, stderr: "" });
           }
           case "kickstart":
@@ -685,7 +686,7 @@ describe("LaunchdSupervisor", () => {
         stream: makeStream().stream,
         home,
         uid: 501,
-        sleep: () => Promise.resolve(),
+        sleep: opts.sleep ?? (() => Promise.resolve()),
         ...(opts.startConfirmTimeoutMs !== undefined
           ? { startConfirmTimeoutMs: opts.startConfirmTimeoutMs }
           : {}),
@@ -711,6 +712,42 @@ describe("LaunchdSupervisor", () => {
         ["launchctl", "print", "gui/501/dev.omnesis.gateway"],
       ]);
     });
+
+    it.each([
+      { name: "slow spawn", polls: 33, expectedMs: 8_000 },
+      { name: "stuck proxy", polls: Infinity, expectedMs: 30_000 },
+    ])(
+      "waits for a collector reload through xpcproxy with a fixed deadline ($name)",
+      async ({ polls, expectedMs }) => {
+        let elapsed = 0;
+        const clock = vi.spyOn(Date, "now").mockImplementation(() => elapsed);
+        try {
+          const { home, sup, calls } = refusingLaunchctl({
+            spawn: "running",
+            refusePlain: 0,
+            printsUntilRunning: polls,
+            sleep: async (ms) => {
+              elapsed += ms;
+              if (elapsed > 30_000) throw new Error("Startup deadline kept moving");
+            },
+          });
+          await sup.install(spec(home, { component: "collector" }));
+          calls.length = 0;
+          const reload = sup.reload("collector");
+          if (polls === Infinity)
+            await expect(reload).rejects.toThrow(
+              /collector service did not start.*xpcproxy.*never exited/,
+            );
+          else await expect(reload).resolves.toBeUndefined();
+          expect(elapsed).toBe(expectedMs);
+          expect(calls.filter((call) => call[1] === "kickstart")).toEqual([
+            ["launchctl", "kickstart", "gui/501/dev.omnesis.collector"],
+          ]);
+        } finally {
+          clock.mockRestore();
+        }
+      },
+    );
 
     it("fails closed when a successful kickstart leaves the collector scheduled", async () => {
       const { home, sup } = refusingLaunchctl({

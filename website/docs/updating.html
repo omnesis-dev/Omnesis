@@ -513,7 +513,9 @@
           <li>
             Check the version and role, then repeat without <code>--dry-run</code>. Omnesis stops
             the services, takes an offline backup on a gateway host and changes which program the
-            services run. The library stays in place. Run <code>omnesis service status</code> and
+            services run. The library stays in place. On macOS, allow up to 30 seconds for each
+            service while launchd starts its replacement. Run
+            <code>omnesis service status</code> and
             <code>omnesis --version</code>
             through the new launcher. Confirm that the original gateway and collectors reconnect.
           </li>
