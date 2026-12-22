@@ -60,3 +60,13 @@ export const overview = (over: object = {}): object => ({
   oauth: { resources: [{ resource: MCP, publiclyTrusted: true }] },
   ...over,
 });
+
+/** The state of the address that assistants reach the library at. */
+export const relay = (over: object = {}): object => ({
+  enabled: true,
+  account: { linked: true },
+  certificate: { state: "valid" },
+  tunnel: { state: "online" },
+  publicMcp: { ready: true, url: MCP },
+  ...over,
+});
