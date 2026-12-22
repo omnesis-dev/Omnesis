@@ -1803,6 +1803,7 @@
     {
       "value": "120000000000000001@g.us",
       "paths": [
+        "packages/providers/whatsapp/src/chat-identity.test.ts",
         "packages/providers/whatsapp/src/document-event-profile.test.ts",
         "packages/providers/whatsapp/src/import/chatstorage-parser.test.ts",
         "packages/providers/whatsapp/src/import/decrypt-parse.test.ts",
@@ -1885,6 +1886,8 @@
     {
       "value": "12025550123@s.whatsapp.net",
       "paths": [
+        "packages/providers/whatsapp/src/chat-identity.test.ts",
+        "packages/providers/whatsapp/src/provider.e2e.test.ts",
         "evals/universes/chat-filters/sources/whatsapp-messages/fake-corpus.json",
         "packages/collector/src/e2e/filter-details-chats.e2e.test.ts",
         "packages/providers/whatsapp/src/chat-list.test.ts",
@@ -4289,6 +4292,7 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "packages/providers/whatsapp/src/chat-identity.test.ts",
         "evals/universes/sacha-bellamy/_build/scenario-gifts.mjs",
         "evals/universes/sacha-bellamy/_build/scenario-homes.mjs",
         "packages/providers-synth/apple/src/fixtures.test.ts",

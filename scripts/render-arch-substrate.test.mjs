@@ -12,22 +12,35 @@
  */
 
 import { expect, test } from "vitest";
-import { SOURCE_ICONS, TARGETS, renderFile } from "./render-arch-substrate.mjs";
+import { SOURCE_ICONS, TARGETS, renderFile, renderPillIcons } from "./render-arch-substrate.mjs";
 
 const EXPECTED_SOURCE_ICONS = [
   ["gmail", "gmail"],
   ["outlook email", "outlook email"],
+  ["imap email", "imap email"],
+  ["maildir", "maildir"],
   ["whatsapp", "whatsapp"],
   ["apple imessage", "apple imessage"],
+  ["telegram", "telegram"],
+  ["slack", "slack"],
+  ["discord", "discord"],
+  ["quo", "quo"],
+  ["beeper", "beeper"],
+  ["instagram", "instagram"],
+  ["messenger", "messenger"],
+  ["linkedin", "linkedin"],
+  ["x", "x"],
   ["apple notes", "apple notes"],
   ["apple reminders", "apple reminders"],
   ["notion", "notion"],
   ["obsidian", "obsidian"],
   ["things 3", "things 3"],
   ["granola", "granola"],
+  ["plaud", "plaud"],
   ["pi sessions", "pi sessions"],
   ["claude code sessions", "claude code sessions"],
   ["codex sessions", "codex sessions"],
+  ["antigravity sessions", "antigravity sessions"],
   ["github", "github"],
   ["google calendar", "google calendar"],
   ["outlook calendar", "outlook calendar"],
@@ -36,12 +49,15 @@ const EXPECTED_SOURCE_ICONS = [
   ["apple contacts", "apple contacts"],
   ["google drive", "google drive"],
   ["onedrive", "onedrive"],
+  ["local files", "local files"],
+  ["paperless-ngx", "paperless-ngx"],
   ["chrome bookmarks", "chrome bookmarks"],
   ["browser history", "browser history"],
   ["web pages", "web pages"],
   ["apple health", "apple health"],
   ["health connect", "health connect"],
   ["photos & screenshots", "photos & screenshots"],
+  ["immich", "immich"],
   ["activity segments", "activity segments"],
   ["location visits", "location visits"],
   ["app usage", "app usage"],
@@ -52,6 +68,7 @@ const EXPECTED_SOURCE_ICONS = [
   ["coinbase", "coinbase"],
   ["enable banking", "enable banking"],
   ["lunch flow", "lunch flow"],
+  ["plaid", "plaid"],
   ["omnesis chat", "omnesis chat"],
   ["openclaw", "openclaw (via plugin)"],
   ["hermes", "hermes (via plugin)"],
@@ -94,4 +111,25 @@ test("the collector grid renders every source family with an accessible native t
     );
     expect(altLabels).toEqual(titles);
   }
+});
+
+test("every source pill on the landing page shows an icon", async () => {
+  const { before } = await renderFile("website/index.html");
+  const pills = [...before.matchAll(/<span class="data-tag[^"]*"[^>]*>([\s\S]*?)<\/span\s*>/g)];
+  expect(pills.length).toBeGreaterThan(50);
+  const bare = pills.filter(([html]) => !html.includes("data-icon=")).map(([, text]) => text);
+  expect(bare).toEqual(["+ more networks", "+ everything above"]);
+});
+
+test("filling pill icons is repeatable and rejects an unknown source", () => {
+  const pill = '<span class="data-tag" data-icon="Gmail|Slack">Mail</span>';
+  const once = renderPillIcons(pill, "page.html");
+  expect(once.match(/<img /g)).toHaveLength(2);
+  expect(renderPillIcons(once, "page.html")).toBe(once);
+  // Prettier breaks the tags of a long line apart.
+  const wrapped = once.replaceAll("picture>", "picture\n  >");
+  expect(renderPillIcons(wrapped, "page.html")).toBe(once);
+  expect(() => renderPillIcons(pill.replace("Slack", "Nope"), "page.html")).toThrow(
+    'page.html: no icon named "Nope"',
+  );
 });

@@ -14736,7 +14736,6 @@ div.source-activity-popover-link:hover {
 }
 /* The shield after a name served by a confidential backend, and its explanation. */
 .confidential-shield {
-  position: relative;
   display: inline-flex;
   align-items: center;
   vertical-align: -0.125em;
@@ -14747,16 +14746,11 @@ div.source-activity-popover-link:hover {
   flex: none;
 }
 .confidential-shield:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
-.confidential-shield::after {
-  content: attr(data-tip);
-  display: none;
-  position: absolute;
-  z-index: 20;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: min(280px, 80vw);
+.confidential-shield-tip {
+  position: fixed;
+  right: auto;
+  box-sizing: border-box;
+  margin: 0;
   padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -14772,8 +14766,6 @@ div.source-activity-popover-link:hover {
   white-space: normal;
   pointer-events: none;
 }
-.confidential-shield:hover::after,
-.confidential-shield:focus-visible::after { display: block; }
 
 /* A confidential backend's enclave verification and its proof. */
 .confidential-evidence { margin-top: 8px; }
