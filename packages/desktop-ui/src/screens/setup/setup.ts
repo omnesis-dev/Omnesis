@@ -696,7 +696,9 @@ class SetupScreen extends Screen {
           title: `Omnesis is stopped on ${words.thisComputer}`,
           message: state.retired
             ? "It won’t open in the background. Your removal choice is kept."
-            : "Your phone, the browser extension and your assistants can’t reach your library until you start it. Nothing collects meanwhile.",
+            : state.mode === "joined"
+              ? `Nothing is collected on ${words.thisComputer} until you start Omnesis again. Your library and its information are not affected.`
+              : "Your phone, the browser extension and your assistants can’t reach your library until you start it. Nothing collects meanwhile.",
         }),
         buttons: [
           state.retired &&
