@@ -64,6 +64,9 @@ jobs:
         shell: bash
         # A library refuses a folder that other accounts can write to, as they can the runner's own.
         run: OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh start
+      - name: Clear the desktop
+        # The runner's own console would cover the application.
+        run: (New-Object -ComObject Shell.Application).MinimizeAll()
       - name: Play the journeys
         shell: bash
         run: |
