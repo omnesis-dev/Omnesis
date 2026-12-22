@@ -70,10 +70,33 @@ export const desktopCommand = defineCommand({
         name: "system-stop",
         description: "Stop this application's background service before an installer replaces it",
       },
-      async run() {
+      args: {
+        "forget-login": {
+          type: "boolean",
+          default: false,
+          description: "Also stop it from starting at login, before the application is removed",
+        },
+      },
+      async run({ args }) {
         const { stopDesktopDaemon } = await import("../desktop/daemon-control.js");
+        const profile = desktopProfile();
+        if (args["forget-login"] === true) {
+          const { unregisterDesktopBackgroundService } =
+            await import("../desktop/background-service.js");
+          await unregisterDesktopBackgroundService(profile);
+        }
         // Throws when a running service does not confirm; none running needs nothing.
-        await stopDesktopDaemon(desktopProfile(), AbortSignal.timeout(80_000));
+        await stopDesktopDaemon(profile, AbortSignal.timeout(80_000));
+      },
+    }),
+    "system-start": defineCommand({
+      meta: {
+        name: "system-start",
+        description: "Start the background service again after an installer replaced its files",
+      },
+      async run() {
+        const { desktopBackgroundService } = await import("../desktop/background-service.js");
+        await (await desktopBackgroundService())?.start(desktopProfile());
       },
     }),
     "system-retire": defineCommand({
