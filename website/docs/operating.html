@@ -1427,8 +1427,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           AssemblyAI serves the role through its own API. Add its preset in
           <strong>Settings → Models</strong>, or with the commands below, and assign
           <code>universal-3-6-pro</code>. Recordings are sent to AssemblyAI two minutes at a time,
-          without your vocabulary hints. To keep the audio in one region, give the backend the
-          address <code>https://sync.eu.assemblyai.com</code> or
+          without your vocabulary hints. AssemblyAI does not check model names: it transcribes a
+          name it does not know with its current model. To keep the audio in one region, give the
+          backend the address <code>https://sync.eu.assemblyai.com</code> or
           <code>https://sync.us.assemblyai.com</code>.
         </p>
         <div class="term">

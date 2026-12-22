@@ -1350,7 +1350,16 @@ export class InferenceRegistry {
       if (!res.ok) return fail(await errorDetail(res));
       const json = (await res.json().catch(() => null)) as { text?: unknown } | null;
       return typeof json?.text === "string"
-        ? { ...ok("AssemblyAI returned a transcript"), transcription: { protocol: pinned } }
+        ? {
+            // AssemblyAI answers an id it does not know with its current model
+            // and never names the model it used, so only a listed id is known.
+            ...ok(
+              ASSEMBLYAI_MODELS.includes(model)
+                ? "AssemblyAI returned a transcript"
+                : `AssemblyAI returned a transcript, but it does not check model names: "${model}" is not a model Omnesis knows, and AssemblyAI may be using another`,
+            ),
+            transcription: { protocol: pinned },
+          }
         : fail("AssemblyAI answered without a transcript");
     }
 

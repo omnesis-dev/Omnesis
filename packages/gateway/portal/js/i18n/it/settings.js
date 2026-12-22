@@ -535,7 +535,7 @@ export const settings = {
   "settings.models.cap.disable": "Disattiva",
   "settings.models.cap.useAgentModel": "Usa il modello Agente",
   "settings.models.cap.embedderHint": "Cambiare l'embedder ricostruisce l'indice vettoriale senza interruzioni — la ricerca resta attiva sul modello attuale e passa automaticamente al nuovo quando l'indice è pronto. Un cambio immediato (proposto al cambio) ferma subito il vecchio modello, lasciando solo la ricerca per parole chiave fino al completamento.",
-  "settings.models.cap.transcriberHint1": "Un trascrittore è un modello Whisper locale oppure un backend HTTP che serve l'API OpenAI di trascrizione audio ({endpoint}): {whisperServer} di whisper.cpp, speaches, vLLM, llama-server o Ollama con un modello vocale come Qwen3-ASR, oppure OpenAI. Un modello di chat o embedding non può trascrivere, qualsiasi cosa elenchi il server; Omnesis verifica il backend prima di assegnarlo.",
+  "settings.models.cap.transcriberHint1": "Un trascrittore è un modello Whisper locale oppure un backend HTTP che serve l'API OpenAI di trascrizione audio ({endpoint}): {whisperServer} di whisper.cpp, speaches, vLLM, llama-server o Ollama con un modello vocale come Qwen3-ASR, oppure OpenAI. AssemblyAI è supportato tramite la propria API. Un modello di chat o embedding non può trascrivere, qualsiasi cosa elenchi il server; Omnesis verifica il backend prima di assegnarlo.",
   "settings.models.cap.transcriberHint2": "Le note vocali vengono trascritte durante la sincronizzazione delle sorgenti. Le note vocali già acquisite {not} vengono ritrascritte automaticamente; risincronizza una sorgente per rielaborarla.",
   "settings.models.cap.ocrHint": "Immagini e PDF scansionati vengono elaborati con OCR durante la sincronizzazione delle sorgenti. Gli allegati già acquisiti {not} vengono rielaborati automaticamente; risincronizza una sorgente per rielaborarli.",
   "settings.models.cap.notWord": "non",
@@ -637,7 +637,7 @@ export const settings = {
   "settings.modelCfg.form.saveAndUse": "Salva e usa",
   "settings.modelCfg.form.addBackend": "Aggiungi backend",
 
-  "settings.modelCfg.select.transcriberHint": "Un backend trascrittore deve servire l'API OpenAI di trascrizione audio (whisper-server, speaches, vLLM, llama-server, Ollama con un modello vocale, OpenAI) e il modello deve essere vocale: un modello di chat o embedding non può trascrivere. Il backend viene verificato prima dell'assegnazione.",
+  "settings.modelCfg.select.transcriberHint": "Un backend trascrittore deve essere AssemblyAI o servire l'API OpenAI di trascrizione audio (whisper-server, speaches, vLLM, llama-server, Ollama con un modello vocale, OpenAI), e il modello deve essere vocale: un modello di chat o embedding non può trascrivere. Il backend viene verificato prima dell'assegnazione.",
   "settings.modelCfg.select.cannotServe": "Questo backend non può servire {role}: {reason}",
   "settings.modelCfg.select.probing": "Controllo lista modelli del backend…",
   "settings.modelCfg.select.noList": "Questo backend non ha restituito una lista modelli{reason} — scrivi l'id esatto del modello qui sotto.",

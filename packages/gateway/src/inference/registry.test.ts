@@ -2204,6 +2204,18 @@ describe("InferenceRegistry.verifyModel", () => {
     expect(busy.transcriberAwaitsVerification()).toBe(true);
   });
 
+  it("says when AssemblyAI answers for a model name it was never asked to check", async () => {
+    const { reg } = assemblyAi(() => jsonRes({ text: "" }));
+    await reg.probeBackends();
+    const known = await reg.verifyModel("speech", "universal-3-6-pro", "transcriber");
+    expect(known).toMatchObject({ supported: true, detail: "AssemblyAI returned a transcript" });
+    const unknown = await reg.verifyModel("speech", "universal-9-pro", "transcriber");
+    expect(unknown).toMatchObject({
+      supported: true,
+      detail: expect.stringContaining("does not check model names"),
+    });
+  });
+
   it("asks a backend again after its transcription protocol changes", async () => {
     routeFetch({
       "/audio/transcriptions": () => jsonRes({ text: "" }),
