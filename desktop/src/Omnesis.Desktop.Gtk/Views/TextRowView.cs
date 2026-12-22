@@ -256,14 +256,8 @@ internal sealed class ParagraphField : TextField
         placeholder.AddCssClass("dim-label");
         placeholder.SetWrap(true);
 
-        Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
-        scroller.SetPolicy(Gtk.PolicyType.Never, Gtk.PolicyType.Automatic);
-        scroller.SetPropagateNaturalHeight(true);
-        scroller.SetMinContentHeight(72);
-        scroller.SetMaxContentHeight(260);
-        scroller.SetChild(view);
         Gtk.Overlay overlay = Gtk.Overlay.New();
-        overlay.SetChild(scroller);
+        overlay.SetChild(TextLayout.Scroll(view, minimumHeight: 72, maximumHeight: 260));
         overlay.AddOverlay(placeholder);
 
         Gtk.Box lines = Gtk.Box.New(Gtk.Orientation.Vertical, 4);

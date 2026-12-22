@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+using Omnesis.Desktop.Gnome.Views;
+
 namespace Omnesis.Desktop.Gnome.Controls;
 
 /// <summary>Children at their natural width, continuing on a new line when one is full.</summary>
@@ -241,6 +243,61 @@ internal sealed class SidewaysLayout(Gtk.Widget content) : LayoutRule
         (0, Size(content.Handle.DangerousGetHandle(), Horizontal).Natural);
 
     protected override int Height(IReadOnlyList<nint> children, int width) => HeightAt(content.Handle.DangerousGetHandle(), width);
+
+    protected override void Place(IReadOnlyList<nint> children, int width, int height, Action<nint, int, int, int, int> place)
+    {
+        foreach (nint child in children) place(child, 0, 0, width, height);
+    }
+}
+
+/// <summary>
+/// A scroller around an editable text, as tall as the text is at the width it gets, up to a limit. The text
+/// view cannot be asked: until it has been drawn once it answers with the height at hardly any width.
+/// </summary>
+internal sealed class TextLayout : LayoutRule
+{
+    private readonly Gtk.TextView view;
+    private readonly int maximumHeight;
+
+    private TextLayout(Gtk.TextView view, int maximumHeight)
+    {
+        this.view = view;
+        this.maximumHeight = maximumHeight;
+    }
+
+    public static Gtk.Box Scroll(Gtk.TextView view, int minimumHeight, int maximumHeight)
+    {
+        Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
+        scroller.SetPolicy(Gtk.PolicyType.Never, Gtk.PolicyType.Automatic);
+        scroller.SetMinContentHeight(minimumHeight);
+        scroller.SetChild(view);
+        Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+        box.Append(scroller);
+        new TextLayout(view, maximumHeight).Attach(box);
+        view.GetBuffer().OnChanged += (_, _) => box.QueueResize();
+        return box;
+    }
+
+    protected override (int Minimum, int Natural) Width(IReadOnlyList<nint> children) =>
+        children.Count == 0 ? (0, 0) : Size(children[0], Horizontal);
+
+    protected override int Height(IReadOnlyList<nint> children, int width)
+    {
+        if (children.Count == 0) return 0;
+        int room = Math.Max(1, width - view.GetLeftMargin() - view.GetRightMargin());
+        int height = view.GetTopMargin() + view.GetBottomMargin();
+        foreach (string paragraph in view.GetBuffer().Read().Split('\n'))
+        {
+            Pango.Layout text = view.CreatePangoLayout(paragraph);
+            text.SetWrap(Pango.WrapMode.WordChar);
+            text.SetWidth(room * Pango.Constants.SCALE);
+            text.GetPixelSize(out _, out int lines);
+            height += lines;
+            if (height >= maximumHeight) break;
+        }
+
+        return Math.Max(Size(children[0], Vertical).Minimum, Math.Min(height, maximumHeight));
+    }
 
     protected override void Place(IReadOnlyList<nint> children, int width, int height, Action<nint, int, int, int, int> place)
     {

@@ -880,7 +880,7 @@ textview.omn-composer-text > text {
   box-shadow: 0 0 0 2px @palette_accent;
 }
 
-.omn-composer-text,
+/* As much as the margins of the text view it lies on. */
 .omn-composer overlay > label {
   padding: 7px 8px;
 }
@@ -899,7 +899,7 @@ textview.omn-composer-text > text {
   background: @palette_landing_composer;
 }
 
-.omn-landing .omn-composer-text {
+.omn-landing .omn-composer scrolledwindow {
   min-height: 48px;
 }
 

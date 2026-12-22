@@ -300,6 +300,67 @@ public sealed class WindowTests
         kit.Window.Destroy();
     }
 
+    [Theory]
+    [InlineData("textRow", """{"label":"What should Omnesis remember?","input":"multiline","value":"TEXT"}""")]
+    [InlineData("composer", """{"placeholder":"Ask","value":"TEXT"}""")]
+    public void TextIsAsHighWhenItsPageComesBackAsWhenItIsTyped(string kind, string props)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(700, 600);
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view =>
+        {
+            Adw.NavigationView pages = Adw.NavigationView.New();
+            if (view is PageView page) pages.Add(page.Page);
+            kit.Window.SetContent(pages);
+        };
+
+        Gtk.TextView Visit(string text)
+        {
+            tree.Apply(JsonNode.Parse("""
+                [
+                  {"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Notes"}},
+                  {"op":"create","node":2,"kind":"KIND","parent":1,"slot":"children","index":0,"events":["change"],"props":PROPS}
+                ]
+                """.Replace("KIND", kind, StringComparison.Ordinal)
+                .Replace("PROPS", props.Replace("TEXT", text, StringComparison.Ordinal), StringComparison.Ordinal))!.AsArray(), 0);
+            Run();
+            return Assert.Single(All(kit.Window).OfType<Gtk.TextView>());
+        }
+
+        const string note = "Order more plant labels";
+        Gtk.TextView view = Visit("");
+        view.GetBuffer().Replace(note);
+        Run();
+        int typed = view.GetParent()!.GetHeight();
+        tree.Apply(JsonNode.Parse("""[{"op":"remove","node":1}]""")!.AsArray(), 0);
+        Run();
+        Assert.Equal(typed, Visit(note).GetParent()!.GetHeight());
+        kit.Window.Destroy();
+    }
+
+    [Theory]
+    [InlineData("Order more plant labels", 1)]
+    [InlineData("Order more plant labels\nand a new hose", 2)]
+    public void TextKnowsItsHeightBeforeItIsFirstDrawn(string text, int lines)
+    {
+        int HeightOf(string words)
+        {
+            Gtk.TextView view = Gtk.TextView.New();
+            view.SetWrapMode(Gtk.WrapMode.WordChar);
+            view.GetBuffer().Replace(words);
+            TextLayout.Scroll(view, minimumHeight: -1, maximumHeight: 1000)
+                .Measure(Gtk.Orientation.Vertical, 600, out _, out int natural, out _, out _);
+            return natural;
+        }
+
+        // Enough lines to be higher than an empty scroller.
+        int line = HeightOf("a\na\na\na\na\na") - HeightOf("a\na\na\na\na");
+        Assert.InRange(line, 10, 40);
+        Assert.Equal((4 + lines) * line, HeightOf("a\na\na\na\n" + text));
+    }
+
     [Fact]
     public void EveryIconOfARowTakesTheSameWidth()
     {
