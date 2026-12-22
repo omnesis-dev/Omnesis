@@ -1,5 +1,24 @@
 # omnesis
 
+## 0.10.2
+
+### Patch Changes
+
+- fa37b12: Omnesis for Mac is an experimental preview. Download the DMG for Apple silicon or Intel from this release, or run `brew install --cask omnesis-dev/tap/omnesis`.
+- fa37b12: Switching installation methods on a busy Mac now gives launchd more time to start a replacement gateway or collector before reporting a failed restart.
+- @omnesis/agent@0.10.2
+  - @omnesis/agent-integration@0.10.2
+  - @omnesis/cli-shared@0.10.2
+  - @omnesis/cloud-relay@0.10.2
+  - @omnesis/collector@0.10.2
+  - @omnesis/config@0.10.2
+  - @omnesis/core@0.10.2
+  - @omnesis/eval@0.10.2
+  - @omnesis/gateway@0.10.2
+  - @omnesis/gateway-client@0.10.2
+  - @omnesis/source-sdk@0.10.2
+  - @omnesis/types@0.10.2
+
 ## 0.10.1
 
 ### Patch Changes

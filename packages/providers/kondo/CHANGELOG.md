@@ -1,5 +1,13 @@
 # @omnesis/provider-kondo
 
+## 0.10.2
+
+### Patch Changes
+
+- @omnesis/core@0.10.2
+  - @omnesis/source-sdk@0.10.2
+  - @omnesis/types@0.10.2
+
 ## 0.10.1
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @omnesis/config
 
+## 0.10.2
+
+### Patch Changes
+
+- @omnesis/platform@0.10.2
+  - @omnesis/types@0.10.2
+
 ## 0.10.1
 
 ### Patch Changes
