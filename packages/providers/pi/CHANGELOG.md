@@ -1,5 +1,12 @@
 # @omnesis/provider-pi
 
+## 0.10.2
+
+### Patch Changes
+
+- @omnesis/source-sdk@0.10.2
+  - @omnesis/types@0.10.2
+
 ## 0.10.1
 
 ### Patch Changes
