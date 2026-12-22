@@ -21,6 +21,12 @@ public sealed class RelaunchTests : IDisposable
         cat > /dev/null
         """;
 
+    private const string OpensAtLogin = """
+        read -r hello
+        echo '{"type":"host","call":1,"method":"setOpenAtLogin","params":{"enabled":true}}'
+        cat > /dev/null
+        """;
+
     // Ends as soon as the microphone is on.
     private const string EndsWhileRecording = """
         read -r hello
@@ -77,6 +83,25 @@ public sealed class RelaunchTests : IDisposable
             string microphone = $"/proc/{File.ReadAllText(note).Trim()}";
             await Until(() => !Directory.Exists(microphone), "The microphone is still on.");
             Assert.False(running.HasExited);
+        }
+        finally
+        {
+            running.Kill(entireProcessTree: true);
+            await running.WaitForExitAsync();
+        }
+    }
+
+    [Fact]
+    public async Task TheSessionPassesOverARemovedProgram()
+    {
+        string program = Install();
+        using Process running = Process.Start(StartOf(program, OpensAtLogin))!;
+        try
+        {
+            string autostart = Path.Combine(folder, "autostart");
+            await Until(() => Directory.Exists(autostart) && Directory.GetFiles(autostart).Length == 1, "Nothing opens at sign-in.");
+            string[] lines = await File.ReadAllLinesAsync(Directory.GetFiles(autostart).Single());
+            Assert.Contains($"TryExec={program}", lines);
         }
         finally
         {
