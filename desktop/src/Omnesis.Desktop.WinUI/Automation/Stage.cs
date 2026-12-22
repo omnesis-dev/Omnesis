@@ -24,6 +24,13 @@ internal static class Stage
     public static AutomationBounds? Place(FrameworkElement element, Rect place) =>
         BoundsOf(element, place) is { } bounds && Reaches(element, bounds) ? bounds : null;
 
+    /// <summary>A part of a control's template.</summary>
+    public static FrameworkElement? Named(DependencyObject root, string name)
+    {
+        if (root is FrameworkElement element && element.Name == name) return element;
+        return Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(index => Named(VisualTreeHelper.GetChild(root, index), name)).FirstOrDefault(found => found is not null);
+    }
+
     /// <summary>The links of all texts inside an element.</summary>
     public static IEnumerable<AutomationPart> Links(DependencyObject root)
     {

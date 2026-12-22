@@ -181,6 +181,14 @@ internal sealed class SidebarView : WinView<SidebarProps>
         _ => base.Slot(name),
     };
 
+#if AUTOMATION
+    /// <summary>A narrow window shows the pane only after a press on the button in the title bar.</summary>
+    protected override IEnumerable<AutomationPart> Parts() =>
+        Navigation is { DisplayMode: NavigationViewDisplayMode.Minimal, IsPaneOpen: false } && Stage.Named(kit.Bar, "PART_PaneToggleButton") is { } toggle
+            ? Stage.Part(toggle, "open", null)
+            : [];
+#endif
+
     /// <summary>
     /// Lets the entries take all the height above the footer. The pane limits them to a height it measured
     /// earlier, and once the footer is lower than then, that would centre them with a gap above the first.
