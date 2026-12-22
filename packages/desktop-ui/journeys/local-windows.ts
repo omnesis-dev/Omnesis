@@ -19,6 +19,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -194,7 +195,8 @@ function stop(state: string, output: string): void {
 }
 
 async function play(output: string, chosen: string[]): Promise<number> {
-  const state = mkdtempSync(join(tmpdir(), "omnesis-journeys-"));
+  // Windows can name the temporary folder in its short form (RUNNER~1), and a library accepts only the real one.
+  const state = mkdtempSync(join(realpathSync.native(tmpdir()), "omnesis-journeys-"));
   const target = join(state, "target.json");
   writeFileSync(
     target,
