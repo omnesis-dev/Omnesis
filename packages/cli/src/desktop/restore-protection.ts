@@ -45,12 +45,13 @@ export class DesktopRestoreProtection {
   ): Promise<DesktopRestoreProtection> {
     try {
       return await this.captureVerified(profile, signal, dependencies);
-    } catch {
+    } catch (error) {
       if (signal.aborted) signal.throwIfAborted();
       throw new Error(
         desktopText(
           "This Mac's managed library must be protected and unlocked before restoring a backup",
         ),
+        { cause: error },
       );
     }
   }
