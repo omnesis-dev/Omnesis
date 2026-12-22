@@ -211,6 +211,20 @@ describe("Models.dev gateway catalog", () => {
     await expect(service.logo("constructor")).rejects.toThrow(/unknown/);
   });
 
+  it("serves the shipped AssemblyAI logo without asking Models.dev, which lists no such provider", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const service = new ModelsDevCatalog({
+      configDir: dir(),
+      bundled: BUNDLED,
+      bundledFetchedAt: Date.now(),
+      fetcher,
+    });
+    const logo = await service.logo("assemblyai");
+    expect(validateProviderSvg(logo)).toEqual(logo);
+    expect(logo.toString("utf8")).toContain("currentColor");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("retains the bundled snapshot instead of trusting a truncated local cache", () => {
     const path = dir();
     mkdirSync(join(path, "models-dev"));
