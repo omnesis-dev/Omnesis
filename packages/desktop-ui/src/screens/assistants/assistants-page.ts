@@ -198,7 +198,7 @@ export class AssistantsScreen extends Screen implements ShowsRequests {
       {
         name: `level-${level.id}`,
         title: level.name,
-        description: levelUsage(level),
+        description: levelUsage(this.app, level),
         busy,
         actions: [
           ui.button({

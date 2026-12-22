@@ -181,7 +181,7 @@ export class BackupsPanel extends Panel {
     const name = `backup-actions-${artifact.id}`;
     const disabled = this.#backups.copy !== undefined;
     if (!readable) {
-      const onActivate = () => void this.#save(artifact, false);
+      const onActivate = () => this.#app.run(this.#save(artifact, false));
       return ui.button({ name, title: "Save a Copy…", disabled, onActivate });
     }
     return ui.menuButton({
@@ -192,7 +192,7 @@ export class BackupsPanel extends Panel {
         { id: "copy", title: "Save Encrypted…" },
         { id: "readable", title: "Save Readable…" },
       ],
-      onChoose: (choice) => void this.#save(artifact, choice === "readable"),
+      onChoose: (choice) => this.#app.run(this.#save(artifact, choice === "readable")),
     });
   }
 
@@ -292,7 +292,7 @@ class MoveLibraryScreen extends Screen {
         ui.row({
           title: "Save an encrypted backup",
           subtitle:
-            "In Backups, choose Back Up Now. When it’s done, choose Save Copy next to the new backup. Take it and the recovery file to the new computer safely.",
+            "In Backups, choose Back Up Now. When it’s done, choose Save a Copy next to the new backup. Take it and the recovery file to the new computer safely.",
           icon: { symbol: "backup" },
         }),
         ui.row({

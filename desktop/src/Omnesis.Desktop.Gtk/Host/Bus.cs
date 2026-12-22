@@ -18,14 +18,16 @@ internal interface IBusObject
 }
 
 /// <summary>
-/// Puts objects on the session bus. The bindings only offer the variant of this function that takes
-/// closures, which cannot tell the caller's method apart from their own.
+/// Puts objects on the session bus and listens to signals. For objects the bindings only offer the variant
+/// that takes closures, which cannot tell the caller's method apart from their own. For signals their
+/// callback cannot be called: the first signal would end the application.
 /// </summary>
 internal static unsafe partial class Bus
 {
     private const string Gio = "libgio-2.0.so.0";
     private const string GLibrary = "libglib-2.0.so.0";
     private static readonly Dictionary<nint, IBusObject> Objects = [];
+    private static readonly Dictionary<nint, Action<GLib.Variant>> Listeners = [];
     private static nint nextObject;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -46,6 +48,11 @@ internal static unsafe partial class Bus
     [LibraryImport(Gio, EntryPoint = "g_dbus_connection_register_object", StringMarshalling = StringMarshalling.Utf8)]
     private static partial uint RegisterObject(
         nint connection, string path, nint description, InterfaceTable* table, nint data, nint free, nint error);
+
+    [LibraryImport(Gio, EntryPoint = "g_dbus_connection_signal_subscribe", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial uint Subscribe(
+        nint connection, string? sender, string interfaceName, string signal, string path, string? argument, int flags,
+        delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint, nint, void> callback, nint data, nint free);
 
     [LibraryImport(Gio, EntryPoint = "g_dbus_method_invocation_return_value")]
     private static partial void ReturnValue(nint invocation, nint value);
@@ -70,6 +77,17 @@ internal static unsafe partial class Bus
         Objects[data] = target;
         uint id = RegisterObject(connection.Handle.DangerousGetHandle(), path, description, Table, data, 0, 0);
         return id != 0 ? id : throw new InvalidOperationException($"{path} is taken.");
+    }
+
+    /// <summary>Calls <paramref name="heard"/> with the values of every such signal for as long as the application runs.</summary>
+    /// <param name="sender">Whose signals to hear. Null for anybody's.</param>
+    /// <param name="argument">Only signals whose first value is this text.</param>
+    public static void Listen(
+        Gio.DBusConnection connection, string? sender, string path, string interfaceName, string signal, Action<GLib.Variant> heard, string? argument = null)
+    {
+        nint data = ++nextObject;
+        Listeners[data] = heard;
+        _ = Subscribe(connection.Handle.DangerousGetHandle(), sender, interfaceName, signal, path, argument, 0, &Heard, data, 0);
     }
 
     public static GLib.Variant Value(string text) => GLib.Variant.Parse(null, text, null, null);
@@ -116,6 +134,20 @@ internal static unsafe partial class Bus
             // Nothing above this frame can handle it: the caller is GLib.
             string kind = error is NotSupportedException ? "org.freedesktop.DBus.Error.UnknownMethod" : "org.freedesktop.DBus.Error.Failed";
             ReturnError(invocation, kind, error.Message);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Heard(nint connection, nint sender, nint path, nint interfaceName, nint signal, nint parameters, nint data)
+    {
+        try
+        {
+            using GLib.Variant values = new(new GLib.Internal.VariantOwnedHandle(RefVariant(parameters)));
+            Listeners[data](values);
+        }
+        catch (Exception problem)
+        {
+            Console.Error.WriteLine(problem);
         }
     }
 

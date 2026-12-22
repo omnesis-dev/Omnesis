@@ -28,7 +28,7 @@ public sealed class TrayTests
             ScratchFolder = Path.GetTempPath(),
         };
         List<string> chosen = [];
-        ViewTree tree = new(new GtkViewFactory(kit, new Tray(bus, "")), (_, _, value) =>
+        ViewTree tree = new(new GtkViewFactory(kit, new Tray(bus, "", _ => { })), (_, _, value) =>
         {
             chosen.Add(value!.GetValue<string>());
             return 0;

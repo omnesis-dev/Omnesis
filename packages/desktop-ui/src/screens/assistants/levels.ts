@@ -5,17 +5,15 @@ import { z } from "zod";
 import { pathPart } from "../../library/api.js";
 import { isLive, type Access, type Connection, type Level } from "./access.js";
 import { writeNewRules, writeRules, type Rules } from "./rules.js";
-import { OwnerMessage, refusalCode } from "./shared.js";
+import { OwnerMessage, plural, refusalCode } from "./shared.js";
+import type { App } from "../../app/app.js";
 import type { Library } from "../../library/library.js";
 
-const count = (number: number, one: string): string =>
-  `${number} ${number === 1 ? one : `${one}s`}`;
-
 /** Who uses a level, where levels are offered as a choice. */
-export function levelUsage({ connectionCount, devices }: Level): string {
+export function levelUsage(app: App, { connectionCount, devices }: Level): string {
   const used = [
-    connectionCount ? count(connectionCount, "assistant") : "",
-    devices.length > 0 ? count(devices.length, "integration") : "",
+    connectionCount ? plural(app, connectionCount, "assistant") : "",
+    devices.length > 0 ? plural(app, devices.length, "integration") : "",
   ].filter(Boolean);
   return used.length > 0 ? used.join(" and ") : "Not in use";
 }

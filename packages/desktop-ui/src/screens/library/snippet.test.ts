@@ -14,6 +14,15 @@ describe("snippets", () => {
     ]);
   });
 
+  it("leaves out a filter whose value is quoted words", () => {
+    expect(searchTerms('trip from:"Maya Reeves" budget')).toEqual(["trip", "budget"]);
+  });
+
+  it("shows the match of a text without spaces between its words", () => {
+    const text = `${"春の庭".repeat(60)}種まき${"夏の庭".repeat(100)} 終わり`;
+    expect(excerpt(text, ["種まき"])).toContain("種まき");
+  });
+
   it("marks matches whatever their case and accents", () => {
     expect(highlighted("Zürich and ZURICH", ["zurich"])).toEqual([
       { text: "Zürich", highlight: true },

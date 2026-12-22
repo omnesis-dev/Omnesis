@@ -182,6 +182,11 @@ export class NotesModel extends Model {
     return this.#editing;
   }
 
+  /** The list is being read again. */
+  get refreshing(): boolean {
+    return this.#refreshing;
+  }
+
   changing(id: string): "editing" | "deleting" | undefined {
     return this.#changing.get(id);
   }
@@ -221,6 +226,8 @@ export class NotesModel extends Model {
   async refresh(all = false): Promise<void> {
     if (this.#refreshing || this.#loadingMore) return;
     this.#refreshing = true;
+    // Only a list that could not be shown waits visibly for the next one.
+    if (this.#failure !== undefined) this.changed();
     const revision = this.#revision;
     const shown = this.#notes ?? [];
     try {

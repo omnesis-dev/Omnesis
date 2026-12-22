@@ -141,6 +141,7 @@ export class NotesScreen extends Screen {
           actions: ui.button({
             name: "notes-retry",
             title: "Try Again",
+            busy: model.refreshing,
             onActivate: () => void model.refresh(true),
           }),
         }),
