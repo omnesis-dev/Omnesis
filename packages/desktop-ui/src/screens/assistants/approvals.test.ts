@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StubApprovals } from "../../testing/approvals-stub.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
 import { readyState, refusal } from "../../testing/library-stub.js";
@@ -217,10 +217,8 @@ describe("a new device", () => {
       method: "openUrl",
       params: { url: "https://library.example.com/confirm" },
     });
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
-    await ui.settle();
+    await vi.waitFor(() => expect(ui.find("passkey-message")).toBeUndefined(), { timeout: 20_000 });
     expect(decisions().at(-1)?.headers).toEqual({ "x-omnesis-step-up": "s1" });
-    expect(ui.find("passkey-message")).toBeUndefined();
     expect(app.library.approvals.deviceCount).toBe(0);
   });
 
