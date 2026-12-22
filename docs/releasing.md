@@ -327,7 +327,9 @@ project files, records the release's CLI surface in
 [Installer and release skew](#installer-and-release-skew)), and reruns the
 lockstep guard. It refuses when no pending
 changeset could produce the version you asked for, and it refuses when the
-changesets produce a different one — naming the version they do produce. The
+changesets produce a different one — naming the version they do produce. It
+also refuses while a note in `desktop/parity/notes` says that one desktop
+application still lacks something another has, and removes the settled notes. The
 native files are `ios/project.yml` and `macos-experimental/project.yml` (`MARKETING_VERSION`), both iOS Info plists
 (`CFBundleShortVersionString`) and `android/app/build.gradle.kts`
 (`versionName`). Their build counters — `CURRENT_PROJECT_VERSION`,
