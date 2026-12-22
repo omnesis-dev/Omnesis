@@ -95,7 +95,9 @@ export class ChecklistScreen extends Screen {
     if (requirements.length === 0 && !pausesWhileAsleep && !useOnly) return null;
     return ui.group(
       { name: "setup-readiness", title: words.ThisComputer },
-      requirements.map((requirement) => this.#requirement(requirement, requirement === first)),
+      requirements.map((requirement) =>
+        this.#requirement(requirement, requirement.id === first?.id),
+      ),
       pausesWhileAsleep &&
         ui.row({
           name: "setup-sleep",

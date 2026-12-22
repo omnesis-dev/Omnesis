@@ -1,5 +1,69 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
-  "renamed": {},
-  "macosOnly": []
+  "renamed": {
+    "source-review-updated-settings": "source-recovery-sign-in",
+    "source-auth-complete": "source-setup-progress",
+    "source-legacy-auth-answer": "source-auth-answer",
+    "source-choose-*": "source-param-*",
+    "source-list-*": "source-param-*",
+    "source-settings-save-shared": "source-settings-omnesis-save",
+    "source-settings-save-local": "source-settings-omnesis-save",
+    "source-settings-message": "source-settings-status",
+    "source-access-*": "source-settings-computer-*",
+    "source-health-*": "source-settings-computer-*",
+    "source-row-*": "sources-table",
+    "source-actions-*": "sources-table",
+    "source-move-details": "source-move-title",
+    "collecting-data-*": "collecting-data",
+    "computer-address-failure": "inline-pairing-error",
+    "computer-address-waiting": "phone-pairing-waiting",
+    "pairing-install-extension": "source-guide-link-*",
+    "mac-server-power-status": "setup-requirement-*",
+    "mac-server-open-settings": "setup-power"
+  },
+  "macosOnly": [
+    {
+      "reason": "The provider's sign-in page opens in the browser by itself; source-auth-reopen opens it again.",
+      "controls": ["source-auth-open"]
+    },
+    {
+      "reason": "A text row carries its own label, error and state, and a card its own details, so these parts have no node of their own.",
+      "controls": [
+        "source-legacy-auth-answer-label",
+        "source-setting-problem-*",
+        "source-setting-status-*",
+        "source-problem-toggle",
+        "source-health-details-*",
+        "source-settings-omnesis"
+      ]
+    },
+    {
+      "reason": "Linux and Windows have no privacy settings to open, so the page only waits for access and moves on once there is.",
+      "controls": [
+        "collection-access-settings",
+        "collection-access-waiting",
+        "collection-access-granted",
+        "collection-access-resumed"
+      ]
+    },
+    {
+      "reason": "Setup has one row for sleep, which the system answers; what macOS needs to restart by itself and sign in without a person has no such check elsewhere.",
+      "controls": [
+        "mac-server-steps",
+        "mac-server-automatic-login",
+        "mac-server-restart-status",
+        "mac-server-restart-title",
+        "mac-server-apple-guide",
+        "mac-server-guide-automatic-login"
+      ]
+    },
+    {
+      "reason": "Being approved as a login item, being installed in the Applications folder and a background service that has to be allowed are macOS rules.",
+      "controls": [
+        "startup-approve",
+        "application-installation-recovery",
+        "background-retry-connection"
+      ]
+    }
+  ]
 }
