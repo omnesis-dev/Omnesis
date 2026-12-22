@@ -195,7 +195,7 @@ export class RulesForm extends Model {
           actions: ui.button({
             name: "assistant-choose-model",
             title: "Choose a Model",
-            onActivate: () => showSettings(this.app, "models"),
+            onActivate: () => showSettings(this.app, "ai"),
           }),
         }),
       this.#rules.answer && this.#answer(this.#rules.answer, disabled),

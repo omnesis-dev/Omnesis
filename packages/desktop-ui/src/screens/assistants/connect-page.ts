@@ -260,7 +260,7 @@ export class ConnectScreen extends Screen implements ShowsRequests {
           name: "connect-account",
           title: "Open Settings",
           style: "suggested",
-          onActivate: () => showSettings(this.app, "access"),
+          onActivate: () => showSettings(this.app, "connection"),
         }),
     });
   }

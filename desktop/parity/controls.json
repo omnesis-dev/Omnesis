@@ -10,7 +10,23 @@
     "chat-stop": "chat-input",
     "chat-send": "chat-input",
     "chat-citations": "chat-citations-*",
-    "ask-tool-activity": "ask-tool-activity-*"
+    "ask-tool-activity": "ask-tool-activity-*",
+    "settings-tab-*": "settings-tabs",
+    "ai-hero-sign-in": "ai-hero-change",
+    "ai-hero-use-chatgpt": "ai-hero-change",
+    "ai-local-*": "model-choice-*",
+    "ai-provider-actions-*": "ai-remove-*",
+    "chatgpt-actions": "chatgpt-sign-out",
+    "chatgpt-signing-out": "chatgpt-sign-out",
+    "chatgpt-signed-in": "chatgpt-use-for-answers",
+    "model-other-*": "model-choice-*",
+    "model-group-*": "model-backend-*",
+    "model-group-none-suggested-*": "model-search-empty-*",
+    "recovery-copy-confirmation-title": "confirm-remove-recovery-copy",
+    "recovery-copy-confirmation-details": "confirm-remove-recovery-copy",
+    "recovery-copy-confirmation-explanation": "confirm-remove-recovery-copy",
+    "confirm-recovery-copy-understood": "confirm-remove-recovery-copy",
+    "keep-recovery-copy": "confirm-remove-recovery-copy"
   },
   "macosOnly": [
     {
@@ -42,6 +58,23 @@
     {
       "reason": "The sidebar and its title are the native window's own.",
       "controls": ["library-brand-title", "library-sidebar"]
+    },
+    {
+      "reason": "Signing in to ChatGPT never replaces a model the owner chose, so there is no switch to confirm.",
+      "controls": ["chatgpt-confirm-switch"]
+    },
+    {
+      "reason": "The recommended model is the first choice of its service, so no separate button picks it.",
+      "controls": ["model-use-recommended-*"]
+    },
+    {
+      "reason": "macOS login items, its Applications folder and its Users and Groups pane have no counterpart; opening at sign-in is one switch.",
+      "controls": [
+        "settings-restart",
+        "settings-users-and-groups",
+        "startup-approve",
+        "application-installation-recovery"
+      ]
     }
   ]
 }

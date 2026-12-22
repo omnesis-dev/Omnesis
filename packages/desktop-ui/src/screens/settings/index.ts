@@ -7,6 +7,7 @@ import { updatesScreen } from "../lifecycle/index.js";
 import { AiPanel } from "./ai-panel.js";
 import { AiSettings } from "./ai-settings.js";
 import { BackupsPanel } from "./backups.js";
+import { ConnectionScreen } from "./connection.js";
 import { GeneralPanel } from "./general.js";
 import { PerformancePanel } from "./performance.js";
 import { PrivacyPanel } from "./privacy.js";
@@ -23,8 +24,13 @@ const sections = [
   { id: "memory", title: "Performance", icon: { symbol: "memory" } },
 ] as const;
 type Section = (typeof sections)[number]["id"];
-/** What a link into Settings can name: one of its sections, or the page about updates. */
-export type SettingsSection = Section | "updates";
+/** The pages behind General that a link into Settings can open directly. */
+const pages = {
+  updates: updatesScreen,
+  connection: (app: App): Screen => new ConnectionScreen(app),
+};
+/** What a link into Settings can name: one of its sections, or one of those pages. */
+export type SettingsSection = Section | keyof typeof pages;
 
 /** Every setting of the library and of this application, one section at a time. */
 class SettingsScreen extends Screen {
@@ -33,23 +39,27 @@ class SettingsScreen extends Screen {
   readonly #panels = new Map<Section, Panel>();
   #ai: AiSettings | undefined;
   #section: Section;
-  #opensUpdates: boolean;
+  /** The page a link named, until it is open. */
+  #page: keyof typeof pages | undefined;
 
   constructor(app: App, section: SettingsSection = "general") {
     super();
     this.#app = app;
-    this.#section = section === "updates" ? "general" : section;
-    this.#opensUpdates = section === "updates";
+    if (section === "updates" || section === "connection") {
+      this.#section = "general";
+      this.#page = section;
+    } else this.#section = section;
     this.own(app.session.subscribe(() => this.changed()));
     this.#open();
   }
 
   override shown(): void {
-    if (!this.#opensUpdates) return;
-    this.#opensUpdates = false;
+    const page = this.#page;
+    if (!page) return;
+    this.#page = undefined;
     // The page is still being put on the stack here.
     queueMicrotask(() => {
-      if (!this.disposed) this.#app.nav.push(updatesScreen(this.#app));
+      if (!this.disposed) this.#app.nav.push(pages[page](this.#app));
     });
   }
 
