@@ -248,6 +248,7 @@ internal static class PaletteTheme
         ("OmnesisRowBrush", Palette.Grouped, 1),
         ("OmnesisSelectedBrush", Palette.Selected, 1),
         ("OmnesisHighlightBrush", Palette.Accent, 0.16),
+        ("OmnesisTileBrush", Palette.Accent, 0.1),
         ("OmnesisOwnWordsBrush", Palette.Accent, 0.18),
         ("OmnesisComposerBorderBrush", Palette.Border, 1),
         ("OmnesisComposerFocusBrush", Palette.Accent, 1),

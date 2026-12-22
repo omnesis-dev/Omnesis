@@ -24,27 +24,30 @@ internal sealed class BusyMark
     }
 }
 
-/// <summary>A state as an icon with an optional word beside it. Never colour alone.</summary>
+/// <summary>A state as an icon, or as a tinted capsule with an icon and a word. Never colour alone.</summary>
 internal sealed class StatusMark
 {
     private readonly FontIcon icon;
     private readonly BusyMark busy;
-    private readonly TextBlock label = Look.NewText("BodyTextBlockStyle", TextTone.Secondary, wrap: false);
+    private readonly TextBlock label = Look.NewText("CaptionTextBlockStyle", wrap: false);
     private readonly bool showsLabel;
 
-    public StatusMark(bool showsLabel = true, double size = 16)
+    public StatusMark(bool showsLabel = true)
     {
+        double size = showsLabel ? 14 : 16;
         this.showsLabel = showsLabel;
         icon = Symbols.NewIcon("", size);
         busy = new BusyMark(size);
         label.VerticalAlignment = VerticalAlignment.Center;
-        Element.Children.Add(icon);
-        Element.Children.Add(busy.Element);
-        Element.Children.Add(label);
+        StackPanel content = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+        content.Children.Add(icon);
+        content.Children.Add(busy.Element);
+        content.Children.Add(label);
+        Element.Child = content;
         Element.Show(false);
     }
 
-    public StackPanel Element { get; } = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+    public Border Element { get; } = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
 
     public void Show(Status? status)
     {
@@ -63,6 +66,11 @@ internal sealed class StatusMark
         string words = status.Label ?? Symbols.Describe(status.Kind);
         bool written = showsLabel && status.Label is not null;
         label.Show(written ? words : null);
+        // The word keeps the colour of text: in the colour of the state it would be hard to read on its tint.
+        if (written) Element.Wear(null, ("Background", Look.SurfaceOf(Symbols.ToneOf(status.Kind))));
+        else Element.ClearValue(FrameworkElement.StyleProperty);
+        Element.CornerRadius = new CornerRadius(written ? 12 : 0);
+        Element.Padding = written ? new Thickness(6, 3, 10, 4) : default;
         ToolTipService.SetToolTip(Element, written ? null : words);
         AutomationProperties.SetName(glyph is null ? busy.Element : icon, words);
     }

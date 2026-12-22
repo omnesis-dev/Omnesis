@@ -108,6 +108,7 @@ internal sealed class PageView : WinView<PageProps>
     private readonly PanelSlot actions;
     private readonly PanelSlot banner;
     private readonly PanelSlot footer;
+    private Grid? ground;
     private bool? scrolls;
 
     public PageView(PageEvents events, Kit kit)
@@ -152,6 +153,7 @@ internal sealed class PageView : WinView<PageProps>
         column.Children.Add(introduction);
         column.Children.Add(children.Panel);
         children.Changed += FillHeight;
+        children.Changed += ShowGround;
 
         Border footerPlace = new() { Child = footer.Panel, MaxWidth = ReadingWidth, Padding = SideMargin };
         lowerActions.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
@@ -260,6 +262,24 @@ internal sealed class PageView : WinView<PageProps>
     {
         bool fills = scrolls == true && children.Children.Any(child => child.FillsPage);
         column.MinHeight = fills ? Math.Max(0, scroller.ViewportHeight) : 0;
+    }
+
+    /// <summary>The light of a start page lies behind the whole page, its header included.</summary>
+    private void ShowGround()
+    {
+        bool starts = children.Children.Any(child => child is LandingView);
+        if (starts == (ground is not null)) return;
+        if (starts)
+        {
+            ground = LandingGround.New();
+            Grid.SetRowSpan(ground, frame.RowDefinitions.Count);
+            frame.Children.Insert(0, ground);
+        }
+        else
+        {
+            frame.Children.Remove(ground);
+            ground = null;
+        }
     }
 
     /// <summary>Moves commands that would squeeze the title of a narrow window below the page.</summary>

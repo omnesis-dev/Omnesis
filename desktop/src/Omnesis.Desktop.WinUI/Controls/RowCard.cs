@@ -12,7 +12,7 @@ namespace Omnesis.Desktop.WinUI.Controls;
 internal sealed partial class RowCard : SettingsCard
 {
     // A symbol and a logo take the same room, so the titles of a list line up.
-    private const int IconSize = 20;
+    private const int IconSize = 28;
     private readonly IconImage icon;
     private readonly TextBlock title = new() { TextWrapping = TextWrapping.WrapWholeWords };
     private readonly TextBlock subtitle = new() { TextWrapping = TextWrapping.WrapWholeWords, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -21,7 +21,8 @@ internal sealed partial class RowCard : SettingsCard
 
     public RowCard(AssetStore assets)
     {
-        icon = new IconImage(assets, IconSize, IconSize);
+        icon = new IconImage(assets, IconSize / 2, IconSize, tile: true);
+        IsEnabledChanged += (_, _) => icon.Element.Opacity = IsEnabled ? 1 : 0.5;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         subtitle.Wear("CaptionTextBlockStyle");
         Header = title;
@@ -80,6 +81,8 @@ internal sealed partial class RowCard : SettingsCard
         pictures.Children.Add(icon.Element);
         holder.Child = pictures;
         holder.Stretch = Stretch.None;
+        holder.MaxWidth = holder.MaxHeight = IconSize;
+        holder.Margin = new Thickness(0, 0, 16, 0);
         holder.Show(hasIcon);
     }
 

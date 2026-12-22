@@ -538,8 +538,7 @@ internal sealed class EmptyView : WinView<EmptyProps>
 internal sealed class LandingView : WinView<LandingProps>
 {
     private const int Width = 640;
-    private const int HaloSide = 940;
-    private readonly Grid page = new();
+    private readonly ScrollViewer scroller = new() { HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly Grid grid = new() { Padding = PageView.SideMargin };
     private readonly TextBlock title = Look.NewText("TitleTextBlockStyle");
     private readonly TextBlock message = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
@@ -571,15 +570,12 @@ internal sealed class LandingView : WinView<LandingProps>
         column.Children.Add(children.Panel);
         column.Children.Add(caption.Panel);
         grid.Children.Add(column);
-        ScrollViewer scroller = new() { HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = grid };
+        scroller.Content = grid;
         // In the middle of the page while it fits, from the top once it does not.
         scroller.SizeChanged += (_, change) => grid.MinHeight = change.NewSize.Height;
-        page.Wear(null, ("Background", "OmnesisLandingBaseBrush"));
-        if (new Windows.UI.ViewManagement.UISettings().AdvancedEffectsEnabled) page.Children.Add(NewLight());
-        page.Children.Add(scroller);
     }
 
-    public override FrameworkElement Element => page;
+    public override FrameworkElement Element => scroller;
 
     public override bool FillsPage => true;
 
@@ -595,28 +591,6 @@ internal sealed class LandingView : WinView<LandingProps>
         Slots.Caption => caption,
         _ => base.Slot(name),
     };
-
-    /// <summary>The light behind the words, which fades towards the edges of the page.</summary>
-    private static Canvas NewLight()
-    {
-        Border lift = new();
-        lift.Wear(null, ("Background", "OmnesisLandingLiftBrush"));
-        Border halo = new() { Width = HaloSide, Height = HaloSide };
-        halo.Wear(null, ("Background", "OmnesisLandingHaloBrush"));
-        Border edge = new();
-        edge.Wear(null, ("Background", "OmnesisLandingEdgeBrush"));
-        Canvas light = new() { IsHitTestVisible = false, Children = { lift, halo, edge } };
-        light.SizeChanged += (_, change) =>
-        {
-            (double width, double height) = (change.NewSize.Width, change.NewSize.Height);
-            lift.Width = edge.Width = width;
-            lift.Height = edge.Height = height;
-            Canvas.SetLeft(halo, (width - HaloSide) / 2);
-            Canvas.SetTop(halo, height * 0.42 - HaloSide / 2.0);
-            light.Clip = new RectangleGeometry { Rect = new Rect(0, 0, width, height) };
-        };
-        return light;
-    }
 }
 
 /// <summary>Words of someone: a bubble when they were said in a conversation, a quotation otherwise.</summary>
