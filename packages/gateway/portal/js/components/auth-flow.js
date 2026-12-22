@@ -90,7 +90,15 @@ export function reduceAuthEvent(prev, payload, flowId) {
       // for a question the flow is no longer on.
       if (payload.challenge.kind === "wait") {
         next.status = payload.challenge.title;
+        // A code asks for a scan, not an answer. Progress reported over one
+        // means it was scanned, so it leaves the screen.
+        if (next.challenge?.kind === "qr") {
+          next.challenge = null;
+          next.qr = null;
+        }
       } else {
+        // A fresh code asks for a new scan; progress on the last one is over.
+        if (payload.challenge.kind === "qr") next.status = null;
         // A collector that predates the field says nothing; treat that as a
         // question, which is what every challenge kind this client renders an
         // input for was before the field existed.
@@ -851,6 +859,16 @@ export function AuthStep({ descriptor, state, collectorName, onCancel }) {
   }
   const hasUrl = !!state.url;
   const hasQr = !!state.qr;
+  if (state.status && !hasUrl && !hasQr) {
+    return html`
+      <div class="add-source-form">
+        <div class="add-source-loading" role="status">${state.status}</div>
+        <div class="add-source-actions">
+          <button class="btn-tiny danger" onClick=${onCancel}>${t("access.authFlow.cancel")}</button>
+        </div>
+      </div>
+    `;
+  }
   // Only a sign-in whose redirect lands on the collector's loopback needs the
   // "open on collector host" warning. Providers that redirect to the gateway's
   // public URL, and provider-hosted sign-in pages that need no redirect, work

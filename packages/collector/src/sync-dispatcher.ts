@@ -39,7 +39,7 @@ import { blocksSync, type ConnectionState, type SyncReason } from "@omnesis/sour
  * is never parked as `needs-auth` — that offers a remedy which does not exist,
  * and the concrete local problem reaches the operator from the sync path.
  */
-function shouldPark(
+export function shouldPark(
   provider: { credentialState: unknown; renewableCredential: boolean },
   credential: ConnectionState,
 ): boolean {
@@ -328,11 +328,7 @@ export class SyncDispatcher {
               `Provider ${provider.id} credential is ${credential.status}, cannot sync ${sourceId}`,
             );
             if (status.state !== "syncing") return;
-            // A restart is the operator's own request, answered with the
-            // cause; a plain trigger rolls its claim back and leaves the
-            // next tick to say so.
-            if (opts.restart) this.registry.markNeedsAuth(source, provider.id);
-            else SourceLifecycle.toIdle(status, log);
+            this.registry.markNeedsAuth(source, provider.id);
             return;
           }
           void this.runSync(source, reason);
