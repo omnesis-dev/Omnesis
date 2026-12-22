@@ -544,7 +544,13 @@ export function heldAnswerText(detail: AnswerDetail): { status: string; text: st
       externalAgent?.displayName,
       question,
       candidateAnswer,
-      candidateCitations.map((source) => [source.documentId, source.title, source.sourceUrl]),
+      candidateCitations.map((source) => [
+        source.documentId,
+        source.title,
+        source.timestamp,
+        source.sourceUrl,
+        source.appUrl,
+      ]),
     ]),
   };
 }
