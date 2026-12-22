@@ -25,6 +25,8 @@ export const readyState: LifecycleState = {
   mode: "home",
   encrypted: true,
   collecting: true,
+  storageAdmission: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
+  remoteRoute: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
   connection: { url: "https://library.example.com", token: "test-token" },
 };
 

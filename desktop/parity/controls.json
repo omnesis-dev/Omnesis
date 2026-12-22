@@ -1,0 +1,80 @@
+{
+  "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
+  "renamed": {
+    "document-item-author": "document-item-author-*",
+    "document-item-reply": "document-item-reply-*",
+    "document-item-other-reply": "document-item-other-reply-*",
+    "merge-rule-card-*": "merge-rule-expand-*",
+    "person-alias-*": "person-aliases",
+    "search-example-week": "search-suggestions",
+    "chat-stop": "chat-input",
+    "chat-send": "chat-input",
+    "chat-citations": "chat-citations-*",
+    "ask-tool-activity": "ask-tool-activity-*",
+    "settings-tab-*": "settings-tabs",
+    "ai-hero-sign-in": "ai-hero-change",
+    "ai-hero-use-chatgpt": "ai-hero-change",
+    "ai-local-*": "model-choice-*",
+    "ai-provider-actions-*": "ai-remove-*",
+    "chatgpt-actions": "chatgpt-sign-out",
+    "chatgpt-signing-out": "chatgpt-sign-out",
+    "chatgpt-signed-in": "chatgpt-use-for-answers",
+    "model-other-*": "model-choice-*",
+    "model-group-*": "model-backend-*",
+    "model-group-none-suggested-*": "model-search-empty-*",
+    "recovery-copy-confirmation-title": "confirm-remove-recovery-copy",
+    "recovery-copy-confirmation-details": "confirm-remove-recovery-copy",
+    "recovery-copy-confirmation-explanation": "confirm-remove-recovery-copy",
+    "confirm-recovery-copy-understood": "confirm-remove-recovery-copy",
+    "keep-recovery-copy": "confirm-remove-recovery-copy"
+  },
+  "macosOnly": [
+    {
+      "reason": "The title and the line under it are properties of the page itself, not controls.",
+      "controls": ["chat-document-title", "document-metadata-line"]
+    },
+    {
+      "reason": "The inspector is the second side of the page's split, which has no name of its own.",
+      "controls": ["document-inspector"]
+    },
+    {
+      "reason": "The page scrolls by itself, so a long search error needs no scroll area of its own.",
+      "controls": ["library-search-error-scroll"]
+    },
+    {
+      "reason": "The list loads more by itself; the button appears only to try again after a failure, under a name built by listEnd.",
+      "controls": ["merge-candidates-more"]
+    },
+    {
+      "reason": "The native `split`, `transcript` and `answer` controls draw these themselves.",
+      "controls": [
+        "chat-evidence",
+        "chat-sources-title",
+        "chat-sources-close",
+        "chat-jump-latest",
+        "chat-working"
+      ]
+    },
+    {
+      "reason": "The sidebar and its title are the native window's own.",
+      "controls": ["library-brand-title", "library-sidebar"]
+    },
+    {
+      "reason": "Signing in to ChatGPT never replaces a model the owner chose, so there is no switch to confirm.",
+      "controls": ["chatgpt-confirm-switch"]
+    },
+    {
+      "reason": "The recommended model is the first choice of its service, so no separate button picks it.",
+      "controls": ["model-use-recommended-*"]
+    },
+    {
+      "reason": "macOS login items, its Applications folder and its Users and Groups pane have no counterpart; opening at sign-in is one switch.",
+      "controls": [
+        "settings-restart",
+        "settings-users-and-groups",
+        "startup-approve",
+        "application-installation-recovery"
+      ]
+    }
+  ]
+}

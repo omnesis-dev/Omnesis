@@ -6,6 +6,9 @@ import { Model } from "../runtime/model.js";
 import { isAbort, type LibraryApi } from "./api.js";
 import { Approvals } from "./approvals.js";
 import { SourceCatalog } from "./catalog.js";
+import { SourceDescriptors } from "./descriptors.js";
+import { HealthMonitor } from "./health.js";
+import { Conversations } from "./conversations.js";
 import { OwnerApi } from "./owner.js";
 
 export const sourceRow = z.looseObject({
@@ -40,6 +43,7 @@ export const deviceRow = z.looseObject({
   pairedAt: z.number().nullish(),
   revokedAt: z.number().nullish(),
   needsPairing: z.boolean().nullish(),
+  capabilities: z.looseObject({ sourceSettings: z.boolean().nullish() }).nullish().catch(null),
 });
 export type DeviceRow = z.infer<typeof deviceRow>;
 
@@ -60,6 +64,10 @@ export class Library extends Model {
   readonly owner: OwnerApi;
   /** Names and icons of the sources. */
   readonly catalog: SourceCatalog;
+  /** How collection of each source is going. */
+  readonly health: HealthMonitor;
+  #descriptors: SourceDescriptors | undefined;
+  readonly conversations: Conversations;
   /** What waits for the owner's decision. */
   readonly approvals: Approvals;
   #sources: readonly SourceRow[] | undefined;
@@ -76,12 +84,43 @@ export class Library extends Model {
     this.owner = new OwnerApi(api);
     this.own(() => api.close());
     this.catalog = this.adopt(new SourceCatalog(api));
+    this.health = this.adopt(new HealthMonitor(api));
+    this.conversations = this.adopt(new Conversations(api));
     this.approvals = this.adopt(new Approvals(api));
   }
 
   start(): void {
     this.every(REFRESH_MS, () => this.refresh());
+    this.conversations.start();
+    this.health.start();
     this.approvals.start();
+  }
+
+  /** The kinds of source that can be added, read when a page first needs them. */
+  get descriptors(): SourceDescriptors {
+    return (this.#descriptors ??= this.#readDescriptors());
+  }
+
+  #readDescriptors(): SourceDescriptors {
+    const descriptors = this.adopt(new SourceDescriptors(this.api));
+    this.own(
+      descriptors.subscribe(() =>
+        this.catalog.declare(
+          Object.fromEntries(
+            (descriptors.items ?? []).map(({ id, name, icon }) => [
+              id,
+              {
+                label: name,
+                icon: icon?.imageDataUri,
+                accentColor: icon?.color,
+                bgColor: icon?.bgColor,
+              },
+            ]),
+          ),
+        ),
+      ),
+    );
+    return descriptors;
   }
 
   /** Undefined until they are first read. */

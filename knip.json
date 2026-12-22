@@ -210,7 +210,9 @@
         "src/**/*.test.ts",
         "scripts/generate-protocol.ts",
         "scripts/gallery.ts",
-        "scripts/preview.ts"
+        "scripts/preview.ts",
+        "journeys/run.ts",
+        "journeys/*.test.ts"
       ]
     },
     "packages/watch": {

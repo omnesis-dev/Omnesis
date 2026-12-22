@@ -11,4 +11,14 @@
     <Authors>Adrien Conrath</Authors>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>
+  <!--
+    `-p:OmnesisAutomation=true` builds an application that tells the journey suite what it shows.
+    A release never sets it, and its output goes elsewhere so the two cannot be confused.
+  -->
+  <PropertyGroup Condition="'$(OmnesisAutomation)' == 'true'">
+    <DefineConstants>$(DefineConstants);AUTOMATION</DefineConstants>
+    <BaseIntermediateOutputPath>obj/automation/</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin/automation/</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+  </PropertyGroup>
 </Project>

@@ -197,6 +197,7 @@ export class Gallery {
               title,
               selected: index === 0,
               pinned: index === 0,
+              unread: index === 1,
               busy: index === 2,
               menu: [
                 { id: "pin", title: "Pin", symbol: "pin", checked: index === 0 },
@@ -569,6 +570,14 @@ export class Gallery {
       ...(["rows", "tiles", "text", "conversation", "chart", "image"] as const).map((shape) =>
         ui.skeleton({ key: shape, shape, count: 3 }),
       ),
+      ui.landing(
+        {
+          title: "Ask about your library",
+          message: "Answers name the items they come from.",
+          caption: ui.text({ text: "Automatic", style: "caption" }),
+        },
+        ui.button({ title: "Start", onActivate: this.#log("landing") }),
+      ),
       ui.empty(
         { title: "Nothing here yet", message: "Add a source to begin.", symbol: "source" },
         ui.button({
@@ -645,6 +654,9 @@ export class Gallery {
       ui.split(
         {
           ratio: 0.5,
+          secondaryTitle: "Details",
+          secondaryOpen: this.#value("split", false),
+          onToggle: this.#edit("split"),
           secondary: ui.card(
             { tone: "accent", padded: true, onActivate: this.#log("card") },
             ui.text({ text: "A card that opens something" }),
@@ -686,8 +698,24 @@ export class Gallery {
             expanded: this.#value("timeline", true),
             onActivate: this.#log("timeline"),
             onToggle: this.#edit("timeline"),
+            actions: ui.button({
+              title: "Open in its application",
+              symbol: "external",
+              iconOnly: true,
+              style: "flat",
+              onActivate: this.#log("timeline action"),
+            }),
           },
           ui.text({ text: "Two sources were used." }),
+          ui.quotation({
+            text: "Doors open at seven.",
+            author: "Maya Reeves",
+            authorColor: "#7AAFCB",
+            spoken: true,
+            note: "Says when to arrive",
+          }),
+          ui.quotation({ text: "See you there.", author: "You", own: true, spoken: true }),
+          ui.quotation({ text: "The race starts at nine.", author: "Race office" }),
         ),
         ui.timelineItem({ title: "Access changed", time: "08:40", group: "Yesterday" }),
       ),
@@ -729,6 +757,9 @@ export class Gallery {
               detail: "race start time",
               icon: { symbol: "search" },
               state: "done",
+              scope: { asset: this.#logo },
+              current: "Race day information",
+              currentIcon: { symbol: "document" },
               fading: false,
               expanded: this.#value("activity", false),
               onToggle: this.#edit("activity"),

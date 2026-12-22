@@ -40,6 +40,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readNotes, releaseErrors, removeSettledNotes } from "../desktop/check-parity.mjs";
 import { extractChangelogSection, readChangelogSection } from "./changelog.mjs";
 import { checkProductVersion } from "./check-product-version.mjs";
 import {
@@ -225,6 +226,12 @@ function commandVersion({ requestedVersion, dryRun }) {
     (entry) => entry.id === "changeset" && entry.state === "blocked",
   );
   if (blocked) throw new Error(`Cannot version to ${requestedVersion}: ${blocked.detail}`);
+  const unfinished = releaseErrors(readNotes());
+  if (unfinished.length > 0) {
+    throw new Error(
+      `Cannot version to ${requestedVersion}: the desktop applications differ.\n${unfinished.join("\n")}`,
+    );
+  }
 
   const stale = state.nativeVersions.filter((entry) => entry.changed).map((entry) => entry.path);
   const settled =
@@ -247,6 +254,7 @@ function commandVersion({ requestedVersion, dryRun }) {
 
   if (state.pendingChangesets.length > 0) run("npx", ["changeset", "version"]);
   writeVersionFields(requestedVersion, { settled });
+  removeSettledNotes();
   if (settled) return 0;
   console.log("Next: commit the release, open the PR with `npm run release -- pr`.");
   return 0;

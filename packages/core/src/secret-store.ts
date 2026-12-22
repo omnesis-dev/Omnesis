@@ -825,43 +825,31 @@ class SecretServiceSecretStore implements SecretStore {
   }
 
   private async collectionPaths(): Promise<string[] | null> {
-    const busctl = await this.runCommand("busctl", [
-      "--user",
-      "get-property",
-      "org.freedesktop.secrets",
-      SECRET_SERVICE_OBJECT,
-      SECRET_SERVICE_IFACE,
-      "Collections",
-    ]);
-    if (busctl.code === 0) return parseSecretServiceCollectionPaths(busctl.stdout);
-    if (busctl.code !== 127) return null;
-
-    const gdbus = await this.runCommand("gdbus", [
-      "call",
-      "--session",
-      "--dest",
-      "org.freedesktop.secrets",
-      "--object-path",
-      SECRET_SERVICE_OBJECT,
-      "--method",
-      "org.freedesktop.DBus.Properties.Get",
-      SECRET_SERVICE_IFACE,
-      "Collections",
-    ]);
-    if (gdbus.code === 0) return parseSecretServiceCollectionPaths(gdbus.stdout);
-    return null;
+    const properties = await this.properties(SECRET_SERVICE_OBJECT, SECRET_SERVICE_IFACE);
+    return properties === null ? null : parseSecretServiceCollectionPaths(properties);
   }
 
   private async loginCollectionLocked(): Promise<boolean | null> {
+    const properties = await this.properties(SECRET_LOGIN_COLLECTION, SECRET_COLLECTION_IFACE);
+    return properties === null ? null : parseSecretServiceLocked(properties);
+  }
+
+  /**
+   * Always all of an object's properties: gnome-keyring aborts, and comes back locked, when a
+   * client that asked for a single one has gone by the time it answers.
+   */
+  private async properties(path: string, iface: string): Promise<string | null> {
     const busctl = await this.runCommand("busctl", [
       "--user",
-      "get-property",
+      "call",
       "org.freedesktop.secrets",
-      SECRET_LOGIN_COLLECTION,
-      SECRET_COLLECTION_IFACE,
-      "Locked",
+      path,
+      "org.freedesktop.DBus.Properties",
+      "GetAll",
+      "s",
+      iface,
     ]);
-    if (busctl.code === 0) return parseSecretServiceBoolean(busctl.stdout);
+    if (busctl.code === 0) return busctl.stdout;
     if (busctl.code !== 127) return null;
 
     const gdbus = await this.runCommand("gdbus", [
@@ -870,14 +858,12 @@ class SecretServiceSecretStore implements SecretStore {
       "--dest",
       "org.freedesktop.secrets",
       "--object-path",
-      SECRET_LOGIN_COLLECTION,
+      path,
       "--method",
-      "org.freedesktop.DBus.Properties.Get",
-      SECRET_COLLECTION_IFACE,
-      "Locked",
+      "org.freedesktop.DBus.Properties.GetAll",
+      iface,
     ]);
-    if (gdbus.code === 0) return parseSecretServiceBoolean(gdbus.stdout);
-    return null;
+    return gdbus.code === 0 ? gdbus.stdout : null;
   }
 }
 
@@ -1255,10 +1241,10 @@ function parseSecretServiceCollectionPaths(value: string): string[] {
   );
 }
 
-function parseSecretServiceBoolean(value: string): boolean | null {
-  if (/\btrue\b/.test(value)) return true;
-  if (/\bfalse\b/.test(value)) return false;
-  return null;
+/** Reads `busctl` (`"Locked" b true`) and `gdbus` (`'Locked': <true>`) output. */
+function parseSecretServiceLocked(value: string): boolean | null {
+  const locked = /(?:"Locked" b |'Locked': <)(true|false)\b/u.exec(value)?.[1];
+  return locked === undefined ? null : locked === "true";
 }
 
 function stripFinalNewline(value: string): string {

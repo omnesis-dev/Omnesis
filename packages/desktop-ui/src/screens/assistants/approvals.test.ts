@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StubApprovals } from "../../testing/approvals-stub.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
 import { readyState, refusal } from "../../testing/library-stub.js";
-import { ApprovalNotices, approvalsScreen, approvalStrip } from "./index.js";
+import { approvalsScreen, approvalStrip } from "./index.js";
 import type { App } from "../../app/app.js";
 
 const soon = Date.now() + 9 * 60_000;
@@ -39,21 +39,17 @@ const device = {
 let library: StubApprovals;
 let app: App;
 let ui: TestApplication;
-let notices: ApprovalNotices | undefined;
 
 beforeEach(() => {
   library = new StubApprovals();
 });
 afterEach(async () => {
-  notices?.dispose();
-  notices = undefined;
   await app.close();
   library.restore();
 });
 
 async function open(hello = {}): Promise<void> {
   ({ app, ui } = await openTestApp(readyState, hello));
-  notices = new ApprovalNotices(app);
   app.nav.push(approvalsScreen(app));
   await ui.settle();
 }

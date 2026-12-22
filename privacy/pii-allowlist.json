@@ -2877,6 +2877,16 @@
   ],
   "names": [
     {
+      "value": "Pause Collecting",
+      "paths": ["packages/desktop-ui/src/screens/tray-model.test.ts"],
+      "reason": "title of a menu item, not a person"
+    },
+    {
+      "value": "Resume Collecting",
+      "paths": ["packages/desktop-ui/src/screens/tray-model.test.ts"],
+      "reason": "title of a menu item, not a person"
+    },
+    {
       "value": "Remove Legacy",
       "paths": ["packages/gateway/portal/js/components/source-filter-editor.test.ts"],
       "reason": "Generated Remove button label for an invented legacy contact fixture."
@@ -14723,6 +14733,31 @@
       "value": "Newly Named",
       "paths": ["packages/gateway/src/access/filter-names.test.ts"],
       "reason": "Invented name in the tests of the names stored for the filter people picker; never personal corpus data."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/desktop-ui/src/screens/library/document.test.ts",
+        "packages/desktop-ui/src/screens/library/snippet.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts"
+      ],
+      "reason": "Invented example name from CLAUDE.md in a desktop interface test."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": [
+        "packages/desktop-ui/src/screens/library/search.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts"
+      ],
+      "reason": "Invented example name from CLAUDE.md in a desktop interface test."
+    },
+    {
+      "value": "David Lin",
+      "paths": [
+        "packages/desktop-ui/src/screens/library/document.test.ts",
+        "packages/desktop-ui/src/screens/people/people.test.ts"
+      ],
+      "reason": "Invented example name from CLAUDE.md in a desktop interface test."
     }
   ],
   "secretFixtures": [

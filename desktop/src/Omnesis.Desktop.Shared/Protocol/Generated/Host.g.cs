@@ -81,6 +81,11 @@ public sealed record SetOpenAtLoginParams
     public required bool Enabled { get; init; }
 }
 
+public sealed record OpenSystemSettingsParams
+{
+    public required SystemSettingsPage Page { get; init; }
+}
+
 public sealed record StopRecordingParams
 {
     public bool? Discard { get; init; }
@@ -117,6 +122,10 @@ public interface IHostCalls
     Task SetTheme(SetThemeParams parameters);
     /// <summary>Start the application in the background when the owner signs in.</summary>
     Task SetOpenAtLogin(SetOpenAtLoginParams parameters);
+    /// <summary>Read the power and sign-in settings that decide whether Omnesis keeps running.</summary>
+    Task<ComputerState> ReadComputer();
+    /// <summary>Open the system's own settings at the page for power and sleep, or for apps at sign-in.</summary>
+    Task OpenSystemSettings(OpenSystemSettingsParams parameters);
     /// <summary>Record from the microphone.</summary>
     Task StartRecording();
     /// <summary>Stop recording. The result is the path of a WAV file, empty when discarded.</summary>
@@ -174,6 +183,12 @@ public static class HostDispatcher
                 return null;
             case "setOpenAtLogin":
                 await host.SetOpenAtLogin(Read(parameters, ProtocolJson.Default.SetOpenAtLoginParams));
+                return null;
+            case "readComputer":
+                return JsonSerializer.SerializeToNode(
+                    await host.ReadComputer(), ProtocolJson.Default.ComputerState);
+            case "openSystemSettings":
+                await host.OpenSystemSettings(Read(parameters, ProtocolJson.Default.OpenSystemSettingsParams));
                 return null;
             case "startRecording":
                 await host.StartRecording();

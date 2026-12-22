@@ -150,7 +150,7 @@ test(platformTestNames.deviceLogin, async () => {
   await vi.waitFor(() =>
     expect(service.getLoginFlow()).toMatchObject({
       status: "failed",
-      reason: expect.stringMatching(/Keychain/),
+      reason: expect.stringMatching(/Keychain|system secret store/),
     }),
   );
 });

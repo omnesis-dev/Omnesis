@@ -8,6 +8,8 @@ export interface Words {
   readonly thisComputer: string;
   /** At the start of a sentence. */
   readonly ThisComputer: string;
+  /** In the title of a menu item. */
+  readonly thisComputerTitle: string;
   readonly keyStore: string;
   readonly fileManager: string;
   readonly defaultLocation: string;
@@ -19,6 +21,7 @@ const words: { readonly [P in Platform]: Words } = {
   linux: {
     thisComputer: "this computer",
     ThisComputer: "This computer",
+    thisComputerTitle: "This Computer",
     keyStore: "the login keyring",
     fileManager: "Files",
     defaultLocation: "Your home folder on this computer",
@@ -27,6 +30,7 @@ const words: { readonly [P in Platform]: Words } = {
   windows: {
     thisComputer: "this PC",
     ThisComputer: "This PC",
+    thisComputerTitle: "This PC",
     keyStore: "Windows Credential Manager",
     fileManager: "File Explorer",
     defaultLocation: "Your user folder on this PC",

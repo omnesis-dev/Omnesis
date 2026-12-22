@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { omnesisConfigSchema } from "@omnesis/config";
 import {
+  SecretStoreUnavailableError,
   atomicWriteFile,
   ensureInstallRootKey,
   inspectInstallRootKey,
@@ -26,7 +27,7 @@ import {
 import { assertDesktopMutationAllowed } from "./update-admission.js";
 import { ownerOnlyMode } from "./platform/private-path.js";
 import { assertDesktopPrivateRoot, createPrivateRoot } from "./platform/private-root.js";
-import { desktopSecretBackend, desktopText } from "./platform/index.js";
+import { desktopPlatform, desktopSecretBackend, desktopText } from "./platform/index.js";
 
 /** Free space the desktop keeps on its volume before it pauses ingestion and indexing. */
 export const DESKTOP_MIN_FREE_DISK_MB = 5120;
@@ -165,6 +166,8 @@ async function prepareLockedInstall(
     !storageEncryptionRequired(profile.configDir)
       ? await dependencies.ensureInstallRootKey(keyOptions)
       : await dependencies.inspectInstallRootKey(keyOptions);
+  if (!key.store.available && desktopPlatform.secretRecovery)
+    throw new SecretStoreUnavailableError(key.store);
   if (!key.valid || !key.store.secure || key.store.backend !== desktopSecretBackend) {
     throw new Error(desktopText("Unlock the macOS Keychain to protect your Omnesis library"));
   }
