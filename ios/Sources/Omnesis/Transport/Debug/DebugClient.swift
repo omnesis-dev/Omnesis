@@ -122,6 +122,17 @@ struct DebugClient: Sendable {
         try await brain(["observations", id])
     }
 
+    /// The observations urgent enough that the gateway would have pushed them the same day.
+    func wouldPush() async throws -> [Brain.WouldPush] {
+        let page: DebugListPage<Brain.WouldPush> = try await brain(["observations", "would-push"])
+        return page.items
+    }
+
+    /// The brief sent on `day`, written `2026-12-23`, or the latest one.
+    func morningBrief(day: String?) async throws -> Brain.MorningBrief {
+        try await brain(["morning-brief"], ["day": day])
+    }
+
     func brainBudget() async throws -> BrainReport.Budget {
         try await brain(["budget"])
     }
@@ -133,6 +144,11 @@ struct DebugClient: Sendable {
 
     func brainCalibration() async throws -> BrainReport.Calibration {
         try await read(["admin", "cognition", "calibration"])
+    }
+
+    /// What the agent has noted about how to work, as Markdown.
+    func brainNotes() async throws -> BrainReport.Notes {
+        try await brain(["notes"])
     }
 
     func bootstrap() async throws -> BrainReport.Bootstrap {
@@ -187,8 +203,11 @@ struct DebugClient: Sendable {
         try await brain(["knowledge", "status"])
     }
 
-    func knowledgeBatches(cursor: String?) async throws -> DebugListPage<Knowledge.Batch> {
-        try await brain(["knowledge", "batches"], ["status": "all", "limit": Self.pageLimit, "cursor": cursor])
+    func knowledgeBatches(tier: String?, reason: String?, cursor: String?) async throws -> DebugListPage<Knowledge.Batch> {
+        try await brain(
+            ["knowledge", "batches"],
+            ["status": "all", "tier": tier, "reason": reason, "limit": Self.pageLimit, "cursor": cursor]
+        )
     }
 
     func knowledgeBatch(id: String) async throws -> Knowledge.Batch {

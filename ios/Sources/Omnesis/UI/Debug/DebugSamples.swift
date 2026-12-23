@@ -167,13 +167,22 @@ enum DebugSamples {
     "Knowledge maintenance", "runs": 12, "promptTokens": 700000, "completionTokens": 14000}, {"day": "2027-01-13", "mechanism":
     "synthesis", "mechanismLabel": "Knowledge maintenance", "runs": 12, "promptTokens": 1840000, "completionTokens": 36800}, {"day":
     "2027-01-12", "mechanism": "worth-gate", "promptTokens": 42000, "completionTokens": 900}],
-    "interest": {"counts": {"live": 3, "positive": 2, "negative": 1}, "signals": [{"id": "1", "polarity": 1, "kind": "task", "text":
+    "interest": {"decisions": [{"id": "i1", "purpose": "task-propose", "verdict": "drop", "score": 0.18, "threshold": 0.3,
+    "createdAt": "2027-01-10T12:00:00.000Z"}],
+    "counts": {"live": 3, "positive": 2, "negative": 1}, "signals": [{"id": "1", "polarity": 1, "kind": "task", "text":
     "Book the boat for the regatta", "createdAt": "2027-01-13T08:00:00.000Z"}, {"id": "2", "polarity": -1, "kind": "statement",
     "text": "Less about parking receipts", "createdAt": "2027-01-10T12:00:00.000Z"}], "withheld": [{"seq": 41, "loopId": "l9",
     "title": "Archive last year's parking receipts", "at": "2027-01-13T07:10:00.000Z", "note":
     "Close to something you were not interested in."}]},
     "lookup": {"text": "parking", "result": {"negative": [{"text": "Less about parking receipts", "similarity": 0.74}]}},
-    "calibration": {"families": [{"family": "doc-annotation", "total": 120, "labeled": 34, "bins": [{"lo": 0.6, "hi": 0.7, "n": 9,
+    "morningBrief": {"sent": {"day": "2027-01-13", "sentAt": "2027-01-13T07:30:00.000Z"}, "items": [{"rank": 1, "observationId":
+    "o1", "observation": {"id": "o1", "state": "shipped", "summary": "The boat hire deposit is due before the crew list is final"}},
+    {"rank": 2, "observationId": "o7", "observation": null}]},
+    "wouldPush": [{"id": "o1", "state": "shipped", "summary": "The boat hire deposit is due before the crew list is final",
+    "wouldPushAt": "2027-01-12T16:05:00.000Z", "shippedAt": "2027-01-13T07:30:00.000Z", "relevantUntil": "2027-01-15T17:00:00.000Z"}],
+    "notes": {"content": "## How to work\n\n- Keep the morning brief to five items.\n- Ask before adding a task."},
+    "calibration": {"families": [{"family": "doc-annotation", "total": 120, "labeled": 34, "ece": 0.08,
+    "bins": [{"lo": 0.6, "hi": 0.7, "n": 9,
     "empiricalCorrectness": 0.55}, {"lo": 0.8, "hi": 0.9, "n": 25, "empiricalCorrectness": 0.88}, {"lo": 0.9, "hi": 1, "n": 0}]}]},
     "watchReport": {"journalHead": 88120, "journalEvents": 20400, "health": {"active": 4, "paused": 1, "stopped": {"total": 0},
     "liveness": {"lastEvaluatedAt": "2027-01-13T09:30:00.000Z"}}, "judge": {"loadable": true, "calls": 18}, "decision": {"loadable":

@@ -146,6 +146,38 @@ final class DebugClientTests: XCTestCase {
         XCTAssertEqual(path, "/admin/watch/watches/a%2Fb/state")
     }
 
+    func testABriefReadsWithAnObservationThatIsGone() async throws {
+        session.respond(#"""
+        {"sent": {"day": "2027-01-13", "sentAt": "2027-01-13T07:30:00.000Z"},
+         "items": [{"rank": 1, "observationId": "o1", "observation": {"id": "o1", "summary": "Deposit due"}},
+                   {"rank": 2, "observationId": "o7", "observation": null}]}
+        """#)
+        let brief = try await debug.morningBrief(day: "2027-01-13")
+        XCTAssertEqual(brief.sent?.day, "2027-01-13")
+        XCTAssertEqual(brief.items.map(\.observation?.summary), ["Deposit due", nil])
+        XCTAssertEqual(path, "/admin/brain/morning-brief")
+        XCTAssertEqual(query("day"), "2027-01-13")
+
+        session.respond(#"{"sent": null, "items": []}"#)
+        let none = try await debug.morningBrief(day: nil)
+        XCTAssertNil(none.sent)
+        XCTAssertNil(query("day"))
+    }
+
+    func testBatchesSendTheFiltersThatAreSet() async throws {
+        session.respond(#"{"items": [], "pageInfo": {}}"#)
+        _ = try await debug.knowledgeBatches(tier: "soon", reason: nil, cursor: nil)
+        XCTAssertEqual(query("tier"), "soon")
+        XCTAssertNil(query("reason"))
+    }
+
+    func testBehavioralNotesReadAsTheTextTheyAre() async throws {
+        session.respond(#"{"content":"- Keep it short"}"#)
+        let notes = try await debug.brainNotes()
+        XCTAssertEqual(notes.content, "- Keep it short")
+        XCTAssertEqual(path, "/admin/brain/notes")
+    }
+
     func testAnAddressReadsAsEveryDocumentCapturedFromIt() async throws {
         session.respond(#"{"matches":{"https://example.com/a":["d1","d2","d1"]}}"#)
         let ids = try await debug.documentIds(url: "https://example.com/a")

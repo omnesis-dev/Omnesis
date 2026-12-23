@@ -124,6 +124,33 @@ final class DebugModelsTests: XCTestCase {
         XCTAssertEqual(work.map(\.count), [3, 4, 5])
     }
 
+    func testPagesNarrowByTextAndByReview() {
+        let pages = [
+            Knowledge.Item(id: "a", title: "Boat hire", plainText: "Deposit due", validity: "current"),
+            Knowledge.Item(id: "b", title: "Crew list", plainText: "One name open", validity: "stale"),
+        ]
+        XCTAssertEqual(pages.matching(" ", onlyReview: false).map(\.id), ["a", "b"])
+        XCTAssertEqual(pages.matching("DEPOSIT", onlyReview: false).map(\.id), ["a"])
+        XCTAssertEqual(pages.matching("", onlyReview: true).map(\.id), ["b"])
+        XCTAssertEqual(pages.matching("boat", onlyReview: true), [])
+    }
+
+    func testSignalsNarrowByTextAndByDirection() {
+        let signals = [
+            BrainReport.Signal(polarity: 1, text: "Sailing news"),
+            BrainReport.Signal(polarity: -1, text: "Parking receipts", note: "Never sailing"),
+        ]
+        XCTAssertEqual(signals.matching("sailing", interested: nil).count, 2)
+        XCTAssertEqual(signals.matching("sailing", interested: false).map(\.text), ["Parking receipts"])
+        XCTAssertEqual(signals.matching("", interested: true).map(\.text), ["Sailing news"])
+    }
+
+    func testABriefDayMovesAcrossMonths() {
+        XCTAssertEqual(BriefDay.moved("2027-03-01", by: -1), "2027-02-28")
+        XCTAssertEqual(BriefDay.moved("2026-12-31", by: 1), "2027-01-01")
+        XCTAssertNil(BriefDay.moved("someday", by: 1))
+    }
+
     func testSpendAddsUpByWorkAndByDay() {
         let rows = [
             BrainReport.SpendRow(day: "2027-01-02", mechanism: "worth-gate", promptTokens: 10, completionTokens: 1),

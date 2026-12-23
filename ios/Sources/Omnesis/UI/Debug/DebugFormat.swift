@@ -68,7 +68,7 @@ enum DebugFormat {
     }
 
     /// A date written `2026-12-23` or `2026-12`, at noon so that no time zone moves it to another day.
-    private static func plainDate(_ text: String, parts: Int) -> Date? {
+    static func plainDate(_ text: String, parts: Int) -> Date? {
         let numbers = text.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
         guard numbers.count == parts, let year = numbers[0], let month = numbers[1], year > 999 else { return nil }
         let day = parts == 3 ? numbers[2] : 1

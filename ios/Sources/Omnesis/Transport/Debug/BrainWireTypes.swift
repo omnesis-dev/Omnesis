@@ -155,6 +155,33 @@ enum Brain {
         var state: String?
     }
 
+    struct WouldPush: Decodable, Equatable, Sendable, Identifiable {
+        let id: String
+        @Tolerant var state = ""
+        @Tolerant var summary = ""
+        var wouldPushAt: WireInstant?
+        var shippedAt: WireInstant?
+        var relevantUntil: WireInstant?
+    }
+
+    struct SentBrief: Decodable, Equatable, Sendable {
+        @Tolerant var day = ""
+        var sentAt: WireInstant?
+    }
+
+    /// An observation in a brief. `observation` is nil once the gateway has removed it.
+    struct BriefItem: Decodable, Equatable, Sendable {
+        @Tolerant var rank = 0
+        @Tolerant var observationId = ""
+        var observation: Observation?
+    }
+
+    /// A morning brief: when it was sent, or nil while its items still wait.
+    struct MorningBrief: Decodable, Equatable, Sendable {
+        var sent: SentBrief?
+        @Tolerant var items: [BriefItem] = []
+    }
+
     struct ObservationDetail: Decodable, Equatable, Sendable {
         let observation: Observation
         @Tolerant var relatedLoops: [RelatedTask] = []
@@ -266,6 +293,8 @@ enum BrainReport {
         @Tolerant var counts = InterestCounts()
         @Tolerant var signals: [Signal] = []
         @Tolerant var withheld: [Withheld] = []
+        /// What the gateway decided about each suggestion it compared with these signals.
+        @Tolerant var decisions: [Brain.Decision] = []
     }
 
     struct Example: Decodable, Equatable, Sendable {
@@ -297,7 +326,13 @@ enum BrainReport {
         @Tolerant var family = ""
         @Tolerant var total = 0
         @Tolerant var labeled = 0
+        /// How far the stated confidence is from what turned out right, on average.
+        var ece: Double?
         @Tolerant var bins: [CalibrationBin] = []
+    }
+
+    struct Notes: Decodable, Equatable, Sendable {
+        @Tolerant var content = ""
     }
 
     struct Calibration: Decodable, Equatable, Sendable {

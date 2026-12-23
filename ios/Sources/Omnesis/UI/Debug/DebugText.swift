@@ -9,12 +9,17 @@ enum DebugText {
     static let activity = String(localized: "Activity")
     static let activitySub = String(localized: "Background jobs and performance")
     static let allKinds = String(localized: "All kinds")
+    static let allReasons = String(localized: "All reasons")
     static let allStatuses = String(localized: "Any status")
+    static let allTiers = String(localized: "All tiers")
     static let alreadyKnown = String(localized: "Already known")
     static let attempts = String(localized: "Attempts")
     static let available = String(localized: "Available")
     static let avgMs = String(localized: "Avg ms")
     static let batches = String(localized: "Batches")
+    static let behavioralNotes = String(localized: "Behavioral notes")
+    static let behavioralNotesEmpty = String(localized: "No behavioral notes yet")
+    static let behavioralNotesHint = String(localized: "Working preferences and lessons guide future runs.")
     static let bootDrained = String(localized: "Everything has been read")
     static let bootOff = String(localized: "Reading is paused")
     static let bootPause = String(localized: "Pause reading")
@@ -30,6 +35,8 @@ enum DebugText {
     static let bootWaiting = String(localized: "Waiting to continue")
     static let brain = String(localized: "Brain")
     static let brainSub = String(localized: "Runs, knowledge, decisions and spend")
+    static let briefNoItems = String(localized: "No items.")
+    static let briefWaiting = String(localized: "The ranked items below are waiting to be sent.")
     static let byWork = String(localized: "By kind of work")
     static let cachedShare = String(localized: "Read from cache")
     static let cadence = String(localized: "Cadence")
@@ -76,6 +83,7 @@ enum DebugText {
     static let evalP50 = String(localized: "Evaluation p50")
     static let evalP95 = String(localized: "Evaluation p95")
     static let eventLoop = String(localized: "Event loop p99")
+    static let expectedError = String(localized: "Expected calibration error")
     static let failed = String(localized: "Failed")
     static let failed24h = String(localized: "Failed in 24 hours")
     static let failure = String(localized: "Failure")
@@ -156,10 +164,12 @@ enum DebugText {
     static let model = String(localized: "Model")
     static let month = String(localized: "Month")
     static let monthsTitle = String(localized: "Your history, month by month")
+    static let morningBrief = String(localized: "Morning brief")
     static let na = String(localized: "N/A")
     static let needsReview = String(localized: "Needs review")
     static let next = String(localized: "Next period")
     static let noActivity = String(localized: "No recent row activity.")
+    static let noBrief = String(localized: "No morning brief has been sent yet.")
     static let noChecks = String(localized: "No applicable checks")
     static let noComputers = String(localized: "No other computer can run a check.")
     static let noConnections = String(localized: "No connections recorded")
@@ -175,6 +185,7 @@ enum DebugText {
     static let noTables = String(localized: "No tables yet")
     static let noTranscript = String(localized: "No transcript was kept for this run.")
     static let noWatches = String(localized: "No watches yet")
+    static let noWouldPush = String(localized: "No observation would have pushed.")
     static let notInterested = String(localized: "Not interested")
     static let notMeasured = String(localized: "Not measured yet.")
     static let nothing = String(localized: "Nothing here yet")
@@ -260,6 +271,8 @@ enum DebugText {
     static let scheduled = String(localized: "Scheduled")
     static let schema = String(localized: "Schema")
     static let score = String(localized: "Score")
+    static let searchEntries = String(localized: "Search entries…")
+    static let searchSignals = String(localized: "Search loaded signals")
     static let shareCsv = String(localized: "Share as CSV")
     static let shareJson = String(localized: "Share as JSON")
     static let signals = String(localized: "Signals")
@@ -322,6 +335,12 @@ enum DebugText {
     static let win1m = String(localized: "1 min")
     static let win5m = String(localized: "5 min")
     static let withheld = String(localized: "Withheld suggestions")
+    static let wouldPush = String(localized: "Would have pushed")
+    static let wouldPushAt = String(localized: "Would push")
+    static let wouldPushHint = String(localized: """
+    Observations noted at the top consequence level with a deadline before the next morning brief. \
+    Omnesis sends no same-day push; this log records when one would have fired.
+    """)
     static let writerQueue = String(localized: "Writer-worker queue")
 }
 
@@ -396,6 +415,10 @@ extension DebugText {
 
     static func mergedN(_ value: String) -> String {
         String(localized: "Duplicates merged: \(value)")
+    }
+
+    static func noBriefDay(_ value: String) -> String {
+        String(localized: "No morning brief was sent for \(value).")
     }
 
     static func ofLimit(_ first: String, _ second: String) -> String {

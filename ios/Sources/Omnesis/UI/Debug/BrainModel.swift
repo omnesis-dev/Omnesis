@@ -94,6 +94,11 @@ extension JSONValue {
 }
 
 enum KnowledgeText {
+    /// Whether `validity` says the information a page stands on changed since it was written.
+    static func needsReview(_ validity: String) -> Bool {
+        validity.filled != nil && validity != "current"
+    }
+
     /// Page text without the tags that tie a passage to its claim; the claims are listed on their own.
     static func withoutClaimTags(_ markdown: String) -> String {
         markdown.replacingOccurrences(of: "</?claim\\b[^>]*>", with: "", options: .regularExpression)
@@ -148,5 +153,44 @@ extension [BrainReport.SpendRow] {
         Dictionary(grouping: self, by: \.day)
             .map { day, rows in (day, rows.reduce(0) { $0 + $1.promptTokens + $1.completionTokens }) }
             .sorted { $0.0 < $1.0 }
+    }
+}
+
+extension [Knowledge.Item] {
+    /// The pages whose title or text contains `text`, and only those waiting for a review when `onlyReview`.
+    func matching(_ text: String, onlyReview: Bool) -> [Knowledge.Item] {
+        let wanted = text.filled
+        return filter { item in
+            (!onlyReview || KnowledgeText.needsReview(item.validity))
+                && (wanted.map { item.title.localizedStandardContains($0) || item.plainText.localizedStandardContains($0) } ?? true)
+        }
+    }
+}
+
+extension [BrainReport.Signal] {
+    /// The signals about `text`, and only those that point one way when `interested` is set.
+    func matching(_ text: String, interested: Bool?) -> [BrainReport.Signal] {
+        let wanted = text.filled
+        return filter { signal in
+            (interested == nil || (signal.polarity > 0) == interested)
+                && (wanted.map {
+                    signal.text.localizedStandardContains($0) || (signal.note ?? "").localizedStandardContains($0)
+                } ?? true)
+        }
+    }
+}
+
+/// A day written `2026-12-23`, as the gateway names a brief.
+enum BriefDay {
+    private static let calendar = Calendar(identifier: .gregorian)
+
+    static func text(_ date: Date) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// The day `days` later, or nil when `day` is not one.
+    static func moved(_ day: String, by days: Int) -> String? {
+        DebugFormat.plainDate(day, parts: 3).flatMap { calendar.date(byAdding: .day, value: days, to: $0) }.map(text)
     }
 }
