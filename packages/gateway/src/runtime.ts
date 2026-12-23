@@ -389,6 +389,7 @@ import { resolveStoragePolicy, type StoragePressureManager } from "./storage/pre
 import { DeferredStartupTasks } from "./startup/deferred-tasks.js";
 import { createStartupShutdown } from "./startup/shutdown.js";
 import { initializeGatewayDatabase, initializeGatewayIndex } from "./startup/storage.js";
+import { telemetryInstallMethod } from "./telemetry/install-method.js";
 import { runtimeInstallationTelemetry } from "./telemetry/service.js";
 import type { WatchDefinition } from "@omnesis/watch";
 import type { SourceDocCount } from "./search/source-isf-prior.js";
@@ -515,6 +516,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     configDir,
     configStore,
     version: GATEWAY_VERSION,
+    installMethod: telemetryInstallMethod({ configDir }),
   });
   boot.ownCleanup({ receipt: () => undefined, settle: async () => installationTelemetry?.stop() });
 

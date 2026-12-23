@@ -74,7 +74,7 @@ export const settings = {
   "settings.telemetry.eyebrow": "安装统计信息",
   "settings.telemetry.title": "帮助我们改进 Omnesis",
   "settings.telemetry.p1": "Omnesis 会收集极少量的安装统计信息，帮助我们了解使用情况并改进平台支持。",
-  "settings.telemetry.p2": "你的 gateway 每天分享一次其版本、Git 提交、操作系统、CPU 架构，以及一个每月更换的随机派生标识符。",
+  "settings.telemetry.p2": "你的 gateway 每天分享一次其版本、Git 提交、操作系统、CPU 架构、安装方式，以及一个每月更换的随机派生标识符。",
   "settings.telemetry.p3": "其中绝不包含你的个人数据、已连接账号、索引内容和对话。IP 地址不会为分析目的而保留。",
   "settings.telemetry.settingsHint": "你可以随时通过{settingsLink}中的 {setting} 设置更改此偏好。{readLink}",
   "settings.telemetry.settingsLink": "设置",

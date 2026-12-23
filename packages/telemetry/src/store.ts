@@ -23,12 +23,21 @@ export class TelemetryStore {
     this.db = new Database(path);
     this.db.pragma("journal_mode = DELETE");
     this.db.pragma("secure_delete = ON");
+    this.db.pragma("foreign_keys = ON");
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS reports (
         day TEXT NOT NULL, period TEXT NOT NULL, id TEXT NOT NULL,
         version TEXT NOT NULL, commit_sha TEXT NOT NULL, os TEXT NOT NULL, arch TEXT NOT NULL,
         PRIMARY KEY (day, id)
       ) WITHOUT ROWID;
+      -- A side table, not a column: an image rolled back to before this table inserts into
+      -- reports by position, and its pruning still removes these rows through the cascade.
+      CREATE TABLE IF NOT EXISTS report_install_methods (
+        day TEXT NOT NULL, id TEXT NOT NULL, method TEXT NOT NULL,
+        PRIMARY KEY (day, id),
+        FOREIGN KEY (day, id) REFERENCES reports(day, id) ON DELETE CASCADE
+      ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS report_install_methods_id ON report_install_methods(id, day);
       CREATE INDEX IF NOT EXISTS reports_period ON reports(period, id, day);
       CREATE TABLE IF NOT EXISTS aggregates (
         kind TEXT NOT NULL, period TEXT NOT NULL, dimension TEXT NOT NULL,
@@ -56,6 +65,14 @@ export class TelemetryStore {
         )
         .get(payload.period, payload.installationId) as
         { day: string; version: string; commit_sha: string; os: string; arch: string } | undefined;
+      // Undefined for an installation this month's method counts do not include yet.
+      const priorMethod = this.db
+        .prepare(
+          "SELECT method FROM report_install_methods WHERE id=? AND day>=? ORDER BY day DESC LIMIT 1",
+        )
+        .pluck()
+        .get(payload.installationId, `${payload.period}-01`) as string | undefined;
+      const method = payload.schemaVersion === 1 ? "unreported" : payload.installMethod;
       // First accepted report for a UTC day wins: retry storms never multiply installations.
       const inserted = this.db
         .prepare("INSERT OR IGNORE INTO reports VALUES (?,?,?,?,?,?,?)")
@@ -70,6 +87,9 @@ export class TelemetryStore {
         ).changes;
       this.increment("heartbeats");
       if (!inserted) return;
+      this.db
+        .prepare("INSERT INTO report_install_methods VALUES (?,?,?)")
+        .run(day, payload.installationId, method);
       this.add("day", day, "all", "all", 1);
       if (!knownInWeek) this.add("week", week, "all", "all", 1);
       if (!prior) this.add("month", payload.period, "all", "all", 1);
@@ -79,6 +99,7 @@ export class TelemetryStore {
         ["commit", payload.gitCommit, prior?.commit_sha],
         ["os", payload.os, prior?.os],
         ["arch", payload.arch, prior?.arch],
+        ["install_method", method, priorMethod],
       ] as const) {
         if (old === value) continue;
         if (old) this.add("month", payload.period, dimension, old, -1);

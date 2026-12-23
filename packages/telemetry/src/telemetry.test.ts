@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { heartbeatSchema, weekSegment, type Heartbeat } from "./schema.js";
 import { TelemetryStore } from "./store.js";
@@ -65,6 +66,82 @@ describe("installation census", () => {
       { arch: "hardware-id" },
     ])
       expect(heartbeatSchema.safeParse({ ...heartbeat, ...invalid }).success).toBe(false);
+  });
+  it("requires an enumerated install method in version 2 and refuses one in version 1", () => {
+    const { schemaVersion: _version, ...fields } = heartbeat;
+    const accepts = (value: unknown) => heartbeatSchema.safeParse(value).success;
+    for (const installMethod of [
+      "source",
+      "npm",
+      "brew-formula",
+      "brew-cask",
+      "apt",
+      "archive",
+      "docker",
+      "desktop",
+      "unknown",
+    ])
+      expect(accepts({ schemaVersion: 2, ...fields, installMethod })).toBe(true);
+    expect(accepts({ schemaVersion: 2, ...fields })).toBe(false);
+    expect(accepts({ schemaVersion: 2, ...fields, installMethod: "/opt/private" })).toBe(false);
+    expect(accepts({ schemaVersion: 2, ...fields, installMethod: "unreported" })).toBe(false);
+    expect(accepts({ schemaVersion: 1, ...fields, installMethod: "apt" })).toBe(false);
+    expect(accepts({ schemaVersion: 3, ...fields, installMethod: "apt" })).toBe(false);
+  });
+  it("attributes each installation to its latest method and counts older gateways as unreported", () => {
+    const db = store();
+    const upgraded: Heartbeat = { ...heartbeat, schemaVersion: 2, installMethod: "npm" };
+    db.ingest(heartbeat, new Date("2026-11-23T12:00:00Z"));
+    db.ingest({ ...heartbeat, installationId: "b".repeat(64) }, new Date("2026-11-23T12:00:00Z"));
+    expect(db.metrics(new Date("2026-11-23T12:00:00Z"), "")).toContain(
+      'omnesis_telemetry_distribution{dimension="install_method",value="unreported"} 2',
+    );
+    db.ingest(upgraded, new Date("2026-11-24T12:00:00Z"));
+    const date = new Date("2026-11-25T12:00:00Z");
+    db.ingest({ ...upgraded, installMethod: "apt" }, date);
+    const metrics = db.metrics(date, "");
+    expect(metrics).toContain(
+      'omnesis_telemetry_distribution{dimension="install_method",value="unreported"} 1',
+    );
+    expect(metrics).toContain(
+      'omnesis_telemetry_distribution{dimension="install_method",value="apt"} 1',
+    );
+    expect(metrics).not.toContain('value="npm"');
+  });
+  it("upgrades a live census in place and stays writable and prunable by the previous image", () => {
+    const folder = mkdtempSync(join(tmpdir(), "omnesis-telemetry-upgrade-"));
+    const path = join(folder, "census.db");
+    const previousInsert = "INSERT OR IGNORE INTO reports VALUES (?,?,?,?,?,?,?)";
+    const report = (day: string) =>
+      [day, "2026-11", heartbeat.installationId, "1.2.3", "custom", "linux", "x64"] as const;
+    const upgraded: Heartbeat = { ...heartbeat, schemaVersion: 2, installMethod: "docker" };
+    const docker = 'omnesis_telemetry_distribution{dimension="install_method",value="docker"} 1';
+    try {
+      // The database as the version 1 service left it, with this installation already counted.
+      const old = new Database(path);
+      old.exec(`CREATE TABLE reports (
+        day TEXT NOT NULL, period TEXT NOT NULL, id TEXT NOT NULL,
+        version TEXT NOT NULL, commit_sha TEXT NOT NULL, os TEXT NOT NULL, arch TEXT NOT NULL,
+        PRIMARY KEY (day, id)) WITHOUT ROWID`);
+      old.prepare(previousInsert).run(...report("2026-11-22"));
+      old.close();
+
+      const db = new TelemetryStore(path);
+      stores.push(db);
+      db.ingest(upgraded, new Date("2026-11-23T12:00:00Z"));
+      expect(db.metrics(new Date("2026-11-23T12:00:00Z"), "")).toContain(docker);
+      // A rolled-back image writes a day without a method; the next report counts once.
+      expect(db.db.prepare(previousInsert).run(...report("2026-11-24")).changes).toBe(1);
+      const date = new Date("2026-11-25T12:00:00Z");
+      db.ingest(upgraded, date);
+      expect(db.metrics(date, "")).toContain(docker);
+
+      expect(db.prune(new Date("2026-12-01T00:00:00Z"))).toBe(4);
+      expect(db.db.prepare("SELECT count(*) FROM report_install_methods").pluck().get()).toBe(0);
+    } finally {
+      for (const value of stores.splice(0)) value.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
   it("deduplicates heartbeat retries and counts distinct installations", () => {
     const db = store();

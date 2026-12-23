@@ -8,18 +8,20 @@ import { publicGatewayCommit } from "./commit.js";
 import { telemetryForcedOff, telemetryRuntimeAllowed, telemetryTestRuntime } from "./policy.js";
 import type { OmnesisConfig } from "@omnesis/config";
 import type { ConfigStore } from "../config-store.js";
+import type { TelemetryInstallMethod } from "./install-method.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 4_000;
 const ENDPOINT = "https://telemetry.omnesis.app/v1/heartbeat";
 
 export interface TelemetryPayload {
-  schemaVersion: 1;
+  schemaVersion: 2;
   installationId: string;
   gatewayVersion: string;
   gitCommit: string;
   os: "linux" | "darwin" | "win32" | "other";
   arch: "x64" | "arm64" | "arm" | "ia32" | "other";
+  installMethod: TelemetryInstallMethod;
   period: string;
 }
 
@@ -64,6 +66,7 @@ interface Options {
   configDir: string;
   configStore: Pick<ConfigStore, "get" | "onChange">;
   version: string;
+  installMethod: TelemetryInstallMethod;
   transport: TelemetryTransport;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
@@ -245,7 +248,7 @@ export class InstallationTelemetry {
       const arch = process.arch;
       await this.options.transport.send(
         {
-          schemaVersion: 1,
+          schemaVersion: 2,
           installationId: installationId(this.secret, period),
           gatewayVersion: this.options.version,
           gitCommit,
@@ -254,6 +257,7 @@ export class InstallationTelemetry {
             arch === "x64" || arch === "arm64" || arch === "arm" || arch === "ia32"
               ? arch
               : "other",
+          installMethod: this.options.installMethod,
           period,
         },
         controller.signal,

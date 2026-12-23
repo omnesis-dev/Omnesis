@@ -82,7 +82,7 @@ export const settings = {
   "settings.telemetry.eyebrow": "Installation statistics",
   "settings.telemetry.title": "Help us improve Omnesis",
   "settings.telemetry.p1": "Omnesis collects minimal installation statistics to help us understand adoption and improve platform support.",
-  "settings.telemetry.p2": "Once a day, your gateway shares its version, Git commit, operating system, CPU architecture and a randomly derived identifier that changes every month.",
+  "settings.telemetry.p2": "Once a day, your gateway shares its version, Git commit, operating system, CPU architecture, installation method and a randomly derived identifier that changes every month.",
   "settings.telemetry.p3": "Your personal data, connected accounts, indexed content and conversations are never included. IP addresses are not retained for analytics.",
   "settings.telemetry.settingsHint": "You can change this preference at any time with the {setting} setting in {settingsLink}. {readLink}",
   "settings.telemetry.settingsLink": "Settings",
