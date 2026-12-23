@@ -13,7 +13,7 @@
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*",
     "picomatch": "^4.0.2",
-    "postal-mime": "^2.7.4"
+    "postal-mime": "^4.2.1"
   },
   "files": [
     "dist"
