@@ -27,6 +27,9 @@ struct DeviceCard: View {
     var onRepairDevice: () -> Void = {}
     var onRevokeToken: (String) -> Void = { _ in }
     var mutationsDisabled = false
+    /// Set where the owner may choose an integration's access level from this phone; called once it changed.
+    var onAccessLevelChanged: (() async -> Void)?
+    private let previewAccess: AccessOverview?
 
     @State private var expanded: Bool
 
@@ -41,6 +44,8 @@ struct DeviceCard: View {
         onRepairDevice: @escaping () -> Void = {},
         onRevokeToken: @escaping (String) -> Void = { _ in },
         mutationsDisabled: Bool = false,
+        onAccessLevelChanged: (() async -> Void)? = nil,
+        previewAccess: AccessOverview? = nil,
         startExpanded: Bool = false
     ) {
         self.device = device
@@ -53,6 +58,8 @@ struct DeviceCard: View {
         self.onRepairDevice = onRepairDevice
         self.onRevokeToken = onRevokeToken
         self.mutationsDisabled = mutationsDisabled
+        self.onAccessLevelChanged = onAccessLevelChanged
+        self.previewAccess = previewAccess
         self._expanded = State(initialValue: startExpanded)
     }
 
@@ -258,6 +265,11 @@ struct DeviceCard: View {
                 .textSelection(.enabled)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            // A revoked integration keeps its row only to be taken off its level.
+            if let onAccessLevelChanged, device.kind == DevicePairingRequest.integrationKind,
+               !device.isRevoked || device.accessLevelId != nil {
+                IntegrationLevelRow(device: device, previewOverview: previewAccess, changed: onAccessLevelChanged)
+            }
             if let tokens {
                 if tokens.isEmpty {
                     Text("No tokens")

@@ -1707,8 +1707,8 @@ omnesis.example.com {
         <p>
           An <strong>integration</strong> is someone else's code that asks Omnesis questions for
           you: a voice assistant's handler, a home-automation hook, a script. Pair it as its own
-          kind: on the portal's Devices page choose <strong>Pair device</strong> →
-          <strong>Integration</strong>, or run
+          kind: on the Devices page of the portal or a mobile app choose
+          <strong>Pair device</strong> → <strong>Integration</strong>, or run
           <code>omnesis devices pair --kind integration --name "Kitchen display"</code>, naming it
           for what it does. It is not trusted with your data: its tokens carry the
           <code>answer</code> scope, plus <code>push:claim</code> or write scopes if you grant them,
@@ -1718,9 +1718,9 @@ omnesis.example.com {
           What its answers may use is set by the
           <a href="connect#access-levels">access level</a> you put it on, the same kind of named
           permission set an agent connection uses: which sources answers draw on, and which privacy
-          policy reviews them. You choose the level in the portal. A code minted from the CLI
-          carries no level, so the integration waits on its Devices card until you pick one; until
-          then its questions are refused. <code>omnesis devices list</code> and
+          policy reviews them. You choose the level in the portal or a mobile app. A code minted
+          from the CLI carries no level, so the integration waits on its Devices card until you pick
+          one; until then its questions are refused. <code>omnesis devices list</code> and
           <code>omnesis access levels</code> show which integration uses which level.
         </p>
         <p>

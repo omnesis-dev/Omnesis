@@ -13,6 +13,9 @@ import kotlinx.serialization.Serializable
 data class CreatePairingBody(
     val kind: String,
     val repairDeviceId: String? = null,
+    /** An integration is named with its code; every other kind names itself when it redeems one. */
+    val name: String? = null,
+    val accessLevelId: String? = null,
 )
 
 /**

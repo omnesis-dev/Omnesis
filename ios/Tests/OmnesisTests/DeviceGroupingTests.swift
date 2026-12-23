@@ -9,7 +9,7 @@ import XCTest
 final class DeviceGroupingTests: XCTestCase {
     func testAgentPairKindIsOfferedWithoutExperimentalMode() {
         XCTAssertEqual(
-            DeviceKindMeta.pairKinds,
+            DeviceKindMeta.pairKinds(ownerActions: false),
             ["collector", "cli", "portal", "ios", "android", "agent", "browser"]
         )
     }

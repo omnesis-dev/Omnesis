@@ -183,8 +183,11 @@ enum DeviceKindMeta {
         kind == "ios" || kind == "android"
     }
 
-    /// Device kinds offered when pairing (the portal's `DEVICE_KINDS`, less
-    /// `integration`: an integration's access level is chosen with its code,
-    /// which only a portal session may do).
-    static let pairKinds = ["collector", "cli", "portal", "ios", "android", "agent", "browser"]
+    /// Device kinds offered when pairing (the portal's `DEVICE_KINDS`). An integration's access level is chosen with
+    /// its code, so it is offered where the gateway takes the owner's decisions from this phone.
+    static func pairKinds(ownerActions: Bool) -> [String] {
+        ["collector", "cli", "portal", "ios", "android", "agent"]
+            + (ownerActions ? [DevicePairingRequest.integrationKind] : [])
+            + ["browser"]
+    }
 }

@@ -74,6 +74,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -99,6 +100,8 @@ import dev.omnesis.android.transport.dto.TokenRecord
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.access.IntegrationLevelDialog
+import dev.omnesis.android.ui.access.IntegrationLevelTarget
 import dev.omnesis.android.ui.common.TimeFormat
 
 /**
@@ -136,6 +139,12 @@ fun DevicesScreen(
     val tailscaleEmbed by vm.tailscaleEmbed.collectAsStateWithLifecycle()
     LaunchedEffect(tailscaleJoins, tailscaleEmbed) { tailscaleJoins.refresh() }
     val tailscaleServed = joins.available == true
+    val ownerActions by vm.ownerActions.collectAsStateWithLifecycle()
+    val access by vm.access.collectAsStateWithLifecycle()
+    var integration by remember { mutableStateOf<IntegrationLevelTarget?>(null) }
+    val integrationAccess = if (!ownerActions) null else IntegrationAccess(access) { device ->
+        integration = IntegrationLevelTarget(device.id, device.name, device.accessLevelId, onlyRemoves = device.revoked)
+    }
 
     DevicesContent(
         devices = devices,
@@ -164,7 +173,10 @@ fun DevicesScreen(
         onDismissNotice = vm::dismissNotice,
         onOpenSettings = onOpenSettings,
         focusedDeviceId = focusedDeviceId,
+        integrationAccess = integrationAccess,
     )
+
+    integration?.let { IntegrationLevelDialog(it, onClose = { integration = null }, onSaved = vm::load) }
 
     if (showApprovals && (approvalClient != null || tailscaleServed)) {
         DeviceApprovalsSheet(
@@ -184,6 +196,7 @@ fun DevicesScreen(
             onSelectAddress = vm::selectPairAddress,
             onDismiss = vm::closePair,
             repairTarget = state.repairTarget,
+            integrationAccess = integrationAccess,
         )
     }
 }
@@ -214,6 +227,7 @@ fun DevicesContent(
     focusedDeviceId: String? = null,
     sourceLabel: (String) -> String = { it.substringBefore(":") },
     sourceIcon: (String) -> SourceIconModel = { SourceIconModel() },
+    integrationAccess: IntegrationAccess? = null,
 ) {
     val c = OmTheme.colors
     // Destructive-confirm targets (null = no dialog open).
@@ -278,6 +292,7 @@ fun DevicesContent(
                                 onDismissNotice = onDismissNotice,
                                 otherExpanded = otherExpanded,
                                 focusedDeviceId = focusedDeviceId,
+                                integrationAccess = integrationAccess,
                             )
                         }
                     }
@@ -433,10 +448,11 @@ private fun ConfirmDialog(
 @Composable
 private fun PairDeviceSheet(
     state: DevicesViewModel.PairState,
-    onPair: (String) -> Unit,
+    onPair: (DevicePairingRequest) -> Unit,
     onSelectAddress: (String) -> Unit,
     onDismiss: () -> Unit,
     repairTarget: DeviceRecord?,
+    integrationAccess: IntegrationAccess? = null,
 ) {
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     androidx.compose.material3.ModalBottomSheet(
@@ -444,7 +460,7 @@ private fun PairDeviceSheet(
         sheetState = sheetState,
         containerColor = OmTheme.colors.bgPrimary,
     ) {
-        PairDeviceSheetContent(state, onPair, onSelectAddress, repairTarget)
+        PairDeviceSheetContent(state, onPair, onSelectAddress, repairTarget, integrationAccess)
     }
 }
 
@@ -452,9 +468,10 @@ private fun PairDeviceSheet(
 @Composable
 internal fun PairDeviceSheetContent(
     state: DevicesViewModel.PairState,
-    onPair: (String) -> Unit,
+    onPair: (DevicePairingRequest) -> Unit,
     onSelectAddress: (String) -> Unit,
     repairTarget: DeviceRecord?,
+    integrationAccess: IntegrationAccess? = null,
 ) {
     PairDeviceContent(
         pending = state.pending,
@@ -462,13 +479,16 @@ internal fun PairDeviceSheetContent(
         qrPayload = state.qrPayload,
         qrError = state.qrError,
         submitting = state.submitting,
-        error = state.error,
+        error = state.error ?: state.stepUpProblem?.let { stringResource(it) },
         onPair = onPair,
         repairTarget = repairTarget,
         addressPlan = state.addressPlan,
         planError = state.planError,
         selectedUrl = state.selectedUrl,
         onSelectAddress = onSelectAddress,
+        integrationAccess = integrationAccess,
+        gatewayUrl = state.gatewayUrl,
+        levelName = state.levelName,
     )
 }
 
@@ -486,6 +506,7 @@ private fun DevicesList(
     onDismissNotice: () -> Unit,
     otherExpanded: Boolean,
     focusedDeviceId: String?,
+    integrationAccess: IntegrationAccess?,
 ) {
     var showOther by remember { mutableStateOf(otherExpanded || focusedDeviceId != null) }
     val grouped = remember(devices, thisDeviceId) { DeviceGrouping.group(devices, thisDeviceId) }
@@ -512,7 +533,7 @@ private fun DevicesList(
         grouped.thisDevice?.let { device ->
             item("h-this") { GroupHeader("This device", null) }
             item("c-${device.id}") {
-                DeviceCardItem(device, true, tokens[device.id], notice, onExpand, onRevokeDevice, onForgetDevice, onRepairDevice, onRevokeToken)
+                DeviceCardItem(device, true, tokens[device.id], notice, onExpand, onRevokeDevice, onForgetDevice, onRepairDevice, onRevokeToken, integrationAccess)
             }
         }
 
@@ -523,7 +544,7 @@ private fun DevicesList(
             }
         } else {
             items(grouped.live, key = { "l-${it.id}" }) { device ->
-                DeviceCardItem(device, false, tokens[device.id], notice, onExpand, onRevokeDevice, onForgetDevice, onRepairDevice, onRevokeToken)
+                DeviceCardItem(device, false, tokens[device.id], notice, onExpand, onRevokeDevice, onForgetDevice, onRepairDevice, onRevokeToken, integrationAccess)
             }
         }
 
@@ -533,7 +554,7 @@ private fun DevicesList(
             }
             if (showOther) {
                 items(grouped.other, key = { "o-${it.id}" }) { device ->
-                    DeviceCardItem(device, false, tokens[device.id], notice, onExpand, onRevokeDevice, onForgetDevice, onRepairDevice, onRevokeToken)
+                    DeviceCardItem(device, false, tokens[device.id], notice, onExpand, onRevokeDevice, onForgetDevice, onRepairDevice, onRevokeToken, integrationAccess)
                 }
             }
         }
@@ -560,6 +581,7 @@ private fun DeviceCardItem(
     onForgetDevice: (DeviceRecord) -> Unit,
     onRepairDevice: (DeviceRecord) -> Unit,
     onRevokeToken: (String, String) -> Unit,
+    integrationAccess: IntegrationAccess?,
 ) {
     DeviceCard(
         device = device,
@@ -571,6 +593,7 @@ private fun DeviceCardItem(
         onForgetDevice = { onForgetDevice(device) },
         onRepairDevice = { onRepairDevice(device) },
         onRevokeToken = { tokenId -> onRevokeToken(tokenId, device.id) },
+        integrationAccess = integrationAccess,
     )
 }
 
@@ -725,6 +748,8 @@ fun DeviceCard(
     startExpanded: Boolean = false,
     /** The instant the card's relative times ("just now", "5m ago") are measured from. */
     now: Long = System.currentTimeMillis(),
+    /** Given where this phone may choose an integration's access level. */
+    integrationAccess: IntegrationAccess? = null,
 ) {
     val c = OmTheme.colors
     var expanded by remember { mutableStateOf(startExpanded) }
@@ -780,6 +805,11 @@ fun DeviceCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(OmSpacing.sm))
+                // A revoked integration keeps its row only to be taken off its level.
+                if (integrationAccess != null && device.kind == INTEGRATION_KIND && (!device.revoked || device.accessLevelId != null)) {
+                    IntegrationLevelRow(device, integrationAccess)
+                    Spacer(Modifier.height(OmSpacing.sm))
+                }
                 TokenSection(tokens, now = now, onRevokeToken = onRevokeToken)
                 // The pointer sits under the loaded list, never beside the
                 // spinner or an error; a revoked device can take no new

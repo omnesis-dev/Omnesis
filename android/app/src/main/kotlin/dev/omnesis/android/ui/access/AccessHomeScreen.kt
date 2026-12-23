@@ -35,23 +35,54 @@ import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.dto.*
+import dev.omnesis.android.ui.privacy.LocalAgentLogos
+
+/**
+ * The Access page and the pages it opens over itself: the connect guide, one connection, and the choice of an
+ * integration's level. [onReview] opens a waiting request, or the entry of a code when it is given none, and
+ * comes back to the page that asked.
+ */
+@Composable
+fun AccessHomeScreen(onClose: () -> Unit, onReview: (String?) -> Unit, vm: AccessManagementViewModel = hiltViewModel()) {
+    val connecting = hiltViewModel<AgentConnectViewModel>()
+    val managing = hiltViewModel<AccessConnectionViewModel>()
+    val logos by vm.logos.collectAsStateWithLifecycle()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val guide by connecting.state.collectAsStateWithLifecycle()
+    val connection by managing.state.collectAsStateWithLifecycle()
+    LaunchedEffect(vm, state.overview, guide?.guide) { vm.ensureLogos(guide?.setups.orEmpty().map { it.name }) }
+    // What a page over this one changed shows once it closes.
+    LaunchedEffect(vm, guide == null, connection == null) { if (guide == null && connection == null) vm.refresh() }
+    CompositionLocalProvider(LocalAgentLogos provides logos) {
+        val openGuide = guide
+        val openConnection = connection
+        when {
+            openGuide != null -> AgentConnectScreen(openGuide, connecting, onClose = connecting::close, onReview = onReview)
+            openConnection != null -> AccessConnectionScreen(openConnection, managing, onClose = managing::close)
+            else -> AccessLevelsScreen(state, vm, onClose, onConnect = connecting::open, onConnection = { id -> state.overview?.let { managing.open(id, it, state.hosts) } })
+        }
+    }
+}
 
 @Composable
-fun AccessHomeScreen(onClose: () -> Unit, onConnect: () -> Unit, vm: AccessManagementViewModel = hiltViewModel()) {
-    val state by vm.state.collectAsStateWithLifecycle()
+private fun AccessLevelsScreen(state: AccessManagementState, vm: AccessManagementViewModel, onClose: () -> Unit, onConnect: () -> Unit, onConnection: (String) -> Unit) {
     val gateway = remember(vm) { vm.scopeGateway }
-    LaunchedEffect(vm) { vm.refresh() }
+    val ownerActions by vm.ownerActions.collectAsStateWithLifecycle()
+    var integration by remember { mutableStateOf<IntegrationLevelTarget?>(null) }
     BackHandler { if (state.draft != null) vm.closeEditor() else onClose() }
     AccessHomeContent(state, gateway, onClose = { if (state.draft != null) vm.closeEditor() else onClose() },
         onConnect = onConnect, onEdit = vm::edit, onUpdate = vm::update, onSave = vm::save, onDelete = vm::delete,
         onDismissDeleteError = vm::dismissDeleteError, onShowPolicy = vm::showPolicy, onDismissPolicy = vm::dismissPolicy,
-        onReload = { vm.refresh(state.draft != null) }, iconFor = vm::sourceIcon, nameFor = vm::sourceName)
+        onReload = { vm.refresh(state.draft != null) }, iconFor = vm::sourceIcon, nameFor = vm::sourceName,
+        onConnection = onConnection, onIntegration = if (ownerActions) { target -> integration = target } else null)
+    integration?.let { IntegrationLevelDialog(it, onClose = { integration = null }, onSaved = vm::refresh) }
 }
 
 /**
  * The Access page: every access level with the connections that use it nested under it. The top-right
  * menu adds a level or connects an agent; a tap on a level edits it and a long press offers its deletion.
- * [menuOpen] opens the page with that menu showing.
+ * A tap on a connection opens its page, and one on an integration the choice of its level where [onIntegration]
+ * is given. [menuOpen] opens the page with that menu showing.
  */
 @Composable
 internal fun AccessHomeContent(
@@ -62,6 +93,8 @@ internal fun AccessHomeContent(
     onShowPolicy: (String) -> Unit = {}, onDismissPolicy: () -> Unit = {},
     iconFor: (String) -> SourceIconModel = { SourceIconModel(fallbackInitial = it.take(1)) },
     nameFor: (String) -> String? = { null }, menuOpen: Boolean = false,
+    onConnection: (String) -> Unit = {}, onIntegration: ((IntegrationLevelTarget) -> Unit)? = null,
+    now: Long = System.currentTimeMillis(),
 ) {
     if (state.draft != null && state.overview != null) {
         AccessLevelEditor(state, gateway, iconFor, nameFor, onUpdate, onSave, onClose, onReload, readPolicy = onShowPolicy)
@@ -93,7 +126,13 @@ internal fun AccessHomeContent(
                 // Levels are listed by name, whatever their case.
                 overview.levels.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }).forEachIndexed { index, level ->
                     if (index > 0) { AccessGap(20.dp); AccessDivider(); AccessGap(8.dp) }
-                    AccessLevelGroup(level, level.users(overview), enabled = !state.loading, edit = { onEdit(level) }, delete = { deleting = level })
+                    AccessLevelGroup(level, state.usersOf(level, overview), level.connections(overview, now), now, enabled = !state.loading, edit = { onEdit(level) }, delete = { deleting = level }, onConnection, onIntegration)
+                }
+                val others = unlistedConnections(overview, now)
+                if (others.isNotEmpty()) {
+                    AccessGap(AccessUi.SectionGap)
+                    AccessSectionHeading(stringResource(R.string.access_home_other_connections))
+                    others.forEach { AccessConnectionRow(it, now) { onConnection(it.id) } }
                 }
                 if (overview.levels.isNotEmpty()) {
                     AccessGap(AccessUi.SectionGap)
@@ -103,7 +142,8 @@ internal fun AccessHomeContent(
         }
     }
     deleting?.let { level ->
-        val blocker = overview?.let { level.users(it).deletionBlocker }
+        val users = overview?.let { state.usersOf(level, it) }
+        val blocker = users?.deletionBlocker ?: if ((users?.hostUses ?: 0) > 0) stringResource(R.string.access_home_host_blocks_delete) else null
         if (blocker != null) AccessDeleteRefusedDialog(blocker, inUse = true) { deleting = null }
         else AccessDialog(title = stringResource(R.string.access_home_delete_title, level.name), body = stringResource(R.string.access_home_delete_body),
             confirm = stringResource(R.string.access_action_delete), dismiss = stringResource(R.string.access_action_cancel), destructive = true,
@@ -138,7 +178,10 @@ private fun AccessDeleteRefusedDialog(message: String, inUse: Boolean, dismiss: 
 /** One level: its name and capability pills, then the connections and integrations that use it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AccessLevelGroup(level: AccessLevelSummary, users: AccessLevelUsers, enabled: Boolean, edit: () -> Unit, delete: () -> Unit) {
+private fun AccessLevelGroup(
+    level: AccessLevelSummary, users: AccessLevelUsers, connections: List<AccessConnectionDetail>, now: Long, enabled: Boolean,
+    edit: () -> Unit, delete: () -> Unit, onConnection: (String) -> Unit, onIntegration: ((IntegrationLevelTarget) -> Unit)?,
+) {
     val colors = AccessUi.colors
     Row(Modifier.fillMaxWidth().combinedClickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.access_action_change), onLongClickLabel = stringResource(R.string.access_action_delete), onLongClick = delete, onClick = edit).padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -151,11 +194,40 @@ private fun AccessLevelGroup(level: AccessLevelSummary, users: AccessLevelUsers,
     // The level's users hang from a rule that ties them to the level above.
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 2.dp, top = 4.dp)) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(colors.divider))
-        Column(Modifier.weight(1f).padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (!users.inUse) Text(connectionCountText(0), style = AccessType.RowSecondary, color = colors.muted)
-            users.connections.forEach { AccessConnectionName(it, integration = false) }
-            if (users.connections.isEmpty() && users.connectionCount > 0) Text(connectionCountText(users.connectionCount), style = AccessType.RowSecondary, color = colors.secondary)
-            users.integrations.forEach { AccessConnectionName(it, integration = true) }
+        Column(Modifier.weight(1f).padding(start = 14.dp, top = 6.dp, bottom = 6.dp)) {
+            if (connections.isEmpty() && level.devices.isEmpty()) Text(
+                if (users.connectionCount == 0 && users.hostUses > 0) stringResource(R.string.access_home_host_uses, users.hostUses.toString()) else connectionCountText(users.connectionCount),
+                style = AccessType.RowSecondary, color = colors.muted, modifier = Modifier.padding(vertical = 4.dp),
+            )
+            connections.forEach { AccessConnectionRow(it, now) { onConnection(it.id) } }
+            level.devices.forEach { device ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp).then(if (onIntegration == null) Modifier else Modifier.clickable(role = Role.Button) { onIntegration(IntegrationLevelTarget(device.id, device.name, level.id)) }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AccessConnectionName(device.name, integration = true, Modifier.weight(1f))
+                    if (onIntegration != null) AccessChevron()
+                }
+            }
         }
+    }
+}
+
+/** One connection: the logo of the app it signed in from, its name, when it was last used, and whether it is live. */
+@Composable
+private fun AccessConnectionRow(connection: AccessConnectionDetail, now: Long, open: () -> Unit) {
+    val colors = AccessUi.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = open).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AccessAgentLogo(connection.clientName, 22.dp)
+        Column(Modifier.weight(1f)) {
+            AccessConnectionName(connection.name, integration = false)
+            val facts = listOfNotNull(connection.clientName?.takeIf { it != connection.name }, lastUsedLabel(connection.lastUsedAt, now))
+            Text(facts.joinToString(" · "), style = AccessType.Small, color = colors.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        connection.state.label?.let { AccessPill(stringResource(it), if (connection.state == AccessConnectionDetail.State.PENDING) AccessPillTone.NEUTRAL else AccessPillTone.DANGER) }
+        AccessChevron()
     }
 }

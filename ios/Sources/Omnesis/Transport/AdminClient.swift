@@ -210,20 +210,6 @@ public final class AdminClient: Sendable {
         )
     }
 
-    /// POST `/admin/devices/pair` — mint a one-time pairing code (default
-    /// 10-min TTL) for a device kind; the gateway grants that kind's
-    /// canonical scopes. The new device exchanges the code for a real token
-    /// via the public `POST /devices/pair`. Returns the code + its expiry.
-    public func createPairing(kind: String, repairDeviceId: String? = nil) async throws -> PendingPairing {
-        struct Body: Encodable {
-            let kind: String
-            let repairDeviceId: String?
-        }
-        let body = try encoder.encode(Body(kind: kind, repairDeviceId: repairDeviceId))
-        let (data, _) = try await dispatch(method: "POST", path: "/admin/devices/pair", body: body)
-        return try decodeOrThrow(PendingPairing.self, from: data)
-    }
-
     /// POST `/admin/devices/pair-qr` — encode the pairing payload server-side
     /// so every client shares the versioned pairing contract. Automatic policy
     /// uses system trust for configured public origins and leaf pinning elsewhere.
@@ -714,7 +700,8 @@ extension AdminClient {
         method: String,
         path: String,
         body: Data?,
-        fresh: Bool = false
+        fresh: Bool = false,
+        stepUp: GatewayStepUp.Confirm? = nil
     ) async throws
         -> (Data, HTTPURLResponse) {
         guard let requestURL = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
@@ -738,7 +725,12 @@ extension AdminClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = if let stepUp {
+            try await GatewayStepUp(request: { [session] in try await session.data(for: $0) }, confirm: stepUp)
+                .send(request)
+        } else {
+            try await session.data(for: request)
+        }
         guard let http = response as? HTTPURLResponse else {
             throw GatewayClient.Error.invalidResponse
         }

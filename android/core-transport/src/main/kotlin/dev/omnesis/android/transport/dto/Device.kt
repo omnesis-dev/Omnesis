@@ -26,6 +26,8 @@ data class DeviceRecord(
     val connectionPath: String? = null,
     /** How a sign-in enrollment joined this device; absent for every other pairing. */
     val enrollment: DeviceEnrollmentRecord? = null,
+    /** The access level an integration's questions are answered under; null refuses them. */
+    val accessLevelId: String? = null,
 ) {
     val revoked: Boolean get() = revokedAt != null
 }

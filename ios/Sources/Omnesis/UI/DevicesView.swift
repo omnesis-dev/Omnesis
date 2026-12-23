@@ -142,7 +142,8 @@ struct DevicesView: View {
                 onForgetDevice: { device, data, fingerprint in
                     try await forgetDevice(device, data: data, fingerprint: fingerprint)
                 },
-                onRepairDevice: { device in repairTarget = device }
+                onRepairDevice: { device in repairTarget = device },
+                onAccessLevelChanged: store.takesOwnerActions ? { await load() } : nil
             )
         }
     }
@@ -259,6 +260,8 @@ struct DevicesList: View {
     var onForgetImpact: (DeviceRecord) async throws -> DeviceForgetImpact
     var onForgetDevice: (DeviceRecord, DeviceForgetData, String) async throws -> String
     var onRepairDevice: (DeviceRecord) -> Void = { _ in }
+    /// Set where this phone may choose an integration's access level; called once one changed.
+    var onAccessLevelChanged: (() async -> Void)?
 
     @State private var notice: Notice?
     /// Other paired devices are collapsed by default to keep the list compact.
@@ -312,6 +315,7 @@ struct DevicesList: View {
         },
         onForgetDevice: @escaping (DeviceRecord, DeviceForgetData, String) async throws -> String = { _, _, _ in "" },
         onRepairDevice: @escaping (DeviceRecord) -> Void = { _ in },
+        onAccessLevelChanged: (() async -> Void)? = nil,
         startOtherExpanded: Bool = false,
         seededFailure: SeededFailure? = nil
     ) {
@@ -324,6 +328,7 @@ struct DevicesList: View {
         self.onForgetImpact = onForgetImpact
         self.onForgetDevice = onForgetDevice
         self.onRepairDevice = onRepairDevice
+        self.onAccessLevelChanged = onAccessLevelChanged
         self._showOther = State(initialValue: startOtherExpanded)
         self._notice = State(
             initialValue: seededFailure.map { Notice(ok: false, text: $0.text, deviceId: $0.deviceId) }
@@ -424,7 +429,8 @@ struct DevicesList: View {
             onRevokeToken: { tokenId in
                 revokeTokenConfirm = TokenRef(tokenId: tokenId, deviceId: device.id)
             },
-            mutationsDisabled: busy
+            mutationsDisabled: busy,
+            onAccessLevelChanged: onAccessLevelChanged
         )
     }
 
