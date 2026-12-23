@@ -871,11 +871,11 @@
         </p>
         <p>
           A privacy policy is a named Markdown document that tells the privacy reviewer what an
-          Answer may release. Policies are listed in the portal under
-          <strong>Settings → Policies</strong>, and each opens on its own page for editing. Every
-          access level that uses a policy links to it from <strong>Settings → Access</strong>, and
-          one policy can serve several access levels. A new policy starts from a built-in template
-          or as a copy of an existing one.
+          Answer may release. Policies are listed under <strong>Settings → Policies</strong> in the
+          portal and in the iPhone and Android apps, and each opens on its own page for editing.
+          Every access level that uses a policy links to it from <strong>Settings → Access</strong>,
+          and one policy can serve several access levels. A new policy starts from a built-in
+          template or as a copy of an existing one.
         </p>
         <p>
           The built-in templates, from most to least protective, are <strong>Guarded</strong>,
@@ -909,21 +909,25 @@
           whole citations, and the answer is released with details removed.
         </p>
         <p>
-          The editor shows a line and character diff before saving. Each policy keeps its own
-          history, and restoring an older version adds a new current entry without deleting later
-          ones. A policy you adopted keeps its text; a change to a built-in template reaches your
-          installation only when you adopt that template again.
+          The editor shows what a change adds and removes, and which access levels it reaches,
+          before saving. When the policy changed somewhere else in the meantime, your draft is kept
+          and shown against the newer text. Each policy keeps its own history, and restoring an
+          older version adds a new current entry without deleting later ones. A policy you adopted
+          keeps its text; a change to a built-in template reaches your installation only when you
+          adopt that template again.
         </p>
         <p>
-          Use the row’s <strong>⋯</strong> menu in <strong>Settings → Policies</strong> to rename a
-          policy, including one that is in use. Renaming preserves its rules, version history and
-          access assignments. The table’s <strong>Used by</strong> column lists the integration
-          devices and MCP connections using each policy; click a name to open its settings. An
-          access level with no callers is linked there instead. Delete an unused policy from the
-          same menu. Deletion removes it from the library; version history and audit records are
-          retained. The Delete action is disabled while the policy is the default or is referenced
-          by access levels, connections, or other saved settings; hover over Delete for the reason.
-          Reassign those references before deleting the policy.
+          In the portal, use the row’s <strong>⋯</strong> menu in
+          <strong>Settings → Policies</strong> to rename a policy, including one that is in use; in
+          the apps, open the policy and use its own menu. Renaming preserves its rules, version
+          history and access assignments. The table’s <strong>Used by</strong> column lists the
+          integration devices and MCP connections using each policy; click a name to open its
+          settings. An access level with no callers is linked there instead. Delete an unused policy
+          from the same menu. Deletion removes it from the library; version history and audit
+          records are retained. The Delete action is disabled while the policy is the default or is
+          referenced by access levels, connections, or other saved settings; hover over Delete for
+          the reason. The apps give the reason when you choose Delete. Reassign those references
+          before deleting the policy.
         </p>
         <p>
           You approve or deny each held answer on its own. An approval covers that answer once: when
@@ -970,14 +974,16 @@
         <p>
           Open <strong>Settings → Access</strong> in the portal, then choose
           <strong>Configure hook</strong> in the page header. The page is
-          <code>/portal/settings/access/approval-hook</code>. Enter your service's HTTPS webhook URL
-          and choose bearer-only authentication or bearer plus a signature. Signed mode takes the
-          service's PEM-encoded Ed25519 public key; its private key stays with the service. With a
-          key, the gateway verifies a fresh signed challenge containing no disclosure data before
-          each delivery, and requires a separate signature plus bearer on each callback. Without a
-          key, HTTPS authenticates the recipient and the bearer authenticates decisions. Incoming
-          approval events carry an HTTP message signature in both modes so your service can
-          authenticate them before showing their contents.
+          <code>/portal/settings/access/approval-hook</code>. In the iPhone and Android apps, open
+          <strong>Settings → Policies → Approval hook</strong>; the phone must reach the gateway
+          over HTTPS. Enter your service's HTTPS webhook URL and choose bearer-only authentication
+          or bearer plus a signature. Signed mode takes the service's PEM-encoded Ed25519 public
+          key; its private key stays with the service. With a key, the gateway verifies a fresh
+          signed challenge containing no disclosure data before each delivery, and requires a
+          separate signature plus bearer on each callback. Without a key, HTTPS authenticates the
+          recipient and the bearer authenticates decisions. Incoming approval events carry an HTTP
+          message signature in both modes so your service can authenticate them before showing their
+          contents.
         </p>
         <p>
           Saving shows a generated, decision-only bearer credential once. Copy it and transfer it

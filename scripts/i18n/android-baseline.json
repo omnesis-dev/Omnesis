@@ -1,5 +1,5 @@
 {
-  "total": 568,
+  "total": 566,
   "files": {
     "android/app/src/main/kotlin/dev/omnesis/android/assistant/AssistantActionActivity.kt": 8,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/access/AccessAuthorizationScreen.kt": 2,
@@ -53,11 +53,10 @@
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/AgentTraceCards.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/AuditToolCards.kt": 2,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/DirectAuditScreen.kt": 8,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PoliciesListScreen.kt": 3,
+    "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PoliciesListScreen.kt": 2,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyAnswerDiff.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyCitations.kt": 2,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyExchangeDetailScreen.kt": 4,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyPolicyScreen.kt": 1,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyScreen.kt": 6,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacySpine.kt": 10,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacySubscriptionsScreen.kt": 3,

@@ -8,8 +8,8 @@ import SwiftUI
 
 /// Every privacy policy the gateway holds, as Settings lists them. A row is
 /// one family — its name, where its text stands, and how many grants are
-/// judged against it — and opens that family's read-only text. Retired
-/// families are left out: they govern nothing and are kept only as history.
+/// judged against it — and opens that family. Retired families are left out:
+/// they govern nothing and are kept only as history.
 ///
 /// Which family is the default is what the access overview reports. It is
 /// asked alongside the catalogue and never waited on: a refresh that cannot
@@ -23,11 +23,21 @@ struct PoliciesListView: View {
     @State private var loading = true
     @State private var loadError: Error?
     @State private var loadGeneration = 0
+    @State private var creating = false
+    @State private var created: CreatedPolicy?
 
     private let isPreview: Bool
+    private let previewEditing: PrivacyPolicyEditability?
+
+    /// A policy just made, which opens as soon as its sheet closes.
+    private struct CreatedPolicy: Hashable {
+        let familyId: String
+        let name: String
+    }
 
     init() {
         self.isPreview = false
+        self.previewEditing = nil
     }
 
     #if DEBUG
@@ -35,29 +45,32 @@ struct PoliciesListView: View {
         previewFamilies: [PrivacyPolicyFamilySummary]?,
         previewDefaultFamilyId: String? = nil,
         previewLoading: Bool = false,
-        previewLoadError: Error? = nil
+        previewLoadError: Error? = nil,
+        previewEditing: PrivacyPolicyEditability = .allowed
     ) {
         self._families = State(initialValue: previewFamilies)
         self._defaultFamilyId = State(initialValue: previewDefaultFamilyId)
         self._loading = State(initialValue: previewLoading)
         self._loadError = State(initialValue: previewLoadError)
         self.isPreview = true
+        self.previewEditing = previewEditing
     }
     #endif
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text("A policy is the text an answer is judged against before it leaves Omnesis. "
-                    + "Policies can only be edited on the web portal.")
+                Text(String(localized: "A policy is the text an answer is judged against before it leaves Omnesis."))
                     .scaledFont(size: 14)
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if editing == .needsUpdate { PrivacyPolicyUpdateNote() }
                 if let loadError, families != nil {
                     PrivacyRefreshFailureBanner(error: loadError)
                 }
                 content
+                if families != nil { ApprovalHookLink() }
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.bottom, Theme.Spacing.xl)
@@ -71,6 +84,30 @@ struct PoliciesListView: View {
             await load()
         }
         .onDisappear { loadGeneration += 1 }
+        .toolbar {
+            if editing == .allowed {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { creating = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel(String(localized: "New policy"))
+                }
+            }
+        }
+        .sheet(isPresented: $creating) {
+            PrivacyPolicyCreateSheet { document, name in
+                creating = false
+                if let familyId = document.familyId {
+                    created = CreatedPolicy(familyId: familyId, name: document.familyName ?? name)
+                } else {
+                    Task { await load() }
+                }
+            }
+            .omnesisColorScheme()
+        }
+        .navigationDestination(item: $created) { PrivacyPolicyScreen(familyId: $0.familyId, name: $0.name) }
+    }
+
+    private var editing: PrivacyPolicyEditability {
+        previewEditing ?? store.privacyPolicyEditability
     }
 
     @ViewBuilder
@@ -89,8 +126,8 @@ struct PoliciesListView: View {
             if listed.isEmpty {
                 PrivacyEmptyState(
                     symbol: "doc.text",
-                    title: "No privacy policy exists yet",
-                    detail: "Write one on the web portal and it appears here."
+                    title: String(localized: "No privacy policy exists yet"),
+                    detail: String(localized: "An access level cannot release reviewed answers until one does.")
                 )
             } else {
                 FlatSection("Policies", trailing: "\(listed.count)") {
@@ -204,6 +241,14 @@ struct PolicyFamilyRow: View {
             previewFamilies: PreviewMocks.privacyPolicyFamilies,
             previewDefaultFamilyId: PreviewMocks.privacyDefaultPolicyFamilyId
         )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Policies — a gateway without editing") {
+    NavigationStack {
+        PoliciesListView(previewFamilies: PreviewMocks.privacyPolicyFamilies, previewEditing: .needsUpdate)
     }
     .environment(AppStore.preview())
     .omnesisColorScheme()

@@ -29,6 +29,9 @@ internal const val POLICIES_ROUTE = "policies"
  * for the title; the document route does not carry one.
  */
 internal const val POLICY_ROUTE_PATTERN = "$POLICIES_ROUTE/{familyId}?name={name}"
+
+/** The service that may decide held approvals, opened from the policies. */
+internal const val APPROVAL_HOOK_ROUTE = "approval-hook"
 internal const val ACCESS_AUTHORIZATION_ROUTE = "access/authorize"
 
 /** The access levels and the agents connected under each, opened from Settings. */
@@ -127,7 +130,7 @@ private fun NavController.popToCanonicalSettings(): Boolean {
 private fun String?.isSettingsLineage(): Boolean =
     this == SETTINGS_ROUTE || this in settingsChildRoutes ||
         this == ACCESS_AUTHORIZATION_ROUTE_PATTERN || this == POLICY_ROUTE_PATTERN ||
-        this?.startsWith("$MODELS_ROUTE/") == true
+        this == APPROVAL_HOOK_ROUTE || this?.startsWith("$MODELS_ROUTE/") == true
 
 /** Both segments are URL-encoded so an id or a name with `/`, `?` or `&` round-trips. */
 internal fun policyRoute(familyId: String, name: String? = null): String {

@@ -49,8 +49,7 @@ class PrivacyActivityUiTest {
 
         compose.onNodeWithText("Watches").assertDoesNotExist()
         compose.onNodeWithText("Policy").assertDoesNotExist()
-        compose.onNodeWithText("The policy can only be edited on the web portal.")
-            .assertDoesNotExist()
+        compose.onNodeWithText("Privacy policy").assertDoesNotExist()
     }
 
     @Test
