@@ -16,7 +16,7 @@ namespace Omnesis.Desktop.WinUI.Shell;
 /// The one running application: it starts the shared code, keeps it running while the window is
 /// closed, and passes on what Windows says.
 /// </summary>
-internal sealed class DesktopApplication(bool startsHidden)
+internal sealed class DesktopApplication(Notifications notifications, bool startsHidden)
 {
     // Shared code that worked for a while and then ended is worth one more start without asking.
     private static readonly TimeSpan Settled = TimeSpan.FromSeconds(30);
@@ -29,7 +29,6 @@ internal sealed class DesktopApplication(bool startsHidden)
     private DispatcherQueue queue = null!;
     private MainWindow window = null!;
     private Tray tray = null!;
-    private Notifications notifications = null!;
     private UiProcess? process;
     private UiConnection? connection;
     private bool leaving;
@@ -49,7 +48,7 @@ internal sealed class DesktopApplication(bool startsHidden)
         AppInstance instance = AppInstance.GetCurrent();
         tray = new Tray(Present);
         window = new MainWindow(this, assets, scratch);
-        notifications = new Notifications(tray, id => Post(() => Answer(id)));
+        notifications.Begin(tray, id => Post(() => Answer(id)));
         SystemNews.Watch(
             resumed: () => Send(app => app.Resume()),
             network: available => Send(app => app.Network(available)),

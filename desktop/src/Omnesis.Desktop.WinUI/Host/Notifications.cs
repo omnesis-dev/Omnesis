@@ -12,16 +12,35 @@ namespace Omnesis.Desktop.WinUI.Host;
 /// <summary>Notifications in the notification centre of Windows. An administrator's session has none, so there the tray icon speaks.</summary>
 internal sealed class Notifications : IDisposable
 {
+    /// <summary>What Windows starts the application with when the owner clicks a notification of one that has ended.</summary>
+    private const string StartArgument = "----AppNotificationActivated:";
     private const string Argument = "notification";
     private const int LongestTag = 64;
-    private readonly Tray tray;
-    private readonly Action<string> answered;
-    private readonly bool registered;
+    private Tray? tray;
+    private Action<string>? answered;
+    private bool registered;
 
-    public Notifications(Tray tray, Action<string> answered)
+    /// <remarks>
+    /// Windows hands over the clicked notification only to a registered application: one that asks what
+    /// it was started for before that is ended on the spot.
+    /// </remarks>
+    public static Notifications ForStart(string[] arguments)
     {
-        this.tray = tray;
-        this.answered = answered;
+        Notifications notifications = new();
+        if (arguments.Any(argument => argument.StartsWith(StartArgument, StringComparison.Ordinal))) notifications.Register();
+        return notifications;
+    }
+
+    /// <summary>Notifications can be shown from now on.</summary>
+    public void Begin(Tray fallback, Action<string> onAnswer)
+    {
+        tray = fallback;
+        answered = onAnswer;
+        if (!registered) Register();
+    }
+
+    private void Register()
+    {
         if (!AppNotificationManager.IsSupported()) return;
         try
         {
@@ -38,14 +57,14 @@ internal sealed class Notifications : IDisposable
 
     public void Answer(AppNotificationActivatedEventArgs notification)
     {
-        if (notification.Arguments.TryGetValue(Argument, out string? id)) answered(id);
+        if (notification.Arguments.TryGetValue(Argument, out string? id)) answered?.Invoke(id);
     }
 
     public void Show(Notification wanted)
     {
         if (!registered)
         {
-            tray.Tell(wanted.Title, wanted.Body ?? "", () => answered(wanted.Id));
+            tray?.Tell(wanted.Title, wanted.Body ?? "", () => answered?.Invoke(wanted.Id));
             return;
         }
 
@@ -64,7 +83,9 @@ internal sealed class Notifications : IDisposable
 
     public void Dispose()
     {
-        if (registered) AppNotificationManager.Default.Unregister();
+        if (!registered) return;
+        registered = false;
+        AppNotificationManager.Default.Unregister();
     }
 
     private static string TagOf(string id) => id.Length <= LongestTag ? id : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));

@@ -31,6 +31,7 @@ internal static class Program
         Native.SetCurrentProcessExplicitAppUserModelID(AppId);
         if (arguments.Contains(UnregisterArgument)) return Registration.Remove() ? 0 : 1;
         if (arguments.Contains(QuitArgument)) return (int)Quit();
+        using Notifications notifications = Notifications.ForStart(arguments);
         AppActivationArguments activation = AppInstance.GetCurrent().GetActivatedEventArgs();
         AppInstance first = AppInstance.FindOrRegisterForKey(AppId);
         if (!first.IsCurrent)
@@ -40,7 +41,7 @@ internal static class Program
             return 0;
         }
 
-        DesktopApplication application = new(arguments.Contains(BackgroundArgument));
+        DesktopApplication application = new(notifications, arguments.Contains(BackgroundArgument));
         Microsoft.UI.Xaml.Application.Start(start =>
         {
             DispatcherQueue queue = DispatcherQueue.GetForCurrentThread();
