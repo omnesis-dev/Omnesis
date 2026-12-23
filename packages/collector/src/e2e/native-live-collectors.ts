@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Two computers the native live-gateway lanes add sources on. They pair, hold
+ * the command socket and answer as a collector does, for invented source
+ * types: every sign-in and import is scripted here, so nothing leaves the
+ * machine.
+ *
+ *  - `example-mail` and `example-calendar` share one provider account whose
+ *    sign-in has lapsed on the study computer. The mail sign-in opens a page
+ *    that comes back to the computer itself; the calendar asks for a code. The
+ *    calendar was added before its type could be shared by several devices.
+ *  - `example-ledger` signs in with a hosted widget and needs credentials.
+ *  - `example-folder` needs no sign-in, takes a folder of its own on each
+ *    device, can be shared by both computers, and imports history.
+ */
+
+import { hostname } from "node:os";
+import { GatewayWsClient } from "@omnesis/gateway-client";
+import type { DeviceCapability } from "@omnesis/core";
+
+const ACCOUNT = "maya.reeves@example.com";
+const HOSTABLE = ["example-mail", "example-calendar", "example-ledger", "example-folder"];
+const CAPABILITIES = {
+  platform: "linux",
+  hostableSourceTypes: HOSTABLE,
+  multiDeviceModes: { "example-calendar": "replicated", "example-folder": "replicated" },
+  memberScopedParams: { "example-calendar": [], "example-folder": ["folder"] },
+  syncLease: true,
+  deviceDoctor: true,
+} as unknown as DeviceCapability;
+
+function descriptor(id: string, name: string, fields: Record<string, unknown>) {
+  return {
+    id,
+    name,
+    description: `Invented ${name.toLowerCase()} for the native lanes.`,
+    provider: { id: "example", name: "Example" },
+    authType: "local",
+    params: [],
+    hasAuthFlow: false,
+    hasDiscover: false,
+    singleInstance: false,
+    ...fields,
+  };
+}
+
+const DESCRIPTORS = [
+  descriptor("example-mail", "Example Mail", {
+    authType: "oauth",
+    hasAuthFlow: true,
+    acceptsAuthCode: true,
+  }),
+  descriptor("example-calendar", "Example Calendar", {
+    authType: "oauth",
+    hasAuthFlow: true,
+    multiDeviceMode: "replicated",
+  }),
+  descriptor("example-ledger", "Example Ledger", {
+    provider: { id: "ledger", name: "Ledger" },
+    authType: "oauth",
+    hasAuthFlow: true,
+  }),
+  descriptor("example-folder", "Example Folder", {
+    provider: { id: "folder", name: "Folder" },
+    hasDiscover: true,
+    hasResolveAccountId: true,
+    multiDeviceMode: "replicated",
+    memberScopedParamNames: ["folder"],
+    params: [
+      {
+        name: "folder",
+        label: "Folder",
+        type: "path",
+        scope: "member",
+        required: true,
+        placeholder: "/home/maya/notes",
+        help: "Where the notes are on this computer.",
+      },
+    ],
+    historyImport: {
+      label: "Import older notes",
+      description: "Read an archive once.",
+      fields: [{ key: "archive", label: "Archive", type: "path", required: true }],
+    },
+  }),
+];
+
+const CREDENTIALS = {
+  fileKey: "ledger",
+  providerType: "ledger",
+  providerName: "Ledger",
+  spec: {
+    fileKey: "ledger",
+    required: true,
+    fields: [
+      { name: "clientId", label: "Client ID" },
+      { name: "clientSecret", label: "Client secret", secret: true },
+    ],
+    wizard: {
+      intro: "Register an application with Ledger.",
+      why: "Ledger only answers registered applications.",
+      estMinutes: 5,
+      steps: [
+        {
+          title: "Allow the return address",
+          body: "Add {gatewayOrigin}/oauth/callback.",
+          url: "https://example.com/ledger/apps",
+        },
+      ],
+    },
+  },
+};
+
+const CHALLENGES: Record<string, unknown> = {
+  "example-mail": {
+    kind: "redirect",
+    title: "Sign in to Example",
+    instructions: "Approve access on the page that opens.",
+    url: "https://example.com/authorize?client_id=fictional&redirect_uri=http%3A%2F%2Flocalhost%3A3003%2Fcallback",
+    via: "loopback",
+  },
+  "example-calendar": {
+    kind: "code",
+    title: "Enter the code Example sent you",
+    pattern: "^[0-9]{6}$",
+    patternHint: "Six digits",
+  },
+  "example-ledger": {
+    kind: "widget",
+    title: "Choose your ledger",
+    renderer: "fictional-widget",
+    payload: { linkToken: "fictional-link-token" },
+  },
+};
+
+interface Computer {
+  deviceId: string;
+  token: string;
+  gatewayUrl: string;
+  ws: GatewayWsClient;
+  configured: Set<string>;
+  credentialsSaved: boolean;
+  imports: Map<string, NodeJS.Timeout>;
+}
+
+async function post<T>(url: string, token: string | undefined, body: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`POST ${url}: ${response.status} ${await response.text()}`);
+  return (await response.json()) as T;
+}
+
+async function host(
+  computer: Computer,
+  sources: Array<{ type: string; accountId: string; memberConfig?: unknown }>,
+): Promise<string[]> {
+  const result = await post<{ sources: Array<{ id: string }>; errors: Array<{ error: string }> }>(
+    `${computer.gatewayUrl}/devices/sources/bulk-upsert-member-config`,
+    computer.token,
+    { sources: sources.map((source) => ({ ...source, config: {}, enabled: true })) },
+  );
+  if (result.errors.length > 0) throw new Error(result.errors.map((e) => e.error).join("; "));
+  for (const { id } of result.sources) computer.configured.add(id);
+  return result.sources.map(({ id }) => id);
+}
+
+function accountSources(computer: Computer): string[] {
+  return [...computer.configured].filter((id) => id.endsWith(`:${ACCOUNT}`));
+}
+
+function report(computer: Computer, sourceId: string, state: "needs-auth" | "completed"): void {
+  computer.ws.emitEvent("sync.status", {
+    sourceId,
+    providerId: `example:${ACCOUNT}`,
+    state,
+    ...(state === "needs-auth" ? { errorMessage: "Example asks you to sign in again." } : {}),
+  });
+}
+
+function finishSignIn(computer: Computer, flowId: string): void {
+  computer.ws.emitEvent("auth.complete", {
+    flowId,
+    ok: true,
+    accountId: ACCOUNT,
+    accountIds: [ACCOUNT],
+    accountStates: { [ACCOUNT]: { status: "valid", expiresAt: "2027-06-01T00:00:00.000Z" } },
+    notices: [{ title: "Older items arrive later", detail: "Example sends them overnight." }],
+  });
+}
+
+/** Answers one command. The payloads were validated by the gateway that sent them. */
+async function answer(computer: Computer, type: string, payload: Record<string, unknown>) {
+  const later = (action: () => void) => setImmediate(action);
+  const flowId = String(payload.flowId ?? "");
+  switch (type) {
+    case "source.descriptors":
+      return { descriptors: DESCRIPTORS, hostname: hostname() };
+    case "sources.snapshot": {
+      const sources = payload.sources as Array<{ id: string }>;
+      computer.configured = new Set(sources.map(({ id }) => id));
+      return { ok: true };
+    }
+    case "source.added":
+      computer.configured.add((payload.source as { id: string }).id);
+      return { ok: true };
+    case "source.updated":
+      return { ok: true };
+    case "source.removed":
+      computer.configured.delete(String(payload.sourceId));
+      return { ok: true, applied: true };
+    case "sources.snapshot.request":
+      return {
+        configured: Object.fromEntries(
+          [...computer.configured].map((id) => [id, { enabled: true }]),
+        ),
+      };
+    case "source.discover":
+      return { accounts: ["notes"] };
+    case "source.validate-param":
+      return String(payload.value ?? "").startsWith("/")
+        ? { valid: true }
+        : { valid: false, error: "Give the folder's full path." };
+    case "source.resolve-account":
+      return { accountId: "notes" };
+    case "source.add":
+      return {
+        sourceIds: await host(
+          computer,
+          (payload.accountIds as string[]).map((accountId) => ({
+            type: String(payload.descriptorId),
+            accountId,
+            memberConfig: { params: payload.params ?? {} },
+          })),
+        ),
+      };
+    case "source.sync":
+      return { ok: true, triggered: 1 };
+    case "source.reauth-finalize": {
+      const sourceIds = accountSources(computer);
+      later(() => sourceIds.forEach((id) => report(computer, id, "completed")));
+      return { sourceIds };
+    }
+    case "credentials.status":
+      return {
+        hostname: hostname(),
+        entries: [{ ...CREDENTIALS, configured: computer.credentialsSaved }],
+      };
+    case "credentials.set":
+      computer.credentialsSaved = true;
+      return { ok: true, fileKey: String(payload.fileKey) };
+    case "auth.begin":
+      later(() =>
+        computer.ws.emitEvent("auth.update", {
+          flowId,
+          type: "challenge",
+          id: "first",
+          challenge: CHALLENGES[String(payload.sourceType)],
+          expectsAnswer: true,
+        }),
+      );
+      return { started: true };
+    case "auth.code":
+    case "auth.answer":
+    case "auth.widget-result":
+      later(() => finishSignIn(computer, flowId));
+      return { ok: true };
+    case "auth.cancel":
+      return { cancelled: true };
+    case "import.begin":
+      // Reports where it is until it is cancelled, or finishes shortly.
+      later(() =>
+        computer.ws.emitEvent("import.progress", {
+          flowId,
+          phase: "Reading notes",
+          processed: 1,
+          total: 2,
+        }),
+      );
+      computer.imports.set(
+        flowId,
+        setTimeout(
+          () => {
+            computer.imports.delete(flowId);
+            computer.ws.emitEvent("import.complete", {
+              flowId,
+              ok: true,
+              imported: 2,
+              merged: 1,
+              skipped: 0,
+            });
+          },
+          (payload.values as { archive?: string }).archive === "/slow" ? 60_000 : 1_500,
+        ).unref(),
+      );
+      return { started: true };
+    case "import.cancel":
+      clearTimeout(computer.imports.get(flowId));
+      computer.ws.emitEvent("import.complete", { flowId, ok: false, error: "Cancelled" });
+      return { ok: true };
+    case "device.doctor":
+      later(() =>
+        computer.ws.emitEvent("device.doctor.result", {
+          runId: String(payload.runId),
+          report: {
+            ok: true,
+            summary: { errors: 0, warnings: 1 },
+            checks: [
+              {
+                id: "process.disk",
+                section: "Process",
+                status: "warn",
+                message: "Disk space is getting low",
+                hint: "Free some space.",
+              },
+            ],
+          },
+        }),
+      );
+      return { accepted: true };
+    default:
+      throw new Error(`Unknown command: ${type}`);
+  }
+}
+
+async function pair(gatewayUrl: string, adminToken: string, name: string): Promise<Computer> {
+  const paired = await post<{ device: { id: string }; token: string }>(
+    `${gatewayUrl}/admin/devices`,
+    adminToken,
+    {
+      name,
+      kind: "collector",
+      scopes: ["read", "write:*", "admin"],
+      capabilities: { ...CAPABILITIES, multiDeviceModes: {} },
+    },
+  );
+  const ws = new GatewayWsClient(gatewayUrl, paired.token, { capabilities: CAPABILITIES });
+  const computer: Computer = {
+    deviceId: paired.device.id,
+    token: paired.token,
+    gatewayUrl,
+    ws,
+    configured: new Set(),
+    credentialsSaved: false,
+    imports: new Map(),
+  };
+  ws.onCommand((command) =>
+    answer(computer, command.type, command.payload as Record<string, unknown>),
+  );
+  return computer;
+}
+
+async function connect({ ws, deviceId }: Computer): Promise<void> {
+  ws.connect();
+  const deadline = Date.now() + 60_000;
+  while (!ws.isAuthenticated()) {
+    if (Date.now() > deadline) throw new Error(`${deviceId} never connected`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+export interface FixtureCollectors {
+  studyDeviceId: string;
+  hallDeviceId: string;
+}
+
+/** Pairs both computers and leaves the study's sign-in to Example lapsed. */
+export async function startFixtureCollectors(
+  gatewayUrl: string,
+  adminToken: string,
+): Promise<FixtureCollectors> {
+  const study = await pair(gatewayUrl, adminToken, "study computer");
+  const hall = await pair(gatewayUrl, adminToken, "hall computer");
+  const lapsed = await host(
+    study,
+    ["example-mail", "example-calendar"].map((type) => ({ type, accountId: ACCOUNT })),
+  );
+  await connect(study);
+  await connect(hall);
+  for (const id of lapsed) report(study, id, "needs-auth");
+  return { studyDeviceId: study.deviceId, hallDeviceId: hall.deviceId };
+}
