@@ -262,6 +262,10 @@ point at that same staged layout with `OMNESIS_DESKTOP_RUNTIME_DIR` in Debug
 builds only. Before launch, the native shell verifies and copies the full payload
 into a separate, non-purgeable Application Support cache, keyed by the runtime manifest's hash. Both the app and
 login helper run from that stable path even if Finder moves or replaces the app.
+While the release app is open in the background, it normally checks for updates
+once a day. A notice at the bottom right opens Settings → Updates. Dismissing
+it silences that version. Automatic installation is a separate opt-in.
+
 Release builds require the source app's valid signature to match the executing
 shell's signing team and the desktop bundle identity. An update is one action:
 a release is downloaded, verified, staged and put in place of the
