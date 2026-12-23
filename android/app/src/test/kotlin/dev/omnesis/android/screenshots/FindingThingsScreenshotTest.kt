@@ -6,10 +6,12 @@ package dev.omnesis.android.screenshots
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -18,8 +20,13 @@ import dev.omnesis.android.transport.dto.ConversationMatch
 import dev.omnesis.android.transport.dto.ConversationSummary
 import dev.omnesis.android.transport.dto.DocumentDate
 import dev.omnesis.android.transport.dto.DocumentDetail
+import dev.omnesis.android.transport.dto.DocumentPeople
+import dev.omnesis.android.transport.dto.DocumentPerson
 import dev.omnesis.android.transport.dto.IndexerReadiness
 import dev.omnesis.android.transport.dto.NoteEntryDto
+import dev.omnesis.android.transport.dto.NoteLoopDto
+import dev.omnesis.android.transport.dto.NoteMomentDto
+import dev.omnesis.android.transport.dto.NotesProvenanceDto
 import dev.omnesis.android.transport.dto.SearchResultItem
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.ui.agent.ConversationSearchState
@@ -27,6 +34,7 @@ import dev.omnesis.android.ui.document.DocumentDetailViewModel.DocumentBundle
 import dev.omnesis.android.ui.document.InspectorContent
 import dev.omnesis.android.ui.document.InspectorTab
 import dev.omnesis.android.ui.home.MainMenuDrawer
+import dev.omnesis.android.ui.notes.NoteDayReferences
 import dev.omnesis.android.ui.notes.NotesHistoryContent
 import dev.omnesis.android.ui.notes.NotesHistoryState
 import dev.omnesis.android.ui.search.IndexerNotice
@@ -84,11 +92,18 @@ class FindingThingsScreenshotTest {
         sourceCreatedAt = "2026-03-04T07:00:00Z", chunkText = "Projected spend is tracking under plan for the quarter.", score = 0.9,
     )
 
+    private fun people(names: List<String>, total: Int) =
+        DocumentPeople(names.map { DocumentPerson(it, it, isSelf = it == "Maya Reeves") }, total)
+    private val people = mapOf(
+        "1" to people(listOf("Maya Reeves", "Jamie Lopez", "David Lin", "Sarah Mendez"), 7),
+        "3" to people(listOf("Maya Reeves", "Jamie Lopez"), 2),
+    )
+
     @Composable
     private fun Search(state: SearchViewModel.State, indexer: IndexerReadiness? = null) = SearchContent(
         state = state, connection = ConnectionState.Connected("d1", "Studio Northstar", listOf("read")),
         onOpenMenu = {}, onQueryChange = {}, onSearch = {}, onOpenDocument = {}, catalog = SourceCatalog(),
-        guide = SearchGuideState(indexer, chips, anchors),
+        guide = SearchGuideState(indexer, chips, anchors, people),
     )
 
     @Test
@@ -181,6 +196,22 @@ class FindingThingsScreenshotTest {
         Drawer(ConversationSearchState("telescope", error = "Couldn't connect to the gateway."))
     }
 
+    private val dayReferences = NotesProvenanceDto(
+        documentId = "doc-13",
+        mentions = listOf(
+            NoteMomentDto("m1", "Design workshop", "event", "2026-07-19T12:00:00Z"),
+            NoteMomentDto("m2", "Send the marathon entry form before the early price ends", "deadline", "2026-07-20T12:00:00Z"),
+        ),
+        loops = listOf(NoteLoopDto("l1", "Reserve a room", "open")),
+    )
+
+    @Test
+    fun note_day_references() = capture("note_day_references") {
+        Column(Modifier.background(OmTheme.colors.bgPrimary).padding(16.dp)) {
+            NoteDayReferences("2026-07-13", dayReferences, showsBrain = true, refresh = {}, startOpen = true)
+        }
+    }
+
     @Test
     fun notes_by_day() = capture("notes_by_day") {
         fun note(id: String, day: String, text: String) = NoteEntryDto(id, day, "${day}T10:00:00Z", "${day}T10:00:00Z", text)
@@ -191,7 +222,7 @@ class FindingThingsScreenshotTest {
                     note("2", "2026-07-13", "The spare projector cable is in the studio cupboard."),
                     note("3", "2026-07-12", "Ask about the kitchen tap."),
                 ),
-                loading = false, cursor = "next", combinedNotes = mapOf("2026-07-13" to "doc-13"),
+                loading = false, cursor = "next", references = mapOf("2026-07-13" to dayReferences),
             ),
             {}, {}, {}, {}, {}, {}, {}, {}, {},
         )

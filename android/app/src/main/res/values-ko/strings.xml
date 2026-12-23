@@ -704,4 +704,16 @@
         <item quantity="other">메모 %1$d개 표시</item>
     </plurals>
     <string name="notes_view_combined">통합 메모 보기</string>
+    <string name="notes_references">이 날짜 관련</string>
+    <string name="notes_reference_date_mention">언급된 날짜</string>
+    <string name="notes_reference_interpretation">에이전트 해석</string>
+    <string name="notes_reference_open_loop">미해결 항목</string>
+    <string name="notes_reference_visit">방문</string>
+    <string name="notes_reference_calendar">캘린더</string>
+    <string name="notes_reference_event">이벤트</string>
+    <string name="notes_reference_deadline">마감일</string>
+    <string name="notes_reference_reminder">미리 알림</string>
+    <string name="notes_reference_expires">만료</string>
+    <string name="notes_reference_appointment">약속</string>
+    <string name="notes_reference_activity">활동</string>
 </resources>

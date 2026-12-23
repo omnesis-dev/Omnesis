@@ -704,4 +704,16 @@
         <item quantity="other">メモ%1$d件を表示中</item>
     </plurals>
     <string name="notes_view_combined">まとめたメモを表示</string>
+    <string name="notes_references">この日の関連項目</string>
+    <string name="notes_reference_date_mention">日付の言及</string>
+    <string name="notes_reference_interpretation">エージェントの解釈</string>
+    <string name="notes_reference_open_loop">未解決の事項</string>
+    <string name="notes_reference_visit">訪問</string>
+    <string name="notes_reference_calendar">カレンダー</string>
+    <string name="notes_reference_event">イベント</string>
+    <string name="notes_reference_deadline">期限</string>
+    <string name="notes_reference_reminder">リマインダー</string>
+    <string name="notes_reference_expires">期限切れ</string>
+    <string name="notes_reference_appointment">予約</string>
+    <string name="notes_reference_activity">アクティビティ</string>
 </resources>

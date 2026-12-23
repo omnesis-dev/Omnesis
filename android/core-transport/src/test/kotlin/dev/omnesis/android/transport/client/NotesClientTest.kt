@@ -6,6 +6,8 @@ package dev.omnesis.android.transport.client
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.CreateNoteBody
 import dev.omnesis.android.transport.dto.NoteEntryDto
+import dev.omnesis.android.transport.dto.NoteLoopDto
+import dev.omnesis.android.transport.dto.NoteMomentDto
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.VoiceNoteBody
 import java.nio.file.Files
@@ -69,6 +71,18 @@ class NotesClientTest {
 
         server.enqueue(MockResponse().setBody("""{"documentId":null}"""))
         assertNull(client().provenance("2026-07-14", "UTC").documentId)
+    }
+
+    @Test
+    fun provenance_keeps_every_reference_it_can_read() = runTest {
+        server.enqueue(MockResponse().setBody("""{"documentId":"doc-1",
+            "mentions":[{"id":"m1","kind":"deadline","label":"Entry form due","start":"2026-07-20T00:00:00.000Z"},{"id":"m2"}],
+            "annotations":"later","loops":[{"id":"l1","title":"Reserve a room","status":"open"}]}"""))
+        val found = client().provenance("2026-07-13", "UTC")
+        assertEquals("doc-1", found.documentId)
+        assertEquals(listOf(NoteMomentDto("m1", "Entry form due", "deadline", "2026-07-20T00:00:00.000Z")), found.mentions)
+        assertEquals(emptyList<NoteMomentDto>(), found.annotations)
+        assertEquals(listOf(NoteLoopDto("l1", "Reserve a room", "open")), found.loops)
     }
 
     @Test

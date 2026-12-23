@@ -5,6 +5,8 @@ package dev.omnesis.android.ui.search
 
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.dto.DocumentPeople
+import dev.omnesis.android.transport.dto.DocumentPerson
 import dev.omnesis.android.transport.dto.IndexerReadiness
 import dev.omnesis.android.transport.dto.PersonDetail
 import dev.omnesis.android.transport.dto.PersonSummary
@@ -43,6 +45,9 @@ class SearchGuideViewModelTest {
             PersonSummary(id = "p1", canonicalName = "Maya Reeves"),
         )
         override suspend fun person(id: String) = PersonDetail(id = id, canonicalName = "Maya Reeves")
+        var documentPeople: () -> Map<String, DocumentPeople> = { emptyMap() }
+        val asked = mutableListOf<List<String>>()
+        override suspend fun documentPeople(ids: List<String>): Map<String, DocumentPeople> { asked += ids; return documentPeople() }
         override suspend fun loadCatalog(catalog: SourceCatalog) = throw IOException("offline")
     }
 
@@ -92,5 +97,29 @@ class SearchGuideViewModelTest {
             assertEquals(1, gateway.indexerReads)
             assertNull(vm.state.value.indexer)
         }
+    }
+
+    @Test
+    fun results_show_without_their_people_when_those_cannot_be_read() = runTest {
+        val found = mapOf("d1" to DocumentPeople(listOf(DocumentPerson("p1", "Maya Reeves"))))
+        val gateway = Gateway().apply { documentPeople = { found } }
+        val vm = SearchGuideViewModel(gateway, SourceCatalog())
+        vm.loadPeople(emptyList())
+        vm.loadPeople(listOf("d1", "d2"))
+        assertEquals(listOf(listOf("d1", "d2")), gateway.asked)
+        assertEquals(found, vm.state.value.people)
+        gateway.documentPeople = { throw GatewayException.NotFound() }
+        vm.loadPeople(listOf("d3"))
+        assertEquals(found, vm.state.value.people)
+    }
+
+    @Test
+    fun people_fill_four_places_and_the_last_counts_the_rest() {
+        fun people(vararg ids: String, total: Int? = null) = DocumentPeople(ids.map { DocumentPerson(it, it) }, total).shown()
+        assertEquals(listOf("a", "b", "c", "d"), people("a", "b", "a", "c", "d").people.map { it.personId })
+        assertEquals(0, people("a", "b", "c", "d").more)
+        assertEquals(3, people("a", "b", "c", "d", "e").people.size)
+        assertEquals(6, people("a", "b", "c", "d", "e", total = 9).more)
+        assertEquals(0, people(total = 3).more)
     }
 }

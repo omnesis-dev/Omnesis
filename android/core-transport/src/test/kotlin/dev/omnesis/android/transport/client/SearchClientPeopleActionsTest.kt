@@ -5,6 +5,8 @@ package dev.omnesis.android.transport.client
 
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.CreateMergeRuleBody
+import dev.omnesis.android.transport.dto.DocumentPeople
+import dev.omnesis.android.transport.dto.DocumentPerson
 import dev.omnesis.android.transport.dto.MergeCandidatesResponse
 import dev.omnesis.android.transport.dto.MergeRuleGroup
 import dev.omnesis.android.transport.dto.MergeRuleSide
@@ -183,5 +185,20 @@ class SearchClientPeopleActionsTest {
         val old = OmnesisJson.decodeFromString<PersonDetail>("""{"id":"p1","interactionScore":0.4}""")
         assertNull(old.inboundScore)
         assertNull(old.outboundScore)
+    }
+
+    @Test
+    fun people_on_documents_are_asked_for_together() = runTest {
+        server.enqueue(MockResponse().setBody("""{"docs":{
+            "d1":{"people":[{"personId":"p1","canonicalName":"Maya Reeves","role":"sender","isSelf":true},{"personId":"p2"}],"total":6},
+            "d2":{}}}"""))
+        val people = client().documentPeople(listOf("d1", "d2"))
+        assertEquals(DocumentPeople(listOf(DocumentPerson("p1", "Maya Reeves", isSelf = true)), 6), people["d1"])
+        assertEquals(DocumentPeople(), people["d2"])
+        val request = server.takeRequest()
+        assertEquals("/documents/people-bulk", request.path)
+        assertEquals("""{"ids":["d1","d2"]}""", request.body.readUtf8())
+        assertTrue(client().documentPeople(emptyList()).isEmpty())
+        assertEquals(1, server.requestCount)
     }
 }

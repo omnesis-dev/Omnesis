@@ -755,4 +755,16 @@
         <item quantity="other">Показано %1$d заметки</item>
     </plurals>
     <string name="notes_view_combined">Показать общую заметку</string>
+    <string name="notes_references">Связано с этим днём</string>
+    <string name="notes_reference_date_mention">Упоминание даты</string>
+    <string name="notes_reference_interpretation">Толкование агента</string>
+    <string name="notes_reference_open_loop">Открытое дело</string>
+    <string name="notes_reference_visit">Визит</string>
+    <string name="notes_reference_calendar">Календарь</string>
+    <string name="notes_reference_event">Событие</string>
+    <string name="notes_reference_deadline">Крайний срок</string>
+    <string name="notes_reference_reminder">Напоминание</string>
+    <string name="notes_reference_expires">Истекает</string>
+    <string name="notes_reference_appointment">Встреча</string>
+    <string name="notes_reference_activity">Активность</string>
 </resources>

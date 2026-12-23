@@ -86,7 +86,8 @@ fun NotesHistoryScreen(
     }
     BackHandler(state.selected != null) { vm.select(null) }
     NotesHistoryContent(state, onBack, onCapture, onOpenSettings, vm::select, { vm.refresh() }, vm::loadMore,
-        vm::edit, vm::delete, vm::undo, onOpenTask, captureLabel, onOpenConversation, pendingNotes, onOpenPendingNotes, onOpenDocument)
+        vm::edit, vm::delete, vm::undo, onOpenTask, captureLabel, onOpenConversation, pendingNotes, onOpenPendingNotes, onOpenDocument,
+        vm::refreshReferences)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,6 +109,7 @@ fun NotesHistoryContent(
     pendingNotes: List<PendingNote> = emptyList(),
     onOpenPendingNotes: () -> Unit = {},
     onOpenDocument: (String) -> Unit = {},
+    onRefreshReferences: suspend (String) -> Unit = {},
 ) {
     val c = OmTheme.colors
     val selected = state.selected
@@ -170,10 +172,15 @@ fun NotesHistoryContent(
                 } } }
                 noteDays(state.entries, hasMore = state.cursor != null).forEach { day ->
                     item(key = "day:${day.day}") {
-                        NoteDayHeader(day, LocalDate.now(), state.combinedNotes[day.day], onOpenDocument)
+                        NoteDayHeader(day, LocalDate.now(), state.references[day.day]?.documentId, onOpenDocument)
                     }
                     items(day.notes, key = { it.id }) { note ->
                         NoteHistoryRow(note, onClick = { onSelect(note.id) })
+                    }
+                    state.references[day.day]?.takeIf { it.rows(state.showsBrain).isNotEmpty() }?.let { references ->
+                        item(key = "references:${day.day}") {
+                            NoteDayReferences(day.day, references, state.showsBrain, onRefreshReferences)
+                        }
                     }
                 }
                 if (state.cursor != null) item {

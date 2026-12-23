@@ -750,6 +750,7 @@ fun HomeScaffold(
                     connection = connection,
                     onOpenMenu = { openDrawer() },
                     onOpenDocument = { nav.navigate("document/${Uri.encode(it)}") },
+                    onOpenPerson = { id, name -> nav.navigate(personRoute(id, name)) },
                     onOpenModels = openModels,
                 )
             }

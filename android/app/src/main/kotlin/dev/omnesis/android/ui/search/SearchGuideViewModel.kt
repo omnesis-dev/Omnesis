@@ -9,6 +9,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.dto.DocumentPeople
 import dev.omnesis.android.transport.dto.IndexerReadiness
 import dev.omnesis.android.transport.dto.PersonDetail
 import dev.omnesis.android.transport.dto.PersonSummary
@@ -31,6 +32,7 @@ internal interface SearchGuideGateway {
     suspend fun people(): List<PersonSummary>
     suspend fun person(id: String): PersonDetail
     suspend fun loadCatalog(catalog: SourceCatalog)
+    suspend fun documentPeople(ids: List<String>): Map<String, DocumentPeople>
 }
 
 private class SessionSearchGuideGateway(private val session: SessionManager) : SearchGuideGateway {
@@ -42,17 +44,20 @@ private class SessionSearchGuideGateway(private val session: SessionManager) : S
     override suspend fun loadCatalog(catalog: SourceCatalog) {
         catalog.ensureLoaded(session.requireSession().admin)
     }
+    override suspend fun documentPeople(ids: List<String>) = session.requireSession().search.documentPeople(ids)
 }
 
 data class SearchGuideState(
     val indexer: IndexerReadiness? = null,
     val chips: List<SearchSourceChip> = emptyList(),
     val anchors: SearchAnchors = SearchAnchors(),
+    /** The people on each result, by document id. */
+    val people: Map<String, DocumentPeople> = emptyMap(),
 )
 
 /**
- * What surrounds the search field: the source chips, the examples in the help, and whether
- * semantic search is up. Each part stands on its own and is simply absent when the gateway does
+ * What surrounds a search: the source chips, the examples in the help, whether semantic search
+ * is up, and who is on each result. Each part stands on its own and is simply absent when the gateway does
  * not serve it or this phone may not read it; none of them can fail a search.
  */
 @HiltViewModel
@@ -108,6 +113,13 @@ class SearchGuideViewModel internal constructor(
                 delay(RETRY_POLL_MS)
             }
         }
+    }
+
+    /** Finds who is on the results now showing. */
+    suspend fun loadPeople(documentIds: List<String>) {
+        if (documentIds.isEmpty()) return
+        val found = attempt { gateway.documentPeople(documentIds) } ?: return
+        mutableState.update { it.copy(people = found) }
     }
 
     private suspend fun <T> attempt(read: suspend () -> T): T? = try {

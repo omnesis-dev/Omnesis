@@ -16,6 +16,9 @@ import dev.omnesis.android.transport.dto.DocumentDatesResponse
 import dev.omnesis.android.transport.dto.DocumentDetail
 import dev.omnesis.android.transport.dto.DocumentEventTrail
 import dev.omnesis.android.transport.dto.DocumentNearDupes
+import dev.omnesis.android.transport.dto.DocumentPeople
+import dev.omnesis.android.transport.dto.DocumentPeopleBody
+import dev.omnesis.android.transport.dto.DocumentPeopleResponse
 import dev.omnesis.android.transport.dto.DocumentRefs
 import dev.omnesis.android.transport.dto.MergeCandidate
 import dev.omnesis.android.transport.dto.MergeCandidatesResponse
@@ -97,6 +100,14 @@ class SearchClient(private val http: GatewayHttp) {
 
     suspend fun people(id: String): List<PersonMention> =
         http.getJson<PeopleResponse>("documents/$id/people").people
+
+    /** `POST /documents/people-bulk` — documents with nobody on them may be left out. */
+    suspend fun documentPeople(ids: List<String>): Map<String, DocumentPeople> =
+        if (ids.isEmpty()) {
+            emptyMap()
+        } else {
+            http.postJson<DocumentPeopleBody, DocumentPeopleResponse>("documents/people-bulk", DocumentPeopleBody(ids)).docs
+        }
 
     suspend fun refs(id: String, limit: Int = 25): DocumentRefs = try {
         coroutineScope {

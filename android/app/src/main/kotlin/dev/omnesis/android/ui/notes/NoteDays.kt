@@ -39,7 +39,10 @@ internal data class NoteDay(
     val notes: List<NoteEntryDto>,
     /** Whether older pages may hold more of this day's notes than are loaded. */
     val partial: Boolean,
-)
+) {
+    /** Changes when a note of the day is added, removed, edited or transcribed. */
+    val revision: List<String> get() = notes.map { listOf(it.id, it.updatedAt, it.transcription.orEmpty()).joinToString(" ") }
+}
 
 /** The loaded history by the day each note belongs to, in the order the days first appear. */
 internal fun noteDays(entries: List<NoteEntryDto>, hasMore: Boolean): List<NoteDay> {

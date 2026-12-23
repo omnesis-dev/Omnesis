@@ -79,6 +79,7 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.transport.dto.DocumentPeople
 import dev.omnesis.android.transport.dto.SearchResponse
 import dev.omnesis.android.transport.dto.SearchResultItem
 import dev.omnesis.android.transport.dto.SearchScoreBreakdown
@@ -95,6 +96,7 @@ fun SearchScreen(
     connection: ConnectionState,
     onOpenMenu: () -> Unit,
     onOpenDocument: (String) -> Unit,
+    onOpenPerson: (id: String, name: String) -> Unit,
     onOpenModels: () -> Unit,
     vm: SearchViewModel = hiltViewModel(),
     guideVm: SearchGuideViewModel = hiltViewModel(),
@@ -102,6 +104,8 @@ fun SearchScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val guide by guideVm.state.collectAsStateWithLifecycle()
     LifecycleResumeWatch(guideVm::watchIndexer)
+    val resultIds = (state.status as? SearchViewModel.Status.Results)?.items?.map { it.documentId }.orEmpty()
+    LaunchedEffect(resultIds) { guideVm.loadPeople(resultIds) }
     SearchContent(
         state = state,
         connection = connection,
@@ -115,6 +119,7 @@ fun SearchScreen(
         onToggleSource = vm::toggleSource,
         onNarrow = vm::narrow,
         onOpenModels = onOpenModels,
+        onOpenPerson = onOpenPerson,
     )
 }
 
@@ -142,6 +147,7 @@ fun SearchContent(
     onToggleSource: (String) -> Unit = {},
     onNarrow: (key: String, value: String) -> Unit = { _, _ -> },
     onOpenModels: () -> Unit = {},
+    onOpenPerson: (id: String, name: String) -> Unit = { _, _ -> },
 ) {
     val c = OmTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
@@ -212,6 +218,8 @@ fun SearchContent(
                                 catalog = catalog,
                                 onOpenDocument = onOpenDocument,
                                 onNarrow = onNarrow,
+                                people = guide.people,
+                                onOpenPerson = onOpenPerson,
                             )
                         }
                     }
@@ -331,6 +339,8 @@ private fun ResultsList(
     catalog: SourceCatalog,
     onOpenDocument: (String) -> Unit,
     onNarrow: (key: String, value: String) -> Unit,
+    people: Map<String, DocumentPeople>,
+    onOpenPerson: (id: String, name: String) -> Unit,
 ) {
     val facets = remember(items) { searchFacets(items) }
     val visibleContext = searchGraphPanelIds(items)
@@ -347,6 +357,8 @@ private fun ResultsList(
                 catalog = catalog,
                 onClick = { onOpenDocument(item.documentId) },
                 onOpenDocument = onOpenDocument,
+                people = people[item.documentId],
+                onOpenPerson = onOpenPerson,
                 modifier = Modifier.testTag("search.result").padding(horizontal = OmSpacing.md, vertical = 10.dp),
             )
             if (idx < items.lastIndex) {
@@ -372,6 +384,8 @@ private fun SearchResultRow(
     catalog: SourceCatalog,
     onClick: () -> Unit,
     onOpenDocument: (String) -> Unit,
+    people: DocumentPeople?,
+    onOpenPerson: (id: String, name: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = OmTheme.colors
@@ -406,6 +420,7 @@ private fun SearchResultRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            people?.let { DocumentPeopleStrip(it, onOpenPerson) }
             SearchGraphContext(item.provenance, item.documentId, catalog, onOpenDocument)
             item.scoreBreakdown?.let {
                 ScoreBreakdownStrip(it, Modifier.padding(top = 2.dp))

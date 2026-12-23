@@ -721,4 +721,16 @@
         <item quantity="other">%1$d notas exibidas</item>
     </plurals>
     <string name="notes_view_combined">Ver nota combinada</string>
+    <string name="notes_references">Relacionado a este dia</string>
+    <string name="notes_reference_date_mention">Data mencionada</string>
+    <string name="notes_reference_interpretation">Interpretação do agente</string>
+    <string name="notes_reference_open_loop">Pendência aberta</string>
+    <string name="notes_reference_visit">Visita</string>
+    <string name="notes_reference_calendar">Calendário</string>
+    <string name="notes_reference_event">Evento</string>
+    <string name="notes_reference_deadline">Prazo</string>
+    <string name="notes_reference_reminder">Lembrete</string>
+    <string name="notes_reference_expires">Expira</string>
+    <string name="notes_reference_appointment">Compromisso</string>
+    <string name="notes_reference_activity">Atividade</string>
 </resources>
