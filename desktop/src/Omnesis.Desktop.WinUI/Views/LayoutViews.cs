@@ -486,6 +486,7 @@ internal sealed class TileView : WinView<TileProps>
         surface.Describe(props.Detail is null ? props.Title : $"{props.Title}, {props.Detail}");
         holder.IsEnabled = props.Disabled != true;
         holder.Opacity = props.Disabled == true ? 0.5 : 1;
+        more.Describe(props.Title);
         if (changes.Has(nameof(TileProps.Menu))) more.Show(props.Menu);
     }
 

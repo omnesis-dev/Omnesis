@@ -507,6 +507,7 @@ internal sealed class ConversationItemView : WinView<ConversationItemProps>, IDe
         unread.Show(props.Unread == true);
         pin.Show(props.Pinned == true);
         busy.Show(props.Busy == true);
+        more.Describe(props.Title);
         if (changes.Has(nameof(ConversationItemProps.Menu))) more.Show(props.Menu);
         IsSelected = props.Selected == true;
         Ancestor<SidebarView>()?.SelectionChanged();

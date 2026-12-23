@@ -191,6 +191,7 @@ internal sealed class RowView : GtkView<RowProps>
         row.SetClass("omn-chosen-row", props.Selected == true);
         row.SetAccessibleSelected(props.Selected == true);
         ShowEnd();
+        suffix.More!.Describe(props.Title);
         if (!changes.Has(nameof(RowProps.Menu))) return;
         suffix.More!.Show(props.Menu);
         context.Show(props.Menu);

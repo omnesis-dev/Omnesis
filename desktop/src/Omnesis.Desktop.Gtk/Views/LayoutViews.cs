@@ -468,6 +468,7 @@ internal sealed class TileView : GtkView<TileProps>
         surface.Describe(props.Detail is null ? props.Title : $"{props.Title}, {props.Detail}");
         surface.Widget.SetAccessibleSelected(props.Selected == true);
         overlay.SetSensitive(props.Disabled != true);
+        more.Describe(props.Title);
         if (!changes.Has(nameof(TileProps.Menu))) return;
         more.Show(props.Menu);
         context.Show(props.Menu);

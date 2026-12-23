@@ -356,6 +356,7 @@ internal sealed class ConversationItemView : SidebarRowView<ConversationItemProp
         unread.SetVisible(props.Unread == true);
         pin.SetVisible(props.Pinned == true);
         busy.Show(props.Busy == true);
+        more.Describe(props.Title);
         if (changes.Has(nameof(ConversationItemProps.Menu)))
         {
             more.Show(props.Menu);

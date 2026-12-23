@@ -209,6 +209,7 @@ internal sealed class TableView : GtkView<TableProps>
             shown = data;
             foreach ((CellWidget cell, Cell value) in cells.Zip(data.Cells)) cell.Show(value);
             busy.Show(data.Busy == true);
+            if (data.Cells.FirstOrDefault()?.Text is { } name) more.Describe(name);
             Widget.SetClass("omn-chosen-row", data.Selected == true);
             Widget.SetAccessibleSelected(data.Selected == true);
             if (before is not null && (before.Menu ?? []).SequenceEqual(data.Menu ?? [])) return;

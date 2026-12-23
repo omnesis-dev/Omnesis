@@ -105,6 +105,7 @@ internal sealed class RowView : CardRowView<RowProps>
         Card.TitleTone(props.Destructive == true ? TextTone.Danger : null);
         Card.IsEnabled = props.Disabled != true;
         ShowEnd();
+        more.Describe(props.Title);
         if (!changes.Has(nameof(RowProps.Menu))) return;
         more.Show(props.Menu);
         ShowEnd();

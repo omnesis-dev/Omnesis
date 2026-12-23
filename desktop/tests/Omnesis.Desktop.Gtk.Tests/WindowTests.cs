@@ -83,6 +83,31 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void AScreenReaderHearsWhoseActionsAMenuHolds()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"stack","parent":0,"slot":"children","index":0,"props":{}},
+              {"op":"create","node":2,"kind":"group","parent":1,"slot":"children","index":0,"props":{}},
+              {"op":"create","node":3,"kind":"row","parent":2,"slot":"children","index":0,"events":["menu"],
+               "props":{"title":"Kitchen speaker","menu":[{"id":"a","title":"Remove"}]}},
+              {"op":"create","node":4,"kind":"table","parent":1,"slot":"children","index":1,"events":["menu"],
+               "props":{"label":"Files","columns":[{"id":"name","title":"Name"}],
+                        "rows":[{"id":"one","cells":[{"text":"Race plan"}],"menu":[{"id":"a","title":"Delete"}]}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget[] buttons = [.. All(kit.Window).OfType<Gtk.MenuButton>().Where(button => button.GetMapped()).Select(button => button.GetFirstChild()!)];
+        Assert.Equal(2, buttons.Length);
+        AssertNamed("More actions for Kitchen speaker", buttons[0]);
+        AssertNamed("More actions for Race plan", buttons[1]);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
     public void AScreenReaderHearsWhatAnAlertAsks()
     {
         (Kit kit, GtkViewFactory factory) = Open();

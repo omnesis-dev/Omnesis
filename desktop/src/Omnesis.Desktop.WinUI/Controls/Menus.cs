@@ -81,6 +81,9 @@ internal sealed class MoreMenu
 
     public bool IsOpen => menu.IsOpen || context.IsOpen;
 
+    /// <summary>Says to a screen reader whose actions these are.</summary>
+    public void Describe(string item) => AutomationProperties.SetName(Button, $"More actions for {item}");
+
     public void Show(IReadOnlyList<MenuItem>? items)
     {
         bool any = items is { Count: > 0 };

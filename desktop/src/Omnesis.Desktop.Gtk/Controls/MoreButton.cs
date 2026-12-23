@@ -36,6 +36,14 @@ internal sealed class MoreButton
 
     public Gtk.MenuButton Widget { get; }
 
+    /// <summary>Says to a screen reader whose actions these are.</summary>
+    public void Describe(string item)
+    {
+        // The keyboard goes to the button inside the menu button.
+        Widget.SetAccessibleLabel($"More actions for {item}");
+        Widget.GetFirstChild()?.SetAccessibleLabel($"More actions for {item}");
+    }
+
     public void Show(IReadOnlyList<MenuItem>? items)
     {
         menu.Show(items);

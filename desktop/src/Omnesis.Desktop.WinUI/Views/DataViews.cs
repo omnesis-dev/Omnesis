@@ -206,6 +206,7 @@ internal sealed class TableView : WinView<TableProps>
             shown = data;
             foreach ((CellContent cell, Cell value) in cells.Zip(data.Cells)) cell.Show(value, data.Selected == true);
             busy.Show(data.Busy == true);
+            if (data.Cells.FirstOrDefault()?.Text is { } name) more.Describe(name);
             Element.Wear(null,
                 ("Background", data.Selected == true ? "OmnesisSelectedBrush" : "SubtleFillColorTransparentBrush"),
                 ("BorderBrush", first ? "SubtleFillColorTransparentBrush" : "DividerStrokeColorDefaultBrush"));
