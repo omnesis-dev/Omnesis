@@ -196,6 +196,16 @@
           <code>omnesis.json</code> and restart the gateway to rank from disk only.
         </p>
         <p>
+          The vector step finds 500 candidate passages and reads the stored vector of each to rank
+          them exactly. The gateway shares those reads between up to 8 threads, so a search of a
+          large index waits less for the disk. The threads start when a search arrives and stop
+          after a few minutes without one. Each holds about 25 MB, and the gateway runs fewer, or
+          none, when memory is short; results are the same with any number.
+          <code>search.parallelReads.maxThreads</code> sets the most it may run, and setting
+          <code>search.parallelReads.enabled</code> to <code>false</code> turns them off. Both are
+          read when the gateway starts.
+        </p>
+        <p>
           Keyword matching only works when documents and queries are cut into words by the same
           rules, so the full-text index records the version of the rules that built it. When an
           update changes those rules, the gateway starts as usual and rebuilds the index in the
