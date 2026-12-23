@@ -36,7 +36,8 @@ final class RuntimeArchiveCleanupTests: XCTestCase {
         try manifest.write(to: resources.appendingPathComponent("desktop-runtime.json"))
         let archive = try DesktopApplicationArchive.retain(
             application: app, epoch: epoch,
-            root: root.appendingPathComponent("applications", isDirectory: true), publicationRoot: cache
+            root: root.appendingPathComponent("applications", isDirectory: true), publicationRoot: cache,
+            availableCapacity: ampleSpace
         ) { application in
             XCTAssertEqual(
                 try Data(contentsOf: application.appendingPathComponent("Contents/Resources/runtime/desktop-runtime.json")),

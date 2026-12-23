@@ -16,6 +16,7 @@ public enum DesktopApplicationArchive {
         epoch: String,
         root: URL = defaultRoot,
         publicationRoot: URL = DesktopRuntimeCache.defaultRoot,
+        availableCapacity: DesktopVolumeCapacity.Probe = DesktopVolumeCapacity.important,
         validate: (URL) throws -> Void
     ) throws
         -> URL {
@@ -51,8 +52,7 @@ public enum DesktopApplicationArchive {
             return app
         }
         let bytes = try applicationBytes(application)
-        let available = try root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            .volumeAvailableCapacityForImportantUsage
+        let available = try availableCapacity(root)
         guard let available, available >= bytes + 512 * 1024 * 1024 else { throw DesktopRuntimeCache.Failure.insufficientSpace }
         let stage = root.appendingPathComponent(".staging-" + UUID().uuidString, isDirectory: true)
         try privateDirectory(stage, create: true)
