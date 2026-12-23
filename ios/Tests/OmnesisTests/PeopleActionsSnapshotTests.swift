@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+@testable import Omnesis
+import SwiftUI
+import XCTest
+
+// swiftlint:disable multiline_arguments
+
+/// Renders what the owner can change about the people graph.
+extension PreviewSnapshotTests {
+    private static let judged = MergeJudgement(
+        id: "d1",
+        lane: "merge",
+        score: 0.94,
+        threshold: 0.9,
+        enforced: true,
+        createdAt: 1_780_000_000_000
+    )
+
+    private func panel(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) { content() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary.ignoresSafeArea())
+        .environment(AppStore.preview())
+    }
+
+    private func page(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        NavigationStack {
+            content()
+                .background(Theme.bgPrimary.ignoresSafeArea())
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        .environment(AppStore.preview())
+    }
+
+    func testPeopleSelfCandidate() {
+        let offer = SelfCandidate(email: "maya.reeves@example.com")
+        snapshot(panel {
+            SelfCandidateBanner(model: SelfCandidateModel(candidate: offer))
+            SelfCandidateBanner(model: SelfCandidateModel(candidate: offer, error: GatewayClient.Error.notFound))
+            SelfCandidateBanner(model: SelfCandidateModel(savedEmail: offer.email))
+        }, name: "20s-people-self-candidate")
+    }
+
+    private func picker(_ configure: (inout PersonMergeModel.Picker) -> Void) -> some View {
+        var picker = PersonMergeModel.Picker()
+        picker.query = "david"
+        configure(&picker)
+        return PersonMergePickerSheet(
+            person: PreviewMocks.personDetail,
+            model: PersonMergeModel(personId: "p-alice", picker: picker),
+            gateway: nil
+        )
+        .environment(AppStore.preview())
+    }
+
+    func testPersonMergePicker() throws {
+        let found = Array(PreviewMocks.peopleSummaries.prefix(4))
+        snapshot(picker { $0.results = found }, name: "21m-merge-picker-results")
+        let chosen = try XCTUnwrap(found.last)
+        snapshot(picker {
+            $0.selected = chosen
+            $0.target = PreviewMocks.personDetailWithMerges
+            $0.reason = "Work email and phone"
+        }, name: "21n-merge-picker-confirm")
+        snapshot(picker {
+            $0.selected = chosen
+            $0.target = PersonDetail(
+                id: "p-x", canonicalName: "Jamie Lopez", source: "extracted", isSelf: false, firstSeen: nil, lastSeen: nil,
+                aliases: [], aliasesOwn: nil, inboundCount: nil, outboundCount: nil, interactionScore: nil,
+                interactionScoreRecent: nil, inboundScoreRecent: nil, outboundScoreRecent: nil
+            )
+            $0.keepTarget = true
+            $0.error = GatewayClient.Error.forbidden
+        }, name: "21o-merge-picker-weak-refused")
+    }
+
+    func testPersonMergeStates() {
+        let rules = Array(PreviewMocks.mergeRules.prefix(2))
+        snapshot(panel {
+            PersonMergeStatus(model: PersonMergeModel(personId: "p", progress: .applying))
+            PersonMergeStatus(model: PersonMergeModel(personId: "p", notice: .stillApplying))
+            PersonMergeStatus(model: PersonMergeModel(personId: "p", notice: .deleteFailed(GatewayClient.Error.forbidden)))
+            PersonMergeRules(rules: rules, dormant: false, enabled: true, onDelete: { _ in })
+            PersonMergeRules(rules: Array(rules.prefix(1)), dormant: true, enabled: false, onDelete: { _ in })
+        }, name: "21p-person-merge-states", size: CGSize(width: 393, height: 1000))
+    }
+
+    func testPersonDocumentsFiltered() throws {
+        func document(_ id: String, _ title: String, _ sourceId: String) throws -> DocumentDetail {
+            try JSONDecoder().decode(DocumentDetail.self, from: Data("""
+            {"id":"\(id)","provider_id":"p","source_id":"\(sourceId)","external_id":"\(id)","title":"\(title)","content":"",
+             "content_hash":"h","metadata":"{\\"documentType\\":\\"email\\"}","source_created_at":"2026-01-01T12:00:00Z"}
+            """.utf8))
+        }
+        let docs = PreviewMocks.personDocuments
+        let previews = try [
+            docs[0].id: document(docs[0].id, "Q4 budget review", PreviewMocks.sourceGmail.id),
+            docs[1].id: document(docs[1].id, "Re: vendor evaluation", PreviewMocks.sourceAppleNotes.id),
+            docs[2].id: document(docs[2].id, "Studio Northstar contract", PreviewMocks.sourceWhatsApp.id),
+        ]
+        func section(_ filter: PersonDocumentFilter) -> some View {
+            PersonDocumentsSection(
+                docs: docs,
+                previews: previews,
+                missingPreviews: [],
+                paging: CursorPagingState(),
+                loading: false,
+                onLoadMore: {},
+                filter: filter
+            )
+        }
+        snapshot(panel {
+            PersonInteractionCard(person: PreviewMocks.personDetail)
+            section(PersonDocumentFilter())
+            section(PersonDocumentFilter(hiddenRoles: ["sender"]))
+            section(PersonDocumentFilter(hiddenSources: Set(previews.values.map(\.sourceId))))
+        }, name: "21q-person-documents-filtered", size: CGSize(width: 393, height: 1200))
+    }
+
+    func testMergeRulesSelection() throws {
+        func group(_ key: String, _ name: String, _ judgement: String) -> String {
+            """
+            {"key":"\(key)","person":{"id":"p-\(key)","canonicalName":"\(name)"},"name":"\(name)","canonicalEmail":"\(key)@example.com",
+             "sourceIds":[],"kinds":["user"],"ruleIds":["r-\(key)"],"groupIds":[],"latest":null,"sources":[{"ruleId":"r-\(key)",
+             "alias":"+1 (555) 010-0143","aliasType":"phone","name":"\(name) (mobile)","sourceIds":[],
+             "reason":"Shared phone number"\(judgement)}]}
+            """
+        }
+        let judgement = #","judgement":{"id":"d1","lane":"merge","score":0.94,"threshold":0.9,"enforced":true}"#
+        let json = "[\(group("maya", "Maya Reeves", judgement)),\(group("jamie", "Jamie Lopez", ""))]"
+        let identities = try JSONDecoder().decode([MergeRuleGroup].self, from: Data(json.utf8)).map(MergeIdentity.init)
+        func list(selected: Set<String> = [], undoError: String? = nil) -> some View {
+            page("Merge rules") {
+                MergeRulesList(
+                    identities: identities,
+                    query: .constant(""),
+                    filter: .constant(.all),
+                    undoError: undoError,
+                    selected: selected
+                )
+            }
+        }
+        snapshot(list(selected: [identities[0].id]), name: "29s-merge-rules-selected", size: CGSize(width: 393, height: 1100))
+        snapshot(list(undoError: "Failed to undo merge: This device isn’t allowed to do that."), name: "29t-merge-rules-undo-failed")
+    }
+
+    func testMergeCandidateOpinions() {
+        func side(_ id: String, _ name: String, _ type: String, _ alias: String) -> [MergeRulePerson] {
+            [MergeRulePerson(id: id, canonicalName: name, aliases: [MergeRuleSide(aliasType: type, alias: alias)])]
+        }
+        let items = [
+            MergeCandidate(
+                id: "c1", clusterId: "c1",
+                resolvedSideA: side("p1", "Maya Reeves", "email", "maya.reeves@example.com"),
+                resolvedSideB: side("p2", "Maya (mobile)", "phone", "+1 (555) 010-0143"),
+                adjudicationVerdict: "unsure",
+                adjudicationReason: "The two share a first name and a project, but never an address.",
+                needsOperator: true
+            ),
+            MergeCandidate(
+                id: "c2", clusterId: "c2",
+                resolvedSideA: side("p3", "Jamie Lopez", "email", "jamie.lopez@example.com"),
+                resolvedSideB: side("p4", "J. Lopez", "email", "j.lopez@example.org"),
+                judgement: MergeJudgement(id: "d2", lane: "merge-held", score: 0.71, threshold: 0.9, enforced: true)
+            ),
+        ]
+        snapshot(page("Merge candidates") {
+            MergeCandidatesList(
+                page: MergeCandidatesPage(items: items, counts: MergeCandidateCounts(pending: 2, accepted: 0, denied: 0)),
+                status: .constant(.pending),
+                query: .constant("")
+            )
+        }, name: "30s-merge-candidates-opinions", size: CGSize(width: 393, height: 1300))
+    }
+
+    func testMergeDecision() throws {
+        func inspection(_ json: String) throws -> MergeDecisionInspection {
+            try JSONDecoder().decode(MergeDecisionInspection.self, from: Data(json.utf8))
+        }
+        let whole = try inspection("""
+        {"input":{"availability":"available",
+          "request":{"state":{"left":"Maya Reeves, maya.reeves@example.com","right":"Maya (mobile), +1 (555) 010-0143"},
+            "questions":{"same_person":{"instructions":"Are these one person?","criteria":["Different people","One person"]}}},
+          "response":{"model":"example-judge","answers":{"same_person":{"type":"score","score":0.94,"confidence":0.8,
+            "explanation":"Both were invited to the same rehearsal.","probabilities":{"0":0.06,"1":0.94}}}}}}
+        """)
+        snapshot(panel {
+            MergeJudgementCard(judgement: Self.judged)
+            MergeDecisionBody(inspection: whole)
+            Divider()
+            MergeDecisionBody(inspection: MergeDecisionInspection())
+        }, name: "30t-merge-decision", size: CGSize(width: 393, height: 1000))
+    }
+}
+
+// swiftlint:enable multiline_arguments

@@ -10,7 +10,8 @@ import SwiftUI
 /// Tap a doc row to push `DocumentDetailView`. Surfaces merge state
 /// in two forms: a "merged into [canonical]" banner on loser rows, and
 /// a concise "N people merged into this" affordance on canonicals that
-/// expands a sheet with the full list when tapped.
+/// expands a sheet with the full list when tapped. "Merge with…" joins this
+/// person with another, and the rules behind a merge can be removed here.
 @available(iOS 17.0, *)
 struct PersonDetailView: View {
     @Environment(AppStore.self) private var store
@@ -30,7 +31,19 @@ struct PersonDetailView: View {
     @State private var docsPaging = CursorPagingState()
     @State private var loadGeneration = 0
     @State private var showMergeSheet = false
+    @State private var merge: PersonMergeModel
+    @State private var ruleToDelete: MergeRule?
     private let pageSize = 30
+
+    init(personId: String, presetName: String? = nil) {
+        self.personId = personId
+        self.presetName = presetName
+        _merge = State(initialValue: PersonMergeModel(personId: personId))
+    }
+
+    private var mergeGateway: PersonMergeGateway? {
+        store.search.map(PersonMergeGateway.init(client:))
+    }
 
     var body: some View {
         ScrollView {
@@ -46,10 +59,21 @@ struct PersonDetailView: View {
                     .frame(minHeight: GatewayErrorView.minScrollHeight)
                 } else if let person {
                     header(person: person)
+                    mergeControls(person)
                     if let target = person.mergedInto {
                         MergedIntoBanner(
                             target: target,
                             targetName: person.mergedIntoCanonicalName
+                        )
+                    }
+                    // A merged-away person shows the rules that did it; a person nothing is
+                    // merged with shows the rules waiting for someone to match.
+                    if !merge.rules.isEmpty, person.mergedInto != nil || (person.mergedFrom ?? []).isEmpty {
+                        PersonMergeRules(
+                            rules: merge.rules,
+                            dormant: person.mergedInto == nil,
+                            enabled: merge.progress == nil,
+                            onDelete: { ruleToDelete = $0 }
                         )
                     }
                     if let merged = person.mergedFrom, !merged.isEmpty {
@@ -61,7 +85,7 @@ struct PersonDetailView: View {
                         aliasesCard(aliases: person.aliases)
                     }
                     if !person.isSelf {
-                        interactionCard(person: person)
+                        PersonInteractionCard(person: person)
                     }
                     if shouldShowPagedContent(
                         itemCount: annotations.count,
@@ -71,10 +95,18 @@ struct PersonDetailView: View {
                             title: annotationsTitle(person: person),
                             annotations: annotations,
                             paging: annotationsPaging,
-                            onLoadMore: { Task { await loadMoreAnnotations() } }
+                            onLoadMore: { Task { await loadMoreAnnotations() } },
+                            subject: .person
                         )
                     }
-                    documentsSection
+                    PersonDocumentsSection(
+                        docs: docs,
+                        previews: docPreviews,
+                        missingPreviews: missingPreviews,
+                        paging: docsPaging,
+                        loading: loading,
+                        onLoadMore: { Task { await loadMoreDocuments() } }
+                    )
                 }
             }
             // Force the scroll content to span the full available width.
@@ -89,7 +121,27 @@ struct PersonDetailView: View {
         .background(Theme.bgPrimary.ignoresSafeArea())
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: personId) { await load() }
+        .task(id: personId) {
+            await load()
+            if let mergeGateway { await merge.loadRules(mergeGateway) }
+        }
+        .onChange(of: merge.revision) { Task { await load(keepingContent: true) } }
+        .sheet(isPresented: Binding(get: { merge.picker != nil }, set: { if !$0 { merge.closePicker() } })) {
+            if let person { PersonMergePickerSheet(person: person, model: merge, gateway: mergeGateway) }
+        }
+        .alert(
+            String(localized: "Permanently delete this merge rule?"),
+            isPresented: Binding(get: { ruleToDelete != nil }, set: { if !$0 { ruleToDelete = nil } }),
+            presenting: ruleToDelete
+        ) { rule in
+            Button(String(localized: "Remove"), role: .destructive) {
+                guard let person, let mergeGateway else { return }
+                Task { await merge.deleteRule(rule.id, person: person, gateway: mergeGateway) }
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(String(localized: "People merged via it will be unmerged within a few seconds."))
+        }
         .sheet(isPresented: $showMergeSheet) {
             if let merged = person?.mergedFrom, !merged.isEmpty {
                 MergedFromSheet(
@@ -159,6 +211,23 @@ struct PersonDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private func mergeControls(_ person: PersonDetail) -> some View {
+        if merge.progress != nil || merge.notice != nil {
+            PersonMergeStatus(model: merge)
+        } else if person.mergedInto == nil {
+            Button(action: merge.openPicker) {
+                Label(String(localized: "Merge with..."), systemImage: "arrow.triangle.merge")
+                    .scaledFont(size: 13, weight: .semibold)
+                    .foregroundStyle(Theme.accent)
+                    .frame(minHeight: Theme.tapTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("person.mergeWith")
+        }
+    }
+
     // MARK: - Aliases
 
     private func aliasesCard(aliases: [PersonAlias]) -> some View {
@@ -197,163 +266,20 @@ struct PersonDetailView: View {
         }
     }
 
-    // MARK: - Interaction stats
-
-    private func interactionCard(person: PersonDetail) -> some View {
-        FlatSection("Interaction") {
-            HStack(spacing: Theme.Spacing.lg) {
-                statBlock(
-                    label: "Recent score",
-                    value: scoreText(person.interactionScoreRecent)
-                )
-                statBlock(
-                    label: "Lifetime score",
-                    value: scoreText(person.interactionScore)
-                )
-                statBlock(
-                    label: "Edges",
-                    value: edgesText(person)
-                )
-            }
-        }
-    }
-
-    private func statBlock(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value)
-                .scaledFont(size: 14, weight: .semibold)
-                .foregroundStyle(Theme.textPrimary)
-                .monospacedDigit()
-            Text(label)
-                .scaledFont(size: 10)
-                .foregroundStyle(Theme.textMuted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func scoreText(_ score: Double?) -> String {
-        guard let score else { return "—" }
-        return String(format: "%.3f", score)
-    }
-
-    private func edgesText(_ person: PersonDetail) -> String {
-        let inbound = person.inboundCount ?? 0
-        let outbound = person.outboundCount ?? 0
-        return "\(inbound) in / \(outbound) out"
-    }
-
-    // MARK: - Documents
-
-    private var documentsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            FlatSectionHeader(
-                title: "Latest documents",
-                trailing: docs.isEmpty
-                    ? nil
-                    : pagingCountLabel(docs.count, countIsPartial: docsPaging.countIsPartial)
-            )
-            if docs.isEmpty, !loading,
-               !shouldShowPagedContent(itemCount: docs.count, paging: docsPaging) {
-                Text("No documents linked yet.")
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textMuted)
-                    .padding(.vertical, Theme.Spacing.sm)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(docs.enumerated()), id: \.element.id) { idx, entry in
-                        NavigationLink {
-                            DocumentDetailView(
-                                documentId: entry.id,
-                                presetTitle: docPreviews[entry.id]?.title
-                            )
-                        } label: {
-                            documentRow(entry: entry, doc: docPreviews[entry.id])
-                        }
-                        .buttonStyle(.plain)
-                        if idx < docs.count - 1 {
-                            Divider().background(Theme.borderLight)
-                        }
-                    }
-                    ListPagingFooter(
-                        state: docsPaging,
-                        label: "Load more documents"
-                    ) {
-                        Task { await loadMoreDocuments() }
-                    }
-                }
-            }
-        }
-    }
-
-    private func documentRow(entry: PersonDocumentEntry, doc: DocumentDetail?) -> some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            if let doc {
-                SourceIconView(sourceId: doc.sourceId, store: store, size: 22)
-                    .padding(.top, 2)
-            } else {
-                Image(systemName: "doc.text")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textMuted)
-                    .frame(width: 22, height: 22)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                let waitingForPreview = doc == nil && !missingPreviews.contains(entry.id)
-                if waitingForPreview {
-                    LoadingSkeleton(style: .compact, count: 1)
-                } else {
-                    Text(displayTitle(doc: doc))
-                        .scaledFont(size: 13, weight: .medium)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(2)
-                }
-                metaRow(doc: doc, roles: entry.roles)
-            }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.textMuted)
-        }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
-    }
-
-    private func displayTitle(doc: DocumentDetail?) -> String {
-        guard let doc else { return "Document" }
-        return doc.title.isEmpty ? "(untitled)" : doc.title
-    }
-
-    @ViewBuilder
-    private func metaRow(doc: DocumentDetail?, roles: [String]) -> some View {
-        let parts = metaParts(doc: doc, roles: roles)
-        Text(parts.joined(separator: " · "))
-            .scaledFont(size: 11)
-            .foregroundStyle(Theme.textMuted)
-            .lineLimit(1)
-    }
-
-    private func metaParts(doc: DocumentDetail?, roles: [String]) -> [String] {
-        var parts: [String] = []
-        if let doc {
-            parts.append(store.sourceDisplayName(forType: sourceTypeFromId(doc.sourceId)))
-            if let label = docTypeLabel(doc.documentType) { parts.append(label) }
-            if let when = formatTimeAgo(doc.sourceCreatedAt) { parts.append(when) }
-        }
-        if !roles.isEmpty { parts.append(roles.map(\.capitalized).joined(separator: ", ")) }
-        return parts
-    }
-
     // MARK: - Network
 
-    private func load() async {
+    /// `keepingContent` leaves the page up while the same person is read again.
+    private func load(keepingContent: Bool = false) async {
         loadGeneration &+= 1
         let generation = loadGeneration
         loading = true
         loadError = nil
-        person = nil
-        docs = []
-        missingPreviews = []
-        docPreviews = [:]
+        if !keepingContent {
+            person = nil
+            docs = []
+            missingPreviews = []
+            docPreviews = [:]
+        }
         let docsRequest = docsPaging.beginRefresh()
         guard let client = store.search else {
             docsPaging.failRefresh(docsRequest)

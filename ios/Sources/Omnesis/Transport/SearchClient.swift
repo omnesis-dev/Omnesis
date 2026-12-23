@@ -15,7 +15,7 @@ public final class SearchClient: Sendable {
     public let token: String
     private let session: URLSessionLike
     private let decoder: JSONDecoder
-    private let encoder: JSONEncoder
+    let encoder: JSONEncoder
     private let graphCapability = SearchGraphCapability()
     /// Preview images for the documents this client returns, fetched over
     /// the same session with the same token.
@@ -328,9 +328,8 @@ public final class SearchClient: Sendable {
         return try decodeOrThrow(PeopleStats.self, from: data)
     }
 
-    /// GET `/people/:id` — full person record (aliases, interaction
-    /// stats). Skips the merged-into block on iOS — that surface stays
-    /// portal-only.
+    /// GET `/people/:id` — full person record: aliases, interaction
+    /// stats, and who they were merged into or from.
     public func getPerson(id: String) async throws -> PersonDetail {
         let (data, _) = try await dispatch(
             method: "GET",
@@ -400,8 +399,7 @@ public final class SearchClient: Sendable {
     /// directional "loser → winner" identity merge. Mirrors the portal's
     /// merge-rules page: `resolve`+`details`+`preMerge` request the
     /// pre-merge identities each side originally carried, with their
-    /// aliases and source-icon strips. Read-only on iOS — the page shows
-    /// the rules but does not delete or undo them.
+    /// aliases and source-icon strips.
     public func listMergeRules() async throws -> [MergeRule] {
         let (data, _) = try await dispatch(
             method: "GET",
@@ -553,7 +551,7 @@ public final class SearchClient: Sendable {
 
     // MARK: - Core request machinery
 
-    private func dispatch(
+    func dispatch(
         method: String,
         path: String,
         body: Data?
@@ -589,7 +587,7 @@ public final class SearchClient: Sendable {
         }
     }
 
-    private func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try decoder.decode(type, from: data)
         } catch {
@@ -597,11 +595,11 @@ public final class SearchClient: Sendable {
         }
     }
 
-    private func percentEncode(_ s: String) -> String {
-        s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? s
+    func percentEncode(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
     }
 
-    private func queryPath(_ path: String, items: [URLQueryItem]) -> String {
+    func queryPath(_ path: String, items: [URLQueryItem]) -> String {
         var components = URLComponents()
         components.percentEncodedPath = path
         let present = items.filter { $0.value != nil }
@@ -902,6 +900,9 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
     /// True when the document belongs to a gateway-internal source
     /// (a dataset the gateway hosts itself). Absent on older gateways → false.
     public let isInternal: Bool
+    /// The device this copy came from, on a source several devices share.
+    public let streamId: String?
+    public let deviceName: String?
     /// The document's preview image, when one was captured. Absent on older
     /// gateways and on documents without one.
     public let preview: DocumentPreview?
@@ -927,6 +928,8 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
         case ingestedAt = "ingested_at"
         case updatedAt = "updated_at"
         case isInternal = "internal"
+        case streamId = "stream_id"
+        case deviceName = "device_name"
         case preview
         case items
         case itemNoun
@@ -966,6 +969,8 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
         // error, never as a silent `false` that shows the wrong
         // (two-button) delete prompt on an internal document.
         self.isInternal = try container.decodeIfPresent(Bool.self, forKey: .isInternal) ?? false
+        self.streamId = container.lenient(String.self, forKey: .streamId)
+        self.deviceName = container.lenient(String.self, forKey: .deviceName)
         self.preview = container.decodeDocumentPreview(forKey: .preview)
         self.items = container.decodeDocumentItems(forKey: .items)
         self.itemNoun = container.lenient(String.self, forKey: .itemNoun).flatMap { $0.isEmpty ? nil : $0 }
@@ -1083,6 +1088,9 @@ public struct Annotation: Decodable, Identifiable, Hashable, Sendable {
     public let verificationState: String?
     /// ISO timestamp of the last entailment check; nil = never checked.
     public let lastVerifiedAt: String?
+    /// How many observations and loops were built on this claim; nil when
+    /// the gateway does not count them.
+    public let dependentCount: Int?
 
     public init(
         id: String,
@@ -1094,7 +1102,8 @@ public struct Annotation: Decodable, Identifiable, Hashable, Sendable {
         createdAt: String,
         claimBasis: String? = nil,
         verificationState: String? = nil,
-        lastVerifiedAt: String? = nil
+        lastVerifiedAt: String? = nil,
+        dependentCount: Int? = nil
     ) {
         self.id = id
         self.claimType = claimType
@@ -1106,6 +1115,7 @@ public struct Annotation: Decodable, Identifiable, Hashable, Sendable {
         self.claimBasis = claimBasis
         self.verificationState = verificationState
         self.lastVerifiedAt = lastVerifiedAt
+        self.dependentCount = dependentCount
     }
 }
 
@@ -1678,6 +1688,8 @@ public struct PersonDetail: Decodable, Sendable {
     public let interactionScoreRecent: Double?
     public let inboundScoreRecent: Double?
     public let outboundScoreRecent: Double?
+    public let inboundScore: Double?
+    public let outboundScore: Double?
     /// Non-nil only on a logical-merge loser row — points at the
     /// canonical that absorbed this identity.
     public let mergedInto: String?
@@ -1701,6 +1713,8 @@ public struct PersonDetail: Decodable, Sendable {
         interactionScoreRecent: Double?,
         inboundScoreRecent: Double?,
         outboundScoreRecent: Double?,
+        inboundScore: Double? = nil,
+        outboundScore: Double? = nil,
         mergedInto: String? = nil,
         mergedIntoCanonicalName: String? = nil,
         mergedFrom: [MergedFromPerson]? = nil
@@ -1719,6 +1733,8 @@ public struct PersonDetail: Decodable, Sendable {
         self.interactionScoreRecent = interactionScoreRecent
         self.inboundScoreRecent = inboundScoreRecent
         self.outboundScoreRecent = outboundScoreRecent
+        self.inboundScore = inboundScore
+        self.outboundScore = outboundScore
         self.mergedInto = mergedInto
         self.mergedIntoCanonicalName = mergedIntoCanonicalName
         self.mergedFrom = mergedFrom
@@ -1765,227 +1781,4 @@ public struct MergedFromPerson: Decodable, Identifiable, Hashable, Sendable {
 public struct PersonDocumentEntry: Decodable, Identifiable, Hashable, Sendable {
     public let id: String
     public let roles: [String]
-}
-
-/// One operator-visible merge rule. Mirrors `MergeRuleWithResolved` in
-/// `packages/gateway/src/domain/merge/types.ts`. A rule records that one
-/// pre-merge identity (`sideA`) and another (`sideB`) name the same
-/// person; `winnerSide` is the survivor and the other is the loser. With
-/// `resolve`+`details`+`preMerge` the gateway fills `resolvedSideA` /
-/// `resolvedSideB` with the pre-merge people each side carried.
-public struct MergeRule: Decodable, Identifiable, Hashable, Sendable {
-    public let id: String
-    /// `system` (auto-detected) or `user` (operator-issued).
-    public let kind: String
-    public let sideA: MergeRuleSide
-    public let sideB: MergeRuleSide
-    /// `a` or `b` — which side survives the merge.
-    public let winnerSide: String
-    public let reason: String?
-    public let createdAt: String?
-    /// Correlation id shared by all rules from one cluster-merge action;
-    /// null for single-pair and auto-detected rules.
-    public let groupId: String?
-    public let resolvedSideA: [MergeRulePerson]?
-    public let resolvedSideB: [MergeRulePerson]?
-
-    public init(
-        id: String,
-        kind: String,
-        sideA: MergeRuleSide,
-        sideB: MergeRuleSide,
-        winnerSide: String,
-        reason: String? = nil,
-        createdAt: String? = nil,
-        groupId: String? = nil,
-        resolvedSideA: [MergeRulePerson]? = nil,
-        resolvedSideB: [MergeRulePerson]? = nil
-    ) {
-        self.id = id
-        self.kind = kind
-        self.sideA = sideA
-        self.sideB = sideB
-        self.winnerSide = winnerSide
-        self.reason = reason
-        self.createdAt = createdAt
-        self.groupId = groupId
-        self.resolvedSideA = resolvedSideA
-        self.resolvedSideB = resolvedSideB
-    }
-}
-
-/// One alias side of a merge rule — the (aliasType, alias) tuple the
-/// rule was keyed on. Mirrors `MergeRuleSide` in the gateway.
-public struct MergeRuleSide: Decodable, Hashable, Sendable {
-    public let aliasType: String
-    public let alias: String
-
-    public init(aliasType: String, alias: String) {
-        self.aliasType = aliasType
-        self.alias = alias
-    }
-}
-
-/// A person one side of a merge rule currently resolves to (pre-merge
-/// view). Mirrors `ResolvedSidePerson` in the gateway. The optional
-/// fields are filled only when the rule list is fetched with `details`.
-public struct MergeRulePerson: Decodable, Identifiable, Hashable, Sendable {
-    public let id: String
-    public let canonicalName: String
-    public let aliases: [MergeRuleSide]?
-    public let sourceIds: [String]?
-    /// When this row is the merged loser, the canonical's display name.
-    public let mergedIntoCanonicalName: String?
-
-    public init(
-        id: String,
-        canonicalName: String,
-        aliases: [MergeRuleSide]? = nil,
-        sourceIds: [String]? = nil,
-        mergedIntoCanonicalName: String? = nil
-    ) {
-        self.id = id
-        self.canonicalName = canonicalName
-        self.aliases = aliases
-        self.sourceIds = sourceIds
-        self.mergedIntoCanonicalName = mergedIntoCanonicalName
-    }
-}
-
-public struct MergeRuleGroupsPage: Decodable, Sendable {
-    public let items: [MergeRuleGroup]
-    public let pageInfo: PageInfo
-}
-
-public struct MergeRuleGroup: Decodable, Identifiable, Sendable {
-    public var id: String {
-        key
-    }
-
-    public let key: String
-    public let person: MergeRulePerson?
-    public let name: String
-    public let canonicalEmail: String?
-    public let sourceIds: [String]
-    public let kinds: [String]
-    public let ruleIds: [String]
-    public let groupIds: [String]
-    public let latest: String?
-    public let sources: [MergeRuleGroupSource]
-}
-
-public struct MergeRuleGroupSource: Decodable, Identifiable, Sendable {
-    public var id: String {
-        ruleId
-    }
-
-    public let ruleId: String
-    public let groupId: String?
-    public let alias: String
-    public let aliasType: String
-    public let name: String?
-    public let personId: String?
-    public let sourceIds: [String]
-    public let when: String?
-    public let reason: String?
-}
-
-// MARK: - People merge candidates
-
-/// `GET /people/merge-candidates` response — the canonical `Page<T>`
-/// envelope plus an endpoint-specific `counts` block. Mirrors the portal's
-/// payload (`{ items, pageInfo, counts }`).
-public struct MergeCandidatesPage: Decodable, Sendable {
-    public let items: [MergeCandidate]
-    public let counts: MergeCandidateCounts
-    public let pageInfo: PageInfo
-
-    public init(
-        items: [MergeCandidate],
-        counts: MergeCandidateCounts,
-        pageInfo: PageInfo? = nil
-    ) {
-        self.items = items
-        self.counts = counts
-        self.pageInfo = pageInfo ?? .exhausted(limit: items.count)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case items, counts, pageInfo
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        items = try container.decodeIfPresent([MergeCandidate].self, forKey: .items) ?? []
-        counts = try container.decode(MergeCandidateCounts.self, forKey: .counts)
-        pageInfo = try container.decodeIfPresent(PageInfo.self, forKey: .pageInfo)
-            ?? .exhausted(limit: items.count)
-    }
-}
-
-/// pending / accepted / denied totals for the review queue's stats bar.
-public struct MergeCandidateCounts: Decodable, Hashable, Sendable {
-    public let pending: Int
-    public let accepted: Int
-    public let denied: Int
-
-    public init(pending: Int, accepted: Int, denied: Int) {
-        self.pending = pending
-        self.accepted = accepted
-        self.denied = denied
-    }
-}
-
-/// One enriched merge candidate — a probable-duplicate pair the detector
-/// surfaced. Mirrors the gateway's enriched candidate row: `clusterId`
-/// groups pairs into one connected-component decision, and `resolvedSideA` /
-/// `resolvedSideB` carry the people each side resolves to (the cluster card
-/// is built by unioning these across a cluster's candidates). Only the
-/// fields the review UI consumes are decoded.
-public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
-    public let id: String
-    public let clusterId: String?
-    public let resolvedSideA: [MergeRulePerson]
-    public let resolvedSideB: [MergeRulePerson]
-
-    public init(
-        id: String,
-        clusterId: String? = nil,
-        resolvedSideA: [MergeRulePerson] = [],
-        resolvedSideB: [MergeRulePerson] = []
-    ) {
-        self.id = id
-        self.clusterId = clusterId
-        self.resolvedSideA = resolvedSideA
-        self.resolvedSideB = resolvedSideB
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, clusterId, resolvedSideA, resolvedSideB
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(String.self, forKey: .id)
-        clusterId = try container.decodeIfPresent(String.self, forKey: .clusterId)
-        resolvedSideA = try container.decodeIfPresent([MergeRulePerson].self, forKey: .resolvedSideA) ?? []
-        resolvedSideB = try container.decodeIfPresent([MergeRulePerson].self, forKey: .resolvedSideB) ?? []
-    }
-}
-
-/// Result of `POST /people/merge-candidates/merge-cluster`. Mirrors
-/// `MergeClusterResult` in `packages/gateway/src/merge-candidates.ts`.
-public struct MergeClusterResult: Decodable, Sendable {
-    /// Number of `kind='user'` rules created to unify the people.
-    public let rulesCreated: Int
-    /// The surviving canonical the others were bridged to (null when nothing merged).
-    public let anchorId: String?
-    /// Correlation id stamped on every rule the call created (null when none).
-    public let groupId: String?
-
-    public init(rulesCreated: Int, anchorId: String? = nil, groupId: String? = nil) {
-        self.rulesCreated = rulesCreated
-        self.anchorId = anchorId
-        self.groupId = groupId
-    }
 }
