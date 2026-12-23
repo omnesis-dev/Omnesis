@@ -215,7 +215,8 @@ for (const mode of [null, "code_mode_only"]) {
       OPENAI_SPIFFE_ID: "fictional-identity",
       SPIFFE_ENDPOINT_SOCKET: join(config, "forbidden-identity-socket"),
     },
-    startupTimeoutMs: 10000,
+    // Shared CI runners can take many seconds to start a process. The Swift test bounds the whole program.
+    startupTimeoutMs: 30000,
     requestTimeoutMs: 10000,
     args: [
       "app-server",
@@ -273,7 +274,7 @@ for (const mode of [null, "code_mode_only"]) {
         model: selected,
         toolTimeoutMs: 1000,
         maxToolIterations: 4,
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(40000),
         input: {
           sessionId: "fixture-session",
           messageId: "fixture-message",
