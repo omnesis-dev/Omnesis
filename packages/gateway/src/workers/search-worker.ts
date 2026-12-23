@@ -260,7 +260,10 @@ function answer(
   id: number,
   enqueueMs: number,
   checkpoint: () => void,
-  run: (live: NonNullable<typeof state>) => CandidateGenResult | TemporalIntent | null,
+  run: (
+    live: NonNullable<typeof state>,
+    queueMs: number,
+  ) => CandidateGenResult | TemporalIntent | null,
 ): void {
   // Stamp dequeue immediately so queueMs reflects the FIFO wait, computed even
   // on early-return failure paths. Mirrors io-worker.handleCall.
@@ -283,7 +286,7 @@ function answer(
   }
   const cpuBefore = process.threadCpuUsage();
   try {
-    const value = run(state);
+    const value = run(state, queueMs);
     const execMs = Date.now() - dequeueMs;
     const cpuDelta = process.threadCpuUsage(cpuBefore);
     post({
@@ -358,8 +361,8 @@ parentPort.on("message", (msg: MainToSearch) => {
     case "call": {
       const { request } = msg;
       const checkpoint = cancelCheck(msg.cancelled);
-      answer(msg.id, msg.enqueueMs, checkpoint, (live) =>
-        runCandidateGen(
+      answer(msg.id, msg.enqueueMs, checkpoint, (live, queueMs) => {
+        const result = runCandidateGen(
           {
             indexDb: live.indexDb,
             usearchRead: live.usearchRead,
@@ -368,8 +371,10 @@ parentPort.on("message", (msg: MainToSearch) => {
           },
           request,
           checkpoint,
-        ),
-      );
+        );
+        result.timing.queueMs = queueMs;
+        return result;
+      });
       break;
     }
     case "temporalIntent": {

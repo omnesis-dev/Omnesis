@@ -224,3 +224,54 @@ it("drains JOINED dispatched after the raw process close event", async () => {
   socket.end(Buffer.from([2]));
   await value.closed;
 });
+it("an unconfirmed cancellation names how long the owner waited and when the cancel byte left", async () => {
+  const value = control();
+  value.start();
+  await value.listening;
+  let killed!: () => void;
+  const hardKilled = new Promise<void>((resolve) => (killed = resolve));
+  const child = Object.assign(new EventEmitter(), {
+    pid: 123,
+    kill: vi.fn(() => {
+      killed();
+      return true;
+    }),
+  });
+  value.attach(child as unknown as ChildProcess, () => Promise.resolve());
+  const socket = client(value);
+  await once(socket, "connect");
+  const acknowledged = once(socket, "data");
+  socket.write(JSON.stringify({ cookie: value.configuration.cookie, pid: 123 }) + "\n");
+  await acknowledged;
+  const cancelled = once(socket, "data");
+  (child as unknown as ChildProcess).kill("SIGKILL");
+  expect((await cancelled)[0]).toEqual(Buffer.from([1]));
+  // This helper never sends JOINED, so only the fallback can retire it.
+  await hardKilled;
+  socket.destroy();
+  child.emit("close", null, "SIGKILL");
+  const failure = (await value.closed.catch((error: unknown) => error)) as Error & {
+    code: string;
+    cancelTiming: Record<string, unknown>;
+  };
+  expect(failure.code).toBe("unjoined-fallback");
+  const timing = failure.cancelTiming;
+  expect(timing.budgetMs).toBe(WINDOWS_JOB_CANCEL_TIMEOUT_MS);
+  expect(timing.sinceCancelRequestedMs).toBeGreaterThanOrEqual(WINDOWS_JOB_CANCEL_TIMEOUT_MS - 1);
+  expect(timing.sinceCancelWrittenMs).toEqual(expect.any(Number));
+  expect(timing.sinceCancelWrittenMs as number).toBeLessThanOrEqual(
+    timing.sinceCancelRequestedMs as number,
+  );
+  expect(timing.timerLateMs).toEqual(expect.any(Number));
+  expect(timing.pollDelayMs).toEqual(expect.any(Number));
+  expect(Object.keys(timing).sort()).toEqual([
+    "budgetMs",
+    "pollDelayMs",
+    "sinceCancelRequestedMs",
+    "sinceCancelWrittenMs",
+    "timerLateMs",
+  ]);
+  expect(failure.message).toMatch(
+    /^Windows job control unjoined-fallback \(no JOINED \d+ ms after cancellation, budget 3000 ms; cancel byte written \d+ ms ago; timer ran \d+ ms late; poll \d+ ms after timer\)$/u,
+  );
+});

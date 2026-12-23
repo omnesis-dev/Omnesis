@@ -160,6 +160,8 @@ export interface CandidateGenResult {
   stageReports: StageReports;
   /** Timings the caller merges into the response (SQL-only for vector). */
   timing: {
+    /** Wait for a free search worker, when one ran this. */
+    queueMs?: number;
     bm25Ms?: number;
     bm25Candidates?: number;
     vectorMs?: number;
@@ -454,7 +456,7 @@ function runVector(
     embedMs: req.embedMs,
     sqlMs,
     engine,
-    // A source-filtered or exact search reads outside the path these describe.
+    // An exact search reads outside the path these describe.
     ...(cost.graphMs > 0
       ? {
           graphMs: Math.round(cost.graphMs),
@@ -489,6 +491,7 @@ function runTemporal(
     {
       commonTokenThreshold: req.commonTokenThreshold,
       ranker: res.lexicalRanker,
+      readers: res.rowReaders,
       ...(req.scopeAuthorization
         ? {
             expectedModelId,
