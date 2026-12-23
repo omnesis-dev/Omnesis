@@ -15,6 +15,7 @@ public static class Slots
     public const string Banner = "banner";
     public const string Caption = "caption";
     public const string Children = "children";
+    public const string Corner = "corner";
     public const string Details = "details";
     public const string Footer = "footer";
     public const string Options = "options";
@@ -44,7 +45,7 @@ public interface INodeViewFactory
     INodeView<TrayProps> Tray(TrayEvents events);
     /// <summary>Pages pushed on one another. The last child is showing.</summary>
     INodeView<PageStackProps> PageStack(PageStackEvents events);
-    /// <summary>A titled, scrolling page.</summary>
+    /// <summary>A titled, scrolling page. A card in its corner lies over the content, at the end of its last line.</summary>
     INodeView<PageProps> Page(PageEvents events);
     /// <summary>A short task over the window.</summary>
     INodeView<DialogProps> Dialog(DialogEvents events);
@@ -374,7 +375,7 @@ public sealed class PageStackEvents(NodeEvents events)
     public void Back() => events.Raise("back", null);
 }
 
-/// <summary>A titled, scrolling page.</summary>
+/// <summary>A titled, scrolling page. A card in its corner lies over the content, at the end of its last line.</summary>
 public sealed record PageProps
 {
     public required string Title { get; init; }

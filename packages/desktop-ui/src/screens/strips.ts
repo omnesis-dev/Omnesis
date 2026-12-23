@@ -24,11 +24,13 @@ export function strips(app: App): UiNode[] {
 function matter(app: App): UiNode | undefined {
   // Setup shows all of it already.
   if (app.nav.place === "setup") return undefined;
-  return requiredSetup(app) ?? accessIssue(app) ?? availableUpdate(app);
+  return requiredSetup(app) ?? accessIssue(app);
 }
 
 function requiredSetup(app: App): UiNode | undefined {
-  const { readiness, preferences, words } = app;
+  const { readiness, preferences, words, updates } = app;
+  // What an update pauses comes back by itself, and the update checks the free space it needs.
+  if (updates.installing) return undefined;
   if (readiness.state !== "attention") return undefined;
   if (readiness.optional && preferences.get(REMINDER_OFF, z.boolean(), false)) return undefined;
   return ui.statusCard({
@@ -76,19 +78,22 @@ function accessIssue(app: App): UiNode | undefined {
   );
 }
 
-function availableUpdate(app: App): UiNode | undefined {
+/** A new version, told once: opening it or closing the card is an answer for that version. */
+export function cornerCard(app: App): UiNode | undefined {
   const { session, updates } = app;
   const version = updates.notice;
-  if (version === undefined || session.busy || session.failure !== undefined) return undefined;
+  if (version === undefined || session.busy) return undefined;
   return ui.statusCard({
     key: "update",
     name: "available-update",
     kind: "info",
-    title: `Omnesis ${version} is available`,
+    title: "Update available",
+    message: `Omnesis ${version}`,
     onClose: () => updates.acknowledge(),
     actions: ui.button({
       name: "available-update-action",
       title: "Review Update",
+      style: "suggested",
       onActivate: () => {
         updates.acknowledge();
         app.nav.push(updatesScreen(app));

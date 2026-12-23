@@ -31,6 +31,7 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         Placing = child => (child as ITitledButton)?.KeepWhole(),
     };
     private readonly Gtk.Box body = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
+    private const int FloatingWidth = 300;
     private bool expanded;
     private bool strip;
 
@@ -96,6 +97,13 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         close.SetValign(Gtk.Align.Center);
         mark.Widget.SetValign(Gtk.Align.Center);
         body.SetValign(Gtk.Align.Center);
+    }
+
+    /// <summary>Lies over a page, apart from what is on it.</summary>
+    public void Float()
+    {
+        box.AddCssClass("omn-floating-card");
+        box.SetSizeRequest(FloatingWidth, -1);
     }
 
     public override void EventsChanged() => close.SetVisible(events.HasClose);

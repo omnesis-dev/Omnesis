@@ -112,7 +112,8 @@ describe("updates", () => {
         installerPath: "/srv/new.pkg",
       }),
     });
-    expect(ui.get("available-update").props.title).toBe("Omnesis 1.3.0 is available");
+    expect(ui.page.slots.get("corner")).toEqual([ui.get("available-update")]);
+    expect(ui.get("available-update").props.message).toBe("Omnesis 1.3.0");
     await ui.act("available-update-action");
     expect(ui.page.props.title).toBe("Updates");
     expect(ui.find("available-update")).toBeUndefined();
@@ -120,6 +121,51 @@ describe("updates", () => {
     expect(commands()).toContain("updateApply");
     expect(ui.calls).toContainEqual({ method: "openInstaller", params: { path: "/srv/new.pkg" } });
     expect(app.updates.notice).toBeUndefined();
+  });
+
+  it("doesn’t offer a version again once its card was closed", async () => {
+    const { ui, app } = await open(home, undefined, { updateStatus: () => available });
+    await ui.act("available-update", "close");
+    expect(ui.find("available-update")).toBeUndefined();
+    expect(ui.page.props.title).not.toBe("Updates");
+    expect(app.updates.notice).toBeUndefined();
+  });
+
+  it("keeps the card back while something above the page needs the owner", async () => {
+    const { ui, app } = await open(home, undefined, { updateStatus: () => available });
+    app.session.fail(new Error("The library didn’t answer. Try again."));
+    await ui.settle();
+    expect(ui.find("runtime-error")).toBeDefined();
+    expect(ui.find("available-update")).toBeUndefined();
+    await ui.act("runtime-error", "close");
+    expect(ui.find("available-update")).toBeDefined();
+  });
+
+  it("asks for nothing in setup while an update runs", async () => {
+    let finish = (_: unknown) => {};
+    const { ui, app } = await open({ ...home, storageAdmission: { state: "blocked" } }, undefined, {
+      updateStatus: () => available,
+      updateApply: () => new Promise((resolve) => (finish = resolve)),
+    });
+    expect(ui.find("required-setup")).toBeDefined();
+    const running = app.updates.run("updateApply", token);
+    await ui.settle();
+    expect(app.updates.installing).toBe(true);
+    expect(ui.find("required-setup")).toBeUndefined();
+    finish({ ...available, phase: "idle" });
+    await running;
+    await ui.settle();
+    expect(ui.find("required-setup")).toBeDefined();
+  });
+
+  it("asks for no installer once the new version runs", async () => {
+    const { ui } = await open(home, updatesScreen, {
+      updateStatus: () => ({ ...available, phase: "installer-opened", currentVersion: "1.3.0" }),
+    });
+    expect(ui.get("update-status").props).toMatchObject({
+      kind: "working",
+      title: "Finishing the update",
+    });
   });
 
   it("shows the download, and lets the owner stop it before the switch", async () => {

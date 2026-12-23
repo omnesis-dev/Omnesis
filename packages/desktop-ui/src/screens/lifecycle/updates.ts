@@ -66,7 +66,7 @@ export class UpdatesScreen extends Screen {
     const status = (kind: StatusKind, title: string, message?: string, actions?: Children) =>
       ui.statusCard(
         { name: "update-status", kind, title, message, actions },
-        this.#installing && this.#progress(),
+        this.#app.updates.installing && this.#progress(),
       );
     switch (update.phase) {
       case "idle":
@@ -124,6 +124,10 @@ export class UpdatesScreen extends Screen {
           this.#goBack(update),
         );
       case "installer-opened":
+        // The new version is already the one that runs.
+        if (update.currentVersion === update.targetVersion) {
+          return status("working", "Finishing the update");
+        }
         return status(
           "attention",
           "Finish installing in the window that opened",
@@ -168,11 +172,6 @@ export class UpdatesScreen extends Screen {
             }),
         );
     }
-  }
-
-  get #installing(): boolean {
-    const { running } = this.#app.updates;
-    return running !== undefined && !["updateStatus", "updateCheck"].includes(running);
   }
 
   #progress(): UiNode {

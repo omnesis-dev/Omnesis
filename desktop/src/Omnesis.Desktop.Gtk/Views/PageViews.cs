@@ -116,6 +116,7 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly ListSlot children = new(18);
     private readonly BoxSlot actions;
     private readonly BoxSlot banner;
+    private readonly BoxSlot corner;
     private readonly BoxSlot footer;
 
     // What is below a page stands in its column: the bottom bars of a toolbar view are given the height of a
@@ -150,8 +151,15 @@ internal sealed class PageView : GtkView<PageProps>
         footer.Box.AddCssClass("omn-page-footer");
         footerClamp.SetChild(footer.Box);
         footerPlace = stage;
-        body.SetVexpand(true);
-        stage.Append(body);
+        corner = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0)) { Placing = child => (child as StatusCardView)?.Float() };
+        corner.Box.SetHalign(Gtk.Align.End);
+        corner.Box.SetValign(Gtk.Align.End);
+        // It lies over what the page shows, never over what is written or decided below it.
+        Gtk.Overlay content = Gtk.Overlay.New();
+        content.SetChild(body);
+        content.AddOverlay(corner.Box);
+        content.SetVexpand(true);
+        stage.Append(content);
         stage.Append(footerClamp);
         stage.Append(lowerActions);
 
@@ -235,6 +243,7 @@ internal sealed class PageView : GtkView<PageProps>
         Slots.Children => children,
         Slots.Actions => actions,
         Slots.Banner => banner,
+        Slots.Corner => corner,
         Slots.Footer => footer,
         _ => base.Slot(name),
     };

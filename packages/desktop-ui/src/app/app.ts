@@ -10,7 +10,7 @@ import { askQuestion, draftQuestion, showConversation } from "../screens/links.j
 import { setupScreen } from "../screens/setup/setup.js";
 import { placeScreens } from "../screens/places.js";
 import { sidebar } from "../screens/sidebar.js";
-import { failureStrip, strips } from "../screens/strips.js";
+import { cornerCard, failureStrip, strips } from "../screens/strips.js";
 import { Tray } from "../screens/tray.js";
 import { Unsent } from "../library/conversations.js";
 import { ApplicationClosedError, type UiRuntime } from "../runtime/runtime.js";
@@ -54,6 +54,13 @@ function withBanner(pages: UiNode[], strips: readonly (UiNode | undefined)[]): U
   if (!top) return pages;
   const banner = [...strips.filter((strip) => strip !== undefined), ...(top.slots.banner ?? [])];
   return [...pages.slice(0, -1), { ...top, slots: { ...top.slots, banner } }];
+}
+
+/** News that can wait lies in the corner of the page in front, while nothing stands above it. */
+function withNews(pages: UiNode[], card: UiNode | undefined): UiNode[] {
+  const top = pages.at(-1);
+  if (!top || !card || (top.slots.banner?.length ?? 0) > 0) return pages;
+  return [...pages.slice(0, -1), { ...top, slots: { ...top.slots, corner: [card] } }];
 }
 
 /** Everything a screen can reach. */
@@ -223,7 +230,9 @@ export class App {
       },
       ui.pageStack(
         { key: open ? "library" : "setup", onBack: () => this.nav.back() },
-        open ? withBanner(this.nav.pages(), strips(this)) : this.#closedPages(),
+        open
+          ? withNews(withBanner(this.nav.pages(), strips(this)), cornerCard(this))
+          : this.#closedPages(),
       ),
     );
   }

@@ -107,6 +107,7 @@ internal sealed class PageView : WinView<PageProps>
     private readonly PanelSlot children;
     private readonly PanelSlot actions;
     private readonly PanelSlot banner;
+    private readonly PanelSlot corner;
     private readonly PanelSlot footer;
     private Grid? ground;
     private bool? scrolls;
@@ -126,6 +127,7 @@ internal sealed class PageView : WinView<PageProps>
             },
         };
         banner = new PanelSlot(new StackingPanel()) { Placing = child => (child as StatusCardView)?.BecomeStrip() };
+        corner = new PanelSlot(new StackingPanel()) { Placing = child => (child as StatusCardView)?.Float() };
         footer = new PanelSlot(new StackingPanel { Gap = 8, Padding = new Thickness(0, 8, 0, 16) });
 
         StackPanel titles = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -164,6 +166,13 @@ internal sealed class PageView : WinView<PageProps>
             Grid.SetRow(rows[row], row);
             frame.Children.Add(rows[row]);
         }
+
+        // It lies over what the page shows, never over what is written or decided below it.
+        Grid.SetRow(corner.Panel, Array.IndexOf(rows, body));
+        corner.Panel.HorizontalAlignment = HorizontalAlignment.Right;
+        corner.Panel.VerticalAlignment = VerticalAlignment.Bottom;
+        corner.Panel.Margin = new Thickness(24);
+        frame.Children.Add(corner.Panel);
 
         scroller.SizeChanged += (_, _) => FillHeight();
         new EdgeWatcher(() => scrolls != false && events.HasReachEnd, events.ReachEnd).Watch(scroller);
@@ -229,6 +238,7 @@ internal sealed class PageView : WinView<PageProps>
         Slots.Children => children,
         Slots.Actions => actions,
         Slots.Banner => banner,
+        Slots.Corner => corner,
         Slots.Footer => footer,
         _ => base.Slot(name),
     };

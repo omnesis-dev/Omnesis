@@ -139,7 +139,7 @@ export const nodes = {
     slots: ["children"],
   }),
   page: node({
-    doc: "A titled, scrolling page.",
+    doc: "A titled, scrolling page. A card in its corner lies over the content, at the end of its last line.",
     props: {
       title: required(string),
       subtitle: optional(string),
@@ -149,7 +149,7 @@ export const nodes = {
       hidesTitle: optional(boolean),
     },
     events: { reachEnd: null },
-    slots: ["actions", "banner", "children", "footer"],
+    slots: ["actions", "banner", "children", "corner", "footer"],
   }),
   dialog: node({
     doc: "A short task over the window.",

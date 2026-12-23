@@ -186,6 +186,11 @@ export class Updates extends Model {
     return this.#running;
   }
 
+  /** Whether a command is running that changes the installed version. */
+  get installing(): boolean {
+    return this.#running !== undefined && !["updateStatus", "updateCheck"].includes(this.#running);
+  }
+
   /** Whether the official releases were read since the application started. */
   get releaseChecked(): boolean {
     return this.#releaseChecked;

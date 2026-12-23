@@ -32,6 +32,8 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
     private readonly StackPanel body = new() { Spacing = 10 };
     private bool expanded;
     private bool strip;
+    private bool floats;
+    private StatusKind kind;
 
     public StatusCardView(StatusCardEvents events)
     {
@@ -99,6 +101,17 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         card.MinHeight = 48;
     }
 
+    /// <summary>Lies over a page, apart from what is on it.</summary>
+    public void Float()
+    {
+        floats = true;
+        card.Width = 320;
+        card.CornerRadius = new CornerRadius(8);
+        card.Shadow = new ThemeShadow();
+        card.Translation = new System.Numerics.Vector3(0, 0, 32);
+        Paint();
+    }
+
     public override void EventsChanged() => close.Show(events.HasClose);
 
     public override void Update(StatusCardProps props, PropertyChanges changes)
@@ -111,14 +124,19 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         Expand(props.Expanded == true);
         AutomationProperties.SetName(card, props.Title);
         AutomationProperties.SetLiveSetting(title, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        card.Wear(null, ("Background", props.Kind switch
-        {
-            StatusKind.Attention => "SystemFillColorCautionBackgroundBrush",
-            StatusKind.Failed => "SystemFillColorCriticalBackgroundBrush",
-            StatusKind.Ready or StatusKind.Working or StatusKind.Info or StatusKind.Paused or StatusKind.Off => "CardBackgroundFillColorDefaultBrush",
-        }), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+        kind = props.Kind;
+        Paint();
         if (changes.Has(nameof(StatusCardProps.Reveal)) && props.Reveal == true) Reveal();
     }
+
+    private void Paint() => card.Wear(null, ("Background", kind switch
+    {
+        StatusKind.Attention => "SystemFillColorCautionBackgroundBrush",
+        StatusKind.Failed => "SystemFillColorCriticalBackgroundBrush",
+        // What lies under a card over the page must not show through it.
+        StatusKind.Ready or StatusKind.Working or StatusKind.Info or StatusKind.Paused or StatusKind.Off =>
+            floats ? "SolidBackgroundFillColorQuarternaryBrush" : "CardBackgroundFillColorDefaultBrush",
+    }), ("BorderBrush", floats ? "SurfaceStrokeColorFlyoutBrush" : "CardStrokeColorDefaultBrush"));
 
     /// <summary>Scrolls the page to the card, once it has its place on it.</summary>
     private void Reveal()

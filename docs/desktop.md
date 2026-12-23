@@ -450,6 +450,9 @@ relies on its own leases:
   Its state then reports `pending: "relaunch"` and its update status
   `application-relaunch` until it is opened again.
 - Code older than the version that last opened the library refuses to start.
+- A new version found by the daily check is offered once, by a card in the
+  bottom right corner of the page. Closing the card is an answer for that
+  version; Settings › Updates still offers it.
 - There is no archive of earlier application versions, so an update cannot be
   rolled back to one. Back up the library before updating if you need to return.
 - The updater downloads the release installer, checks it against the digest
