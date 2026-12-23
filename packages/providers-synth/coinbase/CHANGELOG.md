@@ -1,5 +1,14 @@
 # @omnesis/provider-coinbase-synth
 
+## 0.10.3
+
+### Patch Changes
+
+- @omnesis/providers-synth-common@0.10.3
+  - @omnesis/provider-coinbase@0.10.3
+  - @omnesis/source-sdk@0.10.3
+  - @omnesis/types@0.10.3
+
 ## 0.10.1
 
 ### Patch Changes
