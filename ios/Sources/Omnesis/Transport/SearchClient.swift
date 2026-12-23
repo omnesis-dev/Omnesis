@@ -1468,6 +1468,9 @@ public struct StatusSnapshot: Decodable, Sendable {
     public let transcriptionVocabulary: Bool
     /// The optional features the gateway serves; none from a gateway that predates the map.
     public let capabilities: GatewayCapabilities
+    /// The program that runs this gateway and what it depends on. Nil when
+    /// nobody manages it.
+    public var managed: ManagedInstallation?
 
     public init(
         documents: Documents,
@@ -1525,6 +1528,7 @@ public struct StatusSnapshot: Decodable, Sendable {
         case capture
         case transcriptionVocabulary
         case capabilities
+        case managed
     }
 
     public init(from decoder: Decoder) throws {
@@ -1551,6 +1555,7 @@ public struct StatusSnapshot: Decodable, Sendable {
         capture = try? c.decodeIfPresent(WatchCaptureStatus.self, forKey: .capture)
         dictation = try? c.decodeIfPresent(DictationStatus.self, forKey: .dictation)
         transcriptionVocabulary = try c.decodeIfPresent(Bool.self, forKey: .transcriptionVocabulary) ?? false
+        managed = try? c.decodeIfPresent(ManagedInstallation.self, forKey: .managed)
         // An unreadable map offers no features rather than failing the snapshot.
         capabilities = (try? c.decodeIfPresent(GatewayCapabilities.self, forKey: .capabilities)) ?? GatewayCapabilities()
     }

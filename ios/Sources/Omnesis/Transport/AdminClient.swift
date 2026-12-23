@@ -28,7 +28,7 @@ public final class AdminClient: Sendable {
     public let baseURL: URL
     public let token: String
     private let pairingGeneration: String?
-    private let session: URLSessionLike
+    let session: URLSessionLike
     private let decoder: JSONDecoder
     let encoder: JSONEncoder
 
@@ -278,8 +278,6 @@ public final class AdminClient: Sendable {
     /// and refuses to pick when more than one is online.)
     public func listDescriptors() async throws -> [SerializedDescriptor] {
         let (data, _) = try await dispatch(method: "GET", path: "/admin/source-descriptors", body: nil)
-        // Page<SerializedDescriptor>; each item also carries the `devices`
-        // hosting it, which the registry has no use for and leaves undecoded.
         return try decodeOrThrow(Page<SerializedDescriptor>.self, from: data).items
     }
 
@@ -593,13 +591,16 @@ extension AdminClient {
 // MARK: - Source actions
 
 extension AdminClient {
-    /// Trigger a sync on the device hosting the given source.
-    public func syncSource(sourceId: String) async throws {
-        _ = try await dispatch(
+    /// Sync the source now, with what each of its devices did with it. An
+    /// answer this build cannot read was still accepted.
+    @discardableResult
+    public func syncSource(sourceId: String) async throws -> SourceSyncOutcome {
+        let (data, _) = try await dispatch(
             method: "POST",
             path: "/admin/sources/\(percentEncode(sourceId))/sync",
             body: Data("{}".utf8)
         )
+        return (try? decodeOrThrow(SourceSyncOutcome.self, from: data)) ?? SourceSyncOutcome()
     }
 
     /// Toggle enabled/disabled and/or patch config.
