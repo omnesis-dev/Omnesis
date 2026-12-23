@@ -72,6 +72,8 @@ data class StatusSnapshot(
      */
     @SerialName("tailscaleEmbed")
     val tailscaleEmbedWire: JsonElement? = null,
+    /** The program that runs this gateway and what it depends on. Absent when nobody manages it. */
+    val managed: ManagedInstallation? = null,
 ) {
     /** The gateway runs its own Tailscale device and admits devices through it. Absent or unreadable is false. */
     val tailscaleEmbed: Boolean
