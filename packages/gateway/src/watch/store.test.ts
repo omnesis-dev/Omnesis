@@ -17,7 +17,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 
-import { JOURNAL_SPAN_SQL, ledgerKey, seenKey, WatchJournalStore } from "./store.js";
+import {
+  JOURNAL_SPAN_SQL,
+  LEDGER_ITEMS_SQL,
+  ledgerKey,
+  seenKey,
+  WatchJournalStore,
+} from "./store.js";
 import type { LedgerItem, NewJournalEvent } from "./store.js";
 
 let dir: string;
@@ -266,6 +272,41 @@ describe("the item ledger", () => {
     ).toBe(B);
     expect(store.ledgerItems("synth-chat:team", "", ["m-1"]).size).toBe(0);
     expect(store.ledgerItemsOfDocument(B)).toHaveLength(2);
+  });
+
+  it("finds every wanted id past the ids one statement asks for", () => {
+    const ids = Array.from({ length: 5_003 }, (_, n) => `m-${String(n).padStart(5, "0")}`);
+    store.commit({ events: [], ledgerItems: ids.map((id) => item(id, A)) });
+
+    const found = store.ledgerItems("synth-chat:team", "", [...ids, "m-missing"]);
+    expect(found.size).toBe(ids.length);
+    expect(
+      found.get(ledgerKey({ sourceId: "synth-chat:team", streamId: "", itemId: "m-05002" })),
+    ).toEqual(item("m-05002", A));
+  });
+
+  it("looks each wanted id up by key, never walking the stream's whole ledger", () => {
+    // A long conversation asks for thousands of ids against a stream whose
+    // ledger holds its whole history. Walking the stream and scanning the id
+    // list for each row costs the product of the two, on the main thread.
+    store.commit({ events: [], ledgerItems: [item("m-1", A), item("m-2", B)] });
+    const raw = new Database(path, { readonly: true });
+    try {
+      const details = (
+        raw
+          .prepare(`EXPLAIN QUERY PLAN ${LEDGER_ITEMS_SQL}`)
+          .all('["m-1"]', "synth-chat:team", "") as {
+          detail: string;
+        }[]
+      ).map((step) => step.detail);
+      expect(details, `the ledger read walks the stream: ${details.join(" | ")}`).toHaveLength(2);
+      expect(details[0]).toMatch(/^SCAN wanted VIRTUAL TABLE/);
+      expect(details[1]).toBe(
+        "SEARCH l USING PRIMARY KEY (source_id=? AND stream_id=? AND item_id=?)",
+      );
+    } finally {
+      raw.close();
+    }
   });
 
   it("does not confuse keys whose parts run together", () => {

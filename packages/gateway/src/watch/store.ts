@@ -134,6 +134,20 @@ export const JOURNAL_SPAN_SQL =
   "SELECT (SELECT MIN(seq) FROM watch_events) AS tail, (SELECT MAX(seq) FROM watch_events) AS head";
 
 /**
+ * The ledger rows for a list of item ids of one source and stream.
+ *
+ * `CROSS JOIN` keeps the wanted ids outermost, so each id is one seek on the
+ * ledger's primary key. Left to choose, SQLite walks every ledger row of the
+ * source and stream and scans the id list for each — the stream's size times
+ * the list's, which for a long conversation's thousands of ids against a
+ * chat's history is seconds. Exported so a test can hold the query plan.
+ */
+export const LEDGER_ITEMS_SQL = `SELECT l.source_id, l.stream_id, l.item_id, l.doc_id, l.fingerprint, l.at_ms
+     FROM json_each(?) AS wanted
+    CROSS JOIN item_ledger AS l
+       ON l.source_id = ? AND l.stream_id = ? AND l.item_id = wanted.value`;
+
+/**
  * One string for a `(table, primary key)` pair.
  *
  * Exported because two spellings of the same key is a bug that shows up as a
@@ -614,12 +628,7 @@ export class WatchJournalStore {
     const found = new Map<string, LedgerItem>();
     for (let offset = 0; offset < itemIds.length; offset += 5_000) {
       const rows = this.db
-        .prepare<[string, string, string], LedgerRow>(
-          `SELECT l.source_id, l.stream_id, l.item_id, l.doc_id, l.fingerprint, l.at_ms
-             FROM json_each(?) AS wanted
-             JOIN item_ledger AS l
-               ON l.source_id = ? AND l.stream_id = ? AND l.item_id = wanted.value`,
-        )
+        .prepare<[string, string, string], LedgerRow>(LEDGER_ITEMS_SQL)
         .all(JSON.stringify(itemIds.slice(offset, offset + 5_000)), sourceId, streamId);
       for (const row of rows) {
         const item = asLedgerItem(row);
