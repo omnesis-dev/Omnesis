@@ -36,6 +36,12 @@ describe("messageKey", () => {
     expect(messageKey(undefined, "INBOX", "1")).not.toBe(messageKey(undefined, "INBOX", "2"));
     expect(messageKey("<>", "INBOX", "1")).toBe(messageKey(undefined, "INBOX", "1"));
   });
+
+  test("an id wrapped across lines has one key however it was wrapped", () => {
+    const key = messageKey("<long-part rest@example.org>", "INBOX", "1");
+    expect(messageKey("<long-part\trest@example.org>", "INBOX", "1")).toBe(key);
+    expect(messageKey("<long-part  rest@example.org>", "INBOX", "1")).toBe(key);
+  });
 });
 
 describe("scanMessage", () => {
@@ -247,6 +253,49 @@ describe("dates and threading headers", () => {
 });
 
 describe("parseMessageFile", () => {
+  test("wrapped headers read as one line", async () => {
+    const path = write(
+      "wrapped",
+      [
+        "From: =?utf-8?q?Maya?=",
+        "\t=?utf-8?q?_Reeves?= <maya@example.org>",
+        'To: "Jamie',
+        '\tLopez" <jamie@example.org>',
+        "Subject: Agenda for the",
+        "\tquarterly   review",
+        "References: <one@example.org>",
+        "\t<two@example.org>",
+        "",
+        "Hello",
+        "",
+      ].join("\r\n"),
+    );
+    const message = await parseMessageFile(path);
+    expect(message.subject).toBe("Agenda for the quarterly review");
+    expect(message.from).toEqual([{ name: "Maya Reeves", address: "maya@example.org" }]);
+    expect(message.to).toEqual([{ name: "Jamie Lopez", address: "jamie@example.org" }]);
+    expect(message.references).toEqual(["one@example.org", "two@example.org"]);
+  });
+
+  test("a header given twice counts the first time, and recipients keep their order", async () => {
+    const path = write(
+      "twice",
+      [
+        "From: maya@example.org",
+        "To: jamie@example.org",
+        "To: david@example.org",
+        "Subject: First",
+        "Subject: Second",
+        "",
+        "Hello",
+        "",
+      ].join("\r\n"),
+    );
+    const message = await parseMessageFile(path);
+    expect(message.subject).toBe("First");
+    expect(message.to.map((to) => to.address)).toEqual(["jamie@example.org", "david@example.org"]);
+  });
+
   test("flattens address groups and reads threading headers", async () => {
     const raw = [
       "From: Jamie Lopez <jamie.lopez@example.org>",

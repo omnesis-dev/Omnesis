@@ -149,8 +149,15 @@ function repairCharsets(bytes: Buffer): Buffer {
   return changed ? Buffer.concat([repairedHead, body]) : bytes;
 }
 
+/** A header value on one line: the parser keeps the line break's tab or spaces a folded header was wrapped with. */
+function unwrapped(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
 function stripAngles(id: string | undefined): string | undefined {
-  const trimmed = id?.trim().replace(/^<|>$/g, "").trim();
+  const trimmed = unwrapped(id ?? "")
+    .replace(/^<|>$/g, "")
+    .trim();
   return trimmed ? trimmed : undefined;
 }
 
@@ -279,9 +286,8 @@ function flattenAddresses(addresses: Address[] | Address | undefined): MailAddre
     const members = entry.group ?? [entry];
     for (const member of members) {
       if (!member.address) continue;
-      out.push(
-        member.name ? { name: member.name, address: member.address } : { address: member.address },
-      );
+      const name = unwrapped(member.name ?? "");
+      out.push(name ? { name, address: member.address } : { address: member.address });
     }
   }
   return out;
@@ -347,7 +353,7 @@ export async function parseMessageFile(path: string): Promise<ParsedMessage> {
   const oversized = size > MAX_MESSAGE_BYTES;
   const email = await PostalMime.parse(repairCharsets(bytes), MIME_OPTIONS);
   return {
-    subject: email.subject?.trim() || undefined,
+    subject: unwrapped(email.subject ?? "") || undefined,
     from: flattenAddresses(email.from),
     to: flattenAddresses(email.to),
     cc: flattenAddresses(email.cc),
