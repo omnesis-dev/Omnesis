@@ -4,10 +4,12 @@
 
 // Keep the phase-two import graph builtin-only. Phase one dynamically loads readiness
 // and lock helpers before native takes its publication reservation.
+import { compileOnMainThread } from "../exit-deadlock.js";
 import { desktopEnvironment } from "./environment.js";
 import { readDesktopDataFrame } from "./data-operation-frame.js";
 import { DesktopSnapshotRetentionFailure } from "./snapshot-retention-errors.js";
 process.umask(0o077);
+compileOnMainThread();
 const controller = new AbortController();
 let finished = false;
 const cancel = () => {
