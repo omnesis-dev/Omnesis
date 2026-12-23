@@ -139,7 +139,6 @@ struct DesktopCollectingView: View {
 
     // MARK: States
 
-    private var collecting: some View {
     private var stopped: some View {
         DesktopStatusCard(
             kind: .off,
@@ -152,6 +151,7 @@ struct DesktopCollectingView: View {
         .accessibilityIdentifier("collecting-stopped")
     }
 
+    private var collecting: some View {
         DesktopStatusCard(
             kind: .ready,
             title: "This Mac collects for your library",

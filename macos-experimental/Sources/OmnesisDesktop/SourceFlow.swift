@@ -512,8 +512,6 @@ final class DesktopSourceFlow {
         complete = true
     }
 
-    func confirmMove() async {
-        guard isCurrentAPI?() != false else { return }
     /// The collector keeps using the sign-in it had until it is told of the new one.
     private func loadSignIn(_ account: String, _ current: Int) async throws {
         guard auth?.state == "completed" else { return }
@@ -524,6 +522,8 @@ final class DesktopSourceFlow {
         ])
     }
 
+    func confirmMove() async {
+        guard isCurrentAPI?() != false else { return }
         guard !busy, let pendingMove else { return }
         busy = true
         error = nil

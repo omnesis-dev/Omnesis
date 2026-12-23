@@ -161,10 +161,10 @@ struct DesktopLibraryStatus: Equatable {
         if store.state.retired == true { return .init(kind: .off, label: "Not set up") }
         guard store.state.canOpenLibrary else {
             if store.failure != nil || store.state.phase == .error { return .init(kind: .failed, label: "Not running") }
+            if store.state.stopped == true { return .init(kind: .off, label: "Stopped") }
             return .init(kind: .working, label: store.state.phase == .waiting ? "Connecting…" : "Setting up…")
         }
         if store.requiredSetupReady { return .init(kind: .ready, label: "Ready") }
-            if store.state.stopped == true { return .init(kind: .off, label: "Stopped") }
         if store.requiredSetupNeedsAction { return .init(kind: .attention, label: "Needs you", needsPerson: true) }
         return .init(kind: .working, label: "Checking…")
     }
