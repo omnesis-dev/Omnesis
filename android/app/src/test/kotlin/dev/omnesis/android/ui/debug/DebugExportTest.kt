@@ -5,16 +5,20 @@ package dev.omnesis.android.ui.debug
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import dev.omnesis.android.testing.forgetSharedFolders
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class DebugExportTest {
+    @Before fun setUp() = forgetSharedFolders()
+
     @Test
     fun anExportReplacesTheLastOneAndLeavesWhatOtherScreensShare() {
         val context = ApplicationProvider.getApplicationContext<Context>()

@@ -7,10 +7,12 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import dev.omnesis.android.testing.forgetSharedFolders
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -21,6 +23,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ShareSourceCodeTest {
+    @Before fun setUp() = forgetSharedFolders()
+
     @Test fun a_sign_in_code_is_shared_from_its_own_folder_and_replaces_the_last_one() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val shared = File(activity.cacheDir, "shared")
