@@ -657,6 +657,22 @@ export class SetupFlow extends Model {
   }
 
   /** Every source that uses the account starts again with the new sign-in. */
+  async #loadSignIn(
+    descriptor: SourceDescriptor,
+    accountId: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#library.api.send("POST", "/admin/sources/reauth-finalize", {
+      signal,
+      body: {
+        deviceId: this.#deviceId,
+        providerType: descriptor.provider?.id ?? descriptor.id,
+        accountId,
+        sourceType: descriptor.id,
+      },
+    });
+  }
+
   async #finishRepair(
     descriptor: SourceDescriptor,
     accounts: readonly string[],
@@ -666,15 +682,7 @@ export class SetupFlow extends Model {
     if (!accounts.includes(source.accountId)) {
       throw new SignInAgain(OTHER_ACCOUNT);
     }
-    await this.#library.api.send("POST", "/admin/sources/reauth-finalize", {
-      signal,
-      body: {
-        deviceId: this.#deviceId,
-        providerType: descriptor.provider?.id ?? descriptor.id,
-        accountId: source.accountId,
-        sourceType: descriptor.id,
-      },
-    });
+    await this.#loadSignIn(descriptor, source.accountId, signal);
     return !source.enabled;
   }
 
@@ -746,6 +754,8 @@ export class SetupFlow extends Model {
     const path = `/admin/sources/${pathPart(source.id)}`;
     if (this.#collectsHere(source)) {
       if (!source.enabled) await api.send("PATCH", path, { signal, body: { enabled: true } });
+      // The computer keeps collecting with the sign-in it had until it is told of the new one.
+      else if (this.#signedIn) await this.#loadSignIn(descriptor, source.accountId, signal);
       return false;
     }
     const names = memberParamNames(descriptor);

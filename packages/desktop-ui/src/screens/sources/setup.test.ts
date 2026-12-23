@@ -73,6 +73,13 @@ const redirect = (more: object = {}) => ({
   },
 });
 
+const mail = (more: object = {}) =>
+  kind("mail", "Mail", {
+    hasAuthFlow: true,
+    provider: { id: "example", name: "Example" },
+    ...more,
+  });
+
 describe("choosing what to add", () => {
   beforeEach(() => {
     library.kinds = [
@@ -273,13 +280,6 @@ describe("a source on a computer", () => {
 });
 
 describe("a source with accounts", () => {
-  const mail = (more: object = {}) =>
-    kind("mail", "Mail", {
-      hasAuthFlow: true,
-      provider: { id: "example", name: "Example" },
-      ...more,
-    });
-
   it("signs in with the browser and adds the account", async () => {
     library.kinds = [mail()];
     const flow = signIn(redirect());
@@ -377,9 +377,9 @@ describe("a source with accounts", () => {
     });
   });
 
-  it("draws the code that a phone scans", async () => {
+  it("draws the code that a phone scans, and takes it away once it was scanned", async () => {
     library.kinds = [mail()];
-    signIn({
+    const flow = signIn({
       state: "pending",
       pendingChallenge: {
         id: "c4",
@@ -392,6 +392,18 @@ describe("a source with accounts", () => {
     const modules = ui.get("source-auth-qr").props.modules as string[];
     expect(modules.length).toBeGreaterThanOrEqual(21);
     expect(modules.every((line) => line.length === modules.length)).toBe(true);
+    await flow.say({
+      state: "pending",
+      pendingChallenge: {
+        id: "c5",
+        expectsAnswer: false,
+        challenge: { kind: "wait", title: "Code scanned. Finishing the connection…" },
+      },
+    });
+    expect(ui.find("source-auth-qr")).toBeUndefined();
+    expect(ui.get("source-auth-waiting").props.label).toBe(
+      "Code scanned. Finishing the connection…",
+    );
   });
 
   it("says what to do in a step that waits, and opens its page when asked", async () => {
@@ -650,6 +662,38 @@ describe("an account that is already in the library", () => {
     library.on("PATCH", "/admin/sources/notes:local", {});
     await ways({ deviceId: HERE, enabled: false });
     expect(library.to("PATCH", "/admin/sources/notes:local")[0]!.body).toEqual({ enabled: true });
+  });
+});
+
+describe("an account that is added again with a new sign-in", () => {
+  const addAgain = async (more: object): Promise<void> => {
+    library.kinds = [mail()];
+    library.sources = [source("mail", { accountId: "maya@example.com", ...more })];
+    const flow = signIn(redirect());
+    library.on("POST", "/admin/sources/reauth-finalize", {});
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
+  };
+
+  it("goes on with the new sign-in where it is collected already", async () => {
+    await addAgain({});
+    expect(library.to("POST", "/admin/sources/reauth-finalize")[0]!.body).toMatchObject({
+      deviceId: HERE,
+      accountId: "maya@example.com",
+      sourceType: "mail",
+    });
+    expect(added()).toEqual([]);
+    expect(ui.find("source-setup-added")).toBeDefined();
+  });
+
+  it("only resumes when it was paused", async () => {
+    library.on("PATCH", "/admin/sources/mail:maya@example.com", {});
+    await addAgain({ enabled: false });
+    expect(library.to("PATCH", "/admin/sources/mail:maya@example.com")[0]!.body).toEqual({
+      enabled: true,
+    });
+    expect(library.to("POST", "/admin/sources/reauth-finalize")).toEqual([]);
   });
 });
 
