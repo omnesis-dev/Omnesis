@@ -128,6 +128,15 @@ class DebugClientTest {
     }
 
     @Test
+    fun aFiringSaysHowManyPlacesTookItAndWhyNoneDid() {
+        val (paths, _) = answer(
+            """{"paths":[{"seq":4,"outcome":"fired","firings":[{"nodeId":"n1","delivery":
+                {"kind":"mcp-event","delivered":0,"attempted":5,"error":"The app could not be reached."}}]}]}""",
+        ) { watchHistory("w1") }
+        assertEquals("The app could not be reached.", paths.single().firings.single().delivery?.error)
+    }
+
+    @Test
     fun watchStateToleratesWhatItDoesNotKnow() {
         val (state, request) = answer(
             """{"asOf":{"at":1799686800000,"journalHead":9},"nodes":[{"id":"n","type":"condition.future","instances":[{"state":"armed","new":1}]}]}""",

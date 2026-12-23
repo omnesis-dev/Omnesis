@@ -145,7 +145,6 @@ data class WatchDocument(val id: String = "", val title: String? = null)
 @Serializable
 data class WatchFiringDelivery(
     val kind: String = "",
-    val delivered: Boolean = false,
     val error: String? = null,
 )
 
