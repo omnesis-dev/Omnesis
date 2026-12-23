@@ -61,6 +61,7 @@ let package = Package(
                 "AccessSnapshotTests.swift",
                 "WatchReviewSnapshotTests.swift",
                 "WatchPageSnapshotTests.swift",
+                "RecordingsSnapshotTests.swift",
                 "DocumentItemsSnapshotTests.swift",
                 "SourceFilterCompatibilitySnapshotTests.swift",
                 "PrivacyHeldAnswerSnapshotTests.swift",
