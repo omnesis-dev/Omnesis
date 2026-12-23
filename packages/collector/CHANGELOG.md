@@ -1,5 +1,54 @@
 # @omnesis/collector
 
+## 0.10.3
+
+### Patch Changes
+
+- c7998a7: Read HTML attachments with a parser that no longer slows down or fails on deeply nested documents.
+- @omnesis/cloud-relay@0.10.3
+  - @omnesis/config@0.10.3
+  - @omnesis/core@0.10.3
+  - @omnesis/gateway-client@0.10.3
+  - @omnesis/provider-antigravity@0.10.3
+  - @omnesis/provider-apple@0.10.3
+  - @omnesis/provider-beeper@0.10.3
+  - @omnesis/provider-browser-history@0.10.3
+  - @omnesis/provider-chrome@0.10.3
+  - @omnesis/provider-claude-code@0.10.3
+  - @omnesis/provider-codex@0.10.3
+  - @omnesis/provider-coinbase@0.10.3
+  - @omnesis/provider-discord@0.10.3
+  - @omnesis/provider-enable-banking@0.10.3
+  - @omnesis/provider-github@0.10.3
+  - @omnesis/provider-google@0.10.3
+  - @omnesis/provider-granola@0.10.3
+  - @omnesis/provider-hermes@0.10.3
+  - @omnesis/provider-imap@0.10.3
+  - @omnesis/provider-immich@0.10.3
+  - @omnesis/provider-kondo@0.10.3
+  - @omnesis/provider-local-files@0.10.3
+  - @omnesis/provider-lunchflow@0.10.3
+  - @omnesis/provider-maildir@0.10.3
+  - @omnesis/provider-notion@0.10.3
+  - @omnesis/provider-obsidian@0.10.3
+  - @omnesis/provider-omatel@0.10.3
+  - @omnesis/provider-openclaw@0.10.3
+  - @omnesis/provider-outlook@0.10.3
+  - @omnesis/provider-paperless@0.10.3
+  - @omnesis/provider-pi@0.10.3
+  - @omnesis/provider-plaid@0.10.3
+  - @omnesis/provider-plaud@0.10.3
+  - @omnesis/provider-quo@0.10.3
+  - @omnesis/provider-screen-time@0.10.3
+  - @omnesis/provider-slack@0.10.3
+  - @omnesis/provider-strava@0.10.3
+  - @omnesis/provider-telegram@0.10.3
+  - @omnesis/provider-things@0.10.3
+  - @omnesis/provider-web@0.10.3
+  - @omnesis/provider-whatsapp@0.10.3
+  - @omnesis/source-sdk@0.10.3
+  - @omnesis/types@0.10.3
+
 ## 0.10.2
 
 ### Patch Changes

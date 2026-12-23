@@ -1,5 +1,15 @@
 # @omnesis/provider-chrome-synth
 
+## 0.10.3
+
+### Patch Changes
+
+- @omnesis/core@0.10.3
+  - @omnesis/providers-synth-common@0.10.3
+  - @omnesis/provider-chrome@0.10.3
+  - @omnesis/source-sdk@0.10.3
+  - @omnesis/types@0.10.3
+
 ## 0.10.2
 
 ### Patch Changes
