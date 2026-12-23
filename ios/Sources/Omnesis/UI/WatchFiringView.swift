@@ -114,7 +114,7 @@ struct WatchFiringContent: View {
                         .font(.body)
                         .foregroundStyle(Theme.textPrimary)
                     if let at = row.at {
-                        Text("Fired \(subscriptionDate(at))")
+                        Text(String(localized: "Fired \(subscriptionDate(at))"))
                             .font(.caption)
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -234,7 +234,7 @@ struct WatchFiringContent: View {
                 .disabled(task.conversationId == nil)
             }
         } header: {
-            Text("What \(agent) did with it")
+            Text(String(localized: "What \(agent) did with it"))
                 .textCase(.uppercase)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
@@ -321,7 +321,7 @@ private struct WatchFiringItemRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                if let author = item.author { Text("From \(author)") }
+                if let author = item.author { Text(String(localized: "From \(author)")) }
                 Spacer(minLength: 8)
                 if let at = item.at { Text(at.formatted(date: .abbreviated, time: .shortened)) }
             }

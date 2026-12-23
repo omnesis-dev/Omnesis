@@ -52,11 +52,15 @@ struct RecordingVoicesView: View {
         } message: { deletion in
             switch deletion {
             case .known:
-                Text(
+                Text(String(localized:
                     "Recordings already made keep their speakers. New recordings will not recognise this voice until it is enrolled again."
-                )
+                ))
             case .mine, .elsewhere:
-                Text("Recordings already made keep their speakers. New recordings will not recognise you until you enrol again.")
+                Text(
+                    String(
+                        localized: "Recordings already made keep their speakers. New recordings will not recognise you until you enrol again."
+                    )
+                )
             }
         }
     }
@@ -91,16 +95,20 @@ struct RecordingVoicesContent: View {
             }
             if controller.mine?.ready == false || controller.known?.ready == false {
                 Section {
-                    Text("Voices cannot be told apart yet: speakers are off on this gateway, or its voice models are still downloading.")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.warning)
+                    Text(
+                        String(
+                            localized: "Voices cannot be told apart yet: speakers are off on this gateway, or its voice models are still downloading."
+                        )
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.warning)
                 }
             }
             if let mine = controller.mine { mySection(mine) }
             if let known = controller.known { knownSection(known) }
             if controller.loaded, !controller.isOffered {
                 Section {
-                    Text("This gateway does not recognise voices.")
+                    Text(String(localized: "This gateway does not recognise voices."))
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -124,20 +132,20 @@ struct RecordingVoicesContent: View {
                     .contextMenu { deleteButton(.elsewhere(profile)) }
             }
         } header: {
-            Text("Your voice")
+            Text(String(localized: "Your voice"))
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 if status.profile == nil {
-                    Text("""
+                    Text(String(localized: """
                     Enrol your voice and the speaker who sounds like you is named as you in each new recording. \
                     Only a summary of your voice is kept on this gateway, never the audio.
-                    """)
+                    """))
                 }
                 if !controller.elsewhere(thisDevice: thisDevice).isEmpty {
-                    Text("""
+                    Text(String(localized: """
                     A recording is compared with the voice enrolled on the device that made it, or else with the closest one \
                     enrolled elsewhere.
-                    """)
+                    """))
                 }
             }
         }
@@ -166,13 +174,13 @@ struct RecordingVoicesContent: View {
                 .disabled(!status.ready)
                 .accessibilityIdentifier("recording-voices-add")
         } header: {
-            Text("Other voices")
+            Text(String(localized: "Other voices"))
         } footer: {
-            Text("""
+            Text(String(localized: """
             Enrol the voices of people you record often, such as your family, and the speaker who sounds like one of them is \
             named as them in each new recording. Each person reads the passage aloud themselves; only a summary of their voice \
             is kept, never the audio.
-            """)
+            """))
         }
     }
 

@@ -263,7 +263,7 @@ struct RecordingRow: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             if recording.reviewRequired {
-                Text("Automatic work paused after restore")
+                Text(String(localized: "Automatic work paused after restore"))
                     .font(.caption)
                     .foregroundStyle(Theme.warning)
             }

@@ -24,11 +24,11 @@ struct RecordingSpeakerRow: View {
                 Text(recordingSpeakerName(speaker))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(speaker.isNamed ? Theme.textPrimary : Theme.textSecondary)
-                Text("Speaker \(speaker.speaker) · Spoke for \(recordingLength(speaker.talkMs))")
+                Text(String(localized: "Speaker \(speaker.speaker) · Spoke for \(recordingLength(speaker.talkMs))"))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
                 ForEach(Array(speaker.samples.enumerated()), id: \.offset) { _, sample in
-                    Text("“\(sample)”")
+                    Text(String(localized: "“\(sample)”"))
                         .font(.footnote)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -74,7 +74,7 @@ struct RecordingSuggestionRow: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(suggestion.name ?? "").font(.subheadline.weight(.medium))
                         if let evidence = suggestion.evidence {
-                            Text("On your calendar: \(evidence)")
+                            Text(String(localized: "On your calendar: \(evidence)"))
                                 .font(.caption)
                                 .foregroundStyle(Theme.textSecondary)
                         }
@@ -119,11 +119,11 @@ struct RecordingChunkRow: View {
                 .foregroundStyle(Theme.textSecondary)
                 .frame(minWidth: 52, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(recordingLength(chunk.durationMs)) · \(recordingChunkStatusLabel(chunk))")
+                Text(String(localized: "\(recordingLength(chunk.durationMs)) · \(recordingChunkStatusLabel(chunk))"))
                     .font(.footnote)
                     .foregroundStyle(chunk.status == "failed" ? Theme.danger : Theme.textPrimary)
                 if chunk.isPlayable, let until = chunk.audioDeletedAt {
-                    Text("Audio kept until \(until.formatted(date: .abbreviated, time: .shortened))")
+                    Text(String(localized: "Audio kept until \(until.formatted(date: .abbreviated, time: .shortened))"))
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }

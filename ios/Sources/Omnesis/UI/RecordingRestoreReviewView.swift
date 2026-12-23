@@ -88,10 +88,10 @@ struct RecordingRestoreReviewContent: View {
         List {
             if let review = model.review, model.isPaused {
                 Section {
-                    Text("""
+                    Text(String(localized: """
                     Existing audio and transcripts are preserved by this restore pause. Review automatic processing and \
                     deletion before removing it.
-                    """)
+                    """))
                     .font(.subheadline)
                 }
                 choices(review)
@@ -108,7 +108,7 @@ struct RecordingRestoreReviewContent: View {
             } else {
                 Section {
                     if model.checking {
-                        ProgressView { Text("Checking the current restore pause…") }.frame(maxWidth: .infinity)
+                        ProgressView { Text(String(localized: "Checking the current restore pause…")) }.frame(maxWidth: .infinity)
                     } else {
                         Text(model.failure ?? String(localized: "No restored recordings are waiting for you."))
                             .font(.subheadline)
@@ -125,20 +125,24 @@ struct RecordingRestoreReviewContent: View {
             fact("Saved audio", recordingRestoreDeletionText(days: review.keepAudioDays))
             fact("Transcription model", review.transcriberAssignment ?? String(localized: "No transcription model assigned"))
             NavigationLink(value: SettingsDestination.models(initialRole: "transcriber")) {
-                Text("Choose or review transcription model")
+                Text(String(localized: "Choose or review transcription model"))
             }
             fact("Speaker detection", recordingRestoreSpeakersText(review.speakers))
         } header: {
-            Text("What will happen")
+            Text(String(localized: "What will happen"))
         } footer: {
-            Text("Automatic work will use these current choices. Existing transcripts are kept; the saved-audio policy can delete audio.")
+            Text(
+                String(
+                    localized: "Automatic work will use these current choices. Existing transcripts are kept; the saved-audio policy can delete audio."
+                )
+            )
         }
     }
 
     private func resumeSection(_ review: RecordingRestoreReview) -> some View {
         Section {
             if review.needsModel {
-                Text("Pending audio needs a transcription model before this work can resume.")
+                Text(String(localized: "Pending audio needs a transcription model before this work can resume."))
                     .font(.subheadline)
                     .foregroundStyle(Theme.warning)
             }
@@ -154,7 +158,7 @@ struct RecordingRestoreReviewContent: View {
                 .accessibilityIdentifier("recording-restore-acknowledge")
             Button(action: onResume) {
                 HStack {
-                    Text("Resume restored work")
+                    Text(String(localized: "Resume restored work"))
                     if model.resuming {
                         Spacer()
                         ProgressView()

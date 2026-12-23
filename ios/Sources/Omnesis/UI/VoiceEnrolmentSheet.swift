@@ -138,10 +138,10 @@ struct VoiceEnrolmentContent: View {
                 problemText(problem)
             }
             if busy {
-                ProgressView { Text("Enrolling…") }.frame(minHeight: 50)
+                ProgressView { Text(String(localized: "Enrolling…")) }.frame(minHeight: 50)
             } else if let recordingSince {
                 TimelineView(.periodic(from: recordingSince, by: 1)) { context in
-                    Text("Recording · \(recordingClock(context.date.timeIntervalSince(recordingSince)))")
+                    Text(String(localized: "Recording · \(recordingClock(context.date.timeIntervalSince(recordingSince)))"))
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(Theme.danger)
                 }
@@ -171,15 +171,15 @@ struct VoiceEnrolmentContent: View {
     private func problemText(_ problem: VoiceClipRecorder.Problem) -> some View {
         switch problem {
         case .denied:
-            Text("Omnesis may not use the microphone.").font(.footnote).foregroundStyle(Theme.danger)
+            Text(String(localized: "Omnesis may not use the microphone.")).font(.footnote).foregroundStyle(Theme.danger)
             Button("Open iPhone Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
             .font(.footnote)
         case .failed:
-            Text("The microphone could not be opened.").font(.footnote).foregroundStyle(Theme.danger)
+            Text(String(localized: "The microphone could not be opened.")).font(.footnote).foregroundStyle(Theme.danger)
         case .interrupted:
-            Text("The recording was interrupted. Read the passage again.").font(.footnote).foregroundStyle(Theme.warning)
+            Text(String(localized: "The recording was interrupted. Read the passage again.")).font(.footnote).foregroundStyle(Theme.warning)
         }
     }
 }

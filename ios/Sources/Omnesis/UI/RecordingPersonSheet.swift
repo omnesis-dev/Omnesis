@@ -87,7 +87,7 @@ struct RecordingPersonChoices: View {
                         }
                     }
                     if searched, people.isEmpty {
-                        Text("No one by that name yet.")
+                        Text(String(localized: "No one by that name yet."))
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
                     }

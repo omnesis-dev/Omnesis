@@ -51,7 +51,7 @@ struct RecordingDetailView: View {
                 Button("Delete", role: .destructive, action: delete)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Its transcript, its chunks and any audio kept are deleted. This cannot be undone.")
+                Text(String(localized: "Its transcript, its chunks and any audio kept are deleted. This cannot be undone."))
             }
             .task { await load() }
             .task(id: moving && scenePhase == .active) { await follow() }
@@ -231,15 +231,15 @@ struct RecordingDetailContent: View {
                 RecordingStateChip(state: recording.state)
             }
             if let startedAt = recording.startedAt {
-                Text("Started \(startedAt.formatted(date: .abbreviated, time: .shortened))")
+                Text(String(localized: "Started \(startedAt.formatted(date: .abbreviated, time: .shortened))"))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
-            Text("\(recordingLength(recording.durationMs)) · \(recordingChunkSummary(recording))")
+            Text(String(localized: "\(recordingLength(recording.durationMs)) · \(recordingChunkSummary(recording))"))
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
             if recording.reviewRequired {
-                Text("Automatic work paused after restore")
+                Text(String(localized: "Automatic work paused after restore"))
                     .font(.caption)
                     .foregroundStyle(Theme.warning)
             }
@@ -266,7 +266,7 @@ struct RecordingDetailContent: View {
     private func titleSuggestion(_ conversation: RecordingConversation?) -> some View {
         if let suggestion = page.title(for: conversation), let title = suggestion.title {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Your calendar had “\(title)” at this time.")
+                Text(String(localized: "Your calendar had “\(title)” at this time."))
                     .font(.footnote)
                     .foregroundStyle(Theme.textPrimary)
                 HStack(spacing: Theme.Spacing.lg) {

@@ -132,7 +132,7 @@ struct WatchHistoryContent: View {
                     .padding(.vertical, 2)
                 }
                 if activityError != nil {
-                    Text("Its history could not be read.")
+                    Text(String(localized: "Its history could not be read."))
                         .font(.caption)
                         .foregroundStyle(Theme.warning)
                 } else if activity == nil {
@@ -284,14 +284,14 @@ struct WatchCompileRecordContent: View {
     @ViewBuilder
     private func transcript(_ record: WatchCompileRecord) -> some View {
         if record.attempts.isEmpty {
-            Text("No transcript was kept for this compile.")
+            Text(String(localized: "No transcript was kept for this compile."))
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
         } else {
             if record.attempts.count > 1 {
                 Picker("Attempt", selection: $attempt) {
                     ForEach(Array(record.attempts.enumerated()), id: \.element.fileName) { index, item in
-                        Text("Attempt \((item.attempt ?? index + 1).formatted())").tag(String?.some(item.fileName))
+                        Text(String(localized: "Attempt \((item.attempt ?? index + 1).formatted())")).tag(String?.some(item.fileName))
                     }
                 }
                 .pickerStyle(.menu)

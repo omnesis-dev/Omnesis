@@ -180,7 +180,7 @@ struct WatchDriftCard: View {
             .font(.subheadline)
             .foregroundStyle(Theme.warning)
             if let drift, !drift.changedEntries.isEmpty {
-                Text("Changed on this watch's surface:")
+                Text(String(localized: "Changed on this watch's surface:"))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
                 ForEach(Array(drift.changedEntries.enumerated()), id: \.offset) { _, entry in
@@ -235,23 +235,23 @@ struct WatchPageMenu: View {
             Button("Remove watch", role: .destructive, action: onRemove)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(
+            Text(String(localized:
                 """
                 It stops watching, and everything the runtime holds for it — its place in the journal, what it has already looked \
                 at, and every firing it recorded — goes with it. This cannot be undone.
                 """
-            )
+            ))
         }
         .alert("Delete this record permanently?", isPresented: $confirmPurge) {
             Button("Delete", role: .destructive, action: onPurge)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(
+            Text(String(localized:
                 """
                 The watch stays. What goes is the record of what was approved and every disclosure it accounts for. Only a record \
                 that has already ended can be deleted, and this cannot be undone.
                 """
-            )
+            ))
         }
     }
 }

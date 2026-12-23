@@ -131,7 +131,7 @@ struct WatchDeliveryContent: View {
                         .foregroundStyle(Theme.textPrimary)
                     if page.delivery?.route?.kind == "stream", page.delivery?.route?.open != true,
                        let last = page.delivery?.lastConnectedAt {
-                        Text("Last connected \(subscriptionDate(last))")
+                        Text(String(localized: "Last connected \(subscriptionDate(last))"))
                             .font(.caption)
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -147,9 +147,9 @@ struct WatchDeliveryContent: View {
             .listRowBackground(Theme.bgPrimary)
             hookSection
             Section {
-                Text(
+                Text(String(localized:
                     "Only that the watch fired. What it matched reaches \(app) only as an answer your privacy policy allows."
-                )
+                ))
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
             } header: {
@@ -203,7 +203,7 @@ struct WatchDeliveryContent: View {
                     )
                     .accessibilityIdentifier("watch-hook-change")
                 } else if hookState.hook == nil {
-                    Text("Your gateway needs an update before this app can change where firings go.")
+                    Text(String(localized: "Your gateway needs an update before this app can change where firings go."))
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -291,7 +291,7 @@ private struct WatchHookFacts: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             if hook.format == "claude_task", !hook.awaitingOwner {
-                Text("Asks Omnesis through \(watchAskConnectionName(hook, choices: askConnections)).")
+                Text(String(localized: "Asks Omnesis through \(watchAskConnectionName(hook, choices: askConnections))."))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -310,12 +310,12 @@ private struct WatchHookSecretCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("Signing secret")
+            Text(String(localized: "Signing secret"))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
-            Text(
+            Text(String(localized:
                 "Give it to the receiver now: it is not shown again. The receiver checks each firing's Standard Webhooks signature with it."
-            )
+            ))
             .font(.caption)
             .foregroundStyle(Theme.textSecondary)
             Text(verbatim: secret)

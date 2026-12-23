@@ -61,7 +61,7 @@ struct WatchCompilerMissingNotice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("Omnesis can't compile new watches. Check the Agent model or choose a separate Watch compiler model.")
+            Text(String(localized: "Omnesis can't compile new watches. Check the Agent model or choose a separate Watch compiler model."))
                 .font(.subheadline)
                 .foregroundStyle(Theme.warning)
             Button("Assign one in Models") { showingModels = true }

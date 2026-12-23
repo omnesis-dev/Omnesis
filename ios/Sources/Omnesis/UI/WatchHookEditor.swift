@@ -82,7 +82,7 @@ struct WatchHookEditor: View {
                 switch choice {
                 case .app:
                     Section {} footer: {
-                        Text("Each firing wakes \(app). While it is not connected, a firing waits until it reconnects.")
+                        Text(String(localized: "Each firing wakes \(app). While it is not connected, a firing waits until it reconnects."))
                     }
                 case .signed: signedFields
                 case .claudeTask: claudeFields
@@ -124,16 +124,16 @@ struct WatchHookEditor: View {
         Section {
             addressField(prompt: "https://hooks.example.com/omnesis", label: "Address")
         } header: {
-            Text("Address")
+            Text(String(localized: "Address"))
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 Text(addressWarning)
-                Text(
+                Text(String(localized:
                     """
                     Each firing is a Standard Webhooks POST signed with a secret shown once after saving. A private or Tailscale \
                     address may use plain http.
                     """
-                )
+                ))
             }
         }
     }
@@ -146,7 +146,7 @@ struct WatchHookEditor: View {
                 label: "API trigger address"
             )
         } header: {
-            Text("API trigger address")
+            Text(String(localized: "API trigger address"))
         } footer: {
             Text(addressWarning)
         }
@@ -155,19 +155,19 @@ struct WatchHookEditor: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Picker("Connection that may ask Omnesis about each firing", selection: $askGrantId) {
-                Text("This watch's connection").tag(String?.none)
+                Text(String(localized: "This watch's connection")).tag(String?.none)
                 ForEach(askConnections, id: \.grantId) { connection in
                     Text(connection.name).tag(String?.some(connection.grantId))
                 }
             }
             .pickerStyle(.navigationLink)
         } footer: {
-            Text(
+            Text(String(localized:
                 """
                 The task is told the watch and firing ids only. To learn what the watch saw, it calls ask_omnesis with the firing \
                 id through the connection chosen here.
                 """
-            )
+            ))
         }
     }
 

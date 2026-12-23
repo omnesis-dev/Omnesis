@@ -298,7 +298,7 @@ struct WatchSummary: View {
                 }
             }
             if let addedAt = page?.addedAt {
-                Text("Added \(addedAt.formatted(date: .abbreviated, time: .omitted))")
+                Text(String(localized: "Added \(addedAt.formatted(date: .abbreviated, time: .omitted))"))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
