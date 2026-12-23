@@ -193,6 +193,7 @@ async function serve(directory: string, configDir: string): Promise<void> {
         },
         assignments: {
           agent: `conversation/${agent.modelId}`,
+          "background-agent": `conversation/${agent.modelId}`,
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
           "watch-compiler": `watch-compiler/${compiler.modelId}`,
           transcriber: "replay",

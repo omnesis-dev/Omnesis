@@ -180,6 +180,7 @@ run_suite :core-transport dev.omnesis.android.transport.e2e.GatewaySettingsLiveE
 run_suite :core-transport dev.omnesis.android.transport.e2e.FindingThingsLiveE2ETest
 run_suite :core-transport dev.omnesis.android.transport.e2e.AddSourceLiveE2ETest
 run_suite :core-transport dev.omnesis.android.transport.e2e.SourceAdminLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.DebugLiveE2ETest
 run_suite :core-pairing dev.omnesis.android.pairing.e2e.DeviceEnrollmentLiveE2ETest
 
 echo "✓ Android live-gateway E2E complete."
