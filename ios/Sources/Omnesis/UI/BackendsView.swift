@@ -81,6 +81,7 @@ struct BackendsView: View {
             BackendsContent(
                 backends: ModelManagement.httpBackends(overview),
                 codex: overview.inference.codex,
+                claudeCode: overview.inference.claudeCode,
                 credentials: credentials,
                 presets: overview.presets,
                 onProbe: { key in try await probe(key: key) },
@@ -97,7 +98,8 @@ struct BackendsView: View {
                 onSetCredentials: { fileKey, fields in
                     try await setCredentials(fileKey: fileKey, fields: fields)
                 },
-                onClearCredentials: { fileKey in try await clearCredentials(fileKey: fileKey) }
+                onClearCredentials: { fileKey in try await clearCredentials(fileKey: fileKey) },
+                onReload: load
             )
         }
     }
@@ -218,6 +220,8 @@ struct BackendsContent: View {
     /// Experimental Codex status. Nil when the gateway is not advertising Codex;
     /// non-nil but `configured == false` means it is addable, not listed.
     var codex: CodexBackendStatus?
+    /// Claude Code on the gateway's computer. Nil when the gateway does not offer it.
+    var claudeCode: ClaudeCodeBackendStatus?
     /// Model-provider credential rows (e.g. the Anthropic API key).
     var credentials: [ModelCredentialEntry] = []
     /// Provider presets offered by the add-backend sheet's first-step grid.
@@ -232,9 +236,7 @@ struct BackendsContent: View {
         CodexBackendStatus(configured: false, status: "unreachable", loggedIn: false, models: [])
     }
 
-    var onCodexStartLogin: () async throws -> CodexLoginFlow = {
-        CodexLoginFlow(id: "preview", status: "pending")
-    }
+    var onCodexStartLogin: () async throws -> CodexLoginFlow = { CodexLoginFlow(id: "preview", status: "pending") }
 
     var onCodexGetLogin: () async throws -> CodexLoginFlow? = { nil }
     var onCodexCancelLogin: () async throws -> CodexCancelLoginResult = {
@@ -257,6 +259,8 @@ struct BackendsContent: View {
     var onSetCredentials: (String, [String: String]) async throws -> Void = { _, _ in }
     /// Clear a provider's credentials; throws on failure.
     var onClearCredentials: (String) async throws -> Void = { _ in }
+    /// Read the models and backends again after a provider's list changed.
+    var onReload: () async -> Void = {}
 
     @State private var notice: Notice?
     @State private var showAddSheet = false
@@ -317,8 +321,10 @@ struct BackendsContent: View {
                             onRemove: { confirmRemoveCodex = true },
                             disabled: busy
                         )
+                        CodexRuntimeCard(onChanged: onReload)
                     }
                 }
+                ClaudeCodeSection(status: claudeCode, onChanged: onReload)
                 FlatSection("HTTP backends") {
                     if backends.isEmpty {
                         emptyState
@@ -347,6 +353,7 @@ struct BackendsContent: View {
                                     onClear: { confirmClearCredential = entry },
                                     disabled: busy
                                 )
+                                AnthropicCatalogRow(entry: entry, onChanged: onReload)
                             }
                         }
                     }
@@ -389,10 +396,7 @@ struct BackendsContent: View {
             .omnesisColorScheme()
         }
         .sheet(item: $editingCredential) { entry in
-            SetCredentialSheet(entry: entry, onSave: { fields in
-                runSetCredentials(fileKey: entry.fileKey, fields: fields)
-            })
-            .omnesisColorScheme()
+            SetCredentialSheet(entry: entry) { runSetCredentials(fileKey: entry.fileKey, fields: $0) }.omnesisColorScheme()
         }
         .alert(
             "Remove backend?",

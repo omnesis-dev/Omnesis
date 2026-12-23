@@ -33,6 +33,8 @@ enum SettingsDestination: Hashable, Identifiable {
     case omnesisAccount
     /// What automatic work on recordings from a restored backup would do.
     case recordingRestore
+    /// The gateway's own settings: standing instructions, storage, connectivity and the rest.
+    case gateway(GatewaySettingsPage)
 
     var id: String {
         switch self {
@@ -51,6 +53,7 @@ enum SettingsDestination: Hashable, Identifiable {
         case .policy(let familyId, _): "policy:\(familyId)"
         case .omnesisAccount: "omnesis-account"
         case .recordingRestore: "recording-restore"
+        case .gateway(let page): "gateway:\(page.rawValue)"
         }
     }
 }

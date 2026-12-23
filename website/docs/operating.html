@@ -495,12 +495,13 @@ Gateway 1.4.0  <span class="t-dim">·</span>  <span class="t-dim">devices: 3 cur
 
         <h2 id="storage">Storage</h2>
         <p>
-          Open <strong>Settings → Storage</strong> in the portal to see the gateway's measured
-          files, the capacity of each disk it uses, and estimated usage by source. The on-disk
-          breakdown relates each store's file size to the data shown in source totals and the
-          remaining storage. Expand a database store to see its database file, write logs and other
-          files, including vector graph files for the search index. Write logs can retain copies of
-          recently changed database pages.
+          Open <strong>Settings → Storage</strong> in the portal, or
+          <strong>Settings → Gateway settings → Storage</strong> on a phone, to see the gateway's
+          measured files, the capacity of each disk it uses, and estimated usage by source. The
+          on-disk breakdown relates each store's file size to the data shown in source totals and
+          the remaining storage. Expand a database store to see its database file, write logs and
+          other files, including vector graph files for the search index. Write logs can retain
+          copies of recently changed database pages.
         </p>
         <p>
           <strong>Brain run logs</strong> are the Brain's execution transcripts;
@@ -857,9 +858,11 @@ omnesis storage cancel JOB_ID --yes</pre>
           restart the collector after changing it.
         </p>
         <p>
-          The portal's <strong>Settings → Config</strong> tab lists every other key with its current
-          value and description. Two worth knowing: <code>gateway.pushWakeRetry</code> tunes how
-          long the gateway keeps retrying a failed phone wake (about an hour by default), and
+          The portal's <strong>Settings → Config</strong> tab, and
+          <strong>Settings → Gateway settings → Configuration</strong> on a phone, list every other
+          key with its current value and description. Two worth knowing:
+          <code>gateway.pushWakeRetry</code> tunes how long the gateway keeps retrying a failed
+          phone wake (about an hour by default), and
           <code>gateway.analyticsStreamRekeyMaxRows</code> (default <code>100000</code>) caps how
           large an analytics table may be when a source switches to per-device mode while the
           gateway runs; a larger table waits until you raise the limit and restart the gateway.

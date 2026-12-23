@@ -9,11 +9,13 @@ import SwiftUI
 ///
 /// The screen leads with one state and at most one primary action, then says
 /// anything wrong in one box and lists the account, remote access and new devices.
-/// Custom addresses, certificate directories and invitation files stay in the portal.
+/// The gateway's other addresses are under Gateway settings → Connectivity.
 @available(iOS 17.0, *)
 struct OmnesisAccountView: View {
     let model: OmnesisAccountModel
     let client: (any CloudRelayManaging)?
+    /// Where this phone reaches the gateway, to warn before a change that ends it.
+    var phoneAddress: URL?
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirming: OmnesisAccountConfirmation?
 
@@ -37,15 +39,18 @@ struct OmnesisAccountView: View {
             // after a sign-in finished in the browser.
             .task(id: Poll(active: scenePhase == .active, interval: model.pollInterval)) { await poll() }
             .confirmationDialog(
-                CloudRelayPresentation.unlinkTitle,
+                confirming == .turnOff ? String(localized: "Turn off the Omnesis relay?") : CloudRelayPresentation.unlinkTitle,
                 isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                 titleVisibility: .visible,
                 presenting: confirming
             ) { confirmation in
-                Button(CloudRelayPresentation.unlinkConfirm, role: .destructive) { perform(confirmation.operation) }
+                Button(
+                    confirmation == .turnOff ? String(localized: "Turn off") : CloudRelayPresentation.unlinkConfirm,
+                    role: .destructive
+                ) { perform(confirmation.operation) }
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text(CloudRelayPresentation.unlinkMessage)
+            } message: { confirmation in
+                Text(message(confirmation))
             }
     }
 
@@ -57,6 +62,7 @@ struct OmnesisAccountView: View {
                     OmnesisAccountHero(
                         status: status,
                         signup: model.signupAccess,
+                        refusal: CloudRelaySignup.inviteRefusal(model.signupRefusal ?? status.connect?.error),
                         busy: model.busy,
                         onConnect: connect,
                         onOpenSignIn: { model.openSignIn() },
@@ -83,6 +89,19 @@ struct OmnesisAccountView: View {
             OmnesisAccountNotice(text: failure, symbol: "exclamationmark.triangle.fill", tint: Theme.danger)
                 .accessibilityIdentifier("omnesisAccount.failure")
         }
+        if let notice = CloudRelayPresentation.notice(status) {
+            OmnesisAccountNotice(text: notice, symbol: "info.circle.fill", tint: Theme.accent)
+                .accessibilityIdentifier("omnesisAccount.notice")
+        }
+        if status.connect?.existingAccount == true, status.connect?.state == "done" {
+            OmnesisAccountNotice(
+                text: CloudRelayPresentation.existingAccount(inviteUnused: status.connect?.inviteUnused == true),
+                symbol: "info.circle.fill",
+                tint: Theme.accent
+            )
+            OmnesisAccountSecondaryButton(title: String(localized: "OK")) { perform(.acknowledgeConnect) }
+                .disabled(model.busy != nil)
+        }
         if CloudRelayPresentation.troubled(status) {
             OmnesisAccountProblems(
                 messages: CloudRelayPresentation.problems(status),
@@ -102,11 +121,24 @@ struct OmnesisAccountView: View {
                 onManage: { model.openAccountPage() },
                 confirm: { confirming = $0 }
             )
-            OmnesisAccountRemoteAccessSection(status: status, busy: model.busy, perform: perform)
+            OmnesisAccountRemoteAccessSection(status: status, busy: model.busy) { operation in
+                if operation == .disable, usesRelay { confirming = .turnOff } else { perform(operation) }
+            }
             if status.account?.linked == true, let enrollment = status.deviceEnrollment {
                 OmnesisAccountNewDevicesSection(enrollment: enrollment, busy: busy, perform: perform)
+                OmnesisAccountSignInsSection(enrollment: enrollment)
             }
         }
+    }
+
+    /// Whether this phone reaches the gateway at the relay's address.
+    private var usesRelay: Bool {
+        PhoneRoute(phoneAddress).uses(model.status?.hostname)
+    }
+
+    private func message(_ confirmation: OmnesisAccountConfirmation) -> String {
+        let loss = confirmation == .turnOff ? CloudRelayPresentation.turnOffFootnote : CloudRelayPresentation.unlinkMessage
+        return usesRelay ? "\(loss) \(PhoneRouteWarning.text)" : loss
     }
 
     private func poll() async {
@@ -122,9 +154,9 @@ struct OmnesisAccountView: View {
         }
     }
 
-    private func connect(_ intent: CloudRelayConnectIntent) {
+    private func connect(_ intent: CloudRelayConnectIntent, invite: String?) {
         guard let client else { return }
-        Task { await model.connect(intent, client: client) }
+        Task { await model.connect(intent, invite: invite, client: client) }
     }
 
     private func perform(_ operation: CloudRelayOperation) {
@@ -133,12 +165,17 @@ struct OmnesisAccountView: View {
     }
 }
 
-/// Leaving the account is asked twice: it is the one change here that is not undone with a tap.
+/// The changes asked twice: leaving the account, which a tap does not undo, and turning off the
+/// relay while this phone reaches the gateway through it.
 enum OmnesisAccountConfirmation: Equatable {
-    case unlinkAccount, unlinkGoogle
+    case unlinkAccount, unlinkGoogle, turnOff
 
     var operation: CloudRelayOperation {
-        self == .unlinkAccount ? .accountUnlink : .googleUnlink
+        switch self {
+        case .unlinkAccount: .accountUnlink
+        case .unlinkGoogle: .googleUnlink
+        case .turnOff: .disable
+        }
     }
 }
 
@@ -147,10 +184,16 @@ enum OmnesisAccountConfirmation: Equatable {
 struct OmnesisAccountHero: View {
     let status: CloudRelayStatus
     let signup: CloudRelaySignupAccess
+    /// Why the invite was refused, said under it until it is edited.
+    var refusal: String?
     let busy: CloudRelayOperation?
-    let onConnect: (CloudRelayConnectIntent) -> Void
+    let onConnect: (CloudRelayConnectIntent, _ invite: String?) -> Void
     let onOpenSignIn: () -> Void
     let perform: (CloudRelayOperation) -> Void
+    @State private var invite = ""
+    @State private var inviteEdited = false
+    /// Trying an unfinished connection again brings back the choice of account.
+    @State private var retrying = false
 
     private var phase: CloudRelayPhase {
         status.phase
@@ -197,6 +240,8 @@ struct OmnesisAccountHero: View {
             EmptyView()
         case .waiting, .registering, .linking:
             ProgressView().controlSize(.small)
+        case .unfinished:
+            dot(Theme.warning)
         case .failed:
             dot(Theme.danger)
         case .connected:
@@ -225,9 +270,20 @@ struct OmnesisAccountHero: View {
             connectChoices
         case .waiting:
             OmnesisAccountWaiting(connect: status.connect, busy: busy, onOpenSignIn: onOpenSignIn, perform: perform)
+        case .unfinished where retrying:
+            connectChoices
+        case .unfinished:
+            primary("Try again", working: "Connecting…", action: .connect(.existing)) { retrying = true }
+            Button { perform(.startOver) } label: {
+                Text(isBusy(.startOver) ? String(localized: "Starting over…") : String(localized: "Start over")).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(busy != nil || status.can?.startOver != true)
+            .accessibilityIdentifier("omnesisAccount.startOver")
         case .failed:
             // The gateway does not say which of the two ways the failed attempt began with.
-            primary("Try again", working: "Connecting…", action: .connect(.existing)) { onConnect(.existing) }
+            primary("Try again", working: "Connecting…", action: .connect(.existing)) { onConnect(.existing, nil) }
         case .disconnected:
             primary("Reconnect", working: "Reconnecting…", action: .reconnect, enabled: status.can?.reconnect == true) {
                 perform(.reconnect)
@@ -244,13 +300,23 @@ struct OmnesisAccountHero: View {
     }
 
     /// Both ways start the same sign-in; the relay's page opens on the matching form. Where the relay
-    /// creates no account, or needs an invite this app has no field for, only signing in is offered, with the reason.
+    /// creates no account, only signing in is offered, with the reason; where it needs an invite, that is pasted first.
     @ViewBuilder
     private var connectChoices: some View {
+        let token = signup == .inviteOnly ? CloudRelaySignup.invite(in: invite) : nil
         if signup.offersCreate {
-            primary("Create an Omnesis account", working: "Connecting…", action: .connect(.create)) { onConnect(.create) }
-                .accessibilityIdentifier("omnesisAccount.create")
-            Button { onConnect(.existing) } label: {
+            if signup == .inviteOnly { inviteField(complete: token != nil) }
+            primary(
+                "Create an Omnesis account",
+                working: "Connecting…",
+                action: .connect(.create, invite: token),
+                enabled: signup == .open || token != nil
+            ) {
+                inviteEdited = false
+                onConnect(.create, token)
+            }
+            .accessibilityIdentifier("omnesisAccount.create")
+            Button { onConnect(.existing, nil) } label: {
                 Text(isBusy(.connect(.existing)) ? "Connecting…" : "I already have one").frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -265,8 +331,35 @@ struct OmnesisAccountHero: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("omnesisAccount.signupNote")
             }
-            primary("I already have one", working: "Connecting…", action: .connect(.existing)) { onConnect(.existing) }
+            primary("I already have one", working: "Connecting…", action: .connect(.existing)) { onConnect(.existing, nil) }
                 .accessibilityIdentifier("omnesisAccount.existing")
+        }
+    }
+
+    @ViewBuilder
+    private func inviteField(complete: Bool) -> some View {
+        let problem = refusal.flatMap { inviteEdited ? nil : $0 }
+            ?? (!complete && !invite.isEmpty
+                ? String(localized: "That isn't a whole invite link. Copy all of it, including the part after #.") : nil)
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text(CloudRelaySignup.note(.inviteOnly) ?? "")
+                .font(.subheadline)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("omnesisAccount.signupNote")
+            TextField("Paste the invite link you were sent", text: Binding(get: { invite }, set: {
+                invite = $0
+                inviteEdited = true
+            }))
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .textFieldStyle(.roundedBorder)
+            .disabled(busy != nil)
+            .accessibilityLabel("Invite link")
+            .accessibilityIdentifier("omnesisAccount.invite")
+            if let problem {
+                Text(problem).font(.footnote).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -275,8 +368,8 @@ struct OmnesisAccountHero: View {
     }
 
     private func primary(
-        _ title: String,
-        working: String,
+        _ title: LocalizedStringKey,
+        working: LocalizedStringKey,
         action: CloudRelayOperation,
         enabled: Bool = true,
         run: @escaping () -> Void
