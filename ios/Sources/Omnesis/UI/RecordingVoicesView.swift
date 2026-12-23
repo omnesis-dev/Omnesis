@@ -56,11 +56,10 @@ struct RecordingVoicesView: View {
                     "Recordings already made keep their speakers. New recordings will not recognise this voice until it is enrolled again."
                 ))
             case .mine, .elsewhere:
-                Text(
-                    String(
-                        localized: "Recordings already made keep their speakers. New recordings will not recognise you until you enrol again."
-                    )
-                )
+                Text(String(localized: """
+                Recordings already made keep their speakers. New recordings will not \
+                recognise you until you enrol again.
+                """))
             }
         }
     }
@@ -95,11 +94,10 @@ struct RecordingVoicesContent: View {
             }
             if controller.mine?.ready == false || controller.known?.ready == false {
                 Section {
-                    Text(
-                        String(
-                            localized: "Voices cannot be told apart yet: speakers are off on this gateway, or its voice models are still downloading."
-                        )
-                    )
+                    Text(String(localized: """
+                    Voices cannot be told apart yet: speakers are off on this gateway, or its \
+                    voice models are still downloading.
+                    """))
                     .font(.subheadline)
                     .foregroundStyle(Theme.warning)
                 }

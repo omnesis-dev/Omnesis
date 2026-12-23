@@ -131,11 +131,10 @@ struct RecordingRestoreReviewContent: View {
         } header: {
             Text(String(localized: "What will happen"))
         } footer: {
-            Text(
-                String(
-                    localized: "Automatic work will use these current choices. Existing transcripts are kept; the saved-audio policy can delete audio."
-                )
-            )
+            Text(String(localized: """
+            Automatic work will use these current choices. Existing transcripts are kept; \
+            the saved-audio policy can delete audio.
+            """))
         }
     }
 
