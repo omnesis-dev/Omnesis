@@ -109,7 +109,10 @@ class DebugLiveE2ETest {
         assertEquals(listOf("id", "title"), documents.columns)
         assertEquals(2, documents.rows.size)
         assertEquals(2, documents.rowCount)
-        assertEquals(JsonPrimitive(1), debug.query(DebugStore.Analytics, "SELECT 1 AS one").rows.single().single())
+        // A computed column has no declared type.
+        for (store in DebugStore.entries) {
+            assertEquals(JsonPrimitive(1), debug.query(store, "SELECT 1 AS one").rows.single().single())
+        }
         assertEquals(400, failure<GatewayException.ServerError> { debug.query(DebugStore.Sqlite, "DELETE FROM documents") }.status)
 
         for (store in DebugStore.entries) {

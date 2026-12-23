@@ -343,21 +343,16 @@ export function listMergeRules(db: Db, opts: ListMergeRulesOpts = {}): MergeRule
     params.push(...opts.ruleIds);
   }
   if (opts.touchesPersonId) {
-    // A rule "touches" a person if either side's alias maps to them
-    // via person_aliases. This handles both canonical and merged-loser
-    // membership in the equivalence class — searchPeople semantics.
-    where.push(`(
-      EXISTS (SELECT 1 FROM person_aliases pa
-              WHERE pa.alias_type = side_a_alias_type
-                AND pa.alias = side_a_alias
-                AND pa.person_id = ?)
-      OR
-      EXISTS (SELECT 1 FROM person_aliases pa
-              WHERE pa.alias_type = side_b_alias_type
-                AND pa.alias = side_b_alias
-                AND pa.person_id = ?)
-    )`);
-    params.push(opts.touchesPersonId, opts.touchesPersonId);
+    // A rule "touches" a person if either side's alias is one of theirs: on
+    // their own row, or on an identity merged into it, which keeps its aliases.
+    const theirs = (side: "a" | "b") => `EXISTS (
+        SELECT 1 FROM person_aliases pa
+        WHERE pa.alias_type = side_${side}_alias_type
+          AND pa.alias = side_${side}_alias
+          AND (pa.person_id = ?
+            OR pa.person_id IN (SELECT id FROM people WHERE merged_into = ?)))`;
+    where.push(`(${theirs("a")} OR ${theirs("b")})`);
+    params.push(...Array<string>(4).fill(opts.touchesPersonId));
   }
   if (opts.beforeCreated) {
     where.push("(created_at, id) < (?, ?)");
