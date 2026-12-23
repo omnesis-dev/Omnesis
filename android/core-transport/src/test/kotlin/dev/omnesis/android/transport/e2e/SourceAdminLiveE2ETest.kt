@@ -4,7 +4,6 @@
 package dev.omnesis.android.transport.e2e
 
 import dev.omnesis.android.transport.GatewayException
-import dev.omnesis.android.transport.ResyncMode
 import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.client.HistoryImportEvent
 import dev.omnesis.android.transport.client.HistoryImportEventSource
@@ -26,6 +25,7 @@ import dev.omnesis.android.transport.client.stopTrustingSignIn
 import dev.omnesis.android.transport.client.webCapturePolicy
 import dev.omnesis.android.transport.client.withdrawRelayPushConsent
 import dev.omnesis.android.transport.dto.DeviceDoctorState
+import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.sourcesetup.AddSourceRequest
 import dev.omnesis.android.transport.sourcesetup.SourceSetupClient
 import kotlinx.coroutines.flow.toList
@@ -88,7 +88,7 @@ class SourceAdminLiveE2ETest {
     @Test
     fun olderHistoryIsImportedOnceAndCanBeStopped() = runBlocking {
         withSharedFolder("history") { id ->
-            val spec = admin.descriptors().single { it.id == "example-folder" }.historyImport!!
+            val spec = admin.descriptors().single { it.typeId == "example-folder" }.historyImport!!
             assertEquals("Import older notes", spec.label)
             val values = mapOf("archive" to "/srv/archive")
             assertTrue(spec.isComplete(values))

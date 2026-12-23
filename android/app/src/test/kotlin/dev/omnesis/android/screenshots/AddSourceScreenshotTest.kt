@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
@@ -60,8 +61,15 @@ import org.robolectric.annotation.GraphicsMode
 class AddSourceScreenshotTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
+    /**
+     * The flows change snapshot state while nothing is composed, so nothing applies it. Left
+     * pending, it keeps every later Compose test in this process from ever being idle.
+     */
     @After
-    fun stop() = scope.cancel()
+    fun stop() {
+        scope.cancel()
+        Snapshot.sendApplyNotifications()
+    }
 
     private fun capture(name: String, content: @Composable () -> Unit) {
         for (dark in listOf(true, false)) {
