@@ -43,7 +43,7 @@ final class SourceAdminImportTests: XCTestCase {
                 _ = onLine(line)
             }
         }
-        try await followHistoryImport(retryDelay: .zero, open: open, onEvent: { events.append($0) })
+        try await followHistoryImportEvents(retryDelay: .zero, open: open, onEvent: { events.append($0) })
         XCTAssertEqual(openings, 2)
         XCTAssertEqual(events, [
             .progress(HistoryImportProgress(phase: "Reading", processed: 5, total: 20)),
@@ -53,7 +53,7 @@ final class SourceAdminImportTests: XCTestCase {
 
     func testFeedThatNeverOpensGivesUp() async {
         do {
-            try await followHistoryImport(retryDelay: .zero, open: { _ in throw URLError(.timedOut) }, onEvent: { _ in })
+            try await followHistoryImportEvents(retryDelay: .zero, open: { _ in throw URLError(.timedOut) }, onEvent: { _ in })
             XCTFail("Nothing was ever read")
         } catch {
             XCTAssertEqual((error as? URLError)?.code, .timedOut)

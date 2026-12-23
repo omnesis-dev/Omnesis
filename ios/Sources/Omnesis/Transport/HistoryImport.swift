@@ -139,7 +139,7 @@ enum HistoryImportEvent: Equatable, Sendable {
 /// stands. Throws once the gateway no longer knows the import, or after five
 /// connections in a row that brought nothing.
 @MainActor
-func followHistoryImport(
+func followHistoryImportEvents(
     retryDelay: Duration = .seconds(2),
     open: @MainActor (_ onLine: (String) -> Bool) async throws -> Void,
     onEvent: @escaping @MainActor (HistoryImportEvent) -> Void
@@ -196,7 +196,7 @@ extension AdminClient {
         onEvent: @escaping @MainActor (HistoryImportEvent) -> Void
     ) async throws {
         let path = "\(importPath(sourceId))/events?flowId=\(percentEncode(flowId))"
-        try await Omnesis.followHistoryImport(open: { onLine in
+        try await followHistoryImportEvents(open: { onLine in
             try await followGatewayEventStream(
                 session: session, baseURL: baseURL, token: token, path: path, onLine: onLine
             )
