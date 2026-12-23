@@ -73,6 +73,11 @@ data class GatewayRecording(
     val state: String,
     val speakers: Int,
     val namedSpeakers: Int,
+    val durationMs: Long = 0,
+    /** How many conversations an all-day recording was split into; 0 for one that was not. */
+    val conversations: Int = 0,
+    /** Automatic work on it waits for the owner's review of a restored backup. */
+    val reviewRequired: Boolean = false,
 )
 
 /** The gateway's recent recordings; quiet about failure, the recorder stays first. */
@@ -258,12 +263,22 @@ class RecordingViewModel @Inject constructor(
 
     companion object {
         private const val START_TIMEOUT_MS = 5_000L
-        private const val GATEWAY_RECENT_LIMIT = 20
+        private const val GATEWAY_RECENT_LIMIT = 100
         private val WHEN = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.getDefault())
 
         fun RecordingSummaryDto.toGatewayRecording(zone: ZoneId = ZoneId.systemDefault()): GatewayRecording {
             val time = runCatching { WHEN.withZone(zone).format(Instant.parse(startedAt)) }.getOrDefault(startedAt)
-            return GatewayRecording(id, title.ifBlank { "Conversation" }, time, state, speakers, namedSpeakers)
+            return GatewayRecording(
+                id,
+                title.ifBlank { "Conversation" },
+                time,
+                state,
+                speakers,
+                namedSpeakers,
+                durationMs,
+                conversations.size,
+                reviewRequired,
+            )
         }
 
         fun OutboxSession.toRecent(partsLeft: Int, zone: ZoneId = ZoneId.systemDefault(), ownerKey: String? = this.ownerKey): RecentRecording {

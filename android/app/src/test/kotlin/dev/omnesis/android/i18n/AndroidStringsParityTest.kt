@@ -83,6 +83,11 @@ class AndroidStringsParityTest {
     }
 
     @Test
+    fun recordingsTranslationParity() {
+        translations.forEach { assertLocaleParity("feature-recording", it, "strings_recordings.xml") }
+    }
+
+    @Test
     fun wearTranslationParity() {
         translations.forEach { assertLocaleParity("wear", it) }
     }

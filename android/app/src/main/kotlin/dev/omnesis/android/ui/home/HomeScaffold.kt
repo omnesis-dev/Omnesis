@@ -91,9 +91,12 @@ import dev.omnesis.android.ui.privacy.PrivacyApprovalScreen
 import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailScreen
 import dev.omnesis.android.ui.privacy.PoliciesListScreen
 import dev.omnesis.android.ui.privacy.PrivacyPolicyScreen
+import dev.omnesis.android.feature.recording.ui.RecordingRestoreBanner
+import dev.omnesis.android.feature.recording.ui.RecordingRestoreReviewScreen
 import dev.omnesis.android.feature.recording.ui.RecordingScreen
 import dev.omnesis.android.feature.recording.ui.RecordingSpeakersScreen
 import dev.omnesis.android.feature.recording.ui.RecordingSpeakersViewModel
+import dev.omnesis.android.feature.recording.ui.RecordingVoicesScreen
 import dev.omnesis.android.ui.watches.WatchCompilingScreen
 import dev.omnesis.android.ui.watches.WatchDetailScreen
 import dev.omnesis.android.ui.watches.WatchesScreen
@@ -903,17 +906,13 @@ fun HomeScaffold(
                 if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
                     RecordingScreen(
                         onOpenMenu = { openDrawer() },
-                        onOpenSpeakers = { id, title ->
+                        onOpenRecording = { id, title ->
                             nav.navigate("recordings/${Uri.encode(id)}/speakers?title=${Uri.encode(title)}")
                         },
+                        onOpenVoices = { nav.navigate("recordings/voices") },
                     )
                 } else {
-                    LaunchedEffect(Unit) {
-                        nav.navigate("agent") {
-                            popUpTo(nav.graph.id) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    }
+                    LeaveForAgent(nav)
                 }
             }
             composable(
@@ -929,14 +928,29 @@ fun HomeScaffold(
                 ),
             ) {
                 if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
-                    RecordingSpeakersScreen(onBack = { nav.popBackStack() })
+                    RecordingSpeakersScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenDocument = { nav.navigate(documentRoute(it)) },
+                    )
                 } else {
-                    LaunchedEffect(Unit) {
-                        nav.navigate("agent") {
-                            popUpTo(nav.graph.id) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    }
+                    LeaveForAgent(nav)
+                }
+            }
+            composable("recordings/voices") {
+                if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
+                    RecordingVoicesScreen(onBack = { nav.popBackStack() })
+                } else {
+                    LeaveForAgent(nav)
+                }
+            }
+            composable(RECORDING_RESTORE_ROUTE) {
+                if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
+                    RecordingRestoreReviewScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenModels = { nav.navigate(MODELS_ROUTE) { launchSingleTop = true } },
+                    )
+                } else {
+                    LeaveForAgent(nav)
                 }
             }
             composable("watches") {
@@ -1329,6 +1343,14 @@ fun HomeScaffold(
                     onDismiss = vm::dismissPairingPending,
                 )
             }
+            if (BuildConfig.CONVERSATION_RECORDING_ENABLED && currentRoute != RECORDING_RESTORE_ROUTE) {
+                RecordingRestoreBanner(
+                    onReview = {
+                        closeDrawer()
+                        nav.navigate(RECORDING_RESTORE_ROUTE) { launchSingleTop = true }
+                    },
+                )
+            }
             if (currentRoute != SETTINGS_ROUTE) {
                 GlobalHealthWarningBanner(
                     notificationNeedsAttention = notificationNeedsAttention,
@@ -1371,6 +1393,17 @@ fun HomeScaffold(
             )
         }
       }
+    }
+}
+
+/** Where a screen this build does not carry sends a restored back stack. */
+@Composable
+private fun LeaveForAgent(nav: NavHostController) {
+    LaunchedEffect(Unit) {
+        nav.navigate("agent") {
+            popUpTo(nav.graph.id) { inclusive = true }
+            launchSingleTop = true
+        }
     }
 }
 

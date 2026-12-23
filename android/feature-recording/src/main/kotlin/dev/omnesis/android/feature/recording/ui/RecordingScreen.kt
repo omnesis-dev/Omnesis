@@ -59,6 +59,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.feature.recording.R
 import dev.omnesis.android.feature.recording.RecordingState
 
 /** Record an in-person conversation with the phone on the table (experimental). */
@@ -76,11 +79,12 @@ import dev.omnesis.android.feature.recording.RecordingState
 @Composable
 fun RecordingScreen(
     onOpenMenu: () -> Unit,
-    onOpenSpeakers: (id: String, title: String) -> Unit,
+    onOpenRecording: (id: String, title: String) -> Unit,
+    onOpenVoices: () -> Unit,
     vm: RecordingViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    // Back from naming speakers, the counts on the list are fresh.
+    // Back from a recording, the list says what became of it.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshGatewayRecent() }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         // The notification is how recording is shown and stopped; recording
@@ -102,6 +106,13 @@ fun RecordingScreen(
                         Icon(Icons.Outlined.Menu, contentDescription = "Menu")
                     }
                 },
+                actions = {
+                    if (state.availability != RecordingAvailability.Availability.UNAVAILABLE) {
+                        IconButton(onClick = onOpenVoices) {
+                            Icon(Icons.Outlined.RecordVoiceOver, contentDescription = stringResource(R.string.recording_voices))
+                        }
+                    }
+                },
             )
         },
     ) { padding ->
@@ -115,7 +126,7 @@ fun RecordingScreen(
             onWifiOnlyChange = vm::onWifiOnlyChange,
             onDelete = vm::delete,
             onDismissError = vm::dismissDeleteError,
-            onOpenRecording = { onOpenSpeakers(it.id, it.title) },
+            onOpenRecording = { onOpenRecording(it.id, it.title) },
             onRetryGatewayRecent = vm::refreshGatewayRecent,
             modifier = Modifier.padding(padding),
         )
@@ -218,6 +229,7 @@ private fun QuietLine(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun GatewayRecordingRow(recording: GatewayRecording, onOpen: (GatewayRecording) -> Unit) {
     val c = OmTheme.colors
+    val resources = LocalContext.current.resources
     OmnesisCard(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(OmRadius.large)).clickable { onOpen(recording) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
@@ -231,12 +243,26 @@ private fun GatewayRecordingRow(recording: GatewayRecording, onOpen: (GatewayRec
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${recording.when_} · ${gatewayStateLine(recording.state)}",
+                    listOfNotNull(
+                        recording.when_,
+                        recording.durationMs.takeIf { it > 0 }?.let(resources::recordingLength),
+                        gatewayStateLine(recording.state),
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (recording.conversations > 0) {
+                    QuietText(
+                        if (recording.conversations == 1) {
+                            stringResource(R.string.recording_one_conversation)
+                        } else {
+                            stringResource(R.string.recording_conversations, recording.conversations)
+                        },
+                    )
+                }
+                if (recording.reviewRequired) QuietText(stringResource(R.string.recording_paused_after_restore), warning = true)
                 speakersLine(recording)?.let { line ->
                     Text(
                         line,
