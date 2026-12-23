@@ -8,6 +8,7 @@ import SwiftUI
 enum DebugPreview: String, CaseIterable {
     case hub, health, calendarWeek, calendarMonth, calendarEntry, sql, sqlRow, sqlHistory, data, table, jobs, performance
     case brain, brainUnsupported, brainUnreachable, runs, run, transcript, knowledge, page, observations, observation
+    case tasks, task, retiredTask, pendingWork, backlog
     case maintenance, batch, decisions, history, spend, interest, calibration, notes, morningBrief, wouldPush, watches, watch, graphStart,
          graph
 
@@ -97,6 +98,7 @@ enum DebugPreview: String, CaseIterable {
         case .observation: BrainObservationView(id: "o1", detail: loaded("observation"))
         case .maintenance:
             BrainMaintenanceView(status: loaded("knowledgeStatus"), batches: DebugPager(DebugSamples.read("batches")))
+        case .tasks, .task, .retiredTask, .pendingWork, .backlog: tasks
         case .batch:
             let batches: [Knowledge.Batch] = DebugSamples.read("batches")
             BrainBatchView(id: "b1", batch: DebugLoader(batches[0]))
@@ -114,6 +116,35 @@ enum DebugPreview: String, CaseIterable {
         case .wouldPush: BrainWouldPushView(entries: loaded("wouldPush"))
         case .notes: BrainNotesView(notes: loaded("notes"))
         default: BrainOverviewView(pulse: loaded("pulse"), kinds: kinds)
+        }
+    }
+
+    @MainActor
+    @ViewBuilder
+    private var tasks: some View {
+        switch self {
+        case .task:
+            let observations: [Brain.Observation] = DebugSamples.read("observations")
+            BrainTaskView(
+                id: "l1",
+                detail: loaded("brainTask"),
+                page: loaded("page"),
+                observations: DebugPager(Array(observations.prefix(1))),
+                scheduled: DebugPager(DebugSamples.read("taskScheduled")),
+                ledger: DebugPager(DebugSamples.read("taskLedger"), nextCursor: "next")
+            )
+        case .retiredTask: RetiredTaskView(id: "retired-loop:l9", task: loaded("retired"))
+        case .pendingWork:
+            let status: Knowledge.Status = DebugSamples.read("knowledgeStatus")
+            PendingWorkView(group: status.work[0], items: DebugPager(DebugSamples.read("pendingWork")))
+        case .backlog:
+            BrainHistoryView(
+                status: loaded("countingBootstrap"),
+                timeline: loaded("timeline"),
+                backlog: loaded("backlog"),
+                previewOwnerActions: true
+            )
+        default: BrainKnowledgeView(items: DebugPager(DebugSamples.read("taskPages")), kind: "loop")
         }
     }
 

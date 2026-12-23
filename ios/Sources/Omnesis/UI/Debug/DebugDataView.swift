@@ -9,7 +9,7 @@ struct DebugDataView: View {
     @Environment(AppStore.self) private var store
     @State var database = DebugStore.sqlite
     @State var tables = DebugLoader<[Database.Table]>()
-    @State private var filter = ""
+    @State var filter = ""
 
     var body: some View {
         DebugScreen(title: DebugText.data, refresh: { await load(clear: false) }, content: {
@@ -53,9 +53,9 @@ struct DebugTableView: View {
     let name: String
     @State var table = DebugLoader<Database.TableDetail>()
     @State var activity = DebugLoader<Database.TableActivity>()
-    @State private var openRow: OpenRow?
+    @State var openRow: OpenRow?
 
-    private struct OpenRow: Identifiable {
+    struct OpenRow: Identifiable {
         let id: Int
     }
 

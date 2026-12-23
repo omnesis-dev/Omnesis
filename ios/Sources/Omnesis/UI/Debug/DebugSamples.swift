@@ -118,12 +118,13 @@ enum DebugSamples {
     "toolCallId": "1", "tool": "fetch_document", "args": {"id": "d1"}, "argsSummary": "Boat hire for the regatta"}}, {"type":
     "agent.tool.result", "payload": {"toolCallId": "1", "result": {"kind": "document"}}}, {"type": "agent.text.delta", "payload": {
     "delta": "Updated **Spring regatta** with the confirmed hire on 14 March."}}]},
-    "knowledge": [{"id": "p0", "kind": "root", "title": "Current context", "plainText":
-    "The regatta is in March and the boat is booked. The Q4 budget review is on Wednesday.", "updatedAt": "2027-01-13T09:02:00.000Z",
-    "validity": "current"}, {"id": "p1", "kind": "wiki", "title": "Spring regatta", "plainText":
-    "Crew of four, sailing from the north dock on 14 March.", "updatedAt": "2027-01-13T09:02:00.000Z", "validity": "stale"}, {"id":
-    "p2", "kind": "loop", "title": "Send the crew list to Stellar Sound", "plainText":
-    "Waiting for David Lin to confirm the fourth name.", "updatedAt": "2027-01-13T08:10:00.000Z", "validity": "current"}],
+    "knowledge": [{ "id": "p0", "kind": "root", "title": "Current context", "plainText":
+    "The regatta is in March and the boat is booked. The Q4 budget review is on Wednesday.", "updatedAt":
+    "2027-01-13T09:02:00.000Z", "validity": "current" }, { "id": "p1", "kind": "wiki", "title": "Spring regatta", "plainText":
+    "Crew of four, sailing from the north dock on 14 March.", "updatedAt": "2027-01-13T09:02:00.000Z", "validity": "stale" }, {
+    "id": "l1", "kind": "loop", "libraryType": "loop", "title": "Send the crew list to Stellar Sound", "plainText":
+    "Waiting for David Lin to confirm the fourth name.", "updatedAt": "2027-01-13T08:10:00.000Z", "validity": "current",
+    "canonicalFields": { "state": "open", "importance": 0.7, "deadline": { "type": "by", "date": "2027-01-20" }}}],
     "page": {"id": "p1", "kind": "wiki", "title": "Spring regatta", "markdown":
     "## Boat\n<claim id=\"a\">Hired from the north dock for **14 March**.</claim>\n\n## Crew\n- Maya Reeves\n- David Lin",
     "revision": 2, "validity": "stale", "updatedAt": "2027-01-13T09:02:00.000Z", "createdAt": "2027-01-04T10:00:00.000Z", "claims":
@@ -145,8 +146,10 @@ enum DebugSamples {
     "decisions": [{"id": "k1", "purpose": "worth", "verdict": "run", "score": 0.81, "threshold": 0.25, "modelId": "example-decider",
     "createdAt": "2027-01-13T08:59:00.000Z", "subjectDoc": {"id": "d1", "title": "Boat hire for the regatta"}, "documentId": "d1",
     "request": {"question": "Is this worth reading?"}, "response": {"score": 0.81}}]},
-    "knowledgeStatus": {"work": [{"status": "pending", "tier": "immediate", "reason": "change", "count": 2}, {"status": "pending",
-    "tier": "routine", "reason": "review", "count": 11}, {"status": "completed", "tier": "soon", "reason": "discovery", "count": 80}]},
+    "knowledgeStatus": { "work": [{ "status": "pending", "tier": "immediate", "reason": "change", "readiness": "pending_content",
+    "count": 2, "nextDueAt": 1799830800000}, { "status": "pending", "tier": "routine", "reason": "review", "readiness": null,
+    "count": 11, "nextDueAt": 1799910000000}, { "status": "completed", "tier": "soon", "reason": "discovery", "readiness": null,
+    "count": 80, "nextDueAt": null}]},
     "batches": [{"id": "b1", "tier": "routine", "status": "completed", "createdAt": "2027-01-13T08:58:00.000Z", "finishedAt":
     "2027-01-13T09:02:00.000Z", "reasons": ["review"]}, {"id": "b2", "tier": "immediate", "status": "failed", "createdAt":
     "2027-01-13T08:05:00.000Z", "reasons": ["change", "discovery"]}],
@@ -175,15 +178,15 @@ enum DebugSamples {
     "title": "Archive last year's parking receipts", "at": "2027-01-13T07:10:00.000Z", "note":
     "Close to something you were not interested in."}]},
     "lookup": {"text": "parking", "result": {"negative": [{"text": "Less about parking receipts", "similarity": 0.74}]}},
-    "morningBrief": {"sent": {"day": "2027-01-13", "sentAt": "2027-01-13T07:30:00.000Z"}, "items": [{"rank": 1, "observationId":
-    "o1", "observation": {"id": "o1", "state": "shipped", "summary": "The boat hire deposit is due before the crew list is final"}},
-    {"rank": 2, "observationId": "o7", "observation": null}]},
+    "morningBrief": { "sent": { "day": "2027-01-13", "sentAt": "2027-01-13T07:30:00.000Z", "conversationId": "c1" }, "items": [{
+    "rank": 1, "observationId": "o1", "observation": { "id": "o1", "state": "shipped", "summary":
+    "The boat hire deposit is due before the crew list is final" }}, { "rank": 2, "observationId": "o7", "observation": null}]},
     "wouldPush": [{"id": "o1", "state": "shipped", "summary": "The boat hire deposit is due before the crew list is final",
     "wouldPushAt": "2027-01-12T16:05:00.000Z", "shippedAt": "2027-01-13T07:30:00.000Z", "relevantUntil": "2027-01-15T17:00:00.000Z"}],
     "notes": {"content": "## How to work\n\n- Keep the morning brief to five items.\n- Ask before adding a task."},
-    "calibration": {"families": [{"family": "doc-annotation", "total": 120, "labeled": 34, "ece": 0.08,
-    "bins": [{"lo": 0.6, "hi": 0.7, "n": 9,
-    "empiricalCorrectness": 0.55}, {"lo": 0.8, "hi": 0.9, "n": 25, "empiricalCorrectness": 0.88}, {"lo": 0.9, "hi": 1, "n": 0}]}]},
+    "calibration": { "families": [{ "family": "doc-annotation", "total": 120, "labeled": 34, "ece": 0.08, "bins": [{ "lo": 0.6,
+    "hi": 0.7, "n": 9, "empiricalCorrectness": 0.55, "meanConfidence": 0.65, "gap": -0.1}, { "lo": 0.8, "hi": 0.9, "n": 25,
+    "empiricalCorrectness": 0.88, "meanConfidence": 0.84, "gap": 0.04}, { "lo": 0.9, "hi": 1, "n": 0}]}]},
     "watchReport": {"journalHead": 88120, "journalEvents": 20400, "health": {"active": 4, "paused": 1, "stopped": {"total": 0},
     "liveness": {"lastEvaluatedAt": "2027-01-13T09:30:00.000Z"}}, "judge": {"loadable": true, "calls": 18}, "decision": {"loadable":
     false, "reason": "No decision model is assigned."}, "delivery": {"attempted": 3, "dailyCap": 50}, "evaluation": {"p50Ms": 4,
@@ -211,7 +214,44 @@ enum DebugSamples {
     "documentType": "email"}, {"id": "person:p1", "kind": "person", "depth": 1, "personId": "p1", "canonicalName": "Maya Reeves"}, {
     "id": "person:p2", "kind": "person", "depth": 1, "personId": "p2", "canonicalName": "David Lin"}], "edges": [{"from": "doc:d1",
     "to": "doc:d2", "type": "attachment", "directed": true}, {"from": "doc:d1", "to": "doc:d3", "type": "near-duplicate"}, {"from":
-    "doc:d1", "to": "person:p1", "type": "sender"}, {"from": "doc:d1", "to": "person:p2", "type": "mentioned"}]}
+    "doc:d1", "to": "person:p1", "type": "sender"}, {"from": "doc:d1", "to": "person:p2", "type": "mentioned"}]},
+    "taskPages": [{ "id": "l1", "kind": "loop", "libraryType": "loop", "title": "Send the crew list to Stellar Sound",
+    "plainText": "Waiting for David Lin to confirm the fourth name.", "updatedAt": "2027-01-13T08:10:00.000Z", "validity":
+    "current", "canonicalFields": { "state": "open", "importance": 0.7, "deadline": { "type": "by", "date": "2027-01-20" }}}, {
+    "id": "l2", "kind": "loop", "libraryType": "loop", "title": "Confirm the fourth crew name", "plainText":
+    "Asked on Monday; no answer yet.", "updatedAt": "2027-01-12T17:40:00.000Z", "validity": "stale", "canonicalFields": {
+    "state": "snoozed", "importance": 0.4, "deadline": null}}, { "id": "retired-loop:l9", "kind": "loop", "libraryType":
+    "retired-loop", "title": "Reserve a berth at the north dock", "plainText": "The berth was confirmed by the hire company.",
+    "updatedAt": "2027-01-08T12:00:00.000Z", "validity": null, "canonicalFields": { "state": "done", "importance": 0.6,
+    "deadline": { "type": "approximate", "date": "2027-01-10" }, "createdAt": 1799053200000, "retiredAt": 1799409600000,
+    "recurrenceCount": 2, "cadenceDays": 7}}],
+    "retired": { "id": "retired-loop:l9", "kind": "loop", "libraryType": "retired-loop", "title":
+    "Reserve a berth at the north dock", "plainText": "The berth was confirmed by the hire company.", "updatedAt":
+    "2027-01-08T12:00:00.000Z", "validity": null, "canonicalFields": { "state": "done", "importance": 0.6, "deadline": { "type":
+    "approximate", "date": "2027-01-10" }, "createdAt": 1799053200000, "retiredAt": 1799409600000, "recurrenceCount": 2,
+    "cadenceDays": 7}},
+    "brainTask": { "loop": { "id": "l1", "createdByRun": "r1", "state": "open", "confidence": 0.86, "importance": 0.7, "title":
+    "Send the crew list to Stellar Sound", "description": "The hire company needs all four names before the regatta.",
+    "deadline": { "type": "by", "date": "2027-01-20", "note": "before the rehearsal" }, "actors": [{ "id": "p1", "name":
+    "Maya Reeves" }], "involved": [{ "id": "p2", "name": "David Lin" }, { "id": "p8", "name": null}], "docs": [{ "id": "d1",
+    "title": "Boat hire for the regatta", "sourceType": "notes" }], "blockedBy": [ "l2" ], "createdAt":
+    "2027-01-11T09:00:00.000Z", "lastUpdate": "2027-01-13T08:10:00.000Z", "lastDecayCheck": "2027-01-12T06:00:00.000Z",
+    "decayCheckCount": 2}, "provenance": { "runId": "r1", "workflow": { "id": "synthesis", "label": "Daily synthesis", "version":
+    4}, "modelId": "example-large", "settledAt": "2027-01-11T09:01:00.000Z" }},
+    "taskScheduled": [{ "id": "r7", "kind": "loop-check", "status": "pending", "attempts": 0, "loopId": "l1", "fireAt":
+    "2027-01-18T06:00:00.000Z" }],
+    "taskLedger": [{ "seq": 2, "runId": "r1", "at": "2027-01-13T08:10:00.000Z", "note": "David Lin asked for one more day." }, {
+    "seq": 1, "runId": "r1", "at": "2027-01-11T09:00:00.000Z", "note": "Created from the hire email." }],
+    "pendingWork": [{ "id": "w1", "nodeId": "source:d1", "subjectRef": { "id": "d1", "title": "Boat hire for the regatta",
+    "kind": "source" }, "dueAt": 1799830800000, "decisions": { "items": [{ "id": "k1", "purpose": "worth", "verdict": "run",
+    "score": 0.81, "threshold": 0.25, "modelId": "example-decider", "createdAt": "2027-01-13T08:59:00.000Z", "subjectDoc": {
+    "id": "d1", "title": "Boat hire for the regatta" }, "documentId": "d1", "request": { "question": "Is this worth reading?" },
+    "response": { "score": 0.81}}], "truncated": true}}, { "id": "w2", "nodeId": "p1", "subjectRef": null, "dueAt":
+    1799834400000, "decisions": { "items": [], "truncated": false}}],
+    "countingBootstrap": { "state": "running", "reason": "Reading the most recent documents first.", "startedAt":
+    "2027-01-09T08:00:00.000Z", "settings": { "maxRunsPerDay": 200, "maxRuns": 5000}, "totalEnqueued": 1400},
+    "backlog": { "pending": false, "remaining": 1240, "dateScanPending": 0, "dateScanned": 18240, "computedAt":
+    "2027-01-13T08:00:00.000Z", "staleAfter": "2099-01-13T09:00:00.000Z" }
     }
     """#
 }

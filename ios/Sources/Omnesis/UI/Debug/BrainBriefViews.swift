@@ -9,7 +9,8 @@ struct BrainMorningBriefView: View {
     @Environment(AppStore.self) private var store
     @State var brief = DebugLoader<Brain.MorningBrief>()
     /// Nil is the latest brief, whichever day it was for.
-    @State private var day: String?
+    @State var day: String?
+    @Environment(\.openAgentConversation) private var openConversation
 
     private var shownDay: String? {
         day ?? brief.value?.sent?.day.filled
@@ -53,7 +54,12 @@ struct BrainMorningBriefView: View {
     @ViewBuilder
     private func content(_ brief: Brain.MorningBrief) -> some View {
         if let sent = brief.sent {
-            DebugCard { Fact(DebugText.obsShipped, DebugFormat.instant(sent.sentAt)) }
+            DebugCard {
+                Fact(DebugText.obsShipped, DebugFormat.instant(sent.sentAt))
+                if let conversation = sent.conversationId?.filled, let openConversation {
+                    Button(DebugText.openConversation) { openConversation(conversation) }.buttonStyle(.bordered)
+                }
+            }
             if brief.items.isEmpty { EmptyNote(DebugText.briefNoItems) }
         } else {
             Secondary(day.map { DebugText.noBriefDay(DebugFormat.day(text: $0)) } ?? DebugText.noBrief)
@@ -63,7 +69,7 @@ struct BrainMorningBriefView: View {
             let rank = DebugFormat.number(item.rank)
             if let observation = item.observation {
                 DebugLink(route: .observation(observation.id)) {
-                    DebugCard { CardTitle("\(rank). \(observation.summary)", chevron: true) { observation.pill } }
+                    DebugCard { CardTitle("\(rank). \(observation.summary)", chevron: true) { StateText.pill(observation.state) } }
                 }
             } else {
                 // An observation the gateway has removed has no page to open.
@@ -98,7 +104,7 @@ struct BrainWouldPushView: View {
 
     private func card(_ entry: Brain.WouldPush) -> some View {
         DebugCard {
-            CardTitle(entry.summary, chevron: true) { Brain.Observation.pill(entry.state) }
+            CardTitle(entry.summary, chevron: true) { StateText.pill(entry.state) }
             Fact(DebugText.wouldPushAt, DebugFormat.instant(entry.wouldPushAt))
             if let shipped = entry.shippedAt { Fact(DebugText.obsShipped, DebugFormat.instant(shipped)) }
             if let until = entry.relevantUntil { Fact(DebugText.relevantUntil, DebugFormat.instant(until)) }

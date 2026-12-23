@@ -167,6 +167,7 @@ enum Brain {
     struct SentBrief: Decodable, Equatable, Sendable {
         @Tolerant var day = ""
         var sentAt: WireInstant?
+        var conversationId: String?
     }
 
     /// An observation in a brief. `observation` is nil once the gateway has removed it.
@@ -186,6 +187,60 @@ enum Brain {
         let observation: Observation
         @Tolerant var relatedLoops: [RelatedTask] = []
         @Tolerant var decisions: [Decision] = []
+    }
+
+    /// A person or a document a task names. `name` and `title` are nil for one the gateway could not tell.
+    struct Reference: Decodable, Equatable, Sendable {
+        @Tolerant var id = ""
+        var name: String?
+        var title: String?
+    }
+
+    /// A task as the Brain holds it. `deadline` keeps the shape the agent gave it.
+    struct Task: Decodable, Equatable, Sendable {
+        let id: String
+        @Tolerant var state = ""
+        @Tolerant var title = ""
+        @Tolerant var description = ""
+        var deadline: JSONValue?
+        @Tolerant var createdByRun = ""
+        @Tolerant var actors: [Reference] = []
+        @Tolerant var involved: [Reference] = []
+        @Tolerant var docs: [Reference] = []
+        @Tolerant var blockedBy: [String] = []
+        var confidence: Double?
+        var importance: Double?
+        var createdAt: WireInstant?
+        var lastUpdate: WireInstant?
+        var lastDecayCheck: WireInstant?
+        @Tolerant var decayCheckCount = 0
+    }
+
+    struct Workflow: Decodable, Equatable, Sendable {
+        @Tolerant var label = ""
+    }
+
+    /// The run that made something. `workflow` is nil for a run from before runs were recorded.
+    struct Provenance: Decodable, Equatable, Sendable {
+        var workflow: Workflow?
+        var modelId: String?
+    }
+
+    struct TaskDetail: Decodable, Equatable, Sendable {
+        let loop: Task
+        var provenance: Provenance?
+    }
+
+    /// One change of a task, and the run that made it.
+    struct LedgerEntry: Decodable, Equatable, Sendable, Identifiable {
+        let seq: Int
+        @Tolerant var runId = ""
+        var at: WireInstant?
+        @Tolerant var note = ""
+
+        var id: Int {
+            seq
+        }
     }
 }
 
@@ -223,6 +278,30 @@ enum BrainReport {
         @Tolerant var state = ""
         var reason: String?
         var providerOutage: Outage?
+        var mode: String?
+        var settings: BootstrapSettings?
+        @Tolerant var totalEnqueued = 0
+
+        /// The gateway counts a backlog apart from the months. One that organizes knowledge does not.
+        var countsBacklog: Bool {
+            mode != "knowledge"
+        }
+    }
+
+    struct BootstrapSettings: Decodable, Equatable, Sendable {
+        var maxRunsPerDay: Int?
+        var maxRuns: Int?
+    }
+
+    /// How many documents are left to read. `pending` says that none has been counted yet.
+    struct Backlog: Decodable, Equatable, Sendable {
+        @Tolerant var pending = false
+        var remaining: Int?
+        @Tolerant var dateScanPending = 0
+        @Tolerant var dateScanned = 0
+        var computedAt: WireInstant?
+        /// Until then the gateway answers with this same count.
+        var staleAfter: WireInstant?
     }
 
     struct Phase: Decodable, Equatable, Sendable {
@@ -345,12 +424,14 @@ struct CalibrationBin: Decodable, Equatable, Sendable {
     @Tolerant var low = 0.0
     @Tolerant var high = 0.0
     @Tolerant var count = 0
+    var meanConfidence: Double?
     var empiricalCorrectness: Double?
+    var gap: Double?
 
     private enum CodingKeys: String, CodingKey {
         case low = "lo"
         case high = "hi"
         case count = "n"
-        case empiricalCorrectness
+        case meanConfidence, empiricalCorrectness, gap
     }
 }

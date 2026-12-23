@@ -5,7 +5,7 @@
 import SwiftUI
 
 /// The kinds of page the Brain keeps, as the owner reads them.
-private enum PageKind: String, CaseIterable {
+enum PageKind: String, CaseIterable {
     case root, wiki, loop
     case documentNote = "doc_annotation"
     case personNote = "person_annotation"
@@ -30,12 +30,22 @@ private enum PageKind: String, CaseIterable {
     static func route(_ id: String, kind: String? = nil) -> DebugRoute? {
         let source = "source:"
         if id.hasPrefix(source) { return .document(String(id.dropFirst(source.count)), title: nil) }
-        return kind.map { PageKind(rawValue: $0) == nil } == true ? nil : .page(id)
+        guard let kind else { return .page(id) }
+        return PageKind(rawValue: kind).map { $0 == .loop ? .brainTask(id) : .page(id) }
+    }
+
+    /// The states the gateway can narrow this kind by. None for pages, which have no state.
+    var states: [String] {
+        switch self {
+        case .loop: ["active", "resolved", "retired", "open", "snoozed", "done", "dismissed", "decayed", "deleted"]
+        case .observation: ["open", "live", "held", "shipped", "dropped"]
+        default: []
+        }
     }
 }
 
 /// A label and a value that opens something.
-private struct FactLink: View {
+struct FactLink: View {
     let label: String
     let value: String
     let route: DebugRoute?
@@ -54,44 +64,161 @@ private struct FactLink: View {
 struct BrainKnowledgeView: View {
     @Environment(AppStore.self) private var store
     @State var items = DebugPager<Knowledge.Item>()
-    @State private var kind: String?
-    @State private var text = ""
-    @State private var onlyReview = false
+    @State var kind: String?
+    @State var text = ""
+    @State var onlyReview = false
+    @State var status: String?
+    @State var sort = TaskSort.updated
+
+    private var states: [String] {
+        kind.flatMap(PageKind.init(rawValue:))?.states ?? []
+    }
+
+    private var listsTasks: Bool {
+        kind == PageKind.loop.rawValue
+    }
+
+    /// Each kind has states of its own, so the one asked for goes with the kind it was chosen under.
+    private var chosenKind: Binding<String?> {
+        Binding { kind } set: { kind = $0
+            status = nil
+        }
+    }
 
     var body: some View {
         DebugScreen(title: DebugText.knowledge, refresh: { await items.reload(fetch) }, content: {
             Choices(
                 options: [(nil, DebugText.allKinds)] + PageKind.allCases.map { ($0.rawValue, $0.label) },
-                selection: $kind
+                selection: chosenKind
             )
-            Choices(options: [(false, DebugText.allStatuses), (true, DebugText.needsReview)], selection: $onlyReview)
+            if states.isEmpty {
+                Choices(options: [(false, DebugText.allStatuses), (true, DebugText.needsReview)], selection: $onlyReview)
+            } else {
+                Choices(options: [(nil, DebugText.allStatuses)] + states.map { ($0, StateText.label($0)) }, selection: $status)
+            }
+            if listsTasks {
+                Choices(
+                    options: [
+                        (.updated, DebugText.sortUpdated), (.deadline, DebugText.sortDeadline),
+                        (.importance, DebugText.sortImportance),
+                    ],
+                    selection: $sort
+                )
+            }
             FilterField(label: DebugText.searchEntries, text: $text)
             DebugPaged(
                 pager: items,
                 what: "load what the Brain knows",
-                shown: { $0.matching(text, onlyReview: onlyReview) },
+                shown: shown,
                 fetch: fetch,
                 row: row
             )
         })
         .loadOnce(items) { await items.reload(fetch) }
-        .onChange(of: kind) { Task { await items.reload(clear: true, fetch) } }
+        .onChange(of: [kind, status]) { Task { await items.reload(clear: true, fetch) } }
+    }
+
+    private func shown(_ items: [Knowledge.Item]) -> [Knowledge.Item] {
+        // Tasks and observations are narrowed by their state instead.
+        let matching = items.matching(text, onlyReview: onlyReview && states.isEmpty)
+        return listsTasks ? matching.ordered(by: sort) : matching
     }
 
     private func row(_ item: Knowledge.Item) -> some View {
-        DebugLink(route: .page(item.id)) {
+        DebugLink(route: item.route) {
             DebugCard {
                 CardTitle(item.title.filled ?? item.id, chevron: true) {
-                    if KnowledgeText.needsReview(item.validity) { TonePill(DebugText.needsReview, .warn) }
+                    if KnowledgeText.needsReview(item.validity) {
+                        TonePill(DebugText.needsReview, .warn)
+                    } else if item.isRetired {
+                        TonePill(DebugText.statusRetired, .neutral)
+                    } else if let state = item.state {
+                        StateText.pill(state)
+                    }
                 }
                 if let text = item.plainText.filled { Secondary(text).lineLimit(3) }
+                if let deadline = item.deadline { Secondary("\(DebugText.kindDeadline): \(deadline.label)") }
                 Secondary("\(PageKind.label(item.kind)) · \(DebugFormat.instant(item.updatedAt))")
             }
         }
     }
 
     private func fetch(_ cursor: String?) async throws -> DebugListPage<Knowledge.Item> {
-        try await store.debug { try await $0.knowledge(kind: kind, cursor: cursor) }
+        try await store.debug { try await $0.knowledge(kind: kind, status: status, cursor: cursor) }
+    }
+}
+
+extension Knowledge.Item {
+    var isRetired: Bool {
+        libraryType == "retired-loop"
+    }
+
+    fileprivate var route: DebugRoute {
+        if isRetired { return .retiredTask(id) }
+        return switch PageKind(rawValue: kind) {
+        case .loop: .brainTask(id)
+        case .observation: .observation(id)
+        default: .page(id)
+        }
+    }
+}
+
+extension BrainDeadline {
+    var label: String {
+        [due, note].compactMap(\.self).joined(separator: " · ").filled ?? DebugFormat.missing
+    }
+
+    private var due: String? {
+        if kind == "any_time" { return DebugText.deadlineAny }
+        guard let day = day.map(DebugFormat.day) else { return nil }
+        return switch kind {
+        case "by": DebugText.deadlineBy(day)
+        case "on_day": DebugText.deadlineOn(day)
+        case "approximate": DebugText.deadlineAround(day)
+        default: day
+        }
+    }
+}
+
+/// The words for the state of a task or an observation.
+enum StateText {
+    static func label(_ state: String) -> String {
+        switch state {
+        case "active": DebugText.active
+        case "resolved": DebugText.statusResolved
+        case "retired": DebugText.statusRetired
+        case "open": DebugText.obsOpen
+        case "snoozed": DebugText.statusSnoozed
+        case "done": DebugText.statusDone
+        case "dismissed": DebugText.statusDismissed
+        case "decayed": DebugText.statusDecayed
+        case "deleted": DebugText.statusDeleted
+        case "live": DebugText.obsLive
+        case "held": DebugText.obsHeld
+        case "shipped": DebugText.obsShipped
+        case "dropped": DebugText.obsDropped
+        default: DebugFormat.humanized(state)
+        }
+    }
+
+    @MainActor
+    static func pill(_ state: String) -> TonePill {
+        let tone: Tone = switch state {
+        case "open", "live": .active
+        case "held": .warn
+        case "done", "shipped": .good
+        default: .neutral
+        }
+        return TonePill(label(state), tone)
+    }
+}
+
+/// Text as it reads, or exactly as it is kept.
+struct ReadableOrRaw: View {
+    @Binding var raw: Bool
+
+    var body: some View {
+        Choices(options: [(false, DebugText.readable), (true, DebugText.rawText)], selection: $raw)
     }
 }
 
@@ -102,6 +229,7 @@ struct KnowledgePageView: View {
     @State var page = DebugLoader<Knowledge.Node>()
     @State var connections = DebugPager<KnowledgeConnection>()
     @State var history = DebugLoader<[Knowledge.Revision]>()
+    @State var raw = false
 
     var body: some View {
         DebugScreen(title: page.value.map { PageKind.label($0.kind) } ?? DebugText.knowledge, refresh: load) {
@@ -131,7 +259,10 @@ struct KnowledgePageView: View {
     private func content(_ page: Knowledge.Node) -> some View {
         SectionTitle(page.title.filled ?? page.id)
         if KnowledgeText.needsReview(page.validity) { Notice(DebugText.staleBody, tint: Theme.warning) }
-        if let text = KnowledgeText.withoutClaimTags(page.markdown).filled ?? page.plainText.filled {
+        if page.markdown.filled != nil { ReadableOrRaw(raw: $raw) }
+        if raw, let markdown = page.markdown.filled {
+            CodeBlock(markdown)
+        } else if let text = KnowledgeText.withoutClaimTags(page.markdown).filled ?? page.plainText.filled {
             MarkdownView(text: text)
         }
         DebugCard {
@@ -202,7 +333,7 @@ struct BrainObservationsView: View {
     @Environment(AppStore.self) private var store
     @State var items = DebugPager<Brain.Observation>()
     /// Nil shows every state.
-    @State private var state: String? = "open"
+    @State var state: String? = "open"
 
     var body: some View {
         DebugScreen(title: DebugText.observations, refresh: { await items.reload(fetch) }, content: {
@@ -220,7 +351,7 @@ struct BrainObservationsView: View {
             DebugPaged(pager: items, what: "load the observations", fetch: fetch) { observation in
                 DebugLink(route: .observation(observation.id)) {
                     DebugCard {
-                        CardTitle(observation.summary, chevron: true) { observation.pill }
+                        CardTitle(observation.summary, chevron: true) { StateText.pill(observation.state) }
                         Secondary(DebugFormat.instant(observation.createdAt))
                     }
                 }
@@ -232,22 +363,6 @@ struct BrainObservationsView: View {
 
     private func fetch(_ cursor: String?) async throws -> DebugListPage<Brain.Observation> {
         try await store.debug { try await $0.brainObservations(state: state, cursor: cursor) }
-    }
-}
-
-extension Brain.Observation {
-    var pill: TonePill {
-        Self.pill(state)
-    }
-
-    static func pill(_ state: String) -> TonePill {
-        switch state {
-        case "live": TonePill(DebugText.obsLive, .active)
-        case "held": TonePill(DebugText.obsHeld, .warn)
-        case "shipped": TonePill(DebugText.obsShipped, .good)
-        case "dropped": TonePill(DebugText.obsDropped, .neutral)
-        default: TonePill(DebugFormat.humanized(state), .neutral)
-        }
     }
 }
 
@@ -282,7 +397,7 @@ struct BrainObservationView: View {
 
     private func facts(_ observation: Brain.Observation) -> some View {
         DebugCard {
-            CardTitle(observation.summary) { observation.pill }
+            CardTitle(observation.summary) { StateText.pill(observation.state) }
             if let reason = observation.closeReason?.filled { Fact(DebugText.reason, DebugFormat.humanized(reason)) }
             if let why = observation.why?.filled {
                 Secondary(DebugText.why)
@@ -306,9 +421,9 @@ struct BrainObservationView: View {
                 ForEach(tasks, id: \.id) { task in
                     // A task that no longer exists comes back without a title.
                     FactLink(
-                        label: DebugFormat.humanized(task.state ?? ""),
+                        label: StateText.label(task.state ?? ""),
                         value: task.title ?? task.id,
-                        route: task.title == nil ? nil : .task(task.id)
+                        route: task.title == nil ? nil : .brainTask(task.id)
                     )
                 }
             }
@@ -317,131 +432,6 @@ struct BrainObservationView: View {
 
     private func level(_ level: Double, of top: Int) -> String {
         DebugText.ofLimit(DebugFormat.decimal(level), DebugFormat.number(top))
-    }
-}
-
-/// The work of keeping the pages current: what waits, and the batches it was done in.
-struct BrainMaintenanceView: View {
-    private static let tiers = ["immediate", "soon", "routine"]
-    private static let reasons = ["change", "discovery", "review", "root", "upgrade"]
-
-    @Environment(AppStore.self) private var store
-    @State var status = DebugLoader<Knowledge.Status>()
-    @State var batches = DebugPager<Knowledge.Batch>()
-    @State private var tier: String?
-    @State private var reason: String?
-
-    var body: some View {
-        DebugScreen(title: DebugText.maintenance, refresh: load) {
-            if let waiting = status.value?.work.waiting {
-                DebugCard {
-                    CardTitle(DebugText.pendingWork) { BodyText(DebugFormat.number(waiting.reduce(0) { $0 + $1.count })) }
-                    ForEach(Array(waiting.enumerated()), id: \.offset) { _, work in
-                        Fact("\(tierText(work.tier)) · \(reasonText(work.reason))", DebugFormat.number(work.count))
-                    }
-                }
-            }
-            SectionTitle(DebugText.batches)
-            Choices(options: [(nil, DebugText.allTiers)] + Self.tiers.map { ($0, tierText($0)) }, selection: $tier)
-            Choices(options: [(nil, DebugText.allReasons)] + Self.reasons.map { ($0, reasonText($0)) }, selection: $reason)
-            DebugPaged(pager: batches, what: "load the maintenance work", fetch: fetch) { batch in
-                DebugLink(route: .batch(batch.id)) {
-                    DebugCard {
-                        CardTitle(batch.title, chevron: true) { batch.pill }
-                        Secondary("\(tierText(batch.tier)) · \(DebugFormat.instant(batch.finishedAt ?? batch.createdAt))")
-                    }
-                }
-            }
-        }
-        .loadOnce(batches, load)
-        .onChange(of: [tier, reason]) { Task { await batches.reload(clear: true, fetch) } }
-    }
-
-    private func load() async {
-        async let counts: Void = status.load { try await store.debug { try await $0.knowledgeStatus() } }
-        async let list: Void = batches.reload(fetch)
-        _ = await (counts, list)
-    }
-
-    private func fetch(_ cursor: String?) async throws -> DebugListPage<Knowledge.Batch> {
-        try await store.debug { try await $0.knowledgeBatches(tier: tier, reason: reason, cursor: cursor) }
-    }
-}
-
-private func tierText(_ tier: String) -> String {
-    switch tier {
-    case "immediate": DebugText.tierImmediate
-    case "soon": DebugText.tierSoon
-    case "routine": DebugText.tierRoutine
-    default: DebugFormat.humanized(tier)
-    }
-}
-
-private func reasonText(_ reason: String) -> String {
-    switch reason {
-    case "change": DebugText.reasonChange
-    case "discovery": DebugText.reasonDiscovery
-    case "review": DebugText.reasonReview
-    case "root": DebugText.reasonRoot
-    case "upgrade": DebugText.reasonUpgrade
-    default: DebugFormat.humanized(reason)
-    }
-}
-
-extension Knowledge.Batch {
-    fileprivate var title: String {
-        reasons.map(reasonText).joined(separator: ", ").filled ?? id
-    }
-
-    fileprivate var pill: TonePill {
-        switch status {
-        case "completed": TonePill(DebugText.completed, .good)
-        case "failed": TonePill(DebugText.failed, .bad)
-        case "running": TonePill(DebugText.stateRunning, .active)
-        default: TonePill(DebugFormat.humanized(status), .neutral)
-        }
-    }
-}
-
-struct BrainBatchView: View {
-    @Environment(AppStore.self) private var store
-    let id: String
-    @State var batch = DebugLoader<Knowledge.Batch>()
-
-    var body: some View {
-        DebugScreen(title: DebugText.maintenance, refresh: load) {
-            DebugLoaded(load: batch, what: "load this batch", retry: load, content: {
-                if let batch = batch.value { content(batch) }
-            })
-        }
-        .loadOnce(batch, load)
-    }
-
-    private func load() async {
-        await batch.load { try await store.debug { try await $0.knowledgeBatch(id: id) } }
-    }
-
-    @ViewBuilder
-    private func content(_ batch: Knowledge.Batch) -> some View {
-        DebugCard {
-            CardTitle(batch.title) { batch.pill }
-            Fact(DebugText.tier, tierText(batch.tier))
-            Fact(DebugText.created, DebugFormat.instant(batch.createdAt))
-            if let finished = batch.finishedAt { Fact(DebugText.finished, DebugFormat.instant(finished)) }
-            if let run = batch.runId { LinkRow(title: DebugText.runs, route: .run(run)) }
-        }
-        if !batch.frontier.isEmpty {
-            DebugCard {
-                CardTitle(DebugText.items) { BodyText(DebugFormat.number(batch.frontier.count)) }
-                ForEach(batch.frontier, id: \.nodeId) { item in
-                    FactLink(label: DebugFormat.humanized(item.status), value: item.nodeId, route: PageKind.route(item.nodeId))
-                }
-            }
-        }
-        if let decisions = batch.decisions?.items, !decisions.isEmpty {
-            SectionTitle(DebugText.decisions)
-            ForEach(decisions) { DecisionCard(decision: $0) }
-        }
     }
 }
 

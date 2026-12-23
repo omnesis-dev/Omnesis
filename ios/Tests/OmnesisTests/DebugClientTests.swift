@@ -166,9 +166,74 @@ final class DebugClientTests: XCTestCase {
 
     func testBatchesSendTheFiltersThatAreSet() async throws {
         session.respond(#"{"items": [], "pageInfo": {}}"#)
-        _ = try await debug.knowledgeBatches(tier: "soon", reason: nil, cursor: nil)
+        _ = try await debug.knowledgeBatches(status: "active", tier: "soon", reason: nil, cursor: nil)
+        XCTAssertEqual(query("status"), "active")
         XCTAssertEqual(query("tier"), "soon")
         XCTAssertNil(query("reason"))
+    }
+
+    func testATaskReadsItsPartsFromTheirOwnRoutes() async throws {
+        session.respond("""
+        {"loop":{"id":"l 1","title":"Send the crew list","deadline":{"type":"by","date":"2027-01-20"},
+          "actors":[{"id":"p1","name":null}],"docs":[{"id":"d1","title":null}],"blockedBy":["l2"],
+          "createdAt":"2027-01-11T09:00:00.000Z"},"provenance":{"workflow":null}}
+        """)
+        let detail = try await debug.brainTask(id: "l 1")
+        XCTAssertEqual(detail.loop.title, "Send the crew list")
+        XCTAssertNil(detail.loop.actors[0].name)
+        XCTAssertNil(detail.loop.docs[0].title)
+        XCTAssertNil(detail.provenance?.workflow)
+        XCTAssertEqual(path, "/admin/brain/loops/l%201")
+
+        session.respond(#"{"items":[{"seq":3,"runId":"r1","note":"Created"}],"pageInfo":{"nextCursor":"n"}}"#)
+        let ledger = try await debug.brainTaskLedger(id: "l1", cursor: "c")
+        XCTAssertEqual(ledger.items.first?.note, "Created")
+        XCTAssertEqual(path, "/admin/brain/loops/l1/ledger")
+        XCTAssertEqual(query("cursor"), "c")
+        session.respond(#"{"items":[]}"#)
+        _ = try await debug.brainTaskObservations(id: "l1", cursor: nil)
+        XCTAssertEqual(path, "/admin/brain/loops/l1/observations")
+        session.respond(#"{"items":[]}"#)
+        _ = try await debug.brainTaskScheduled(id: "l1", cursor: nil)
+        XCTAssertEqual(path, "/admin/brain/loops/l1/scheduled")
+    }
+
+    func testWaitingWorkIsAskedForByWhatItWaitsFor() async throws {
+        session.respond("""
+        {"items":[{"id":"w1","nodeId":"p1","subjectRef":null,"dueAt":1799830800000,"decisions":{"items":[],"truncated":true}}]}
+        """)
+        var group = Knowledge.Work(tier: "soon", reason: "change", readiness: "derivation")
+        let page = try await debug.pendingWork(group, cursor: nil)
+        XCTAssertNil(page.items[0].subjectRef)
+        XCTAssertTrue(page.items[0].decisions.truncated)
+        XCTAssertEqual(path, "/admin/brain/knowledge/pending-work")
+        XCTAssertEqual(query("readiness"), "derivation")
+        group.readiness = nil
+        session.respond(#"{"items":[]}"#)
+        _ = try await debug.pendingWork(group, cursor: nil)
+        XCTAssertNil(query("readiness"))
+    }
+
+    func testTheBacklogIsReadFromTheLastCountOrTakenAgain() async throws {
+        session.respond(#"{"pending":true}"#)
+        let none = try await debug.bootstrapBacklog(cachedOnly: true)
+        XCTAssertTrue(none.pending)
+        XCTAssertNil(none.remaining)
+        XCTAssertEqual(query("cached"), "1")
+        session.respond(#"{"pending":false,"remaining":12}"#)
+        let count = try await debug.bootstrapBacklog(cachedOnly: false)
+        XCTAssertEqual(count.remaining, 12)
+        XCTAssertNil(query("cached"))
+    }
+
+    func testTheLibraryNarrowsByStatus() async throws {
+        session.respond(#"{"items":[{"id":"retired-loop:l9","libraryType":"retired-loop","validity":null}],"pageInfo":{}}"#)
+        let page = try await debug.knowledge(kind: "loop", status: "retired", cursor: nil)
+        XCTAssertEqual(page.items[0].validity, "")
+        XCTAssertEqual(query("status"), "retired")
+        session.respond(#"{"id":"retired-loop:l9"}"#)
+        _ = try await debug.retiredTask(id: "retired-loop:l9")
+        XCTAssertEqual(path, "/admin/brain/knowledge/library/retired-loop%3Al9")
     }
 
     func testBehavioralNotesReadAsTheTextTheyAre() async throws {

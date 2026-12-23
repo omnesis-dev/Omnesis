@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Queries against the gateway's databases, with results read row by row.
 struct DebugSqlView: View {
-    private enum Sheet: Hashable, Identifiable {
+    enum Sheet: Hashable, Identifiable {
         case tables, history, row(Int)
 
         var id: Self {
@@ -16,9 +16,9 @@ struct DebugSqlView: View {
 
     @Environment(AppStore.self) private var store
     @State var editor: SqlEditor
-    @State private var sheet: Sheet?
-    @State private var naming = false
-    @State private var name = ""
+    @State var sheet: Sheet?
+    @State var naming = false
+    @State var name = ""
     @FocusState private var editing: Bool
 
     var body: some View {

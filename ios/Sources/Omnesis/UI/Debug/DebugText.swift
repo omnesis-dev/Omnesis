@@ -8,6 +8,8 @@ enum DebugText {
     static let active = String(localized: "Active")
     static let activity = String(localized: "Activity")
     static let activitySub = String(localized: "Background jobs and performance")
+    static let actors = String(localized: "Who acts")
+    static let all = String(localized: "All")
     static let allKinds = String(localized: "All kinds")
     static let allReasons = String(localized: "All reasons")
     static let allStatuses = String(localized: "Any status")
@@ -16,10 +18,15 @@ enum DebugText {
     static let attempts = String(localized: "Attempts")
     static let available = String(localized: "Available")
     static let avgMs = String(localized: "Avg ms")
+    static let awaitingContent = String(localized: "Awaiting content")
+    static let awaitingRetry = String(localized: "Awaiting retry")
+    static let awaitingUrgency = String(localized: "Awaiting urgency verdict")
+    static let backlog = String(localized: "Backlog")
     static let batches = String(localized: "Batches")
     static let behavioralNotes = String(localized: "Behavioral notes")
     static let behavioralNotesEmpty = String(localized: "No behavioral notes yet")
     static let behavioralNotesHint = String(localized: "Working preferences and lessons guide future runs.")
+    static let blockedBy = String(localized: "Blocked by")
     static let bootDrained = String(localized: "Everything has been read")
     static let bootOff = String(localized: "Reading is paused")
     static let bootPause = String(localized: "Pause reading")
@@ -35,6 +42,7 @@ enum DebugText {
     static let bootWaiting = String(localized: "Waiting to continue")
     static let brain = String(localized: "Brain")
     static let brainSub = String(localized: "Runs, knowledge, decisions and spend")
+    static let brainTask = String(localized: "Task")
     static let briefNoItems = String(localized: "No items.")
     static let briefWaiting = String(localized: "The ranked items below are waiting to be sent.")
     static let byWork = String(localized: "By kind of work")
@@ -54,13 +62,18 @@ enum DebugText {
     static let claims = String(localized: "Claims")
     static let compiles = String(localized: "Compiles running")
     static let completed = String(localized: "Completed")
+    static let confidence = String(localized: "Confidence")
     static let connections = String(localized: "Connections")
     static let consequence = String(localized: "Consequence")
     static let cpu = String(localized: "CPU (of 1 core)")
     static let created = String(localized: "Created")
+    static let createdByRun = String(localized: "Created by run")
     static let data = String(localized: "Data")
     static let dataSub = String(localized: "Tables, columns and recent rows")
+    static let dateScanned = String(localized: "Date-scanned")
     static let day = String(localized: "Day")
+    static let deadlineAny = String(localized: "Any time")
+    static let decayChecks = String(localized: "Decay checks")
     static let decisionModel = String(localized: "Decision model")
     static let decisions = String(localized: "Decisions")
     static let delete = String(localized: "Delete")
@@ -74,6 +87,7 @@ enum DebugText {
     static let devicePending = String(localized: "Waiting for it to connect")
     static let deviceRunning = String(localized: "Running…")
     static let didNothing = String(localized: "Nothing matched yet")
+    static let documents = String(localized: "Documents")
     static let due = String(localized: "Due")
     static let earliest = String(localized: "Earliest")
     static let engine = String(localized: "Engine")
@@ -93,6 +107,7 @@ enum DebugText {
     static let finished = String(localized: "Finished")
     static let fired = String(localized: "Fired")
     static let firstSweep = String(localized: "first sweep in progress")
+    static let gap = String(localized: "Gap")
     static let gated = String(localized: "Skipped by the decision model")
     static let gatedNote = String(localized: "The decision model judged this not worth a run, so no agent ran.")
     static let gatewaySection = String(localized: "This gateway")
@@ -113,6 +128,7 @@ enum DebugText {
     static let groupMentions = String(localized: "Date mentions")
     static let groupSpanning = String(localized: "Longer periods")
     static let groupTimed = String(localized: "Timed")
+    static let growing = String(localized: "This backlog is still growing.")
     static let health = String(localized: "Health")
     static let healthSub = String(localized: "Checks of the gateway and your other computers")
     static let healthy = String(localized: "Everything looks healthy")
@@ -120,6 +136,7 @@ enum DebugText {
     static let history = String(localized: "History")
     static let historyRead = String(localized: "Reading your history")
     static let historySaved = String(localized: "History & saved")
+    static let importance = String(localized: "Importance")
     static let inFlight = String(localized: "In-flight")
     static let ingest = String(localized: "Ingest (last 14 days)")
     static let inputUnavailable = String(localized: "The question was not kept.")
@@ -127,6 +144,7 @@ enum DebugText {
     static let insertHint = String(localized: "Tap a table or a column to add its name to the query.")
     static let interest = String(localized: "What interests you")
     static let interested = String(localized: "Interested")
+    static let involved = String(localized: "Involved")
     static let items = String(localized: "Items")
     static let jobs = String(localized: "Jobs")
     static let journalEvents = String(localized: "Events kept")
@@ -149,6 +167,7 @@ enum DebugText {
     static let kindVisit = String(localized: "Visit")
     static let kindWiki = String(localized: "Pages")
     static let knowledge = String(localized: "Knowledge")
+    static let lastDecayCheck = String(localized: "Last decay check")
     static let lastEvaluated = String(localized: "Last evaluated")
     static let lastTick = String(localized: "Last tick")
     static let latest = String(localized: "Latest")
@@ -157,13 +176,17 @@ enum DebugText {
     static let loadMore = String(localized: "Load more")
     static let lookup = String(localized: "Try a subject")
     static let lookupHint = String(localized: "See what the Brain would compare a suggestion about this with.")
+    static let loopLedger = String(localized: "Ledger")
+    static let loopScheduled = String(localized: "Scheduled checks")
     static let maintenance = String(localized: "Maintenance")
+    static let meanStated = String(localized: "Mean stated")
     static let measure = String(localized: "Count what is left")
     static let mentionsHidden = String(localized: "Dates in mail judged not worth recording are hidden.")
     static let mentionsHint = String(localized: "Dates found in document text; they may not describe an event or an obligation.")
     static let model = String(localized: "Model")
     static let month = String(localized: "Month")
     static let monthsTitle = String(localized: "Your history, month by month")
+    static let moreChecks = String(localized: "Additional recorded checks are not shown.")
     static let morningBrief = String(localized: "Morning brief")
     static let na = String(localized: "N/A")
     static let needsReview = String(localized: "Needs review")
@@ -174,7 +197,11 @@ enum DebugText {
     static let noComputers = String(localized: "No other computer can run a check.")
     static let noConnections = String(localized: "No connections recorded")
     static let noJobs = String(localized: "No background jobs registered.")
+    static let noJudgement =
+        String(localized: "No recorded judgement is associated with this work. This does not establish that a gate was bypassed.")
+    static let noLedger = String(localized: "No ledger entries.")
     static let noLimit = String(localized: "No daily limit")
+    static let noLoopObservations = String(localized: "No observations relate to this task.")
     static let noMatch = String(localized: "Nothing similar is recorded.")
     static let noRecent = String(localized: "Run a query to build history")
     static let noRequests = String(localized: "No requests recorded in this window.")
@@ -186,8 +213,10 @@ enum DebugText {
     static let noTranscript = String(localized: "No transcript was kept for this run.")
     static let noWatches = String(localized: "No watches yet")
     static let noWouldPush = String(localized: "No observation would have pushed.")
+    static let noneQueued = String(localized: "None queued.")
     static let notInterested = String(localized: "Not interested")
     static let notMeasured = String(localized: "Not measured yet.")
+    static let notSet = String(localized: "Not set")
     static let nothing = String(localized: "Nothing here yet")
     static let obsDropped = String(localized: "Dropped")
     static let obsHeld = String(localized: "Held")
@@ -195,9 +224,12 @@ enum DebugText {
     static let obsOpen = String(localized: "Open")
     static let obsShipped = String(localized: "Shipped")
     static let observations = String(localized: "Observations")
+    static let observed = String(localized: "Observed outcome")
     static let offerAgain = String(localized: "Offer again")
+    static let openConversation = String(localized: "Open the conversation")
     static let openDocument = String(localized: "Open document")
     static let openInSql = String(localized: "Open in SQL")
+    static let openInTasks = String(localized: "Open in Tasks")
     static let openLoops = String(localized: "Open tasks")
     static let openObservations = String(localized: "Open observations")
     static let openPerson = String(localized: "Open person")
@@ -214,6 +246,7 @@ enum DebugText {
     static let partialMetrics = String(localized: "Scheduler snapshot unavailable.")
     static let pass = String(localized: "Pass")
     static let paused = String(localized: "Paused")
+    static let pendingEmpty = String(localized: "No inputs remain in this pending group.")
     static let pendingWork = String(localized: "Waiting work")
     static let performance = String(localized: "Performance")
     static let person = String(localized: "Person")
@@ -225,6 +258,7 @@ enum DebugText {
     static let previous = String(localized: "Previous period")
     static let primaryKey = String(localized: "Primary key")
     static let processHealth = String(localized: "Process health")
+    static let processing = String(localized: "Processing document")
     static let progress = String(localized: "Progress")
     static let prompt = String(localized: "Prompt")
     static let query = String(localized: "Query")
@@ -233,6 +267,9 @@ enum DebugText {
     static let queryTimeout = String(localized: "The query took too long and was stopped.")
     static let queued = String(localized: "Queued")
     static let raw = String(localized: "Raw JSON")
+    static let rawText = String(localized: "Raw text")
+    static let readPage = String(localized: "Read synthesis and claim evidence")
+    static let readable = String(localized: "Readable")
     static let reason = String(localized: "Reason")
     static let reasonChange = String(localized: "Evidence changed")
     static let reasonDiscovery = String(localized: "New evidence")
@@ -243,6 +280,7 @@ enum DebugText {
     static let recentRows = String(localized: "Recent rows")
     static let recentRuns = String(localized: "Recent runs")
     static let record = String(localized: "Record")
+    static let recurrences = String(localized: "Recurrences")
     static let refsFrom = String(localized: "References from this page")
     static let refsTo = String(localized: "References to this page")
     static let rejected = String(localized: "Not supported")
@@ -254,6 +292,7 @@ enum DebugText {
     static let remaining = String(localized: "Still to read")
     static let request = String(localized: "What you asked for")
     static let results = String(localized: "Results")
+    static let retiredNote = String(localized: "Retained history of a removed outcome; this is not an active obligation.")
     static let retrying = String(localized: "Retrying")
     static let routes = String(localized: "Slowest requests")
     static let rows = String(localized: "Rows")
@@ -264,10 +303,12 @@ enum DebugText {
     static let running = String(localized: "Running…")
     static let runningChecks = String(localized: "Running diagnostics…")
     static let runs = String(localized: "Runs")
+    static let samples = String(localized: "Samples")
     static let save = String(localized: "Save")
     static let saveCurrent = String(localized: "Save current")
     static let saveQuery = String(localized: "Save query")
     static let saved = String(localized: "Saved")
+    static let scanCaughtUp = String(localized: "The scan has caught up")
     static let scheduled = String(localized: "Scheduled")
     static let schema = String(localized: "Schema")
     static let score = String(localized: "Score")
@@ -276,6 +317,9 @@ enum DebugText {
     static let shareCsv = String(localized: "Share as CSV")
     static let shareJson = String(localized: "Share as JSON")
     static let signals = String(localized: "Signals")
+    static let sortDeadline = String(localized: "Soonest deadline")
+    static let sortImportance = String(localized: "Highest importance")
+    static let sortUpdated = String(localized: "Recently updated")
     static let source = String(localized: "Source")
     static let spend = String(localized: "Spend and budget")
     static let sql = String(localized: "SQL")
@@ -289,6 +333,13 @@ enum DebugText {
     static let stateIdle = String(localized: "Idle")
     static let stateRunning = String(localized: "Running")
     static let status = String(localized: "Status")
+    static let statusDecayed = String(localized: "Decayed")
+    static let statusDeleted = String(localized: "Deleted")
+    static let statusDismissed = String(localized: "Dismissed")
+    static let statusDone = String(localized: "Done")
+    static let statusResolved = String(localized: "Resolved")
+    static let statusRetired = String(localized: "Retired")
+    static let statusSnoozed = String(localized: "Snoozed")
     static let steps = String(localized: "Steps")
     static let stopped = String(localized: "Stopped")
     static let storeAnalytics = String(localized: "Analytics (DuckDB)")
@@ -381,6 +432,26 @@ extension DebugText {
         String(localized: "Coverage: \(value)")
     }
 
+    static func deadlineAround(_ value: String) -> String {
+        String(localized: "Around \(value)")
+    }
+
+    static func deadlineBy(_ value: String) -> String {
+        String(localized: "By \(value)")
+    }
+
+    static func deadlineOn(_ value: String) -> String {
+        String(localized: "On \(value)")
+    }
+
+    static func eligible(_ value: String) -> String {
+        String(localized: "Eligible \(value)")
+    }
+
+    static func etaPace(_ first: String, _ second: String) -> String {
+        String(localized: "~\(first) at \(second)/day")
+    }
+
     static func eventN(_ value: String) -> String {
         String(localized: "event \(value)")
     }
@@ -441,6 +512,10 @@ extension DebugText {
         String(localized: "\(first) of \(second) read")
     }
 
+    static func recountAvailable(_ value: String) -> String {
+        String(localized: "Recount available \(value)")
+    }
+
     static func revisionN(_ value: String) -> String {
         String(localized: "Revision \(value)")
     }
@@ -455,6 +530,14 @@ extension DebugText {
 
     static func rowsMs(_ first: String, _ second: String) -> String {
         String(localized: "Rows: \(first) · \(second) ms")
+    }
+
+    static func scanGrowing(_ value: String) -> String {
+        String(localized: """
+        \(value) documents have not been scanned for dates yet. A document with no extracted dates cannot \
+        qualify, so it is not counted here — as the scan finishes, more documents enter the backlog. A \
+        falling number now is not progress.
+        """)
     }
 
     static func tokensInOut(_ first: String, _ second: String) -> String {

@@ -9,7 +9,7 @@ struct DebugHealthView: View {
     @Environment(AppStore.self) private var store
     @State var doctor = DebugLoader<DoctorReport>()
     @State var fleet = DebugLoader<[DeviceDoctorEntry]>()
-    @State private var asking = DebugAction()
+    @State var asking = DebugAction()
     var previewOwnerActions: Bool?
 
     private var ownerActions: Bool {

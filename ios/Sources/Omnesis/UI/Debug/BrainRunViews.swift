@@ -57,10 +57,10 @@ struct BrainOverviewView: View {
         }
     }
 
-    @ViewBuilder
     private func runs(_ title: String, _ runs: [Brain.Run]) -> some View {
-        SectionTitle(title)
-        ForEach(runs) { BrainRunCard(run: $0, kinds: kinds) }
+        TitledList(title) {
+            ForEach(runs) { BrainRunCard(run: $0, kinds: kinds) }
+        }
     }
 }
 
@@ -122,8 +122,8 @@ struct BrainRunsView: View {
     @Environment(AppStore.self) private var store
     @State var runs = DebugPager<Brain.Run>()
     @State var kinds: [Brain.RunKind] = []
-    @State private var kind: String?
-    @State private var status: String?
+    @State var kind: String?
+    @State var status: String?
 
     var body: some View {
         DebugScreen(title: DebugText.runs, refresh: { await runs.reload(fetch) }, content: {
@@ -181,22 +181,24 @@ struct BrainRunView: View {
     @ViewBuilder
     private func content(_ detail: Brain.RunDetail) -> some View {
         facts(detail.run)
-        SectionTitle(DebugText.transcript)
-        if detail.transcripts.isEmpty {
-            EmptyNote(detail.run.gateVerdict == "skip" ? DebugText.gatedNote : DebugText.noTranscript)
-        }
-        ForEach(detail.transcripts, id: \.fileName) { transcript in
-            DebugLink(route: .transcript(transcript.fileName)) {
-                DebugCard {
-                    CardTitle(DebugText.transcriptAttemptN(DebugFormat.number(transcript.attempt)), chevron: true)
-                    Secondary(DebugFormat.instant(transcript.finishedAt))
+        TitledList(DebugText.transcript) {
+            if detail.transcripts.isEmpty {
+                EmptyNote(detail.run.gateVerdict == "skip" ? DebugText.gatedNote : DebugText.noTranscript)
+            }
+            ForEach(detail.transcripts, id: \.fileName) { transcript in
+                DebugLink(route: .transcript(transcript.fileName)) {
+                    DebugCard {
+                        CardTitle(DebugText.transcriptAttemptN(DebugFormat.number(transcript.attempt)), chevron: true)
+                        Secondary(DebugFormat.instant(transcript.finishedAt))
+                    }
                 }
             }
         }
         if !detail.decisions.isEmpty || !detail.knowledgeDecisions.isEmpty {
-            SectionTitle(DebugText.decisions)
-            ForEach(detail.decisions) { decision in DebugCard { DecisionBody(decision: decision) } }
-            ForEach(detail.knowledgeDecisions) { DecisionCard(decision: $0) }
+            TitledList(DebugText.decisions) {
+                ForEach(detail.decisions) { decision in DebugCard { DecisionBody(decision: decision) } }
+                ForEach(detail.knowledgeDecisions) { DecisionCard(decision: $0) }
+            }
         }
     }
 

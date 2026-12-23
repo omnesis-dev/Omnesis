@@ -129,6 +129,7 @@ struct FilterField: View {
 struct DebugPaged<Item: Decodable & Equatable & Sendable & Identifiable, Row: View>: View {
     let pager: DebugPager<Item>
     let what: String
+    var empty = DebugText.nothing
     /// Keeps the items that match what the reader filtered on.
     var shown: ([Item]) -> [Item] = { $0 }
     let fetch: (_ cursor: String?) async throws -> DebugListPage<Item>
@@ -137,7 +138,7 @@ struct DebugPaged<Item: Decodable & Equatable & Sendable & Identifiable, Row: Vi
     var body: some View {
         DebugLoaded(load: pager, what: what, retry: { await pager.reload(fetch) }, content: {
             let items = shown(pager.items)
-            if items.isEmpty { EmptyNote(DebugText.nothing) }
+            if items.isEmpty { EmptyNote(empty) }
             ForEach(items) { row($0) }
             LoadMoreButton(pager: pager, fetch: fetch)
         })
@@ -213,6 +214,25 @@ struct EmptyNote: View {
             .foregroundStyle(Theme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, Theme.Spacing.lg)
+    }
+}
+
+/// A titled list on a screen that shows several. The screen's lazy column draws one row per identity,
+/// so two lists that name the same things have to be separate children of it.
+struct TitledList<Content: View>: View {
+    let title: String
+    let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            SectionTitle(title)
+            content
+        }
     }
 }
 

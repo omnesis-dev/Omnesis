@@ -109,15 +109,87 @@ extension [Knowledge.Work] {
     /// The work that has not been done yet, most pressing first.
     var waiting: [Knowledge.Work] {
         let order = ["immediate", "soon", "routine"]
-        let pending = filter { $0.status == "pending" && $0.count >= 1 }
-        return Dictionary(grouping: pending) { [$0.tier, $0.reason] }
-            .map { key, same in
-                Knowledge.Work(status: "pending", tier: key[0], reason: key[1], count: same.reduce(0) { $0 + $1.count })
-            }
-            .sorted {
-                let ranks = (order.firstIndex(of: $0.tier) ?? order.count, order.firstIndex(of: $1.tier) ?? order.count)
-                return ranks.0 == ranks.1 ? $0.reason < $1.reason : ranks.0 < ranks.1
-            }
+        func rank(_ work: Knowledge.Work) -> [String] {
+            ["\(order.firstIndex(of: work.tier) ?? order.count)", work.reason, work.readiness ?? ""]
+        }
+        return filter { $0.status == "pending" && $0.count >= 1 }.sorted { rank($0).lexicographicallyPrecedes(rank($1)) }
+    }
+}
+
+/// When a task is due: how firmly (`kind`), the day if there is one, and what the agent noted about it.
+struct BrainDeadline: Equatable {
+    var kind = ""
+    var day: Date?
+    var note: String?
+
+    init(kind: String = "", day: Date? = nil, note: String? = nil) {
+        self.kind = kind
+        self.day = day
+        self.note = note
+    }
+
+    /// Reads the deadline of a task, which is a date or an object around one. Nil when it has none.
+    init?(_ value: JSONValue?) {
+        let written: String?
+        switch value {
+        case .string(let text)?: written = text
+        case .object(let fields)?: written = (fields["date"] ?? fields["at"] ?? fields["end"])?.text
+        default: return nil
+        }
+        kind = (value?["type"] ?? value?["kind"])?.text ?? ""
+        // The day a time falls on is how it starts, whether or not a time follows.
+        day = written.flatMap { DebugFormat.plainDate(String($0.prefix(10)), parts: 3) }
+        note = value?["note"]?.text?.filled
+    }
+}
+
+extension Knowledge.Item {
+    /// Where a task or an observation of the library stands. Pages have no state.
+    var state: String? {
+        canonicalFields?["state"]?.text
+    }
+
+    var importance: Double? {
+        number("importance")
+    }
+
+    var deadline: BrainDeadline? {
+        BrainDeadline(canonicalFields?["deadline"])
+    }
+
+    func number(_ name: String) -> Double? {
+        switch canonicalFields?[name] {
+        case .int(let value)?: Double(value)
+        case .double(let value)?: value
+        default: nil
+        }
+    }
+
+    func instant(_ name: String) -> WireInstant? {
+        number(name).map { WireInstant(Date(timeIntervalSince1970: $0 / 1000)) }
+    }
+}
+
+/// How the tasks of the library are ordered.
+enum TaskSort {
+    case updated, deadline, importance
+}
+
+extension BrainReport.Bootstrap {
+    /// Days until `remaining` documents are read at the pace the owner allows. Nil when nothing is
+    /// being read or about to be, and the pace would promise what will not happen.
+    func daysToRead(_ remaining: Int) -> Int? {
+        guard ["running", "unstarted"].contains(state), let perDay = settings?.maxRunsPerDay, perDay > 0 else { return nil }
+        let allowed = settings?.maxRuns.map { max($0 - totalEnqueued, 0) } ?? remaining
+        let left = min(remaining, allowed)
+        return left > 0 ? (left + perDay - 1) / perDay : nil
+    }
+}
+
+extension BrainReport.Backlog {
+    /// Whether counting again now would give another count than this one.
+    func canRecount(now: Date) -> Bool {
+        staleAfter?.date.map { $0 <= now } ?? true
     }
 }
 
@@ -157,6 +229,14 @@ extension [BrainReport.SpendRow] {
 }
 
 extension [Knowledge.Item] {
+    func ordered(by sort: TaskSort) -> [Knowledge.Item] {
+        switch sort {
+        case .updated: sorted { ($0.updatedAt?.date ?? .distantPast) > ($1.updatedAt?.date ?? .distantPast) }
+        case .deadline: sorted { ($0.deadline?.day ?? .distantFuture) < ($1.deadline?.day ?? .distantFuture) }
+        case .importance: sorted { ($0.importance ?? 0) > ($1.importance ?? 0) }
+        }
+    }
+
     /// The pages whose title or text contains `text`, and only those waiting for a review when `onlyReview`.
     func matching(_ text: String, onlyReview: Bool) -> [Knowledge.Item] {
         let wanted = text.filled

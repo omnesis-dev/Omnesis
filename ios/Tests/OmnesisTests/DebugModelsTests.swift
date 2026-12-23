@@ -117,11 +117,62 @@ final class DebugModelsTests: XCTestCase {
             Knowledge.Work(status: "pending", tier: "routine", reason: "review", count: 4),
             Knowledge.Work(status: "completed", tier: "immediate", reason: "change", count: 9),
             Knowledge.Work(status: "pending", tier: "immediate", reason: "change", count: 1),
-            Knowledge.Work(status: "pending", tier: "immediate", reason: "change", count: 2),
+            Knowledge.Work(status: "pending", tier: "immediate", reason: "change", count: 2, readiness: "derivation"),
             Knowledge.Work(status: "pending", tier: "someday", reason: "review", count: 5),
         ].waiting
-        XCTAssertEqual(work.map(\.tier), ["immediate", "routine", "someday"])
-        XCTAssertEqual(work.map(\.count), [3, 4, 5])
+        XCTAssertEqual(work.map(\.tier), ["immediate", "immediate", "routine", "someday"])
+        XCTAssertEqual(work.map(\.count), [1, 2, 4, 5])
+    }
+
+    func testADeadlineReadsHoweverTheAgentWroteIt() {
+        let day = DebugFormat.plainDate("2027-01-20", parts: 3)
+        XCTAssertEqual(BrainDeadline(.string("2027-01-20")), BrainDeadline(day: day))
+        XCTAssertEqual(
+            BrainDeadline(.object(["type": .string("by"), "at": .string("2027-01-20T09:00:00.000Z"), "note": .string("early")])),
+            BrainDeadline(kind: "by", day: day, note: "early")
+        )
+        XCTAssertEqual(BrainDeadline(.object(["kind": .string("any_time"), "note": .string(" ")])), BrainDeadline(kind: "any_time"))
+        XCTAssertEqual(BrainDeadline(.object(["type": .string("by"), "date": .string("soon")])), BrainDeadline(kind: "by"))
+        XCTAssertNil(BrainDeadline(.null))
+        XCTAssertNil(BrainDeadline(nil))
+    }
+
+    func testTasksAreOrderedByWhatTheReaderAsksFor() {
+        func task(_ id: String, _ updated: Double, _ fields: [String: JSONValue]) -> Knowledge.Item {
+            Knowledge.Item(id: id, updatedAt: WireInstant(Date(timeIntervalSince1970: updated)), canonicalFields: .object(fields))
+        }
+        let tasks = [
+            task("a", 1, ["importance": .double(0.9)]),
+            task("b", 3, ["deadline": .string("2027-02-01"), "importance": .double(0.2)]),
+            task("c", 2, ["deadline": .object(["type": .string("by"), "date": .string("2027-01-20")])]),
+        ]
+        XCTAssertEqual(tasks.ordered(by: .updated).map(\.id), ["b", "c", "a"])
+        XCTAssertEqual(tasks.ordered(by: .deadline).map(\.id), ["c", "b", "a"])
+        XCTAssertEqual(tasks.ordered(by: .importance).map(\.id), ["a", "b", "c"])
+    }
+
+    func testThePaceIsStatedOnlyWhileReadingGoesOn() {
+        var reading = BrainReport.Bootstrap(
+            state: "running",
+            settings: BrainReport.BootstrapSettings(maxRunsPerDay: 200, maxRuns: 5000),
+            totalEnqueued: 4500
+        )
+        XCTAssertEqual(reading.daysToRead(201), 2)
+        // The runs still allowed end the reading before the documents do.
+        XCTAssertEqual(reading.daysToRead(9000), 3)
+        XCTAssertNil(reading.daysToRead(0))
+        reading.state = "off"
+        XCTAssertNil(reading.daysToRead(201))
+        XCTAssertTrue(reading.countsBacklog)
+        reading.mode = "knowledge"
+        XCTAssertFalse(reading.countsBacklog)
+    }
+
+    func testACountIsTakenAgainOnceItIsStale() {
+        let now = Date(timeIntervalSince1970: 1000)
+        XCTAssertTrue(BrainReport.Backlog().canRecount(now: now))
+        XCTAssertTrue(BrainReport.Backlog(staleAfter: WireInstant(now)).canRecount(now: now))
+        XCTAssertFalse(BrainReport.Backlog(staleAfter: WireInstant(now + 1)).canRecount(now: now))
     }
 
     func testPagesNarrowByTextAndByReview() {

@@ -160,6 +160,11 @@ struct DebugClient: Sendable {
         try await brain(["bootstrap", "timeline"], ["cached": cachedOnly ? "1" : nil])
     }
 
+    /// Like `bootstrapTimeline`, for the count of a gateway that `countsBacklog`.
+    func bootstrapBacklog(cachedOnly: Bool) async throws -> BrainReport.Backlog {
+        try await brain(["bootstrap", "backlog"], ["cached": cachedOnly ? "1" : nil])
+    }
+
     /// Records the owner's decision to have their history read.
     func startBootstrap() async throws {
         _ = try await admin.dispatch(method: "POST", path: "/admin/brain/bootstrap/start", body: Data("{}".utf8))
@@ -182,8 +187,34 @@ struct DebugClient: Sendable {
 
     // MARK: - Knowledge
 
-    func knowledge(kind: String?, cursor: String?) async throws -> DebugListPage<Knowledge.Item> {
-        try await brain(["knowledge", "library"], ["kind": kind, "limit": Self.pageLimit, "cursor": cursor])
+    func brainTask(id: String) async throws -> Brain.TaskDetail {
+        try await brain(["loops", id], ["includeChildren": "0"])
+    }
+
+    func brainTaskObservations(id: String, cursor: String?) async throws -> DebugListPage<Brain.Observation> {
+        try await brain(["loops", id, "observations"], ["cursor": cursor])
+    }
+
+    /// The runs waiting to look at this task again.
+    func brainTaskScheduled(id: String, cursor: String?) async throws -> DebugListPage<Brain.Run> {
+        try await brain(["loops", id, "scheduled"], ["cursor": cursor])
+    }
+
+    func brainTaskLedger(id: String, cursor: String?) async throws -> DebugListPage<Brain.LedgerEntry> {
+        try await brain(["loops", id, "ledger"], ["cursor": cursor])
+    }
+
+    /// `status` narrows tasks and observations; the gateway refuses it for any other kind.
+    func knowledge(kind: String?, status: String?, cursor: String?) async throws -> DebugListPage<Knowledge.Item> {
+        try await brain(
+            ["knowledge", "library"],
+            ["kind": kind, "status": status, "limit": Self.pageLimit, "cursor": cursor]
+        )
+    }
+
+    /// A task that was retired, by its id in the library.
+    func retiredTask(id: String) async throws -> Knowledge.Item {
+        try await brain(["knowledge", "library", id])
     }
 
     func knowledgeNode(id: String) async throws -> Knowledge.Node {
@@ -203,10 +234,24 @@ struct DebugClient: Sendable {
         try await brain(["knowledge", "status"])
     }
 
-    func knowledgeBatches(tier: String?, reason: String?, cursor: String?) async throws -> DebugListPage<Knowledge.Batch> {
+    /// The work waiting in one group, as `Knowledge.Status` lists it.
+    func pendingWork(_ group: Knowledge.Work, cursor: String?) async throws -> DebugListPage<Knowledge.Pending> {
+        try await brain(
+            ["knowledge", "pending-work"],
+            ["tier": group.tier, "reason": group.reason, "readiness": group.readiness, "cursor": cursor]
+        )
+    }
+
+    func knowledgeBatches(
+        status: String,
+        tier: String?,
+        reason: String?,
+        cursor: String?
+    ) async throws
+        -> DebugListPage<Knowledge.Batch> {
         try await brain(
             ["knowledge", "batches"],
-            ["status": "all", "tier": tier, "reason": reason, "limit": Self.pageLimit, "cursor": cursor]
+            ["status": status, "tier": tier, "reason": reason, "limit": Self.pageLimit, "cursor": cursor]
         )
     }
 

@@ -5,13 +5,16 @@ import Foundation
 
 /// The pages the Brain keeps about the owner's life, and the work of keeping them current.
 enum Knowledge {
+    /// A page of the library. Its `canonicalFields` differ by kind, so they are read by name.
     struct Item: Decodable, Equatable, Sendable, Identifiable {
         let id: String
         @Tolerant var kind = ""
+        @Tolerant var libraryType = ""
         @Tolerant var title = ""
         @Tolerant var plainText = ""
         var updatedAt: WireInstant?
         @Tolerant var validity = ""
+        var canonicalFields: JSONValue?
     }
 
     struct Claim: Decodable, Equatable, Sendable {
@@ -43,11 +46,28 @@ enum Knowledge {
         var createdAt: WireInstant?
     }
 
-    struct Work: Decodable, Equatable, Sendable {
+    struct Work: Decodable, Hashable, Sendable {
         @Tolerant var status = ""
         @Tolerant var tier = ""
         @Tolerant var reason = ""
         @Tolerant var count = 0
+        /// What the work waits for. Nil when it only waits for its time.
+        var readiness: String?
+        var nextDueAt: WireInstant?
+    }
+
+    struct Decisions: Decodable, Equatable, Sendable, WireEmpty {
+        @Tolerant var items: [Brain.Decision] = []
+        @Tolerant var truncated = false
+    }
+
+    /// One input waiting to be put into a maintenance batch, with what was decided about it.
+    struct Pending: Decodable, Equatable, Sendable, Identifiable {
+        let id: String
+        @Tolerant var nodeId = ""
+        var subjectRef: Brain.Subject?
+        var dueAt: WireInstant?
+        @Tolerant var decisions = Decisions()
     }
 
     struct Status: Decodable, Equatable, Sendable {
@@ -68,7 +88,7 @@ enum Knowledge {
         var finishedAt: WireInstant?
         @Tolerant var reasons: [String] = []
         @Tolerant var frontier: [Frontier] = []
-        var decisions: DebugListPage<Brain.Decision>?
+        @Tolerant var decisions = Decisions()
     }
 }
 
