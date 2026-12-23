@@ -48,10 +48,6 @@ struct DesktopUpdatesView: View {
             }
             // The library shows bridge failures in its shared banner. Standalone setup has no banner.
             if !store.state.canOpenLibrary, let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
-            if store.state.mode == "home", store.update?.recovery != .snapshot {
-                Text("To keep a copy of your library, make a backup before updating. Once the new version starts, you can’t switch back.")
-                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-            }
         }
         .onAppear { if loadStatus, !store.busy { refresh() } }
         .onChange(of: store.update, initial: true) {
