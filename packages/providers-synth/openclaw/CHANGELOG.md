@@ -1,5 +1,15 @@
 # @omnesis/provider-openclaw-synth
 
+## 0.10.4
+
+### Patch Changes
+
+- @omnesis/core@0.10.4
+  - @omnesis/providers-synth-common@0.10.4
+  - @omnesis/provider-openclaw@0.10.4
+  - @omnesis/source-sdk@0.10.4
+  - @omnesis/types@0.10.4
+
 ## 0.10.3
 
 ### Patch Changes
