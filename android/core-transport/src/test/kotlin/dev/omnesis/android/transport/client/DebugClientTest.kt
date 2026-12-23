@@ -156,9 +156,64 @@ class DebugClientTest {
 
     @Test
     fun batchesSendTheFiltersThatAreSet() {
-        val (_, request) = answer("""{"items":[],"pageInfo":{}}""") { knowledgeBatches("soon", null, null) }
+        val (_, request) = answer("""{"items":[],"pageInfo":{}}""") { knowledgeBatches("active", "soon", null, null) }
+        assertEquals("active", request.query("status"))
         assertEquals("soon", request.query("tier"))
         assertNull(request.query("reason"))
+    }
+
+    @Test
+    fun aTaskReadsItsPartsFromTheirOwnRoutes() {
+        val (detail, request) = answer(
+            """{"loop":{"id":"l 1","title":"Send the crew list","deadline":{"type":"by","date":"2027-01-20"},"actors":[{"id":"p1","name":null}],
+                "docs":[{"id":"d1","title":null}],"blockedBy":["l2"],"createdAt":"2027-01-11T09:00:00.000Z"},"provenance":{"workflow":null}}""",
+        ) { brainTask("l 1") }
+        assertEquals("Send the crew list", detail.loop.title)
+        assertNull(detail.loop.actors.single().name)
+        assertNull(detail.loop.docs.single().title)
+        assertNull(detail.provenance?.workflow)
+        assertEquals("/admin/brain/loops/l%201", request.requestUrl?.encodedPath)
+
+        val page = """{"items":[{"id":"x","seq":3,"runId":"r1","note":"Created","summary":"Deposit due"}],"pageInfo":{"nextCursor":"n"}}"""
+        val (ledger, ledgerRequest) = answer(page) { brainTaskLedger("l1", "c") }
+        assertEquals("Created", ledger.items.single().note)
+        assertEquals("/admin/brain/loops/l1/ledger", ledgerRequest.requestUrl?.encodedPath)
+        assertEquals("c", ledgerRequest.query("cursor"))
+        assertEquals("/admin/brain/loops/l1/observations", answer(page) { brainTaskObservations("l1", null) }.second.requestUrl?.encodedPath)
+        assertEquals("/admin/brain/loops/l1/scheduled", answer(page) { brainTaskScheduled("l1", null) }.second.requestUrl?.encodedPath)
+    }
+
+    @Test
+    fun waitingWorkIsAskedForByWhatItWaitsFor() {
+        val (page, request) = answer(
+            """{"items":[{"id":"w1","nodeId":"p1","subjectRef":null,"dueAt":1799830800000,"decisions":{"items":[],"truncated":true}}],"nextCursor":"n"}""",
+        ) { pendingWork("soon", "change", "derivation", null) }
+        assertNull(page.items.single().subjectRef)
+        assertTrue(page.items.single().decisions.truncated)
+        assertEquals("/admin/brain/knowledge/pending-work", request.requestUrl?.encodedPath)
+        assertEquals("derivation", request.query("readiness"))
+        assertNull(answer("""{"items":[]}""") { pendingWork("soon", "change", null, null) }.second.query("readiness"))
+    }
+
+    @Test
+    fun theBacklogIsReadFromTheLastCountOrTakenAgain() {
+        val (none, cached) = answer("""{"pending":true}""") { bootstrapBacklog(cachedOnly = true) }
+        assertTrue(none.pending)
+        assertNull(none.remaining)
+        assertEquals("1", cached.query("cached"))
+        val (count, again) = answer("""{"pending":false,"remaining":12,"computedAt":"2027-01-13T08:00:00.000Z"}""") { bootstrapBacklog(cachedOnly = false) }
+        assertEquals(12L, count.remaining)
+        assertNull(again.query("cached"))
+    }
+
+    @Test
+    fun theLibraryNarrowsByStatus() {
+        val (page, request) = answer("""{"items":[{"id":"retired-loop:l9","libraryType":"retired-loop","validity":null}],"pageInfo":{}}""") {
+            knowledge("loop", "retired", null)
+        }
+        assertEquals("", page.items.single().validity)
+        assertEquals("retired", request.query("status"))
+        assertEquals("/admin/brain/knowledge/library/retired-loop%3Al9", answer("""{"id":"retired-loop:l9"}""") { retiredTask("retired-loop:l9") }.second.requestUrl?.encodedPath?.replace("retired-loop:", "retired-loop%3A"))
     }
 
     @Test

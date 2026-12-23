@@ -3,6 +3,9 @@
 
 package dev.omnesis.android.ui.debug
 
+import dev.omnesis.android.transport.dto.debug.BootstrapBacklog
+import dev.omnesis.android.transport.dto.debug.BootstrapSettings
+import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BrainRun
 import dev.omnesis.android.transport.dto.debug.DebugWatch
 import dev.omnesis.android.transport.dto.debug.DocumentGraph
@@ -14,6 +17,7 @@ import dev.omnesis.android.transport.dto.debug.KnowledgeWork
 import dev.omnesis.android.transport.dto.debug.SpendRow
 import dev.omnesis.android.transport.dto.debug.SqlResult
 import dev.omnesis.android.transport.dto.debug.WatchLiveCursor
+import java.time.LocalDate
 import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -113,10 +117,55 @@ class DebugModelsTest {
             KnowledgeWork("pending", "routine", "review", 4),
             KnowledgeWork("completed", "immediate", "change", 9),
             KnowledgeWork("pending", "immediate", "change", 1),
-            KnowledgeWork("pending", "immediate", "change", 2),
+            KnowledgeWork("pending", "immediate", "change", 2, readiness = "derivation"),
             KnowledgeWork("pending", "someday", "review", 5),
         ).waiting()
-        assertEquals(listOf("immediate" to 3, "routine" to 4, "someday" to 5), work.map { it.tier to it.count })
+        assertEquals(listOf("immediate" to 1, "immediate" to 2, "routine" to 4, "someday" to 5), work.map { it.tier to it.count })
+        assertEquals(listOf(null, "derivation", null, null), work.map { it.readiness })
+    }
+
+    @Test
+    fun aDeadlineReadsHoweverTheAgentWroteIt() {
+        fun read(json: String) = taskDeadline(Json.parseToJsonElement(json))
+        assertEquals(BrainDeadline("", LocalDate.of(2027, 1, 20), null), read("\"2027-01-20\""))
+        assertEquals(BrainDeadline("by", LocalDate.of(2027, 1, 20), "early"), read("""{"type":"by","at":"2027-01-20T09:00:00.000Z","note":"early"}"""))
+        assertEquals(BrainDeadline("any_time", null, null), read("""{"kind":"any_time","note":" "}"""))
+        assertEquals(BrainDeadline("by", null, null), read("""{"type":"by","date":"soon"}"""))
+        assertNull(read("null"))
+        assertNull(read("12"))
+        assertNull(taskDeadline(null))
+    }
+
+    @Test
+    fun tasksAreOrderedByWhatTheReaderAsksFor() {
+        fun task(id: String, updated: Long, fields: String) =
+            KnowledgeItem(id = id, updatedAt = updated, canonicalFields = Json.parseToJsonElement(fields))
+        val tasks = listOf(
+            task("a", 1, """{"importance":0.9}"""),
+            task("b", 3, """{"deadline":"2027-02-01","importance":0.2}"""),
+            task("c", 2, """{"deadline":{"type":"by","date":"2027-01-20"}}"""),
+        )
+        assertEquals(listOf("b", "c", "a"), tasks.ordered(TaskSort.Updated).map { it.id })
+        assertEquals(listOf("c", "b", "a"), tasks.ordered(TaskSort.Deadline).map { it.id })
+        assertEquals(listOf("a", "b", "c"), tasks.ordered(TaskSort.Importance).map { it.id })
+    }
+
+    @Test
+    fun thePaceIsStatedOnlyWhileReadingGoesOn() {
+        val reading = BootstrapStatus(state = "running", settings = BootstrapSettings(maxRunsPerDay = 200, maxRuns = 5000), totalEnqueued = 4500)
+        assertEquals(2L, reading.daysToRead(201))
+        // The runs still allowed end the reading before the documents do.
+        assertEquals(3L, reading.daysToRead(9000))
+        assertNull(reading.daysToRead(0))
+        assertNull(reading.copy(state = "off").daysToRead(201))
+        assertNull(reading.copy(settings = null).daysToRead(201))
+    }
+
+    @Test
+    fun aCountIsTakenAgainOnceItIsStale() {
+        assertTrue(BootstrapBacklog(staleAfter = null).canRecount(1000))
+        assertTrue(BootstrapBacklog(staleAfter = 1000).canRecount(1000))
+        assertEquals(false, BootstrapBacklog(staleAfter = 1001).canRecount(1000))
     }
 
     @Test

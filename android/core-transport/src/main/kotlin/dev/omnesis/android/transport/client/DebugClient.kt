@@ -7,6 +7,7 @@ import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.DoctorReport
 import dev.omnesis.android.transport.dto.OkResponse
 import dev.omnesis.android.transport.dto.debug.BackgroundJobs
+import dev.omnesis.android.transport.dto.debug.BootstrapBacklog
 import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BootstrapTimeline
 import dev.omnesis.android.transport.dto.debug.BrainBudget
@@ -20,6 +21,7 @@ import dev.omnesis.android.transport.dto.debug.BrainPulse
 import dev.omnesis.android.transport.dto.debug.BrainRun
 import dev.omnesis.android.transport.dto.debug.BrainRunDetail
 import dev.omnesis.android.transport.dto.debug.BrainRunKind
+import dev.omnesis.android.transport.dto.debug.BrainTaskDetail
 import dev.omnesis.android.transport.dto.debug.BrainTranscript
 import dev.omnesis.android.transport.dto.debug.BrainTranscriptResponse
 import dev.omnesis.android.transport.dto.debug.CalendarItemDetail
@@ -45,6 +47,7 @@ import dev.omnesis.android.transport.dto.debug.KnowledgeNode
 import dev.omnesis.android.transport.dto.debug.KnowledgeRevision
 import dev.omnesis.android.transport.dto.debug.KnowledgeStatus
 import dev.omnesis.android.transport.dto.debug.MorningBrief
+import dev.omnesis.android.transport.dto.debug.PendingWork
 import dev.omnesis.android.transport.dto.debug.ProcessVitals
 import dev.omnesis.android.transport.dto.debug.SchedulerMetrics
 import dev.omnesis.android.transport.dto.debug.SpendReport
@@ -52,6 +55,7 @@ import dev.omnesis.android.transport.dto.debug.SpendRow
 import dev.omnesis.android.transport.dto.debug.SqlRequest
 import dev.omnesis.android.transport.dto.debug.SqlResult
 import dev.omnesis.android.transport.dto.debug.TableActivity
+import dev.omnesis.android.transport.dto.debug.TaskLedgerEntry
 import dev.omnesis.android.transport.dto.debug.WatchHistory
 import dev.omnesis.android.transport.dto.debug.WatchPath
 import dev.omnesis.android.transport.dto.debug.WatchReport
@@ -161,8 +165,29 @@ class DebugClient internal constructor(private val http: GatewayHttp) {
     /** The brief sent on [day], written `2026-12-23`, or the latest one. */
     suspend fun morningBrief(day: String?): MorningBrief = read(BRAIN + "morning-brief", "day" to day)
 
-    suspend fun knowledge(kind: String?, cursor: String?): BrainPage<KnowledgeItem> =
-        read(BRAIN + listOf("knowledge", "library"), "kind" to kind, "limit" to PAGE_LIMIT, "cursor" to cursor)
+    suspend fun brainTask(id: String): BrainTaskDetail = read(BRAIN + listOf("loops", id), "includeChildren" to "0")
+
+    suspend fun brainTaskObservations(id: String, cursor: String?): BrainPage<BrainObservation> =
+        read(BRAIN + listOf("loops", id, "observations"), "cursor" to cursor)
+
+    /** The runs waiting to look at this task again. */
+    suspend fun brainTaskScheduled(id: String, cursor: String?): BrainPage<BrainRun> =
+        read(BRAIN + listOf("loops", id, "scheduled"), "cursor" to cursor)
+
+    suspend fun brainTaskLedger(id: String, cursor: String?): BrainPage<TaskLedgerEntry> =
+        read(BRAIN + listOf("loops", id, "ledger"), "cursor" to cursor)
+
+    /** [status] narrows tasks and observations; the gateway refuses it for any other kind. */
+    suspend fun knowledge(kind: String?, status: String?, cursor: String?): BrainPage<KnowledgeItem> = read(
+        BRAIN + listOf("knowledge", "library"),
+        "kind" to kind,
+        "status" to status,
+        "limit" to PAGE_LIMIT,
+        "cursor" to cursor,
+    )
+
+    /** A task that was retired, by its id in the library. */
+    suspend fun retiredTask(id: String): KnowledgeItem = read(BRAIN + listOf("knowledge", "library", id))
 
     suspend fun knowledgeNode(id: String): KnowledgeNode = read(BRAIN + listOf("knowledge", id))
 
@@ -174,9 +199,23 @@ class DebugClient internal constructor(private val http: GatewayHttp) {
 
     suspend fun knowledgeStatus(): KnowledgeStatus = read(BRAIN + listOf("knowledge", "status"))
 
-    suspend fun knowledgeBatches(tier: String?, reason: String?, cursor: String?): BrainPage<KnowledgeBatch> = read(
+    /** The work waiting for one [tier] and [reason], and for [readiness] when it waits for more than its time. */
+    suspend fun pendingWork(tier: String, reason: String, readiness: String?, cursor: String?): BrainPage<PendingWork> = read(
+        BRAIN + listOf("knowledge", "pending-work"),
+        "tier" to tier,
+        "reason" to reason,
+        "readiness" to readiness,
+        "cursor" to cursor,
+    )
+
+    suspend fun knowledgeBatches(
+        status: String,
+        tier: String?,
+        reason: String?,
+        cursor: String?,
+    ): BrainPage<KnowledgeBatch> = read(
         BRAIN + listOf("knowledge", "batches"),
-        "status" to "all",
+        "status" to status,
         "tier" to tier,
         "reason" to reason,
         "limit" to PAGE_LIMIT,
@@ -205,6 +244,10 @@ class DebugClient internal constructor(private val http: GatewayHttp) {
     /** With [cachedOnly] the last count is served as it is; without it the gateway counts again. */
     suspend fun bootstrapTimeline(cachedOnly: Boolean): BootstrapTimeline =
         read(BRAIN + listOf("bootstrap", "timeline"), "cached" to "1".takeIf { cachedOnly })
+
+    /** Like [bootstrapTimeline], for the count of a gateway where [BootstrapStatus.countsBacklog]. */
+    suspend fun bootstrapBacklog(cachedOnly: Boolean): BootstrapBacklog =
+        read(BRAIN + listOf("bootstrap", "backlog"), "cached" to "1".takeIf { cachedOnly })
 
     /** Records the owner's decision to have their history read. */
     suspend fun startBootstrap() = http.postSegments(BRAIN + listOf("bootstrap", "start"))

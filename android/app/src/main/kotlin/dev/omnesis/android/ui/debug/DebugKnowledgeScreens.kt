@@ -22,13 +22,11 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.dto.debug.BrainDecision
 import dev.omnesis.android.transport.dto.debug.BrainObservation
 import dev.omnesis.android.transport.dto.debug.BrainObservationDetail
-import dev.omnesis.android.transport.dto.debug.KnowledgeBatch
 import dev.omnesis.android.transport.dto.debug.KnowledgeConnection
 import dev.omnesis.android.transport.dto.debug.KnowledgeItem
 import dev.omnesis.android.transport.dto.debug.KnowledgeNode
 import dev.omnesis.android.transport.dto.debug.KnowledgeNodeRef
 import dev.omnesis.android.transport.dto.debug.KnowledgeRevision
-import dev.omnesis.android.transport.dto.debug.KnowledgeStatus
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,9 +55,11 @@ class BrainKnowledgeViewModel internal constructor(gateway: DebugGateway) : View
     @Inject constructor(session: SessionManager) : this(SessionDebugGateway(session))
 
     private val _kind = MutableStateFlow<String?>(null)
+    private val _status = MutableStateFlow<String?>(null)
     val kind: StateFlow<String?> = _kind.asStateFlow()
+    val status: StateFlow<String?> = _status.asStateFlow()
     private val pager = DebugPager(viewModelScope, KnowledgeItem::id) { cursor ->
-        gateway.call { debug.knowledge(_kind.value, cursor) }
+        gateway.call { debug.knowledge(_kind.value, _status.value, cursor) }
     }
     val items = pager.state
 
@@ -67,8 +67,15 @@ class BrainKnowledgeViewModel internal constructor(gateway: DebugGateway) : View
         pager.reload()
     }
 
+    /** Each kind has states of its own, so the one asked for goes with the kind it was chosen under. */
     fun setKind(kind: String?) {
         _kind.value = kind
+        _status.value = null
+        pager.reload(clear = true)
+    }
+
+    fun setStatus(status: String?) {
+        _status.value = status
         pager.reload(clear = true)
     }
 
@@ -81,20 +88,27 @@ class BrainKnowledgeViewModel internal constructor(gateway: DebugGateway) : View
 internal fun BrainKnowledgeScreen(nav: DebugNav, vm: BrainKnowledgeViewModel = hiltViewModel()) {
     val items by vm.items.collectAsStateWithLifecycle()
     val kind by vm.kind.collectAsStateWithLifecycle()
-    BrainKnowledgeContent(items, kind, nav, vm::setKind, vm::refresh, vm::more)
+    val status by vm.status.collectAsStateWithLifecycle()
+    BrainKnowledgeContent(items, kind, status, nav, vm::setKind, vm::setStatus, vm::refresh, vm::more)
 }
 
 @Composable
 internal fun BrainKnowledgeContent(
     items: DebugList<KnowledgeItem>,
     kind: String?,
+    status: String?,
     nav: DebugNav,
     onKind: (String?) -> Unit,
+    onStatus: (String?) -> Unit,
     onRefresh: () -> Unit,
     onMore: () -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     var onlyReview by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(TaskSort.Updated) }
+    val states = libraryStates(kind)
+    // Tasks and observations are narrowed by their state instead.
+    val matching = items.items.matching(text, onlyReview && states.isEmpty())
     DebugListPage(
         stringResource(R.string.debug_knowledge),
         items,
@@ -113,23 +127,114 @@ internal fun BrainKnowledgeContent(
                 )
             }
             item {
-                Choices(
-                    listOf(false to stringResource(R.string.debug_all_statuses), true to stringResource(R.string.debug_needs_review)),
-                    onlyReview,
-                ) { onlyReview = it }
+                if (states.isEmpty()) {
+                    Choices(
+                        listOf(false to stringResource(R.string.debug_all_statuses), true to stringResource(R.string.debug_needs_review)),
+                        onlyReview,
+                    ) { onlyReview = it }
+                } else {
+                    Choices(
+                        listOf<Pair<String?, String>>(null to stringResource(R.string.debug_all_statuses)) +
+                            states.map { it to stateText(it) },
+                        status,
+                        onStatus,
+                    )
+                }
+            }
+            if (kind == TASK_KIND) {
+                item {
+                    Choices(
+                        listOf(
+                            TaskSort.Updated to stringResource(R.string.debug_sort_updated),
+                            TaskSort.Deadline to stringResource(R.string.debug_sort_deadline),
+                            TaskSort.Importance to stringResource(R.string.debug_sort_importance),
+                        ),
+                        sort,
+                    ) { sort = it }
+                }
             }
             item { FilterField(stringResource(R.string.debug_search_entries), text) { text = it } }
         },
-        shown = items.items.matching(text, onlyReview),
-    ) { item ->
-        DebugCard(onClick = { nav.open(brainRoute(BrainSection.Knowledge, item.id)) }) {
-            CardTitle(item.title.ifBlank { item.id }, chevron = true) {
-                if (item.validity.needsReview()) TonePill(stringResource(R.string.debug_needs_review), Tone.Warn)
-            }
-            if (item.plainText.isNotBlank()) Secondary(item.plainText, maxLines = 3)
-            Secondary("${knowledgeKindText(item.kind)} · ${instantText(item.updatedAt)}")
-        }
+        shown = if (kind == TASK_KIND) matching.ordered(sort) else matching,
+    ) { item -> LibraryCard(item, nav) }
+}
+
+private const val TASK_KIND = "loop"
+private const val OBSERVATION_KIND = "observation"
+private const val RETIRED_TYPE = "retired-loop"
+
+/** The states the gateway can narrow [kind] by. None for pages, which have no state. */
+private fun libraryStates(kind: String?): List<String> = when (kind) {
+    TASK_KIND -> listOf("active", "resolved", "retired", "open", "snoozed", "done", "dismissed", "decayed", "deleted")
+    OBSERVATION_KIND -> listOf("open", "live", "held", "shipped", "dropped")
+    else -> emptyList()
+}
+
+@Composable
+private fun LibraryCard(item: KnowledgeItem, nav: DebugNav) {
+    val route = when {
+        item.libraryType == RETIRED_TYPE -> brainRoute(RETIRED_TASKS, item.id)
+        item.kind == TASK_KIND -> brainRoute(BRAIN_TASKS, item.id)
+        item.kind == OBSERVATION_KIND -> brainRoute(BrainSection.Observations, item.id)
+        else -> brainRoute(BrainSection.Knowledge, item.id)
     }
+    DebugCard(onClick = { nav.open(route) }) {
+        CardTitle(item.title.ifBlank { item.id }, chevron = true) {
+            when {
+                item.validity.needsReview() -> TonePill(stringResource(R.string.debug_needs_review), Tone.Warn)
+                item.libraryType == RETIRED_TYPE -> TonePill(stringResource(R.string.debug_status_retired), Tone.Neutral)
+                else -> item.state?.let { StatePill(it) }
+            }
+        }
+        if (item.plainText.isNotBlank()) Secondary(item.plainText, maxLines = 3)
+        item.deadline?.let { Secondary("${stringResource(R.string.debug_kind_deadline)}: ${deadlineText(it)}") }
+        Secondary("${knowledgeKindText(item.kind)} · ${instantText(item.updatedAt)}")
+    }
+}
+
+/** The words for the state of a task or an observation. */
+@Composable
+internal fun stateText(state: String): String = when (state) {
+    "active" -> stringResource(R.string.debug_active)
+    "resolved" -> stringResource(R.string.debug_status_resolved)
+    "retired" -> stringResource(R.string.debug_status_retired)
+    "open" -> stringResource(R.string.debug_obs_open)
+    "snoozed" -> stringResource(R.string.debug_status_snoozed)
+    "done" -> stringResource(R.string.debug_status_done)
+    "dismissed" -> stringResource(R.string.debug_status_dismissed)
+    "decayed" -> stringResource(R.string.debug_status_decayed)
+    "deleted" -> stringResource(R.string.debug_status_deleted)
+    "live" -> stringResource(R.string.debug_obs_live)
+    "held" -> stringResource(R.string.debug_obs_held)
+    "shipped" -> stringResource(R.string.debug_obs_shipped)
+    "dropped" -> stringResource(R.string.debug_obs_dropped)
+    else -> humanizeCode(state)
+}
+
+@Composable
+internal fun StatePill(state: String) = TonePill(
+    stateText(state),
+    when (state) {
+        "open", "live" -> Tone.Active
+        "held" -> Tone.Warn
+        "done", "shipped" -> Tone.Good
+        else -> Tone.Neutral
+    },
+)
+
+@Composable
+internal fun deadlineText(deadline: BrainDeadline?): String {
+    if (deadline == null) return stringResource(R.string.debug_not_set)
+    val day = deadline.day?.let { dayText(it.toString()) }
+    val due = when {
+        deadline.kind == "any_time" -> stringResource(R.string.debug_deadline_any)
+        day == null -> null
+        deadline.kind == "by" -> stringResource(R.string.debug_deadline_by, day)
+        deadline.kind == "on_day" -> stringResource(R.string.debug_deadline_on, day)
+        deadline.kind == "approximate" -> stringResource(R.string.debug_deadline_around, day)
+        else -> day
+    }
+    return listOfNotNull(due, deadline.note).joinToString(" · ").ifEmpty { MISSING }
 }
 
 @HiltViewModel
@@ -180,12 +285,17 @@ internal fun BrainKnowledgeNodeContent(
     onMoreConnections: () -> Unit,
 ) {
     val title = node.value?.let { knowledgeKindText(it.kind) } ?: stringResource(R.string.debug_knowledge)
+    var raw by rememberSaveable { mutableStateOf(false) }
     DebugPage(title, node, "load this page", nav, onRefresh) { page ->
         item { SectionTitle(page.title.ifBlank { page.id }) }
         if (page.validity.needsReview()) item { Notice(stringResource(R.string.debug_stale_body), OmTheme.colors.warning) }
+        if (page.markdown.isNotBlank()) item { ReadableOrRaw(raw) { raw = it } }
         item {
             val body = withoutClaimTags(page.markdown).ifBlank { page.plainText }
-            if (body.isNotBlank()) MarkdownText(body, color = OmTheme.colors.textPrimary)
+            when {
+                raw && page.markdown.isNotBlank() -> CodeBlock(page.markdown)
+                body.isNotBlank() -> MarkdownText(body, color = OmTheme.colors.textPrimary)
+            }
         }
         item {
             DebugCard {
@@ -228,6 +338,14 @@ internal fun BrainKnowledgeNodeContent(
     }
 }
 
+/** Text as it reads, or exactly as it is kept. */
+@Composable
+internal fun ReadableOrRaw(raw: Boolean, onRaw: (Boolean) -> Unit) = Choices(
+    listOf(false to stringResource(R.string.debug_readable), true to stringResource(R.string.debug_raw_text)),
+    raw,
+    onRaw,
+)
+
 @Composable
 private fun VerificationPill(verification: String) = when (verification) {
     "" -> Unit
@@ -257,9 +375,14 @@ private const val SOURCE_PREFIX = "source:"
 /** What tapping a connected node opens: the document it stands for, or its own page. */
 private fun connectionTarget(node: KnowledgeNodeRef, nav: DebugNav): (() -> Unit)? = when {
     node.kind == "source" && node.id.startsWith(SOURCE_PREFIX) -> ({ nav.openDocument(node.id.removePrefix(SOURCE_PREFIX)) })
+    node.kind == TASK_KIND -> ({ nav.open(brainRoute(BRAIN_TASKS, node.id)) })
     knowledgeKinds.any { it.first == node.kind } -> ({ nav.open(brainRoute(BrainSection.Knowledge, node.id)) })
     else -> null
 }
+
+internal fun frontierTarget(nodeId: String, nav: DebugNav): () -> Unit =
+    if (nodeId.startsWith(SOURCE_PREFIX)) ({ nav.openDocument(nodeId.removePrefix(SOURCE_PREFIX)) })
+    else ({ nav.open(brainRoute(BrainSection.Knowledge, nodeId)) })
 
 // --- Observations ---
 
@@ -334,19 +457,10 @@ internal fun BrainObservationsContent(
         },
     ) { observation ->
         DebugCard(onClick = { nav.open(brainRoute(BrainSection.Observations, observation.id)) }) {
-            CardTitle(observation.summary, chevron = true) { ObservationPill(observation.state) }
+            CardTitle(observation.summary, chevron = true) { StatePill(observation.state) }
             Secondary(instantText(observation.createdAt))
         }
     }
-}
-
-@Composable
-internal fun ObservationPill(state: String) = when (state) {
-    "live" -> TonePill(stringResource(R.string.debug_obs_live), Tone.Active)
-    "held" -> TonePill(stringResource(R.string.debug_obs_held), Tone.Warn)
-    "shipped" -> TonePill(stringResource(R.string.debug_obs_shipped), Tone.Good)
-    "dropped" -> TonePill(stringResource(R.string.debug_obs_dropped), Tone.Neutral)
-    else -> TonePill(humanizeCode(state), Tone.Neutral)
 }
 
 @HiltViewModel
@@ -373,7 +487,7 @@ internal fun BrainObservationContent(load: DebugLoad<BrainObservationDetail>, na
         val observation = detail.observation
         item {
             DebugCard {
-                CardTitle(observation.summary) { ObservationPill(observation.state) }
+                CardTitle(observation.summary) { StatePill(observation.state) }
                 observation.closeReason?.takeIf { it.isNotBlank() }?.let { Fact(stringResource(R.string.debug_reason), humanizeCode(it)) }
                 observation.why?.takeIf { it.isNotBlank() }?.let {
                     Secondary(stringResource(R.string.debug_why))
@@ -394,8 +508,8 @@ internal fun BrainObservationContent(load: DebugLoad<BrainObservationDetail>, na
                     Secondary(stringResource(R.string.debug_related_loops))
                     detail.relatedLoops.forEach { loop ->
                         // A task that no longer exists comes back without a title.
-                        val open: (() -> Unit)? = loop.title?.let { { nav.openTask(loop.id) } }
-                        Fact(humanizeCode(loop.state.orEmpty()), loop.title ?: loop.id, onClick = open)
+                        val open: (() -> Unit)? = loop.title?.let { { nav.open(brainRoute(BRAIN_TASKS, loop.id)) } }
+                        Fact(stateText(loop.state.orEmpty()), loop.title ?: loop.id, onClick = open)
                     }
                 }
             }
@@ -410,179 +524,6 @@ internal fun BrainObservationContent(load: DebugLoad<BrainObservationDetail>, na
 @Composable
 private fun levelText(level: Double, top: Int): String =
     stringResource(R.string.debug_of_limit, decimalText(level), numberText(top))
-
-// --- Maintenance ---
-
-/** Which batches are listed. `null` leaves that side open. */
-data class BatchFilter(val tier: String? = null, val reason: String? = null)
-
-@HiltViewModel
-class BrainMaintenanceViewModel internal constructor(gateway: DebugGateway) : ViewModel() {
-    @Inject constructor(session: SessionManager) : this(SessionDebugGateway(session))
-
-    private val statusLoader = DebugLoader { gateway.call { debug.knowledgeStatus() } }
-    private val _filter = MutableStateFlow(BatchFilter())
-    val filter: StateFlow<BatchFilter> = _filter.asStateFlow()
-    private val pager = DebugPager(viewModelScope, KnowledgeBatch::id) { cursor ->
-        gateway.call { debug.knowledgeBatches(_filter.value.tier, _filter.value.reason, cursor) }
-    }
-    val status = statusLoader.state
-    val batches = pager.state
-
-    init {
-        refresh()
-    }
-
-    fun refresh() {
-        viewModelScope.launch { statusLoader.load() }
-        pager.reload()
-    }
-
-    fun setFilter(filter: BatchFilter) {
-        _filter.value = filter
-        pager.reload(clear = true)
-    }
-
-    fun more() = pager.loadMore()
-}
-
-@Composable
-internal fun BrainMaintenanceScreen(nav: DebugNav, vm: BrainMaintenanceViewModel = hiltViewModel()) {
-    val status by vm.status.collectAsStateWithLifecycle()
-    val batches by vm.batches.collectAsStateWithLifecycle()
-    val filter by vm.filter.collectAsStateWithLifecycle()
-    BrainMaintenanceContent(status, batches, filter, nav, vm::setFilter, vm::refresh, vm::more)
-}
-
-@Composable
-internal fun BrainMaintenanceContent(
-    status: DebugLoad<KnowledgeStatus>,
-    batches: DebugList<KnowledgeBatch>,
-    filter: BatchFilter,
-    nav: DebugNav,
-    onFilter: (BatchFilter) -> Unit,
-    onRefresh: () -> Unit,
-    onMore: () -> Unit,
-) {
-    DebugListPage(
-        stringResource(R.string.debug_maintenance),
-        batches,
-        "load the maintenance work",
-        nav,
-        onRefresh,
-        onMore,
-        key = KnowledgeBatch::id,
-        header = {
-            status.value?.let { counts ->
-                val waiting = counts.work.waiting()
-                item {
-                    DebugCard {
-                        CardTitle(stringResource(R.string.debug_pending_work)) { Body(numberText(waiting.sumOf { it.count })) }
-                        waiting.forEach { Fact("${tierText(it.tier)} · ${reasonText(it.reason)}", numberText(it.count)) }
-                    }
-                }
-            }
-            item { SectionTitle(stringResource(R.string.debug_batches)) }
-            item {
-                Choices(
-                    listOf<Pair<String?, String>>(null to stringResource(R.string.debug_all_tiers)) + workTiers.map { it to tierText(it) },
-                    filter.tier,
-                ) { onFilter(filter.copy(tier = it)) }
-            }
-            item {
-                Choices(
-                    listOf<Pair<String?, String>>(null to stringResource(R.string.debug_all_reasons)) + workReasons.map { it to reasonText(it) },
-                    filter.reason,
-                ) { onFilter(filter.copy(reason = it)) }
-            }
-        },
-    ) { batch ->
-        DebugCard(onClick = { nav.open(brainRoute(BrainSection.Maintenance, batch.id)) }) {
-            CardTitle(batchTitle(batch), chevron = true) { StatusPill(batch.status) }
-            Secondary("${tierText(batch.tier)} · ${instantText(batch.finishedAt ?: batch.createdAt)}")
-        }
-    }
-}
-
-private val workTiers = listOf("immediate", "soon", "routine")
-private val workReasons = listOf("change", "discovery", "review", "root", "upgrade")
-
-@Composable
-private fun batchTitle(batch: KnowledgeBatch): String =
-    batch.reasons.map { reasonText(it) }.joinToString(", ").ifBlank { batch.id }
-
-@Composable
-private fun tierText(tier: String): String = when (tier) {
-    "immediate" -> stringResource(R.string.debug_tier_immediate)
-    "soon" -> stringResource(R.string.debug_tier_soon)
-    "routine" -> stringResource(R.string.debug_tier_routine)
-    else -> humanizeCode(tier)
-}
-
-@Composable
-private fun reasonText(reason: String): String = when (reason) {
-    "change" -> stringResource(R.string.debug_reason_change)
-    "discovery" -> stringResource(R.string.debug_reason_discovery)
-    "review" -> stringResource(R.string.debug_reason_review)
-    "root" -> stringResource(R.string.debug_reason_root)
-    "upgrade" -> stringResource(R.string.debug_reason_upgrade)
-    else -> humanizeCode(reason)
-}
-
-@Composable
-private fun StatusPill(status: String) = when (status) {
-    "completed" -> TonePill(stringResource(R.string.debug_completed), Tone.Good)
-    "failed" -> TonePill(stringResource(R.string.debug_failed), Tone.Bad)
-    "running" -> TonePill(stringResource(R.string.debug_state_running), Tone.Active)
-    else -> TonePill(humanizeCode(status), Tone.Neutral)
-}
-
-@HiltViewModel
-class BrainBatchViewModel internal constructor(gateway: DebugGateway, id: String) :
-    DebugValueViewModel<KnowledgeBatch>({ gateway.call { debug.knowledgeBatch(id) } }) {
-    @Inject constructor(session: SessionManager, saved: SavedStateHandle) :
-        this(SessionDebugGateway(session), saved.get<String>("id").orEmpty())
-}
-
-@Composable
-internal fun BrainBatchScreen(nav: DebugNav, vm: BrainBatchViewModel = hiltViewModel()) {
-    val batch by vm.state.collectAsStateWithLifecycle()
-    LoadOnce(batch, vm::refresh)
-    BrainBatchContent(batch, nav, vm::refresh)
-}
-
-@Composable
-internal fun BrainBatchContent(load: DebugLoad<KnowledgeBatch>, nav: DebugNav, onRefresh: () -> Unit) {
-    DebugPage(stringResource(R.string.debug_maintenance), load, "load this batch", nav, onRefresh) { batch ->
-        item {
-            DebugCard {
-                CardTitle(batchTitle(batch)) { StatusPill(batch.status) }
-                Fact(stringResource(R.string.debug_tier), tierText(batch.tier))
-                Fact(stringResource(R.string.debug_created), instantText(batch.createdAt))
-                batch.finishedAt?.let { Fact(stringResource(R.string.debug_finished), instantText(it)) }
-                batch.runId?.let { run ->
-                    InlineButton(stringResource(R.string.debug_runs)) { nav.open(brainRoute(BrainSection.Runs, run)) }
-                }
-            }
-        }
-        if (batch.frontier.isNotEmpty()) {
-            item {
-                DebugCard {
-                    CardTitle(stringResource(R.string.debug_items)) { Body(numberText(batch.frontier.size)) }
-                    batch.frontier.forEach { Fact(humanizeCode(it.status), it.nodeId, onClick = frontierTarget(it.nodeId, nav)) }
-                }
-            }
-        }
-        if (batch.decisions.items.isNotEmpty()) {
-            item { SectionTitle(stringResource(R.string.debug_decisions)) }
-            items(batch.decisions.items.size) { DecisionCard(batch.decisions.items[it], nav) }
-        }
-    }
-}
-
-private fun frontierTarget(nodeId: String, nav: DebugNav): () -> Unit =
-    if (nodeId.startsWith(SOURCE_PREFIX)) ({ nav.openDocument(nodeId.removePrefix(SOURCE_PREFIX)) })
-    else ({ nav.open(brainRoute(BrainSection.Knowledge, nodeId)) })
 
 // --- Decisions ---
 

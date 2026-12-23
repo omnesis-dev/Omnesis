@@ -1267,6 +1267,11 @@ fun HomeScaffold(
                     openDocument = { nav.navigate(documentRoute(it)) },
                     openPerson = { id, name -> nav.navigate(personRoute(id, name)) },
                     openTask = { taskId -> vm.focusTask(taskId); nav.navigate("tasks") { launchSingleTop = true } },
+                    openConversation = { id ->
+                        vm.resumeConversation(id)
+                        vm.refreshConversations()
+                        bringAgentForward()
+                    },
                     openSettings = openSettings,
                 ),
             )

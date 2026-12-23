@@ -98,7 +98,12 @@ internal fun BrainMorningBriefContent(
         val sent = brief.sent
         item {
             when {
-                sent != null -> DebugCard { Fact(stringResource(R.string.debug_obs_shipped), instantText(sent.sentAt)) }
+                sent != null -> DebugCard {
+                    Fact(stringResource(R.string.debug_obs_shipped), instantText(sent.sentAt))
+                    sent.conversationId?.let { id ->
+                        Link(stringResource(R.string.debug_open_conversation)) { nav.openConversation(id) }
+                    }
+                }
                 day != null -> Secondary(stringResource(R.string.debug_no_brief_day, dayText(day.toString())))
                 else -> Secondary(stringResource(R.string.debug_no_brief))
             }
@@ -112,7 +117,7 @@ internal fun BrainMorningBriefContent(
             val open: (() -> Unit)? = observation?.let { { nav.open(brainRoute(BrainSection.Observations, it.id)) } }
             DebugCard(onClick = open) {
                 CardTitle("${numberText(item.rank)}. ${observation?.summary ?: item.observationId}", chevron = open != null) {
-                    observation?.let { ObservationPill(it.state) }
+                    observation?.let { StatePill(it.state) }
                 }
             }
         }
@@ -162,7 +167,7 @@ internal fun BrainWouldPushContent(load: DebugLoad<List<WouldPush>>, nav: DebugN
         items(entries.size, key = { entries[it].id }) { index ->
             val entry = entries[index]
             DebugCard(onClick = { nav.open(brainRoute(BrainSection.Observations, entry.id)) }) {
-                CardTitle(entry.summary, chevron = true) { ObservationPill(entry.state) }
+                CardTitle(entry.summary, chevron = true) { StatePill(entry.state) }
                 Fact(stringResource(R.string.debug_would_push_at), instantText(entry.wouldPushAt))
                 entry.shippedAt?.let { Fact(stringResource(R.string.debug_obs_shipped), instantText(it)) }
                 entry.relevantUntil?.let { Fact(stringResource(R.string.debug_relevant_until), instantText(it)) }

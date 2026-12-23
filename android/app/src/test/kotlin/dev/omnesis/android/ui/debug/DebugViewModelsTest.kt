@@ -185,6 +185,52 @@ class DebugViewModelsTest {
     }
 
     @Test
+    fun theBacklogIsCountedOnceWhereTheGatewayKeepsOne() = runBlocking {
+        answer("GET /admin/brain/bootstrap", """{"state":"running"}""")
+        answer("GET /admin/brain/bootstrap/backlog", """{"pending":true}""")
+        val vm = BrainHistoryViewModel(gateway)
+        vm.poll()
+        vm.backlog.await { it.value != null }
+        vm.poll()
+        assertEquals(
+            listOf("/admin/brain/bootstrap/backlog?cached=1", "/admin/brain/bootstrap/backlog"),
+            asked.filter { it.contains("backlog") }.map { it.substringAfter(" ") },
+        )
+    }
+
+    @Test
+    fun aGatewayThatOrganizesKnowledgeIsNotAskedForABacklog() = runBlocking {
+        answer("GET /admin/brain/bootstrap", """{"state":"running","mode":"knowledge"}""")
+        val vm = BrainHistoryViewModel(gateway)
+        vm.poll()
+        assertTrue(asked.none { it.contains("backlog") })
+    }
+
+    @Test
+    fun aTaskReadsWithWhateverPartsTheGatewayHas() {
+        answer("GET /admin/brain/loops/l1", """{"loop":{"id":"l1","title":"Send the crew list"}}""")
+        answer("GET /admin/brain/loops/l1/ledger", """{"items":[{"seq":1,"runId":"r1","note":"Created"}],"pageInfo":{}}""")
+        val vm = BrainTaskViewModel(gateway, "l1")
+        assertEquals("Send the crew list", vm.task.await { it.value != null }.value?.loop?.title)
+        assertEquals("Created", vm.ledger.await { it.items.isNotEmpty() }.items.single().note)
+        assertTrue(vm.observations.await { it.first.error != null }.first.unsupported)
+        assertNull(vm.page.await { it.error != null }.value)
+    }
+
+    @Test
+    fun aKindLeavesTheStatusOfAnotherBehind() {
+        answer("GET /admin/brain/knowledge/library", """{"items":[],"pageInfo":{}}""")
+        val vm = BrainKnowledgeViewModel(gateway)
+        vm.setKind("loop")
+        vm.setStatus("open")
+        vm.items.await { !it.first.loading }
+        assertTrue(asked.last().contains("kind=loop") && asked.last().contains("status=open"))
+        vm.setKind("wiki")
+        vm.items.await { !it.first.loading }
+        assertTrue(asked.last().contains("kind=wiki") && !asked.last().contains("status="))
+    }
+
+    @Test
     fun aPersonsGraphStartsAtADocumentThatNamesThem() {
         answer("GET /people/p1/documents", """{"items":[{"id":"d1"}]}""")
         answer("GET /documents/d1/graph", """{"seeds":["doc:d1"],"vertices":[{"id":"doc:d1","kind":"document"},{"id":"person:p1","kind":"person","personId":"p1"}],"edges":[]}""")

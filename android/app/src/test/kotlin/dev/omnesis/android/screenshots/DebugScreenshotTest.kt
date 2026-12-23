@@ -14,6 +14,7 @@ import dev.omnesis.android.transport.dto.DeviceDoctorEntry
 import dev.omnesis.android.transport.dto.DoctorReport
 import dev.omnesis.android.transport.dto.debug.BackgroundJob
 import dev.omnesis.android.transport.dto.debug.BackgroundJobs
+import dev.omnesis.android.transport.dto.debug.BootstrapBacklog
 import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BootstrapTimeline
 import dev.omnesis.android.transport.dto.debug.BrainBudget
@@ -21,7 +22,9 @@ import dev.omnesis.android.transport.dto.debug.BrainInterest
 import dev.omnesis.android.transport.dto.debug.BrainNotes
 import dev.omnesis.android.transport.dto.debug.BrainObservation
 import dev.omnesis.android.transport.dto.debug.BrainPulse
+import dev.omnesis.android.transport.dto.debug.BrainRun
 import dev.omnesis.android.transport.dto.debug.BrainRunDetail
+import dev.omnesis.android.transport.dto.debug.BrainTaskDetail
 import dev.omnesis.android.transport.dto.debug.BrainTranscript
 import dev.omnesis.android.transport.dto.debug.CalendarEntry
 import dev.omnesis.android.transport.dto.debug.CalibrationReport
@@ -41,11 +44,13 @@ import dev.omnesis.android.transport.dto.debug.KnowledgeNode
 import dev.omnesis.android.transport.dto.debug.KnowledgeRevision
 import dev.omnesis.android.transport.dto.debug.KnowledgeStatus
 import dev.omnesis.android.transport.dto.debug.MorningBrief
+import dev.omnesis.android.transport.dto.debug.PendingWork
 import dev.omnesis.android.transport.dto.debug.ProcessVitals
 import dev.omnesis.android.transport.dto.debug.SchedulerMetrics
 import dev.omnesis.android.transport.dto.debug.SpendRow
 import dev.omnesis.android.transport.dto.debug.SqlResult
 import dev.omnesis.android.transport.dto.debug.TableActivity
+import dev.omnesis.android.transport.dto.debug.TaskLedgerEntry
 import dev.omnesis.android.transport.dto.debug.WatchPath
 import dev.omnesis.android.transport.dto.debug.WatchReport
 import dev.omnesis.android.transport.dto.debug.WatchState
@@ -67,6 +72,7 @@ import dev.omnesis.android.ui.debug.BrainOverviewContent
 import dev.omnesis.android.ui.debug.BrainRunContent
 import dev.omnesis.android.ui.debug.BrainRunsContent
 import dev.omnesis.android.ui.debug.BrainSpendContent
+import dev.omnesis.android.ui.debug.BrainTaskContent
 import dev.omnesis.android.ui.debug.BrainTranscriptContent
 import dev.omnesis.android.ui.debug.BrainWouldPushContent
 import dev.omnesis.android.ui.debug.CalendarActions
@@ -93,9 +99,13 @@ import dev.omnesis.android.ui.debug.GraphActions
 import dev.omnesis.android.ui.debug.GraphPosition
 import dev.omnesis.android.ui.debug.GraphStart
 import dev.omnesis.android.ui.debug.LocalDebugZone
+import dev.omnesis.android.ui.debug.PendingWorkContent
 import dev.omnesis.android.ui.debug.PerformanceReading
+import dev.omnesis.android.ui.debug.RetiredTaskContent
 import dev.omnesis.android.ui.debug.SpendReading
 import dev.omnesis.android.ui.debug.SqlActions
+import dev.omnesis.android.ui.debug.TaskListActions
+import dev.omnesis.android.ui.debug.TaskLists
 import dev.omnesis.android.ui.debug.sortedForAttention
 import java.io.IOException
 import java.time.LocalDate
@@ -201,7 +211,32 @@ class DebugScreenshotTest {
     @Test fun brainTranscript() = both("brain-transcript") { BrainTranscriptContent(loaded<BrainTranscript>("transcript"), nav, {}) }
 
     @Test fun brainKnowledge() = both("brain-knowledge") {
-        BrainKnowledgeContent(listed(sample<List<KnowledgeItem>>("knowledge")), null, nav, {}, {}, {})
+        BrainKnowledgeContent(listed(sample<List<KnowledgeItem>>("knowledge")), null, null, nav, {}, {}, {}, {})
+    }
+
+    @Test fun brainTasks() = both("brain-tasks") {
+        BrainKnowledgeContent(listed(sample<List<KnowledgeItem>>("taskPages")), "loop", null, nav, {}, {}, {}, {})
+    }
+
+    @Test fun brainTask() = both("brain-task") {
+        BrainTaskContent(
+            loaded<BrainTaskDetail>("brainTask"),
+            true,
+            TaskLists(
+                listed(sample<List<BrainObservation>>("observations").take(1)),
+                listed(sample<List<BrainRun>>("taskScheduled")),
+                listed(sample<List<TaskLedgerEntry>>("taskLedger"), more = true),
+            ),
+            nav,
+            {},
+            TaskListActions(),
+        )
+    }
+
+    @Test fun brainRetiredTask() = both("brain-retired-task") { RetiredTaskContent(loaded<KnowledgeItem>("retired"), nav, {}) }
+
+    @Test fun brainPendingWork() = both("brain-pending-work") {
+        PendingWorkContent(sample<KnowledgeStatus>("knowledgeStatus").work.first(), listed(sample<List<PendingWork>>("pendingWork")), nav, {}, {})
     }
 
     @Test fun brainPage() = both("brain-page") {
@@ -230,7 +265,14 @@ class DebugScreenshotTest {
     }
 
     @Test fun brainHistory() = both("brain-history") {
-        BrainHistoryContent(loaded<BootstrapStatus>("bootstrap"), loaded<BootstrapTimeline>("timeline"), DebugAction(), true, nav, {}, {}, {}, {})
+        BrainHistoryContent(loaded<BootstrapStatus>("bootstrap"), loaded<BootstrapTimeline>("timeline"), DebugLoad(), DebugAction(), true, nav, {}, {}, {}, {}, {})
+    }
+
+    @Test fun brainBacklog() = both("brain-backlog") {
+        BrainHistoryContent(
+            loaded<BootstrapStatus>("countingBootstrap"), loaded<BootstrapTimeline>("timeline"), loaded<BootstrapBacklog>("backlog"),
+            DebugAction(), true, nav, {}, {}, {}, {}, {},
+        )
     }
 
     @Test fun brainSpend() = both("brain-spend") {

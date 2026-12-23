@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +31,7 @@ import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.MarkdownText
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.transport.dto.debug.BootstrapBacklog
 import dev.omnesis.android.transport.dto.debug.BootstrapMonth
 import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BootstrapTimeline
@@ -66,9 +68,18 @@ class BrainHistoryViewModel internal constructor(private val gateway: DebugGatew
     private var recount = false
     private val statusLoader = DebugLoader { gateway.call { debug.bootstrap() } }
     private val timelineLoader = DebugLoader { gateway.call { debug.bootstrapTimeline(cachedOnly = !recount) } }
+    private var recountBacklog = false
+    private val backlogLoader = DebugLoader {
+        gateway.call {
+            val count = debug.bootstrapBacklog(cachedOnly = !recountBacklog)
+            // With nothing counted yet, the gateway counts once; what it finds is then kept for a while.
+            if (count.pending && !recountBacklog) debug.bootstrapBacklog(cachedOnly = false) else count
+        }
+    }
     private val actions = DebugActions(viewModelScope)
     val status = statusLoader.state
     val timeline = timelineLoader.state
+    val backlog = backlogLoader.state
     val action: StateFlow<DebugAction> = actions.state
     val ownerActions: StateFlow<Boolean> = gateway.ownerActions
 
@@ -76,10 +87,25 @@ class BrainHistoryViewModel internal constructor(private val gateway: DebugGatew
         viewModelScope.launch { timelineLoader.load() }
     }
 
-    suspend fun poll() = statusLoader.load()
+    suspend fun poll() {
+        statusLoader.load()
+        val counts = status.value.value?.countsBacklog == true
+        if (counts && backlog.value == DebugLoad<BootstrapBacklog>()) viewModelScope.launch { backlogLoader.load() }
+    }
 
     fun refresh() {
         viewModelScope.launch { poll() }
+    }
+
+    fun recountBacklog() {
+        viewModelScope.launch {
+            recountBacklog = true
+            try {
+                backlogLoader.load()
+            } finally {
+                recountBacklog = false
+            }
+        }
     }
 
     /** Has the gateway count again. That reads every document, so it only happens when asked for. */
@@ -110,21 +136,26 @@ private const val BOOTSTRAP_POLL_MS = 60_000L
 internal fun BrainHistoryScreen(nav: DebugNav, vm: BrainHistoryViewModel = hiltViewModel()) {
     val status by vm.status.collectAsStateWithLifecycle()
     val timeline by vm.timeline.collectAsStateWithLifecycle()
+    val backlog by vm.backlog.collectAsStateWithLifecycle()
     val action by vm.action.collectAsStateWithLifecycle()
     val ownerActions by vm.ownerActions.collectAsStateWithLifecycle()
     PollWhileVisible(BOOTSTRAP_POLL_MS) { vm.poll() }
-    BrainHistoryContent(status, timeline, action, ownerActions, nav, vm::refresh, vm::measure, vm::start, vm::setEnabled)
+    BrainHistoryContent(
+        status, timeline, backlog, action, ownerActions, nav, vm::refresh, vm::measure, vm::recountBacklog, vm::start, vm::setEnabled,
+    )
 }
 
 @Composable
 internal fun BrainHistoryContent(
     status: DebugLoad<BootstrapStatus>,
     timeline: DebugLoad<BootstrapTimeline>,
+    backlog: DebugLoad<BootstrapBacklog>,
     action: DebugAction,
     ownerActions: Boolean,
     nav: DebugNav,
     onRefresh: () -> Unit,
     onMeasure: () -> Unit,
+    onRecount: () -> Unit,
     onStart: () -> Unit,
     onEnabled: (Boolean) -> Unit,
 ) {
@@ -143,6 +174,12 @@ internal fun BrainHistoryContent(
                         else -> ActionButton(stringResource(R.string.debug_boot_pause), action) { onEnabled(false) }
                     }
                 }
+            }
+        }
+        if (reading.countsBacklog && !backlog.unsupported) {
+            item { SectionTitle(stringResource(R.string.debug_backlog)) }
+            loaded(backlog, "count what is left", nav, onRecount) { count ->
+                item { BacklogCard(reading, count, backlog.loading, onRecount) }
             }
         }
         item { SectionTitle(stringResource(R.string.debug_months_title)) }
@@ -173,6 +210,39 @@ private fun bootstrapStateText(state: String): String = when (state) {
     "waiting" -> stringResource(R.string.debug_boot_waiting)
     "drained" -> stringResource(R.string.debug_boot_drained)
     else -> humanizeCode(state)
+}
+
+@Composable
+private fun BacklogCard(status: BootstrapStatus, count: BootstrapBacklog, counting: Boolean, onRecount: () -> Unit) {
+    val again = count.canRecount(System.currentTimeMillis())
+    DebugCard {
+        val remaining = count.remaining
+        if (remaining == null) {
+            Secondary(stringResource(R.string.debug_not_measured))
+        } else {
+            Fact(stringResource(R.string.debug_remaining), numberText(remaining))
+            // Documents not yet scanned for dates can still join the count, so no pace is stated until they are.
+            val growing = count.dateScanPending > 0
+            status.daysToRead(remaining)?.takeIf { !growing }?.let { days ->
+                val pace = numberText(status.settings?.maxRunsPerDay)
+                Secondary(stringResource(R.string.debug_eta_pace, durationText(days * DAY_IN_MS), pace))
+            }
+            Fact(stringResource(R.string.debug_date_scanned), numberText(count.dateScanned))
+            if (growing) {
+                Notice(
+                    "${stringResource(R.string.debug_growing)} ${stringResource(R.string.debug_scan_growing, numberText(count.dateScanPending))}",
+                    OmTheme.colors.warning,
+                )
+            } else {
+                Secondary(stringResource(R.string.debug_scan_caught_up))
+            }
+            Secondary(stringResource(R.string.debug_measured_at, instantText(count.computedAt)))
+            if (!again) Secondary(stringResource(R.string.debug_recount_available, instantText(count.staleAfter)))
+        }
+        OutlinedButton(onClick = onRecount, enabled = again && !counting, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.debug_measure))
+        }
+    }
 }
 
 private fun LazyListScope.months(count: BootstrapTimeline, counting: Boolean, onMeasure: () -> Unit) {
@@ -466,10 +536,12 @@ internal fun BrainCalibrationContent(load: DebugLoad<CalibrationReport>, nav: De
                 family.ece?.let { Fact(stringResource(R.string.debug_expected_error), percentText(it)) }
                 // A band nothing was labelled in has no rate to state.
                 family.bins.filter { it.n > 0 }.forEach { bin ->
-                    Fact(
-                        "${percentText(bin.lo)} – ${percentText(bin.hi)}",
-                        "${percentText(bin.empiricalCorrectness)} · ×${numberText(bin.n)}",
-                    )
+                    HorizontalDivider(color = OmTheme.colors.border)
+                    Body("${stringResource(R.string.debug_confidence)} ${percentText(bin.lo)} – ${percentText(bin.hi)}")
+                    Fact(stringResource(R.string.debug_samples), numberText(bin.n))
+                    Fact(stringResource(R.string.debug_mean_stated), percentText(bin.meanConfidence))
+                    Fact(stringResource(R.string.debug_observed), percentText(bin.empiricalCorrectness))
+                    Fact(stringResource(R.string.debug_gap), percentText(bin.gap))
                 }
             }
         }
@@ -493,14 +565,14 @@ internal fun BrainNotesScreen(nav: DebugNav, vm: BrainNotesViewModel = hiltViewM
 
 @Composable
 internal fun BrainNotesContent(load: DebugLoad<BrainNotes>, nav: DebugNav, onRefresh: () -> Unit) {
+    var raw by rememberSaveable { mutableStateOf(false) }
     DebugPage(stringResource(R.string.debug_behavioral_notes), load, "load the behavioral notes", nav, onRefresh) { notes ->
         item { Secondary(stringResource(R.string.debug_behavioral_notes_hint)) }
-        item {
-            if (notes.content.isBlank()) {
-                EmptyNote(stringResource(R.string.debug_behavioral_notes_empty))
-            } else {
-                MarkdownText(notes.content, color = OmTheme.colors.textPrimary)
-            }
+        if (notes.content.isBlank()) {
+            item { EmptyNote(stringResource(R.string.debug_behavioral_notes_empty)) }
+        } else {
+            item { ReadableOrRaw(raw) { raw = it } }
+            item { if (raw) CodeBlock(notes.content) else MarkdownText(notes.content, color = OmTheme.colors.textPrimary) }
         }
     }
 }

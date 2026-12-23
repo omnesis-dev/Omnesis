@@ -174,14 +174,61 @@ data class BrainObservationDetail(
     val decisions: List<BrainDecision> = emptyList(),
 )
 
+/** A person a task names. [name] is `null` for one the gateway could not tell. */
+@Serializable
+data class PersonRef(val id: String = "", val name: String? = null)
+
+/** A task as the Brain holds it. [deadline] keeps the shape the agent gave it. */
+@Serializable
+data class BrainTask(
+    val id: String,
+    val state: String = "",
+    val title: String = "",
+    val description: String = "",
+    val deadline: JsonElement? = null,
+    val createdByRun: String = "",
+    val actors: List<PersonRef> = emptyList(),
+    val involved: List<PersonRef> = emptyList(),
+    val docs: List<DecisionSubject> = emptyList(),
+    val blockedBy: List<String> = emptyList(),
+    val confidence: Double? = null,
+    val importance: Double? = null,
+    val createdAt: WireInstant? = null,
+    val lastUpdate: WireInstant? = null,
+    val lastDecayCheck: WireInstant? = null,
+    val decayCheckCount: Int = 0,
+)
+
+@Serializable
+data class Workflow(val label: String = "", val version: Int = 0)
+
+/** The run that made something. [workflow] is `null` for a run from before runs were recorded. */
+@Serializable
+data class Provenance(val workflow: Workflow? = null, val modelId: String? = null, val settledAt: WireInstant? = null)
+
+@Serializable
+data class BrainTaskDetail(val loop: BrainTask, val provenance: Provenance? = null)
+
+/** One change of a task, and the run that made it. */
+@Serializable
+data class TaskLedgerEntry(
+    val seq: Long,
+    val runId: String = "",
+    val at: WireInstant? = null,
+    val note: String = "",
+)
+
+/** A page of the library. [canonicalFields] differ by kind, so they are read by name. */
 @Serializable
 data class KnowledgeItem(
     val id: String,
     val kind: String = "",
+    val libraryType: String = "",
     val title: String = "",
     val plainText: String = "",
     val updatedAt: WireInstant? = null,
     val validity: String = "",
+    val canonicalFields: JsonElement? = null,
 )
 
 @Serializable
@@ -226,6 +273,9 @@ data class KnowledgeWork(
     val tier: String = "",
     val reason: String = "",
     val count: Int = 0,
+    /** What the work waits for. `null` when it only waits for its time. */
+    val readiness: String? = null,
+    val nextDueAt: WireInstant? = null,
 )
 
 @Serializable
@@ -235,7 +285,17 @@ data class KnowledgeStatus(val work: List<KnowledgeWork> = emptyList())
 data class KnowledgeFrontier(val nodeId: String = "", val status: String = "", val attempts: Int = 0)
 
 @Serializable
-data class BatchDecisions(val items: List<BrainDecision> = emptyList())
+data class DecisionSet(val items: List<BrainDecision> = emptyList(), val truncated: Boolean = false)
+
+/** One input waiting to be put into a maintenance batch, with what was decided about it. */
+@Serializable
+data class PendingWork(
+    val id: String,
+    val nodeId: String = "",
+    val subjectRef: DecisionSubject? = null,
+    val dueAt: WireInstant? = null,
+    val decisions: DecisionSet = DecisionSet(),
+)
 
 @Serializable
 data class KnowledgeBatch(
@@ -247,7 +307,7 @@ data class KnowledgeBatch(
     val finishedAt: WireInstant? = null,
     val reasons: List<String> = emptyList(),
     val frontier: List<KnowledgeFrontier> = emptyList(),
-    val decisions: BatchDecisions = BatchDecisions(),
+    val decisions: DecisionSet = DecisionSet(),
 )
 
 @Serializable
@@ -283,6 +343,9 @@ data class SpendReport(val rows: List<SpendRow> = emptyList())
 @Serializable
 data class BootstrapOutage(val openUntil: WireInstant? = null, val lastError: String? = null)
 
+@Serializable
+data class BootstrapSettings(val maxRunsPerDay: Long? = null, val maxRuns: Long? = null)
+
 /**
  * How reading the owner's history stands. A gateway that organizes knowledge answers with
  * `mode: "knowledge"`; an older one with its own fields. Both share the state and the reason.
@@ -294,6 +357,23 @@ data class BootstrapStatus(
     val reason: String? = null,
     val startedAt: WireInstant? = null,
     val providerOutage: BootstrapOutage? = null,
+    val settings: BootstrapSettings? = null,
+    val totalEnqueued: Long = 0,
+) {
+    /** The gateway counts a backlog apart from the months. One that organizes knowledge does not. */
+    val countsBacklog: Boolean get() = mode != "knowledge"
+}
+
+/** How many documents are left to read. [pending] says that none has been counted yet. */
+@Serializable
+data class BootstrapBacklog(
+    val pending: Boolean = false,
+    val remaining: Long? = null,
+    val dateScanPending: Long = 0,
+    val dateScanned: Long = 0,
+    val computedAt: WireInstant? = null,
+    /** Until then the gateway answers with this same count. */
+    val staleAfter: WireInstant? = null,
 )
 
 @Serializable
@@ -389,6 +469,7 @@ data class CalibrationBin(
     val n: Long = 0,
     val meanConfidence: Double? = null,
     val empiricalCorrectness: Double? = null,
+    val gap: Double? = null,
 )
 
 @Serializable
@@ -412,7 +493,7 @@ data class WouldPush(
 )
 
 @Serializable
-data class SentBrief(val day: String = "", val sentAt: WireInstant? = null)
+data class SentBrief(val day: String = "", val sentAt: WireInstant? = null, val conversationId: String? = null)
 
 /** An observation in a brief. [observation] is `null` once the gateway has removed it. */
 @Serializable

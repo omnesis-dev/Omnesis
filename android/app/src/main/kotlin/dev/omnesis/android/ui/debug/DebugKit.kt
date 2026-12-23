@@ -4,6 +4,7 @@
 package dev.omnesis.android.ui.debug
 
 import android.content.Intent
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -90,6 +91,7 @@ class DebugNav(
     val openDocument: (id: String) -> Unit = {},
     val openPerson: (id: String, name: String?) -> Unit = { _, _ -> },
     val openTask: (id: String) -> Unit = {},
+    val openConversation: (id: String) -> Unit = {},
     val openSettings: () -> Unit = {},
 )
 
@@ -187,6 +189,7 @@ internal fun <T : Any> DebugListPage(
     key: (T) -> Any,
     header: LazyListScope.() -> Unit = {},
     shown: List<T> = list.items,
+    @StringRes empty: Int = R.string.debug_nothing,
     row: @Composable (T) -> Unit,
 ) {
     DebugScaffold(title, nav.back, onRefresh, refreshing = list.first.loading && list.items.isNotEmpty()) { padding ->
@@ -196,7 +199,7 @@ internal fun <T : Any> DebugListPage(
             verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
         ) {
             header()
-            paged(list, what, nav, key, onRefresh, onMore, shown, row)
+            paged(list, what, nav, key, onRefresh, onMore, shown, empty, row)
         }
     }
 }
@@ -240,10 +243,11 @@ internal fun <T : Any> LazyListScope.paged(
     onRetry: () -> Unit,
     onMore: () -> Unit,
     shown: List<T> = list.items,
+    @StringRes empty: Int = R.string.debug_nothing,
     row: @Composable (T) -> Unit,
 ) {
     loaded(list.first, what, nav, onRetry) {
-        if (shown.isEmpty()) item { EmptyNote(stringResource(R.string.debug_nothing)) }
+        if (shown.isEmpty()) item { EmptyNote(stringResource(empty)) }
         items(shown.size, key = { key(shown[it]) }) { row(shown[it]) }
         if (list.nextCursor != null) item { LoadMoreButton(list.loadingMore, list.moreError, onMore) }
     }

@@ -182,6 +182,7 @@ internal fun DebugGraphContent(
         openDocument = nav.openDocument,
         openPerson = nav.openPerson,
         openTask = nav.openTask,
+        openConversation = nav.openConversation,
         openSettings = nav.openSettings,
     )
     val title = stringResource(R.string.debug_graph)

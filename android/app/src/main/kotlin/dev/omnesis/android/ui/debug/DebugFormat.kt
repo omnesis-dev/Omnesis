@@ -70,6 +70,8 @@ internal fun percentText(fraction: Double?, digits: Int = 0): String = fraction?
 @Composable
 internal fun bytesText(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
 
+internal const val DAY_IN_MS = 86_400_000.0
+
 /** A duration in its largest whole unit, such as "350ms", "12s", "5m" or "3h". */
 @Composable
 internal fun durationText(ms: Double?): String {
