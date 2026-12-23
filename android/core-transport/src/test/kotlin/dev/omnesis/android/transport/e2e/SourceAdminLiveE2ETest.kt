@@ -52,7 +52,9 @@ class SourceAdminLiveE2ETest {
     }
 
     /** Runs [block] with an invented folder both computers host, and removes it again. */
-    private suspend fun withSharedFolder(account: String, block: suspend (sourceId: String) -> Unit) {
+    private suspend fun withSharedFolder(block: suspend (sourceId: String) -> Unit) {
+        // The account the second computer finds in its own folders, which joining checks.
+        val account = "notes"
         val study = live.fixture.studyDeviceId
         val id = setup.addSource(
             AddSourceRequest(study, "example-folder", listOf(account), params = mapOf("folder" to "/srv/$account")),
@@ -67,7 +69,7 @@ class SourceAdminLiveE2ETest {
 
     @Test
     fun aSourceIsSyncedAndOneOfItsDevicesReadsAgain() = runBlocking<Unit> {
-        withSharedFolder("resync") { id ->
+        withSharedFolder { id ->
             val hall = live.fixture.hallDeviceId
             val synced = admin.syncSource(id)
             assertTrue(synced.toString(), synced.results.orEmpty().any { it.ok } || synced.result != null)
@@ -87,7 +89,7 @@ class SourceAdminLiveE2ETest {
 
     @Test
     fun olderHistoryIsImportedOnceAndCanBeStopped() = runBlocking<Unit> {
-        withSharedFolder("history") { id ->
+        withSharedFolder { id ->
             val spec = admin.descriptors().single { it.typeId == "example-folder" }.historyImport!!
             assertEquals("Import older notes", spec.label)
             val values = mapOf("archive" to "/srv/archive")
@@ -127,7 +129,7 @@ class SourceAdminLiveE2ETest {
     }
 
     @Test
-    fun aComputerIsExaminedAndSaysWhyItWillNotUpdate() = runBlocking<Unit> {
+    fun aComputerIsExaminedAndSaysItIsUpToDate() = runBlocking<Unit> {
         val hall = live.fixture.hallDeviceId
         admin.runFleetDoctor(listOf(hall))
         val examined = eventually("the examination", { admin.fleetDoctor().single { it.deviceId == hall } }) {
@@ -141,10 +143,11 @@ class SourceAdminLiveE2ETest {
         assertTrue(target.isNotBlank())
         val asked = admin.requestFleetUpdate(listOf(hall))
         assertEquals(target, asked.targetVersion)
-        assertTrue(asked.devices.single().declined)
+        assertEquals("current", asked.devices.single().state)
+        assertFalse(asked.devices.single().declined)
         assertTrue(asked.devices.single().detail.orEmpty().isNotBlank())
         val device = admin.devices().single { it.id == hall }
-        assertEquals("refused", device.updateDisposition?.kind)
+        assertEquals("current", device.updateDisposition?.kind)
     }
 
     @Test

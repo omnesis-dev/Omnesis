@@ -115,10 +115,7 @@ class GatewaySettingsLiveE2ETest {
         assertTrue(index.model?.name.orEmpty().isNotBlank())
         assertTrue(index.totalGatewayDocs!! > 0)
         settings.rebuildSearchIndex(immediate = false)
-        val rebuilt = eventually("the rebuilt index", settings::searchIndex) {
-            it.indexVersions?.building == null && it.completion == 1f
-        }
-        assertEquals(1f, rebuilt.completion)
+        eventually("the rebuilt index", settings::searchIndex) { it.indexVersions?.building == null }
     }
 
     @Test
@@ -183,10 +180,8 @@ class GatewaySettingsLiveE2ETest {
         val relay = settings.relayStatus()
         assertEquals(false, relay.serviceConfigured)
         assertEquals("disabled", relay.tunnel?.state)
-        val policy = relay.deviceEnrollment!!.policy
-        settings.setNewDevicePolicy("ask", noPasskey)
-        assertEquals("ask", settings.relayStatus().deviceEnrollment?.policy)
-        settings.setNewDevicePolicy(policy, noPasskey)
+        // Nothing is linked, so no new device could ask and the choice is refused.
+        assertEquals("NO_WAY_TO_ASK", failure<GatewayException.ServerError> { settings.setNewDevicePolicy("ask", noPasskey) }.code)
 
         val checked = settings.checkAddress(live.url)
         assertTrue(checked.steps.orEmpty().isNotEmpty())

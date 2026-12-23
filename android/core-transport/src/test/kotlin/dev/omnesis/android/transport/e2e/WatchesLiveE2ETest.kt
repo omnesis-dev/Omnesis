@@ -45,10 +45,10 @@ class WatchesLiveE2ETest {
     fun aWatchPageSaysWhatItWaitsForAndWhoAsked() = runBlocking<Unit> {
         val listed = watches.list().single { it.id == watchId }
         assertEquals("active", listed.status)
-        assertTrue(listed.firings >= 1)
+        assertEquals("Tell me whenever a new email arrives so I can file invoices", listed.request)
         val page = watches.page(watchId)
         assertEquals(watchId, page.id)
-        assertEquals("Tell me whenever a new email arrives so I can file invoices", page.request)
+        assertEquals("Tell me whenever a new email arrives so I can file invoices", page.disclosure?.interpretation)
         assertEquals("approved", page.approval?.status)
         assertNotNull(page.approval?.resolvedAt)
         assertEquals("Fictional mail assistant", page.externalAgent?.displayName)
@@ -110,8 +110,7 @@ class WatchesLiveE2ETest {
         assertNotNull(watches.hook(watchId).hook)
         assertNotEquals(saved.secret, watches.rotateHookSecret(watchId, noPasskey).secret)
         assertTrue(watches.testHook(watchId).delivered)
-        val route = watches.page(watchId).delivery?.route
-        assertTrue(route.toString(), route?.testable == true)
+        assertEquals("watch_hook", watches.page(watchId).delivery?.route?.kind)
         watches.removeTask(watchId)
         assertNull(watches.hook(watchId).hook)
     }

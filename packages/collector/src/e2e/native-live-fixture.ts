@@ -287,6 +287,21 @@ function callTool(
   return client.callTool({ name, arguments: args }) as Promise<WatchToolAnswer>;
 }
 
+/**
+ * A browser with capture on. The gateway keeps capture settings on the web
+ * source, which a browser's first change adds; until then a phone's are refused.
+ */
+async function pairBrowser(gateway: Gateway): Promise<void> {
+  const { token } = await json<{ token: string }>(gateway, "/admin/devices", {
+    name: "study browser",
+    kind: "browser",
+    scopes: ["write:web"],
+  });
+  const browser = { url: gateway.url, token };
+  await json(browser, "/web-capture-policy/pause", { until: null }, "PUT");
+  await json(browser, "/web-capture-policy/pause", undefined, "DELETE");
+}
+
 /** A watch an agent asked for, running, which has fired at least once. */
 async function keepWatch(
   gateway: Gateway,
@@ -324,6 +339,14 @@ async function keepWatch(
   });
   // A test firing, so the watch has said something whatever mail the corpus holds.
   await json(gateway, `/admin/watch/watches/${watchId}/fire`, {});
+  // Until the gateway has noted what the watch reads, any new source stops it.
+  await waitFor("the watch to be checked", async () => {
+    const { watch } = await json<{ watch: { referenceDigest: string | null } }>(
+      gateway,
+      `/admin/watch/watches/${watchId}`,
+    );
+    return watch.referenceDigest === null ? undefined : true;
+  });
   return watchId;
 }
 
@@ -404,6 +427,7 @@ async function seed(directory: string, gateway: Gateway, nativeConfigPath: strin
       "/collectors",
       gateway,
     );
+    await pairBrowser(gateway);
     // A recording adds a source, and a new source changes what a watch may
     // read: a watch made first would stop as out of date.
     const recordingId = await record(gateway, "Design sync");

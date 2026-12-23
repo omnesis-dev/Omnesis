@@ -18,12 +18,13 @@
 
 import { hostname } from "node:os";
 import { GatewayWsClient } from "@omnesis/gateway-client";
-import type { DeviceCapability } from "@omnesis/core";
+import { readPackageVersion, type DeviceCapability } from "@omnesis/core";
 
 const ACCOUNT = "maya.reeves@example.com";
 const HOSTABLE = ["example-mail", "example-calendar", "example-ledger", "example-folder"];
 const CAPABILITIES = {
   platform: "linux",
+  version: readPackageVersion(import.meta.url),
   hostableSourceTypes: HOSTABLE,
   multiDeviceModes: { "example-calendar": "replicated", "example-folder": "replicated" },
   memberScopedParams: { "example-calendar": [], "example-folder": ["folder"] },

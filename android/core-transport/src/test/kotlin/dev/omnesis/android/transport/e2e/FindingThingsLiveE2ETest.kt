@@ -4,13 +4,17 @@
 package dev.omnesis.android.transport.e2e
 
 import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.client.AgentClient
 import dev.omnesis.android.transport.client.NotesClient
 import dev.omnesis.android.transport.client.SearchClient
+import dev.omnesis.android.transport.client.debug
 import dev.omnesis.android.transport.dto.CreateMergeRuleBody
 import dev.omnesis.android.transport.dto.CreateNoteBody
 import dev.omnesis.android.transport.dto.MergeRuleSide
+import dev.omnesis.android.transport.dto.debug.DebugStore
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -40,10 +44,11 @@ class FindingThingsLiveE2ETest {
         val documents = search.personDocuments(jane.id).map { it.id }
         val named = search.documentPeople(documents)
         assertTrue(named.values.any { entry -> entry.people.any { it.personId == jane.id && it.canonicalName == "Jane Doe" } })
-        val dates = search.search("meeting tomorrow deadline", limit = 10).results.flatMap { search.documentDates(it.documentId) }
+        val dated = AdminClient(live.http).debug.query(DebugStore.Sqlite, "SELECT document_id FROM document_extracted_dates LIMIT 1")
+        val dates = search.documentDates((dated.rows.single().single() as JsonPrimitive).content)
         assertTrue(dates.any { it.text.isNotBlank() && it.resolvedStart != null })
         // The corpus holds no Brain annotation and no judged merge.
-        failure<GatewayException.NotFound> { search.annotationDependents("document", "missing") }
+        failure<GatewayException.NotFound> { search.annotationDependents("doc", "missing") }
         failure<GatewayException.NotFound> { search.mergeDecision("missing") }
     }
 

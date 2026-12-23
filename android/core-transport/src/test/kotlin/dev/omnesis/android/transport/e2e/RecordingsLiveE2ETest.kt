@@ -44,12 +44,8 @@ class RecordingsLiveE2ETest {
         assertEquals("Workshop sync", recordings.setTitle(recordingId, "Workshop sync").title)
         assertTrue(recordings.list(20).any { it.id == recordingId && it.title == "Workshop sync" })
         recordings.setTitle(recordingId, title)
-        val conversation = detail.recording.conversations.first().number
-        recordings.setTitle(recordingId, "The mockups", conversation)
-        assertEquals(
-            "The mockups",
-            recordings.detail(recordingId).recording.conversations.first { it.number == conversation }.title,
-        )
+        // One conversation is the recording itself, so there is no list of them.
+        assertTrue(detail.recording.conversations.isEmpty())
     }
 
     @Test
@@ -99,7 +95,7 @@ class RecordingsLiveE2ETest {
         assertEquals(1, review.keepAudioDays)
         assertEquals("replay", review.transcriberAssignment)
         assertTrue(review.version.isNotBlank())
-        assertEquals(409, failure<GatewayException.ServerError> { recordings.resumeRestored("stale", noPasskey) }.status)
+        assertEquals(409, failure<GatewayException.ServerError> { recordings.resumeRestored("0".repeat(64), noPasskey) }.status)
     }
 
     @Test
