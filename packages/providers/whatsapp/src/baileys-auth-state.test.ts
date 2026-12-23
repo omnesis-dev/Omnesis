@@ -203,6 +203,26 @@ describe("useOmnesisMultiFileAuthState", () => {
     expect(existsSync(join(destination, "session-15550100002_1.0.json"))).toBe(true);
   });
 
+  test("promotion keeps a message secret written while pairing", async () => {
+    const staged = await useOmnesisMultiFileAuthState(authDir, configDir);
+    staged.state.creds.me = { id: "15550100001:0@s.whatsapp.net" };
+    staged.state.creds.registered = true;
+    await staged.saveCreds();
+    await staged.state.keys.set({
+      "message-secret": {
+        "fictional-chat--false--3EB0FICTIONAL": {
+          secret: new Uint8Array(32),
+          timestampS: 1_800_000_000,
+        },
+      },
+    });
+    const destination = join(configDir, "whatsapp", "destination", "auth");
+
+    await promoteOmnesisMultiFileAuthState(authDir, destination, configDir);
+
+    expect(readdirSync(destination).some((name) => name.startsWith("message-secret-"))).toBe(true);
+  });
+
   test("promotion rejects a fragment that carries no state", async () => {
     const staged = await useOmnesisMultiFileAuthState(authDir, configDir);
     staged.state.creds.me = { id: "15550100001:0@s.whatsapp.net" };

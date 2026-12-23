@@ -485,6 +485,8 @@ export function whatsappItemId(chatJid: string, messageId: string): string {
 export interface QuotedMessageLocation {
   date: string;
   fromMe: boolean;
+  /** The chat id that day is filed under, when it is not this day's. */
+  chatJid?: string;
 }
 
 /**
@@ -681,18 +683,19 @@ export function normalizeDayChatParts(
     if (msg.quotedId && msg.quotedId !== msg.id) {
       const sameDay = dayMessages.get(msg.quotedId);
       const elsewhere = sameDay ? undefined : quotedElsewhere.get(msg.quotedId);
+      const elsewhereJid = elsewhere?.chatJid ?? chatJid;
       if (sameDay) {
         facts.parent = { id: whatsappItemId(chatJid, msg.quotedId) };
       } else if (
         elsewhere &&
         elsewhere.date !== date &&
-        whatsappItemId(chatJid, msg.quotedId).length <= DOCUMENT_ITEM_LIMITS.idChars
+        whatsappItemId(elsewhereJid, msg.quotedId).length <= DOCUMENT_ITEM_LIMITS.idChars
       ) {
         // A day split into parts is named by its first document: how another
         // day is split is not known from here.
         facts.parent = {
-          id: whatsappItemId(chatJid, msg.quotedId),
-          externalId: `${chatJid}:${elsewhere.date}`,
+          id: whatsappItemId(elsewhereJid, msg.quotedId),
+          externalId: `${elsewhereJid}:${elsewhere.date}`,
         };
       }
       const quotedBySelf =

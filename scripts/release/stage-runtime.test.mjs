@@ -28,11 +28,14 @@ import {
 
 const temporaryDirectories = [];
 
+// A staged runtime holds thousands of files, which a busy Windows disk removes slowly.
+const CLEANUP_BUDGET_MS = 120_000;
+
 afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }
-});
+}, CLEANUP_BUDGET_MS);
 
 function allFiles(directory, prefix = "") {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

@@ -15,6 +15,7 @@ import {
   managedCodexThreadConfig,
   assertManagedCodexWorkspace,
 } from "./codex-managed-process.js";
+import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
 
 const nativePosix = process.platform === "darwin" || process.platform === "linux";
 const platformTestNames = {
@@ -50,9 +51,13 @@ test("only the inspected pinned runtime may normalize the executor beneath the d
     feature.name === "unified_exec" ? { ...feature, enabled: true } : feature,
   );
   await expect(
-    assertManagedCodexEffectiveFeatures(async () => ({ data }), undefined, "0.172.0"),
+    assertManagedCodexEffectiveFeatures(
+      async () => ({ data }),
+      undefined,
+      MANAGED_CODEX_QUALIFIED_VERSION,
+    ),
   ).resolves.toBeUndefined();
-  for (const version of [undefined, "0.169.0", "0.170.0", "0.171.0", "0.173.0"])
+  for (const version of [undefined, "0.171.0", "0.172.0", "0.173.0", "0.180.0"])
     await expect(
       assertManagedCodexEffectiveFeatures(async () => ({ data }), undefined, version),
     ).rejects.toThrow(/process policy/u);
@@ -60,7 +65,11 @@ test("only the inspected pinned runtime may normalize the executor beneath the d
     feature.name === "shell_tool" ? { ...feature, enabled: true } : feature,
   );
   await expect(
-    assertManagedCodexEffectiveFeatures(async () => ({ data: shellEnabled }), undefined, "0.172.0"),
+    assertManagedCodexEffectiveFeatures(
+      async () => ({ data: shellEnabled }),
+      undefined,
+      MANAGED_CODEX_QUALIFIED_VERSION,
+    ),
   ).rejects.toThrow(/process policy/u);
 });
 test(platformTestNames.workspace, async () => {
@@ -116,6 +125,15 @@ const features = () =>
     enabled,
     stage: "stable",
   }));
+test("tool, memory import and remote flag features are pinned off for every managed process", () => {
+  const args = managedCodexProcessArgs(["app-server"]);
+  for (const name of ["external_agent_memory_import", "statsig_gates"])
+    expect(args).toContain(`features.${name}=false`);
+  for (const name of ["model_catalog_lookup", "config_tools", "host_skills_read"]) {
+    expect(args[args.indexOf(name) - 1]).toBe("--disable");
+    expect(args).not.toContain(`features.${name}=false`);
+  }
+});
 test("native process flags override prior caller settings and thread config preserves only declared policy", () => {
   const args = managedCodexProcessArgs(["app-server", "-c", "features.shell_snapshot=true"]);
   expect(args.indexOf("features.shell_snapshot=false")).toBeGreaterThan(
@@ -175,7 +193,11 @@ test("effective catalog independently recognizes every required flag across boun
       ? { data: data.slice(5), nextCursor: null }
       : { data: data.slice(0, 5), nextCursor: "fixture-next" },
   );
-  await assertManagedCodexEffectiveFeatures(request, "fixture-thread", "0.172.0");
+  await assertManagedCodexEffectiveFeatures(
+    request,
+    "fixture-thread",
+    MANAGED_CODEX_QUALIFIED_VERSION,
+  );
   expect(request).toHaveBeenLastCalledWith({
     cursor: "fixture-next",
     limit: 128,
@@ -196,14 +218,14 @@ test("an unsupported echoed flag, enabled flag, removed implementation or repeat
       assertManagedCodexEffectiveFeatures(
         async () => ({ data, nextCursor: null }),
         undefined,
-        "0.172.0",
+        MANAGED_CODEX_QUALIFIED_VERSION,
       ),
     ).rejects.toThrow(/process policy/u);
   await expect(
     assertManagedCodexEffectiveFeatures(
       async () => ({ data: [], nextCursor: "fixture-repeat" }),
       undefined,
-      "0.172.0",
+      MANAGED_CODEX_QUALIFIED_VERSION,
     ),
   ).rejects.toThrow(/process policy/u);
 });

@@ -829,7 +829,7 @@ export class WhatsAppProvider implements Provider {
       // Reconstruct a minimal proto.IWebMessageInfo for downloadMediaMessage
       const fakeProto: proto.IWebMessageInfo = {
         key: {
-          remoteJid: msg.chatJid,
+          remoteJid: msg.addressJid ?? msg.chatJid,
           id: msg.id,
           fromMe: msg.fromMe,
         },
@@ -963,14 +963,13 @@ export class WhatsAppProvider implements Provider {
   private createDefaultSocketFactory(): SocketFactory {
     log.info("Connecting to WhatsApp");
 
-    // Pair as a macOS desktop companion. Baileys only unlocks full-history
-    // sync when the `browser` tuple is "Mac OS"/"Desktop" (upstream maps that
-    // exact tuple to the DARWIN web sub-platform; every other tuple gets only a
-    // recent-message window). WhatsApp shows the linked device as "Mac OS".
-    // NB: this tuple only pairs because of the vendored Baileys patch in
-    // patches/ (WhatsApp 428-rejects WEB+DARWIN registrations; the patch
-    // advertises the native MACOS platform instead — upstream PR
-    // WhiskeySockets/Baileys#2693). Keep the patch until that ships.
+    // Pair as a macOS desktop companion: the "Mac OS"/"Desktop" `browser` tuple
+    // with full history on is what WhatsApp answers with the whole history
+    // rather than a recent-message window. WhatsApp shows the linked device as
+    // "Mac OS". The vendored Baileys patch in patches/ sends this tuple as the
+    // native MACOS platform with the DARWIN web sub-platform (WhatsApp
+    // 428-rejects a WEB client that claims DARWIN). Upstream Baileys sends it
+    // as a plain WEB browser client instead.
     const browser = Browsers.macOS("Desktop");
 
     let advertised: string | null = null;
@@ -1537,10 +1536,11 @@ export class WhatsAppProvider implements Provider {
       // as `system` messages the normalizer already skips.
       if (type !== "notify" && type !== "append") return;
 
-      const stored = messages
-        .map((m) => extractMessage(m))
-        .filter((m): m is NonNullable<typeof m> => m !== null);
-      this.store.addMessages(stored);
+      const stored = this.store.addMessages(
+        messages
+          .map((m) => extractMessage(m))
+          .filter((m): m is NonNullable<typeof m> => m !== null),
+      );
 
       // Grab fresh media now, while the sender's upload is freshest and the CDN
       // blob is guaranteed present — so the drain reads cached bytes instead of

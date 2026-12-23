@@ -34,7 +34,7 @@ describe("Beeper: a day too long for one document", () => {
   let db: InstanceType<typeof Database>;
 
   beforeAll(async () => {
-    harness = new SyntheticE2EHarness({ gatewayMode: "experimental", universe: "oversized-days" });
+    harness = new SyntheticE2EHarness({ gatewayMode: "stable", universe: "oversized-days" });
     await harness.start();
     expect(harness.getSourceIds()).toContain(SOURCE_ID);
     db = new Database(harness.getDbPath(), { readonly: true });
