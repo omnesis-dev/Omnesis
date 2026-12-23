@@ -2702,7 +2702,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Renews the sign-in for every source under that account (for example
                   <code>google:maya@example.com</code> covers Gmail, Calendar, Drive, and Contacts).
                   It must resolve to the same account; add a different account as a new source
-                  instead. Sources that read local files have nothing to renew.
+                  instead. Adding a source that is already set up on the same device renews its
+                  sign-in too. Sources that read local files have nothing to renew.
                 </td>
               </tr>
               <tr>

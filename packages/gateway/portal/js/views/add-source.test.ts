@@ -11,6 +11,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   accountRefusal,
   describeAccountChoice,
+  renewedBySignIn,
   describeTileState,
   deviceName,
   devicesForAddState,
@@ -516,6 +517,33 @@ describe("describeAccountChoice and its refusals", () => {
     const exclusive = accountRefusal({ kind: "exclusive", hostName: "Maya-Laptop" }, "Studio-Mini");
     expect(exclusive).toContain("Hosted by Maya-Laptop");
     expect(exclusive).toContain("Move it from the Sources page to put it on Studio-Mini");
+  });
+});
+
+describe("accounts a sign-in renews", () => {
+  test("only the ones this device already hosts and is syncing", () => {
+    const row = (accountId: string, over = {}) => ({
+      id: `chat:${accountId}`,
+      type: "chat",
+      accountId,
+      deviceId: "dev-mini",
+      enabled: true,
+      ...over,
+    });
+    const rows = [
+      row("here"),
+      row("paused", { enabled: false }),
+      row("elsewhere", { deviceId: "dev-laptop" }),
+      row("not-signed-in"),
+    ];
+    const renewed = renewedBySignIn(
+      "chat",
+      ["here", "paused", "elsewhere", "new"],
+      rows,
+      "dev-mini",
+      devices,
+    );
+    expect(renewed.map((s: { id: string }) => s.id)).toEqual(["chat:here"]);
   });
 });
 

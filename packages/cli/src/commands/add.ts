@@ -1207,6 +1207,46 @@ async function settleConfiguredAccounts(
 }
 
 /**
+ * Load a new sign-in into the sources this device already hosts for the
+ * accounts it covers. Their collector keeps running on the old sign-in until
+ * it is told to, so without this the operator signs in and nothing changes.
+ * Returns the ids of the sources it settled, for the add to leave alone.
+ */
+async function renewSignedInAccounts(
+  descriptor: Pick<SerializedDescriptor, "id" | "provider">,
+  accountIds: readonly string[],
+  ctx: AddContext,
+  report: SettleReport,
+): Promise<Set<string>> {
+  const settledIds = new Set<string>();
+  for (const accountId of accountIds) {
+    const [source] = splitConfiguredAccounts(descriptor.id, [accountId], ctx.sources).configured;
+    if (!source?.enabled) continue;
+    if (describeAccountChoice(source, ctx.deviceId, ctx.devices).kind !== "member") continue;
+    settledIds.add(source.id);
+    try {
+      await withSpinner(`Reconnecting ${source.id}`, () =>
+        gatewayJson<{ sourceIds: string[] }>(`/admin/sources/reauth-finalize`, {
+          method: "POST",
+          body: JSON.stringify({
+            deviceId: ctx.deviceId,
+            providerType: descriptor.provider.id,
+            accountId,
+            sourceType: descriptor.id,
+          }),
+        }),
+      );
+      console.log(`${c.green}Re-authenticated ${source.id}.${c.reset}`);
+      report.members.push(source.id);
+    } catch (err) {
+      const reason = `${source.id} has a new sign-in, but its collector could not load it: ${err instanceof Error ? err.message : String(err)}`;
+      report.refused.push({ sourceId: source.id, reason: `${c.red}${reason}${c.reset}` });
+    }
+  }
+  return settledIds;
+}
+
+/**
  * Project collected values onto the descriptor's host-local parameter contract.
  *
  * Keyed on `memberScopedParamNames`, the whole per-machine contract, rather
@@ -1642,6 +1682,7 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
 
   // Resolve account IDs (auth flow / local discover / "local")
   let accountIds: string[] | undefined;
+  let renewed: ReadonlySet<string> = new Set();
 
   // Pre-flight credentials. Two shapes:
   //
@@ -1822,6 +1863,7 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
       }
       // The flow has already said why it ended without an account.
       if (!outcome.accountIds) throw new CliError("", EXIT_FAILURE);
+      renewed = await renewSignedInAccounts(descriptor, outcome.accountIds, ctx, settled);
       accountIds = await accountsFromSignIn(descriptor.id, outcome.accountIds, ctx.sources, deps);
     }
   } else if (descriptor.authType === "local") {
@@ -1874,7 +1916,7 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
   // An account resolved by a sign-in or a path may already be a source on
   // another device: that one is joined or refused rather than added twice.
   const { fresh, configured } = splitConfiguredAccounts(descriptor.id, accountIds, ctx.sources);
-  await settle(configured);
+  await settle(configured.filter((source) => !renewed.has(source.id)));
   if (fresh.length === 0) {
     reportSettled(settled, 0);
     return;
