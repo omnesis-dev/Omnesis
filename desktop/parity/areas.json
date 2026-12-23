@@ -235,6 +235,7 @@
         "DesktopCore/RuntimeUsageLease.swift",
         "DesktopCore/SnapshotGc*.swift",
         "DesktopCore/TarCompletion.swift",
+        "DesktopCore/VolumeCapacity.swift",
         "OmnesisBackground/",
         "OmnesisDesktop/ApplicationTrash.swift",
         "OmnesisDesktop/UpdateInstaller.swift",
