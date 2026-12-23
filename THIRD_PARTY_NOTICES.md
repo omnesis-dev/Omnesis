@@ -607,7 +607,7 @@ own source-availability / notice obligations.
 - `expand-template@2.0.3` — MIT OR WTFPL
 - `fast-sha256@1.3.0` — Unlicense (public domain dedication)
 - `tslib@2.8.1` — 0BSD
-- `postal-mime@2.7.4` — MIT-0
+- `postal-mime@4.2.1` — MIT-0
 
 ## 8. Android Google sign-in dependencies
 

@@ -56,7 +56,7 @@ function formatEmail(email: ParsedEmail, maxLen: number): ExtractionResult | nul
   const lines: string[] = [];
 
   // Subject as heading
-  const subject = email.subject || "(no subject)";
+  const subject = unwrapped(email.subject) || "(no subject)";
   lines.push(`# ${subject}`);
   lines.push("");
 
@@ -127,9 +127,15 @@ function formatEmail(email: ParsedEmail, maxLen: number): ExtractionResult | nul
   return { text: result, truncated: truncated };
 }
 
+/** A header value on one line: the parser keeps the line break's tab or spaces a folded header was wrapped with. */
+function unwrapped(value: string | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
 function formatAddress(addr: { name?: string; address?: string }): string {
-  if (addr.name && addr.address) return `${addr.name} <${addr.address}>`;
-  return addr.address || addr.name || "";
+  const name = unwrapped(addr.name);
+  if (name && addr.address) return `${name} <${addr.address}>`;
+  return addr.address || name;
 }
 
 function mimeLabel(mimeType: string): string {
