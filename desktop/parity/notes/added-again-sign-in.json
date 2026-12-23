@@ -2,5 +2,5 @@
   "area": "sources",
   "changed": "shared",
   "status": "pending",
-  "reason": "Adding an account again that this computer already collects now loads the new sign-in, as the portal and the command line do. SourceFlow.swift leaves such a source alone, so it goes on with the old sign-in: after a sign-in in the same setup, when the source is enabled, send admin/sources/reauth-finalize as SourceHealthView.swift does."
+  "reason": "Adding an account again that this computer already collects now loads the new sign-in, as the portal and the command line do. SourceFlow.swift never tells the collector about a new sign-in, neither here nor after \"Sign in again\", so the source goes on with the old one until the collector restarts: once the sign-in worked and the source is enabled on this Mac, send POST admin/sources/reauth-finalize with deviceId, providerType, accountId and sourceType."
 }
