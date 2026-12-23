@@ -21,6 +21,8 @@ const messages = {
     "Update Omnesis on the computer that keeps your library first, then update this Mac.",
   UPDATE_HOME_UNREACHABLE:
     "Omnesis needs to reach the computer that keeps your library to update this Mac. Check that it's on, then try again.",
+  UPDATE_HANDOFF_INCOMPATIBLE:
+    "This installer can’t continue the update from your current build. Keep using Omnesis and check again when a newer update is available.",
   UPDATE_UNVERIFIED:
     "Omnesis could not verify the new version. Nothing was changed. Keep using this version and try again.",
   UPDATE_REVIEW_AGAIN: "The update changed since Omnesis showed it. Check for updates again.",

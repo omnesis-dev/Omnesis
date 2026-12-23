@@ -34,6 +34,7 @@ function metadata(productVersion: string): DesktopUpdateMetadata {
   return {
     format: 1,
     bundleIdentifier: "dev.omnesis.desktop",
+    handoffVersion: 2,
     productVersion,
     architecture: "arm64",
     compat: {

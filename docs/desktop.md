@@ -311,7 +311,9 @@ update or git operations against an independent headless installation.
 
 The portable update controller exposes one deliberate application action. A
 release's `updateApply` downloads and verifies its installer before switching
-applications. `updateApplyCurrent` verifies an app already replaced on disk,
+applications. Signed installer metadata must declare `handoffVersion: 2` before
+staging a downloaded update. An older reader that requires a snapshot cannot
+consume the snapshot-free journal, even if its release version is higher. `updateApplyCurrent` verifies an app already replaced on disk,
 switches the active epoch and restarts. Progress crosses the private bridge.
 Cancellation remains available until collection pauses.
 

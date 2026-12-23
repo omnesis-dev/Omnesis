@@ -11,6 +11,7 @@ const generation = z.number().int().nonnegative().max(1_000_000);
 export const desktopUpdateMetadataSchema = z
   .object({
     format: z.literal(1),
+    handoffVersion: generation.optional(),
     bundleIdentifier: z.literal("dev.omnesis.desktop"),
     productVersion: z
       .string()
@@ -112,6 +113,10 @@ function buildDesktopUpdatePlan(
     current.architecture !== candidate.architecture
   )
     throw new DesktopUpdateFailure("UPDATE_UNVERIFIED");
+  // Only a downloaded candidate runs a different controller after replacement.
+  // A higher product version alone says nothing about its journal reader.
+  if (source === "official-release" && candidate.handoffVersion !== 2)
+    throw new DesktopUpdateFailure("UPDATE_HANDOFF_INCOMPATIBLE");
   const observed = z
     .object({
       mainDbVersion: generation,
