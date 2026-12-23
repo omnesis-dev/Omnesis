@@ -1,5 +1,13 @@
 # @omnesis/provider-quo-synth
 
+## 0.10.3
+
+### Patch Changes
+
+- @omnesis/providers-synth-common@0.10.3
+  - @omnesis/provider-quo@0.10.3
+  - @omnesis/source-sdk@0.10.3
+
 ## 0.10.1
 
 ### Patch Changes
