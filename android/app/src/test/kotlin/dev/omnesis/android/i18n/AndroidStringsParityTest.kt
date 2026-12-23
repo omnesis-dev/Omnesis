@@ -47,18 +47,18 @@ class AndroidStringsParityTest {
             .sorted()
             .toList()
 
-    private fun assertLocaleParity(module: String, localeDir: String) {
+    private fun assertLocaleParity(module: String, localeDir: String, fileName: String = "strings.xml") {
         val root = findAndroidRoot()
-        val enFile = File(root, "$module/src/main/res/values/strings.xml")
-        val targetFile = File(root, "$module/src/main/res/$localeDir/strings.xml")
+        val enFile = File(root, "$module/src/main/res/values/$fileName")
+        val targetFile = File(root, "$module/src/main/res/$localeDir/$fileName")
         assertTrue("Missing $enFile", enFile.isFile)
         assertTrue("Missing $targetFile", targetFile.isFile)
 
         val (enStrings, enArrays) = parseStringsXml(enFile)
         val (targetStrings, targetArrays) = parseStringsXml(targetFile)
 
-        assertEquals("$module $localeDir string keys must match values/strings.xml", enStrings.keys, targetStrings.keys)
-        assertEquals("$module $localeDir string-array keys must match values/strings.xml", enArrays.keys, targetArrays.keys)
+        assertEquals("$module $localeDir string keys must match values/$fileName", enStrings.keys, targetStrings.keys)
+        assertEquals("$module $localeDir string-array keys must match values/$fileName", enArrays.keys, targetArrays.keys)
 
         enStrings.forEach { (key, enValue) ->
             val targetValue = targetStrings.getValue(key)
@@ -75,6 +75,11 @@ class AndroidStringsParityTest {
     @Test
     fun appTranslationParity() {
         translations.forEach { assertLocaleParity("app", it) }
+    }
+
+    @Test
+    fun debugTranslationParity() {
+        translations.forEach { assertLocaleParity("app", it, "strings_debug.xml") }
     }
 
     @Test
