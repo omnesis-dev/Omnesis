@@ -543,7 +543,7 @@ struct DesktopSourcesView: View {
         case .detach(let device):
             try await scope.mutate("DELETE", "admin/sources/\(pathPart(source.id))/members/\(pathPart(device))")
         case .resync(let mode):
-            try await scope.perform { try await $0.admin.resyncSource(sourceId: source.id, mode: mode) }
+            try await scope.perform { _ = try await $0.admin.resyncSource(sourceId: source.id, mode: mode) }
         case .remove:
             let flow = DesktopSourceSettingsFlow(source: source, descriptor: nil, api: scope.api)
             await flow.load()

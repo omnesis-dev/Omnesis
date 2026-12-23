@@ -78,6 +78,6 @@ struct DesktopFilterClient {
     }
 
     func resync(_ sourceId: String) async throws {
-        try await context.perform { try await $0.admin.resyncSource(sourceId: sourceId, mode: .inPlace) }
+        try await context.perform { _ = try await $0.admin.resyncSource(sourceId: sourceId, mode: .inPlace) }
     }
 }
