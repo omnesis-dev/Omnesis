@@ -59,10 +59,21 @@ export function checkHistory(history, versions, previous) {
       throw new Error("Cannot rewrite HTTP history for " + tag);
 }
 
+// Guards that accept every caller the released guard accepted, under the same
+// conditions, and some callers it refused. A released client cannot notice the
+// change. Each entry holds in this direction only: narrowing is a break.
+const widerScopes = new Map([
+  // A portal session as before, and also a paired phone.
+  ["portalAdmin", new Set(["ownerAdmin"])],
+  // The same callers under another name.
+  ["accessEditorAdmin", new Set(["ownerAdmin"])],
+]);
+
 function differences(before, after) {
   if (!after) return ["route missing"];
   const issues = [];
-  if (before.scope !== after.scope) issues.push("scope " + before.scope + " → " + after.scope);
+  if (before.scope !== after.scope && !widerScopes.get(before.scope)?.has(after.scope))
+    issues.push("scope " + before.scope + " → " + after.scope);
   for (const name of before.response ?? []) {
     if (!after.response?.includes(name)) issues.push("response." + name + " missing");
   }
@@ -98,11 +109,8 @@ export function compatibilityIssues(history, candidate, through) {
 // Narrow, pre-existing differences in tagged declarations. Never grant an
 // exception to a later release, another field, or a different transition.
 const historicalDifferences = new Map([
-  // Access editing moved to its own authority. Watch administrative routes
-  // now accept an admin device in addition to the portal.
-  ["DELETE /admin/access/levels/:id scope portalAdmin → accessEditorAdmin", "v0.9.0"],
-  ["PATCH /admin/access/levels/:id scope portalAdmin → accessEditorAdmin", "v0.9.0"],
-  ["POST /admin/access/levels scope portalAdmin → accessEditorAdmin", "v0.9.0"],
+  // Watch administrative routes accept an admin device in addition to the
+  // portal.
   ["DELETE /admin/watch/watches/:id/hook scope portalAdmin → admin", "v0.9.0"],
   ["POST /admin/watch/watches/:id/hook/confirm scope portalAdmin → admin", "v0.9.0"],
   ["POST /admin/watch/watches/:id/instructions/decide scope portalAdmin → admin", "v0.9.0"],

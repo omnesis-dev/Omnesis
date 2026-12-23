@@ -167,6 +167,10 @@ new version. The failure identifies the releases and the affected declaration.
 The narrowly enumerated historical differences in `http-history.mjs` include
 the former experimental SDP calling protocol and several refactors that moved
 fields into service code. Each is bounded by release and exact difference.
+A guard may be replaced by one that accepts every caller it accepted, under the
+same conditions, plus others: `widerScopes` in the same file lists those
+replacements, in one direction only. Prove the claim with a guard test before
+adding one.
 
 The extractor follows direct `app.get/post/put/patch/delete` registrations,
 literal loop aliases and simple named Zod object validators. It cannot prove

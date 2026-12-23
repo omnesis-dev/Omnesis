@@ -20,7 +20,7 @@ import {
 } from "@omnesis/types";
 import { discoverGatewayNetworkIdentities } from "../../../remote-access/network-discovery.js";
 import { deviceNeedsPairing } from "../../services/StatusCache.js";
-import { scope } from "../../scope.js";
+import { actsAsOwner, scope } from "../../scope.js";
 import { validateJson, validateQuery } from "../../validate.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../errors.js";
 import {
@@ -690,15 +690,17 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         throw new BadRequestError("name the integration when pairing it");
       }
       // Which access level an integration answers under is an access decision,
-      // made from a portal session like every other one; a code minted with a
+      // made by the owner like every other one; a code minted with any other
       // token carries none, and the integration's questions are refused until the
       // operator chooses.
       if (accessLevelId !== undefined) {
         if (kind !== "integration") {
           throw new BadRequestError("only an integration is put on an access level");
         }
-        if (c.get("auth").authMethod !== "portal-session") {
-          throw new ForbiddenError("an integration's access level is chosen from a portal session");
+        if (!actsAsOwner(c)) {
+          throw new ForbiddenError(
+            "an integration's access level is chosen in the portal or on a paired phone",
+          );
         }
         if (!accessService.levelCanAnswer(accessLevelId)) {
           throw new BadRequestError("that access level cannot answer questions");

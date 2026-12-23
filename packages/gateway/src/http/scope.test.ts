@@ -40,7 +40,7 @@ function authStub(scopes: ReturnType<typeof Scope>[]): AuthContext {
   };
 }
 
-function makeApp(auth: AuthContext | null) {
+function makeApp(auth: AuthContext | null, isOwnerPhone?: () => boolean) {
   const app = strictRoute(new Hono<AppEnv>());
   app.onError((err, c) => {
     if (err instanceof HttpError) return errorResponse(c, err);
@@ -48,6 +48,7 @@ function makeApp(auth: AuthContext | null) {
   });
   app.use("*", async (c, next) => {
     if (auth) c.set("auth", auth);
+    c.set("isOwnerPhone", isOwnerPhone);
     await next();
   });
   return app;
@@ -61,7 +62,7 @@ describe("scope guards", () => {
     expect(res.status).toBe(200);
   });
 
-  test("native access editors require registered owner devices and preserve portal CSRF", async () => {
+  test("owner decisions require a paired phone and preserve portal CSRF", async () => {
     for (const [auth, native, expected] of [
       [null, false, 401],
       [authStub([SCOPE_READ]), true, 403],
@@ -69,12 +70,8 @@ describe("scope guards", () => {
       [authStub([SCOPE_ADMIN]), true, 200],
       [{ ...authStub([SCOPE_ADMIN]), deviceId: null }, true, 403],
     ] as const) {
-      const app = makeApp(auth);
-      app.post(
-        "/edit",
-        scope.accessEditorAdmin(() => native),
-        (c) => c.json({ ok: true }),
-      );
+      const app = makeApp(auth, () => native);
+      app.post("/edit", scope.ownerAdmin(), (c) => c.json({ ok: true }));
       expect((await app.request("/edit", { method: "POST" })).status).toBe(expected);
     }
     const portal: AuthContext = {
@@ -86,11 +83,7 @@ describe("scope guards", () => {
       csrfToken: "synthetic-csrf",
     };
     const app = makeApp(portal);
-    app.post(
-      "/edit",
-      scope.accessEditorAdmin(() => false),
-      (c) => c.json({ ok: true }),
-    );
+    app.post("/edit", scope.ownerAdmin(), (c) => c.json({ ok: true }));
     expect((await app.request("/edit", { method: "POST" })).status).toBe(403);
     expect(
       (

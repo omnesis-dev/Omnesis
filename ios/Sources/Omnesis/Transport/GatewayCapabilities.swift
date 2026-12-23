@@ -24,6 +24,10 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     public let watchApprovalStepUp: GatewayCapabilityRange?
     /// Creating and changing access levels from a paired phone.
     public let accessLevelEditing: GatewayCapabilityRange?
+    /// The owner decisions a portal session takes, taken by a paired phone: privacy policies,
+    /// moving or disconnecting a connected app, hooks, host agents and updating the gateway's
+    /// host. Absent on a gateway that takes them only in its portal.
+    public let ownerActions: GatewayCapabilityRange?
     /// The gateway takes an app's decision on a change an agent asked for to
     /// a watch's instructions. Absent where only its portal decides.
     public let watchInstructionsDecide: GatewayCapabilityRange?
@@ -49,6 +53,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         appStepUp: GatewayCapabilityRange? = nil,
         watchApprovalStepUp: GatewayCapabilityRange? = nil,
         accessLevelEditing: GatewayCapabilityRange? = nil,
+        ownerActions: GatewayCapabilityRange? = nil,
         watchInstructionsDecide: GatewayCapabilityRange? = nil,
         watchTaskConfirm: GatewayCapabilityRange? = nil,
         watchCompileTranscript: GatewayCapabilityRange? = nil,
@@ -61,6 +66,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         self.appStepUp = appStepUp
         self.watchApprovalStepUp = watchApprovalStepUp
         self.accessLevelEditing = accessLevelEditing
+        self.ownerActions = ownerActions
         self.watchInstructionsDecide = watchInstructionsDecide
         self.watchTaskConfirm = watchTaskConfirm
         self.watchCompileTranscript = watchCompileTranscript
@@ -69,7 +75,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
-        case accessLevelEditing
+        case accessLevelEditing, ownerActions
         case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript
         case sourceSettings
     }
@@ -84,6 +90,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         appStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .appStepUp)
         watchApprovalStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchApprovalStepUp)
         accessLevelEditing = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .accessLevelEditing)
+        ownerActions = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .ownerActions)
         watchInstructionsDecide = try? container.decodeIfPresent(
             GatewayCapabilityRange.self,
             forKey: .watchInstructionsDecide
@@ -99,6 +106,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Whether this gateway lets the app create and change access levels.
     public var supportsAccessLevelEditing: Bool {
         accessLevelEditing?.contains(1) ?? false
+    }
+
+    /// Whether this gateway takes the owner's decisions from the app, not only from its portal.
+    public var supportsOwnerActions: Bool {
+        ownerActions?.contains(1) ?? false
     }
 
     /// Whether the Safari extension may be given its web-only token here.

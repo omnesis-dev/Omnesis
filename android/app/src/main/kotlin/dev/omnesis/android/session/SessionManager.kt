@@ -430,6 +430,10 @@ class SessionManager @Inject constructor(
     private val _accessLevelEditingAvailable = MutableStateFlow(false)
     val accessLevelEditingAvailable: StateFlow<Boolean> = _accessLevelEditingAvailable.asStateFlow()
 
+    /** The gateway takes the owner's decisions from this phone (`ownerActions` on `/status`). */
+    private val _ownerActionsAvailable = MutableStateFlow(false)
+    val ownerActionsAvailable: StateFlow<Boolean> = _ownerActionsAvailable.asStateFlow()
+
     private val _taskConversationsAvailable = MutableStateFlow(false)
     val taskConversationsAvailable: StateFlow<Boolean> = _taskConversationsAvailable.asStateFlow()
 
@@ -657,6 +661,7 @@ class SessionManager @Inject constructor(
         _taskNoteCaptureAvailable.value = false
         _taskConversationsAvailable.value = false
         _accessLevelEditingAvailable.value = false
+        _ownerActionsAvailable.value = false
         _sourceSettingsAvailable.value = false
         _dictation.value = null
         _watchRelayStatus.value = null
@@ -1055,6 +1060,7 @@ class SessionManager @Inject constructor(
         _taskNoteCaptureAvailable.value = status.taskNoteCapture
         _taskConversationsAvailable.value = status.taskConversations
         _accessLevelEditingAvailable.value = status.accessLevelEditing
+        _ownerActionsAvailable.value = status.ownerActions
         _sourceSettingsAvailable.value = status.sourceSettings
         _dictation.value = status.dictation
         _watchRelayStatus.value =

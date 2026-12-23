@@ -12,6 +12,7 @@
  *   - `scope.readBulk()`       — `read:bulk` bulk-corpus scope (admin satisfies)
  *   - `scope.admin()`          — `admin` scope strictly
  *   - `scope.portalAdmin()`    — portal cookie + admin + CSRF synchronizer token
+ *   - `scope.ownerAdmin()`     — the same, or a paired phone's own admin token
  *   - `scope.writeAny()`       — any `write:*` scope (handler refines per body)
  *   - `scope.subscriptionsManage()` — admin OR `subscriptions:manage`
  *   - `scope.deviceWs()`       — token-bearing WebSocket upgrade
@@ -62,7 +63,7 @@ export type AuthPolicy =
   | "answer-mcp"
   | "admin"
   | "portal-admin"
-  | "access-editor-admin"
+  | "owner-admin"
   | "legacy-mcp-self-revoke"
   | "write-any"
   | "subscriptions-manage"
@@ -220,8 +221,8 @@ function requirePortalCsrf(
 }
 
 /**
- * Policy-authoring boundary: only an authenticated browser session may pass,
- * even when a bearer token carries `admin`. The synchronizer token protects
+ * Browser-only boundary, for actions about the browser session itself: only an
+ * authenticated session may pass, even when a bearer token carries `admin`. The synchronizer token protects
  * the cookie-authenticated mutation against cross-site requests.
  */
 function portalAdmin(): GuardMW {
@@ -239,17 +240,33 @@ function portalAdmin(): GuardMW {
   }, "portal-admin");
 }
 
-/** Native owner editors use device credentials; cookie edits retain synchronizer protection. */
-function accessEditorAdmin(isNativeOwner: (deviceId: string) => boolean): GuardMW {
+/** Whether a request comes from a portal session or a phone the owner paired. */
+export function actsAsOwner(c: Context<AppEnv>): boolean {
+  const auth = getAuth(c);
+  if (auth?.authMethod === "portal-session") return true;
+  return (
+    auth?.authMethod === "bearer" &&
+    !!auth.deviceId &&
+    (c.get("isOwnerPhone")?.(auth.deviceId) ?? false)
+  );
+}
+
+/**
+ * An owner decision: a portal session (with its synchronizer token), or the
+ * device credential of an iPhone or Android phone the owner paired and has not
+ * revoked. An `admin` token alone is not enough, so a CLI, collector or
+ * integration token cannot take one. Which devices count comes from
+ * `isOwnerPhone` on the context; without it every device token is refused.
+ */
+function ownerAdmin(): GuardMW {
   return tag(async (c, next) => {
     const auth = getAuth(c);
     if (!auth) return unauth(c);
     if (!scopeSatisfies(auth.scopes, SCOPE_ADMIN)) return forbidden(c, "admin scope required");
+    if (!actsAsOwner(c)) return forbidden(c, "a paired phone or portal session is required");
     if (auth.authMethod === "portal-session") requirePortalCsrf(c, auth);
-    else if (auth.authMethod !== "bearer" || !auth.deviceId || !isNativeOwner(auth.deviceId))
-      return forbidden(c, "a paired native owner device or portal session is required");
     await next();
-  }, "access-editor-admin");
+  }, "owner-admin");
 }
 
 /**
@@ -409,7 +426,7 @@ export const scope = {
   deviceSelf,
   admin,
   portalAdmin,
-  accessEditorAdmin,
+  ownerAdmin,
   legacyMcpSelfRevoke,
   writeAny,
   deviceWs,
@@ -446,7 +463,7 @@ export function strictRoute<H extends Hono<AppEnv>>(app: H): H {
       if (!hasGuard) {
         throw new Error(
           `Route ${verb.toUpperCase()} ${path} mounted without a scope guard. ` +
-            `Add scope.public()/.read()/.readBulk()/.answer()/.admin()/.portalAdmin()/.subscriptionsManage()/.subscriptionsAnswer()/.pushClaim()/.writeAny()/.deviceWs() ` +
+            `Add scope.public()/.read()/.readBulk()/.answer()/.admin()/.portalAdmin()/.ownerAdmin()/.subscriptionsManage()/.subscriptionsAnswer()/.pushClaim()/.writeAny()/.deviceWs() ` +
             `as the first middleware on the route.`,
         );
       }

@@ -55,6 +55,22 @@ test.each([
   );
 });
 
+test("accepts a guard that admits every released caller, and never the reverse", () => {
+  const guarded = (scope) => surface(route.replace("scope.read()", `scope.${scope}()`));
+  const released = (scope) => recordSurface(initial, "v0.7.0", guarded(scope));
+  enforceCompatibility(released("portalAdmin"), guarded("ownerAdmin"));
+  enforceCompatibility(released("accessEditorAdmin"), guarded("ownerAdmin"));
+  for (const [before, after] of [
+    ["ownerAdmin", "portalAdmin"],
+    ["admin", "ownerAdmin"],
+    ["read", "ownerAdmin"],
+    ["portalAdmin", "accessEditorAdmin"],
+  ])
+    expect(() => enforceCompatibility(released(before), guarded(after))).toThrow(
+      `v0.7.0: POST /find scope ${before} → ${after}`,
+    );
+});
+
 test("accepts optional inputs, extra outputs and parameterized registrations", () => {
   const next = surface(
     route.replace("{matches,", "{nextPage,matches,"),
