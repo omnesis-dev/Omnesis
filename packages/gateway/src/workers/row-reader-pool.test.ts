@@ -8,9 +8,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { resolveWorkerEntry } from "@omnesis/core";
 import { createIndexDatabase, openIndexDb, upsertChunks } from "../indexer/db.js";
-import { hnswSearchCandidates, type VectorSearchCost } from "../search/vector-hnsw.js";
+import {
+  hnswSearchCandidates,
+  type HnswSearchOptions,
+  type VectorSearchCost,
+} from "../search/vector-hnsw.js";
 import { bm25Search } from "../search/bm25.js";
-import { awaitRowJob, createRowJob, workOnRowJob } from "../search/row-job.js";
+import { temporalLaneCandidates } from "../search/temporal-lane.js";
+import { awaitRowJob, createRowJob, REJECTED, workOnRowJob } from "../search/row-job.js";
 import { READER_BYTES, readersFor, RowReaderPool } from "./row-reader-pool.js";
 import { SharedRowReaders } from "./row-readers.js";
 import type Database from "better-sqlite3";
@@ -112,13 +117,19 @@ function graph(): VectorReadSource {
   } as unknown as VectorReadSource;
 }
 
-function search(filters: SearchFilters, limit: number, readers?: SharedRowReaders) {
+function search(
+  filters: SearchFilters,
+  limit: number,
+  readers?: SharedRowReaders,
+  options: HnswSearchOptions = {},
+) {
   const cost: VectorSearchCost = { graphMs: 0, rowsMs: 0, rowReaders: 0 };
   const results = hnswSearchCandidates(graph(), db, query, filters, limit, {
     alwaysOverFetch: true,
     hnswOverFetch: 100,
     readers,
     cost,
+    ...options,
   });
   return { results, cost };
 }
@@ -138,6 +149,66 @@ describe("a search with row readers", () => {
       expect(search(filters, limit, readers).results).toEqual(search(filters, limit).results);
     }
     expect(search(filters, 10, readers).cost.rowReaders).toBe(3);
+  });
+
+  test.each<[string, SearchFilters]>([
+    ["alone", {}],
+    ["with a source filter", { sourceIds: ["gmail"] }],
+  ])("a person's documents give the same answer, %s", async (_, filters) => {
+    const { pool: p, readers } = pool();
+    p.touch();
+    await up(readers, 3);
+    const documentIds = Array.from({ length: 40 }, (_, i) => `doc-${i * 9}`);
+    const alone = search(filters, 10, undefined, { documentIds }).results;
+    expect(alone).toHaveLength(10);
+    expect(search(filters, 10, readers, { documentIds }).results).toEqual(alone);
+  });
+
+  test("a wider second pass over the graph gives the same answer", async () => {
+    const { pool: p, readers } = pool();
+    p.touch();
+    await up(readers, 3);
+    const filters = { sourceIds: ["gmail"] };
+    const narrow = { hnswOverFetch: 2 };
+    const alone = search(filters, 30, undefined, narrow).results;
+    // 60 chunks hold about 20 of the source; the second pass finds the rest.
+    expect(alone).toHaveLength(30);
+    expect(search(filters, 30, readers, narrow).results).toEqual(alone);
+  });
+
+  test("a time window ranks the same", async () => {
+    const { pool: p, readers } = pool();
+    p.touch();
+    await up(readers, 3);
+    const lane = {
+      windows: [{ start: "2026-03-05T00:00:00.000Z", endExclusive: "2026-03-15T00:00:00.000Z" }],
+      eventDocumentIds: ["doc-1"],
+      text: "harbour",
+      vector: query,
+      weight: 1,
+    };
+    const run = (shared?: SharedRowReaders) =>
+      temporalLaneCandidates(db, undefined, lane, { sourceIds: ["gmail"] }, undefined, 10, {
+        commonTokenThreshold: 0,
+        readers: shared,
+      }).candidates;
+    expect(run()).toHaveLength(10);
+    expect(run(readers)).toEqual(run());
+  });
+
+  test("a row the filter rejects or that is gone is told apart from one not known", () => {
+    const rowid = (id: string) =>
+      db.prepare("SELECT rowid FROM chunks WHERE document_id = ?").pluck().get(id) as number;
+    // doc-3 has no vector and doc-0 is of the source asked for; doc-1 is not.
+    const job = createRowJob(
+      "score",
+      [rowid("doc-0"), rowid("doc-1"), rowid("doc-3"), 999_999],
+      query,
+      { clause: "c.source_id = ?", params: ["gmail"] },
+    );
+    workOnRowJob(db, job);
+    expect(Number.isFinite(job.scores[0])).toBe(true);
+    expect([...job.scores].slice(1)).toEqual([REJECTED, NaN, REJECTED]);
   });
 
   test("keyword matches are the same", async () => {

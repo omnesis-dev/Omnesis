@@ -32,7 +32,48 @@ export async function waitForAgentSearchReady(
     if ((last.results ?? []).length > 0) return;
     await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
-  throw new Error(`search did not become ready for ${query}: ${JSON.stringify(last)}`);
+  // Flaky on a loaded runner: #2172 — the error names the indexer stage that stalled.
+  throw new Error(
+    `search did not become ready for ${query}: ${JSON.stringify(last)}; ` +
+      (await describeIndexerState(harness)),
+  );
+}
+
+interface IndexStats {
+  state?: string;
+  totalGatewayDocs?: number;
+  totalIndexed?: number;
+  totalChunks?: number;
+  totalIndexErrors?: number;
+  watermark?: string | null;
+  lexicalIndex?: unknown;
+}
+
+/**
+ * Say which stage stands between synced documents and a keyword hit: the
+ * indexer's readiness (still probing its embedder, loading, failed) and how far
+ * indexing got (documents stored, indexed, chunks written). Best effort — a read
+ * that fails is reported in place of its value.
+ */
+export async function describeIndexerState(harness: SyntheticE2EHarness): Promise<string> {
+  const read = async <T>(path: string, pick: (value: T) => unknown): Promise<string> => {
+    try {
+      return JSON.stringify(pick(await gatewayJson<T>(harness, path)));
+    } catch (error) {
+      return `unavailable (${error instanceof Error ? error.message : String(error)})`;
+    }
+  };
+  const readiness = await read<{ indexer?: unknown }>("/search/readiness", (r) => r.indexer);
+  const stats = await read<IndexStats>("/index/stats", (s) => ({
+    state: s.state,
+    totalGatewayDocs: s.totalGatewayDocs,
+    totalIndexed: s.totalIndexed,
+    totalChunks: s.totalChunks,
+    totalIndexErrors: s.totalIndexErrors,
+    watermark: s.watermark,
+    lexicalIndex: s.lexicalIndex,
+  }));
+  return `indexer readiness: ${readiness}; index stats: ${stats}`;
 }
 
 export async function runAgentTurn(

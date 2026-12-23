@@ -1359,6 +1359,20 @@ describe("SyncEngine push registrations are released when a source stops", () =>
     expect(registrations(), "and only one").toBe(2);
   });
 
+  test("signing in again moves both callbacks to the source that replaced the old one", async () => {
+    const before = pushSource("push:one");
+    engine.registerProvider(makeProvider("push-test", true, [before.source]));
+    await engine.startSyncLoop();
+
+    const after = pushSource("push:one");
+    engine.registerProvider(makeProvider("push-test", true, [after.source]));
+    await engine.startSourceSyncLoops([after.source]);
+
+    expect(before.live()).toEqual({ push: false, error: false });
+    expect(after.live()).toEqual({ push: true, error: true });
+    expect(after.registrations()).toBe(1);
+  });
+
   test("a source that returns no handle still works", async () => {
     // Returning one is optional: a source written before there was anything to
     // return is wired for the process's lifetime, exactly as it was.

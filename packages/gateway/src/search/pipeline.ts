@@ -1022,6 +1022,7 @@ export class SearchPipeline {
     ctx.results = this.gatewayDb ? await this.readableHits(this.gatewayDb, candidates) : candidates;
     Object.assign(ctx.stageReports, cg.stageReports);
     if (ctx.stageReports.temporal) ctx.stageReports.temporal.eventMs = eventMs;
+    if (cg.timing.queueMs !== undefined) ctx.timing.queueMs = cg.timing.queueMs;
     if (cg.timing.bm25Ms !== undefined) ctx.timing.bm25Ms = cg.timing.bm25Ms;
     if (cg.timing.bm25Candidates !== undefined)
       ctx.timing.bm25Candidates = cg.timing.bm25Candidates;
@@ -1158,7 +1159,7 @@ export class SearchPipeline {
               .join(" ");
       log.warn(
         `Slow search ${describeQuery(query.text)} ${ctx.timing.totalMs}ms ` +
-          `stages=${stageSummary} inflightAtStart=${inflightSummary}`,
+          `queue=${ctx.timing.queueMs ?? 0}ms stages=${stageSummary} inflightAtStart=${inflightSummary}`,
       );
     }
 

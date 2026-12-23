@@ -120,6 +120,11 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(access.problem, .access(deviceId: "d1"))
         let signIn = try XCTUnwrap(status(#"{"sourceId":"s","deviceId":"d1","state":"needs-auth"}"#))
         XCTAssertEqual(signIn.problem, .signIn(deviceId: "d1"))
+        let legacy = #"{"sourceId":"s","deviceId":"d1","state":"error","errorMessage":"Unlinked. Run 'omnesis sources reauth demo:a' to reconnect."}"#
+        XCTAssertEqual(try status(legacy)?.problem, .signIn(deviceId: "d1"))
+        XCTAssertEqual(try decode(DesktopSourceHealth.self, legacy).displayError, "Sign in again to resume collection.")
+        XCTAssertNil(try status(legacy.replacingOccurrences(of: "d1", with: "unknown"))?.problem)
+        XCTAssertEqual(try status(legacy.replacingOccurrences(of: "reauth", with: "resync"))?.problem, .failed)
         XCTAssertEqual(try status(#"{"sourceId":"s","state":"error"}"#)?.problem, .failed)
         let syncing = try XCTUnwrap(status(#"{"sourceId":"s","state":"syncing","progress":{"percentComplete":25}}"#))
         XCTAssertEqual(syncing.kind, .working)

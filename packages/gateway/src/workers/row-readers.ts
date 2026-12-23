@@ -15,6 +15,7 @@ import {
   awaitRowJob,
   createRowJob,
   workOnRowJob,
+  type RowFilter,
   type RowJob,
   type RowReaders,
 } from "../search/row-job.js";
@@ -37,8 +38,13 @@ export class SharedRowReaders implements RowReaders {
     return Atomics.load(this.live, 0);
   }
 
-  score(indexDb: Database.Database, query: Float32Array, rowids: readonly number[]): Float64Array {
-    const job = createRowJob("score", rowids, query);
+  score(
+    indexDb: Database.Database,
+    query: Float32Array,
+    rowids: readonly number[],
+    filter?: RowFilter,
+  ): Float64Array {
+    const job = createRowJob("score", rowids, query, filter);
     this.run(indexDb, job);
     return job.scores;
   }
