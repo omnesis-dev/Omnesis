@@ -31,7 +31,7 @@ class WatchesLiveE2ETest {
     }
 
     @Test
-    fun theGatewaySaysWhatItsWatchesCanDo() = runBlocking {
+    fun theGatewaySaysWhatItsWatchesCanDo() = runBlocking<Unit> {
         val status = GatewayClient(live.http).status()
         assertEquals(true, status.watchCompiler?.modelAssigned)
         assertTrue(status.effectiveLabFlags.watches)
@@ -42,7 +42,7 @@ class WatchesLiveE2ETest {
     }
 
     @Test
-    fun aWatchPageSaysWhatItWaitsForAndWhoAsked() = runBlocking {
+    fun aWatchPageSaysWhatItWaitsForAndWhoAsked() = runBlocking<Unit> {
         val listed = watches.list().single { it.id == watchId }
         assertEquals("active", listed.status)
         assertTrue(listed.firings >= 1)
@@ -60,7 +60,7 @@ class WatchesLiveE2ETest {
     }
 
     @Test
-    fun aFiringNamesItsDocumentsAndHowItTravelled() = runBlocking {
+    fun aFiringNamesItsDocumentsAndHowItTravelled() = runBlocking<Unit> {
         val firings = watches.firings(watchId).firings
         assertTrue(firings.isNotEmpty())
         val subscription = watches.page(watchId).disclosure!!.subscriptionId
@@ -76,7 +76,7 @@ class WatchesLiveE2ETest {
     }
 
     @Test
-    fun howAWatchWasWrittenIsKept() = runBlocking {
+    fun howAWatchWasWrittenIsKept() = runBlocking<Unit> {
         val runId = watches.page(watchId).compileRunId!!
         val record = watches.compileRecord(runId)
         assertEquals("Tell me whenever a new email arrives so I can file invoices", record.request)
@@ -90,7 +90,7 @@ class WatchesLiveE2ETest {
     }
 
     @Test
-    fun aWatchPausesResumesAndIsAcceptedAgain() = runBlocking {
+    fun aWatchPausesResumesAndIsAcceptedAgain() = runBlocking<Unit> {
         val paused = watches.setPaused(watchId, paused = true)
         assertEquals("paused", paused.status)
         assertEquals("owner", paused.pausedBy)
@@ -102,7 +102,7 @@ class WatchesLiveE2ETest {
     }
 
     @Test
-    fun aWatchReportsToAWebhook() = runBlocking {
+    fun aWatchReportsToAWebhook() = runBlocking<Unit> {
         assertNull(watches.hook(watchId).hook)
         assertEquals("none", watches.testRoute(watchId).route?.kind)
         val saved = watches.saveHook(watchId, WatchHookDestination.Signed("${live.fixture.receiverOrigin}/watch"), noPasskey)
@@ -117,7 +117,7 @@ class WatchesLiveE2ETest {
     }
 
     @Test
-    fun changedInstructionsWaitForTheOwner() = runBlocking {
+    fun changedInstructionsWaitForTheOwner() = runBlocking<Unit> {
         assertTrue(watchId in watches.pendingDecisions().watchIds)
         assertTrue(watches.list().single { it.id == watchId }.instructionsChange != null)
         val waiting = watches.instructions(watchId)
@@ -131,7 +131,7 @@ class WatchesLiveE2ETest {
     }
 
     @Test
-    fun aRemovedWatchLeavesARecordThatCanBeErased() = runBlocking {
+    fun aRemovedWatchLeavesARecordThatCanBeErased() = runBlocking<Unit> {
         val spare = live.fixture.spareWatchId
         val subscription = watches.page(spare).disclosure!!.subscriptionId
         watches.remove(spare)

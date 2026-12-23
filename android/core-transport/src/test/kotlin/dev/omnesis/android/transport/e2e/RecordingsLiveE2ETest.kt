@@ -29,7 +29,7 @@ class RecordingsLiveE2ETest {
     }
 
     @Test
-    fun aRecordingIsReadPlayedAndRenamed() = runBlocking {
+    fun aRecordingIsReadPlayedAndRenamed() = runBlocking<Unit> {
         val detail = recordings.detail(recordingId)
         assertEquals(recordingId, detail.recording.id)
         assertEquals("done", detail.recording.state)
@@ -53,7 +53,7 @@ class RecordingsLiveE2ETest {
     }
 
     @Test
-    fun whoSpokeAndWhoWasThereAreNamed() = runBlocking {
+    fun whoSpokeAndWhoWasThereAreNamed() = runBlocking<Unit> {
         val speakers = recordings.speakers(recordingId).speakers
         assertEquals(2, speakers.size)
         assertTrue(speakers.all { it.talkMs > 0 && it.samples.isNotEmpty() })
@@ -72,7 +72,7 @@ class RecordingsLiveE2ETest {
     }
 
     @Test
-    fun voicesAreEnrolledAndForgotten() = runBlocking {
+    fun voicesAreEnrolledAndForgotten() = runBlocking<Unit> {
         val spoken = """{"segments":[{"startMs":0,"endMs":30000,"voice":"owner","text":"A fictional reading."}]}"""
         val clip = VoiceClip(spoken.toByteArray(), "voice.aac", "audio/aac")
         val empty = recordings.selfVoice()
@@ -93,7 +93,7 @@ class RecordingsLiveE2ETest {
     }
 
     @Test
-    fun restoredAudioAsksForNothingHere() = runBlocking {
+    fun restoredAudioAsksForNothingHere() = runBlocking<Unit> {
         val review = recordings.restoreReview()
         assertFalse(review.reviewRequired)
         assertEquals(1, review.keepAudioDays)
@@ -103,7 +103,7 @@ class RecordingsLiveE2ETest {
     }
 
     @Test
-    fun aRecordingIsDeleted() = runBlocking {
+    fun aRecordingIsDeleted() = runBlocking<Unit> {
         val spare = live.fixture.spareRecordingId
         recordings.delete(spare)
         failure<GatewayException.NotFound> { recordings.detail(spare) }

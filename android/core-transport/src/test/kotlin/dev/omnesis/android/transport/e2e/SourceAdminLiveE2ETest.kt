@@ -66,7 +66,7 @@ class SourceAdminLiveE2ETest {
     }
 
     @Test
-    fun aSourceIsSyncedAndOneOfItsDevicesReadsAgain() = runBlocking {
+    fun aSourceIsSyncedAndOneOfItsDevicesReadsAgain() = runBlocking<Unit> {
         withSharedFolder("resync") { id ->
             val hall = live.fixture.hallDeviceId
             val synced = admin.syncSource(id)
@@ -80,13 +80,13 @@ class SourceAdminLiveE2ETest {
     }
 
     @Test
-    fun aSourceSaysHowFarItHasRead() = runBlocking {
+    fun aSourceSaysHowFarItHasRead() = runBlocking<Unit> {
         val marks = admin.sources().mapNotNull { admin.sourceWatermark(it.id) }
         assertTrue(marks.all { it.sourceId.isNotBlank() && it.guarantee.isNotBlank() })
     }
 
     @Test
-    fun olderHistoryIsImportedOnceAndCanBeStopped() = runBlocking {
+    fun olderHistoryIsImportedOnceAndCanBeStopped() = runBlocking<Unit> {
         withSharedFolder("history") { id ->
             val spec = admin.descriptors().single { it.typeId == "example-folder" }.historyImport!!
             assertEquals("Import older notes", spec.label)
@@ -107,7 +107,7 @@ class SourceAdminLiveE2ETest {
     }
 
     @Test
-    fun webCaptureIsPausedAndADomainLeftOut() = runBlocking {
+    fun webCaptureIsPausedAndADomainLeftOut() = runBlocking<Unit> {
         val before = admin.webCapturePolicy()
         assertNull(before.pause)
         val until = System.currentTimeMillis() + 3_600_000
@@ -127,7 +127,7 @@ class SourceAdminLiveE2ETest {
     }
 
     @Test
-    fun aComputerIsExaminedAndSaysWhyItWillNotUpdate() = runBlocking {
+    fun aComputerIsExaminedAndSaysWhyItWillNotUpdate() = runBlocking<Unit> {
         val hall = live.fixture.hallDeviceId
         admin.runFleetDoctor(listOf(hall))
         val examined = eventually("the examination", { admin.fleetDoctor().single { it.deviceId == hall } }) {
@@ -148,7 +148,7 @@ class SourceAdminLiveE2ETest {
     }
 
     @Test
-    fun aDeviceIsRevokedAsItWasReviewed() = runBlocking {
+    fun aDeviceIsRevokedAsItWasReviewed() = runBlocking<Unit> {
         val spare = live.fixture.hallDeviceId
         admin.withdrawRelayPushConsent(spare)
         // The device changed since it was reviewed, so nothing is revoked.

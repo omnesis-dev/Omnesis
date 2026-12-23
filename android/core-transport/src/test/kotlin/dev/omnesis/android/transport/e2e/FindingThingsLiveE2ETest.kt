@@ -32,7 +32,7 @@ class FindingThingsLiveE2ETest {
     }
 
     @Test
-    fun aDocumentNamesItsPeopleAndDates() = runBlocking {
+    fun aDocumentNamesItsPeopleAndDates() = runBlocking<Unit> {
         val readiness = search.readiness()
         assertEquals("ready", readiness.indexer?.status)
         assertTrue(readiness.graphContextAvailable)
@@ -48,7 +48,7 @@ class FindingThingsLiveE2ETest {
     }
 
     @Test
-    fun aMergeRuleJoinsAnAddressUntilItIsDeleted() = runBlocking {
+    fun aMergeRuleJoinsAnAddressUntilItIsDeleted() = runBlocking<Unit> {
         val jane = search.people("Jane Doe", limit = 1).single()
         val email = search.person(jane.id).aliases.first { it.aliasType == "email" }.alias
         val before = search.mergeRules().map { it.id }.toSet()
@@ -69,7 +69,7 @@ class FindingThingsLiveE2ETest {
     }
 
     @Test
-    fun peopleMergedTogetherAreSeparatedTogether() = runBlocking {
+    fun peopleMergedTogetherAreSeparatedTogether() = runBlocking<Unit> {
         val people = search.people(limit = 50).filterNot { it.isSelf }.takeLast(2)
         val merged = search.mergeCluster(people.map { it.id }, "Fictional duplicate")
         assertTrue(merged.rulesCreated >= 1)
@@ -79,7 +79,7 @@ class FindingThingsLiveE2ETest {
     }
 
     @Test
-    fun theOwnerSaysWhichPersonTheyAre() = runBlocking {
+    fun theOwnerSaysWhichPersonTheyAre() = runBlocking<Unit> {
         val chosen = search.setSelf("john.smith@example.com")
         assertTrue(search.person(chosen.personId).isSelf)
         // Once somebody is, there is nobody to propose.
@@ -87,7 +87,7 @@ class FindingThingsLiveE2ETest {
     }
 
     @Test
-    fun aNoteIsFoundOnItsDay() = runBlocking {
+    fun aNoteIsFoundOnItsDay() = runBlocking<Unit> {
         val notes = NotesClient(live.http)
         val now = Instant.now()
         val day = now.atZone(ZoneOffset.UTC).toLocalDate().toString()
@@ -113,7 +113,7 @@ class FindingThingsLiveE2ETest {
     }
 
     @Test
-    fun aPastConversationIsFoundByItsWords() = runBlocking {
+    fun aPastConversationIsFoundByItsWords() = runBlocking<Unit> {
         val agent = AgentClient(live.http)
         val found = agent.conversationPage(query = "pottery").conversations.single { it.sessionId == live.fixture.conversationId }
         assertTrue(found.title.contains("pottery"))

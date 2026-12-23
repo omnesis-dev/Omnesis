@@ -53,7 +53,7 @@ class AddSourceLiveE2ETest {
     }
 
     @Test
-    fun theCatalogueSaysWhatEachComputerCanAdd() = runBlocking {
+    fun theCatalogueSaysWhatEachComputerCanAdd() = runBlocking<Unit> {
         val folder = offer("example-folder")
         assertEquals(setOf(study, hall), folder.hosts.map { it.id }.toSet())
         assertEquals("replicated", folder.multiDeviceMode)
@@ -73,7 +73,7 @@ class AddSourceLiveE2ETest {
     }
 
     @Test
-    fun aSharedSourceIsAddedJoinedAndResumed() = runBlocking {
+    fun aSharedSourceIsAddedJoinedAndResumed() = runBlocking<Unit> {
         val refused = setup.check("folder", "notes", "example-folder", study)
         assertFalse(refused.valid)
         assertEquals("Give the folder's full path.", refused.problem)
@@ -99,7 +99,7 @@ class AddSourceLiveE2ETest {
     }
 
     @Test
-    fun aSourceAddedOnOneComputerBecomesShared() = runBlocking {
+    fun aSourceAddedOnOneComputerBecomesShared() = runBlocking<Unit> {
         val id = "example-calendar:$account"
         assertEquals("exclusive", setup.listedSources().single { it.id == id }.multiDeviceMode)
         setup.changeMode(id, "replicated")
@@ -107,7 +107,7 @@ class AddSourceLiveE2ETest {
     }
 
     @Test
-    fun credentialsAreAskedForOnceAndKeptOnTheComputer() = runBlocking {
+    fun credentialsAreAskedForOnceAndKeptOnTheComputer() = runBlocking<Unit> {
         val missing = setup.credentialsEntries(study).single()
         assertFalse(missing.configured)
         assertEquals(listOf("clientId", "clientSecret"), missing.spec.fields.map { it.name })
@@ -119,7 +119,7 @@ class AddSourceLiveE2ETest {
     }
 
     @Test
-    fun aPageThatReturnsToTheComputerSaysSo() = runBlocking {
+    fun aPageThatReturnsToTheComputerSaysSo() = runBlocking<Unit> {
         val (flow, step) = signIn("example-mail")
         val page = step as SignInStep.Page
         assertEquals("Sign in to Example", page.title)
@@ -132,7 +132,7 @@ class AddSourceLiveE2ETest {
     }
 
     @Test
-    fun aCodeAndAWidgetAreAnswered() = runBlocking {
+    fun aCodeAndAWidgetAreAnswered() = runBlocking<Unit> {
         val (codeFlow, code) = signIn("example-calendar")
         assertEquals("Six digits", (code as SignInStep.Code).challenge.patternHint)
         assertEquals(409, failure<GatewayException.ServerError> { setup.answerSignIn(codeFlow, "another", mapOf("code" to "123456")) }.status)
@@ -148,7 +148,7 @@ class AddSourceLiveE2ETest {
     }
 
     @Test
-    fun aCancelledSignInEnds() = runBlocking {
+    fun aCancelledSignInEnds() = runBlocking<Unit> {
         val (flow, _) = signIn("example-mail")
         setup.cancelSignIn(flow)
         val record = setup.signIn(flow)
@@ -158,7 +158,7 @@ class AddSourceLiveE2ETest {
 
     /** The statuses name the account, which is what puts both sources under one sign-in. */
     @Test
-    fun signingInAgainClearsEverySourceOfTheAccount() = runBlocking {
+    fun signingInAgainClearsEverySourceOfTheAccount() = runBlocking<Unit> {
         suspend fun mine() = admin.syncStatus().filter { it.providerId == "example:$account" }
         val lapsed = mine()
         assertEquals(setOf("example-mail:$account", "example-calendar:$account"), lapsed.map { it.sourceId }.toSet())

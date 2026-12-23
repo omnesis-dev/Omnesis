@@ -36,7 +36,7 @@ class AccessLiveE2ETest {
     private suspend fun levelOf(id: String) = connection(id).grants.single { it.revokedAt == null }
 
     @Test
-    fun theOverviewSaysWhereAgentsConnect() = runBlocking {
+    fun theOverviewSaysWhereAgentsConnect() = runBlocking<Unit> {
         val overview = admin.accessOverview()
         assertTrue(overview.principals.any { it.id == live.fixture.keeperConnectionId && it.name == "Fictional mail assistant" })
         assertTrue(overview.levels.any { it.connectionCount > 0 && it.rules.isNotEmpty() })
@@ -50,7 +50,7 @@ class AccessLiveE2ETest {
     }
 
     @Test
-    fun aConnectionIsRenamedAndMovedBetweenLevels() = runBlocking {
+    fun aConnectionIsRenamedAndMovedBetweenLevels() = runBlocking<Unit> {
         val before = connection(spare).name
         access.rename(spare, "Fictional night assistant")
         assertEquals("Fictional night assistant", connection(spare).name)
@@ -75,7 +75,7 @@ class AccessLiveE2ETest {
     }
 
     @Test
-    fun aConnectionCallsForTheAgentsOfItsHost() = runBlocking {
+    fun aConnectionCallsForTheAgentsOfItsHost() = runBlocking<Unit> {
         val issuer = live.fixture.hostIssuer
         val checked = access.checkHost(issuer)
         assertTrue(checked.toString(), checked.ok)
@@ -105,7 +105,7 @@ class AccessLiveE2ETest {
     }
 
     @Test
-    fun aConnectionReportsToAWebhook() = runBlocking {
+    fun aConnectionReportsToAWebhook() = runBlocking<Unit> {
         val keeper = live.fixture.keeperConnectionId
         assertNull(access.hook(keeper))
         val url = "${live.fixture.receiverOrigin}/connection"
@@ -121,7 +121,7 @@ class AccessLiveE2ETest {
     }
 
     @Test
-    fun aHomeNetworkAgentIsLetIn() = runBlocking {
+    fun aHomeNetworkAgentIsLetIn() = runBlocking<Unit> {
         val settings = GatewaySettingsClient(live.http)
         access.allowHomeNetworkAgents(noPasskey)
         try {
@@ -133,7 +133,7 @@ class AccessLiveE2ETest {
     }
 
     @Test
-    fun anIntegrationIsPairedOntoALevel() = runBlocking {
+    fun anIntegrationIsPairedOntoALevel() = runBlocking<Unit> {
         val level = admin.accessOverview().levels.first()
         val pairing = admin.createPairing("agent", name = "Fictional workshop agent", accessLevelId = level.id, confirm = noPasskey)
         assertTrue(pairing.pairingCode.isNotBlank())
@@ -143,7 +143,7 @@ class AccessLiveE2ETest {
     }
 
     @Test
-    fun aRemovedConnectionLosesItsAccess() = runBlocking {
+    fun aRemovedConnectionLosesItsAccess() = runBlocking<Unit> {
         val leaving = live.fixture.leavingConnectionId
         assertTrue(access.remove(leaving))
         assertTrue(admin.accessOverview().principals.none { it.id == leaving && it.revokedAt == null })

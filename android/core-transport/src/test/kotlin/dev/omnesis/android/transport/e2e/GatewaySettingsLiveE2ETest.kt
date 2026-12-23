@@ -39,7 +39,7 @@ class GatewaySettingsLiveE2ETest {
     }
 
     @Test
-    fun standingInstructionsKeepTheirVersion() = runBlocking {
+    fun standingInstructionsKeepTheirVersion() = runBlocking<Unit> {
         val none = settings.standingInstructions()
         assertFalse(none.exists)
         assertNull(none.updatedAt)
@@ -60,7 +60,7 @@ class GatewaySettingsLiveE2ETest {
     }
 
     @Test
-    fun storageIsMeasuredLimitedAndCleaned() = runBlocking {
+    fun storageIsMeasuredLimitedAndCleaned() = runBlocking<Unit> {
         settings.measureStorage()
         val measured = eventually("the storage totals", settings::storage) { it.logical?.sources?.isNotEmpty() == true }
         assertTrue(measured.physical!!.totalBytes!! > 0)
@@ -94,7 +94,7 @@ class GatewaySettingsLiveE2ETest {
     }
 
     @Test
-    fun theGatewaySaysWhatItRuns() = runBlocking {
+    fun theGatewaySaysWhatItRuns() = runBlocking<Unit> {
         assertTrue(settings.runningGatewayVersion()!!.matches(Regex("""\d+\.\d+\.\d+.*""")))
         assertNull(settings.hostUpdate().operation)
         val statistics = settings.installationStatistics()
@@ -109,7 +109,7 @@ class GatewaySettingsLiveE2ETest {
     }
 
     @Test
-    fun theSearchIndexIsRebuilt() = runBlocking {
+    fun theSearchIndexIsRebuilt() = runBlocking<Unit> {
         val index = settings.searchIndex()
         assertEquals(true, index.enabled)
         assertTrue(index.model?.name.orEmpty().isNotBlank())
@@ -122,7 +122,7 @@ class GatewaySettingsLiveE2ETest {
     }
 
     @Test
-    fun aSweepIsWrittenForkedAndDeleted() = runBlocking {
+    fun aSweepIsWrittenForkedAndDeleted() = runBlocking<Unit> {
         val admin = AdminClient(live.http)
         admin.setLabFeature("brain", true)
         try {
@@ -146,7 +146,7 @@ class GatewaySettingsLiveE2ETest {
     }
 
     @Test
-    fun aConfigurationValueIsSetAndCleared() = runBlocking {
+    fun aConfigurationValueIsSetAndCleared() = runBlocking<Unit> {
         val schema = settings.configurationSchema()
         val gateway = schema.children!!.single { it.key == "gateway" }
         assertTrue(gateway.children!!.any { it.key == "publicBaseUrl" && it.path == listOf("gateway", "publicBaseUrl") })
@@ -168,7 +168,7 @@ class GatewaySettingsLiveE2ETest {
     }
 
     @Test
-    fun waysToReachTheGatewayAreChosen() = runBlocking {
+    fun waysToReachTheGatewayAreChosen() = runBlocking<Unit> {
         val reach = settings.remoteAccess()
         val first = reach.first!!
         val other = if (first == "relay") "tailscale" else "relay"

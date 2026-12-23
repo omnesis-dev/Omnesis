@@ -31,7 +31,7 @@ class PrivacyPoliciesLiveE2ETest {
     private suspend fun family(id: String) = admin.privacyPolicyFamilies().firstOrNull { it.id == id }
 
     @Test
-    fun aPolicyIsMadeEditedRestoredAndDeleted() = runBlocking {
+    fun aPolicyIsMadeEditedRestoredAndDeleted() = runBlocking<Unit> {
         val templates = policies.templates()
         assertEquals(1, templates.count { it.isDefault })
         assertTrue(templates.all { it.id.isNotBlank() && it.name.isNotBlank() && it.description.isNotBlank() })
@@ -74,14 +74,14 @@ class PrivacyPoliciesLiveE2ETest {
     }
 
     @Test
-    fun aPolicyInUseSaysWhyItCannotBeDeleted() = runBlocking {
+    fun aPolicyInUseSaysWhyItCannotBeDeleted() = runBlocking<Unit> {
         val used = admin.privacyPolicyFamilies().first { it.affectedGrantIds.isNotEmpty() }
         assertTrue((used.deletion as PrivacyPolicyDeletion.Blocked).reason.isNotBlank())
         assertEquals(409, failure<GatewayException.ServerError> { policies.delete(used.id) }.status)
     }
 
     @Test
-    fun theApprovalHookIsSetRotatedAndTurnedOff() = runBlocking {
+    fun theApprovalHookIsSetRotatedAndTurnedOff() = runBlocking<Unit> {
         assertFalse(policies.approvalHook().enabled)
         val saved = policies.saveApprovalHook("https://hooks.example.com/decide", publicKey = null, noPasskey)
         assertTrue(saved.enabled)
