@@ -4,12 +4,14 @@
 
 // Keep the phase-two import graph builtin-only. Phase one dynamically loads readiness
 // and lock helpers before native takes its publication reservation.
-import { compileOnMainThread } from "../exit-deadlock.js";
+import { setFlagsFromString } from "node:v8";
 import { desktopEnvironment } from "./environment.js";
 import { readDesktopDataFrame } from "./data-operation-frame.js";
 import { DesktopSnapshotRetentionFailure } from "./snapshot-retention-errors.js";
 process.umask(0o077);
-compileOnMainThread();
+// As `compileOnMainThread` does, without another file in this program's sealed import graph.
+setFlagsFromString("--no-concurrent-sparkplug");
+setFlagsFromString("--no-concurrent-recompilation");
 const controller = new AbortController();
 let finished = false;
 const cancel = () => {

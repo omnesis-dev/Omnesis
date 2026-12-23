@@ -19,13 +19,14 @@ describe("compileOnMainThread", () => {
     expect(flags).toEqual(["--no-concurrent-sparkplug", "--no-concurrent-recompilation"]);
   });
 
-  it.each(["index.ts", "desktop/data-operation.ts", "desktop/snapshot-retention-host.ts"])(
-    "%s calls it before it loads the program",
-    (entry) => {
-      const source = readFileSync(new URL(entry, import.meta.url), "utf8");
-      const call = source.indexOf("compileOnMainThread();");
-      expect(call).toBeGreaterThan(0);
-      expect(call).toBeLessThan(source.indexOf("await "));
-    },
-  );
+  it.each([
+    ["index.ts", "compileOnMainThread();"],
+    ["desktop/data-operation.ts", "compileOnMainThread();"],
+    ["desktop/snapshot-retention-host.ts", 'setFlagsFromString("--no-concurrent-sparkplug");'],
+    ["desktop/snapshot-retention-host.ts", 'setFlagsFromString("--no-concurrent-recompilation");'],
+  ])("%s runs %s before it loads the program", (entry, call) => {
+    const source = readFileSync(new URL(entry, import.meta.url), "utf8");
+    expect(source.indexOf(call)).toBeGreaterThan(0);
+    expect(source.indexOf(call)).toBeLessThan(source.indexOf("await "));
+  });
 });
