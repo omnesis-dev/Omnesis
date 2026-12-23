@@ -245,11 +245,15 @@ private fun Context.share(intent: Intent, label: String) {
     runCatching { startActivity(Intent.createChooser(intent, label)) }
 }
 
-private fun Context.shareImage(image: Bitmap, label: String) {
+internal fun Context.shareImage(image: Bitmap, label: String) {
     runCatching {
-        val file = File(cacheDir, "shared").apply { mkdirs() }.resolve("sign-in-code.png")
+        val folder = File(cacheDir, "shared/sign-in").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val file = folder.resolve("sign-in-code.png")
         file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val uri = FileProvider.getUriForFile(this, "$packageName.shared", file)
         share(
             Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(label, uri) },
