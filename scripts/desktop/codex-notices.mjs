@@ -14,8 +14,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const CODEX_NOTICE_SOURCE = Object.freeze({
-  version: "0.172.0",
-  commit: "3d86e43b075adeba2193ec5c22ac92f55afd82e6",
+  version: "0.179.0",
+  commit: "def35dcf1e9d26e96d542cbe87d9db15d088cb6b",
   LICENSE: "d17f227e4df5da1600391338865ce0f3055211760a36688f816941d58232d8dc",
   NOTICE: "9d71575ecfd9a843fc1677b0efb08053c6ba9fd686a0de1a6f5382fd3c220915",
 });

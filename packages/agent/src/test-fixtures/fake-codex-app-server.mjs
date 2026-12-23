@@ -9,7 +9,8 @@ import { createInterface } from "node:readline";
 const version = process.env.OMNESIS_FAKE_CODEX_VERSION ?? "0.142.4";
 const cliArgs = process.argv.slice(2);
 const effectiveFeatures = Object.fromEntries(
-  cliArgs.flatMap((arg) => {
+  cliArgs.flatMap((arg, index) => {
+    if (cliArgs[index - 1] === "--disable") return [[arg, false]];
     const match = /^features\.([a-z0-9_]+)=(true|false)$/u.exec(arg);
     return match ? [[match[1], match[2] === "true"]] : [];
   }),
