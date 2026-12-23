@@ -45,6 +45,7 @@ public enum DesktopRuntimeCache {
     public static func prepare(
         source: URL,
         cacheRoot: URL = defaultRoot,
+        availableCapacity: DesktopVolumeCapacity.Probe = DesktopVolumeCapacity.important,
         progress: @escaping DesktopStartupStep.Report = { _ in },
         validateSource: () throws -> Void
     ) throws
@@ -92,8 +93,7 @@ public enum DesktopRuntimeCache {
             return target
         }
         let required = try payloadBytes(manifest)
-        let capacity = try cacheRoot.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            .volumeAvailableCapacityForImportantUsage ?? 0
+        let capacity = try availableCapacity(cacheRoot) ?? 0
         guard capacity >= 0, UInt64(capacity) >= required + 256 * 1024 * 1024 else {
             throw Failure.insufficientSpace
         }
