@@ -187,7 +187,7 @@ export interface AdminRoutesDeps {
   doctorService: DoctorService;
   /** Backs the durable collector-local fleet doctor routes. */
   deviceDoctorService: DeviceDoctorService;
-  /** Portal-session-only gateway-host update orchestration. */
+  /** Owner-only gateway-host update orchestration. */
   hostFleetUpdateService?: import("../../services/HostFleetUpdateService.js").HostFleetUpdateService;
   /** Shared current-version fleet service used by device routes and host-update planning. */
   fleetUpdateService?: import("../../services/FleetUpdateService.js").FleetUpdateService;

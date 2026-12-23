@@ -29,6 +29,8 @@ final class TaskConversationTests: XCTestCase {
         XCTAssertFalse(try status(nil).capabilities.supportsAccessLevelEditing)
         XCTAssertFalse(try status(#"{"accessLevelEditing":{"min":2,"max":3}}"#).capabilities.supportsAccessLevelEditing)
         XCTAssertTrue(try status(#"{"accessLevelEditing":{"min":1,"max":1}}"#).capabilities.supportsAccessLevelEditing)
+        XCTAssertFalse(try status(#"{"accessLevelEditing":{"min":1,"max":1}}"#).capabilities.supportsOwnerActions)
+        XCTAssertTrue(try status(#"{"ownerActions":{"min":1,"max":1}}"#).capabilities.supportsOwnerActions)
     }
 
     func testAdvertisedCapabilityOffersTheChat() throws {

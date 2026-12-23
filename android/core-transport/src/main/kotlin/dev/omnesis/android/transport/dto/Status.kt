@@ -96,6 +96,14 @@ data class StatusSnapshot(
         get() = speaks("accessLevelEditing", 1)
 
     /**
+     * The gateway takes from a paired phone the owner decisions its portal takes: privacy
+     * policies, moving or disconnecting a connected app, hooks, host agents and updating the
+     * gateway's host. Absent on a gateway that takes them only in its portal.
+     */
+    val ownerActions: Boolean
+        get() = speaks("ownerActions", 1)
+
+    /**
      * The gateway takes a conversation recorded on the phone in chunks
      * (`/recordings`, experimental): advertised only in experimental mode with
      * a transcriber wired.

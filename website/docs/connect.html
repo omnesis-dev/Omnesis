@@ -578,7 +578,8 @@
           removing an agent onto nothing only narrow access and never ask.
         </p>
         <p>
-          The binding and the agents' levels are set from a portal session: bind a connection with
+          Setting the binding and the agents' levels takes a portal session or a paired phone's
+          token: bind a connection with
           <code>PUT /admin/access/connections/&lt;connection&gt;/host-identity</code> and a body of
           <code
             >{"issuer": "https://agents.example.com", "audience":
@@ -927,8 +928,8 @@
         <p>
           You approve or deny each held answer on its own. An approval covers that answer once: when
           an agent asks the same question again, Omnesis reviews it again and asks you again.
-          Editing a policy requires a signed-in portal session; the mobile apps list the policies
-          and show each one's text under their own Settings, but do not edit them.
+          Editing a policy takes a signed-in portal session or a paired phone; other paired devices,
+          such as the CLI or a collector, cannot change one.
         </p>
 
         <h2 id="approval-hook">External privacy approval service</h2>

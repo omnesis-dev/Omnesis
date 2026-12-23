@@ -59,3 +59,16 @@ export function attributeRuns(
     return { ...run, stalledMs, ownMs: run.ms - stalledMs };
   });
 }
+
+/**
+ * The longest own time among `runs`, or `shortMaxMs` if that is longer: the
+ * longest of the runs too short to be recorded one by one, which are charged
+ * as they are.
+ */
+export function longestOwnMs(
+  runs: readonly TimedRun[],
+  stalls: readonly Interval[],
+  shortMaxMs = 0,
+): number {
+  return attributeRuns(runs, stalls).reduce((max, r) => Math.max(max, r.ownMs), shortMaxMs);
+}

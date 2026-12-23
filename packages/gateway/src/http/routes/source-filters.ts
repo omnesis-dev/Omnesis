@@ -12,7 +12,6 @@ import {
 } from "../schemas/source-filters.js";
 import { BadRequestError } from "../errors.js";
 import type { SourceFilterService } from "../services/SourceFilterService.js";
-import type { AccessService } from "../../access/service.js";
 import type { RouteApp } from "./types.js";
 
 function sourceId(value: string): string {
@@ -32,11 +31,9 @@ function sourceId(value: string): string {
  */
 export function mountSourceFilterRoutes(
   app: RouteApp,
-  deps: { service: SourceFilterService; access: AccessService },
+  deps: { service: SourceFilterService },
 ): void {
-  const editor = scope.accessEditorAdmin((deviceId) =>
-    deps.access.isNativeAccessEditorDevice(deviceId),
-  );
+  const editor = scope.ownerAdmin();
   app.post(
     "/admin/access/source-filters/identifiers",
     editor,

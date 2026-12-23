@@ -30,7 +30,8 @@ final class CollectionAccessFlowTests: XCTestCase {
         digest: String = String(repeating: "a", count: 64),
         date: String = "2030-01-01T12:00:00Z",
         publicationGuard: String? = nil,
-        deviceId: String = "fixture-device"
+        deviceId: String = "fixture-device",
+        category: String = "privacy-security"
     ) throws
         -> DesktopPermissionObservation {
         try JSONDecoder().decode(DesktopPermissionObservation.self, from: JSONSerialization.data(withJSONObject: [
@@ -44,7 +45,7 @@ final class CollectionAccessFlowTests: XCTestCase {
                 "scope": "Only the selected notebook",
                 "blocking": true,
                 "actions": [
-                    ["kind": "open-system-settings", "category": "privacy-security"],
+                    ["kind": "open-system-settings", "category": category],
                     ["kind": "retry-access"],
                     ["kind": "restart-collector"],
                 ],
@@ -288,6 +289,43 @@ final class CollectionAccessFlowTests: XCTestCase {
                 XCTAssertTrue(store.sources.isEmpty)
             }
             XCTAssertEqual(appearances, 2)
+            XCTAssertEqual(navigations.count, local ? 2 : 0)
+        }
+    }
+
+    func testUnavailableCheckOffersDeclaredSettingsOnlyOnThisMac() async throws {
+        let api = try api()
+        let store = DesktopStore(startRuntime: false)
+        store.api = api
+        defer { store.api = nil }
+        let descriptor = try evidence("unavailable", category: "full-disk-access")
+        for local in [true, false] {
+            let flow = DesktopCollectionAccessFlow { _, _ in throw URLError(.timedOut) }
+            flow.configure(target, api: api)
+            defer { flow.cancel() }
+            await flow.check(api: api)
+            var navigations: [DesktopPermissionSettings.Category] = []
+            try await DesktopSnapshotRenderer.render(
+                DesktopCollectionAccessCard(
+                    flow: flow, requirements: descriptor.requirements, sourceName: "Fictional source",
+                    computer: local ? "This Mac" : "Example computer", local: local,
+                    navigate: { navigations.append($0)
+                        return .requestedCategoryOpened
+                    }
+                ).environment(store).padding(24),
+                name: local ? "access-local-unavailable-component" : "access-remote-unavailable-component",
+                size: CGSize(width: 700, height: 260)
+            ) { hosting in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Can’t check access to Fictional source", in: hosting))
+                let elements = try DesktopAccessibilityDriver.elements(in: hosting)
+                XCTAssertEqual(elements.contains { $0.accessibilityIdentifier() == "collection-access-settings" }, local)
+                if local {
+                    try DesktopAccessibilityDriver.press("collection-access-settings", in: hosting)
+                    XCTAssertEqual(navigations.last, .fullDiskAccess)
+                }
+                XCTAssertEqual(flow.state, .unavailable)
+                XCTAssertFalse(flow.allowsCollection)
+            }
             XCTAssertEqual(navigations.count, local ? 2 : 0)
         }
     }

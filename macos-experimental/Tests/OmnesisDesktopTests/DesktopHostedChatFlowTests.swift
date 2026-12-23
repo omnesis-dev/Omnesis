@@ -15,13 +15,22 @@ import XCTest
 final class DesktopHostedChatFlowTests: XCTestCase {
     private var stage = "starting the owned fixture"
     /// Samples the main thread from outside it if the main actor stops making progress inside a wait.
-    private let stallSampler = MainThreadStallSampler(label: "hosted-chat")
+    private let stallSampler = MainThreadStallSampler(label: "hosted-chat", stallAfter: .seconds(4))
     private weak var ownedWindow: NSWindow?
     private weak var ownedFixture: ScriptedAgentFixture?
-    private weak var ownedStore: DesktopStore?
     private var presentationFacts: [String: Any] = [:]
     private var requestedContentSize: NSSize?
-    func testActualAskControlsStreamCompleteAndCancelThroughHTTP() async throws {
+
+    func testActualAskControlsStreamCompleteAndCancelThroughHTTP() async {
+        let started = ContinuousClock.now
+        do {
+            try await exerciseChatFlow()
+        } catch {
+            XCTFail("Hosted chat failed while \(stage) after \(ContinuousClock.now - started) with \(error)")
+        }
+    }
+
+    private func exerciseChatFlow() async throws {
         let fixture = try await ScriptedAgentFixture.start()
         ownedFixture = fixture
         defer { fixture.writeEvidence()
@@ -33,15 +42,22 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         ])
         let connection = try JSONDecoder().decode(DesktopConnection.self, from: connectionData)
         DesktopActionRouter.shared.pending = nil
-        let store = DesktopStore(startRuntime: false)
-        ownedStore = store
-        defer { ownedStore = nil }
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
         store.state = try JSONDecoder().decode(DesktopState.self, from: JSONSerialization.data(withJSONObject: [
             "phase": "ready", "mode": "home", "encrypted": true,
             "connection": ["url": fixture.url.absoluteString, "token": "gui-fixture-token"],
         ]))
         store.api = try DesktopAPI(connection: connection)
-        let hosting = NSHostingView(rootView: DesktopRootView().environment(store))
+        // Exercise the real search card and its queued text without asking a hosted
+        // window server to render every intermediate frame while the stream advances.
+        let root = DesktopRootView()
+            .environment(store)
+            .symbolEffectsRemoved()
+            .transaction { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(x: 0, y: 0, width: 1080, height: 740)
         let window = NSWindow(
             contentRect: hosting.frame,
@@ -436,7 +452,6 @@ final class DesktopHostedChatFlowTests: XCTestCase {
     }
 
     private func writeNativeEvidence() {
-        guard let store = ownedStore else { return }
         let fields: [String: Any] = [
             "stage": stage,
             "applicationActive": NSApp.isActive,
