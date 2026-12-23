@@ -127,6 +127,9 @@ class ImapFlowAdapter implements ImapClient {
       port: 993,
       secure: true,
       auth: { user: credentials.username, pass: credentials.password },
+      // ImapFlow names the operating system and its release in the IMAP ID it
+      // sends the server; an empty `os` leaves both out.
+      clientInfo: { os: "" },
       logger: false,
       disableAutoIdle: true,
       disableCompression: true,
