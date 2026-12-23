@@ -37,6 +37,7 @@ final class ApplicationArchiveTests: XCTestCase {
             epoch: f.epoch,
             root: f.root,
             publicationRoot: f.publication,
+            availableCapacity: ampleSpace,
             validate: validateFixture
         )
         try FileManager.default.removeItem(at: f.app)
@@ -52,11 +53,19 @@ final class ApplicationArchiveTests: XCTestCase {
             epoch: f.epoch,
             root: f.root,
             publicationRoot: f.publication,
+            availableCapacity: ampleSpace,
             validate: validateFixture
         )
         XCTAssertEqual(
             try DesktopApplicationArchive
-                .retain(application: f.app, epoch: f.epoch, root: f.root, publicationRoot: f.publication, validate: validateFixture),
+                .retain(
+                    application: f.app,
+                    epoch: f.epoch,
+                    root: f.root,
+                    publicationRoot: f.publication,
+                    availableCapacity: ampleSpace,
+                    validate: validateFixture
+                ),
             first
         )
         try Data("tampered".utf8).write(to: first.appendingPathComponent("Contents/MacOS/Omnesis"))
@@ -65,9 +74,38 @@ final class ApplicationArchiveTests: XCTestCase {
             epoch: f.epoch,
             root: f.root,
             publicationRoot: f.publication,
+            availableCapacity: ampleSpace,
             validate: validateFixture
         ))
         XCTAssertEqual(try String(contentsOf: first.appendingPathComponent("Contents/MacOS/Omnesis"), encoding: .utf8), "tampered")
+    }
+
+    func testRefusesToCopyWithoutHeadroomOnTheArchiveVolume() throws {
+        let f = try fixture()
+        let required = try DesktopApplicationArchive.applicationBytes(f.app) + 512 * 1024 * 1024
+        for reported in [nil, 0, required - 1] as [Int64?] {
+            XCTAssertThrowsError(try DesktopApplicationArchive.retain(
+                application: f.app,
+                epoch: f.epoch,
+                root: f.root,
+                publicationRoot: f.publication,
+                availableCapacity: { _ in reported },
+                validate: validateFixture
+            )) { XCTAssertEqual($0 as? DesktopRuntimeCache.Failure, .insufficientSpace) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: f.root.appendingPathComponent(f.epoch).path))
+        }
+        let measured = LockedURL()
+        _ = try DesktopApplicationArchive.retain(
+            application: f.app,
+            epoch: f.epoch,
+            root: f.root,
+            publicationRoot: f.publication,
+            availableCapacity: { measured.value = $0
+                return required
+            },
+            validate: validateFixture
+        )
+        XCTAssertEqual(measured.value, f.root, "Free space is read on the volume that receives the copy")
     }
 
     func testDifferentRuntimeEpochCannotBorrowArchiveIdentity() throws {
@@ -77,6 +115,7 @@ final class ApplicationArchiveTests: XCTestCase {
             epoch: String(repeating: "b", count: 64),
             root: f.root,
             publicationRoot: f.publication,
+            availableCapacity: ampleSpace,
             validate: validateFixture
         ))
         XCTAssertFalse(FileManager.default.fileExists(atPath: f.root.appendingPathComponent(String(repeating: "b", count: 64)).path))
@@ -93,8 +132,18 @@ final class ApplicationArchiveTests: XCTestCase {
             epoch: f.epoch,
             root: f.root,
             publicationRoot: f.publication,
+            availableCapacity: ampleSpace,
             validate: validateFixture
         ))
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: outside.path).isEmpty)
+    }
+}
+
+private final class LockedURL: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: URL?
+    var value: URL? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
     }
 }
