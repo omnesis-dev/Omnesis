@@ -196,7 +196,9 @@ extension SourceSyncStatus {
             lastUpdated: lastUpdated,
             consentExpiresAt: consentExpiresAt,
             staleHint: staleHint,
-            notices: notices
+            notices: notices,
+            providerId: providerId,
+            remediation: remediation
         )
     }
 

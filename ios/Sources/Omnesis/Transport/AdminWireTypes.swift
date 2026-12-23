@@ -417,6 +417,13 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
     /// `displayNotices`, which covers that case.
     public let notices: [SourceNotice]?
 
+    /// The sign-in the source runs on, as `type:account`. Sources of one
+    /// provider account share it, so signing in again renews them together.
+    public let providerId: String?
+
+    /// What to do on the device about a failure the source knows the fix for.
+    public let remediation: SourceRemediation?
+
     /// Memberwise init for the WS merge and for previews. The fields a status
     /// often lacks are defaulted; the `Decodable` path reads them from the
     /// wire.
@@ -434,7 +441,9 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
         lastUpdated: Int64?,
         consentExpiresAt: String? = nil,
         staleHint: String? = nil,
-        notices: [SourceNotice]? = nil
+        notices: [SourceNotice]? = nil,
+        providerId: String? = nil,
+        remediation: SourceRemediation? = nil
     ) {
         self.sourceId = sourceId
         self.deviceId = deviceId
@@ -450,6 +459,8 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
         self.consentExpiresAt = consentExpiresAt
         self.staleHint = staleHint
         self.notices = notices
+        self.providerId = providerId
+        self.remediation = remediation
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -467,6 +478,8 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
         case consentExpiresAt
         case staleHint
         case notices
+        case providerId
+        case remediation
     }
 
     public init(from decoder: Decoder) throws {
@@ -487,6 +500,8 @@ public struct SourceSyncStatus: Decodable, Equatable, Sendable, Identifiable {
         // One malformed notice must not cost the whole status page: entries
         // that do not decode are skipped, the rest are kept in order.
         notices = try container.decodeIfPresent([LossyNotice].self, forKey: .notices)?.compactMap(\.notice)
+        providerId = try? container.decodeIfPresent(String.self, forKey: .providerId)
+        remediation = try? container.decodeIfPresent(SourceRemediation.self, forKey: .remediation)
     }
 
     private struct LossyNotice: Decodable {
@@ -534,7 +549,9 @@ extension SourceSyncStatus {
             lastUpdated: lastUpdated,
             consentExpiresAt: consentExpiresAt,
             staleHint: staleHint,
-            notices: notices
+            notices: notices,
+            providerId: providerId,
+            remediation: remediation
         )
     }
 }

@@ -22,6 +22,8 @@ import SwiftUI
 struct SourcesView: View {
     @Environment(AppStore.self) private var store
     @Binding var menuOpen: Bool
+    @State private var isAdding = false
+    @State private var signingInAgain: SignInAgainGroup?
 
     init(menuOpen: Binding<Bool>) {
         self._menuOpen = menuOpen
@@ -37,7 +39,15 @@ struct SourcesView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         MenuToolbarButton(isOpen: $menuOpen)
                     }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { isAdding = true } label: { Image(systemName: "plus") }
+                            .accessibilityLabel(AddSourceCopy.title)
+                    }
                 }
+                .navigationDestination(isPresented: $isAdding) {
+                    AddSourceCatalogueView { isAdding = false }
+                }
+                .signInAgainSheet($signingInAgain)
                 .refreshable {
                     await store.refreshSources()
                     await store.refreshGatewayStats()
@@ -77,6 +87,12 @@ struct SourcesView: View {
                     OverviewCard(store: store)
                         .padding(.horizontal, Theme.Spacing.lg)
                         .padding(.top, Theme.Spacing.sm)
+
+                    let attention = store.sourceAttention
+                    if !attention.isEmpty {
+                        SourceAttentionSection(attention: attention, store: store, signingIn: $signingInAgain)
+                            .padding(.horizontal, Theme.Spacing.lg)
+                    }
 
                     ForEach(store.pendingSourceRemovals) { removal in
                         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -210,10 +226,13 @@ struct SourcesView: View {
             Text("No sources yet")
                 .font(.headline)
                 .foregroundStyle(Theme.textPrimary)
-            Text("Add sources from the desktop CLI with `omnesis add`.")
+            Text(AddSourceCopy.emptyBody)
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textSecondary)
+            Button(AddSourceCopy.title) { isAdding = true }
+                .tint(Theme.accent)
+                .buttonStyle(.borderedProminent)
             Button("Refresh") {
                 Task {
                     await store.refreshSources()
@@ -745,6 +764,7 @@ struct SourceDetailView: View {
                         }
                     }
                     Divider().background(Theme.borderLight)
+                    SignInAgainRow(source: source)
                 }
                 SourceSettingsLink(source: source)
                 actionButton(

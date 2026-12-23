@@ -1149,7 +1149,10 @@ final class AdminCoordinator {
                 from: existing,
                 state: canonical,
                 errorMessage: broadcast.errorMessage
-            )
+            ),
+            providerId: existing?.providerId,
+            // The steps belong to the failure they were sent with.
+            remediation: canonical == "error" ? existing?.remediation : nil
         )
     }
 }

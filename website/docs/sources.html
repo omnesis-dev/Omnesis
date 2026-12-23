@@ -766,9 +766,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <p>
           Adding the source opens Kondo's sign-in in your browser; sign in with the account that
           holds your inbox and allow Omnesis to read it. The redirect returns to the collector on a
-          loopback port (or to the Gateway when it has a public address); when the browser runs on
-          another machine, paste the address it lands on into the prompt. Omnesis keeps the grant
-          with the collector's other credentials and renews it in the background.
+          loopback port (or to the Gateway when it has a public address); from another machine, see
+          <a href="#finishing-a-sign-in">Finishing a sign-in on the collector's machine</a>. Omnesis
+          keeps the grant with the collector's other credentials and renews it in the background.
         </p>
         <ul>
           <li>
@@ -2282,7 +2282,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="adding-a-source">Adding a source</h3>
         <p>
-          In the portal, open <strong>Sources</strong> and choose <strong>+ Add source</strong>. In
+          In the portal, open <strong>Sources</strong> and choose <strong>+ Add source</strong>; in
+          the iPhone and Android apps, open <strong>Sources</strong> and tap <strong>+</strong>. In
           the CLI, <code>omnesis sources add</code> opens the same picker, or you can name the
           source type directly. The add flow walks you through the sign-in, API key, QR code or
           operating-system permission the source needs, then starts the first sync.
@@ -2305,6 +2306,24 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <code>omnesis sources add obsidian-notes ~/Vaults/Work --device &lt;collector&gt;</code>.
           The path is checked on that collector, so <code>~</code> and relative paths refer to its
           machine, not the one running the CLI.
+        </p>
+        <h3 id="finishing-a-sign-in">Finishing a sign-in on the collector's machine</h3>
+        <p>
+          Some sign-ins end on an address that only exists on the collector's own machine
+          (<code>localhost</code>), unless the gateway has a public address the provider can return
+          to. When you add such a source, or sign in to it again, from another machine or from a
+          phone, the portal and the apps name the machine and offer to copy the link: open it in any
+          browser on that machine, and the screen you started from continues by itself.
+        </p>
+        <p>
+          You can also continue where you are. The last page then does not load. Copy its full
+          address from the address bar and paste it where the portal or the app asks for it; a
+          source that offers no such field finishes when you open that address in a browser on the
+          collector's machine.
+        </p>
+        <p>
+          On a phone, you can leave the app to sign in and come back; it picks the sign-in up where
+          it stands. Closing the screen cancels the sign-in.
         </p>
 
         <h3 id="adding-without-a-terminal">Adding a source from a script or an agent</h3>
@@ -2697,7 +2716,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
               <tr>
                 <td>Sign in again</td>
                 <td>
-                  The <strong>Sign in again</strong> banner, or
+                  The <strong>Sign in again</strong> banner on the Sources page of the portal and
+                  the apps, <strong>Sign in again</strong> on the source's own page in the apps, or
                   <code>omnesis sources reauth &lt;provider&gt;:&lt;account&gt;</code>.<br />
                   Renews the sign-in for every source under that account (for example
                   <code>google:maya@example.com</code> covers Gmail, Calendar, Drive, and Contacts).

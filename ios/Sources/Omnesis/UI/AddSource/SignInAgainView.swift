@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+#if canImport(SwiftUI) && canImport(UIKit)
+import SwiftUI
+
+/// Signs in again to an account that lapsed, on the computer that uses it.
+struct SignInAgainView: View {
+    @State private var flow: SignInAgainFlow
+    /// The names of the sources this sign-in feeds.
+    let sourceNames: [String]
+    @Environment(\.dismiss) private var dismiss
+
+    init(flow: SignInAgainFlow, sourceNames: [String]) {
+        _flow = State(initialValue: flow)
+        self.sourceNames = sourceNames
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(flow.group.accountId)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.textPrimary)
+                            .textSelection(.enabled)
+                        AddSourceLead(text: AddSourceCopy.signInOn(flow.deviceName))
+                        if !sourceNames.isEmpty {
+                            AddSourceLead(text: AddSourceCopy.affects(sourceNames.joined(separator: ", ")))
+                        }
+                    }
+                    stage
+                }
+                .padding(Theme.Spacing.lg)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.bgPrimary.ignoresSafeArea())
+            .navigationTitle(flow.providerName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(AddSourceCopy.close) { dismiss() } }
+            }
+        }
+        .task { await flow.start() }
+        .onDisappear { flow.leave() }
+        .omnesisColorScheme()
+    }
+
+    @ViewBuilder
+    private var stage: some View {
+        switch flow.stage {
+        case .working(let text): AddSourceWorking(text: text)
+        case .offline:
+            AddSourceNote(tone: .warning, text: AddSourceCopy.collectorOffline)
+            retryButton
+        case .credentials(let ask):
+            CredentialsWizardView(ask: ask, isSaving: flow.isSavingCredentials, problem: flow.credentialsProblem) {
+                flow.submitCredentials($0)
+            }
+        case .signIn:
+            if let signIn = flow.signIn {
+                SignInStepView(
+                    signIn: signIn,
+                    providerName: flow.providerName,
+                    machine: flow.deviceName,
+                    widgetOrigins: flow.offer?.widgetOrigins ?? .init()
+                )
+            }
+        case .signInFailed(let problem):
+            SignInFailedView(
+                problem: problem,
+                canChangeCredentials: problem.areCredentialsRejected && flow.offer?.credentials != nil,
+                host: flow
+            )
+        case .wrongAccount(let account):
+            AddSourceNote(
+                tone: .danger,
+                title: AddSourceCopy.wrongAccountTitle,
+                text: AddSourceCopy.wrongAccount(account, flow.group.accountId)
+            )
+            retryButton
+        case .done(let record):
+            AddSourceNote(
+                tone: .success,
+                title: AddSourceCopy.renewedTitle(flow.providerName),
+                text: AddSourceCopy.renewedTail
+            )
+            SignInAftermath(notices: record.notices, accessEndsAt: record.accessEndsAt)
+            Button(AddSourceCopy.done) { dismiss() }.buttonStyle(AccessPrimaryButtonStyle())
+        case .failed(let text):
+            AddSourceNote(tone: .danger, text: text)
+            retryButton
+        }
+    }
+
+    private var retryButton: some View {
+        Button(AddSourceCopy.tryAgain) { flow.retrySignIn() }.buttonStyle(AccessPrimaryButtonStyle())
+    }
+}
+
+/// The sources that wait for the person: a sign-in to renew, or a permission
+/// to give on a computer.
+struct SourceAttentionSection: View {
+    let attention: SourceAttention
+    let store: AppStore
+    /// The sign-in the person asked for. The screen around this section shows
+    /// it, as the section goes once nothing waits any more.
+    @Binding var signingIn: SignInAgainGroup?
+    /// Each provider's own name, once the catalogue has been read.
+    @State private var providerNames: [String: String] = [:]
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            ForEach(attention.lapsed) { group in
+                card(
+                    group,
+                    tone: .danger,
+                    title: AddSourceCopy.needsReauth(providerName(group)),
+                    details: [AddSourceCopy.affects(names(group.sourceIds))]
+                )
+            }
+            ForEach(attention.expiring) { group in
+                card(
+                    group,
+                    tone: .warning,
+                    title: AddSourceCopy.expiresSoon(providerName(group)),
+                    details: group.expiresAt.map { [AddSourceCopy.expiresOn(SourceMoment.day($0))] } ?? []
+                )
+            }
+            ForEach(attention.remediations) { group in
+                RemediationCard(
+                    group: group,
+                    deviceName: group.deviceId.map(store.hostName) ?? AddSourceCopy.itsCollector,
+                    sourceNames: names(group.sourceIds)
+                )
+            }
+        }
+        .task(id: attention.lapsed.isEmpty && attention.expiring.isEmpty) {
+            guard !attention.lapsed.isEmpty || !attention.expiring.isEmpty,
+                  let offers = try? await store.admin?.sourceOffers() else { return }
+            providerNames = Dictionary(offers.map { ($0.provider.id, $0.provider.name) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    private func providerName(_ group: SignInAgainGroup) -> String {
+        providerNames[group.providerType] ?? group.providerType.capitalized
+    }
+
+    private func card(_ group: SignInAgainGroup, tone: AddSourceNote.Tone, title: String, details: [String]) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            AddSourceNote(
+                tone: tone,
+                title: title,
+                text: "\(group.accountId) · \(store.hostName(group.deviceId))",
+                details: details
+            )
+            Button(AddSourceCopy.signInAgain) { signingIn = group }
+                .buttonStyle(AccessSecondaryButtonStyle())
+        }
+    }
+
+    private func names(_ sourceIds: [String]) -> String {
+        store.sourceNames(sourceIds).joined(separator: ", ")
+    }
+}
+
+/// A fix to carry out on one computer, in the source's own steps.
+private struct RemediationCard: View {
+    let group: RemediationGroup
+    let deviceName: String
+    let sourceNames: String
+    @State private var showsSteps = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            AddSourceNote(
+                tone: .warning,
+                title: AddSourceCopy.remedyOn(group.remediation.summary, deviceName),
+                details: [AddSourceCopy.affects(sourceNames)]
+            )
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+                        Text(verbatim: "\(index + 1).").monospacedDigit()
+                        MarkdownView(text: step, bodySize: 14)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                }
+                if let executable = group.remediation.executable {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(AddSourceCopy.executableLabel).font(.footnote.weight(.medium)).foregroundStyle(Theme.textPrimary)
+                        Text(executable)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(Theme.textPrimary)
+                            .textSelection(.enabled)
+                        Text(AddSourceCopy.executableTitle).font(.footnote).foregroundStyle(Theme.textSecondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+        }
+    }
+
+    private var steps: [String] {
+        group.remediation.steps + (group.remediation.restartRequired ? [AddSourceCopy.restartCollector] : [])
+    }
+}
+
+/// Signs in again from a source's own page, when the source runs on a sign-in.
+struct SignInAgainRow: View {
+    let source: SourceRecord
+    @Environment(AppStore.self) private var store
+    @State private var signingIn: SignInAgainGroup?
+    @State private var hasSignIn = false
+
+    var body: some View {
+        let group = store.signInBehind(source)
+        // A stack rather than a group: it is there before the row is, which the
+        // task that decides on the row needs.
+        VStack(spacing: 0) {
+            if let group, hasSignIn || store.sourceAttention.needsSignIn(source.id) {
+                Button { signingIn = group } label: { label }.buttonStyle(.plain)
+                Divider().background(Theme.borderLight)
+            }
+        }
+        .signInAgainSheet($signingIn)
+        .task {
+            guard group != nil, let offers = try? await store.admin?.sourceOffers() else { return }
+            hasSignIn = offers.first { $0.id == source.type }?.hasAuthFlow == true
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Image(systemName: "person.badge.key").font(.system(size: 14)).foregroundStyle(Theme.accent).frame(width: 20)
+            Text(AddSourceCopy.signInAgain).scaledFont(size: 14).foregroundStyle(Theme.accent)
+            Spacer()
+            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Theme.textMuted)
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, 12)
+        .contentShape(.rect)
+    }
+}
+
+extension AppStore {
+    /// What needs the person among the sources the gateway lists.
+    var sourceAttention: SourceAttention {
+        SourceAttention(sources: listedSourceRecords, statuses: syncStatusesBySource)
+    }
+
+    /// The sign-in `source` runs on, when it runs on one.
+    func signInBehind(_ source: SourceRecord) -> SignInAgainGroup? {
+        SourceAttention.signIn(behind: ListedSource(source), sources: listedSourceRecords, statuses: syncStatusesBySource)
+    }
+
+    private var listedSourceRecords: [ListedSource] {
+        sources.filter { $0.enabled && !$0.archived }.map(ListedSource.init)
+    }
+
+    func hostName(_ deviceId: String) -> String {
+        deviceNamesById[deviceId] ?? String(deviceId.prefix(8))
+    }
+
+    func sourceNames(_ sourceIds: [String]) -> [String] {
+        sourceIds.map { sourceLabel(forSourceId: $0) ?? sourceDisplayName(forType: sourceTypeOf($0)) }
+    }
+}
+
+extension ListedSource {
+    init(_ record: SourceRecord) {
+        self.init(id: record.id, type: record.type, accountId: record.accountId, deviceId: record.deviceId)
+        enabled = record.enabled
+        members = record.members
+        multiDeviceMode = record.multiDeviceMode ?? "exclusive"
+    }
+}
+
+extension View {
+    /// Signs in again over whatever screen asked for it.
+    func signInAgainSheet(_ group: Binding<SignInAgainGroup?>) -> some View {
+        modifier(SignInAgainSheet(group: group))
+    }
+}
+
+private struct SignInAgainSheet: ViewModifier {
+    @Binding var group: SignInAgainGroup?
+    @Environment(AppStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $group) { group in
+            if let gateway = store.admin {
+                SignInAgainView(
+                    flow: SignInAgainFlow(group: group, deviceName: store.hostName(group.deviceId), gateway: gateway) {
+                        Task { await store.refreshSources() }
+                    },
+                    sourceNames: store.sourceNames(group.sourceIds)
+                )
+            }
+        }
+    }
+}
+#endif
