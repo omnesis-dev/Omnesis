@@ -204,14 +204,6 @@ public struct SearchIndexStatus: Decodable, Equatable, Sendable {
         public var building: Building?
     }
 
-    public struct LexicalProgress: Decodable, Equatable, Sendable {
-        public var percent: Double?
-    }
-
-    public struct Lexical: Decodable, Equatable, Sendable {
-        public var building: LexicalProgress?
-    }
-
     public var enabled: Bool?
     public var state: String?
     public var totalIndexed: Int?
@@ -223,7 +215,6 @@ public struct SearchIndexStatus: Decodable, Equatable, Sendable {
     public var watermark: String?
     public var model: Model?
     public var indexVersions: Versions?
-    public var lexical: Lexical?
 }
 
 /// `GET /admin/brain/sweeps`, and the answer to every change to one.
