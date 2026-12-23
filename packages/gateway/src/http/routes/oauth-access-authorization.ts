@@ -552,7 +552,7 @@ export function mountOAuthAuthorizationRoutes(
   app.post(
     "/portal/api/access/authorizations/lookup",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(accessLookupBody),
     (c) => {
       const request = access.getAuthorizationByUserCode(c.req.valid("json").code);
@@ -610,7 +610,7 @@ export function mountOAuthAuthorizationRoutes(
   app.post(
     "/portal/api/access/authorizations/:id/complete",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     async (c) => {
       const approvalId = oauthApprovalId.safeParse(c.req.param("id"));
       if (!approvalId.success) return c.json({ error: "not-found" }, 404);
@@ -634,7 +634,7 @@ export function mountOAuthAuthorizationRoutes(
   app.post(
     "/portal/api/access/authorizations/:id/decision",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(accessDecisionBody),
     async (c) => {
       const body = c.req.valid("json");
@@ -690,7 +690,7 @@ export function mountOAuthAuthorizationRoutes(
   app.post(
     "/portal/api/access/revoke",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(accessRevokeBody),
     async (c) => {
       const body = c.req.valid("json");
@@ -704,7 +704,7 @@ export function mountOAuthAuthorizationRoutes(
   app.patch(
     "/admin/access/grants/:id",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(accessGrantUpdateBody),
     async (c) => {
       const grantId = oauthApprovalId.safeParse(c.req.param("id"));
@@ -723,7 +723,7 @@ export function mountOAuthAuthorizationRoutes(
   app.post(
     "/admin/access/levels",
     noStore,
-    scope.accessEditorAdmin((deviceId) => access.isNativeAccessEditorDevice(deviceId)),
+    scope.ownerAdmin(),
     validateJson(accessLevelCreateBody),
     async (c) => {
       const result = await access.createLevel({
@@ -738,7 +738,7 @@ export function mountOAuthAuthorizationRoutes(
   app.patch(
     "/admin/access/levels/:id",
     noStore,
-    scope.accessEditorAdmin((deviceId) => access.isNativeAccessEditorDevice(deviceId)),
+    scope.ownerAdmin(),
     validateJson(accessLevelUpdateBody),
     async (c) => {
       const levelId = oauthApprovalId.safeParse(c.req.param("id"));
@@ -757,28 +757,23 @@ export function mountOAuthAuthorizationRoutes(
       return c.json({ level: result.value });
     },
   );
-  app.delete(
-    "/admin/access/levels/:id",
-    noStore,
-    scope.accessEditorAdmin((deviceId) => access.isNativeAccessEditorDevice(deviceId)),
-    async (c) => {
-      const levelId = oauthApprovalId.safeParse(c.req.param("id"));
-      if (!levelId.success) return c.json({ error: "not-found" }, 404);
-      const result = await access.deleteLevel({
-        levelId: levelId.data,
-        actorTokenId: c.get("auth").tokenId!,
-      });
-      if (!result.ok) {
-        return c.json({ error: result.error }, result.error === "not-found" ? 404 : 409);
-      }
-      log.info(`Access level ${levelId.data} deleted`);
-      return c.json({ removed: true });
-    },
-  );
+  app.delete("/admin/access/levels/:id", noStore, scope.ownerAdmin(), async (c) => {
+    const levelId = oauthApprovalId.safeParse(c.req.param("id"));
+    if (!levelId.success) return c.json({ error: "not-found" }, 404);
+    const result = await access.deleteLevel({
+      levelId: levelId.data,
+      actorTokenId: c.get("auth").tokenId!,
+    });
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.error === "not-found" ? 404 : 409);
+    }
+    log.info(`Access level ${levelId.data} deleted`);
+    return c.json({ removed: true });
+  });
   app.put(
     "/admin/access/connections/:id/level",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(accessConnectionLevelBody),
     async (c) => {
       const connectionId = oauthApprovalId.safeParse(c.req.param("id"));
@@ -798,7 +793,7 @@ export function mountOAuthAuthorizationRoutes(
   // An agent host that calls through one connection for many agents says,
   // per tool call, who is calling. Binding the connection to the host and
   // giving each host agent its level are access decisions, so they are made
-  // from a portal session like the rest; reading them back is ordinary admin.
+  // by the owner like the rest; reading them back is ordinary admin.
   //
   // Whatever lets a host's agents read more takes the passkey step-up, like
   // moving a device to another access level: unbinding, which gives every
@@ -832,7 +827,7 @@ export function mountOAuthAuthorizationRoutes(
   app.post(
     "/admin/access/host-identity/check",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(accessHostIdentityCheckBody),
     async (c) => {
       const probe = options.probeHostKeys ?? probeHostKeys;
@@ -842,7 +837,7 @@ export function mountOAuthAuthorizationRoutes(
   app.put(
     "/admin/access/connections/:id/host-identity",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(accessHostIdentityBody),
     async (c) => {
       const connectionId = oauthApprovalId.safeParse(c.req.param("id"));
@@ -877,7 +872,7 @@ export function mountOAuthAuthorizationRoutes(
   app.delete(
     "/admin/access/connections/:id/host-identity",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     stepUp,
     async (c) => {
       const connectionId = oauthApprovalId.safeParse(c.req.param("id"));
@@ -894,7 +889,7 @@ export function mountOAuthAuthorizationRoutes(
   app.post(
     "/admin/access/connections/:id/host-agents",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     requireStepUp(deniesAgent),
     validateJson(accessHostAgentBody),
     async (c) => {
@@ -921,7 +916,7 @@ export function mountOAuthAuthorizationRoutes(
   app.put(
     "/admin/access/connections/:id/host-agents",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     requireStepUp(deniesAgent),
     validateJson(accessHostAgentBody),
     async (c) => {
@@ -949,7 +944,7 @@ export function mountOAuthAuthorizationRoutes(
   app.put(
     "/admin/access/connections/:id/host-agent-default",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     stepUp,
     validateJson(accessHostAgentDefaultBody),
     async (c) => {
@@ -974,7 +969,7 @@ export function mountOAuthAuthorizationRoutes(
   app.delete(
     "/admin/access/connections/:id/host-agent-default",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     async (c) => {
       const connectionId = oauthApprovalId.safeParse(c.req.param("id"));
       const query = accessHostAgentDefaultQuery.safeParse(c.req.query());
@@ -1002,7 +997,7 @@ export function mountOAuthAuthorizationRoutes(
   app.delete(
     "/admin/access/host-agents/:id",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     (c, next) => (c.req.query("fallback") === "default" ? stepUp(c, next) : next()),
     async (c) => {
       const grantId = oauthApprovalId.safeParse(c.req.param("id"));
@@ -1035,11 +1030,11 @@ export function mountOAuthAuthorizationRoutes(
   );
   // A device's access level decides what its `/answer` requests may read and
   // whether they are reviewed, so it is authored like every other access
-  // decision: from a portal session, never with a bearer token.
+  // decision: in the portal or on the owner's phone, never with another token.
   app.put(
     "/admin/access/devices/:id/level",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     requireStepUp(),
     validateJson(accessDeviceLevelBody),
     async (c) => {

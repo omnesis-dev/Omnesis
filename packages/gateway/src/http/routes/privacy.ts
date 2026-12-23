@@ -140,7 +140,7 @@ export function mountPrivacyRoutes(
   app.post(
     "/admin/privacy/policies",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(policyFamilyCreateBody),
     async (c) => {
       return c.json(
@@ -153,7 +153,7 @@ export function mountPrivacyRoutes(
     },
   );
 
-  app.delete("/admin/privacy/policies/:familyId", noStore, scope.portalAdmin(), async (c) => {
+  app.delete("/admin/privacy/policies/:familyId", noStore, scope.ownerAdmin(), async (c) => {
     const result = await requireDeps().deletePolicyFamily(
       requiredPolicyFamilyId(c.req.param("familyId")),
     );
@@ -172,7 +172,7 @@ export function mountPrivacyRoutes(
   app.patch(
     "/admin/privacy/policies/:familyId",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(policyFamilyUpdateBody),
     async (c) => {
       const familyId = requiredPolicyFamilyId(c.req.param("familyId"));
@@ -243,7 +243,7 @@ export function mountPrivacyRoutes(
   app.post(
     "/admin/privacy/policies/:familyId/restore",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(policyFamilyRestoreBody),
     async (c) => {
       const familyId = requiredPolicyFamilyId(c.req.param("familyId"));
@@ -260,7 +260,7 @@ export function mountPrivacyRoutes(
   app.post(
     "/admin/privacy/policies/:familyId/fork",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(policyFamilyForkBody),
     async (c) => {
       const familyId = requiredPolicyFamilyId(c.req.param("familyId"));
@@ -287,7 +287,7 @@ export function mountPrivacyRoutes(
   app.patch(
     "/admin/privacy/policy",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(policySchemaEditBody),
     async (c) => {
       const body = c.req.valid("json");
@@ -339,7 +339,7 @@ export function mountPrivacyRoutes(
   app.post(
     "/admin/privacy/policy/revert",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(policyRevertBody),
     async (c) => {
       const body = c.req.valid("json");
@@ -355,7 +355,7 @@ export function mountPrivacyRoutes(
   app.put(
     "/admin/privacy/policy",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(policyBody),
     async (c) => {
       const body = c.req.valid("json");

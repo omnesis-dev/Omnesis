@@ -543,6 +543,7 @@ describe("health endpoint", () => {
         deviceKeyBinding: { min: 1, max: 1 },
         appStepUp: { min: 1, max: 1 },
         accessLevelEditing: { min: 1, max: 1 },
+        ownerActions: { min: 1, max: 1 },
         sourceSettings: { min: 1, max: 1 },
         documentItems: { min: 1, max: 1 },
       });
@@ -571,6 +572,7 @@ describe("health endpoint", () => {
         watchOwnerPause: { min: 1, max: 1 },
         watchApprovalStepUp: { min: 1, max: 1 },
         accessLevelEditing: { min: 1, max: 1 },
+        ownerActions: { min: 1, max: 1 },
         watchInstructionsDecide: { min: 1, max: 1 },
         watchCompileTranscript: { min: 1, max: 1 },
         watchTaskConfirm: { min: 1, max: 1 },
@@ -9879,6 +9881,7 @@ describe("GET /status", () => {
       deviceKeyBinding: { min: 1, max: 1 },
       appStepUp: { min: 1, max: 1 },
       accessLevelEditing: { min: 1, max: 1 },
+      ownerActions: { min: 1, max: 1 },
       sourceSettings: { min: 1, max: 1 },
       documentItems: { min: 1, max: 1 },
     });

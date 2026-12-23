@@ -8,9 +8,9 @@ import { ServiceUnavailableError } from "../../errors.js";
 import type { RouteApp } from "../types.js";
 import type { AdminRoutesDeps } from "./internals.js";
 
-/** Portal-session-only gateway-host update plan, start, and durable status. */
+/** Owner-only gateway-host update plan, start, and durable status. */
 export function mountHostFleetUpdateRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
-  app.get("/admin/fleet/host-update", scope.portalAdmin(), (c) => {
+  app.get("/admin/fleet/host-update", scope.ownerAdmin(), (c) => {
     if (!deps.hostFleetUpdateService) {
       throw new ServiceUnavailableError("Gateway-host fleet updates are not configured.");
     }
@@ -19,7 +19,7 @@ export function mountHostFleetUpdateRoutes(app: RouteApp, deps: AdminRoutesDeps)
 
   app.post(
     "/admin/fleet/host-update",
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     validateJson(hostFleetUpdateStartBody),
     async (c) => {
       if (!deps.hostFleetUpdateService) {

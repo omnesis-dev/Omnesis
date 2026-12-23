@@ -119,7 +119,7 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
   app.put(
     "/admin/watch/watches/:id/hook",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     stepUp,
     validateJson(watchHookBody),
     async (c) => {
@@ -176,7 +176,7 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
   app.post(
     "/admin/watch/watches/:id/hook/rotate",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     stepUp,
     async (c) => {
       const watchId = c.req.param("id");
@@ -262,7 +262,7 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
   // owner sees at once whether it is accepted. A suspended hook is tried too:
   // a test is how the owner finds out the receiver is back. A Claude task is
   // sent a message that says it is a test and names no firing.
-  app.post("/admin/watch/watches/:id/hook/test", noStore, scope.portalAdmin(), async (c) => {
+  app.post("/admin/watch/watches/:id/hook/test", noStore, scope.ownerAdmin(), async (c) => {
     const watchId = c.req.param("id");
     const subject = subjectOf(watchId);
     const at = now();

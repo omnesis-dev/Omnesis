@@ -81,7 +81,7 @@ export function mountConnectionHookRoutes(app: RouteApp, deps: ConnectionHookRou
   app.put(
     "/admin/access/connections/:id/hook",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     stepUp,
     validateJson(connectionHookBody),
     async (c) => {
@@ -114,7 +114,7 @@ export function mountConnectionHookRoutes(app: RouteApp, deps: ConnectionHookRou
   app.post(
     "/admin/access/connections/:id/hook/rotate",
     noStore,
-    scope.portalAdmin(),
+    scope.ownerAdmin(),
     stepUp,
     async (c) => {
       const grantId = grantOf(c.req.param("id"));
@@ -134,7 +134,7 @@ export function mountConnectionHookRoutes(app: RouteApp, deps: ConnectionHookRou
     },
   );
 
-  app.delete("/admin/access/connections/:id/hook", noStore, scope.portalAdmin(), async (c) => {
+  app.delete("/admin/access/connections/:id/hook", noStore, scope.ownerAdmin(), async (c) => {
     const grantId = grantOf(c.req.param("id"), true);
     const removed = await deps.writer.removeConnectionHook({
       grantId,
@@ -149,7 +149,7 @@ export function mountConnectionHookRoutes(app: RouteApp, deps: ConnectionHookRou
   // One signed test firing, sent now and outside the outbox, so the owner
   // sees at once whether the host accepts it. A suspended hook is tried too:
   // a test is how the owner finds out the host is back.
-  app.post("/admin/access/connections/:id/hook/test", noStore, scope.portalAdmin(), async (c) => {
+  app.post("/admin/access/connections/:id/hook/test", noStore, scope.ownerAdmin(), async (c) => {
     const grantId = grantOf(c.req.param("id"));
     const at = now();
     const hook = getConnectionHook(deps.db, grantId, at);

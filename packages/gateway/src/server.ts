@@ -1306,6 +1306,7 @@ export function createServer(
   // never 401s or 403s on its own.
   app.use("*", async (c, next) => {
     let auth: AuthContext | null = null;
+    c.set("isOwnerPhone", (deviceId) => accessService.isOwnerPhone(deviceId));
 
     const authHeader = c.req.header("Authorization");
     if (authHeader?.startsWith("Bearer ")) {
@@ -1902,7 +1903,6 @@ export function createServer(
         return report?.state === "syncing" ? report.progress : undefined;
       },
     ),
-    access: accessService,
   });
   mountLegacyMcpCutoverRoute(app, {
     getDevice: (deviceId) => getDevice(db, deviceId),
