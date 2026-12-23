@@ -3,8 +3,6 @@
 
 package dev.omnesis.android.ui.debug
 
-import dev.omnesis.android.transport.dto.debug.BootstrapBacklog
-import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BrainRun
 import dev.omnesis.android.transport.dto.debug.InterestSignal
 import dev.omnesis.android.transport.dto.debug.KnowledgeItem
@@ -136,20 +134,6 @@ internal fun List<KnowledgeItem>.ordered(by: TaskSort): List<KnowledgeItem> = wh
     TaskSort.Deadline -> sortedBy { it.deadline?.day ?: LocalDate.MAX }
     TaskSort.Importance -> sortedByDescending { it.importance ?: 0.0 }
 }
-
-/**
- * Days until [remaining] documents are read at the pace the owner allows. `null` when nothing is
- * being read or about to be, and the pace would promise what will not happen.
- */
-internal fun BootstrapStatus.daysToRead(remaining: Long): Long? {
-    val perDay = settings?.maxRunsPerDay?.takeIf { it > 0 } ?: return null
-    if (state != "running" && state != "unstarted") return null
-    val allowed = settings?.maxRuns?.let { (it - totalEnqueued).coerceAtLeast(0) } ?: remaining
-    return minOf(remaining, allowed).takeIf { it > 0 }?.let { (it + perDay - 1) / perDay }
-}
-
-/** Whether counting again now would give another count than this one. */
-internal fun BootstrapBacklog.canRecount(now: Long): Boolean = (staleAfter ?: 0) <= now
 
 /** What the Brain used on one kind of work, over the days asked about. */
 data class SpendByWork(val label: String, val runs: Long, val promptTokens: Long, val completionTokens: Long) {

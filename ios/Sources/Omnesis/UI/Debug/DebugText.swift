@@ -21,7 +21,6 @@ enum DebugText {
     static let awaitingContent = String(localized: "Awaiting content")
     static let awaitingRetry = String(localized: "Awaiting retry")
     static let awaitingUrgency = String(localized: "Awaiting urgency verdict")
-    static let backlog = String(localized: "Backlog")
     static let batches = String(localized: "Batches")
     static let behavioralNotes = String(localized: "Behavioral notes")
     static let behavioralNotesEmpty = String(localized: "No behavioral notes yet")
@@ -70,7 +69,6 @@ enum DebugText {
     static let createdByRun = String(localized: "Created by run")
     static let data = String(localized: "Data")
     static let dataSub = String(localized: "Tables, columns and recent rows")
-    static let dateScanned = String(localized: "Date-scanned")
     static let day = String(localized: "Day")
     static let deadlineAny = String(localized: "Any time")
     static let decayChecks = String(localized: "Decay checks")
@@ -128,7 +126,6 @@ enum DebugText {
     static let groupMentions = String(localized: "Date mentions")
     static let groupSpanning = String(localized: "Longer periods")
     static let groupTimed = String(localized: "Timed")
-    static let growing = String(localized: "This backlog is still growing.")
     static let health = String(localized: "Health")
     static let healthSub = String(localized: "Checks of the gateway and your other computers")
     static let healthy = String(localized: "Everything looks healthy")
@@ -308,7 +305,6 @@ enum DebugText {
     static let saveCurrent = String(localized: "Save current")
     static let saveQuery = String(localized: "Save query")
     static let saved = String(localized: "Saved")
-    static let scanCaughtUp = String(localized: "The scan has caught up")
     static let scheduled = String(localized: "Scheduled")
     static let schema = String(localized: "Schema")
     static let score = String(localized: "Score")
@@ -448,10 +444,6 @@ extension DebugText {
         String(localized: "Eligible \(value)")
     }
 
-    static func etaPace(_ first: String, _ second: String) -> String {
-        String(localized: "~\(first) at \(second)/day")
-    }
-
     static func eventN(_ value: String) -> String {
         String(localized: "event \(value)")
     }
@@ -512,10 +504,6 @@ extension DebugText {
         String(localized: "\(first) of \(second) read")
     }
 
-    static func recountAvailable(_ value: String) -> String {
-        String(localized: "Recount available \(value)")
-    }
-
     static func revisionN(_ value: String) -> String {
         String(localized: "Revision \(value)")
     }
@@ -530,14 +518,6 @@ extension DebugText {
 
     static func rowsMs(_ first: String, _ second: String) -> String {
         String(localized: "Rows: \(first) · \(second) ms")
-    }
-
-    static func scanGrowing(_ value: String) -> String {
-        String(localized: """
-        \(value) documents have not been scanned for dates yet. A document with no extracted dates cannot \
-        qualify, so it is not counted here — as the scan finishes, more documents enter the backlog. A \
-        falling number now is not progress.
-        """)
     }
 
     static func tokensInOut(_ first: String, _ second: String) -> String {

@@ -14,7 +14,6 @@ import dev.omnesis.android.transport.dto.DeviceDoctorEntry
 import dev.omnesis.android.transport.dto.DoctorReport
 import dev.omnesis.android.transport.dto.debug.BackgroundJob
 import dev.omnesis.android.transport.dto.debug.BackgroundJobs
-import dev.omnesis.android.transport.dto.debug.BootstrapBacklog
 import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BootstrapTimeline
 import dev.omnesis.android.transport.dto.debug.BrainBudget
@@ -265,14 +264,7 @@ class DebugScreenshotTest {
     }
 
     @Test fun brainHistory() = both("brain-history") {
-        BrainHistoryContent(loaded<BootstrapStatus>("bootstrap"), loaded<BootstrapTimeline>("timeline"), DebugLoad(), DebugAction(), true, nav, {}, {}, {}, {}, {})
-    }
-
-    @Test fun brainBacklog() = both("brain-backlog") {
-        BrainHistoryContent(
-            loaded<BootstrapStatus>("countingBootstrap"), loaded<BootstrapTimeline>("timeline"), loaded<BootstrapBacklog>("backlog"),
-            DebugAction(), true, nav, {}, {}, {}, {}, {},
-        )
+        BrainHistoryContent(loaded<BootstrapStatus>("bootstrap"), loaded<BootstrapTimeline>("timeline"), DebugAction(), true, nav, {}, {}, {}, {})
     }
 
     @Test fun brainSpend() = both("brain-spend") {

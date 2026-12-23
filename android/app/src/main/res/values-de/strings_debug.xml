@@ -405,13 +405,6 @@
     <string name="debug_observed">Beobachtetes Ergebnis</string>
     <string name="debug_gap">Abweichung</string>
     <string name="debug_open_conversation">Unterhaltung öffnen</string>
-    <string name="debug_backlog">Rückstand</string>
-    <string name="debug_eta_pace">~%1$s bei %2$s/Tag</string>
-    <string name="debug_date_scanned">Nach Datum durchsucht</string>
-    <string name="debug_scan_caught_up">Der Scan ist auf dem neuesten Stand</string>
-    <string name="debug_growing">Dieser Rückstand wächst noch.</string>
-    <string name="debug_scan_growing">%1$s Dokumente wurden noch nicht nach Daten durchsucht. Ein Dokument ohne erkannte Daten kann nicht infrage kommen, daher ist es hier nicht mitgezählt – während der Scan abschließt, kommen weitere Dokumente in den Rückstand. Eine jetzt sinkende Zahl ist kein Fortschritt.</string>
-    <string name="debug_recount_available">Neuzählung möglich %1$s</string>
     <string name="debug_no_loop_observations">Keine Beobachtungen beziehen sich auf diese Aufgabe.</string>
     <string name="debug_created_by_run">Erstellt durch Lauf</string>
     <string name="debug_actors">Wer handelt</string>

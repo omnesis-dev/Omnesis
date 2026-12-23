@@ -175,24 +175,6 @@ enum TaskSort {
     case updated, deadline, importance
 }
 
-extension BrainReport.Bootstrap {
-    /// Days until `remaining` documents are read at the pace the owner allows. Nil when nothing is
-    /// being read or about to be, and the pace would promise what will not happen.
-    func daysToRead(_ remaining: Int) -> Int? {
-        guard ["running", "unstarted"].contains(state), let perDay = settings?.maxRunsPerDay, perDay > 0 else { return nil }
-        let allowed = settings?.maxRuns.map { max($0 - totalEnqueued, 0) } ?? remaining
-        let left = min(remaining, allowed)
-        return left > 0 ? (left + perDay - 1) / perDay : nil
-    }
-}
-
-extension BrainReport.Backlog {
-    /// Whether counting again now would give another count than this one.
-    func canRecount(now: Date) -> Bool {
-        staleAfter?.date.map { $0 <= now } ?? true
-    }
-}
-
 /// What the Brain used on one kind of work, over the days asked about.
 struct SpendByWork: Equatable {
     let label: String

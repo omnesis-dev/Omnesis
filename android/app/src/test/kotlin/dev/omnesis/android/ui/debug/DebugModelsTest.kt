@@ -3,9 +3,6 @@
 
 package dev.omnesis.android.ui.debug
 
-import dev.omnesis.android.transport.dto.debug.BootstrapBacklog
-import dev.omnesis.android.transport.dto.debug.BootstrapSettings
-import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BrainRun
 import dev.omnesis.android.transport.dto.debug.DebugWatch
 import dev.omnesis.android.transport.dto.debug.DocumentGraph
@@ -148,24 +145,6 @@ class DebugModelsTest {
         assertEquals(listOf("b", "c", "a"), tasks.ordered(TaskSort.Updated).map { it.id })
         assertEquals(listOf("c", "b", "a"), tasks.ordered(TaskSort.Deadline).map { it.id })
         assertEquals(listOf("a", "b", "c"), tasks.ordered(TaskSort.Importance).map { it.id })
-    }
-
-    @Test
-    fun thePaceIsStatedOnlyWhileReadingGoesOn() {
-        val reading = BootstrapStatus(state = "running", settings = BootstrapSettings(maxRunsPerDay = 200, maxRuns = 5000), totalEnqueued = 4500)
-        assertEquals(2L, reading.daysToRead(201))
-        // The runs still allowed end the reading before the documents do.
-        assertEquals(3L, reading.daysToRead(9000))
-        assertNull(reading.daysToRead(0))
-        assertNull(reading.copy(state = "off").daysToRead(201))
-        assertNull(reading.copy(settings = null).daysToRead(201))
-    }
-
-    @Test
-    fun aCountIsTakenAgainOnceItIsStale() {
-        assertTrue(BootstrapBacklog(staleAfter = null).canRecount(1000))
-        assertTrue(BootstrapBacklog(staleAfter = 1000).canRecount(1000))
-        assertEquals(false, BootstrapBacklog(staleAfter = 1001).canRecount(1000))
     }
 
     @Test

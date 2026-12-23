@@ -196,17 +196,6 @@ class DebugClientTest {
     }
 
     @Test
-    fun theBacklogIsReadFromTheLastCountOrTakenAgain() {
-        val (none, cached) = answer("""{"pending":true}""") { bootstrapBacklog(cachedOnly = true) }
-        assertTrue(none.pending)
-        assertNull(none.remaining)
-        assertEquals("1", cached.query("cached"))
-        val (count, again) = answer("""{"pending":false,"remaining":12,"computedAt":"2027-01-13T08:00:00.000Z"}""") { bootstrapBacklog(cachedOnly = false) }
-        assertEquals(12L, count.remaining)
-        assertNull(again.query("cached"))
-    }
-
-    @Test
     fun theLibraryNarrowsByStatus() {
         val (page, request) = answer("""{"items":[{"id":"retired-loop:l9","libraryType":"retired-loop","validity":null}],"pageInfo":{}}""") {
             knowledge("loop", "retired", null)

@@ -405,13 +405,6 @@
     <string name="debug_observed">Résultat observé</string>
     <string name="debug_gap">Écart</string>
     <string name="debug_open_conversation">Ouvrir la conversation</string>
-    <string name="debug_backlog">Retard</string>
-    <string name="debug_eta_pace">~%1$s à %2$s/jour</string>
-    <string name="debug_date_scanned">Dates analysées</string>
-    <string name="debug_scan_caught_up">L’analyse est à jour</string>
-    <string name="debug_growing">Ce retard continue de grossir.</string>
-    <string name="debug_scan_growing">%1$s documents n’ont pas encore été analysés pour leurs dates. Un document sans date extraite ne peut pas être retenu et n’est donc pas compté ici — à mesure que l’analyse avance, d’autres documents entrent dans le retard. Un nombre qui baisse maintenant n’est pas un progrès.</string>
-    <string name="debug_recount_available">Recomptage possible %1$s</string>
     <string name="debug_no_loop_observations">Aucune observation ne concerne cette tâche.</string>
     <string name="debug_created_by_run">Créée par l\'exécution</string>
     <string name="debug_actors">Qui agit</string>

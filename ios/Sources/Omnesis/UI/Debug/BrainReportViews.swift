@@ -9,7 +9,6 @@ struct BrainHistoryView: View {
     @Environment(AppStore.self) private var store
     @State var status = DebugLoader<BrainReport.Bootstrap>()
     @State var timeline = DebugLoader<BrainReport.Timeline>()
-    @State var backlog = DebugLoader<BrainReport.Backlog>()
     @State var action = DebugAction()
     @State var confirming = false
     var previewOwnerActions: Bool?
@@ -19,12 +18,6 @@ struct BrainHistoryView: View {
             DebugLoaded(load: status, what: "load how far the Brain has read", retry: load, content: {
                 ActionFailure(error: action.error)
                 if let reading = status.value { state(reading) }
-                if let reading = status.value, reading.countsBacklog, !backlog.unsupported {
-                    SectionTitle(DebugText.backlog)
-                    DebugLoaded(load: backlog, what: "count what is left", retry: recount, content: {
-                        if let count = backlog.value { left(count, of: reading) }
-                    })
-                }
                 SectionTitle(DebugText.monthsTitle)
                 DebugLoaded(load: timeline, what: "count what is left", retry: measure, content: {
                     if let count = timeline.value { months(count) }
@@ -43,53 +36,6 @@ struct BrainHistoryView: View {
 
     private func load() async {
         await status.load { try await store.debug { try await $0.bootstrap() } }
-        guard status.value?.countsBacklog == true, !backlog.hasValue, backlog.error == nil else { return }
-        await backlog.load {
-            try await store.debug { client in
-                let last = try await client.bootstrapBacklog(cachedOnly: true)
-                // With nothing counted yet, the gateway counts once; what it finds is then kept for a while.
-                return last.pending ? try await client.bootstrapBacklog(cachedOnly: false) : last
-            }
-        }
-    }
-
-    private func recount() async {
-        await backlog.load { try await store.debug { try await $0.bootstrapBacklog(cachedOnly: false) } }
-    }
-
-    private func left(_ count: BrainReport.Backlog, of reading: BrainReport.Bootstrap) -> some View {
-        let again = count.canRecount(now: Date())
-        return DebugCard {
-            if let remaining = count.remaining {
-                // Documents not yet scanned for dates can still join the count, so no pace is stated until they are.
-                let growing = count.dateScanPending > 0
-                Fact(DebugText.remaining, DebugFormat.number(remaining))
-                if !growing, let days = reading.daysToRead(remaining) {
-                    Secondary(DebugText.etaPace(
-                        DebugFormat.duration(ms: Double(days) * 86_400_000),
-                        DebugFormat.number(reading.settings?.maxRunsPerDay)
-                    ))
-                }
-                Fact(DebugText.dateScanned, DebugFormat.number(count.dateScanned))
-                if growing {
-                    Notice(
-                        "\(DebugText.growing) \(DebugText.scanGrowing(DebugFormat.number(count.dateScanPending)))",
-                        tint: Theme.warning
-                    )
-                } else {
-                    Secondary(DebugText.scanCaughtUp)
-                }
-                Secondary(DebugText.measuredAt(DebugFormat.instant(count.computedAt)))
-                if !again { Secondary(DebugText.recountAvailable(DebugFormat.instant(count.staleAfter))) }
-            } else {
-                Secondary(DebugText.notMeasured)
-            }
-            HStack {
-                Button(DebugText.measure) { Task { await recount() } }.buttonStyle(.bordered)
-                if backlog.loading { ProgressView() }
-            }
-            .disabled(backlog.loading || !again)
-        }
     }
 
     /// Has the gateway count again. That reads every document, so it only happens when asked for.

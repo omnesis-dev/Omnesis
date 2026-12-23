@@ -405,13 +405,6 @@
     <string name="debug_observed">관측 결과</string>
     <string name="debug_gap">차이</string>
     <string name="debug_open_conversation">대화 열기</string>
-    <string name="debug_backlog">밀린 작업</string>
-    <string name="debug_eta_pace">약 %1$s (하루 %2$s)</string>
-    <string name="debug_date_scanned">날짜 스캔됨</string>
-    <string name="debug_scan_caught_up">스캔이 따라잡았습니다</string>
-    <string name="debug_growing">밀린 작업이 아직 늘고 있습니다.</string>
-    <string name="debug_scan_growing">문서 %1$s개는 아직 날짜 스캔 전입니다. 추출된 날짜가 없는 문서는 자격이 없어 여기에 세지 않습니다. 스캔이 끝날수록 밀린 작업에 문서가 더 들어옵니다. 지금 숫자가 줄어드는 것은 진전이 아닙니다.</string>
-    <string name="debug_recount_available">%1$s부터 다시 세기 가능</string>
     <string name="debug_no_loop_observations">이 작업과 관련된 관찰이 없습니다.</string>
     <string name="debug_created_by_run">생성한 실행</string>
     <string name="debug_actors">담당자</string>

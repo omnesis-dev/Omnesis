@@ -185,28 +185,6 @@ class DebugViewModelsTest {
     }
 
     @Test
-    fun theBacklogIsCountedOnceWhereTheGatewayKeepsOne() = runBlocking {
-        answer("GET /admin/brain/bootstrap", """{"state":"running"}""")
-        answer("GET /admin/brain/bootstrap/backlog", """{"pending":true}""")
-        val vm = BrainHistoryViewModel(gateway)
-        vm.poll()
-        vm.backlog.await { it.value != null }
-        vm.poll()
-        assertEquals(
-            listOf("/admin/brain/bootstrap/backlog?cached=1", "/admin/brain/bootstrap/backlog"),
-            asked.filter { it.contains("backlog") }.map { it.substringAfter(" ") },
-        )
-    }
-
-    @Test
-    fun aGatewayThatOrganizesKnowledgeIsNotAskedForABacklog() = runBlocking {
-        answer("GET /admin/brain/bootstrap", """{"state":"running","mode":"knowledge"}""")
-        val vm = BrainHistoryViewModel(gateway)
-        vm.poll()
-        assertTrue(asked.none { it.contains("backlog") })
-    }
-
-    @Test
     fun aTaskReadsWithWhateverPartsTheGatewayHas() {
         answer("GET /admin/brain/loops/l1", """{"loop":{"id":"l1","title":"Send the crew list"}}""")
         answer("GET /admin/brain/loops/l1/ledger", """{"items":[{"seq":1,"runId":"r1","note":"Created"}],"pageInfo":{}}""")

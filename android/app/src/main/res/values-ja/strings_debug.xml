@@ -405,13 +405,6 @@
     <string name="debug_observed">観測された結果</string>
     <string name="debug_gap">差</string>
     <string name="debug_open_conversation">会話を開く</string>
-    <string name="debug_backlog">未処理分</string>
-    <string name="debug_eta_pace">約%1$s（1日%2$s件）</string>
-    <string name="debug_date_scanned">日付を走査済み</string>
-    <string name="debug_scan_caught_up">走査は追いついています</string>
-    <string name="debug_growing">未処理分はまだ増えています。</string>
-    <string name="debug_scan_growing">%1$s件のドキュメントはまだ日付の走査をしていません。日付が抽出されていないドキュメントは対象にならないため、ここには数えません。走査が進むと未処理分に加わります。今の数の減少は進捗ではありません。</string>
-    <string name="debug_recount_available">%1$sから再集計可能</string>
     <string name="debug_no_loop_observations">このタスクに関連する観察はありません。</string>
     <string name="debug_created_by_run">作成した実行</string>
     <string name="debug_actors">担当者</string>

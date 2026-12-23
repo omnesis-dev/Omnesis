@@ -405,13 +405,6 @@
     <string name="debug_observed">实际结果</string>
     <string name="debug_gap">差距</string>
     <string name="debug_open_conversation">打开对话</string>
-    <string name="debug_backlog">积压</string>
-    <string name="debug_eta_pace">约需 %1$s（每天 %2$s）</string>
-    <string name="debug_date_scanned">已扫描日期</string>
-    <string name="debug_scan_caught_up">扫描已跟上进度</string>
-    <string name="debug_growing">此积压仍在增长。</string>
-    <string name="debug_scan_growing">还有 %1$s 篇文档尚未扫描日期。未提取到日期的文档不符合条件，因此不计入此处；扫描完成后会有更多文档进入积压。现在数字下降并不代表有进展。</string>
-    <string name="debug_recount_available">%1$s可重新统计</string>
     <string name="debug_no_loop_observations">没有与此任务相关的观察。</string>
     <string name="debug_created_by_run">创建它的运行</string>
     <string name="debug_actors">执行人</string>

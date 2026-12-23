@@ -343,9 +343,6 @@ data class SpendReport(val rows: List<SpendRow> = emptyList())
 @Serializable
 data class BootstrapOutage(val openUntil: WireInstant? = null, val lastError: String? = null)
 
-@Serializable
-data class BootstrapSettings(val maxRunsPerDay: Long? = null, val maxRuns: Long? = null)
-
 /**
  * How reading the owner's history stands. A gateway that organizes knowledge answers with
  * `mode: "knowledge"`; an older one with its own fields. Both share the state and the reason.
@@ -357,23 +354,6 @@ data class BootstrapStatus(
     val reason: String? = null,
     val startedAt: WireInstant? = null,
     val providerOutage: BootstrapOutage? = null,
-    val settings: BootstrapSettings? = null,
-    val totalEnqueued: Long = 0,
-) {
-    /** The gateway counts a backlog apart from the months. One that organizes knowledge does not. */
-    val countsBacklog: Boolean get() = mode != "knowledge"
-}
-
-/** How many documents are left to read. [pending] says that none has been counted yet. */
-@Serializable
-data class BootstrapBacklog(
-    val pending: Boolean = false,
-    val remaining: Long? = null,
-    val dateScanPending: Long = 0,
-    val dateScanned: Long = 0,
-    val computedAt: WireInstant? = null,
-    /** Until then the gateway answers with this same count. */
-    val staleAfter: WireInstant? = null,
 )
 
 @Serializable

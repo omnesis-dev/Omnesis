@@ -151,30 +151,6 @@ final class DebugModelsTests: XCTestCase {
         XCTAssertEqual(tasks.ordered(by: .importance).map(\.id), ["a", "b", "c"])
     }
 
-    func testThePaceIsStatedOnlyWhileReadingGoesOn() {
-        var reading = BrainReport.Bootstrap(
-            state: "running",
-            settings: BrainReport.BootstrapSettings(maxRunsPerDay: 200, maxRuns: 5000),
-            totalEnqueued: 4500
-        )
-        XCTAssertEqual(reading.daysToRead(201), 2)
-        // The runs still allowed end the reading before the documents do.
-        XCTAssertEqual(reading.daysToRead(9000), 3)
-        XCTAssertNil(reading.daysToRead(0))
-        reading.state = "off"
-        XCTAssertNil(reading.daysToRead(201))
-        XCTAssertTrue(reading.countsBacklog)
-        reading.mode = "knowledge"
-        XCTAssertFalse(reading.countsBacklog)
-    }
-
-    func testACountIsTakenAgainOnceItIsStale() {
-        let now = Date(timeIntervalSince1970: 1000)
-        XCTAssertTrue(BrainReport.Backlog().canRecount(now: now))
-        XCTAssertTrue(BrainReport.Backlog(staleAfter: WireInstant(now)).canRecount(now: now))
-        XCTAssertFalse(BrainReport.Backlog(staleAfter: WireInstant(now + 1)).canRecount(now: now))
-    }
-
     func testPagesNarrowByTextAndByReview() {
         let pages = [
             Knowledge.Item(id: "a", title: "Boat hire", plainText: "Deposit due", validity: "current"),

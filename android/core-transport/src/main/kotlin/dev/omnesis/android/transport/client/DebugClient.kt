@@ -7,7 +7,6 @@ import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.DoctorReport
 import dev.omnesis.android.transport.dto.OkResponse
 import dev.omnesis.android.transport.dto.debug.BackgroundJobs
-import dev.omnesis.android.transport.dto.debug.BootstrapBacklog
 import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BootstrapTimeline
 import dev.omnesis.android.transport.dto.debug.BrainBudget
@@ -244,10 +243,6 @@ class DebugClient internal constructor(private val http: GatewayHttp) {
     /** With [cachedOnly] the last count is served as it is; without it the gateway counts again. */
     suspend fun bootstrapTimeline(cachedOnly: Boolean): BootstrapTimeline =
         read(BRAIN + listOf("bootstrap", "timeline"), "cached" to "1".takeIf { cachedOnly })
-
-    /** Like [bootstrapTimeline], for the count of a gateway where [BootstrapStatus.countsBacklog]. */
-    suspend fun bootstrapBacklog(cachedOnly: Boolean): BootstrapBacklog =
-        read(BRAIN + listOf("bootstrap", "backlog"), "cached" to "1".takeIf { cachedOnly })
 
     /** Records the owner's decision to have their history read. */
     suspend fun startBootstrap() = http.postSegments(BRAIN + listOf("bootstrap", "start"))

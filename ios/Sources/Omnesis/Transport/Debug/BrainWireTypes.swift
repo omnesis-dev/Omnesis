@@ -278,30 +278,6 @@ enum BrainReport {
         @Tolerant var state = ""
         var reason: String?
         var providerOutage: Outage?
-        var mode: String?
-        var settings: BootstrapSettings?
-        @Tolerant var totalEnqueued = 0
-
-        /// The gateway counts a backlog apart from the months. One that organizes knowledge does not.
-        var countsBacklog: Bool {
-            mode != "knowledge"
-        }
-    }
-
-    struct BootstrapSettings: Decodable, Equatable, Sendable {
-        var maxRunsPerDay: Int?
-        var maxRuns: Int?
-    }
-
-    /// How many documents are left to read. `pending` says that none has been counted yet.
-    struct Backlog: Decodable, Equatable, Sendable {
-        @Tolerant var pending = false
-        var remaining: Int?
-        @Tolerant var dateScanPending = 0
-        @Tolerant var dateScanned = 0
-        var computedAt: WireInstant?
-        /// Until then the gateway answers with this same count.
-        var staleAfter: WireInstant?
     }
 
     struct Phase: Decodable, Equatable, Sendable {

@@ -405,13 +405,6 @@
     <string name="debug_observed">Наблюдаемый результат</string>
     <string name="debug_gap">Разрыв</string>
     <string name="debug_open_conversation">Открыть беседу</string>
-    <string name="debug_backlog">Отставание</string>
-    <string name="debug_eta_pace">~%1$s при %2$s в день</string>
-    <string name="debug_date_scanned">Просмотрено по датам</string>
-    <string name="debug_scan_caught_up">Сканирование догнало</string>
-    <string name="debug_growing">Это отставание всё ещё растёт.</string>
-    <string name="debug_scan_growing">Ещё не просканировано на даты документов: %1$s. Документ без извлечённых дат не может подойти, поэтому он здесь не учтён — по мере завершения сканирования в отставание попадает всё больше документов. Уменьшение числа сейчас не означает прогресс.</string>
-    <string name="debug_recount_available">Пересчёт доступен %1$s</string>
     <string name="debug_no_loop_observations">С этой задачей не связано ни одного наблюдения.</string>
     <string name="debug_created_by_run">Создано запуском</string>
     <string name="debug_actors">Кто действует</string>

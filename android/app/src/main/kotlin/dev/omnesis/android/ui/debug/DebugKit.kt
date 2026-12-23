@@ -3,7 +3,9 @@
 
 package dev.omnesis.android.ui.debug
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -497,14 +499,20 @@ internal fun Bars(values: List<Double>, modifier: Modifier = Modifier) {
 internal fun rememberFileSharer(): (fileName: String, mimeType: String, text: String) -> Unit {
     val context = LocalContext.current
     return { fileName, mimeType, text ->
-        // A file, because a result can be larger than an intent may carry. One export is kept at a time.
-        val directory = File(context.cacheDir, "debug-exports").apply { deleteRecursively(); mkdirs() }
-        val file = File(directory, fileName).apply { writeText(text) }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.debug-exports", file)
         val send = Intent(Intent.ACTION_SEND)
             .setType(mimeType)
-            .putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_STREAM, exportFile(context, fileName, text))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(send, null))
     }
+}
+
+/**
+ * Writes [text] to a file another app can be given, because a result can be larger than an intent may
+ * carry. One export is kept at a time, in a folder of its own: other screens share files from the one above.
+ */
+internal fun exportFile(context: Context, fileName: String, text: String): Uri {
+    val directory = File(context.cacheDir, "shared/debug-exports").apply { deleteRecursively(); mkdirs() }
+    val file = File(directory, fileName).apply { writeText(text) }
+    return FileProvider.getUriForFile(context, "${context.packageName}.shared", file)
 }

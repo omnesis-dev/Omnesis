@@ -405,13 +405,6 @@
     <string name="debug_observed">Resultado observado</string>
     <string name="debug_gap">Diferencia</string>
     <string name="debug_open_conversation">Abrir la conversación</string>
-    <string name="debug_backlog">Atraso</string>
-    <string name="debug_eta_pace">~%1$s a %2$s/día</string>
-    <string name="debug_date_scanned">Fechas analizadas</string>
-    <string name="debug_scan_caught_up">El análisis está al día</string>
-    <string name="debug_growing">Este atraso sigue creciendo.</string>
-    <string name="debug_scan_growing">Aún quedan %1$s documentos por analizar en busca de fechas. Un documento sin fechas extraídas no puede calificar, así que no se cuenta aquí; a medida que termine el análisis, entrarán más documentos en el atraso. Que la cifra baje ahora no es progreso.</string>
-    <string name="debug_recount_available">Recuento disponible %1$s</string>
     <string name="debug_no_loop_observations">Ninguna observación se refiere a esta tarea.</string>
     <string name="debug_created_by_run">Creada por la ejecución</string>
     <string name="debug_actors">Quién actúa</string>

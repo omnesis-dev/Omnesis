@@ -523,64 +523,6 @@
         }
       }
     },
-    "%@ documents have not been scanned for dates yet. A document with no extracted dates cannot qualify, so it is not counted here — as the scan finishes, more documents enter the backlog. A falling number now is not progress.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ Dokumente wurden noch nicht nach Daten durchsucht. Ein Dokument ohne erkannte Daten kann nicht infrage kommen, daher ist es hier nicht mitgezählt – während der Scan abschließt, kommen weitere Dokumente in den Rückstand. Eine jetzt sinkende Zahl ist kein Fortschritt."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aún quedan %@ documentos por analizar en busca de fechas. Un documento sin fechas extraídas no puede calificar, así que no se cuenta aquí; a medida que termine el análisis, entrarán más documentos en el atraso. Que la cifra baje ahora no es progreso."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ documents n’ont pas encore été analysés pour leurs dates. Un document sans date extraite ne peut pas être retenu et n’est donc pas compté ici — à mesure que l’analyse avance, d’autres documents entrent dans le retard. Un nombre qui baisse maintenant n’est pas un progrès."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le date di %@ documenti non sono ancora state esaminate. Un documento senza date estratte non può essere idoneo, quindi non viene contato qui: con il completamento della scansione altri documenti entrano nell’arretrato. Una diminuzione del numero, in questa fase, non indica un progresso."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@件のドキュメントはまだ日付の走査をしていません。日付が抽出されていないドキュメントは対象にならないため、ここには数えません。走査が進むと未処理分に加わります。今の数の減少は進捗ではありません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "문서 %@개는 아직 날짜 스캔 전입니다. 추출된 날짜가 없는 문서는 자격이 없어 여기에 세지 않습니다. 스캔이 끝날수록 밀린 작업에 문서가 더 들어옵니다. 지금 숫자가 줄어드는 것은 진전이 아닙니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ documentos ainda não foram analisados em busca de datas. Um documento sem datas extraídas não se qualifica, então não entra na conta — à medida que a análise termina, mais documentos entram nas pendências. Um número caindo agora não é progresso."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ещё не просканировано на даты документов: %@. Документ без извлечённых дат не может подойти, поэтому он здесь не учтён — по мере завершения сканирования в отставание попадает всё больше документов. Уменьшение числа сейчас не означает прогресс."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还有 %@ 篇文档尚未扫描日期。未提取到日期的文档不符合条件，因此不计入此处；扫描完成后会有更多文档进入积压。现在数字下降并不代表有进展。"
-          }
-        }
-      }
-    },
     "%@ filter": {
       "localizations": {
         "de": {
@@ -7889,64 +7831,6 @@
         }
       }
     },
-    "Backlog": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rückstand"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atraso"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retard"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arretrato"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未処理分"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "밀린 작업"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pendências"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отставание"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "积压"
-          }
-        }
-      }
-    },
     "Batches": {
       "localizations": {
         "de": {
@@ -13047,64 +12931,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "文档中写到的日期"
-          }
-        }
-      }
-    },
-    "Date-scanned": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nach Datum durchsucht"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fechas analizadas"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dates analysées"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Date esaminate"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "日付を走査済み"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "날짜 스캔됨"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Datas analisadas"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Просмотрено по датам"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已扫描日期"
           }
         }
       }
@@ -32661,64 +32487,6 @@
         }
       }
     },
-    "Recount available %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuzählung möglich %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recuento disponible %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recomptage possible %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ricalcolo disponibile %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@から再集計可能"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@부터 다시 세기 가능"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recontagem disponível %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Пересчёт доступен %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@可重新统计"
-          }
-        }
-      }
-    },
     "Recurrences": {
       "localizations": {
         "de": {
@@ -41825,64 +41593,6 @@
         }
       }
     },
-    "The scan has caught up": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Scan ist auf dem neuesten Stand"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El análisis está al día"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’analyse est à jour"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La scansione è aggiornata"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "走査は追いついています"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "스캔이 따라잡았습니다"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A varredura está em dia"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сканирование догнало"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "扫描已跟上进度"
-          }
-        }
-      }
-    },
     "The selected privacy policy reviews each answer before it is released.": {
       "localizations": {
         "de": {
@@ -42749,64 +42459,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "此授权请求已完成。"
-          }
-        }
-      }
-    },
-    "This backlog is still growing.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Rückstand wächst noch."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este atraso sigue creciendo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce retard continue de grossir."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’arretrato sta ancora crescendo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未処理分はまだ増えています。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "밀린 작업이 아직 늘고 있습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estas pendências ainda estão crescendo."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Это отставание всё ещё растёт."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此积压仍在增长。"
           }
         }
       }
@@ -50933,64 +50585,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "有工作时"
-          }
-        }
-      }
-    },
-    "~%@ at %@/day": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~%@ bei %@/Tag"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~%@ a %@/día"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~%@ à %@/jour"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~%@ a %@/giorno"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "約%@（1日%@件）"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "약 %@ (하루 %@)"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~%@ a %@/dia"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~%@ при %@ в день"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "约需 %@（每天 %@）"
           }
         }
       }

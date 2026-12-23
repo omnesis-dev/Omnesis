@@ -160,11 +160,6 @@ struct DebugClient: Sendable {
         try await brain(["bootstrap", "timeline"], ["cached": cachedOnly ? "1" : nil])
     }
 
-    /// Like `bootstrapTimeline`, for the count of a gateway that `countsBacklog`.
-    func bootstrapBacklog(cachedOnly: Bool) async throws -> BrainReport.Backlog {
-        try await brain(["bootstrap", "backlog"], ["cached": cachedOnly ? "1" : nil])
-    }
-
     /// Records the owner's decision to have their history read.
     func startBootstrap() async throws {
         _ = try await admin.dispatch(method: "POST", path: "/admin/brain/bootstrap/start", body: Data("{}".utf8))

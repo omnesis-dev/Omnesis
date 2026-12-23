@@ -214,18 +214,6 @@ final class DebugClientTests: XCTestCase {
         XCTAssertNil(query("readiness"))
     }
 
-    func testTheBacklogIsReadFromTheLastCountOrTakenAgain() async throws {
-        session.respond(#"{"pending":true}"#)
-        let none = try await debug.bootstrapBacklog(cachedOnly: true)
-        XCTAssertTrue(none.pending)
-        XCTAssertNil(none.remaining)
-        XCTAssertEqual(query("cached"), "1")
-        session.respond(#"{"pending":false,"remaining":12}"#)
-        let count = try await debug.bootstrapBacklog(cachedOnly: false)
-        XCTAssertEqual(count.remaining, 12)
-        XCTAssertNil(query("cached"))
-    }
-
     func testTheLibraryNarrowsByStatus() async throws {
         session.respond(#"{"items":[{"id":"retired-loop:l9","libraryType":"retired-loop","validity":null}],"pageInfo":{}}"#)
         let page = try await debug.knowledge(kind: "loop", status: "retired", cursor: nil)

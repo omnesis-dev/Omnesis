@@ -405,13 +405,6 @@
     <string name="debug_observed">Observed outcome</string>
     <string name="debug_gap">Gap</string>
     <string name="debug_open_conversation">Open the conversation</string>
-    <string name="debug_backlog">Backlog</string>
-    <string name="debug_eta_pace">~%1$s at %2$s/day</string>
-    <string name="debug_date_scanned">Date-scanned</string>
-    <string name="debug_scan_caught_up">The scan has caught up</string>
-    <string name="debug_growing">This backlog is still growing.</string>
-    <string name="debug_scan_growing">%1$s documents have not been scanned for dates yet. A document with no extracted dates cannot qualify, so it is not counted here — as the scan finishes, more documents enter the backlog. A falling number now is not progress.</string>
-    <string name="debug_recount_available">Recount available %1$s</string>
     <string name="debug_no_loop_observations">No observations relate to this task.</string>
     <string name="debug_created_by_run">Created by run</string>
     <string name="debug_actors">Who acts</string>

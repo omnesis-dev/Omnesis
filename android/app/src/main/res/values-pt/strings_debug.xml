@@ -405,13 +405,6 @@
     <string name="debug_observed">Resultado observado</string>
     <string name="debug_gap">Diferença</string>
     <string name="debug_open_conversation">Abrir a conversa</string>
-    <string name="debug_backlog">Pendências</string>
-    <string name="debug_eta_pace">~%1$s a %2$s/dia</string>
-    <string name="debug_date_scanned">Datas analisadas</string>
-    <string name="debug_scan_caught_up">A varredura está em dia</string>
-    <string name="debug_growing">Estas pendências ainda estão crescendo.</string>
-    <string name="debug_scan_growing">%1$s documentos ainda não foram analisados em busca de datas. Um documento sem datas extraídas não se qualifica, então não entra na conta — à medida que a análise termina, mais documentos entram nas pendências. Um número caindo agora não é progresso.</string>
-    <string name="debug_recount_available">Recontagem disponível %1$s</string>
     <string name="debug_no_loop_observations">Nenhuma observação se relaciona com esta tarefa.</string>
     <string name="debug_created_by_run">Criada pela execução</string>
     <string name="debug_actors">Quem age</string>

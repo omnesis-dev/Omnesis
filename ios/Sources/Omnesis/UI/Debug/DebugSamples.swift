@@ -247,11 +247,7 @@ enum DebugSamples {
     "score": 0.81, "threshold": 0.25, "modelId": "example-decider", "createdAt": "2027-01-13T08:59:00.000Z", "subjectDoc": {
     "id": "d1", "title": "Boat hire for the regatta" }, "documentId": "d1", "request": { "question": "Is this worth reading?" },
     "response": { "score": 0.81}}], "truncated": true}}, { "id": "w2", "nodeId": "p1", "subjectRef": null, "dueAt":
-    1799834400000, "decisions": { "items": [], "truncated": false}}],
-    "countingBootstrap": { "state": "running", "reason": "Reading the most recent documents first.", "startedAt":
-    "2027-01-09T08:00:00.000Z", "settings": { "maxRunsPerDay": 200, "maxRuns": 5000}, "totalEnqueued": 1400},
-    "backlog": { "pending": false, "remaining": 1240, "dateScanPending": 0, "dateScanned": 18240, "computedAt":
-    "2027-01-13T08:00:00.000Z", "staleAfter": "2099-01-13T09:00:00.000Z" }
+    1799834400000, "decisions": { "items": [], "truncated": false}}]
     }
     """#
 }

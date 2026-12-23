@@ -8,7 +8,7 @@ import SwiftUI
 enum DebugPreview: String, CaseIterable {
     case hub, health, calendarWeek, calendarMonth, calendarEntry, sql, sqlRow, sqlHistory, data, table, jobs, performance
     case brain, brainUnsupported, brainUnreachable, runs, run, transcript, knowledge, page, observations, observation
-    case tasks, task, retiredTask, pendingWork, backlog
+    case tasks, task, retiredTask, pendingWork
     case maintenance, batch, decisions, history, spend, interest, calibration, notes, morningBrief, wouldPush, watches, watch, graphStart,
          graph
 
@@ -98,7 +98,7 @@ enum DebugPreview: String, CaseIterable {
         case .observation: BrainObservationView(id: "o1", detail: loaded("observation"))
         case .maintenance:
             BrainMaintenanceView(status: loaded("knowledgeStatus"), batches: DebugPager(DebugSamples.read("batches")))
-        case .tasks, .task, .retiredTask, .pendingWork, .backlog: tasks
+        case .tasks, .task, .retiredTask, .pendingWork: tasks
         case .batch:
             let batches: [Knowledge.Batch] = DebugSamples.read("batches")
             BrainBatchView(id: "b1", batch: DebugLoader(batches[0]))
@@ -137,13 +137,6 @@ enum DebugPreview: String, CaseIterable {
         case .pendingWork:
             let status: Knowledge.Status = DebugSamples.read("knowledgeStatus")
             PendingWorkView(group: status.work[0], items: DebugPager(DebugSamples.read("pendingWork")))
-        case .backlog:
-            BrainHistoryView(
-                status: loaded("countingBootstrap"),
-                timeline: loaded("timeline"),
-                backlog: loaded("backlog"),
-                previewOwnerActions: true
-            )
         default: BrainKnowledgeView(items: DebugPager(DebugSamples.read("taskPages")), kind: "loop")
         }
     }
