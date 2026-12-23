@@ -38,6 +38,7 @@ struct ConversationSearchField: View {
         .frame(minHeight: 40)
         .background(Theme.bgTertiary)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1))
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.bottom, Theme.Spacing.sm)
     }

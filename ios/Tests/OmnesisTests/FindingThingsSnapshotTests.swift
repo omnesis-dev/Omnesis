@@ -19,12 +19,15 @@ extension PreviewSnapshotTests {
     }
 
     private func panel(@ViewBuilder _ content: () -> some View) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) { content() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.Spacing.lg)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) { content() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.Spacing.lg)
+            }
+            .background(Theme.bgPrimary.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .background(Theme.bgPrimary.ignoresSafeArea())
         .environment(AppStore.preview())
     }
 

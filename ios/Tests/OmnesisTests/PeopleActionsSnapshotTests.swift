@@ -19,12 +19,15 @@ extension PreviewSnapshotTests {
     )
 
     private func panel(@ViewBuilder _ content: () -> some View) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) { content() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.Spacing.lg)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) { content() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.Spacing.lg)
+            }
+            .background(Theme.bgPrimary.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .background(Theme.bgPrimary.ignoresSafeArea())
         .environment(AppStore.preview())
     }
 
@@ -59,22 +62,30 @@ extension PreviewSnapshotTests {
         .environment(AppStore.preview())
     }
 
-    func testPersonMergePicker() throws {
+    func testPersonMergePicker() {
         let found = Array(PreviewMocks.peopleSummaries.prefix(4))
         snapshot(picker { $0.results = found }, name: "21m-merge-picker-results")
-        let chosen = try XCTUnwrap(found.last)
+        func chosen(_ target: PersonDetail) -> PersonSummary {
+            PersonSummary(
+                id: target.id, canonicalName: target.canonicalName, source: target.source, isSelf: false,
+                aliasCount: target.aliases.count, documentCount: 12, firstSeen: nil, lastSeen: nil, inboundCount: nil,
+                outboundCount: nil, interactionScoreRecent: nil, sourceIds: [PreviewMocks.sourceGmail.id]
+            )
+        }
+        let david = PreviewMocks.personDetailWithMerges
         snapshot(picker {
-            $0.selected = chosen
-            $0.target = PreviewMocks.personDetailWithMerges
+            $0.selected = chosen(david)
+            $0.target = david
             $0.reason = "Work email and phone"
         }, name: "21n-merge-picker-confirm")
+        let jamie = PersonDetail(
+            id: "p-x", canonicalName: "Jamie Lopez", source: "extracted", isSelf: false, firstSeen: nil, lastSeen: nil,
+            aliases: [], aliasesOwn: nil, inboundCount: nil, outboundCount: nil, interactionScore: nil,
+            interactionScoreRecent: nil, inboundScoreRecent: nil, outboundScoreRecent: nil
+        )
         snapshot(picker {
-            $0.selected = chosen
-            $0.target = PersonDetail(
-                id: "p-x", canonicalName: "Jamie Lopez", source: "extracted", isSelf: false, firstSeen: nil, lastSeen: nil,
-                aliases: [], aliasesOwn: nil, inboundCount: nil, outboundCount: nil, interactionScore: nil,
-                interactionScoreRecent: nil, inboundScoreRecent: nil, outboundScoreRecent: nil
-            )
+            $0.selected = chosen(jamie)
+            $0.target = jamie
             $0.keepTarget = true
             $0.error = GatewayClient.Error.forbidden
         }, name: "21o-merge-picker-weak-refused")
