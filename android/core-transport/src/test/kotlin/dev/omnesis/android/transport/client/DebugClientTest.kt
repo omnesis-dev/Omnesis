@@ -53,7 +53,7 @@ class DebugClientTest {
 
     @Test
     fun queryKeepsEveryCellAsItCame() {
-        val (result, request) = answer("""{"columns":["a","b"],"rows":[[1,null],["x",2.5]],"rowCount":2,"truncated":true,"rowCap":2}""") {
+        val (result, request) = answer("""{"columns":["a","b"],"columnTypes":["INTEGER",null],"rows":[[1,null],["x",2.5]],"rowCount":2,"truncated":true,"rowCap":2}""") {
             query(DebugStore.Analytics, "SELECT 1")
         }
         assertEquals(listOf(JsonPrimitive(1), JsonNull), result.rows[0])

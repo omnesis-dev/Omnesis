@@ -25,7 +25,6 @@ data class SqlRequest(val sql: String, val limit: Int? = null)
 @Serializable
 data class SqlResult(
     val columns: List<String> = emptyList(),
-    val columnTypes: List<String> = emptyList(),
     val rows: List<List<JsonElement>> = emptyList(),
     val rowCount: Int = 0,
     val timing: Double = 0.0,
