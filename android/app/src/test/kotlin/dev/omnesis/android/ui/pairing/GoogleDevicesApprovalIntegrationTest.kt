@@ -48,7 +48,8 @@ class GoogleDevicesApprovalIntegrationTest {
         val vm = DevicesViewModel(graph.sessionManager(), dev.omnesis.android.access.PairingPendingRequests())
         // The mock gateway does not advertise Tailscale joins, so they are never asked for.
         val joins = dev.omnesis.android.ui.devices.TailscaleJoinRequestsViewModel { dev.omnesis.android.ui.devices.tailscaleJoinClient(graph.sessionManager()) }
-        compose.setContent { OmnesisTheme { DevicesScreen(onBack = {}, vm = vm, tailscaleJoins = joins) } }
+        val care = dev.omnesis.android.ui.devices.DeviceCareViewModel(dev.omnesis.android.ui.devices.SessionDeviceCareGateway(graph.sessionManager()))
+        compose.setContent { OmnesisTheme { DevicesScreen(onBack = {}, vm = vm, care = care, tailscaleJoins = joins) } }
         compose.onNodeWithContentDescription("Pairing requests").performClick()
         compose.onNodeWithText("Waiting for your OK").assertExists()
         compose.onNodeWithText("Done").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }

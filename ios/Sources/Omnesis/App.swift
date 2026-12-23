@@ -2645,7 +2645,8 @@ public final class AppStore {
         await adminCoord.refreshGatewayStats()
     }
 
-    public func triggerSync(sourceId: String) async throws {
+    @discardableResult
+    public func triggerSync(sourceId: String) async throws -> SourceSyncOutcome {
         try await adminCoord.triggerSync(sourceId: sourceId)
     }
 
@@ -2657,8 +2658,14 @@ public final class AppStore {
         try await adminCoord.removeSource(sourceId: sourceId)
     }
 
-    public func resync(sourceId: String, mode: SourceResyncMode) async throws {
-        try await adminCoord.resync(sourceId: sourceId, mode: mode)
+    @discardableResult
+    public func resync(
+        sourceId: String,
+        mode: SourceResyncMode,
+        deviceId: String? = nil
+    ) async throws
+        -> SourceActionAnswer? {
+        try await adminCoord.resync(sourceId: sourceId, mode: mode, deviceId: deviceId)
     }
 
     /// Groups the source list by type for display — mirrors how the

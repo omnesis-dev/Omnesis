@@ -51,8 +51,9 @@ internal class DevicesPairRequestGate {
 
 /**
  * Device-management view-model. Lists paired devices, fetches a device's tokens
- * lazily on row-expand, and drives the mutating surfaces: revoke a token, revoke
- * a device, forget a revoked device, and pair a new device (one-time code + QR).
+ * lazily on row-expand, and drives the mutating surfaces: revoke a token, forget a
+ * revoked device, and pair a new device (one-time code + QR). [DeviceCareViewModel]
+ * updates, checks and revokes devices.
  * Credentials with custom scopes are issued from the CLI, not from here. All
  * transport is admin-scoped (the `/admin` routes); paired apps hold admin scope.
  *
@@ -173,6 +174,18 @@ class DevicesViewModel @Inject constructor(
         }
     }
 
+    /** Re-reads the list where it stands, for a change that is still on its way. A failed read changes nothing. */
+    fun refreshQuietly() {
+        viewModelScope.launch {
+            runCatching { session.requireSession().admin.devices() }.onSuccess { list ->
+                _devices.update { Loadable.Content(list.sortedByDescending { it.pairedAt }) }
+            }
+        }
+    }
+
+    /** The gateway takes the owner's decisions about sign-ins from this phone. */
+    val ownerActions = session.ownerActionsAvailable
+
     fun pairingApprovalClient(): GatewayPairingApproving? = runCatching {
         val current = session.requireSession()
         current.admin.takeIf { "admin" in current.pairing.scopes }
@@ -225,22 +238,6 @@ class DevicesViewModel @Inject constructor(
                     },
                     onFailure = { e ->
                         _notice.update { Notice(false, failureText("Revoke failed", e), deviceId) }
-                    },
-                )
-        }
-    }
-
-    fun revokeDevice(device: DeviceRecord) {
-        _notice.update { null }
-        viewModelScope.launch {
-            runCatching { session.requireSession().admin.revokeDevice(device.id) }
-                .fold(
-                    onSuccess = {
-                        load()
-                        _notice.update { Notice(true, "Revoked ${device.name}.") }
-                    },
-                    onFailure = { e ->
-                        _notice.update { Notice(false, failureText("Revoke failed", e), device.id) }
                     },
                 )
         }

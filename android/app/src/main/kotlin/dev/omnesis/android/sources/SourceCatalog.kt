@@ -94,6 +94,9 @@ class SourceCatalog @Inject constructor() {
         loaded = false
     }
 
+    /** What the source's type declares, or null before the catalog loaded or for a type no device runs. */
+    fun descriptor(sourceId: String): SerializedDescriptor? = descriptorsByType[typeOf(sourceId)]
+
     fun typeOf(sourceId: String): String = sourceId.substringBefore(':')
 
     fun label(sourceId: String): String {

@@ -57,12 +57,13 @@ final class AdminCoordinatorInternalSourcesTests: XCTestCase {
         let coord = AdminCoordinator()
         coord.injectAdminClientForTesting(makeClient())
         await coord.refreshSources()
-        for action in [
+        let actions: [() async throws -> Void] = [
             { try await coord.triggerSync(sourceId: "example-internal") },
             { try await coord.setEnabled(sourceId: "example-internal", enabled: false) },
             { try await coord.resync(sourceId: "example-internal", mode: .fromScratch) },
             { try await coord.removeSource(sourceId: "example-internal") },
-        ] {
+        ]
+        for action in actions {
             do {
                 try await action()
                 XCTFail("mutating action on an internal source must throw")

@@ -104,6 +104,7 @@ import dev.omnesis.android.transport.dto.RelayPushConsentBody
 import dev.omnesis.android.transport.dto.RelayPushRegistrationBody
 import dev.omnesis.android.transport.dto.InternalSource
 import dev.omnesis.android.transport.dto.ResyncMode
+import dev.omnesis.android.transport.dto.SourceActionAnswer
 import dev.omnesis.android.transport.dto.SourceMemberBody
 import dev.omnesis.android.transport.dto.SourceResyncBody
 import dev.omnesis.android.transport.dto.SourceMembershipResponse
@@ -111,9 +112,11 @@ import dev.omnesis.android.transport.dto.SourceMetaEntry
 import dev.omnesis.android.transport.dto.SourceInventory
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResponse
+import dev.omnesis.android.transport.dto.SourceResyncOutcome
 import dev.omnesis.android.transport.dto.SourceSettingsChange
 import dev.omnesis.android.transport.dto.SourceSettingsChangeResult
 import dev.omnesis.android.transport.dto.SourceSettingsView
+import dev.omnesis.android.transport.dto.SourceSyncOutcome
 import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.dto.TokenRecord
@@ -121,6 +124,8 @@ import dev.omnesis.android.transport.dto.SubscriptionApprovalDecisionBody
 import dev.omnesis.android.transport.dto.SubscriptionTaskConfirmation
 import dev.omnesis.android.transport.dto.VerifyBackendBody
 import dev.omnesis.android.transport.http.putJsonSegments
+import dev.omnesis.android.transport.sourcesetup.SourceSetupClient
+import dev.omnesis.android.transport.sourcesetup.SourceSetupGateway
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.decodeBody
 import dev.omnesis.android.transport.http.delete
@@ -164,7 +169,7 @@ import kotlinx.serialization.json.put
  * Admin surface (sources, descriptors, sync status, devices) plus the mutating source
  * actions. Mirrors the iOS `AdminClient` routes/shapes exactly.
  */
-class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, CloudRelayManaging, TailscaleJoinApproving {
+class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, CloudRelayManaging, TailscaleJoinApproving {
     /** The agents connected to the gateway and the hosts some of them call for. */
     val connections = AccessConnectionsClient(http)
 
@@ -228,6 +233,9 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
 
     override suspend fun setCloudRelayEnrollmentPolicy(policy: String): CloudRelayStatus =
         http.putJson("admin/cloud-relay/enrollment", DeviceEnrollmentPolicyBody(policy))
+
+    /** Adding sources, and signing in to one again. [languages] is the phone's own, first choice first. */
+    fun sourceSetup(languages: () -> List<String> = { emptyList() }): SourceSetupGateway = SourceSetupClient(http, languages)
 
     suspend fun lab(): dev.omnesis.android.transport.dto.LabSnapshot = http.getJson("admin/lab")
 
@@ -1054,8 +1062,9 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         CreateSourceBody(type = type, accountId = accountId, deviceId = deviceId, enabled = enabled),
     ).source
 
-    /** `POST /admin/sources/:id/sync` — trigger a manual sync on the device hosting the source. */
-    suspend fun syncSource(sourceId: String) = http.post("admin/sources/$sourceId/sync")
+    /** `POST /admin/sources/:id/sync` — sync the source now, with what each of its devices did with it. */
+    suspend fun syncSource(sourceId: String): SourceSyncOutcome =
+        accepted(SourceSyncOutcome()) { http.postEmpty("admin/sources/$sourceId/sync") }
 
     /** `PATCH /admin/sources/:id` — toggle enabled (pause/resume) and/or patch config. */
     suspend fun patchSource(
@@ -1150,7 +1159,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
      * deletes nothing, from scratch deletes what the source indexed first. Only a gateway whose
      * source listing carries `resyncModes` reads the mode; an older one ignores it and deletes.
      */
-    suspend fun resyncSource(sourceId: String, mode: ResyncMode) {
+    suspend fun resyncSource(sourceId: String, mode: ResyncMode): SourceResyncOutcome {
         // The gateway can change while a filter editor or confirmation sheet is open.
         val inventory = http.getPrivateJson<Page<SourceRecord>>(
             listOf("admin", "sources"),
@@ -1158,19 +1167,34 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         )
         val source = inventory.items.singleOrNull { it.id == sourceId }
         if (mode.wire !in source?.resyncModes.orEmpty()) throw ResyncNotOffered()
-        http.postJsonSegmentsDiscarding(listOf("admin", "sources", sourceId, "resync"), SourceResyncBody(mode.wire))
-    }
-
-    /** Send the requests of one resync, in order, stopping at the first that fails. */
-    suspend fun runResync(sourceId: String, steps: List<ResyncStep>) {
-        steps.forEach { step ->
-            when (step) {
-                is ResyncStep.Resync -> resyncSource(sourceId, step.mode)
-                ResyncStep.DeleteAll -> deleteAllForSource(sourceId)
-                ResyncStep.Sync -> syncSource(sourceId)
-            }
+        return accepted(SourceResyncOutcome(mode = mode.wire)) {
+            http.postJsonSegments(listOf("admin", "sources", sourceId, "resync"), SourceResyncBody(mode.wire))
         }
     }
+
+    /**
+     * Send the requests of one resync, in order, stopping at the first that fails. Returns what
+     * the last request that syncs answered.
+     */
+    suspend fun runResync(sourceId: String, steps: List<ResyncStep>): SourceActionAnswer? {
+        var answer: SourceActionAnswer? = null
+        steps.forEach { step ->
+            when (step) {
+                is ResyncStep.Resync -> answer = SourceActionAnswer.Resync(resyncSource(sourceId, step.mode))
+                ResyncStep.DeleteAll -> deleteAllForSource(sourceId)
+                ResyncStep.Sync -> answer = SourceActionAnswer.Sync(syncSource(sourceId))
+            }
+        }
+        return answer
+    }
+
+    /** What an accepted action answered. One whose details this build cannot read was still accepted. */
+    internal suspend fun <T> accepted(unread: T, call: suspend () -> T): T =
+        try {
+            call()
+        } catch (_: GatewayException.Decoding) {
+            unread
+        }
 
     /**
      * `POST /documents/delete-all/source/:id` — delete all ingested documents (and analytics

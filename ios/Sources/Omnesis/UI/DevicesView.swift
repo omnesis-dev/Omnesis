@@ -13,9 +13,10 @@ import SwiftUI
 /// each showing its scopes and created / last-used times. Reached from the
 /// Settings Gateway card.
 ///
-/// Beyond listing, this surface mutates: revoke a token, revoke a device,
-/// forget a revoked device (each destructive action behind a confirm), and
-/// pair a new device (one-time code + generated QR). Extra credentials are
+/// Beyond listing, this surface mutates: update a device or check its health,
+/// take back a phone's relay access, revoke a token or a device, forget a
+/// revoked device (each destructive action behind a confirm), and pair a new
+/// device (one-time code + generated QR). Extra credentials are
 /// issued from the CLI, so the card only points there. All transport rides
 /// the admin-scoped `/admin/*` surface the portal consumes; each mutation
 /// refreshes the list and the latest action owns the notice banner.
@@ -37,6 +38,7 @@ struct DevicesView: View {
     /// requests even if this phone has not read its status yet.
     @State private var tailscaleNotified = false
     @State private var repairTarget: DeviceRecord?
+    @State private var care = DeviceCareModel()
 
     /// The kinds of waiting device this phone reviews from Waiting for your OK.
     private var approvalKinds: DeviceApprovalKinds {
@@ -104,6 +106,7 @@ struct DevicesView: View {
             .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
             .refreshable { await load() }
             .task { await load() }
+            .task(id: careOutstanding) { await followCare() }
             .task(id: PendingPairingRequests.shared.openRequests) { await openRequestedPairingRequests() }
             .sheet(isPresented: $showPairSheet) {
                 PairDeviceView()
@@ -134,7 +137,7 @@ struct DevicesView: View {
                 tokensByDevice: tokensByDevice,
                 onExpand: { deviceId in await loadTokens(for: deviceId) },
                 onRevokeToken: { tokenId, deviceId in try await revokeToken(tokenId, deviceId: deviceId) },
-                onRevokeDevice: { device in try await revokeDevice(device) },
+                onRevokeDevice: { device, signIn in try await revokeDevice(device, stopTrusting: signIn) },
                 onForgetImpact: { device in
                     guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
                     return try await client.forgetDeviceImpact(id: device.id)
@@ -143,7 +146,18 @@ struct DevicesView: View {
                     try await forgetDevice(device, data: data, fingerprint: fingerprint)
                 },
                 onRepairDevice: { device in repairTarget = device },
-                onAccessLevelChanged: store.takesOwnerActions ? { await load() } : nil
+                onAccessLevelChanged: store.takesOwnerActions ? { await load() } : nil,
+                care: DevicesListCare(
+                    model: care,
+                    managed: store.statusSnapshot?.managed,
+                    ownerActions: store.statusSnapshot?.capabilities.supportsOwnerActions == true,
+                    onUpdate: { devices in try await act { try await care.update(devices, client: $0) } },
+                    onRunHealth: { deviceId in
+                        guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
+                        return try await care.runHealth(deviceId, client: client)
+                    },
+                    onWithdrawRelay: { device in try await act { try await care.withdrawRelay(device, client: $0) } }
+                )
             )
         }
     }
@@ -171,12 +185,40 @@ struct DevicesView: View {
     /// Revoke a device (and all its tokens), then reload the device list.
     /// The cached credentials go with them: the row survives revocation, so a
     /// stale cache would keep listing tokens the gateway has invalidated.
-    private func revokeDevice(_ device: DeviceRecord) async throws -> String {
-        guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
-        try await client.revokeDevice(id: device.id)
+    private func revokeDevice(_ device: DeviceRecord, stopTrusting signIn: TrustedSignIn?) async throws -> DeviceCareAnswer {
+        let answer = try await act { try await care.revoke(device, stopTrusting: signIn, client: $0) }
         tokensByDevice[device.id] = nil
-        await load()
-        return "Revoked \(device.name)."
+        return answer
+    }
+
+    /// Runs an action that changes a device, then reads the list again: what
+    /// became of the device is what the gateway says next.
+    private func act(_ action: (AdminClient) async throws -> DeviceCareAnswer) async throws -> DeviceCareAnswer {
+        guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
+        let answer = try await action(client)
+        await refreshQuietly(client)
+        return answer
+    }
+
+    /// Whether an update or a health check is still under way on a device.
+    private var careOutstanding: Bool {
+        care.checksOutstanding || devices.contains(where: \.updateOutstanding)
+    }
+
+    /// An update and a health check finish on the device, so what is
+    /// outstanding is read again until it settles, while the screen shows.
+    private func followCare() async {
+        guard careOutstanding, !isPreview, let client = store.admin else { return }
+        while await (try? Task.sleep(for: .seconds(3))) != nil {
+            if devices.contains(where: \.updateOutstanding) { await refreshQuietly(client) }
+            if care.checksOutstanding { await care.refreshHealth(client) }
+        }
+    }
+
+    /// Re-reads the list where it stands. A failed read changes nothing.
+    private func refreshQuietly(_ client: AdminClient) async {
+        guard let latest = try? await client.listDevices() else { return }
+        devices = latest.sorted { $0.pairedAt > $1.pairedAt }
     }
 
     private func forgetDevice(_ device: DeviceRecord, data: DeviceForgetData, fingerprint: String) async throws -> String {
@@ -214,6 +256,7 @@ struct DevicesView: View {
             devices = try await client.listDevices()
                 .sorted { $0.pairedAt > $1.pairedAt }
             loadError = nil
+            await care.refresh(client)
         } catch {
             loadError = error
         }
@@ -256,18 +299,23 @@ struct DevicesList: View {
     /// Revoke a token; returns the banner text or throws.
     var onRevokeToken: (String, String) async throws -> String = { _, _ in "" }
     /// Revoke a device; returns the banner text or throws.
-    var onRevokeDevice: (DeviceRecord) async throws -> String = { _ in "" }
+    var onRevokeDevice: (DeviceRecord, TrustedSignIn?) async throws -> DeviceCareAnswer
     var onForgetImpact: (DeviceRecord) async throws -> DeviceForgetImpact
     var onForgetDevice: (DeviceRecord, DeviceForgetData, String) async throws -> String
     var onRepairDevice: (DeviceRecord) -> Void = { _ in }
     /// Set where this phone may choose an integration's access level; called once one changed.
     var onAccessLevelChanged: (() async -> Void)?
+    let care: DevicesListCare
 
     @State private var notice: Notice?
     /// Other paired devices are collapsed by default to keep the list compact.
     @State private var showOther: Bool
     /// Device queued for a revoke confirm.
     @State private var revokeDeviceConfirm: DeviceRecord?
+    /// Devices queued for an update confirm.
+    @State private var updateConfirm: [DeviceRecord]?
+    /// Phone queued for a relay-withdrawal confirm.
+    @State private var withdrawConfirm: DeviceRecord?
     /// Revoked device queued for a forget confirm.
     @State private var forgetDeviceConfirm: DeviceRecord?
     @State private var forgetImpact: DeviceForgetImpact?
@@ -309,13 +357,16 @@ struct DevicesList: View {
         tokensByDevice: [String: [TokenRecord]],
         onExpand: @escaping (String) async -> Void = { _ in },
         onRevokeToken: @escaping (String, String) async throws -> String = { _, _ in "" },
-        onRevokeDevice: @escaping (DeviceRecord) async throws -> String = { _ in "" },
+        onRevokeDevice: @escaping (DeviceRecord, TrustedSignIn?) async throws -> DeviceCareAnswer = { _, _ in
+            throw URLError(.cannotConnectToHost)
+        },
         onForgetImpact: @escaping (DeviceRecord) async throws -> DeviceForgetImpact = { _ in
             throw URLError(.cannotConnectToHost)
         },
         onForgetDevice: @escaping (DeviceRecord, DeviceForgetData, String) async throws -> String = { _, _, _ in "" },
         onRepairDevice: @escaping (DeviceRecord) -> Void = { _ in },
         onAccessLevelChanged: (() async -> Void)? = nil,
+        care: DevicesListCare? = nil,
         startOtherExpanded: Bool = false,
         seededFailure: SeededFailure? = nil
     ) {
@@ -329,6 +380,7 @@ struct DevicesList: View {
         self.onForgetDevice = onForgetDevice
         self.onRepairDevice = onRepairDevice
         self.onAccessLevelChanged = onAccessLevelChanged
+        self.care = care ?? DevicesListCare(model: DeviceCareModel())
         self._showOther = State(initialValue: startOtherExpanded)
         self._notice = State(
             initialValue: seededFailure.map { Notice(ok: false, text: $0.text, deviceId: $0.deviceId) }
@@ -342,6 +394,7 @@ struct DevicesList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     statsBar
+                    fleetActions
                     if let notice, notice.deviceId == nil {
                         noticeBanner(notice)
                     }
@@ -373,19 +426,24 @@ struct DevicesList: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Theme.Spacing.lg)
             }
-            .alert(
-                "Revoke device?",
-                isPresented: Binding(
-                    get: { revokeDeviceConfirm != nil },
-                    set: { if !$0 { revokeDeviceConfirm = nil } }
-                ),
-                presenting: revokeDeviceConfirm
-            ) { device in
-                Button("Revoke", role: .destructive) { runRevokeDevice(device) }
-                Button("Cancel", role: .cancel) {}
-            } message: { device in
-                Text("This revokes \(device.name) and all of its tokens. It must be re-paired to talk to the gateway again.")
+            .sheet(item: $revokeDeviceConfirm) { device in
+                RevokeDeviceSheet(
+                    device: device,
+                    signIn: care.ownerActions ? TrustedSignIn(device.enrollment) : nil,
+                    onRevoke: { signIn in
+                        run("Revoke failed: ", deviceId: device.id) { try await onRevokeDevice(device, signIn) }
+                    }
+                )
             }
+            .modifier(DeviceCareAlerts(
+                target: care.model.target,
+                update: $updateConfirm,
+                withdraw: $withdrawConfirm,
+                onUpdate: { devices in
+                    run(deviceId: devices.count == 1 ? devices[0].id : nil) { try await care.onUpdate(devices) }
+                },
+                onWithdraw: { device in run(deviceId: device.id) { try await care.onWithdrawRelay(device) } }
+            ))
             .sheet(item: $forgetDeviceConfirm) { device in
                 if let forgetImpact {
                     ForgetDeviceConfirmation(
@@ -430,7 +488,16 @@ struct DevicesList: View {
                 revokeTokenConfirm = TokenRef(tokenId: tokenId, deviceId: device.id)
             },
             mutationsDisabled: busy,
-            onAccessLevelChanged: onAccessLevelChanged
+            onAccessLevelChanged: onAccessLevelChanged,
+            care: DeviceCardCare(
+                health: care.model.health?[device.id],
+                asking: care.model.asking,
+                managedReason: care.managed.flatMap { $0.keepsDevicePaired(device.id) ? $0.reason : nil },
+                canUpdate: care.model.target != nil && device.acceptsUpdate,
+                onUpdate: { updateConfirm = [device] },
+                onRunHealth: { runHealth(device.id) },
+                onWithdrawRelay: { withdrawConfirm = device }
+            )
         )
     }
 
@@ -487,21 +554,42 @@ struct DevicesList: View {
         .padding(.top, Theme.Spacing.sm)
     }
 
-    private func runRevokeDevice(_ device: DeviceRecord) {
+    /// The actions that reach several devices at once.
+    @ViewBuilder
+    private var fleetActions: some View {
+        let updatable = care.model.target == nil ? [] : devices.filter(\.acceptsUpdate)
+        if care.model.health != nil || !updatable.isEmpty {
+            HStack(spacing: Theme.Spacing.lg) {
+                if care.model.health != nil {
+                    DeviceCardButton(title: DeviceCareCopy.healthRunAll) { runHealth(nil) }
+                        .disabled(busy || care.model.asking)
+                }
+                if !updatable.isEmpty {
+                    DeviceCardButton(title: DeviceCareCopy.updateAll(updatable.count)) { updateConfirm = updatable }
+                        .disabled(busy)
+                }
+            }
+        }
+    }
+
+    /// Runs an action and shows how it ended: a refusal in the card of the
+    /// device it concerns, anything else above the list.
+    private func run(_ prefix: String = "", deviceId: String?, _ action: @escaping () async throws -> DeviceCareAnswer?) {
         busy = true
         notice = nil
         Task {
             defer { busy = false }
             do {
-                notice = try await Notice(ok: true, text: onRevokeDevice(device))
+                guard let answer = try await action() else { return }
+                notice = Notice(ok: answer.ok, text: answer.text, deviceId: answer.ok ? nil : deviceId)
             } catch {
-                notice = Notice(
-                    ok: false,
-                    text: "Revoke failed: \(deviceGatewayMessage(error))",
-                    deviceId: device.id
-                )
+                notice = Notice(ok: false, text: prefix + deviceGatewayMessage(error), deviceId: deviceId)
             }
         }
+    }
+
+    private func runHealth(_ deviceId: String?) {
+        run(deviceId: deviceId) { try await care.onRunHealth(deviceId) }
     }
 
     private func prepareForgetDevice(_ device: DeviceRecord) {
@@ -597,24 +685,6 @@ struct DevicesList: View {
             .scaledFont(size: 11)
             .foregroundStyle(Theme.textMuted)
             .padding(.top, Theme.Spacing.sm)
-    }
-}
-
-/// Map a transport error to a short human message for the inline banners.
-/// Shared by the device-management mutation surfaces.
-@available(iOS 17.0, *)
-func deviceGatewayMessage(_ error: Error) -> String {
-    // A phone the gateway asks to confirm it's the owner: say what to do, not what went wrong.
-    if let refusal = StepUpRefusal(error) { return "\(refusal.title). \(refusal.message)" }
-    guard let gatewayError = error as? GatewayClient.Error else { return error.localizedDescription }
-    return switch gatewayError {
-    case .unauthorized: "not authorized"
-    case .forbidden: "this device lacks admin scope"
-    case .internalSource: "not available for gateway-hosted sources"
-    case .notFound: "no longer exists"
-    case .serverError(_, let body): gatewayError.gatewayMessage ?? (body.isEmpty ? "server error" : body)
-    case .invalidResponse, .invalidURL: "bad gateway response"
-    case .decoding: "could not read the response"
     }
 }
 

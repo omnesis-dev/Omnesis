@@ -18,6 +18,9 @@ internal const val LAB_ROUTE = "lab"
 internal const val MODELS_ROUTE = "models"
 internal const val DEVICES_ROUTE = "devices"
 
+/** Set on the Sources entry by a screen that changed what it lists. */
+internal const val SOURCES_CHANGED = "sourcesChanged"
+
 /**
  * The privacy policy families. A policy is a rule an answer is judged by, so it sits under
  * Settings beside the grants that name it rather than on the Privacy event feed.
