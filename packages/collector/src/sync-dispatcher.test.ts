@@ -174,12 +174,6 @@ describe("SyncDispatcher.triggerSync with restart", () => {
     const runSync = vi.fn(async () => undefined);
     const dispatcher = new SyncDispatcher(registry, runSync);
 
-    // A plain trigger rolls its claim back and leaves the next tick to say
-    // why; the operator asked for the restart, so it is answered now.
-    dispatcher.triggerSync("chat-synth:acct");
-    await vi.waitFor(() => expect(status.state).toBe("idle"));
-    expect(registry.markNeedsAuth).not.toHaveBeenCalled();
-
     expect(dispatcher.triggerSync("chat-synth:acct", { restart: true }).triggered).toEqual([
       "chat-synth:acct",
     ]);
@@ -272,15 +266,14 @@ describe("the credential states a boolean could not carry", () => {
     ["unlinked", { status: "unlinked" }],
   ];
 
-  test.each(BLOCKING)("a %s credential stops the source syncing", async (_n, cred) => {
-    const { dispatcher, runSync, status } = withCredential(cred);
+  test.each(BLOCKING)("a %s credential stops the source syncing and says why", async (_n, cred) => {
+    const { dispatcher, registry, runSync, source } = withCredential(cred);
 
     dispatcher.triggerSync("chat-synth:acct");
 
-    // A plain trigger rolls its optimistic claim back and leaves the next tick
-    // to say why, so that a routine trigger does not overwrite whatever the
-    // source is already reporting.
-    await vi.waitFor(() => expect(status.state).toBe("idle"));
+    await vi.waitFor(() =>
+      expect(registry.markNeedsAuth).toHaveBeenCalledWith(source, "chat:acct"),
+    );
     expect(runSync).not.toHaveBeenCalled();
   });
 

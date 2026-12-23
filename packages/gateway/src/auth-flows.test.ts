@@ -4,6 +4,7 @@
 import { describe, test, expect, vi } from "vitest";
 import { DeviceId, SourceType } from "@omnesis/types";
 import { AuthFlowRegistry } from "./auth-flows.js";
+import type { WireChallenge } from "@omnesis/source-sdk";
 
 // Fake but well-formed UUID — DeviceId() now validates UUID-v4 shape, so
 // the previous "d" / "dev-1" placeholders no longer pass the constructor.
@@ -301,6 +302,38 @@ describe("a typed challenge on the record", () => {
 
   test("assumes an answer is wanted when a collector predates the field", () => {
     expect(pending(undefined)?.expectsAnswer).toBe(true);
+  });
+});
+
+describe("progress reported while a flow is waiting", () => {
+  function afterProgressOver(challenge: WireChallenge) {
+    const reg = new AuthFlowRegistry();
+    const f = reg.start({ sourceType: SourceType("gmail"), deviceId: DeviceId(TEST_DEVICE_ID) });
+    reg.ingestEvent(f.id, { type: "challenge", id: "c1", challenge, expectsAnswer: false });
+    if (challenge.kind === "qr") reg.ingestEvent(f.id, { type: "qr", data: "fictional-payload" });
+    reg.ingestEvent(f.id, {
+      type: "challenge",
+      id: "c2",
+      challenge: { kind: "wait", title: "Finishing the connection" },
+    });
+    return reg.get(f.id)!;
+  }
+
+  test("a scanned code is not replayed to a client that joins later", () => {
+    const flow = afterProgressOver({ kind: "qr", title: "Scan", data: "fictional-payload" });
+    expect(flow.message).toBe("Finishing the connection");
+    expect(flow.pendingChallenge).toBeUndefined();
+    expect(flow.qrData).toBeUndefined();
+  });
+
+  test("anything else being asked stays asked", () => {
+    const flow = afterProgressOver({
+      kind: "redirect",
+      via: "loopback",
+      title: "Sign in",
+      url: "https://example.org/authorize",
+    });
+    expect(flow.pendingChallenge?.id).toBe("c1");
   });
 });
 

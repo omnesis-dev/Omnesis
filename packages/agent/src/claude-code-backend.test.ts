@@ -1019,20 +1019,41 @@ describe("Claude Code runtime against a scripted CLI", () => {
   });
 
   it("does not count time spent inside an Omnesis tool as silence", async () => {
-    const { runtime } = setup(
-      { OMNESIS_FAKE_CLAUDE_SCENARIO: "tool", OMNESIS_FAKE_CLAUDE_TOOL_ARGS: '{"query":"q"}' },
-      200,
-    );
-    const slow = tool("search", () => ({ kind: "error", code: "x", message: "late" }));
-    const slowInvoke = slow.invoke;
-    slow.invoke = async (args, ctx) => {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      return slowInvoke(args, ctx);
-    };
-    const events = await collect(
-      new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(input({ tools: [slow] })),
-    );
-    expect(end(events).stopReason).toBe("end_turn");
+    // The silence window runs on a fake clock that moves only while the tool
+    // is in flight. Outside the tool (the scripted CLI answering the tool
+    // result) the window still applies, but no fake time passes there, so
+    // however slowly the machine runs that process, only time inside the tool
+    // can reach the window.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const silenceMs = 200;
+      const { runtime } = setup(
+        { OMNESIS_FAKE_CLAUDE_SCENARIO: "tool", OMNESIS_FAKE_CLAUDE_TOOL_ARGS: '{"query":"q"}' },
+        silenceMs,
+      );
+      const slow = tool("search", () => ({ kind: "error", code: "x", message: "late" }));
+      const slowInvoke = slow.invoke;
+      let finishTool!: () => void;
+      const toolStarted = new Promise<void>((started) => {
+        slow.invoke = (args, ctx) => {
+          started();
+          return new Promise((settle) => {
+            finishTool = () => settle(slowInvoke(args, ctx));
+          });
+        };
+      });
+      const events = collect(
+        new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(input({ tools: [slow] })),
+      );
+      await toolStarted;
+      await vi.advanceTimersByTimeAsync(10 * silenceMs);
+      finishTool();
+      const done = end(await events);
+      expect(done.failure).toBeUndefined();
+      expect(done.stopReason).toBe("end_turn");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("caps tool calls per turn", async () => {

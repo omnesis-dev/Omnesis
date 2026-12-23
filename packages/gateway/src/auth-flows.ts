@@ -410,6 +410,12 @@ export class AuthFlowRegistry {
       // answer route then refuses.
       if (event.challenge.kind === "wait") {
         flow.message = event.challenge.title;
+        // A code asks for a scan, not an answer. Progress reported over one
+        // means it was scanned, so a client that joins now is not shown it.
+        if (flow.pendingChallenge?.challenge.kind === "qr") {
+          flow.pendingChallenge = undefined;
+          flow.qrData = undefined;
+        }
       } else {
         flow.pendingChallenge = {
           id: event.id,

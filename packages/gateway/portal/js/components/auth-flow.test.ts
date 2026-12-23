@@ -399,6 +399,24 @@ describe("a typed challenge", () => {
     expect(next.challenge).toMatchObject({ id: "c1", title: "Choose your bank" });
   });
 
+  test("progress over a code to scan takes the code off screen, and a new code brings one back", () => {
+    const qr = (id: string, data: string) => ({ type: "challenge", id, challenge: { kind: "qr", title: "Scan", data } });
+    let state = reduceAuthEvent({ flowId: "F" }, qr("c1", "first"), "F").next;
+    // The older shape of the same code, which a collector sends alongside.
+    state = reduceAuthEvent(state, { type: "qr", data: "first" }, "F").next;
+
+    state = reduceAuthEvent(state, {
+      type: "challenge",
+      id: "c2",
+      challenge: { kind: "wait", title: "Finishing the connection" },
+    }, "F").next;
+    expect(state).toMatchObject({ status: "Finishing the connection", challenge: null, qr: null });
+
+    state = reduceAuthEvent(state, qr("c3", "second"), "F").next;
+    expect(state.challenge).toMatchObject({ id: "c3", data: "second" });
+    expect(state.status).toBeNull();
+  });
+
   test("a second question replaces the first, because a flow waits on one at a time", () => {
     const first = reduceAuthEvent({ flowId: "F" }, {
       type: "challenge",

@@ -48,6 +48,7 @@ import {
   discoverSourceAccounts,
   enableSourceMultiDeviceMode,
   getAdminSources,
+  finalizeReauth,
   getCredentialsStatus,
   getSourceDescriptorsUnion,
   getSourcesSnapshot,
@@ -454,6 +455,20 @@ export function describeAccountChoice(source, deviceId, devices) {
 }
 
 /**
+ * The accounts a sign-in just renewed on this device: ones it already hosts
+ * and is syncing. Their collector still runs on the old sign-in until it is
+ * told to load the new one.
+ */
+export function renewedBySignIn(descriptorId, signedIn, registeredSources, deviceId, devices) {
+  return splitConfiguredAccounts(descriptorId, signedIn, registeredSources).configured.filter(
+    (source) => {
+      const choice = describeAccountChoice(source, deviceId, devices);
+      return choice.kind === "member" && !choice.paused;
+    },
+  );
+}
+
+/**
  * Why an account was left as it is, and what the operator can do about it.
  * Each refusal names the source it belongs to, so a selection that was only
  * partly carried out reads as a list rather than as one blanket failure.
@@ -604,6 +619,8 @@ export function AddSourceFlow({
   // Ref-tracked context so the auth-flow callbacks see the latest descriptor
   // + params without us having to recreate the hook on every state change.
   const flowContextRef = useRef({ descriptor: null, params: {} });
+  // Every account the sign-in of this add resolved; empty when there was none.
+  const signedInRef = useRef([]);
 
   // Snapshot ref — keeps the latest per-device snapshot accessible in async
   // callbacks without waiting for React state to settle. Updated alongside
@@ -616,9 +633,10 @@ export function AddSourceFlow({
       onAccount: (accountId, accountIds) => {
         const ctx = flowContextRef.current;
         if (!ctx.descriptor) return;
+        signedInRef.current = accountIds ?? [accountId];
         const choice = signInAccountsChoice(
           ctx.descriptor.id,
-          accountIds ?? [accountId],
+          signedInRef.current,
           registeredSources,
         );
         // `advanceToAdd` re-sets selectedAccounts internally, so no separate
@@ -1196,6 +1214,7 @@ export function AddSourceFlow({
   async function startAuth(d, collectedParams, credentialFields) {
     if (!credentialFields && (await maybeRunCredsWizard(d, collectedParams))) return;
     flowContextRef.current = { descriptor: d, params: collectedParams || {} };
+    signedInRef.current = [];
     setStep("auth");
     await startAuthRun({
       sourceType: d.id,
@@ -1233,7 +1252,21 @@ export function AddSourceFlow({
     const { fresh, configured } = splitConfiguredAccounts(d.id, accounts, registeredSources);
     const joined = [];
     const refused = [];
+    const renewed = [];
+    const signedIn = signedInRef.current;
+    signedInRef.current = [];
+    const renewable = renewedBySignIn(d.id, signedIn, registeredSources, deviceId, devices);
+    for (const source of renewable) {
+      const accountId = source.accountId ?? source.id.slice(d.id.length + 1);
+      try {
+        await finalizeReauth({ deviceId, providerType: d.provider.id, accountId });
+        renewed.push(source.id);
+      } catch (e) {
+        refused.push({ sourceId: source.id, reason: errorText(e) });
+      }
+    }
     for (const source of configured) {
+      if (renewable.includes(source)) continue;
       const choice = describeAccountChoice(source, deviceId, devices);
       const memberConfig = memberConfigForDescriptor(d, collectedParams);
       const desiredMode = d.multiDeviceMode ?? "exclusive";
@@ -1288,13 +1321,14 @@ export function AddSourceFlow({
     onAdded?.([
       ...sourceIds,
       ...joined.map((j) => j.source.id),
+      ...renewed,
     ]);
-    if (sourceIds.length === 0 && joined.length === 0 && refused.length === 0) {
+    if (sourceIds.length + joined.length + renewed.length + refused.length === 0) {
       setFlowNotice(`${d.name} is already configured on ${device.name}.`);
       setStep("notice");
       return;
     }
-    setFinalResult({ sourceIds, joined, refused });
+    setFinalResult({ sourceIds, joined, renewed, refused });
     setStep("done");
   }
 
@@ -1959,6 +1993,7 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
   const moved = result?.moved || null;
   const resumed = result?.resumed || null;
   const updated = result?.updated || [];
+  const renewed = result?.renewed || [];
   const refused = result?.refused || [];
   return html`
     <div class="add-source-form">
@@ -1979,6 +2014,15 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
           ${!source.pushBased && t("sources.add.doneJoinedReauth")}
         </div>
       `)}
+      ${renewed.length > 0 && html`
+        <div class="sources-banner-v2 info add-source-done">
+          <strong>${t("content.reauth.doneTitle", { provider: descriptor.provider.name })}</strong>
+          ${" "}${t("content.reauth.doneBody", {
+            count: renewed.length,
+            noun: t(renewed.length === 1 ? "content.reauth.sourceSingular" : "content.reauth.sourcePlural"),
+          })}
+        </div>
+      `}
       ${updated.map((entry) => html`
         <div class="sources-banner-v2 info add-source-done" key=${entry.source.id}>
           <strong>${tRich("sources.add.doneUpdatedTitle", { id: html`<code>${entry.source.id}</code>`, device: entry.device.name })}</strong>

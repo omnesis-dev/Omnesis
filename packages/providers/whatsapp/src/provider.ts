@@ -237,6 +237,8 @@ export interface PairFlowOptions {
   socketFactory?: SocketFactory;
   /** Called with QR code data instead of rendering to terminal */
   onQrCode?: (qr: string) => void;
+  /** Called once WhatsApp accepts the scan, before the link is finished. */
+  onScanned?: () => void;
 }
 
 export async function pairFlow(
@@ -267,7 +269,13 @@ export async function pairFlow(
   const tempDir = join(dir, "whatsapp", stagingAccount);
   mkdirSync(join(tempDir, "auth"), { recursive: true });
 
-  const provider = new WhatsAppProvider(stagingAccount, dir, opts.socketFactory, opts.onQrCode);
+  const provider = new WhatsAppProvider(
+    stagingAccount,
+    dir,
+    opts.socketFactory,
+    opts.onQrCode,
+    opts.onScanned,
+  );
   let disconnected = false;
   let preserveStagingOnFailure = false;
   let promotedToPermanent = false;
@@ -415,6 +423,7 @@ export class WhatsAppProvider implements Provider {
   private _accountId: string;
   private socketFactory: SocketFactory | undefined;
   private onQrCode: ((qr: string) => void) | undefined;
+  private onScanned: (() => void) | undefined;
   private connectionErrorHandler?: (error: string) => void;
   // Set once the bounded fast-retry loop has exhausted and surfaced a degraded
   // state to the operator, to the message it surfaced. Gates the one-time
@@ -464,6 +473,7 @@ export class WhatsAppProvider implements Provider {
     configDir?: string,
     socketFactory?: SocketFactory,
     onQrCode?: (qr: string) => void,
+    onScanned?: () => void,
   ) {
     this._accountId = accountId;
     // A provider built on a staging account exists only to obtain credentials.
@@ -473,6 +483,7 @@ export class WhatsAppProvider implements Provider {
     this.configDir = configDir ?? DEFAULT_CONFIG_DIR;
     this.socketFactory = socketFactory;
     this.onQrCode = onQrCode;
+    this.onScanned = onScanned;
     this.store = new MessageStore(join(this.configDir, "whatsapp", accountId));
   }
 
@@ -1135,7 +1146,9 @@ export class WhatsAppProvider implements Provider {
           // suspend/disconnect or replaced by a newer connect) must not act on
           // late events — Baileys flushes a close asynchronously after end().
           if (isStale()) return;
-          const { connection, lastDisconnect, qr } = update;
+          const { connection, lastDisconnect, qr, isNewLogin } = update;
+
+          if (isNewLogin) this.onScanned?.();
 
           if (qr) {
             if (this.onQrCode) {

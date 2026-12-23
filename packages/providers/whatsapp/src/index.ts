@@ -231,6 +231,8 @@ export default defineSource<WhatsAppSyncCursor>({
             "On your phone: WhatsApp, then Settings, then Linked devices, then Link a device.",
           data: qr,
         }),
+      onScanned: () =>
+        session.show({ kind: "wait", title: "Code scanned. Finishing the connection…" }),
     });
     return { accounts: [{ accountId: String(phone), state: { status: "connected" } }] };
   },

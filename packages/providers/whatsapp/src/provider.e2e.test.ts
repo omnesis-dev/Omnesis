@@ -1408,6 +1408,27 @@ describe("Pairing Flow", () => {
     }
   });
 
+  test("pairFlow reports the scan before the link is finished", async () => {
+    const configDir = makeTempDir();
+    const pairing = createPersistedPairingFactory(configDir, "447700900128:0@s.whatsapp.net");
+    const seen: string[] = [];
+    const flowPromise = pairFlow({
+      configDir,
+      socketFactory: pairing.factory,
+      onQrCode: () => seen.push("code"),
+      onScanned: () => seen.push("scanned"),
+    }).then(() => seen.push("linked"));
+    await pairing.socketCreated;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pairing.emitter.emit("connection.update", { qr: "fictional-payload" });
+    pairing.emitter.emit("connection.update", { isNewLogin: true, qr: undefined });
+    expect(seen).toEqual(["code", "scanned"]);
+
+    pairing.emitter.emit("connection.update", { connection: "open" });
+    await flowPromise;
+    expect(seen).toEqual(["code", "scanned", "linked"]);
+  });
+
   test("failed promotion retains staged credentials and hides permanent account", async () => {
     const configDir = makeTempDir();
     vi.stubEnv("OMNESIS_SECRET_STORE", "file");
