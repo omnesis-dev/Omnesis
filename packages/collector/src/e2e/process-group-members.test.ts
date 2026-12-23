@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { spawn } from "node:child_process";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   memberStillActingOnKill,
   processGroupMembers,
@@ -73,14 +73,15 @@ describe.skipIf(process.platform === "win32")("processGroupMembers", () => {
     });
     const pid = child.pid!;
     pids.push(pid);
-    let members: ProcessGroupMember[] | null = null;
-    for (let i = 0; i < 100 && !members?.length; i++) {
-      members = processGroupMembers(pid);
-      if (!members?.length) await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    const leader = members?.find((member) => member.pid === pid);
-    expect(leader?.state).toMatch(/^[RS]/);
-    expect(leader?.exiting).toBeUndefined();
-    expect(leader?.killPending).toBeUndefined();
+    const leader = await vi.waitFor(
+      () => {
+        const found = processGroupMembers(pid)?.find((member) => member.pid === pid);
+        expect(found?.state).toMatch(/^[RS]/);
+        return found!;
+      },
+      { timeout: 5_000, interval: 20 },
+    );
+    expect(leader.exiting).toBeUndefined();
+    expect(leader.killPending).toBeUndefined();
   });
 });
