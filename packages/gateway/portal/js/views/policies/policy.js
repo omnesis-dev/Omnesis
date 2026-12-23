@@ -288,7 +288,7 @@ export function PrivacyPolicyHistory({
               ${versions.map((version) => {
                 const number = historyVersion(version);
                 const current = number === currentGeneration;
-                const restored = version.restoredFromVersion ?? version.revertedFromGeneration;
+                const restored = version.restoredFromVersion;
                 return html`<tr key=${number}>
                   <td class="portal-table-num">${number}</td>
                   <td>

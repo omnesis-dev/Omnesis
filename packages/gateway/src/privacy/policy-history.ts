@@ -52,6 +52,7 @@ interface VersionRow {
   origin_revision: string | null;
   origin_template_id: string | null;
   origin_generation?: number | null;
+  origin_family_version?: number | null;
 }
 
 export function createPrivacyPolicyHistoryTables(db: Database.Database): void {
@@ -469,7 +470,8 @@ export function privacyPolicyVersion(
 ): PrivacyPolicyVersion | null {
   const row = db
     .prepare<[number], VersionRow>(
-      `SELECT v.*, origin.generation AS origin_generation
+      `SELECT v.*, origin.generation AS origin_generation,
+              origin.family_version AS origin_family_version
          FROM privacy_policy_versions v
          LEFT JOIN privacy_policy_versions origin ON origin.revision = v.origin_revision
         WHERE v.generation = ?`,
@@ -485,7 +487,8 @@ export function privacyPolicyFamilyVersion(
 ): PrivacyPolicyVersion | null {
   const row = db
     .prepare<[string, number], VersionRow>(
-      `SELECT v.*, origin.generation AS origin_generation
+      `SELECT v.*, origin.generation AS origin_generation,
+              origin.family_version AS origin_family_version
          FROM privacy_policy_versions v
          LEFT JOIN privacy_policy_versions origin ON origin.revision = v.origin_revision
         WHERE v.family_id = ? AND v.family_version = ?`,
@@ -509,7 +512,8 @@ export function listPrivacyPolicyVersions(
   const rows = before
     ? db
         .prepare<[string, number, number], VersionRow>(
-          `SELECT v.*, origin.generation AS origin_generation
+          `SELECT v.*, origin.generation AS origin_generation,
+                  origin.family_version AS origin_family_version
              FROM privacy_policy_versions v
              LEFT JOIN privacy_policy_versions origin ON origin.revision = v.origin_revision
             WHERE v.family_id = ? AND ${beforeColumn} < ?
@@ -518,7 +522,8 @@ export function listPrivacyPolicyVersions(
         .all(familyId, before, options.limit)
     : db
         .prepare<[string, number], VersionRow>(
-          `SELECT v.*, origin.generation AS origin_generation
+          `SELECT v.*, origin.generation AS origin_generation,
+                  origin.family_version AS origin_family_version
              FROM privacy_policy_versions v
              LEFT JOIN privacy_policy_versions origin ON origin.revision = v.origin_revision
             WHERE v.family_id = ? ORDER BY v.generation DESC LIMIT ?`,
@@ -540,6 +545,9 @@ function mapSummary(row: Omit<VersionRow, "policy" | "digest">): PrivacyPolicyVe
         ? "revert"
         : row.action,
     revertedFromGeneration: row.origin_generation ?? null,
+    ...(row.origin_family_version && (row.action === "restore" || row.action === "revert")
+      ? { restoredFromVersion: row.origin_family_version }
+      : {}),
     createdAt: row.created_at,
     familyId: row.family_id,
     familyVersion: row.family_version,
