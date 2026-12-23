@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
@@ -53,6 +52,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 
 /** Adding a source, and signing in to one again. Every source, account and device is invented. */
 @RunWith(RobolectricTestRunner::class)
@@ -62,13 +62,14 @@ class AddSourceScreenshotTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     /**
-     * The flows change snapshot state while nothing is composed, so nothing applies it. Left
-     * pending, it keeps every later Compose test in this process from ever being idle.
+     * The flows change snapshot state, and Compose queues one message on the main thread to apply
+     * it. A message still queued when the test ends is dropped while Compose goes on waiting for
+     * it, and no later Compose test in this process is ever idle.
      */
     @After
     fun stop() {
         scope.cancel()
-        Snapshot.sendApplyNotifications()
+        ShadowLooper.idleMainLooper()
     }
 
     private fun capture(name: String, content: @Composable () -> Unit) {
