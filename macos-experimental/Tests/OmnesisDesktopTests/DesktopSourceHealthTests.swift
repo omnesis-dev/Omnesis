@@ -230,8 +230,10 @@ final class DesktopSourceHealthTests: XCTestCase {
             #"[{"id":"local","name":"Example desktop","kind":"collector","online":true}]"#.utf8
         ))
         let statuses = try Dictionary(uniqueKeysWithValues: sources.enumerated().map { index, source in
-            let device = index == 0 ? ",\"deviceId\":\"local\"" : ""
-            return try (source.id, health("{\"sourceId\":\"\(source.id)\"\(device),\"state\":\"needs-auth\"}"))
+            let report = index == 0
+                ? #""deviceId":"local","state":"error","errorMessage":"Unlinked. Run 'omnesis sources reauth invented:first' to reconnect.""#
+                : #""state":"needs-auth""#
+            return try (source.id, health(#"{"sourceId":"\#(source.id)",\#(report)}"#))
         })
         var requests = [String](), appearances = 0
         try await DesktopSnapshotRenderer.render(

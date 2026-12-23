@@ -28,7 +28,8 @@ struct DesktopCollectionAccessCard: View {
     @State private var proceeded = false
 
     private var declarations: [DesktopPermissionRequirement] {
-        flow.observation?.requirements ?? requirements ?? []
+        if let observed = flow.observation?.requirements, !observed.isEmpty { return observed }
+        return requirements ?? []
     }
 
     private var actions: [DesktopPermissionAction] {
@@ -84,12 +85,7 @@ struct DesktopCollectionAccessCard: View {
         } else {
             switch shown {
             case .unavailable:
-                DesktopStatusCard(
-                    kind: .off,
-                    title: "Can’t check access right now",
-                    message: "Make sure \(computer == "This Mac" ? "this Mac" : computer) is on and awake. Omnesis keeps checking.",
-                    icon: icon
-                ) { tryAnyway }
+                unavailableCard(icon)
             case .unsupported:
                 DesktopStatusCard(
                     kind: .off,
@@ -104,6 +100,46 @@ struct DesktopCollectionAccessCard: View {
                     .accessibilityIdentifier("collection-access-checking")
             }
         }
+    }
+
+    @ViewBuilder private func unavailableCard(_ icon: AnyView?) -> some View {
+        // A failed probe can omit requirements. The local descriptor can guide navigation,
+        // but only a successful check can establish access.
+        let settings = actions.first { $0.kind == .settings }
+        let title = "Can’t check access to \(sourceName)"
+        if local, let settings {
+            DesktopStatusCard(
+                kind: .attention, title: title,
+                message: "Check Omnesis in System Settings › Privacy & Security › \(Self.paneName(settings.category)). "
+                    + "Omnesis checks again when you return.",
+                icon: icon
+            ) {
+                settingsButton(settings.category)
+                tryAnyway
+            }
+        } else {
+            DesktopStatusCard(
+                kind: .off, title: title,
+                message: local ? "Omnesis will keep checking access on this Mac."
+                    : "Make sure \(computer) is on and awake. Omnesis keeps checking.",
+                icon: icon
+            ) {
+                if local, let api = store.api {
+                    Button("Check again") { Task { await flow.check(api: api) } }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("collection-access-retry")
+                }
+                tryAnyway
+            }
+        }
+    }
+
+    private func settingsButton(_ category: DesktopPermissionAction.Category?) -> some View {
+        let title = category == .fullDiskAccess ? "Open Full Disk Access" : "Open Privacy & Security"
+        return Button(title) { openSettings(category) }
+            .buttonStyle(DesktopButtonStyle(primary: true))
+            .accessibilityIdentifier("collection-access-settings")
+            .accessibilityLabel("\(title) for \(sourceName)")
     }
 
     @ViewBuilder private func blockedCard(_ icon: AnyView?) -> some View {
@@ -134,10 +170,7 @@ struct DesktopCollectionAccessCard: View {
                     + "Collection starts again by itself.",
                 icon: icon
             ) {
-                Button("Open Privacy & Security") { openSettings(settings?.category) }
-                    .buttonStyle(DesktopButtonStyle(primary: true))
-                    .accessibilityIdentifier("collection-access-settings")
-                    .accessibilityLabel("Open Privacy & Security for \(sourceName)")
+                settingsButton(settings?.category)
             }.accessibilityIdentifier("collection-access-denied")
         }
     }
@@ -185,12 +218,13 @@ struct DesktopCollectionAccessCard: View {
         }
     }
 
-    /// Back from System Settings: check at once. If access is still refused right after the person
+    /// Back from System Settings: check at once. If access is still refused or a configured source cannot be probed after the person
     /// visited Settings, collection on this Mac restarts once so it can pick up the new permission.
     private func returned() async {
         guard let api = store.api else { return }
         await flow.foreground(api: api)
-        guard openedSettings, local, !restartedForVisit, flow.state == .denied,
+        guard openedSettings, local, !restartedForVisit,
+              flow.state == .denied || (flow.state == .unavailable && flow.target?.sourceId != nil),
               actions.contains(where: { $0.kind == .restart }),
               flow.target?.deviceId == api.connection.collectorDeviceId else { return }
         restartedForVisit = true
@@ -202,9 +236,8 @@ struct DesktopCollectionAccessCard: View {
     }
 
     private func openSettings(_ category: DesktopPermissionAction.Category?) {
-        openedSettings = true
         restartedForVisit = false
-        _ = navigate(category == .fullDiskAccess ? .fullDiskAccess : .privacySecurity)
+        openedSettings = navigate(category == .fullDiskAccess ? .fullDiskAccess : .privacySecurity) != .unavailable
     }
 }
 
