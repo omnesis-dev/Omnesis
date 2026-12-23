@@ -72,11 +72,11 @@ struct DecisionPayload: Equatable {
         let answer = response?.members ?? [:]
         state = Self.fields(body["state"])
         questions = asked.sorted { $0.key < $1.key }.map { id, value in
-            Question(id: id, instructions: value.members?["instructions"]?.prose, criteria: Self.fields(value.members?["criteria"]))
+            Question(id: id, instructions: value.members["instructions"]?.prose, criteria: Self.fields(value.members["criteria"]))
         }
         answeredBy = answer["model"]?.prose
         answers = (answer["answers"]?.members ?? [:]).sorted { $0.key < $1.key }.map { id, value in
-            Self.answer(id, value.members ?? [:], criteria: Self.fields(asked[id]?.members?["criteria"]))
+            Self.answer(id, value.members, criteria: Self.fields(asked[id]?.members["criteria"]))
         }
         hasRequest = request?.isPresent == true
         hasResponse = response?.isPresent == true
@@ -119,10 +119,6 @@ struct DecisionPayload: Equatable {
 }
 
 extension JSONValue {
-    fileprivate var members: [String: JSONValue]? {
-        if case .object(let members) = self { members } else { nil }
-    }
-
     fileprivate var number: Double? {
         switch self {
         case .double(let value): value
