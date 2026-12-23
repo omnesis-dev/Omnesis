@@ -43,6 +43,10 @@ import type { WebhookTransport } from "./webhook-transport.js";
  * Firings are pushed to a webhook registered here, or down an `events/stream`
  * the client holds open (see `stream.ts`), or wait for the client's
  * `events/poll` (see `poll.ts`).
+ *
+ * The SDK holds every 2026-07-28 request that names an event to an `Mcp-Name`
+ * header matching it, before a handler runs. A client with no per-request
+ * envelope is not asked for one.
  */
 
 /** The writer operations the handlers need. */
@@ -205,13 +209,11 @@ export function registerMcpEventsHandlers(server: McpServer, deps: McpEventsHand
       { params, result: anyResult } as never,
       // The SDK hands a custom method's handler its params, already validated
       // against the schema above; the strict parse here is what decides.
-      (async (raw: unknown, context: RequestContext) => {
+      (async (raw: unknown) => {
         const parsed = params.safeParse(raw ?? {});
         if (!parsed.success) {
           throw new ProtocolError(EVENTS_ERROR.invalidParams, "Invalid params.");
         }
-        const envelope = context.mcpReq?.envelope;
-        checkNameHeader(method, parsed.data, envelope, context);
         return run(parsed.data);
       }) as never,
     );
@@ -354,34 +356,6 @@ export function registerMcpEventsHandlers(server: McpServer, deps: McpEventsHand
       () => webhookSubject(input.name, input.arguments, input.delivery.url),
     ),
   );
-}
-
-interface RequestContext {
-  mcpReq?: { envelope?: unknown };
-  http?: { req?: { headers?: { get(name: string): string | null } } };
-}
-
-/** Methods whose Streamable HTTP request must name the event in `Mcp-Name`. */
-const NAMED_METHODS = new Set(["events/subscribe", "events/unsubscribe"]);
-
-/**
- * A 2026-07-28 request must mirror `params.name` in its `Mcp-Name` header so
- * intermediaries can route on it. Older clients, ChatGPT among them, send no
- * per-request envelope and are not held to it.
- */
-function checkNameHeader(
-  method: string,
-  params: unknown,
-  envelope: unknown,
-  context: RequestContext,
-): void {
-  if (!NAMED_METHODS.has(method) || envelope === undefined || envelope === null) return;
-  const headers = context.http?.req?.headers;
-  if (!headers) return;
-  const name = (params as { name?: unknown }).name;
-  if (headers.get("mcp-name") !== name) {
-    throw new ProtocolError(-32020, "The Mcp-Name header must match params.name.");
-  }
 }
 
 function eventArguments(name: string, raw: unknown): WatchFiredArguments {

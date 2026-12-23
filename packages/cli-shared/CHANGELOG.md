@@ -1,5 +1,12 @@
 # @omnesis/cli-shared
 
+## 0.10.3
+
+### Patch Changes
+
+- @omnesis/core@0.10.3
+  - @omnesis/source-sdk@0.10.3
+
 ## 0.10.1
 
 ### Patch Changes
