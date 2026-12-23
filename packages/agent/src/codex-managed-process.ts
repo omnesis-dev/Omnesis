@@ -9,7 +9,7 @@ import {
   type PreparedManagedCodexCatalog,
 } from "./codex-managed-model-discovery.js";
 
-// Inspected against the pinned 0.172.0 runtime's recognized feature catalog.
+// Inspected against the pinned 0.179.0 runtime's recognized feature catalog.
 // ShellSnapshot is independently enabled by default even when ShellTool is disabled.
 export const MANAGED_CODEX_PROCESS_FEATURES = Object.freeze({
   shell_tool: false,
@@ -46,7 +46,21 @@ export const MANAGED_CODEX_PROCESS_FEATURES = Object.freeze({
   mcp_shared_repl_cwd: false,
   multi_environment_mcp: false,
   incremental_tools_legacy: false,
+  // Tools that list spawnable models, edit live settings or read host skills.
+  model_catalog_lookup: false,
+  config_tools: false,
+  host_skills_read: false,
+  // Copying another agent's memory into Codex home, and remote flag fetches.
+  external_agent_memory_import: false,
+  statsig_gates: false,
 });
+
+// The runtime rejects these keys in `-c`, so they are turned off with `--disable`.
+const DISABLE_FLAG_FEATURES: ReadonlySet<string> = new Set([
+  "model_catalog_lookup",
+  "config_tools",
+  "host_skills_read",
+]);
 
 export const MANAGED_CODEX_CONVERSATION_REFUSAL =
   "Managed Codex conversations require verified model tool metadata. Refresh the model list or use an API-key backend.";
@@ -64,10 +78,9 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
 export function managedCodexProcessArgs(args: readonly string[]): string[] {
   return [
     ...args,
-    ...Object.entries(MANAGED_CODEX_PROCESS_FEATURES).flatMap(([name, value]) => [
-      "-c",
-      `features.${name}=${value}`,
-    ]),
+    ...Object.entries(MANAGED_CODEX_PROCESS_FEATURES).flatMap(([name, value]) =>
+      DISABLE_FLAG_FEATURES.has(name) ? ["--disable", name] : ["-c", `features.${name}=${value}`],
+    ),
     "-c",
     "mcp_servers={}",
     "-c",

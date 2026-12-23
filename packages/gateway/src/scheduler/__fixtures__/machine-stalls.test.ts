@@ -52,4 +52,24 @@ describe("attributeRuns", () => {
     expect(attributeRuns([late], [[T - 100, T + 1_120]])[0]!.stalledMs).toBe(1_091);
     expect(attributeRuns([late], [[T - 100, T + 1_120]], 50)[0]!.stalledMs).toBe(1_131);
   });
+
+  // Write probes every 60 ms for 6 s: 10 ms each, except that ten in a row wait
+  // 300 ms. The p95 of what each probe is charged tells a machine stall from a
+  // writer that held on.
+  const probes = Array.from({ length: 100 }, (_, i) => {
+    const ms = i >= 40 && i < 50 ? 300 : 10;
+    return { endMs: T + i * 60 + ms, ms };
+  });
+  const p95 = (runs: ReturnType<typeof attributeRuns>) =>
+    runs.map((r) => r.ownMs).sort((a, b) => a - b)[95]!;
+
+  test("write probes that waited through a machine stall are charged only their own time", () => {
+    const stall = [[T + 40 * 60, T + 50 * 60 + 300]] as const;
+    expect(p95(attributeRuns(probes, stall))).toBe(10);
+  });
+
+  test("write probes held up while the control thread kept going are charged in full", () => {
+    const elsewhere = [[T + 80 * 60, T + 90 * 60]] as const;
+    expect(p95(attributeRuns(probes, elsewhere))).toBe(300);
+  });
 });
