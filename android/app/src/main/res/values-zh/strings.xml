@@ -733,4 +733,17 @@
     <string name="device_care_sign_in_passkey">passkey</string>
     <string name="device_care_sign_in_apple">Apple 账户</string>
     <string name="device_care_sign_in_google">Google 账户</string>
+    <string name="device_care_pair_browser">在 Omnesis 浏览器扩展中打开“选项”，输入下面的 gateway URL 和上面显示的配对码：</string>
+    <string name="device_care_pair_browser_note">扩展会自行兑换配对码并保存其凭据。安装说明请打开“数据源”并选择“添加数据源”。</string>
+    <string name="device_care_pair_collector_fresh">在尚未安装 Omnesis 的机器上，一行命令即可安装 CLI、兑换此配对码并注册 collector 服务：</string>
+    <string name="device_care_pair_collector_fingerprint">它会要求输入上面的配对码。添加 %1$s 和此 gateway 的证书指纹，即可验证证书，而不是看到就直接信任 — gateway 自身安装时打印过完整的命令行。</string>
+    <string name="device_care_pair_collector_cli">在已安装 CLI 的机器上，改为手动兑换：</string>
+    <string name="device_care_pair_portal">在新设备上打开 Omnesis 门户，将上面的配对码粘贴到登录界面：</string>
+    <string name="device_care_pair_portal_note">门户会自行将配对码兑换为浏览器会话 — 无需在终端中运行任何命令。</string>
+    <string name="device_care_pair_cli">在新设备上运行：</string>
+    <string name="device_care_pair_cli_no_cli">该设备上没有 Omnesis CLI？直接兑换配对码：</string>
+    <string name="device_care_pair_certificate_fix">解决方法：</string>
+    <string name="device_care_pair_certificate_link">设置扩展可使用的证书</string>
+    <string name="device_care_pair_certificate_aside">上面的配对码仍然有效，可用于已信任此证书的浏览器。</string>
+    <string name="device_care_pair_copy_command">复制命令</string>
 </resources>

@@ -745,4 +745,17 @@
     <string name="device_care_sign_in_passkey">passkey</string>
     <string name="device_care_sign_in_apple">Conta Apple</string>
     <string name="device_care_sign_in_google">Conta do Google</string>
+    <string name="device_care_pair_browser">Na extensão Omnesis do navegador, abra as Opções e digite a URL do gateway abaixo e o código de pareamento mostrado acima:</string>
+    <string name="device_care_pair_browser_note">A própria extensão resgata o código e guarda a credencial. Para instruções de instalação, abra Fontes e escolha Adicionar fonte.</string>
+    <string name="device_care_pair_collector_fresh">Em uma máquina que ainda não tem o Omnesis, uma linha instala a CLI, resgata este código e registra o serviço do collector:</string>
+    <string name="device_care_pair_collector_fingerprint">Ele pede o código acima. Adicione %1$s com a impressão digital do certificado deste gateway para verificá-lo em vez de confiar nele de primeira — a instalação do próprio gateway mostrou a linha completa.</string>
+    <string name="device_care_pair_collector_cli">Em uma máquina que já tem a CLI, resgate o código manualmente:</string>
+    <string name="device_care_pair_portal">Abra o portal do Omnesis no novo dispositivo e cole o código de pareamento acima na tela de login:</string>
+    <string name="device_care_pair_portal_note">O próprio portal resgata o código e cria uma sessão no navegador — nada para executar no terminal.</string>
+    <string name="device_care_pair_cli">No novo dispositivo, execute:</string>
+    <string name="device_care_pair_cli_no_cli">Não há a CLI do Omnesis nesse dispositivo? Resgate o código diretamente:</string>
+    <string name="device_care_pair_certificate_fix">Correção:</string>
+    <string name="device_care_pair_certificate_link">Configurar um certificado que a extensão possa usar</string>
+    <string name="device_care_pair_certificate_aside">O código acima continua válido para um navegador que já confia neste certificado.</string>
+    <string name="device_care_pair_copy_command">Copiar comando</string>
 </resources>

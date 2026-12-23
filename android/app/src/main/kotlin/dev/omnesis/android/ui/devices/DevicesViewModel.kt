@@ -307,8 +307,6 @@ class DevicesViewModel @Inject constructor(
                     onSuccess = { pending ->
                         if (!pairRequests.ownsSheet(generation)) return@fold
                         _pair.update { it?.copy(submitting = false, pending = pending, kind = kind) }
-                        // Only a phone or an agent is told which address to use; a CLI, portal
-                        // or collector pairs by exchanging the raw code.
                         if (pairingChoosesAddress(kind)) loadPairAddresses(generation)
                     },
                     onFailure = { e ->

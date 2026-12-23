@@ -66,7 +66,7 @@ data class DeviceCareActions(
 internal fun DeviceText.show(): String = text(LocalContext.current.resources)
 
 /** Commands the gateway wrote between backticks, set as code. */
-private fun withCode(text: String): AnnotatedString = buildAnnotatedString {
+internal fun withCode(text: String): AnnotatedString = buildAnnotatedString {
     text.split('`').forEachIndexed { i, part ->
         if (i % 2 == 1) withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(part) } else append(part)
     }

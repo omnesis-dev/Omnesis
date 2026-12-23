@@ -108,11 +108,32 @@ class PairDeviceLogicTest {
     }
 
     @Test
-    fun `a phone or an agent is told which address to use, and each is named`() {
-        assertTrue(pairingChoosesAddress("ios"))
-        assertTrue(pairingChoosesAddress("android"))
-        assertTrue(pairingChoosesAddress("agent"))
-        assertFalse(pairingChoosesAddress("cli"))
+    fun `each kind's steps name the chosen address and carry the code only where a command redeems it`() {
+        fun copies(kind: String) = pairingSteps(kind, "https://gateway.example:7600/", "FICTION-2486").filterIsInstance<PairingStep.Copy>().map { it.text }
+        assertEquals(
+            listOf(
+                "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url https://gateway.example:7600",
+                "omnesis pair FICTION-2486 --gateway-url https://gateway.example:7600 --save ~/.config/omnesis/collector-token",
+            ),
+            copies("collector"),
+        )
+        assertEquals(listOf("https://gateway.example:7600/portal/"), copies("portal"))
+        assertEquals(listOf("https://gateway.example:7600"), copies("browser"))
+        assertEquals(
+            listOf(
+                "omnesis pair FICTION-2486 --gateway-url https://gateway.example:7600",
+                "curl -X POST https://gateway.example:7600/devices/pair \\\n" +
+                    "  -H 'Content-Type: application/json' \\\n" +
+                    "  -d '{\"pairingCode\":\"FICTION-2486\"}'",
+            ),
+            copies("cli"),
+        )
+    }
+
+    @Test
+    fun `every kind the owner sets up by hand is told which address to use, and each is named`() {
+        listOf("collector", "cli", "portal", "ios", "android", "agent", "browser").forEach { assertTrue(it, pairingChoosesAddress(it)) }
+        assertFalse(pairingChoosesAddress("integration"))
         assertFalse(pairingChoosesAddress(null))
         assertEquals("an iPhone", pairingWithArticle(pairingNoun("ios")))
         assertEquals("an Android phone", pairingWithArticle(pairingNoun("android")))

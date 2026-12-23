@@ -769,4 +769,17 @@
     <string name="device_care_sign_in_passkey">passkey</string>
     <string name="device_care_sign_in_apple">Аккаунт Apple</string>
     <string name="device_care_sign_in_google">Аккаунт Google</string>
+    <string name="device_care_pair_browser">В расширении Omnesis для браузера откройте настройки и введите URL gateway, указанный ниже, и код сопряжения, показанный выше:</string>
+    <string name="device_care_pair_browser_note">Расширение само использует код и сохраняет свои учётные данные. Инструкции по установке: откройте «Источники» и выберите «Добавить источник».</string>
+    <string name="device_care_pair_collector_fresh">На машине, где ещё нет Omnesis, одна строка установит CLI, использует этот код и зарегистрирует службу collector:</string>
+    <string name="device_care_pair_collector_fingerprint">Она запросит код, указанный выше. Добавьте %1$s с отпечатком сертификата этого gateway, чтобы проверить его, а не доверять с первого взгляда: при установке gateway вывела всю строку целиком.</string>
+    <string name="device_care_pair_collector_cli">На машине, где CLI уже есть, используйте код вручную:</string>
+    <string name="device_care_pair_portal">Откройте портал Omnesis на новом устройстве и вставьте код сопряжения, указанный выше, на экране входа:</string>
+    <string name="device_care_pair_portal_note">Портал сам превращает код в сеанс браузера, в терминале ничего выполнять не нужно.</string>
+    <string name="device_care_pair_cli">На новом устройстве выполните:</string>
+    <string name="device_care_pair_cli_no_cli">На этом устройстве нет Omnesis CLI? Используйте код напрямую:</string>
+    <string name="device_care_pair_certificate_fix">Исправление:</string>
+    <string name="device_care_pair_certificate_link">Настроить сертификат, который подойдёт расширению</string>
+    <string name="device_care_pair_certificate_aside">Код выше всё ещё действует для браузера, который уже доверяет этому сертификату.</string>
+    <string name="device_care_pair_copy_command">Копировать команду</string>
 </resources>

@@ -745,4 +745,17 @@
     <string name="device_care_sign_in_passkey">passkey</string>
     <string name="device_care_sign_in_apple">Apple Account</string>
     <string name="device_care_sign_in_google">Google account</string>
+    <string name="device_care_pair_browser">In the Omnesis browser extension, open Options and enter the gateway URL below plus the pairing code shown above:</string>
+    <string name="device_care_pair_browser_note">The extension redeems the code itself and stores its credential. For installation instructions, open Sources and choose Add source.</string>
+    <string name="device_care_pair_collector_fresh">On a machine that has no Omnesis yet, one line installs the CLI, redeems this code and registers the collector service:</string>
+    <string name="device_care_pair_collector_fingerprint">It asks for the code above. Add %1$s with this gateway\'s certificate fingerprint to verify it rather than trust it on sight — the gateway\'s own install printed the whole line.</string>
+    <string name="device_care_pair_collector_cli">On a machine that already has the CLI, redeem it by hand instead:</string>
+    <string name="device_care_pair_portal">Open the Omnesis portal on the new device and paste the pairing code above into its login screen:</string>
+    <string name="device_care_pair_portal_note">The portal redeems the code itself into a browser session — nothing to run in a terminal.</string>
+    <string name="device_care_pair_cli">On the new device, run:</string>
+    <string name="device_care_pair_cli_no_cli">No Omnesis CLI on that device? Redeem the code directly:</string>
+    <string name="device_care_pair_certificate_fix">Fix:</string>
+    <string name="device_care_pair_certificate_link">Set up a certificate the extension can use</string>
+    <string name="device_care_pair_certificate_aside">The code above is still valid, for a browser that already trusts this certificate.</string>
+    <string name="device_care_pair_copy_command">Copy command</string>
 </resources>

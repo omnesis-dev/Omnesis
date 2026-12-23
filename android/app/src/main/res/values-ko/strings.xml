@@ -733,4 +733,17 @@
     <string name="device_care_sign_in_passkey">passkey</string>
     <string name="device_care_sign_in_apple">Apple 계정</string>
     <string name="device_care_sign_in_google">Google 계정</string>
+    <string name="device_care_pair_browser">Omnesis 브라우저 확장 프로그램에서 옵션을 열고 아래 gateway URL과 위에 표시된 페어링 코드를 입력하세요:</string>
+    <string name="device_care_pair_browser_note">확장 프로그램이 코드를 직접 사용하고 자격 증명을 저장합니다. 설치 방법은 소스를 열고 소스 추가를 선택하세요.</string>
+    <string name="device_care_pair_collector_fresh">Omnesis가 아직 없는 컴퓨터에서는 다음 한 줄로 CLI를 설치하고, 이 코드를 사용하고, collector 서비스를 등록합니다:</string>
+    <string name="device_care_pair_collector_fingerprint">위의 코드를 입력하라고 요청합니다. 처음 보는 인증서를 그대로 신뢰하지 않고 검증하려면 %1$s 옵션에 이 gateway의 인증서 지문을 추가하세요. gateway 설치 시 전체 명령 줄이 출력되었습니다.</string>
+    <string name="device_care_pair_collector_cli">CLI가 이미 있는 컴퓨터에서는 직접 코드를 사용하세요:</string>
+    <string name="device_care_pair_portal">새 기기에서 Omnesis 포털을 열고 위의 페어링 코드를 로그인 화면에 붙여 넣으세요:</string>
+    <string name="device_care_pair_portal_note">포털이 코드를 직접 브라우저 세션으로 전환하므로 터미널에서 실행할 것이 없습니다.</string>
+    <string name="device_care_pair_cli">새 기기에서 다음을 실행하세요:</string>
+    <string name="device_care_pair_cli_no_cli">그 기기에 Omnesis CLI가 없나요? 코드를 직접 사용하세요:</string>
+    <string name="device_care_pair_certificate_fix">해결:</string>
+    <string name="device_care_pair_certificate_link">확장 프로그램에서 사용할 수 있는 인증서 설정</string>
+    <string name="device_care_pair_certificate_aside">위의 코드는 이 인증서를 이미 신뢰하는 브라우저에서는 여전히 유효합니다.</string>
+    <string name="device_care_pair_copy_command">명령 복사</string>
 </resources>

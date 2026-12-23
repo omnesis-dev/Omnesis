@@ -733,4 +733,17 @@
     <string name="device_care_sign_in_passkey">passkey</string>
     <string name="device_care_sign_in_apple">Apple Account</string>
     <string name="device_care_sign_in_google">Googleアカウント</string>
+    <string name="device_care_pair_browser">Omnesisブラウザ拡張機能でオプションを開き、下のgateway URLと上に表示されたペアリングコードを入力してください:</string>
+    <string name="device_care_pair_browser_note">拡張機能がコードを自分で引き換えて認証情報を保存します。インストール手順は、ソースを開いて「ソースを追加」を選んでください。</string>
+    <string name="device_care_pair_collector_fresh">Omnesisがまだないマシンでは、1行でCLIのインストール、コードの引き換え、collectorサービスの登録ができます:</string>
+    <string name="device_care_pair_collector_fingerprint">実行すると上のコードの入力を求められます。このgatewayの証明書フィンガープリントを%1$sで指定すると、初見で信頼せずに検証できます。gatewayのインストール時に完全な1行が表示されています。</string>
+    <string name="device_care_pair_collector_cli">CLIがすでにあるマシンでは、代わりに手動で引き換えます:</string>
+    <string name="device_care_pair_portal">新しいデバイスでOmnesisポータルを開き、上のペアリングコードをログイン画面に貼り付けます:</string>
+    <string name="device_care_pair_portal_note">ポータルがコードを引き換えてブラウザセッションを作るため、ターミナルで何かを実行する必要はありません。</string>
+    <string name="device_care_pair_cli">新しいデバイスで次を実行します:</string>
+    <string name="device_care_pair_cli_no_cli">そのデバイスにOmnesis CLIがない場合は、コードを直接引き換えます:</string>
+    <string name="device_care_pair_certificate_fix">対処:</string>
+    <string name="device_care_pair_certificate_link">拡張機能で使える証明書を設定する</string>
+    <string name="device_care_pair_certificate_aside">この証明書をすでに信頼しているブラウザなら、上のコードはまだ有効です。</string>
+    <string name="device_care_pair_copy_command">コマンドをコピー</string>
 </resources>

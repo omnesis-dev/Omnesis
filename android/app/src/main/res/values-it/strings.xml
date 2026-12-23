@@ -735,4 +735,17 @@
     <string name="device_care_sign_in_passkey">passkey</string>
     <string name="device_care_sign_in_apple">Account Apple</string>
     <string name="device_care_sign_in_google">account Google</string>
+    <string name="device_care_pair_browser">Nell\'estensione browser di Omnesis, apri Opzioni e inserisci l\'URL del gateway qui sotto insieme al codice di abbinamento mostrato sopra:</string>
+    <string name="device_care_pair_browser_note">L\'estensione riscatta il codice autonomamente e salva la sua credenziale. Per le istruzioni di installazione, apri Sorgenti e scegli Aggiungi sorgente.</string>
+    <string name="device_care_pair_collector_fresh">Su una macchina senza ancora Omnesis, una riga installa la CLI, riscatta questo codice e registra il servizio collector:</string>
+    <string name="device_care_pair_collector_fingerprint">Chiede il codice sopra. Aggiungi %1$s con l\'impronta del certificato di questo gateway per verificarlo invece di fidarti ciecamente — l\'installazione del gateway ha stampato l\'intera riga.</string>
+    <string name="device_care_pair_collector_cli">Su una macchina che ha già la CLI, riscattalo manualmente:</string>
+    <string name="device_care_pair_portal">Apri il portale Omnesis sul nuovo dispositivo e incolla il codice di abbinamento qui sopra nella schermata di accesso:</string>
+    <string name="device_care_pair_portal_note">Il portale riscatta il codice autonomamente in una sessione del browser — nulla da eseguire nel terminale.</string>
+    <string name="device_care_pair_cli">Sul nuovo dispositivo, esegui:</string>
+    <string name="device_care_pair_cli_no_cli">Nessuna CLI Omnesis su quel dispositivo? Riscatta il codice direttamente:</string>
+    <string name="device_care_pair_certificate_fix">Soluzione:</string>
+    <string name="device_care_pair_certificate_link">Configura un certificato utilizzabile dall\'estensione</string>
+    <string name="device_care_pair_certificate_aside">Il codice sopra è ancora valido per un browser che già si fida di questo certificato.</string>
+    <string name="device_care_pair_copy_command">Copia comando</string>
 </resources>

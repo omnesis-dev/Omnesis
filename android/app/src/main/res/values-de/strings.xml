@@ -745,4 +745,17 @@
     <string name="device_care_sign_in_passkey">passkey</string>
     <string name="device_care_sign_in_apple">Apple Account</string>
     <string name="device_care_sign_in_google">Google-Konto</string>
+    <string name="device_care_pair_browser">Öffnen Sie in der Omnesis-Browser-Erweiterung die Optionen und geben Sie die folgende gateway-URL sowie den oben gezeigten Kopplungscode ein:</string>
+    <string name="device_care_pair_browser_note">Die Erweiterung löst den Code selbst ein und speichert ihre Zugangsdaten. Die Installationsanleitung finden Sie unter Quellen, Quelle hinzufügen.</string>
+    <string name="device_care_pair_collector_fresh">Auf einem Rechner ohne Omnesis installiert eine Zeile die CLI, löst diesen Code ein und registriert den collector-Dienst:</string>
+    <string name="device_care_pair_collector_fingerprint">Er fragt nach dem Code oben. Fügen Sie %1$s mit dem Zertifikat-Fingerabdruck dieses gateway hinzu, um es zu prüfen, statt ihm auf den ersten Blick zu vertrauen — die eigene Installation des gateway hat die ganze Zeile ausgegeben.</string>
+    <string name="device_care_pair_collector_cli">Auf einem Rechner mit bereits installierter CLI lösen Sie ihn stattdessen von Hand ein:</string>
+    <string name="device_care_pair_portal">Öffnen Sie das Omnesis-Portal auf dem neuen Gerät und fügen Sie den obigen Kopplungscode in den Anmeldebildschirm ein:</string>
+    <string name="device_care_pair_portal_note">Das Portal löst den Code selbst in eine Browser-Sitzung ein — nichts im Terminal auszuführen.</string>
+    <string name="device_care_pair_cli">Führen Sie auf dem neuen Gerät aus:</string>
+    <string name="device_care_pair_cli_no_cli">Keine Omnesis-CLI auf diesem Gerät? Lösen Sie den Code direkt ein:</string>
+    <string name="device_care_pair_certificate_fix">Behebung:</string>
+    <string name="device_care_pair_certificate_link">Zertifikat einrichten, das die Erweiterung nutzen kann</string>
+    <string name="device_care_pair_certificate_aside">Der Code oben ist weiterhin gültig, für einen Browser, der diesem Zertifikat bereits vertraut.</string>
+    <string name="device_care_pair_copy_command">Befehl kopieren</string>
 </resources>

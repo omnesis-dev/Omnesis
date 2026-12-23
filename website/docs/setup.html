@@ -179,8 +179,9 @@
               <span class="flow-title">Mint a code</span
               ><span class="flow-desc"
                 ><code>omnesis devices pair --kind &lt;kind&gt;</code> on the gateway host, or
-                <strong>Settings → Devices → Pair device</strong> in the portal and select the
-                device type from the icon grid; phones get a QR code</span
+                <strong>Settings → Devices → Pair device</strong> in the portal or a phone app, and
+                select the device type; phones get a QR code, other devices the commands to run or
+                the address to open</span
               >
             </li>
             <li class="flow-step">
@@ -1538,34 +1539,35 @@ omnesis.example.com {
           <em>Also delete the pages already captured from this domain</em> deletes what it already
           contributed, for good. The popup's <em>Exclude</em> button adds the open page's domain the
           same way and stops watching that page at once. Its pause controls pause capture in every
-          paired browser for one hour, one day, or until someone resumes it.
+          paired browser for one hour, one day, or until someone resumes it. The phone apps offer
+          the same settings under <strong>Page capture</strong> on the Web Pages source.
         </p>
         <p id="browser-extension-screenshots">
           <strong>Page screenshots.</strong> <em>Save a screenshot of each page</em>, on the Options
-          page, in the popup and in the portal under <strong>Settings…</strong> in the Web Pages
-          source's menu on the Sources page once a browser or
-          <a href="#safari-iphone">Safari on a paired phone</a> has captured a page, is off by
-          default. Turned on, it applies to every paired browser: when a page is captured, the
-          browser also saves a screenshot of the visible part of the page, the viewport only, as
-          that page's preview, shown in the portal's document view and the apps. The shot is taken
-          only while the captured tab is the active tab of a focused window and still shows exactly
-          the address the capture came from, only of a page the extension would capture anyway, and
-          only once the page confirms it has no password, one-time-code or card field and nothing
-          being typed; it is downscaled to at most 1280 pixels on its longest side and dropped if it
-          is still over 512 KB. A page that is not in view when it is captured, because another tab,
-          window or app is in front or the page is still being typed into, is shot the next time its
-          tab comes back into view, by the same checks, for up to half an hour and a few tries;
-          navigating the tab elsewhere or closing it drops the shot. A page is shot again only when
-          its text has changed. Screenshots are not redacted the way captured text is: whatever the
-          page shows on screen is in the image. Chrome lets an extension take screenshots only with
-          access to all sites, so turning this on in a browser asks Chrome for that permission
-          there; another paired browser shows <em>Allow screenshots in this browser</em> on its
-          Options page until it is granted, and takes none before. The gateway keeps one per page,
-          in its own store, encrypted when live-storage encryption is enabled, includes it in
-          backups and exports, and deletes it with the page, for good or as a copy, and with an
-          excluded domain's pages. Turning screenshots off stops new ones; those already saved stay
-          with their pages. A gateway whose preview store cannot be opened reports screenshots as
-          unavailable, and browsers take none.
+          page, in the popup, in the portal under <strong>Settings…</strong> in the Web Pages
+          source's menu, and in the phone apps under <strong>Page capture</strong> on that source,
+          once a browser or <a href="#safari-iphone">Safari on a paired phone</a> has captured a
+          page, is off by default. Turned on, it applies to every paired browser: when a page is
+          captured, the browser also saves a screenshot of the visible part of the page, the
+          viewport only, as that page's preview, shown in the portal's document view and the apps.
+          The shot is taken only while the captured tab is the active tab of a focused window and
+          still shows exactly the address the capture came from, only of a page the extension would
+          capture anyway, and only once the page confirms it has no password, one-time-code or card
+          field and nothing being typed; it is downscaled to at most 1280 pixels on its longest side
+          and dropped if it is still over 512 KB. A page that is not in view when it is captured,
+          because another tab, window or app is in front or the page is still being typed into, is
+          shot the next time its tab comes back into view, by the same checks, for up to half an
+          hour and a few tries; navigating the tab elsewhere or closing it drops the shot. A page is
+          shot again only when its text has changed. Screenshots are not redacted the way captured
+          text is: whatever the page shows on screen is in the image. Chrome lets an extension take
+          screenshots only with access to all sites, so turning this on in a browser asks Chrome for
+          that permission there; another paired browser shows
+          <em>Allow screenshots in this browser</em> on its Options page until it is granted, and
+          takes none before. The gateway keeps one per page, in its own store, encrypted when
+          live-storage encryption is enabled, includes it in backups and exports, and deletes it
+          with the page, for good or as a copy, and with an excluded domain's pages. Turning
+          screenshots off stops new ones; those already saved stay with their pages. A gateway whose
+          preview store cannot be opened reports screenshots as unavailable, and browsers take none.
         </p>
         <p>
           A browser rereads the settings when its copy is older than fifteen minutes, whenever the
@@ -1608,14 +1610,13 @@ omnesis.example.com {
           <a href="#browser-extension-screenshots">page screenshots</a> are switched on in the
           shared settings, Safari saves one of each captured page by the same rules: only of the
           front tab while it still shows the captured page, never in Private Browsing, and sent by
-          the app after the page itself. The switch is not in Safari or the app: turn it on from a
-          paired desktop browser, or in the portal under <strong>Settings…</strong> in the Web Pages
-          source's menu on the Sources page, which appears once Safari has captured its first page.
-          Unpairing the app stops capture and discards pages still waiting to be sent. Other
-          browsers on iPhone and iPad cannot load extensions, so only Safari is covered. Safari's
-          access is a token the app asks the gateway for. Once a passkey is confirmed on a linked
-          Omnesis account, the gateway asks for that passkey before issuing it to a phone that
-          joined by signing in, or to any phone reaching it through the relay.
+          the app after the page itself. The switch is not in Safari itself: turn it on in the app
+          under <strong>Settings → Safari → Page capture</strong>, from a paired desktop browser, or
+          in the portal. Unpairing the app stops capture and discards pages still waiting to be
+          sent. Other browsers on iPhone and iPad cannot load extensions, so only Safari is covered.
+          Safari's access is a token the app asks the gateway for. Once a passkey is confirmed on a
+          linked Omnesis account, the gateway asks for that passkey before issuing it to a phone
+          that joined by signing in, or to any phone reaching it through the relay.
           <strong>Settings → Safari</strong> then shows <strong>Confirm with passkey</strong>, which
           opens your gateway's own page in the system's sign-in sheet: it names the phone and the
           change, and your passkey confirms that one request, after which the sheet returns to the
