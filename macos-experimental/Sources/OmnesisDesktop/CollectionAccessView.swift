@@ -22,7 +22,7 @@ struct DesktopCollectionAccessCard: View {
     var continueUnverified: (() async -> Void)?
     var navigate: (DesktopPermissionSettings.Category) -> DesktopPermissionSettings.NavigationResult = { DesktopPermissionSettings.open($0) }
     var pollInterval: Duration = .seconds(3)
-    @State private var settled: DesktopCollectionAccessFlow.State?
+    var sharesAction = false
     @State private var openedSettings = false
     @State private var restartedForVisit = false
     @State private var proceeded = false
@@ -38,7 +38,7 @@ struct DesktopCollectionAccessCard: View {
 
     /// A background re-check keeps showing the last answer instead of flickering to "Checking".
     private var shown: DesktopCollectionAccessFlow.State {
-        flow.state == .checking ? (settled ?? .checking) : flow.state
+        flow.shownState
     }
 
     private var granted: Bool {
@@ -51,8 +51,8 @@ struct DesktopCollectionAccessCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            card
-            if blocked, !granted {
+            if !sharesAction { card }
+            if !sharesAction, blocked, !granted {
                 HStack(spacing: DesktopDesignTokens.Space.small) {
                     DesktopActivityIndicator().controlSize(.small)
                     Text(flow.restarting ? "Restarting collection to pick up the new permission…" : "Waiting for access…")
@@ -62,7 +62,6 @@ struct DesktopCollectionAccessCard: View {
                 .padding(.leading, DesktopDesignTokens.Space.xSmall)
             }
         }
-        .onChange(of: flow.state, initial: true) { if flow.state != .checking { settled = flow.state } }
         .onChange(of: granted, initial: true) {
             guard granted, !proceeded, let proceed else { return }
             proceeded = true
@@ -278,8 +277,15 @@ struct DesktopAccessCoach: View {
                             message: "When a source needs access to something on this Mac, it appears here."
                         )
                     } else {
-                        ForEach(targets) { target in
-                            if let flow = flows[target.id] { card(target, flow: flow) }
+                        let groups = accessGroups
+                        VStack(spacing: 0) {
+                            ForEach(targets) { target in
+                                if let flow = flows[target.id] {
+                                    let names = groups[target.id]
+                                    card(target, flow: flow, names: names)
+                                        .padding(.bottom, names == [] ? 0 : DesktopDesignTokens.Space.medium)
+                                }
+                            }
                         }
                     }
                 }
@@ -318,7 +324,31 @@ struct DesktopAccessCoach: View {
         }
     }
 
-    private func card(_ target: DesktopAccessTarget, flow: DesktopCollectionAccessFlow) -> some View {
+    // Only share a specific settings pane on this Mac. Every source keeps its own
+    // observer, recheck and resume action, even while a sibling draws the button.
+    private var accessGroups: [String: [String]] {
+        var first: [Bool: String] = [:]
+        var groups: [String: [String]] = [:]
+        for target in targets {
+            guard let flow = flows[target.id], !resumed.contains(target.id),
+                  target.deviceId == store.api?.connection.collectorDeviceId else { continue }
+            let denied = flow.memberAccessProblem || flow.unresolvedDenial || flow.shownState == .denied
+            guard denied || flow.shownState == .unavailable else { continue }
+            let observed = flow.observation?.requirements ?? []
+            let requirements = observed.isEmpty
+                ? store.localDescriptors.first(where: { $0.id == target.descriptorId })?.permissionRequirements ?? [] : observed
+            let actions = requirements.flatMap(\.actions)
+            guard actions.first(where: { $0.kind == .settings })?.category == .fullDiskAccess else { continue }
+            let leader = first[denied] ?? target.id
+            first[denied] = leader
+            let name = store.sourceIdentity(type: target.descriptorId).name
+            groups[leader, default: []].append(name)
+            if leader != target.id { groups[target.id] = [] }
+        }
+        return groups
+    }
+
+    private func card(_ target: DesktopAccessTarget, flow: DesktopCollectionAccessFlow, names: [String]?) -> some View {
         let identity = target.sourceId.map { store.sourceIdentity($0, sourceType: target.descriptorId) } ?? store.sourceIdentity(type: target.descriptorId)
         return Group {
             if resumed.contains(target.id) {
@@ -327,12 +357,16 @@ struct DesktopAccessCoach: View {
                     icon: AnyView(DesktopIdentityIcon(art: identity.art, size: 28))
                 )
             } else {
-                accessCard(target, flow: flow, name: identity.name, art: identity.art)
+                let grouped = (names?.count ?? 0) > 1
+                accessCard(target, flow: flow, name: grouped ? names?.formatted(.list(type: .and)) : identity.name,
+                           art: grouped ? nil : identity.art, sharesAction: names == [])
             }
         }
     }
 
-    private func accessCard(_ target: DesktopAccessTarget, flow: DesktopCollectionAccessFlow, name: String?, art: DesktopIdentityArt?) -> some View {
+    private func accessCard(
+        _ target: DesktopAccessTarget, flow: DesktopCollectionAccessFlow, name: String?, art: DesktopIdentityArt?, sharesAction: Bool = false
+    ) -> some View {
         let local = target.deviceId == store.api?.connection.collectorDeviceId
         return DesktopCollectionAccessCard(
             flow: flow,
@@ -346,7 +380,8 @@ struct DesktopAccessCoach: View {
                 store.sourceSettingsFocus = target
                 store.destination = .sources
                 store.presentAccess = false
-            }
+            },
+            sharesAction: sharesAction
         )
     }
 
@@ -372,7 +407,7 @@ struct DesktopAccessCoach: View {
             if let shared = store.collectionAccess.flows[target.id] { flows[target.id] = shared }
             else {
                 let flow = DesktopCollectionAccessFlow()
-                flow.configure(target, api: api)
+                flow.configure(target, api: api, startupWindow: DesktopCollectionAccessFlow.startupWindow)
                 flows[target.id] = flow
                 ownedFlows.insert(target.id)
             }

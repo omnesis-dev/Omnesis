@@ -55,6 +55,11 @@ final class DesktopCollectionAccessFlow {
     private var deniedScopeDigest: String?
     private var appliedHealthEvidence: String?
     private var verifiedCollection = false
+    // A configured collector can report unavailable until its source instances are loaded.
+    // Keep the underlying result unverified and retry promptly during initial discovery.
+    static let startupWindow: Duration = .seconds(15)
+    private var initialDeadline: ContinuousClock.Instant?
+    private(set) var waitingForStartup = false
     /// What the last check found, while a routine recheck of it is pending.
     private var recheckingFrom: State?
     private let probe: @MainActor (DesktopAPI, DesktopAccessTarget) async throws -> DesktopPermissionObservation
@@ -76,17 +81,21 @@ final class DesktopCollectionAccessFlow {
 
     /// `state` as pages show it: a routine recheck keeps the last answer on screen until the new one.
     var shownState: State {
-        state == .checking ? recheckingFrom ?? .checking : state
+        if waitingForStartup, !unresolvedDenial, !memberAccessProblem { return .checking }
+        return state == .checking ? recheckingFrom ?? .checking : state
     }
 
     var hasManagedPublicationGuard: Bool {
         observation?.publicationGuard == "managed-v1" && observation?.requirements?.contains(where: \.blocking) == true
     }
 
-    func configure(_ target: DesktopAccessTarget, api: DesktopAPI) {
+    func configure(_ target: DesktopAccessTarget, api: DesktopAPI, startupWindow: Duration = .zero) {
         guard self.target != target || apiIdentity != ObjectIdentifier(api) else { return }
         cancel()
         self.target = target
+        initialDeadline = startupWindow > .zero && target.sourceId != nil && target.deviceId == api.connection.collectorDeviceId
+            ? ContinuousClock.now.advanced(by: startupWindow) : nil
+        waitingForStartup = false
         apiIdentity = ObjectIdentifier(api)
         observation = nil
         verifiedCollection = false
@@ -142,6 +151,10 @@ final class DesktopCollectionAccessFlow {
                 }
                 state = .unavailable
                 failure = "Omnesis can’t check access on that computer right now. Keep it awake and connected; Omnesis keeps checking."
+            }
+            if let deadline = initialDeadline {
+                waitingForStartup = state == .unavailable && ContinuousClock.now < deadline
+                if !waitingForStartup { initialDeadline = nil }
             }
         }
         request = pending
@@ -218,6 +231,8 @@ final class DesktopCollectionAccessFlow {
         let key = scopeDigest + ":" + checkedAt
         guard appliedHealthEvidence != key else { return }
         appliedHealthEvidence = key
+        initialDeadline = nil
+        waitingForStartup = false
         memberAccessProblem = true
         let date = ISO8601DateFormatter()
         date.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -266,7 +281,7 @@ final class DesktopCollectionAccessRegistry {
             // Retain known member failures across metadata refreshes. A root check
             // must not erase a descendant denial while collection is retrying.
             let flow = previous[target.id] ?? DesktopCollectionAccessFlow()
-            flow.configure(target, api: api)
+            flow.configure(target, api: api, startupWindow: DesktopCollectionAccessFlow.startupWindow)
             flows[target.id] = flow
         }
     }
@@ -290,12 +305,14 @@ final class DesktopCollectionAccessRegistry {
                 flow.cancel()
             } }
         }
+        var retrying = false
         while !Task.isCancelled {
-            for flow in owned.values {
+            for flow in owned.values where !retrying || flow.waitingForStartup {
                 guard !Task.isCancelled, context == expectedContext else { return }
                 await flow.check(api: api)
             }
-            do { try await Task.sleep(for: refreshInterval) } catch { return }
+            retrying = owned.values.contains(where: \.waitingForStartup)
+            do { try await Task.sleep(for: retrying ? min(refreshInterval, .seconds(3)) : refreshInterval) } catch { return }
         }
     }
 }
