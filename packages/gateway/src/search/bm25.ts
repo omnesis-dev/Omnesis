@@ -405,25 +405,29 @@ export function bm25Search(
         stats,
         prefixLastToken,
       });
-      const rows = rankWithRanker(
-        db,
-        ranker,
-        cut,
-        filter,
-        docIds,
-        limit,
-        prefixLastToken,
-        scoped
-          ? {
-              ...buildLexicalFilter(filters),
-              authorizeRowids: scopedRowidAuthorizer(db, filters, docIds),
-            }
-          : docIds
-            ? { ...buildLexicalFilter(filters), rowids: chunksOf(db, docIds) }
-            : buildLexicalFilter(filters),
-        opts?.wordsOnly,
-        opts?.readers,
-      );
+      const rank = (lexicalFilter: LexicalFilter | null) =>
+        rankWithRanker(
+          db,
+          ranker,
+          cut,
+          filter,
+          docIds,
+          limit,
+          prefixLastToken,
+          lexicalFilter,
+          opts?.wordsOnly,
+          opts?.readers,
+        );
+      const lexicalFilter = buildLexicalFilter(filters);
+      const rows = scoped
+        ? rank({
+            ...lexicalFilter,
+            authorizeRowids: scopedRowidAuthorizer(db, filters, docIds),
+          })
+        : docIds
+          ? // The documents' rowids and the rows read by them come from one snapshot.
+            withReadSnapshot(db, () => rank({ ...lexicalFilter, rowids: chunksOf(db, docIds) }))
+          : rank(lexicalFilter);
       if (rows) {
         return {
           candidates: rows.map(toCandidate),
