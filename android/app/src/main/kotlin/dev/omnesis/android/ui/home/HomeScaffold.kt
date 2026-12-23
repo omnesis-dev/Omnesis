@@ -89,6 +89,7 @@ import dev.omnesis.android.ui.people.PersonDetailScreen
 import dev.omnesis.android.ui.privacy.DirectAuditDetailScreen
 import dev.omnesis.android.ui.privacy.PrivacyApprovalScreen
 import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailScreen
+import dev.omnesis.android.ui.privacy.ApprovalHookScreen
 import dev.omnesis.android.ui.privacy.PoliciesListScreen
 import dev.omnesis.android.ui.privacy.PrivacyPolicyScreen
 import dev.omnesis.android.feature.recording.ui.RecordingScreen
@@ -854,6 +855,13 @@ fun HomeScaffold(
                 PoliciesListScreen(
                     onBack = { nav.returnToSettings() },
                     onOpenPolicy = openPolicy,
+                    onOpenApprovalHook = { nav.navigate(APPROVAL_HOOK_ROUTE) { launchSingleTop = true } },
+                    onOpenSettings = { nav.returnToSettings() },
+                )
+            }
+            composable(APPROVAL_HOOK_ROUTE) {
+                ApprovalHookScreen(
+                    onBack = { nav.popBackStack() },
                     onOpenSettings = { nav.returnToSettings() },
                 )
             }

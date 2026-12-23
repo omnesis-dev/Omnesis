@@ -189,7 +189,7 @@ class PoliciesListScreenUiTest {
     fun anEmptyGatewaySaysSoRatherThanShowingABlankPage() {
         show(PoliciesListUiState(loading = false))
 
-        compose.onNodeWithText("No policies yet").assertIsDisplayed()
+        compose.onNodeWithText("No privacy policy exists yet").assertIsDisplayed()
     }
 
     @Test
@@ -209,7 +209,7 @@ class PoliciesListScreenUiTest {
             onRetry = { retries += 1 },
         )
 
-        compose.onNodeWithText("No policies yet").assertDoesNotExist()
+        compose.onNodeWithText("No privacy policy exists yet").assertDoesNotExist()
         compose.onNodeWithText("Retry").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, retries) }
     }
@@ -243,11 +243,61 @@ class PoliciesListScreenUiTest {
         compose.onNodeWithText("Everyday policy").performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun aNewPolicyIsOfferedWhereTheGatewayTakesOne() {
+        var creates = 0
+        show(
+            PoliciesListUiState(loading = false, editability = PrivacyPolicyEditability.ALLOWED),
+            onCreate = { creates += 1 },
+        )
+
+        compose.onNodeWithContentDescription("New policy").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, creates) }
+        compose.onNodeWithText(NEEDS_UPDATE).assertDoesNotExist()
+    }
+
+    @Test
+    fun aGatewayThatTakesNoChangesFromPhonesSaysWhatToDo() {
+        show(
+            PoliciesListUiState(
+                loading = false,
+                policies = policyFamilyRows(families, defaultId),
+                editability = PrivacyPolicyEditability.NEEDS_UPDATE,
+            ),
+        )
+
+        compose.onNodeWithText(NEEDS_UPDATE).assertIsDisplayed()
+        compose.onNodeWithContentDescription("New policy").assertDoesNotExist()
+    }
+
+    /** Until the gateway has said, the screen offers nothing and claims nothing. */
+    @Test
+    fun nothingIsClaimedBeforeTheGatewayHasSaid() {
+        show(PoliciesListUiState(loading = false, policies = policyFamilyRows(families, defaultId)))
+
+        compose.onNodeWithText(NEEDS_UPDATE).assertDoesNotExist()
+        compose.onNodeWithContentDescription("New policy").assertDoesNotExist()
+    }
+
+    @Test
+    fun theApprovalHookOpensFromBelowThePolicies() {
+        var opened = 0
+        show(
+            PoliciesListUiState(loading = false, policies = policyFamilyRows(families, defaultId)),
+            onOpenApprovalHook = { opened += 1 },
+        )
+
+        compose.onNodeWithText("Approval hook").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+    }
+
     private fun show(
         state: PoliciesListUiState,
         onBack: () -> Unit = {},
         onRetry: () -> Unit = {},
         onOpenPolicy: (String, String?) -> Unit = { _, _ -> },
+        onCreate: () -> Unit = {},
+        onOpenApprovalHook: () -> Unit = {},
     ) {
         compose.setContent {
             OmnesisTheme(darkTheme = false) {
@@ -256,8 +306,14 @@ class PoliciesListScreenUiTest {
                     onBack = onBack,
                     onOpenPolicy = onOpenPolicy,
                     onRetry = onRetry,
+                    onCreate = onCreate,
+                    onOpenApprovalHook = onOpenApprovalHook,
                 )
             }
         }
+    }
+
+    private companion object {
+        const val NEEDS_UPDATE = "Update Omnesis on your gateway to change policies from this app."
     }
 }
