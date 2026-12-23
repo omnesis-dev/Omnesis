@@ -12,12 +12,18 @@ describe("capability-state", () => {
     expect(capabilityCardState(undefined)).toBe("off");
   });
 
-  it("disabled / unresolved are off (not configured)", () => {
+  it("disabled or unresolved without a reason are off", () => {
     for (const kind of ["disabled", "unresolved"]) {
       expect(isEnabled({ kind })).toBe(false);
       expect(isConfigured({ kind })).toBe(false);
       expect(capabilityCardState({ kind })).toBe("off");
     }
+  });
+
+  it("warns when the gateway explains why a chosen model cannot resolve", () => {
+    const assignment = { kind: "unresolved", reason: "Unsupported model" };
+    expect(isEnabled(assignment)).toBe(false);
+    expect(capabilityCardState(assignment)).toBe("warn");
   });
 
   it("replay is always enabled, regardless of availability", () => {

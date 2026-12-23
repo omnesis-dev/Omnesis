@@ -570,7 +570,7 @@ export const ja = {
     "other": "{value}件の節目を記録"
   },
   "brain.diagnostics.discovery.modelBackend": "モデルのバックエンド",
-  "brain.diagnostics.discovery.needsBrain": "開始にはBrainが動作している必要があります。割り当てるまでレーンは現状のままです。",
+  "brain.diagnostics.discovery.needsBrain": "Brainには利用可能なモデルが必要です。「モデル」でエージェントのモデルを確認するか、Brainエージェント専用のモデルを選択してください。",
   "brain.diagnostics.discovery.newDayHelp": "ローカル時間で日付が変わることは、レーンを再開させる2つの条件の1つです",
   "brain.diagnostics.discovery.noCeiling": "上限なし",
   "brain.diagnostics.discovery.noCoverage": "発見の結果が記録されたソースのリビジョンはまだありません。",
@@ -622,7 +622,6 @@ export const ja = {
   "brain.diagnostics.discovery.sourceRoster": "当時 / 現在のソース一覧",
   "brain.diagnostics.discovery.sourceWakeHelp": "その後追加されたソースがもう1つの条件です。レーンはこの目印を確認して気づくため、通知を忘れないようにするコードは不要です",
   "brain.diagnostics.discovery.start": "履歴の読み込みを開始",
-  "brain.diagnostics.discovery.startTitle": "遡り処理を開始する前に、バックグラウンドエージェントのモデルを割り当ててください。",
   "brain.diagnostics.discovery.starting": "開始中…",
   "brain.diagnostics.discovery.state.drained": "処理完了",
   "brain.diagnostics.discovery.state.holding": "保留",

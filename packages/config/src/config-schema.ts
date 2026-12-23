@@ -3871,9 +3871,7 @@ const inferenceAssignmentsObject = z
   .object({
     embedder: assignmentValue.optional(),
     agent: assignmentValue.optional(),
-    // Privacy gate reviewer. It is deliberately independent
-    // from `agent`: selecting a reviewer must never change the conversational
-    // model assignment, and an omitted reviewer fails closed at the gate.
+    // Optional override. Omission and null both follow the Agent model.
     "privacy-reviewer": assignmentValue.optional(),
     // Speech-to-text. A catalog Whisper model id (run in-process through
     // whisper.cpp), `"<httpBackend>/<model>"` (an OpenAI-compatible
@@ -3885,23 +3883,12 @@ const inferenceAssignmentsObject = z
     // "apple-vision", "tesseract", and "gguf" — see `ocr` below for the GGUF
     // model paths.
     ocr: assignmentValue.optional(),
-    // The note agent and the Brain. Keyed by the capability
-    // role id — assignment keys always equal their `CapabilityRole`, which
-    // is what lets the registry, the portal picker, and `/admin/models`
-    // treat every role generically. Never assigned by default: unset means
-    // no proactive intelligence.
+    // Nullable model overrides. Each follows Agent when omitted or cleared.
+    // The Brain and Watches still require their own effective Lab opt-ins.
     "background-agent": assignmentValue.optional(),
-    // Natural-language Watch compilation. Unset uses the interactive Agent model,
-    // independently of the Brain assignment and Lab opt-in.
     "watch-compiler": assignmentValue.optional(),
-    // Semantic Watch precision pass (experimental). Independent from Brain's
-    // background agent so Watch evaluation cannot silently inherit its model
-    // or cost attribution. Must serve a single-shot completion: local GGUF,
-    // Anthropic, Codex, or OpenAI-compatible Chat Completions.
+    // Watch judging requires a single-shot completion provider.
     "watch-judge": assignmentValue.optional(),
-    // Entailment firewall over the annotation write tools (experimental).
-    // Never assigned by default: unset means the gate is absent and
-    // annotation writes behave exactly as without it.
     "entailment-verifier": assignmentValue.optional(),
     // Typed decisions: "typesafe/<model>" (TypeSafe Jev) or "replay"; in
     // experimental mode also a local GGUF chat model or an OpenAI-compatible

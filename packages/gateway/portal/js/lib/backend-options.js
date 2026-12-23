@@ -26,6 +26,7 @@ export const CAPABILITY_TO_CATALOG = {
   embedder: "embed",
   agent: "agent",
   "privacy-reviewer": "agent",
+  "background-agent": "agent",
   "entailment-verifier": "agent",
   "watch-compiler": "agent",
   "watch-judge": "agent",

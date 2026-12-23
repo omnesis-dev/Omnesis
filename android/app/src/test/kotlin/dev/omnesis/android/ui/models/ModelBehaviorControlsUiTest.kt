@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -17,6 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.dto.CapabilityMeta
+import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.ModelBehaviorSettings
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
 import dev.omnesis.android.transport.dto.ModelControlDescriptor
@@ -47,6 +50,94 @@ class ModelBehaviorControlsUiTest {
             ModelControlDescriptor("reasoningBudgetTokens", "integer", "Reasoning token budget", min = 128, max = 8192, exclusiveWith = listOf("reasoningEffort")),
         ),
     )
+
+    @Test fun privacy_reviewer_can_return_to_the_agent_even_when_the_models_match() {
+        val base = sampleModelsOverview()
+        val cap = base.capabilities.first { it.role == "privacy-reviewer" }
+        var assignment by mutableStateOf<String?>("codex/gpt-example-frontier")
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(
+                        assignmentDisplays = base.assignmentDisplays + (cap.role to base.assignmentDisplays.getValue("agent")),
+                        modelSettings = mapOf(cap.role to ModelBehaviorSettings(assignment)),
+                    ),
+                    currentlyConfigured = true,
+                    onClear = { assignment = null },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Assigned model").assertExists()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Uses the Agent model").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").performScrollTo().performClick()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Uses the Agent model").assertExists()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+        compose.onNodeWithText("Clear assignment").assertDoesNotExist()
+        compose.onNodeWithText("Assigned model").assertDoesNotExist()
+    }
+
+    @Test fun a_gateway_without_fallback_metadata_retains_the_clear_action() {
+        val base = sampleModelsOverview()
+        val cap = OmnesisJson.decodeFromString<CapabilityMeta>("""{"role":"privacy-reviewer","title":"Privacy reviewer"}""")
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(modelSettings = mapOf(cap.role to ModelBehaviorSettings("codex/gpt-example-mini"))),
+                    currentlyConfigured = true,
+                )
+            }
+        }
+        compose.onNodeWithText("Clear assignment").assertExists()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+    }
+
+    @Test fun older_gateways_already_inherited_the_agent_for_watch_compilation() {
+        val base = sampleModelsOverview()
+        val cap = OmnesisJson.decodeFromString<CapabilityMeta>("""{"role":"watch-compiler","title":"Watch compiler"}""")
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(
+                        assignmentDisplays = mapOf(cap.role to base.assignmentDisplays.getValue("agent")),
+                        modelSettings = mapOf(cap.role to ModelBehaviorSettings()),
+                    ),
+                    currentlyConfigured = true,
+                )
+            }
+        }
+        compose.onNodeWithText("Uses the Agent model").assertExists()
+        compose.onNodeWithText("Clear assignment").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+    }
+
+    @Test fun an_incompatible_default_shows_the_reason_instead_of_an_active_model() {
+        val base = sampleModelsOverview()
+        val cap = base.capabilities.first { it.role == "background-agent" }.copy(role = "watch-judge", title = "Watch judge")
+        val reason = "Watch judge requires Chat Completions."
+        compose.setContent {
+            OmnesisTheme {
+                ModelPickerContent(
+                    cap = cap,
+                    overview = base.copy(
+                        inference = base.inference.copy(assignments = mapOf(cap.role to ResolvedAssignment("unresolved", reason = reason))),
+                        modelSettings = mapOf(cap.role to ModelBehaviorSettings()),
+                    ),
+                    currentlyConfigured = false,
+                )
+            }
+        }
+        compose.onNodeWithText(reason).assertExists()
+        compose.onNodeWithText("Override").assertDoesNotExist()
+        compose.onNodeWithText("Uses the Agent model").assertDoesNotExist()
+        compose.onNodeWithText("Use Agent model").assertDoesNotExist()
+    }
 
     @Test fun capability_description_precedes_the_assigned_model_card() {
         val base = sampleModelsOverview()

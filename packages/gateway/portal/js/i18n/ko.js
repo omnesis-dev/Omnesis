@@ -570,7 +570,7 @@ export const ko = {
     "other": "기록된 이정표 {value}개"
   },
   "brain.diagnostics.discovery.modelBackend": "모델 백엔드",
-  "brain.diagnostics.discovery.needsBrain": "시작하려면 실행 중인 Brain이 필요합니다. 배정될 때까지 레인은 그대로입니다.",
+  "brain.diagnostics.discovery.needsBrain": "Brain이 작동하려면 사용 가능한 모델이 필요합니다. 모델에서 에이전트 모델을 확인하거나 Brain 에이전트에 별도의 모델을 선택하세요.",
   "brain.diagnostics.discovery.newDayHelp": "현지 날짜가 바뀌는 것이 레인을 다시 여는 두 가지 조건 중 하나입니다",
   "brain.diagnostics.discovery.noCeiling": "한도 없음",
   "brain.diagnostics.discovery.noCoverage": "아직 탐색 결과가 기록된 원본 개정이 없습니다.",
@@ -622,7 +622,6 @@ export const ko = {
   "brain.diagnostics.discovery.sourceRoster": "당시 / 현재 소스 목록",
   "brain.diagnostics.discovery.sourceWakeHelp": "이후 추가된 소스가 다른 하나입니다. 레인이 이 표시를 확인해 알아채므로 어떤 코드 경로도 알려 줄 필요가 없습니다",
   "brain.diagnostics.discovery.start": "과거 기록 읽기 시작",
-  "brain.diagnostics.discovery.startTitle": "백필을 시작하기 전에 백그라운드 에이전트 모델을 지정하세요.",
   "brain.diagnostics.discovery.starting": "시작 중…",
   "brain.diagnostics.discovery.state.drained": "소진됨",
   "brain.diagnostics.discovery.state.holding": "유지 중",

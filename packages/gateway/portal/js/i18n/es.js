@@ -586,7 +586,7 @@ export const es = {
     "other": "{value} hitos registrados"
   },
   "brain.diagnostics.discovery.modelBackend": "Backend del modelo",
-  "brain.diagnostics.discovery.needsBrain": "Para empezar hace falta un Brain en ejecución; el carril se queda como está hasta que se asigne uno.",
+  "brain.diagnostics.discovery.needsBrain": "Brain necesita un modelo operativo. En Modelos, revisa el modelo del agente o elige otro para el agente de Brain.",
   "brain.diagnostics.discovery.newDayHelp": "un nuevo día local es una de las dos cosas que reabren el carril",
   "brain.diagnostics.discovery.noCeiling": "sin techo",
   "brain.diagnostics.discovery.noCoverage": "Ninguna revisión de fuente tiene aún resultados de descubrimiento registrados.",
@@ -639,7 +639,6 @@ export const es = {
   "brain.diagnostics.discovery.sourceRoster": "Lista de fuentes antes / ahora",
   "brain.diagnostics.discovery.sourceWakeHelp": "una fuente añadida después es la otra; el carril lo detecta consultando esta marca, así que ninguna ruta de código tiene que acordarse de avisarle",
   "brain.diagnostics.discovery.start": "Empezar a leer el historial",
-  "brain.diagnostics.discovery.startTitle": "Asigna un modelo de agente en segundo plano antes de iniciar el relleno.",
   "brain.diagnostics.discovery.starting": "Iniciando…",
   "brain.diagnostics.discovery.state.drained": "Agotado",
   "brain.diagnostics.discovery.state.holding": "Retenido",

@@ -550,4 +550,7 @@
     <string name="models_native_tools_missing">%1$s 需要 Apple 的 Command Line Tools。请在 gateway 所在 Mac 的“终端”中运行以下命令，然后回到这里：</string>
     <string name="models_native_tools_too_old">%1$s 需要更新版本的 Command Line Tools。请在 gateway 所在 Mac 的“系统设置”→“通用”→“软件更新”中更新，然后回到这里。</string>
     <string name="models_native_cannot_run">%1$s 暂时无法在 gateway 上运行。</string>
+    <string name="models_inherited">正在使用 %1$s 的模型</string>
+    <string name="models_use_default">使用 %1$s 的模型</string>
+    <string name="models_clear_assignment">清除分配</string>
 </resources>

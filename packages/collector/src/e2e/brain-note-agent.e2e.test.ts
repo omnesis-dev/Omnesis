@@ -379,7 +379,7 @@ describe("the note agent (Tasks enabled, Brain off, Agent puppet, no Brain model
       noteAgent: { active: boolean };
     }>("/status");
     expect(status.experimental).toBe(true);
-    expect(status.brain).toMatchObject({ active: false, modelAssigned: false });
+    expect(status.brain).toMatchObject({ active: false, modelAssigned: true });
     expect(status.noteAgent.active).toBe(true);
     const id = await capture(TASK_NOTE);
     const agent = await receiptFor(tellNotes, id, dayOf(id));

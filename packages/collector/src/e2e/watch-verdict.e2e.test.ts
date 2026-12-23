@@ -66,12 +66,14 @@ const JUDGED_EMAILS = ENOUGH_JUDGEMENTS + 4;
  * saying something about the proposition. So this is a real completion server
  * returning a real verdict rather than an outage.
  */
+let completionCalls = 0;
 function alwaysDeclines(): Promise<{ server: Server; url: string }> {
   const server = createServer((req, res) => {
     if (req.method !== "POST") {
       res.writeHead(404).end();
       return;
     }
+    completionCalls += 1;
     let body = "";
     req.on("data", (chunk: Buffer) => (body += chunk.toString()));
     req.on("end", () => {
@@ -167,14 +169,15 @@ let harness: SyntheticE2EHarness;
 let judge: { server: Server; url: string };
 
 beforeEach(async () => {
+  completionCalls = 0;
   judge = await alwaysDeclines();
   harness = new SyntheticE2EHarness({
     gatewayMode: "experimental",
-    labFeatures: { brain: true, tasks: true, watches: true },
+    labFeatures: { watches: true },
     universe: "e2e-minimal",
     extraInference: {
       backends: { judgestub: { type: "http", url: judge.url } },
-      assignments: { "watch-judge": "judgestub/always-declines" },
+      assignments: { agent: "judgestub/always-declines" },
     },
     // A budget high enough that the judge is never deferred: a deferral is not
     // a decision and is not counted, so a capped run would stall short of the
@@ -293,6 +296,10 @@ describe("the verdicts a real runtime produces about a watch that is not working
     // No age gate on this one, and deliberately: a judge that has answered
     // ten times and refused every one has said something about the
     // proposition whatever the calendar says.
+    expect(await harness.gatewayJson("/status")).toMatchObject({
+      lab: { brain: false, watches: true },
+      brain: { active: false },
+    });
     const id = await addWatch(everyEmailJudged(await fingerprint()));
     await pushEmails(JUDGED_EMAILS);
 
@@ -306,6 +313,26 @@ describe("the verdicts a real runtime produces about a watch that is not working
 
     expect(verdict.actionable, "the one surface built to alarm was told not to").toBe(true);
     expect(verdict.label.trim()).not.toBe("");
+    const before = completionCalls;
+    expect(before).toBeGreaterThanOrEqual(JUDGED_EMAILS);
+    await harness.gatewayJson("/admin/lab/watches", {
+      method: "PUT",
+      body: JSON.stringify({ enabled: false }),
+    });
+    await harness.pushDocument({
+      sourceId: "gmail",
+      providerId: "google",
+      documentType: "email",
+      externalId: "verdict-after-opt-out",
+      title: "Quotation for the spring works",
+      content: "A quotation for the spring works.",
+    });
+    await harness.restartGateway();
+    expect(await harness.gatewayJson("/status")).toMatchObject({
+      lab: { brain: false, watches: false },
+    });
+    expect((await harness.gatewayFetch("/admin/watch/watches")).status).toBe(404);
+    expect(completionCalls).toBe(before);
   }, 300_000);
 
   test("says it admitted none, from an arm that really admitted none", async () => {

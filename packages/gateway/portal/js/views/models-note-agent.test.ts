@@ -7,9 +7,10 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ getStatus: vi.fn(), patchAdminConfig: vi.fn(), getModelsOverview: vi.fn(), getSystemInfo: vi.fn(), getCodexRuntimeUpdate: vi.fn() }));
+const api = vi.hoisted(() => ({ getAdminConfig: vi.fn(async () => ({})), assignCapability: vi.fn(), getStatus: vi.fn(), patchAdminConfig: vi.fn(), getModelsOverview: vi.fn(), getSystemInfo: vi.fn(), getCodexRuntimeUpdate: vi.fn() }));
 vi.mock("../api.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
-import { CapabilityDetail, ModelsView, NoteAgentSetting } from "./models.js";
+import { cliBackendAssignments } from "./model-config.js";
+import { CapabilityDetail, CapabilityGrid, ModelsView, NoteAgentSetting } from "./models.js";
 
 const noteAgent = (overrides = {}) => ({
   enabled: true, modelAssigned: true, active: true, ...overrides,
@@ -29,6 +30,7 @@ describe("Note agent setting", () => {
     const parsed = parseHTML("<html><body><main id='root'></main></body></html>");
     Object.assign(globalThis, { document: parsed.document, window: parsed.window });
     host = parsed.document.querySelector("#root");
+    api.assignCapability.mockReset();
     api.getStatus.mockReset();
     api.getModelsOverview.mockReset();
     api.getSystemInfo.mockReset().mockResolvedValue({});
@@ -59,7 +61,7 @@ describe("Note agent setting", () => {
     expect(host.textContent).not.toContain("Act on Tell Omnesis notes");
   });
 
-  it("labels inherited Watch compiler models and only offers reset for an override", async () => {
+  it("keeps Watch compiler inheritance on a gateway predating fallbackRole", async () => {
     const overview = {
       capabilities: [{ role: "watch-compiler", title: "Watch compiler", description: "Compiles requests", icon: "scan-search" }],
       inference: { assignments: { "watch-compiler": { kind: "http", available: true, model: "reasoning-model" } }, backends: {} },
@@ -73,6 +75,77 @@ describe("Note agent setting", () => {
     await act(async () => render(h(CapabilityDetail, { role: "watch-compiler", overview }), host));
     expect(host.textContent).not.toContain("Uses the Agent model");
     expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Use Agent model")).toBe(true);
+  });
+
+  it.each([
+    ["privacy-reviewer", "Privacy reviewer"],
+    ["watch-compiler", "Watch compiler"],
+    ["watch-judge", "Watch judge"],
+    ["background-agent", "Brain agent"],
+    ["entailment-verifier", "Entailment verifier"],
+  ])("labels %s only when it inherits the Agent model after reset", async (role, title) => {
+    const overview = (override) => ({
+      capabilities: [{ role, title, fallbackRole: "agent", icon: "shield-check" }],
+      inference: { assignments: { [role]: { kind: "http", available: true, model: override ?? "main" } }, backends: {} },
+      assignmentDisplays: { [role]: { providerId: "example", providerLabel: "Example", modelName: override ?? "Main model" } },
+      modelSettings: { [role]: { assignment: override, values: {} } },
+      catalog: [], installed: [], presets: [],
+    });
+    api.getModelsOverview.mockResolvedValueOnce(overview("example/reviewer")).mockResolvedValue(overview(null));
+    api.assignCapability.mockResolvedValue({ ok: true });
+    await act(async () => render(h(ModelsView, { section: role }), host));
+    await settle();
+    const reset = () => [...host.querySelectorAll(".cap-detail-actions button")].find((button) => button.textContent === "Use Agent model");
+    expect(host.querySelector(".cap-model-source")).toBeNull();
+    expect(host.querySelector(".cap-detail-active-model").textContent).toContain("example/reviewer");
+    await act(async () => reset().dispatchEvent(new window.Event("click")));
+    expect(host.querySelector("[role=dialog]").textContent).toContain(`Use the Agent model for ${title}?`);
+    await act(async () => host.querySelector("[role=dialog] .btn-primary").dispatchEvent(new window.Event("click")));
+    await settle();
+    expect(api.assignCapability).toHaveBeenCalledExactlyOnceWith(role, null);
+    expect(host.textContent).toContain("Main model");
+    expect(host.textContent).toContain("Uses the Agent model");
+    expect(reset()).toBeUndefined();
+    await act(async () => render(h(CapabilityGrid, { overview: overview(null) }), host));
+    expect(host.querySelector(".cap-card .cap-model-source").textContent).toBe("Uses the Agent model");
+    await act(async () => render(h(CapabilityGrid, { overview: overview("example/main") }), host));
+    expect(host.querySelector(".cap-card .cap-model-source")).toBeNull();
+    expect(host.querySelector(".cap-card-model").textContent).toContain("example/main");
+  });
+
+  it("keeps independent assignments on gateways without Agent fallback", async () => {
+    const role = "privacy-reviewer";
+    const overview = {
+      capabilities: [{ role, title: "Privacy reviewer", icon: "shield-check" }],
+      inference: { assignments: { [role]: { kind: "http", available: true } } },
+      modelSettings: { [role]: { assignment: "example/reviewer" } },
+    };
+    await act(async () => render(h(CapabilityDetail, { role, overview }), host));
+    expect(host.querySelector(".cap-detail-actions").textContent).toContain("Disable");
+    expect(host.querySelector(".cap-model-source")).toBeNull();
+  });
+
+  it("explains an incompatible inherited model without offering a redundant reset", async () => {
+    const role = "watch-judge";
+    const overview = {
+      capabilities: [{ role, title: "Watch judge", fallbackRole: "agent", icon: "scan-search" }],
+      inference: { assignments: { [role]: { kind: "unresolved", reason: "This backend needs the chat completions API" } } },
+      modelSettings: { [role]: { assignment: null } },
+    };
+    await act(async () => render(h(CapabilityDetail, { role, overview }), host));
+    expect(host.querySelector(".cap-detail-warn").textContent).toContain("This backend needs the chat completions API");
+    expect(host.querySelector(".cap-model-source").textContent).toContain("Agent model is unavailable");
+    expect(host.querySelector(".cap-detail-actions").textContent).not.toContain("Use Agent model");
+  });
+
+  it("only offers independent assignments to switch in the CLI backend panel", () => {
+    const model = { kind: "codex", model: "main" };
+    const overview = {
+      capabilities: [{ role: "agent", title: "Agent" }],
+      inference: { assignments: { agent: model, "watch-judge": model } },
+      modelSettings: { agent: { assignment: "codex/main" }, "watch-judge": { assignment: null } },
+    };
+    expect(cliBackendAssignments(overview, "codex")).toEqual([{ role: "agent", title: "Agent", model: "main" }]);
   });
 
   it("rechecks readiness when model settings refresh without remounting", async () => {

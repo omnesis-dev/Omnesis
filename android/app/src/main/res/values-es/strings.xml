@@ -562,4 +562,7 @@
     <string name="models_native_tools_missing">%1$s requiere las Command Line Tools de Apple. Ejecuta esto en Terminal en el Mac del gateway y luego vuelve aquí:</string>
     <string name="models_native_tools_too_old">%1$s requiere unas Command Line Tools más recientes. Actualízalas en Ajustes del Sistema → General → Actualización de software en el Mac del gateway y luego vuelve aquí.</string>
     <string name="models_native_cannot_run">%1$s todavía no puede ejecutarse en el gateway.</string>
+    <string name="models_inherited">Usa el modelo de %1$s</string>
+    <string name="models_use_default">Usar el modelo de %1$s</string>
+    <string name="models_clear_assignment">Quitar asignación</string>
 </resources>

@@ -142,7 +142,7 @@ describe("buildModelPickerOptions", () => {
     ]);
   });
 
-  it("background-agent offers Codex; non-chat capabilities do not", () => {
+  it("background-agent offers local, Anthropic and Codex overrides; non-chat capabilities do not", () => {
     const base = overview({
       inference: {
         backends: {},
@@ -156,7 +156,8 @@ describe("buildModelPickerOptions", () => {
         },
       },
     });
-    expect(buildModelPickerOptions(base, "background-agent").map((o: { kind: string }) => o.kind)).toContain("codex");
+    expect(buildModelPickerOptions(base, "background-agent").map((o: { kind: string }) => o.kind))
+      .toEqual(expect.arrayContaining(["local", "anthropic", "codex"]));
     const opts = buildModelPickerOptions(
       overview({
         inference: {

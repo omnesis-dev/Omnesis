@@ -1690,7 +1690,7 @@ const reportCommand = defineCommand({
     }
     if (watchJudgeNeedsAttention(report)) {
       console.log(
-        `${c.yellow}judge model: cannot be loaded — ${report.judge.reason ?? "check the watch-judge assignment and backend"}; semantic nominations remain parked${c.reset}`,
+        `${c.yellow}judge model: cannot be loaded — ${report.judge.reason ?? "check the Agent model or the watch-judge override"}; semantic nominations remain parked${c.reset}`,
       );
     }
     // A stopped watch is silent, and silence is indistinguishable from nothing

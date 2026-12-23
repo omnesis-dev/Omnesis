@@ -78,41 +78,47 @@ function installGguf(filename: string, id?: string): void {
 // ── resolve() ────────────────────────────────────────────────────────
 
 describe("InferenceRegistry.resolve", () => {
-  it("compiles with Agent when unset or cleared, independent of the Brain", () => {
-    const reg = makeRegistry();
-    for (const compiler of [undefined, null]) {
-      reg.loadConfig(
-        configWithAssignments({
-          agent: "replay/owner.jsonl",
-          "background-agent": "replay/brain.jsonl",
-          "watch-compiler": compiler,
-        }),
-      );
-      expect(reg.resolve("watch-compiler")).toMatchObject({
-        role: "watch-compiler",
-        kind: "replay",
-        fixture: "owner.jsonl",
-      });
-      expect(reg.resolve("background-agent")).toMatchObject({ fixture: "brain.jsonl" });
-    }
-    reg.loadConfig(configWithAssignments({ "background-agent": "replay/brain.jsonl" }));
-    expect(reg.resolve("watch-compiler")).toEqual({ role: "watch-compiler", kind: "disabled" });
-  });
+  describe.each([
+    "watch-compiler",
+    "privacy-reviewer",
+    "watch-judge",
+    "background-agent",
+    "entailment-verifier",
+  ] as const)("%s", (role) => {
+    it("inherits live Agent settings without persisting a copy or losing the role", () => {
+      const reg = makeRegistry();
+      for (const override of [undefined, null]) {
+        reg.loadConfig({
+          inference: {
+            assignments: { agent: "codex/owner", [role]: override },
+            modelSettings: {
+              agent: { assignment: "codex/owner", values: { reasoningEffort: "low" } },
+            },
+          },
+        });
+        expect(reg.resolve(role)).toMatchObject({
+          role,
+          kind: "codex",
+          model: "owner",
+          modelBehavior: { reasoningEffort: "low" },
+        });
+        expect(reg.assignmentValue(role)).toBe(override);
+      }
+      reg.loadConfig(configWithAssignments({ agent: null }));
+      expect(reg.resolve(role)).toEqual({ role, kind: "disabled" });
+    });
 
-  it("keeps an explicit compiler assignment independent and follows Agent changes after clearing", () => {
-    const reg = makeRegistry();
-    reg.loadConfig(
-      configWithAssignments({
-        agent: "replay/owner.jsonl",
-        "watch-compiler": "replay/compiler.jsonl",
-      }),
-    );
-    expect(reg.resolve("watch-compiler")).toMatchObject({ fixture: "compiler.jsonl" });
-    expect(reg.resolve("agent")).toMatchObject({ fixture: "owner.jsonl" });
-    reg.loadConfig(
-      configWithAssignments({ agent: "replay/replacement.jsonl", "watch-compiler": null }),
-    );
-    expect(reg.resolve("watch-compiler")).toMatchObject({ fixture: "replacement.jsonl" });
+    it("keeps an explicit choice pinned until cleared, even if it matches Agent", () => {
+      const reg = makeRegistry();
+      for (const agent of ["codex/owner", "codex/new"]) {
+        reg.loadConfig(configWithAssignments({ agent, [role]: "codex/owner" }));
+        expect(reg.resolve(role)).toMatchObject({ role, model: "owner" });
+      }
+      reg.loadConfig(configWithAssignments({ agent: "codex/new", [role]: "missing/broken" }));
+      expect(reg.resolve(role).kind).toBe("unresolved");
+      reg.loadConfig(configWithAssignments({ agent: "codex/new", [role]: null }));
+      expect(reg.resolve(role)).toMatchObject({ role, model: "new" });
+    });
   });
 
   // ── String assignment → local GGUF ──────────────────────────────
@@ -527,42 +533,46 @@ describe("InferenceRegistry.resolve", () => {
     expect(reg.resolve(role)).toMatchObject({ kind: "codex", allowRemoteInference: false });
   });
 
-  it("rejects Replay and Responses-only HTTP assignments for Watch judging", () => {
-    withExperimentalEnv("1", () => {
-      const replay = makeRegistry();
-      replay.loadConfig(configWithAssignments({ "watch-judge": "replay/fictional.jsonl" }));
-      expect(replay.resolve("watch-judge")).toMatchObject({
-        kind: "unresolved",
-        reason: expect.stringMatching(/Replay cannot serve/i),
-      });
+  it.each(["agent", "watch-judge"] as const)(
+    "rejects Replay and Responses-only HTTP assignments for Watch judging via %s",
+    (source) => {
+      withExperimentalEnv("1", () => {
+        const replay = makeRegistry();
+        replay.loadConfig(configWithAssignments({ [source]: "replay/fictional.jsonl" }));
+        expect(replay.resolve("watch-judge")).toMatchObject({
+          kind: "unresolved",
+          reason: expect.stringMatching(/Replay cannot serve/i),
+        });
 
-      const responses = makeRegistry();
-      responses.loadConfig({
-        inference: {
-          assignments: { "watch-judge": "responses-api/fictional-model" },
-          backends: {
-            "responses-api": {
-              type: "http",
-              url: "https://example.com/v1",
-              protocol: "responses",
+        const responses = makeRegistry();
+        responses.loadConfig({
+          inference: {
+            assignments: { [source]: "responses-api/fictional-model" },
+            backends: {
+              "responses-api": {
+                type: "http",
+                url: "https://example.com/v1",
+                protocol: "responses",
+              },
             },
           },
-        },
+        });
+        expect(responses.resolve("watch-judge")).toMatchObject({
+          kind: "unresolved",
+          reason: expect.stringMatching(/Responses-only/i),
+        });
+        if (source === "watch-judge")
+          expect(responses.configHealth().degradedRoles).toEqual([
+            expect.objectContaining({ role: "watch-judge" }),
+          ]);
+        expect(responses.getOverview().backends["responses-api"]?.protocol).toBe("responses");
       });
-      expect(responses.resolve("watch-judge")).toMatchObject({
-        kind: "unresolved",
-        reason: expect.stringMatching(/Responses-only/i),
-      });
-      expect(responses.configHealth().degradedRoles).toEqual([
-        expect.objectContaining({ role: "watch-judge" }),
-      ]);
-      expect(responses.getOverview().backends["responses-api"]?.protocol).toBe("responses");
-    });
-  });
+    },
+  );
 
   // ── entailment-verifier ──────────────────────────────────────────
 
-  it("resolves entailment-verifier as disabled when unset (never auto-assigned)", () => {
+  it("resolves entailment-verifier as disabled without an override or Agent", () => {
     const reg = makeRegistry();
     reg.loadConfig(configWithAssignments({}));
     expect(reg.resolve("entailment-verifier").kind).toBe("disabled");
