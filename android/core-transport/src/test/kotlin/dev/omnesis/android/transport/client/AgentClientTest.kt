@@ -198,6 +198,26 @@ class AgentClientTest {
     }
 
     @Test
+    fun conversation_search_sends_the_query_and_decodes_where_it_matched() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"conversations":[
+                  {"id":"s_one","title":"Garden plan","match":{"snippet":"plant the tomatoes in May","messageIndex":3}},
+                  {"id":"s_two","title":"Tomato soup"}
+                ],"nextCursor":null}""",
+            ),
+        )
+        val page = client().conversationPage(query = "tomatoes in may")
+        assertEquals("tomatoes in may", server.takeRequest().requestUrl?.queryParameter("q"))
+        assertEquals("plant the tomatoes in May", page.conversations[0].match?.snippet)
+        assertEquals(null, page.conversations[1].match)
+
+        server.enqueue(MockResponse().setBody("""{"conversations":[],"nextCursor":null}"""))
+        client().conversationPage()
+        assertEquals(null, server.takeRequest().requestUrl?.queryParameter("q"))
+    }
+
+    @Test
     fun set_pinned_sends_patch_with_pinned_body() = runTest {
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
 

@@ -26,6 +26,8 @@ data class SerializedDescriptor(
     val unitName: String? = null,
     val icon: SourceIcon? = null,
     val attribution: SourceAttribution? = null,
+    /** Whether the source is only offered while the gateway runs in experimental mode. */
+    val experimental: Boolean = false,
 ) {
     @Serializable
     data class Provider(

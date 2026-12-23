@@ -115,3 +115,10 @@ data class EditNoteBody(val text: String)
 
 @Serializable
 data class NotesDayDto(val entries: List<NoteEntryDto>)
+
+/** `GET /notes/provenance` — what the gateway has derived from one day's notes. */
+@Serializable
+data class NotesProvenanceDto(
+    /** The day's combined note document; null until the gateway has built it. */
+    val documentId: String? = null,
+)

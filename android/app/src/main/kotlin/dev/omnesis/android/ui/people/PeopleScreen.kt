@@ -77,20 +77,29 @@ fun PeopleScreen(
     onOpenMergeRules: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     vm: PeopleViewModel = hiltViewModel(),
+    selfVm: SelfCandidateViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val self by selfVm.state.collectAsStateWithLifecycle()
+    val refresh = {
+        vm.refresh()
+        selfVm.load()
+    }
     PeopleContent(
         state = state,
         onOpenMenu = onOpenMenu,
         onQueryChange = vm::onQueryChange,
-        onRetry = vm::refresh,
+        onRetry = refresh,
         onOpenPerson = onOpenPerson,
         onOpenMergeCandidates = onOpenMergeCandidates,
         onOpenMergeRules = onOpenMergeRules,
-        onRefresh = vm::refresh,
+        onRefresh = refresh,
         onOpenSettings = onOpenSettings,
         iconFor = vm::iconFor,
         onLoadMore = vm::loadMore,
+        self = self,
+        onAcceptSelf = { selfVm.accept(onSaved = vm::refresh) },
+        onDismissSelf = selfVm::dismiss,
     )
 }
 
@@ -108,6 +117,9 @@ fun PeopleContent(
     onOpenSettings: () -> Unit = {},
     iconFor: (String) -> SourceIconModel = { SourceIconModel() },
     onLoadMore: () -> Unit = {},
+    self: SelfCandidateState = SelfCandidateState(),
+    onAcceptSelf: () -> Unit = {},
+    onDismissSelf: () -> Unit = {},
 ) {
     val c = OmTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
@@ -132,6 +144,15 @@ fun PeopleContent(
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().background(c.bgPrimary)) {
             SearchField(query = state.query, onQueryChange = onQueryChange, onSearch = { keyboard?.hide() })
+            // Offered only while the gateway knows of no owner; a confirmation outlives that.
+            if (state.query.isBlank() && (self.savedEmail != null || state.stats?.selfDetected == false)) {
+                SelfCandidateBanner(
+                    state = self,
+                    onAccept = onAcceptSelf,
+                    onDismiss = onDismissSelf,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
 
             when (val people = state.people) {
                 Loadable.Loading -> LoadingView(style = LoadingStyle.People)
@@ -188,7 +209,7 @@ private fun PeopleList(
 
     LazyColumn(Modifier.fillMaxWidth(), state = listState) {
         // Two count buttons jumping to the merge-candidate queue and the
-        // read-only merge-rules viewer; shown above "You" when browsing
+        // merge rules; shown above "You" when browsing
         // (not while searching), once the counts have loaded.
         if (blank && stats != null) {
             item("merge-shortcuts") {

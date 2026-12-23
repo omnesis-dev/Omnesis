@@ -59,6 +59,19 @@ class NotesClientTest {
     }
 
     @Test
+    fun provenance_names_the_combined_note_of_a_day_or_nothing() = runTest {
+        server.enqueue(MockResponse().setBody("""{"documentId":"doc-1","tasks":[]}"""))
+        assertEquals("doc-1", client().provenance("2026-07-13", "Europe/London").documentId)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("/notes/provenance", url.encodedPath)
+        assertEquals("2026-07-13", url.queryParameter("day"))
+        assertEquals("Europe/London", url.queryParameter("timeZone"))
+
+        server.enqueue(MockResponse().setBody("""{"documentId":null}"""))
+        assertNull(client().provenance("2026-07-14", "UTC").documentId)
+    }
+
+    @Test
     fun routeCapturePostsOnlyTextAndDecodesRoute() = runTest {
         server.enqueue(MockResponse().setBody("""{"route":"ask"}"""))
         assertEquals("ask", client().routeCapture("Where is the example document?").route)

@@ -24,10 +24,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CallMerge
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,6 +41,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -60,12 +68,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.dto.MergeDecisionInspection
+import dev.omnesis.android.transport.dto.MergeJudgement
 import dev.omnesis.android.transport.dto.MergeRule
 import dev.omnesis.android.transport.dto.MergeRuleGroup
 import dev.omnesis.android.transport.dto.MergeRulePerson
@@ -78,25 +89,27 @@ import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.PullToRefresh
 
 /**
- * Read-only merge-rules audit — Android counterpart of the iOS `MergeRulesView`
+ * The merges applied to the people graph — Android counterpart of the iOS `MergeRulesView`
  * and a port of the portal's Merge rules tab.
  *
  * Each row is a *merged identity* (the surviving canonical person); expanding it
  * reveals the source aliases that were merged into it — the aliases that
  * triggered each merge. A `User` / `System` segmented filter sits at the top
- * (the per-row trigger badge is gone), alongside a search field. Delete / undo
- * stay in the portal.
+ * alongside a search field. A merge can be undone from its card, or several at
+ * once by ticking them.
  */
 @Composable
 fun MergeRulesScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenPerson: (id: String, name: String?) -> Unit = { _, _ -> },
     vm: MergeRulesViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val paging by vm.paging.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
+    val undo by vm.undo.collectAsStateWithLifecycle()
     MergeRulesContent(
         state = state,
         paging = paging,
@@ -110,8 +123,23 @@ fun MergeRulesScreen(
         onRefresh = vm::load,
         onOpenSettings = onOpenSettings,
         iconFor = vm::iconFor,
+        undo = undo,
+        actions = MergeRulesActions(
+            onOpenPerson = onOpenPerson,
+            onUndo = vm::undo,
+            onDismissError = vm::dismissUndoError,
+            loadDecision = vm::decision,
+        ),
     )
 }
+
+/** What the merge-rules list can do; the defaults do nothing, for previews. */
+data class MergeRulesActions(
+    val onOpenPerson: (id: String, name: String?) -> Unit = { _, _ -> },
+    val onUndo: (List<MergeIdentity>) -> Unit = {},
+    val onDismissError: () -> Unit = {},
+    val loadDecision: suspend (String) -> MergeDecisionInspection = { MergeDecisionInspection() },
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,6 +156,9 @@ fun MergeRulesContent(
     onQueryChange: (String) -> Unit = {},
     onFilterChange: (MergeTriggerFilter) -> Unit = {},
     onLoadMore: () -> Unit = {},
+    undo: MergeUndoState = MergeUndoState(),
+    actions: MergeRulesActions = MergeRulesActions(),
+    initialSelection: Set<String> = emptySet(),
 ) {
     val c = OmTheme.colors
     Scaffold(
@@ -176,6 +207,9 @@ fun MergeRulesContent(
                                 onQueryChange = onQueryChange,
                                 onFilterChange = onFilterChange,
                                 onLoadMore = onLoadMore,
+                                undo = undo,
+                                actions = actions,
+                                initialSelection = initialSelection,
                             )
                         }
                     }
@@ -195,8 +229,15 @@ private fun MergeRulesList(
     onQueryChange: (String) -> Unit,
     onFilterChange: (MergeTriggerFilter) -> Unit,
     onLoadMore: () -> Unit,
+    undo: MergeUndoState,
+    actions: MergeRulesActions,
+    initialSelection: Set<String>,
 ) {
     val collapsed = remember { mutableStateOf(setOf<String>()) }
+    var selectedIds by remember { mutableStateOf(initialSelection) }
+    var confirming by remember { mutableStateOf<List<MergeIdentity>>(emptyList()) }
+    // Only merges still on screen count: one undone or filtered away must not be acted on unseen.
+    val selected = identities.filter { it.id in selectedIds }
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -214,6 +255,21 @@ private fun MergeRulesList(
                 onSelect = { onFilterChange(MergeTriggerFilter.entries[it]) },
             )
         }
+        if (identities.isNotEmpty()) {
+            item("selection") {
+                MergeSelectionBar(
+                    selected = selected.size,
+                    total = identities.size,
+                    busy = undo.busy,
+                    onSelectAll = { selectedIds = identities.map { it.id }.toSet() },
+                    onClear = { selectedIds = emptySet() },
+                    onUndo = { confirming = selected },
+                )
+            }
+        }
+        undo.error?.let { error ->
+            item("undo-error") { MergeUndoError(error, actions.onDismissError) }
+        }
         if (identities.isEmpty()) {
             item("nomatch") { NoMatchRow() }
         } else {
@@ -229,6 +285,11 @@ private fun MergeRulesList(
                         }
                     },
                     iconFor = iconFor,
+                    selected = identity.id in selectedIds,
+                    enabled = !undo.busy,
+                    onSelect = { on -> selectedIds = if (on) selectedIds + identity.id else selectedIds - identity.id },
+                    onUndo = { confirming = listOf(identity) },
+                    actions = actions,
                 )
             }
         }
@@ -239,6 +300,86 @@ private fun MergeRulesList(
                 paging = paging,
                 onLoadMore = onLoadMore,
                 loadAction = "more merge rules",
+            )
+        }
+    }
+
+    if (confirming.isNotEmpty()) {
+        val count = confirming.size
+        MergeConfirmDialog(
+            title = stringResource(R.string.merge_undo_title),
+            body = if (count == 1) stringResource(R.string.merge_undo_one_body)
+            else pluralStringResource(R.plurals.merge_undo_many_body, count, count),
+            confirm = stringResource(R.string.merge_undo),
+            onDismiss = { confirming = emptyList() },
+            onConfirm = {
+                actions.onUndo(confirming)
+                confirming = emptyList()
+            },
+        )
+    }
+}
+
+@Composable
+private fun MergeSelectionBar(
+    selected: Int,
+    total: Int,
+    busy: Boolean,
+    onSelectAll: () -> Unit,
+    onClear: () -> Unit,
+    onUndo: () -> Unit,
+) {
+    val c = OmTheme.colors
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selected > 0) {
+            Text(
+                pluralStringResource(R.plurals.merge_selected_count, selected, selected),
+                fontSize = 12.sp,
+                color = c.textSecondary,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (selected < total) BarAction(stringResource(R.string.merge_select_all), c.accent, !busy, onSelectAll)
+        if (selected > 0) {
+            BarAction(stringResource(R.string.merge_clear), c.textSecondary, !busy, onClear)
+            BarAction(stringResource(R.string.merge_undo), c.danger, !busy, onUndo)
+        }
+    }
+}
+
+@Composable
+private fun BarAction(label: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) color else OmTheme.colors.textMuted)
+    }
+}
+
+@Composable
+private fun MergeUndoError(error: Throwable, onDismiss: () -> Unit) {
+    val c = OmTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(OmRadius.medium))
+            .background(c.danger.copy(alpha = 0.10f))
+            .padding(start = OmSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.merge_undo_failed, peopleActionError(error)),
+            fontSize = 12.sp,
+            color = c.danger,
+            modifier = Modifier.weight(1f).padding(vertical = OmSpacing.sm),
+        )
+        IconButton(onClick = onDismiss) {
+            Icon(
+                Icons.Outlined.Close,
+                contentDescription = stringResource(R.string.people_self_dismiss),
+                tint = c.danger,
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -347,15 +488,19 @@ data class MergeIdentity(
 ) {
     data class Source(
         val ruleId: String,
+        /** Shared by every rule one cluster merge recorded, which are undone together. */
+        val groupId: String?,
         val alias: String,
         val aliasType: String,
         val name: String?,
+        val personId: String?,
         val sourceIds: List<String>,
         /**
          * Why the rule exists — user-entered, or the system tier's
          * (auto-approval / background-agent adjudication) rationale.
          */
         val reason: String?,
+        val judgement: MergeJudgement? = null,
     )
 
     companion object {
@@ -369,11 +514,14 @@ data class MergeIdentity(
             sources = group.sources.map {
                 Source(
                     ruleId = it.ruleId,
+                    groupId = it.groupId,
                     alias = it.alias,
                     aliasType = it.aliasType,
                     name = it.name,
+                    personId = it.personId,
                     sourceIds = it.sourceIds,
                     reason = it.reason,
+                    judgement = it.judgement,
                 )
             },
         )
@@ -419,9 +567,11 @@ data class MergeIdentity(
                     ?: "${winnerSide.aliasType}=${winnerSide.alias}"
                 val source = Source(
                     ruleId = rule.id,
+                    groupId = rule.groupId,
                     alias = loserSide.alias,
                     aliasType = loserSide.aliasType,
                     name = loser?.canonicalName?.ifBlank { null },
+                    personId = loser?.id,
                     sourceIds = loser?.sourceIds.orEmpty(),
                     reason = rule.reason?.ifBlank { null },
                 )
@@ -473,14 +623,20 @@ private fun MergeIdentityCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     iconFor: (String) -> SourceIconModel,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: (Boolean) -> Unit,
+    onUndo: () -> Unit,
+    actions: MergeRulesActions,
 ) {
     val c = OmTheme.colors
+    val selectLabel = stringResource(R.string.merge_select_identity)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(OmRadius.large))
             .background(c.bgSecondary)
-            .border(1.dp, c.border, RoundedCornerShape(OmRadius.large)),
+            .border(1.dp, if (selected) c.accent else c.border, RoundedCornerShape(OmRadius.large)),
     ) {
         // Header
         Row(
@@ -497,6 +653,13 @@ private fun MergeIdentityCard(
                 tint = c.textMuted,
                 modifier = Modifier.size(16.dp),
             )
+            Checkbox(
+                checked = selected,
+                onCheckedChange = onSelect,
+                enabled = enabled,
+                colors = CheckboxDefaults.colors(checkedColor = c.accent, uncheckedColor = c.textMuted),
+                modifier = Modifier.size(40.dp).semantics { contentDescription = selectLabel },
+            )
             PeopleAvatar(name = identity.name, isSelf = false, size = 28.dp)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -507,7 +670,11 @@ private fun MergeIdentityCard(
                         color = if (identity.person == null) c.textSecondary else c.accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clickable(enabled = identity.person != null) {
+                                identity.person?.let { actions.onOpenPerson(it.id, identity.name) }
+                            },
                     )
                     Text(
                         "${identity.sources.size} ${if (identity.sources.size == 1) "rule" else "rules"}",
@@ -533,18 +700,29 @@ private fun MergeIdentityCard(
         if (expanded) {
             identity.sources.forEach { source ->
                 HorizontalDivider(color = c.borderLight)
-                SourceRow(source, iconFor)
+                SourceRow(source, iconFor, actions)
+            }
+            HorizontalDivider(color = c.borderLight)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                BarAction(stringResource(R.string.merge_undo), c.danger, enabled, onUndo)
             }
         }
     }
 }
 
 @Composable
-private fun SourceRow(source: MergeIdentity.Source, iconFor: (String) -> SourceIconModel) {
+private fun SourceRow(
+    source: MergeIdentity.Source,
+    iconFor: (String) -> SourceIconModel,
+    actions: MergeRulesActions,
+) {
     val c = OmTheme.colors
     Row(
         Modifier
             .fillMaxWidth()
+            .clickable(enabled = source.personId != null) {
+                source.personId?.let { actions.onOpenPerson(it, source.name) }
+            }
             .padding(start = OmSpacing.lg, end = OmSpacing.md, top = OmSpacing.sm, bottom = OmSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
@@ -560,7 +738,13 @@ private fun SourceRow(source: MergeIdentity.Source, iconFor: (String) -> SourceI
                 overflow = TextOverflow.Ellipsis,
             )
             source.name?.let {
-                Text(it, fontSize = 10.5.sp, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    it,
+                    fontSize = 11.sp,
+                    color = if (source.personId != null) c.accent else c.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             source.reason?.let {
                 Text(
@@ -577,13 +761,36 @@ private fun SourceRow(source: MergeIdentity.Source, iconFor: (String) -> SourceI
             PersonSourceStrip(sourceIds = ids, iconFor = iconFor, max = 4, size = 13.dp)
         }
     }
+    source.judgement?.let {
+        MergeJudgementCard(
+            judgement = it,
+            loadDecision = actions.loadDecision,
+            modifier = Modifier.padding(start = OmSpacing.xl, end = OmSpacing.md, bottom = OmSpacing.sm),
+        )
+    }
 }
 
 // --- Shared toolbar widgets ------------------------------------------------
 
 /** Search field styled to the portal's `.search-input`. Shared with Candidates. */
 @Composable
-internal fun MergeSearchField(query: String, onQueryChange: (String) -> Unit, placeholder: String) {
+internal fun MergeSearchField(query: String, onQueryChange: (String) -> Unit, placeholder: String) =
+    MergeTextField(query, onQueryChange, placeholder) {
+        Icon(
+            Icons.Outlined.Search,
+            contentDescription = null,
+            tint = OmTheme.colors.textMuted,
+            modifier = Modifier.size(15.dp),
+        )
+    }
+
+@Composable
+internal fun MergeTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    leading: (@Composable () -> Unit)? = null,
+) {
     val c = OmTheme.colors
     Row(
         Modifier
@@ -595,14 +802,14 @@ internal fun MergeSearchField(query: String, onQueryChange: (String) -> Unit, pl
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(15.dp))
+        leading?.invoke()
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) {
+            if (value.isEmpty()) {
                 Text(placeholder, fontSize = 14.sp, color = c.textMuted)
             }
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                value = value,
+                onValueChange = onValueChange,
                 textStyle = TextStyle(color = c.textPrimary, fontSize = 14.sp),
                 cursorBrush = SolidColor(c.accent),
                 singleLine = true,

@@ -62,6 +62,8 @@ data class PersonDetail(
     val interactionScoreRecent: Double? = null,
     val inboundScoreRecent: Double? = null,
     val outboundScoreRecent: Double? = null,
+    val inboundScore: Double? = null,
+    val outboundScore: Double? = null,
     val mergedInto: String? = null,
     val mergedIntoCanonicalName: String? = null,
     val mergedFrom: List<MergedFromPerson>? = null,
