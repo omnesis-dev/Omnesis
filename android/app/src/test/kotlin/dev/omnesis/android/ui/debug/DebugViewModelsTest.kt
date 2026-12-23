@@ -29,6 +29,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -115,7 +116,7 @@ class DebugViewModelsTest {
         assertEquals(503, (failed.error as GatewayException.ServerError).status)
         assertEquals(listOf("SELECT 1"), books.kept[DebugStore.Sqlite]?.recent)
 
-        answers["POST /sql"] = MockResponse().setBody("{}").setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS)
+        answers["POST /sql"] = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
         vm.run()
         assertTrue(vm.state.value.running)
         vm.cancel()
