@@ -9,11 +9,15 @@ import {
   canCheck,
   catalogRole,
   currentChoice,
+  defaultsToAgent,
+  followsAgent,
   listChoices,
   recentChoices,
   selectService,
   servicesFor,
   setupLine,
+  unresolvedReason,
+  USES_AGENT,
   wordsForRole,
   type AiService,
   type ModelChoice,
@@ -25,7 +29,7 @@ import { BUILT_IN, nativeNotes, nativeRuntimes, usesBuiltIn } from "./ai-native.
 import { unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings } from "./ai-settings.js";
-import type { ModelControl, ModelsOverview } from "./ai-schema.js";
+import type { Capability, ModelControl, ModelsOverview } from "./ai-schema.js";
 
 const FILTER_FROM = 8;
 
@@ -68,20 +72,44 @@ export class CapabilityScreen extends Screen {
     const words = wordsForRole(capability);
     const services = servicesFor(this.#role, overview);
     const current = currentChoice(this.#role, services, overview);
+    const follows = followsAgent(capability, overview);
+    const chosen = follows ? undefined : current;
     const selected = selectService(services, this.#service, this.#role, overview);
     return ui.page(
       { title: words.title, subtitle: words.detail, icon: { symbol: words.symbol } },
       this.#work.card(),
-      this.#current(overview, current),
+      this.#current(capability, overview, current),
       this.#recent(overview, services, current),
-      services.length > 0 && this.#picker(services, selected, current),
+      services.length > 0 && this.#picker(services, selected, chosen),
       nativeNotes(this.#app, nativeRuntimes(this.#role, overview), selected?.key),
       this.#more(overview, services.length === 0),
-      overview.assignmentDisplays[this.#role]?.configured &&
-        ui.group(
-          {},
-          ui.row({
-            name: `model-choice-${this.#role}-none`,
+      this.#fallback(capability, overview),
+    );
+  }
+
+  /** What does this work when no model is chosen for it. */
+  #fallback(capability: Capability, overview: ModelsOverview): UiNode | undefined {
+    const agent = defaultsToAgent(capability);
+    const follows = followsAgent(capability, overview);
+    if (!agent && !overview.assignmentDisplays[this.#role]?.configured) return undefined;
+    const row = {
+      name: `model-choice-${this.#role}-none`,
+      busy: this.#work.is("none"),
+      disabled: this.#work.busy && !this.#work.is("none"),
+    };
+    return ui.group(
+      {},
+      agent
+        ? ui.row({
+            ...row,
+            title: "Use Agent model",
+            subtitle: "Follows changes to the model you choose for answers.",
+            icon: { symbol: "answer" },
+            selected: follows,
+            ...(follows ? {} : { onActivate: () => void this.#useAgent() }),
+          })
+        : ui.row({
+            ...row,
             title: "Don’t use a model for this",
             subtitle:
               this.#role === "agent"
@@ -89,19 +117,32 @@ export class CapabilityScreen extends Screen {
                 : "This work is skipped.",
             icon: { symbol: "off" },
             selected: false,
-            busy: this.#work.is("none"),
-            disabled: this.#work.busy && !this.#work.is("none"),
             onActivate: () => this.#useNone(),
           }),
-        ),
     );
   }
 
   // What is in use
 
-  #current(overview: ModelsOverview, current: ModelChoice | undefined): Children {
+  #current(
+    capability: Capability,
+    overview: ModelsOverview,
+    current: ModelChoice | undefined,
+  ): Children {
     const display = overview.assignmentDisplays[this.#role];
-    if (!display?.configured) return this.#setup(overview);
+    const follows = followsAgent(capability, overview);
+    const reason = unresolvedReason(capability, overview);
+    if (reason !== undefined) {
+      return ui.statusCard({
+        name: `model-current-${this.#role}`,
+        kind: "attention",
+        title: follows
+          ? "The Agent model can’t do this work"
+          : "The chosen model can’t do this work",
+        message: reason,
+      });
+    }
+    if (!display?.configured) return this.#setup(overview, follows);
     const native = usesBuiltIn(this.#role, overview);
     const checkable = current && canCheck(this.#role, current.service, overview);
     return ui.group(
@@ -109,7 +150,9 @@ export class CapabilityScreen extends Screen {
       ui.row({
         name: `model-current-${this.#role}`,
         title: plainName(display.modelName) || providerName(display.providerLabel),
-        subtitle: native ? BUILT_IN : providerName(display.providerLabel),
+        subtitle: [native ? BUILT_IN : providerName(display.providerLabel), follows && USES_AGENT]
+          .filter(Boolean)
+          .join(" · "),
         icon: this.#ai.icon(display.providerId),
         ...(display.available
           ? this.#answered
@@ -148,12 +191,18 @@ export class CapabilityScreen extends Screen {
     );
   }
 
-  #setup(overview: ModelsOverview): UiNode | undefined {
+  #setup(overview: ModelsOverview, follows: boolean): UiNode | undefined {
     const setup = setupLine(this.#role, overview, (value) => this.#app.formats.bytes(value));
-    if (!setup) return undefined;
+    const hint = follows && "Choose a model for answers, or select one here for this work.";
+    if (!setup && !hint) return undefined;
     const name = `model-setup-${this.#role}`;
-    return setup.state === "off"
-      ? ui.statusCard({ name, kind: "off", title: "Not set up", message: setup.text })
+    return !setup || setup.state === "off"
+      ? ui.statusCard({
+          name,
+          kind: "off",
+          title: "Not set up",
+          message: [setup?.text, hint].filter(Boolean).join(" "),
+        })
       : ui.statusCard({
           name,
           kind: setup.state === "failed" ? "attention" : "working",
@@ -601,6 +650,16 @@ export class CapabilityScreen extends Screen {
         else this.#work.fail(`${choice.name} answered, but it can’t do this work.`);
       },
     );
+  }
+
+  async #useAgent(): Promise<void> {
+    const agreed = await this.#app.nav.confirm({
+      name: `model-default-confirm-${this.#role}`,
+      title: "Use the Agent model for this work?",
+      message: "The model you choose for answers also receives what this work needs.",
+      action: "Use Agent Model",
+    });
+    if (agreed) this.#useNone();
   }
 
   #useNone(): void {

@@ -398,7 +398,7 @@ export class RestoreScreen extends Screen {
         .map(([role, model]) =>
           ui.row({
             title: roleTitle(role),
-            value: model ?? "Not used",
+            value: model ?? "No model chosen",
           }),
         ),
       rules.slice(0, MAX_RULES).map((rule) =>

@@ -3,7 +3,15 @@
 
 import { notResponding, plainName, providerName } from "../../library/model-names.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { aiServices, capabilities, setupLine, wordsForRole } from "./ai-choices.js";
+import {
+  aiServices,
+  capabilities,
+  followsAgent,
+  setupLine,
+  unresolvedReason,
+  USES_AGENT,
+  wordsForRole,
+} from "./ai-choices.js";
 import { CapabilityScreen } from "./ai-capability.js";
 import { AiServicesScreen, openService } from "./ai-services.js";
 import { BUILT_IN, usesBuiltIn } from "./ai-native.js";
@@ -88,15 +96,18 @@ export class AiPanel extends Panel {
     const display = overview.assignmentDisplays[capability.role];
     const native = usesBuiltIn(capability.role, overview);
     const setup = setupLine(capability.role, overview, (value) => this.#app.formats.bytes(value));
+    const unresolved = unresolvedReason(capability, overview) !== undefined;
+    const follows = display?.configured === true && followsAgent(capability, overview);
     return ui.row({
       name: `model-capability-${capability.role}`,
       title: words.title,
-      subtitle: words.detail,
+      subtitle: follows ? USES_AGENT : words.detail,
       icon: display?.configured ? this.#ai.icon(display.providerId) : { symbol: words.symbol },
       value:
         this.#using(display, native) ??
-        (setup && setup.state !== "off" ? "Setting up…" : "Not set up"),
+        (unresolved ? undefined : setup && setup.state !== "off" ? "Setting up…" : "Not set up"),
       trailing: Boolean(display?.confidential) && privateMark(),
+      ...(unresolved ? { status: { kind: "attention" as const, label: "Unavailable" } } : {}),
       ...(display?.configured && !display.available
         ? {
             status: this.#ai.starting(capability.role)

@@ -204,6 +204,109 @@ describe("choosing a model", () => {
     expect(patches()).toEqual([{ inference: { assignments: { agent: null } } }]);
   });
 
+  describe("for work the Agent model does by default", () => {
+    const reviewing = (
+      assignment: string | null,
+      resolved: object = {},
+    ): Record<string, unknown> => {
+      const models = answeringModels() as Record<string, any>;
+      const agent = models.inference.assignments.agent;
+      models.inference.backends.acme.modelRoles["acme-large"] = ["agent", "privacy-reviewer"];
+      return {
+        ...models,
+        capabilities: [
+          ...models.capabilities,
+          {
+            role: "privacy-reviewer",
+            title: "Privacy reviewer",
+            description: "",
+            fallbackRole: "agent",
+          },
+        ],
+        inference: {
+          ...models.inference,
+          assignments: { agent, "privacy-reviewer": { ...agent, ...resolved } },
+        },
+        assignmentDisplays: {
+          ...models.assignmentDisplays,
+          ...("kind" in resolved
+            ? {}
+            : { "privacy-reviewer": display("acme", "Acme AI", "acme-large") }),
+        },
+        modelSettings: { "privacy-reviewer": { assignment, values: {} } },
+      };
+    };
+
+    it("says that it follows, and lets the owner choose the same model for good", async () => {
+      withModels(reviewing(null));
+      const { ui } = await tests.open("ai");
+      expect(ui.get("model-capability-privacy-reviewer").props).toMatchObject({
+        subtitle: "Uses the Agent model",
+        value: "acme-large · Acme AI",
+      });
+      await ui.act("model-capability-privacy-reviewer");
+      expect(ui.get("model-current-privacy-reviewer").props.subtitle).toBe(
+        "Acme AI · Uses the Agent model",
+      );
+      const follow = ui.get("model-choice-privacy-reviewer-none").props;
+      expect(follow.title).toContain("Agent model");
+      expect(follow.selected).toBe(true);
+      expect(ui.get("model-choice-privacy-reviewer-acme/acme-large").props.selected).toBe(false);
+    });
+
+    it("returns to it only once the owner agrees who receives the information", async () => {
+      withModels(reviewing("acme/acme-large"));
+      const { ui } = await tests.open("ai");
+      expect(ui.get("model-capability-privacy-reviewer").props.subtitle).not.toContain(
+        "Agent model",
+      );
+      await ui.act("model-capability-privacy-reviewer");
+      expect(ui.get("model-choice-privacy-reviewer-acme/acme-large").props.selected).toBe(true);
+      await ui.act("model-choice-privacy-reviewer-none");
+      await ui.act("model-default-confirm-privacy-reviewer", "choose", "cancel");
+      expect(patches()).toEqual([]);
+      await ui.act("model-choice-privacy-reviewer-none");
+      await ui.act("model-default-confirm-privacy-reviewer", "choose", "confirm");
+      expect(patches()).toEqual([{ inference: { assignments: { "privacy-reviewer": null } } }]);
+    });
+
+    it("says why the model can’t do it, and offers to return from one chosen for it", async () => {
+      withModels(reviewing("gone/model", { kind: "unresolved", reason: "Unknown service: gone" }));
+      const { ui } = await tests.open("ai");
+      expect(ui.get("model-capability-privacy-reviewer").props.status).toEqual({
+        kind: "attention",
+        label: "Unavailable",
+      });
+      await ui.act("model-capability-privacy-reviewer");
+      expect(ui.get("model-current-privacy-reviewer").props).toMatchObject({
+        title: "The chosen model can’t do this work",
+        message: "Unknown service: gone",
+      });
+      expect(ui.get("model-choice-privacy-reviewer-none").props.selected).toBe(false);
+    });
+
+    it("points to the model for answers when none is set up", async () => {
+      withModels(reviewing(null, { kind: "disabled" }));
+      const { ui } = await tests.open("ai");
+      expect(ui.get("model-capability-privacy-reviewer").props.value).toBe("Not set up");
+      await ui.act("model-capability-privacy-reviewer");
+      expect(ui.get("model-setup-privacy-reviewer").props.message).toContain(
+        "Choose a model for answers",
+      );
+    });
+
+    it("leaves out services that can’t judge a watch", async () => {
+      const models = reviewing(null) as Record<string, any>;
+      models.capabilities[models.capabilities.length - 1].role = "watch-judge";
+      models.inference.backends.acme.protocol = "responses";
+      withModels(models);
+      const { ui } = await tests.open("ai");
+      await ui.act("model-capability-watch-judge");
+      expect(ui.find("model-backend-watch-judge-acme")).toBeUndefined();
+      expect(ui.get("model-choices-empty-watch-judge")).toBeDefined();
+    });
+  });
+
   it("downloads a private model with its progress, and can stop", async () => {
     const now = withModels(modelsAnswer());
     tests.library

@@ -21,6 +21,7 @@ const backend = z.looseObject({
   modelRoles: roles,
   verdicts: z.array(verdict).nullish(),
   preset: z.string().nullish(),
+  protocol: z.string().nullish(),
   confidential: z.looseObject({ state: z.string() }).nullish(),
 });
 export type Backend = z.infer<typeof backend>;
@@ -113,6 +114,8 @@ const capability = z.looseObject({
   title: z.string(),
   description: z.string(),
   backendFamily: z.string().nullish(),
+  /** The work whose model does this one too, until the owner chooses another. */
+  fallbackRole: z.string().nullish(),
 });
 export type Capability = z.infer<typeof capability>;
 
@@ -169,7 +172,14 @@ export const modelsOverview = z.looseObject({
     )
     .default({}),
   modelSettings: z
-    .record(z.string(), z.looseObject({ values: z.record(z.string(), z.unknown()).nullish() }))
+    .record(
+      z.string(),
+      z.looseObject({
+        /** The model the owner chose for this work itself. */
+        assignment: z.string().nullish(),
+        values: z.record(z.string(), z.unknown()).nullish(),
+      }),
+    )
     .nullish(),
   recentModels: z.record(z.string(), z.array(recentModel)).default({}),
   localSetup: z.record(z.string(), localSetup).default({}),

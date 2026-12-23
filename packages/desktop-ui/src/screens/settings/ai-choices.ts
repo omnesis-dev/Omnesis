@@ -132,6 +132,28 @@ export const wordsForRole = (capability: Capability): RoleWords =>
 export const roleTitle = (role: string): string =>
   roleWords[role]?.title ?? `Model for ${role.replaceAll("-", " ")}`;
 
+export const USES_AGENT = "Uses the Agent model";
+
+/** Whether the model for answers does this work until the owner chooses one for it. */
+export const defaultsToAgent = ({ role, fallbackRole }: Capability): boolean =>
+  // Libraries that don't name the default yet have it for this work alone.
+  fallbackRole === "agent" || (fallbackRole == null && role === "watch-compiler");
+
+/** The model in use can be the same one chosen for this work itself, so the saved choice decides. */
+export const followsAgent = (capability: Capability, overview: ModelsOverview): boolean =>
+  defaultsToAgent(capability) && overview.modelSettings?.[capability.role]?.assignment === null;
+
+/** Why the model meant for this work can't do it, when the library knows. */
+export function unresolvedReason(
+  capability: Capability,
+  overview: ModelsOverview,
+): string | undefined {
+  const assignment = overview.inference.assignments[capability.role];
+  return defaultsToAgent(capability) && assignment?.kind === "unresolved"
+    ? (assignment.reason ?? undefined)
+    : undefined;
+}
+
 /** The kinds of work the owner can choose a model for, answers first. */
 export function capabilities(overview: ModelsOverview): Capability[] {
   const shown = overview.capabilities.filter((capability) => !capability.backendFamily);
@@ -289,6 +311,8 @@ export function servicesFor(role: string, overview: ModelsOverview): ModelServic
   }
   const http = Object.entries(inference.backends)
     .filter(([, backend]) => backend.type === "http" && backend.url)
+    // The library can't ask such a service for the short verdicts this work needs.
+    .filter(([, backend]) => role !== "watch-judge" || backend.protocol !== "responses")
     .map(([key, backend]) => httpService(key, backend, role, overview))
     .filter((service) => role !== "speech-to-speech" || service.choices.length > 0)
     .sort((a, b) => byName(a.name, b.name));
