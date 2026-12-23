@@ -126,9 +126,24 @@ class PairDeviceLogicTest {
 
     @Test
     fun `agent pair kind is offered without experimental mode`() {
+        assertEquals(listOf("collector", "cli", "portal", "ios", "android", "agent", "browser"), pairKinds(ownerActions = false))
+    }
+
+    @Test
+    fun `an integration is offered where the gateway takes its level from the phone`() {
+        assertEquals(listOf("collector", "cli", "portal", "ios", "android", "agent", "integration", "browser"), pairKinds(ownerActions = true))
+        assertFalse(DevicePairingRequest("integration", name = "  ").ready)
+        assertEquals("Desk bridge", DevicePairingRequest("integration", name = " Desk bridge ").integrationName)
+        assertEquals(null, DevicePairingRequest("cli", name = "Desk bridge").integrationName)
+    }
+
+    @Test
+    fun `an integration redeems its code with the CLI or a request`() {
+        val (cli, http) = integrationRedeemCommands("https://gateway.example:7600/", "FICTION-2486")
+        assertEquals("omnesis devices redeem FICTION-2486 --gateway-url https://gateway.example:7600 --save ~/.config/omnesis/integration.token", cli)
         assertEquals(
-            listOf("collector", "cli", "portal", "ios", "android", "agent", "browser"),
-            PAIR_KINDS,
+            "curl -X POST https://gateway.example:7600/devices/pair \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"pairingCode\":\"FICTION-2486\",\"kind\":\"integration\"}'",
+            http,
         )
     }
 

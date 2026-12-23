@@ -52,7 +52,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.withStyle
+import dev.omnesis.android.R
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -92,7 +94,7 @@ fun PairDeviceContent(
     qrError: String?,
     submitting: Boolean,
     error: String?,
-    onPair: (kind: String) -> Unit,
+    onPair: (DevicePairingRequest) -> Unit,
     repairTarget: DeviceRecord? = null,
     /** The gateway's addresses for the device the code is for; null while it is being asked. */
     addressPlan: PairingAddressPlan? = null,
@@ -101,6 +103,13 @@ fun PairDeviceContent(
     onSelectAddress: (String) -> Unit = {},
     /** Opens both disclosures from the start, for a render that shows everything. */
     expanded: Boolean = false,
+    /** Given where this phone may put an integration on an access level, which its code is made with. */
+    integrationAccess: IntegrationAccess? = null,
+    /** The address this phone reaches the gateway at, for an integration's commands. */
+    gatewayUrl: String? = null,
+    /** The access level an integration answers under once it redeems the code. */
+    levelName: String? = null,
+    initialRequest: DevicePairingRequest = DevicePairingRequest("ios"),
 ) {
     if (pending != null) {
         PairingResultContent(
@@ -114,6 +123,8 @@ fun PairDeviceContent(
             selectedUrl = selectedUrl,
             onSelectAddress = onSelectAddress,
             expanded = expanded,
+            gatewayUrl = gatewayUrl,
+            levelName = levelName,
         )
     } else {
         if (repairTarget != null) {
@@ -121,12 +132,14 @@ fun PairDeviceContent(
                 device = repairTarget,
                 submitting = submitting,
                 error = error,
-                onRepair = { onPair(repairTarget.kind) },
+                onRepair = { onPair(DevicePairingRequest(repairTarget.kind)) },
             )
         } else PairDeviceForm(
             submitting = submitting,
             error = error,
             onPair = onPair,
+            integrationAccess = integrationAccess,
+            initialRequest = initialRequest,
         )
     }
 }
@@ -149,7 +162,8 @@ internal fun RepairDeviceForm(
             color = c.textPrimary,
         )
         Text(
-            "This code is bound to ${device.name}. Re-pairing keeps its device identity, " +
+            if (device.kind == INTEGRATION_KIND) stringResource(R.string.access_pair_repair, device.name)
+            else "This code is bound to ${device.name}. Re-pairing keeps its device identity, " +
                 "sources, memberships, cursors, and existing data.",
             fontSize = 13.sp,
             color = c.textSecondary,
@@ -171,12 +185,11 @@ internal fun RepairDeviceForm(
 }
 
 /**
- * Kinds the app offers to pair: the portal's list, less `integration` — an
- * integration's access level is chosen with its code, which only a portal
- * session may do.
+ * Kinds the app offers to pair: the portal's list. An integration's access level is chosen with its
+ * code, so it is offered where the gateway takes the owner's decisions from this phone.
  */
-internal val PAIR_KINDS: List<String> =
-    listOf("collector", "cli", "portal", "ios", "android", "agent", "browser")
+internal fun pairKinds(ownerActions: Boolean): List<String> =
+    listOf("collector", "cli", "portal", "ios", "android", "agent") + listOfNotNull(INTEGRATION_KIND.takeIf { ownerActions }) + "browser"
 
 internal fun agentConnectCommands(gatewayUrl: String?, pairingCode: String): List<String> {
     val gateway = gatewayUrl?.trim()?.trimEnd('/')?.takeIf(String::isNotEmpty) ?: "<gateway-url>"
@@ -189,10 +202,12 @@ internal fun agentConnectCommands(gatewayUrl: String?, pairingCode: String): Lis
 internal fun PairDeviceForm(
     submitting: Boolean,
     error: String?,
-    onPair: (kind: String) -> Unit,
+    onPair: (DevicePairingRequest) -> Unit,
+    integrationAccess: IntegrationAccess? = null,
+    initialRequest: DevicePairingRequest = DevicePairingRequest("ios"),
 ) {
     val c = OmTheme.colors
-    var kind by remember { mutableStateOf("ios") }
+    var request by remember { mutableStateOf(initialRequest) }
 
     Column(
         Modifier
@@ -210,18 +225,19 @@ internal fun PairDeviceForm(
 
         Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
             Text("Kind", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textSecondary)
-            KindDropdown(kind = kind, enabled = !submitting, kinds = PAIR_KINDS) {
-                kind = it
+            KindDropdown(kind = request.kind, enabled = !submitting, kinds = pairKinds(ownerActions = integrationAccess != null)) {
+                request = request.copy(kind = it)
             }
         }
+        if (request.kind == INTEGRATION_KIND) IntegrationPairFields(request, integrationAccess?.overview, enabled = !submitting) { request = it }
 
         if (error != null) {
             Text(error, fontSize = 12.sp, color = c.danger)
         }
 
         Button(
-            onClick = { onPair(kind) },
-            enabled = !submitting,
+            onClick = { onPair(request) },
+            enabled = !submitting && request.ready,
             modifier = Modifier.fillMaxWidth().height(48.dp),
             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White),
         ) {
@@ -283,6 +299,8 @@ private fun PairingResultContent(
     selectedUrl: String?,
     onSelectAddress: (String) -> Unit,
     expanded: Boolean,
+    gatewayUrl: String?,
+    levelName: String?,
 ) {
     val c = OmTheme.colors
     Column(
@@ -316,6 +334,8 @@ private fun PairingResultContent(
 
         if (pairingChoosesAddress(kind)) {
             PairAddressed(pending.pairingCode, kind, addressPlan, planError, selectedUrl, qrPayload, qrError, onSelectAddress, repairTarget, expanded)
+        } else if (kind == INTEGRATION_KIND && gatewayUrl != null) {
+            IntegrationRedeemSteps(gatewayUrl, pending.pairingCode, levelName, repaired = repairTarget != null)
         } else {
             CodeInstructions(kind, gatewayUrl = null, pending.pairingCode, repairTarget)
         }

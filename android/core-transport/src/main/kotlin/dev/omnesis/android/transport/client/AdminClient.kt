@@ -122,6 +122,7 @@ import dev.omnesis.android.transport.dto.SubscriptionTaskConfirmation
 import dev.omnesis.android.transport.dto.VerifyBackendBody
 import dev.omnesis.android.transport.http.putJsonSegments
 import dev.omnesis.android.transport.http.GatewayHttp
+import dev.omnesis.android.transport.http.decodeBody
 import dev.omnesis.android.transport.http.delete
 import dev.omnesis.android.transport.http.deleteJson
 import dev.omnesis.android.transport.http.deleteSegments
@@ -164,6 +165,9 @@ import kotlinx.serialization.json.put
  * actions. Mirrors the iOS `AdminClient` routes/shapes exactly.
  */
 class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, CloudRelayManaging, TailscaleJoinApproving {
+    /** The agents connected to the gateway and the hosts some of them call for. */
+    val connections = AccessConnectionsClient(http)
+
     override suspend fun tailscaleJoinRequests(): List<TailscaleJoinRequest> =
         http.getPrivateJson<TailscaleJoinRequests>(listOf("admin", "tailscale", "join-requests")).requests
 
@@ -418,12 +422,22 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
      * `POST /admin/devices/pair` — mint a one-time pairing code (~10-min TTL)
      * carrying the kind's canonical scopes. The new device exchanges it for a
      * real token via the public `POST /devices/pair`. Returns the code + its expiry.
+     * [confirm] runs the owner's passkey confirmation when the gateway asks for it.
      */
-    suspend fun createPairing(kind: String, repairDeviceId: String? = null): PendingPairing =
-        http.postJson<CreatePairingBody, PendingPairing>(
-            "admin/devices/pair",
-            CreatePairingBody(kind = kind, repairDeviceId = repairDeviceId),
-        )
+    suspend fun createPairing(
+        kind: String,
+        repairDeviceId: String? = null,
+        name: String? = null,
+        accessLevelId: String? = null,
+        confirm: StepUpConfirm? = null,
+    ): PendingPairing {
+        val body = CreatePairingBody(kind, repairDeviceId, name, accessLevelId)
+        if (confirm == null) return http.postJson("admin/devices/pair", body)
+        val request = http.newRequest(http.urlFor("admin/devices/pair"))
+            .post(OmnesisJson.encodeToString(CreatePairingBody.serializer(), body).toRequestBody(JSON_MEDIA))
+            .build()
+        return decodeBody(GatewayStepUp(http, confirm).send(request))
+    }
 
     /**
      * `POST /admin/devices/pair-qr` — encode the pairing payload server-side so

@@ -847,7 +847,17 @@ fun HomeScaffold(
             composable(ACCESS_HOME_ROUTE) {
                 dev.omnesis.android.ui.access.AccessHomeScreen(
                     onClose = { nav.returnToSettings() },
-                    onConnect = { openSettingsChild(ACCESS_AUTHORIZATION_ROUTE) },
+                    // Pushed over Access, so that closing the request returns to the page that opened it.
+                    onReview = { requestId ->
+                        nav.navigate(
+                            accessAuthorizationRoute(
+                                code = null,
+                                nonce = System.nanoTime(),
+                                pairing = vm.accessAuthorizationPairing(),
+                                requestId = requestId,
+                            ),
+                        ) { launchSingleTop = true }
+                    },
                 )
             }
             composable(POLICIES_ROUTE) {
