@@ -24,8 +24,17 @@ function isInterruption(text: string): boolean {
   );
 }
 
+/**
+ * Whether an error text is the lost sign-in that an older collector reports as a plain error, with
+ * a command to run. It only says that a sign-in is missing: which source and device to sign in
+ * comes from the report, never from the text.
+ */
+const asksForSignIn = (text: string): boolean =>
+  /Run 'omnesis sources reauth [^'\s:]+:[^'\r\n]+'/.test(text);
+
 /** An error in words an owner can use. Some devices report the text of their network library. */
 export function spokenError(text: string): string {
+  if (asksForSignIn(text)) return "Sign in again to resume collection.";
   if (isInterruption(text)) {
     return "The device couldn’t connect. Check its network. Omnesis tries again by itself.";
   }
@@ -43,7 +52,9 @@ export function needsAccess(health: MemberHealth): boolean {
   );
 }
 
-export const needsSignIn = (health: MemberHealth): boolean => health.state === "needs-auth";
+export const needsSignIn = (health: MemberHealth): boolean =>
+  health.state === "needs-auth" ||
+  (health.state === "error" && asksForSignIn(health.errorMessage ?? ""));
 const signInExpires = (health: MemberHealth): boolean => health.state === "auth-expiring";
 
 export function waitsForConnection(health: MemberHealth, now = Date.now()): boolean {

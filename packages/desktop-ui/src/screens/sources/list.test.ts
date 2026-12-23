@@ -220,6 +220,24 @@ describe("a source that needs its owner", () => {
     expect(ui.page.props.title).toBe("Sign in to Calendar again");
   });
 
+  it("takes the lost sign-in an older collector reports as an error for what it is", async () => {
+    const report = (command: string) => [
+      {
+        sourceId: "mail:local",
+        state: "error",
+        errorMessage: `Unlinked. Run 'omnesis sources ${command} other:account' to reconnect.`,
+      },
+    ];
+    library.sources = [source("mail")];
+    library.health = report("reauth");
+    await open();
+    expect(ui.get(`source-reauth-mail:local-${HERE}`)).toBeDefined();
+    expect(ui.text()).not.toContain("omnesis sources");
+    library.health = report("resync");
+    await open();
+    expect(ui.find(`source-reauth-mail:local-${HERE}`)).toBeUndefined();
+  });
+
   it("offers to reconnect a computer once, whatever each of its sources reports", async () => {
     library.sources = [
       source("mail", { deviceId: THERE }),

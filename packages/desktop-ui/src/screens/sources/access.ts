@@ -173,11 +173,20 @@ export class AccessCheck extends Model {
         return ui.statusCard({
           name: "collection-access-unavailable",
           kind: "info",
-          title: "Can’t check access right now",
+          title: `Can’t check access to ${name}`,
           message: this.#local
-            ? "Omnesis keeps checking."
+            ? `Omnesis keeps checking access on ${where}.`
             : `Make sure ${where} is on and awake. Omnesis keeps checking.`,
-          actions: this.#tryButton(),
+          actions: [
+            this.#local &&
+              ui.button({
+                name: "collection-access-retry",
+                title: "Check again",
+                style: "suggested",
+                onActivate: () => this.#check(true),
+              }),
+            this.#tryButton("normal"),
+          ],
         });
       case "unsupported":
         return ui.statusCard({
@@ -201,13 +210,13 @@ export class AccessCheck extends Model {
     );
   }
 
-  #tryButton(): UiNode | false {
+  #tryButton(style: "suggested" | "normal" = "suggested"): UiNode | false {
     return (
       this.#mayTry() &&
       ui.button({
         name: "collection-access-try",
         title: "Continue anyway",
-        style: "suggested",
+        style,
         onActivate: () => {
           this.#tried = true;
           this.changed();

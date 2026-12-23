@@ -277,6 +277,46 @@ describe("a source on a computer", () => {
     await pass(ui, 10_000);
     expect(ui.page.props.title).toBe("Notes is connected");
   });
+
+  it("names a source on this computer that cannot be checked, and checks again when asked", async () => {
+    let answers = false;
+    library.kinds = [kind("notes", "Notes", { permissionRequirements: [{}] })];
+    library.on("POST", "/admin/sources/permissions", () => {
+      if (!answers) throw refusal(502);
+      return {
+        status: "readable",
+        requirements: [{ kind: "full-disk", summary: "Read the notes database", blocking: true }],
+      };
+    });
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.get("collection-access-unavailable").props).toMatchObject({
+      title: "Can’t check access to Notes",
+      message: "Omnesis keeps checking access on this computer.",
+    });
+    answers = true;
+    await ui.act("collection-access-retry");
+    expect(ui.page.props.title).toBe("Notes is connected");
+  });
+
+  it("asks to wake another computer that cannot be checked", async () => {
+    library.devices = [computer(HERE, "Desk"), computer(THERE, "Studio")];
+    library.kinds = [
+      kind("notes", "Notes", {
+        permissionRequirements: [{}],
+        devices: [{ id: THERE, name: "Studio" }],
+      }),
+    ];
+    library.on("POST", "/admin/sources/permissions", () => {
+      throw refusal(502);
+    });
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.get("collection-access-unavailable").props.message).toBe(
+      "Make sure Studio is on and awake. Omnesis keeps checking.",
+    );
+    expect(ui.find("collection-access-retry")).toBeUndefined();
+  });
 });
 
 describe("a source with accounts", () => {
