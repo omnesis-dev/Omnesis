@@ -7,12 +7,13 @@ import Foundation
 // screens can do without are optional, so a gateway that says more or less than this app knows
 // still decodes.
 
-/// `GET /admin/instructions`: the owner's OMNESIS.md. `updatedAt` identifies the version read.
+/// `GET /admin/instructions`: the owner's OMNESIS.md. `updatedAt` identifies the version read,
+/// in epoch milliseconds.
 public struct StandingInstructions: Decodable, Equatable, Sendable {
     public var exists: Bool
     public var content: String?
     public var bytes: Int?
-    public var updatedAt: String?
+    public var updatedAt: Double?
     public var truncated: Bool?
     /// Why the content is not served: `too-large`, or anything else for a file that cannot be read.
     public var problem: String?

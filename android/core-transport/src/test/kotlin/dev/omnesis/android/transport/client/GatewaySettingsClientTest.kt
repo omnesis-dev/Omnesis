@@ -38,7 +38,7 @@ class GatewaySettingsClientTest {
 
     @Test fun each_change_sends_what_its_route_takes() = runTest {
         val storage = """{"pressure":{"state":"normal"}}"""
-        gateway.on("PUT /admin/instructions", reply("""{"exists":true,"content":"Hi","updatedAt":"b"}"""))
+        gateway.on("PUT /admin/instructions", reply("""{"exists":true,"content":"Hi","updatedAt":1772442000000.25}"""))
         gateway.on("DELETE /admin/instructions", reply("""{"exists":false}"""))
         gateway.on("PATCH /admin/storage/policy", reply(storage))
         gateway.on("PATCH /admin/storage/retention", reply(storage))
@@ -51,12 +51,12 @@ class GatewaySettingsClientTest {
         gateway.on("PATCH /admin/remote-access", reply("{}"))
         gateway.on("PATCH /admin/tailscale/settings", reply("""{"enabled":true}"""))
 
-        client.saveStandingInstructions("Hi", "a")
-        assertEquals("""PUT /admin/instructions {"content":"Hi","expectedUpdatedAt":"a"}""", gateway.last)
+        client.saveStandingInstructions("Hi", 1_772_442_000_000.5)
+        assertEquals("""PUT /admin/instructions {"content":"Hi","expectedUpdatedAt":1.7724420000005E12}""", gateway.last)
         client.saveStandingInstructions("Hi", null)
         assertEquals("""PUT /admin/instructions {"content":"Hi","expectedUpdatedAt":null}""", gateway.last)
-        client.deleteStandingInstructions("b")
-        assertEquals("""DELETE /admin/instructions {"expectedUpdatedAt":"b"}""", gateway.last)
+        client.deleteStandingInstructions(1_772_442_000_000.25)
+        assertEquals("""DELETE /admin/instructions {"expectedUpdatedAt":1.77244200000025E12}""", gateway.last)
         client.setStorageLimit(null)
         assertEquals("""PATCH /admin/storage/policy {"maxBytes":null}""", gateway.last)
         client.setStorageRetention("notes:local", 30)

@@ -12,12 +12,12 @@ import kotlinx.serialization.json.JsonObject
 // screens can do without are optional, so a gateway that says more or less than this app knows
 // still decodes. Mirrors the iOS `GatewaySettingsWire`.
 
-/** `GET /admin/instructions`: the owner's OMNESIS.md. [updatedAt] identifies the version read. */
+/** `GET /admin/instructions`: the owner's OMNESIS.md. [updatedAt] identifies the version read, in epoch milliseconds. */
 @Serializable
 data class StandingInstructions(
     val exists: Boolean = false,
     val content: String? = null,
-    val updatedAt: String? = null,
+    val updatedAt: Double? = null,
     /** Why the content is not served: `too-large`, or anything else for a file that cannot be read. */
     val problem: String? = null,
     val maxBytes: Int? = null,

@@ -81,10 +81,10 @@ class GatewaySettingsClient(private val http: GatewayHttp) {
      * [expectedUpdatedAt] is the version this edit started from; null says "there was no file".
      * A version changed elsewhere answers 409 and writes nothing.
      */
-    suspend fun saveStandingInstructions(content: String, expectedUpdatedAt: String?): StandingInstructions =
+    suspend fun saveStandingInstructions(content: String, expectedUpdatedAt: Double?): StandingInstructions =
         call("PUT", "admin/instructions", body { put("content", content); put("expectedUpdatedAt", expectedUpdatedAt) })
 
-    suspend fun deleteStandingInstructions(expectedUpdatedAt: String?): StandingInstructions =
+    suspend fun deleteStandingInstructions(expectedUpdatedAt: Double?): StandingInstructions =
         call("DELETE", "admin/instructions", body { put("expectedUpdatedAt", expectedUpdatedAt) })
 
     // Storage

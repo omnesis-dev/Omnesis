@@ -35,16 +35,16 @@ extension AdminClient {
 
     /// `expectedUpdatedAt` is the version this edit started from; nil says "there was no file".
     /// A version changed elsewhere answers 409 and writes nothing.
-    public func saveStandingInstructions(_ content: String, expectedUpdatedAt: String?) async throws -> StandingInstructions {
+    public func saveStandingInstructions(_ content: String, expectedUpdatedAt: Double?) async throws -> StandingInstructions {
         try await settingsRequest("PUT", "/admin/instructions", body: .object([
             "content": .string(content),
-            "expectedUpdatedAt": .optional(expectedUpdatedAt),
+            "expectedUpdatedAt": expectedUpdatedAt.map { .double($0) } ?? .null,
         ]))
     }
 
-    public func deleteStandingInstructions(expectedUpdatedAt: String?) async throws -> StandingInstructions {
+    public func deleteStandingInstructions(expectedUpdatedAt: Double?) async throws -> StandingInstructions {
         try await settingsRequest("DELETE", "/admin/instructions", body: .object([
-            "expectedUpdatedAt": .optional(expectedUpdatedAt),
+            "expectedUpdatedAt": expectedUpdatedAt.map { .double($0) } ?? .null,
         ]))
     }
 
