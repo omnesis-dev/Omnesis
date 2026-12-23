@@ -2247,7 +2247,10 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           Maintenance follows repair batches; Discovery shows coverage, the budget and historical
           admission controls; Confidence &amp; feedback compares stated confidence with observed
           outcomes; Behavioral notes shows the agent-notes file. <strong>Debug → Jobs</strong> shows
-          when each scheduled task last ran. The same data is available from the CLI:
+          when each scheduled task last ran. The iPhone and Android apps have the same views under
+          <strong>Settings → Debug → Brain</strong>, including starting, pausing and resuming the
+          reading of your history, and a page for each task with its observations, scheduled checks
+          and ledger. The same data is available from the CLI:
         </p>
         <div class="table-wrap">
           <table>
@@ -4058,7 +4061,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           stateful node is holding per key and every armed timer, and lights up the path an event
           took, including the times the watch looked and did not fire. It is read-only; actions stay
           in the CLI. The iOS and Android apps show the same page and act on a watch as the portal
-          does; only the runtime graph is in the portal alone.
+          does. Under <strong>Settings → Debug → Watches</strong> they list the same steps, held
+          state, events and judge questions; only the drawing is in the portal alone.
         </p>
         <p>
           <code>omnesis watch report</code> puts every stopped watch in one bucket:

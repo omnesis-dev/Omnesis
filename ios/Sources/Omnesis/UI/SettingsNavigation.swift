@@ -35,6 +35,8 @@ enum SettingsDestination: Hashable, Identifiable {
     case recordingRestore
     /// The gateway's own settings: standing instructions, storage, connectivity and the rest.
     case gateway(GatewaySettingsPage)
+    /// The gateway's diagnostics, its calendar of dates and what the Brain did.
+    case debug
 
     var id: String {
         switch self {
@@ -54,6 +56,7 @@ enum SettingsDestination: Hashable, Identifiable {
         case .omnesisAccount: "omnesis-account"
         case .recordingRestore: "recording-restore"
         case .gateway(let page): "gateway:\(page.rawValue)"
+        case .debug: "debug"
         }
     }
 }

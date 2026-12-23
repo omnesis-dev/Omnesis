@@ -10,6 +10,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dev.omnesis.android.ui.debug.DEBUG_ROUTE
+import dev.omnesis.android.ui.debug.debugRoute
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +38,8 @@ class SettingsNavigationBackStackTest {
             composable("models/backends") { Text("Backends") }
             composable("models/backends/provider") { Text("Backend provider") }
             composable(DEVICES_ROUTE) { Text("Devices") }
+            composable(DEBUG_ROUTE) { Text("Debug") }
+            composable(debugRoute("sql")) { Text("SQL") }
             composable(POLICIES_ROUTE) { Text("Policies") }
             composable(APPROVAL_HOOK_ROUTE) { Text("Approval hook") }
             composable(ACCESS_HOME_ROUTE) { Text("Access") }
@@ -51,6 +55,23 @@ class SettingsNavigationBackStackTest {
 
     private fun assertRoute(expected: String) {
         compose.runOnIdle { assertEquals(expected, nav.currentDestination?.route) }
+    }
+
+    @Test
+    fun leavingADebugScreenForAnotherSettingsPageKeepsOneSettingsBeneathIt() {
+        startGraph()
+
+        compose.runOnIdle {
+            nav.navigateToSettingsChild(DEBUG_ROUTE)
+            nav.navigate(debugRoute("sql"))
+            nav.navigateToSettingsChild(MODELS_ROUTE)
+        }
+        assertRoute(MODELS_ROUTE)
+
+        compose.runOnIdle { nav.popBackStack() }
+        assertRoute(SETTINGS_ROUTE)
+        compose.runOnIdle { nav.popBackStack() }
+        assertRoute("agent")
     }
 
     @Test

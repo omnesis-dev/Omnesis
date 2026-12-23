@@ -113,6 +113,7 @@ fun SettingsScreen(
     onRepair: () -> Unit = {},
     onOpenLab: () -> Unit = {},
     onOpenModels: () -> Unit = {},
+    onOpenDebug: () -> Unit = {},
     onOpenDevices: () -> Unit = {},
     onOpenPolicies: () -> Unit = {},
     onOpenOmnesisAccount: () -> Unit = {},
@@ -175,6 +176,7 @@ fun SettingsScreen(
             labAvailable = labAvailable,
             onOpenLab = onOpenLab,
             onOpenModels = onOpenModels,
+            onOpenDebug = onOpenDebug,
             modelsNeedAttention = modelHealth.needsAttention,
             onOpenDevices = onOpenDevices,
             onOpenPolicies = onOpenPolicies,
@@ -303,6 +305,7 @@ fun SettingsContent(
     labAvailable: Boolean = false,
     onOpenLab: () -> Unit = {},
     onOpenModels: () -> Unit = {},
+    onOpenDebug: () -> Unit = {},
     modelsNeedAttention: Boolean = false,
     onOpenDevices: () -> Unit = {},
     onOpenPolicies: () -> Unit = {},
@@ -403,6 +406,8 @@ fun SettingsContent(
                         RowDivider()
                     }
                     NavigationRow(stringResource(R.string.settings_nav_mcp), onOpenAccessAuthorization)
+                    RowDivider()
+                    NavigationRow(stringResource(R.string.debug_title), onOpenDebug)
                     RowDivider()
                     ActionRow(stringResource(R.string.settings_action_repair), c.accent) { showRepairConfirm = true }
                     RowDivider()

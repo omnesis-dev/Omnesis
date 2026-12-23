@@ -321,10 +321,12 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    // swiftlint:disable:next cyclomatic_complexity
     private func destinationView(_ destination: SettingsDestination) -> some View {
         switch destination {
         case .root: EmptyView()
         case .access: AccessHomeView()
+        case .debug: DebugHubView()
         case .permissions(let sourceId):
             SourcePermissionHealthView(focusedSourceId: sourceId)
         case .remotePermissions(let sourceId, let deviceId, let sourceName, let deviceName):
@@ -830,6 +832,9 @@ extension SettingsView {
                 NavigationLink(value: SettingsDestination.recordingRestore) {
                     Label("Review restored recordings", systemImage: "pause.circle")
                 }
+            }
+            NavigationLink(value: SettingsDestination.debug) {
+                Label(DebugText.title, systemImage: "ladybug")
             }
             Button {
                 showAccessAuthorization = true
