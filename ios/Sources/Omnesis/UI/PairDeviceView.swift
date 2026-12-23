@@ -229,7 +229,7 @@ struct PairDeviceForm: View {
 struct PairingResultView: View {
     let pending: PendingPairing
     /// The kind the code was minted for — gates whether we show a scannable QR
-    /// (mobile apps) or code-exchange instructions (CLI/portal/collector).
+    /// (mobile apps) or code-exchange instructions (everything else).
     let kind: String
     let client: (any PairingAddressProviding)?
     let repairDeviceName: String?
@@ -264,9 +264,8 @@ struct PairingResultView: View {
         _manualOpen = State(initialValue: expanded)
     }
 
-    /// Only a phone or an agent is told which address to use.
     private var choosesAddress: Bool {
-        DeviceKindMeta.usesQr(kind) || kind == "agent"
+        pairingChoosesAddress(kind)
     }
 
     private var noun: String {
@@ -330,8 +329,8 @@ struct PairingResultView: View {
     }
 
     /// For non-app kinds there is no QR to scan. Agent integrations have their
-    /// own one-shot installer commands; other kinds retain the generic exchange
-    /// guidance.
+    /// own one-shot installer commands, and the other kinds the steps for the
+    /// chosen address; without one, only the generic exchange guidance.
     @ViewBuilder
     private func codeInstructions(gatewayURL: String?) -> some View {
         if kind == "agent" {
@@ -350,6 +349,8 @@ struct PairingResultView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        } else if let gatewayURL {
+            PairingStepsView(pending: pending, kind: kind, gatewayURL: gatewayURL)
         } else {
             Text(
                 "On the new device, exchange this code for a token — e.g. run "
@@ -642,12 +643,12 @@ struct ExpiryCountdown: View {
 }
 
 @available(iOS 17.0, *)
-private func pairingResultPreview(_ plan: PairingAddressPlan, kind: String = "ios", expanded: Bool = false) -> some View {
+func pairingResultPreview(_ plan: PairingAddressPlan, kind: String = "ios", expanded: Bool = false) -> some View {
     PairingResultView(
-        pending: PreviewMocks.pendingPairing,
+        pending: kind == "browser" ? DeviceCarePreviewData.browserPairing : PreviewMocks.pendingPairing,
         kind: kind,
         plan: plan,
-        initialPayload: kind == "agent" ? nil : PreviewMocks.pairingQrPayload,
+        initialPayload: DeviceKindMeta.usesQr(kind) ? PreviewMocks.pairingQrPayload : nil,
         expanded: expanded
     )
     .background(Theme.bgPrimary.ignoresSafeArea())
@@ -682,6 +683,16 @@ private func pairingResultPreview(_ plan: PairingAddressPlan, kind: String = "io
 @available(iOS 17.0, *)
 #Preview("Pair — agent result") {
     pairingResultPreview(PreviewMocks.pairingAddressPlanAgent, kind: "agent", expanded: true)
+}
+
+@available(iOS 17.0, *)
+#Preview("Pair — collector result") {
+    pairingResultPreview(PreviewMocks.pairingAddressPlanAgent, kind: "collector")
+}
+
+@available(iOS 17.0, *)
+#Preview("Pair — browser result") {
+    pairingResultPreview(PreviewMocks.pairingAddressPlanAgent, kind: "browser")
 }
 #endif
 #endif
