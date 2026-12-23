@@ -38,7 +38,8 @@ export const assistantsJourneys: readonly Journey[] = [
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-assistants");
-      await stage.click("assistant-connect");
+      // Without an assistant yet, the page itself asks for the first one.
+      await stage.click(await stage.first("assistant-connect"));
       await stage.picture("assistants");
       await stage.click("connect-assistant-claudeCode");
       await stage.gone("connect-assistant-chatgpt");

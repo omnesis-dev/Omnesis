@@ -133,8 +133,8 @@ export class AssistantsScreen extends Screen implements ShowsRequests {
               symbol: "watch",
               onActivate: open(() => new WatchesScreen(app)),
             }),
-          // A page without assistants asks for the first one itself.
-          !(access && isEmpty(access)) &&
+          // The page asks for the first assistant itself, so this waits until it is known to have one.
+          (access ? !isEmpty(access) : Boolean(this.#access.problem())) &&
             ui.button({
               name: "assistant-connect",
               title: "Connect an Assistant…",

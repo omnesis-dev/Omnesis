@@ -62,6 +62,14 @@ describe("the assistants page", () => {
     expect(ui.find("connect-assistant-chatgpt")).toBeDefined();
   });
 
+  it("offers no way to connect one before it knows whether there are any", async () => {
+    library.on("GET", "/admin/access", () => new Promise(() => {}));
+    await open();
+    expect(ui.find("assistants")).toBeDefined();
+    expect(ui.find("assistant-connect")).toBeUndefined();
+    expect(ui.find("assistant-connect-first")).toBeUndefined();
+  });
+
   it("says why the list cannot be shown, and shows it once it can", async () => {
     library.on("GET", "/admin/access", () => {
       throw refusal(500);
