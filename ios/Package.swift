@@ -75,6 +75,8 @@ let package = Package(
                 "PrivacyPolicySnapshotTests.swift",
                 "TaskWidgetSnapshotTests.swift",
                 "DebugSnapshotTests.swift",
+                // Exercises DebugSection, declared beside its SwiftUI list.
+                "DebugSectionTests.swift",
                 "TaskFanControllerTests.swift",
                 // Exercises MarkdownCache and real clipboard controls through UIKit.
                 "MarkdownCacheTests.swift",
