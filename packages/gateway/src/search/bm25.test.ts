@@ -12,7 +12,7 @@ import {
   upsertChunks,
   type ChunkUpsertInput,
 } from "../indexer/db.js";
-import { bm25Search, filterCommonTokens, toFts5Query } from "./bm25.js";
+import { bm25Search, filterCommonTokens, joinRankedCandidates, toFts5Query } from "./bm25.js";
 import { closeTempDb } from "./test-utils.js";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
@@ -41,6 +41,34 @@ function chunk(
     ...overrides,
   };
 }
+
+describe("joinRankedCandidates — rows read in batches", () => {
+  test("keeps rank order and finds rows ranked past the first batch", () => {
+    upsertChunks(
+      db,
+      Array.from({ length: 300 }, (_, i) =>
+        chunk({ id: `c${i}`, documentId: `d${i}`, sourceId: i % 20 === 19 ? "notes" : "gmail" }),
+      ),
+    );
+    // Rank against rowid order, so an order taken from the read would show.
+    const ranked = (
+      db.prepare("SELECT rowid FROM chunks ORDER BY rowid DESC").pluck().all() as number[]
+    ).map((rowid, i) => ({ rowid, score: 300 - i }));
+
+    const all = joinRankedCandidates(db, ranked, {}, 300);
+    expect(all.map((c) => c.chunkRowid)).toEqual(ranked.map((r) => r.rowid));
+    expect(joinRankedCandidates(db, ranked, {}, 10)).toEqual(all.slice(0, 10));
+
+    const notes = joinRankedCandidates(db, ranked, { sourceIds: ["notes"] }, 10);
+    expect(notes.map((c) => c.documentId)).toEqual(
+      all
+        .filter((c) => c.sourceId === "notes")
+        .slice(0, 10)
+        .map((c) => c.documentId),
+    );
+    expect(notes.map((c) => c.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+});
 
 describe("bm25Search — documentIds pushdown", () => {
   test("hides source-deleted documents while their bounded index purge is pending", () => {

@@ -191,7 +191,7 @@ import {
   getUsearchBackfillCursor,
   getIndexEmbedModel,
 } from "./indexer/db.js";
-import { describeMemoryBudget } from "./memory-budget.js";
+import { describeMemoryBudget, graphAdmissionReserve, spareMemory } from "./memory-budget.js";
 import { encryptSidecar, tryUnlink as tryUnlinkSidecar } from "./indexer/usearch-sidecar-crypto.js";
 import { IndexerStatusReporter } from "./indexer/indexer-status.js";
 import { IndexerLifecycle } from "./indexer/indexer-lifecycle.js";
@@ -228,6 +228,7 @@ import {
 import { resolveSqlTimeoutMs, SqlQueryRunner } from "./sql-query-runner.js";
 import { PublicAddress } from "./public-address.js";
 import { SearchPipeline } from "./search/pipeline.js";
+import { RowReaderPool } from "./workers/row-reader-pool.js";
 import { SearchWorkerPool } from "./workers/search-pool.js";
 import { startSearchCacheWarm, type SearchCacheWarm } from "./workers/search-warm.js";
 import { startLexicalIndexBuild } from "./workers/lexical-index-build.js";
@@ -1289,6 +1290,22 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // `runCandidateGen` inline on main, so search is never failed by a worker fault.
   let searchWorkerPool: SearchWorkerPool | undefined;
   if (runtime.searchWorkerConcurrency > 0) {
+    const rowReaders =
+      runtime.rowReaderMaxThreads > 0
+        ? new RowReaderPool({
+            entry: resolveWorkerEntry(
+              "./workers/row-reader-worker.ts",
+              import.meta.url,
+              "./workers/register-strip-types.mjs",
+            ),
+            indexDbPath,
+            indexDbKeyHex: storageEncryption.indexDbKeyHex,
+            backgroundWorkerNice: runtime.backgroundWorkerNice,
+            maxThreads: runtime.rowReaderMaxThreads,
+            headroom: () => spareMemory(memoryBudget),
+            reserveBytes: graphAdmissionReserve(memoryBudget),
+          })
+        : undefined;
     const pool = new SearchWorkerPool({
       indexDbPath,
       indexDbKeyHex: storageEncryption.indexDbKeyHex,
@@ -1308,6 +1325,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       onLexicalIndexAlert: (alert, worker) =>
         lexicalIndexService?.report(alert, `search worker ${worker}`),
       lexicalDeltaMaxPostings,
+      rowReaders,
     });
     searchWorkerPool = pool;
     searchPipeline.setSearchPool(pool);

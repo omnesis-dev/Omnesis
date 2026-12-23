@@ -650,6 +650,7 @@ export class SearchPipeline {
     },
   ): Promise<SearchResponse> {
     options?.signal?.throwIfAborted();
+    this.searchWorkerPool?.expectSearch();
     return this.generationGate.read(() => this.searchGeneration(query, authorization, options));
   }
 
