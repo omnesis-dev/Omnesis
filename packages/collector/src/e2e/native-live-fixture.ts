@@ -205,8 +205,13 @@ async function serve(directory: string, configDir: string): Promise<void> {
           keepAudioDays: 1,
         },
       },
-      // The watch also fires on the mail the corpus already holds, in one burst.
-      gateway: { watch: { maxAutoApprovedFiringsPerDay: 10_000 } },
+      gateway: {
+        // The watch also fires on the mail the corpus already holds, in one burst.
+        watch: { maxAutoApprovedFiringsPerDay: 10_000 },
+        // A build host runs close to full; past the server's limit the gateway
+        // stops ingesting and nothing here would arrive.
+        storage: { maxDiskUsedPercent: 99 },
+      },
     }),
   );
   writeOwnerOnly(
