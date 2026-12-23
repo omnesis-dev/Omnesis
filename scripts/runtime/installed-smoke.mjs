@@ -139,6 +139,7 @@ function host(role, executable) {
     return child;
   }
   async function invoke(command, args, expectConflict = false) {
+    const started = performance.now();
     const child = start(args, true, command);
     const timeout = setTimeout(() => kill(child, "SIGKILL"), 90_000);
     let out = "";
@@ -162,6 +163,8 @@ function host(role, executable) {
       return out.trim();
     } finally {
       clearTimeout(timeout);
+      if (args[0] === "--version")
+        process.stderr.write(`${role} --version: ${Math.round(performance.now() - started)}ms\n`);
     }
   }
   const run = (...args) => invoke(cli, args);

@@ -77,7 +77,11 @@ function check(kind) {
       cli = join(prefix, "usr/bin/omnesis");
       env.PATH = "/usr/bin:/bin";
     }
+    const firstLaunch = performance.now();
     assert.equal(run(cli, ["--version"]), version);
+    process.stderr.write(
+      `${kind} first --version on ${target}: ${Math.round(performance.now() - firstLaunch)}ms\n`,
+    );
     delete env.OMNESIS_RUNTIME_ARCHIVE;
     for (const [role, label] of [
       ["both", "gateway and collector"],
