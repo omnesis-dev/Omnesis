@@ -293,6 +293,36 @@ final class CollectionAccessFlowTests: XCTestCase {
         }
     }
 
+    func testStartupRetriesDoNotGrantAccessOrHideADenial() async throws {
+        let api = try api()
+        var result = try evidence("unavailable")
+        let flow = DesktopCollectionAccessFlow { _, _ in result }
+        flow.configure(target, api: api, startupWindow: DesktopCollectionAccessFlow.startupWindow)
+        await flow.check(api: api)
+        XCTAssertEqual(flow.state, .unavailable)
+        XCTAssertEqual(flow.shownState, .checking)
+        XCTAssertFalse(flow.allowsCollection)
+        result = try evidence("denied")
+        await flow.check(api: api)
+        XCTAssertEqual(flow.shownState, .denied)
+        result = try evidence("readable")
+        await flow.check(api: api)
+        XCTAssertTrue(flow.allowsCollection)
+        result = try evidence("unavailable")
+        await flow.check(api: api)
+        XCTAssertEqual(flow.shownState, .unavailable)
+        XCTAssertFalse(flow.allowsCollection)
+    }
+
+    func testUnavailableCheckSurfacesAfterStartupWindow() async throws {
+        let api = try api()
+        let flow = DesktopCollectionAccessFlow { _, _ in throw URLError(.timedOut) }
+        flow.configure(target, api: api, startupWindow: .nanoseconds(1))
+        await flow.check(api: api)
+        XCTAssertEqual(flow.shownState, .unavailable)
+        XCTAssertFalse(flow.waitingForStartup)
+    }
+
     func testUnavailableCheckOffersDeclaredSettingsOnlyOnThisMac() async throws {
         let api = try api()
         let store = DesktopStore(startRuntime: false)

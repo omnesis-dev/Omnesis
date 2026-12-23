@@ -101,6 +101,9 @@ Actual signed handoff, Finder move/replacement/Trash and next-login behavior nee
 packaged qualification; pure metadata and owned-process tests do not prove them.
 When a source loses its sign-in, choose **Sign in again** in **Sources** to
 reconnect the existing account on the device that reported the problem.
+During startup, Setup retries unavailable checks for up to 15 seconds before
+showing a warning. Confirmed denials appear immediately. Sources needing Full
+Disk Access share a settings button while each source is checked separately.
 If an access check fails, **Setup → Give Access** still offers the settings
 declared by the local source. Return to Omnesis to recheck access.
 
