@@ -6,15 +6,15 @@ import XCTest
 
 @MainActor
 final class StandingInstructionsEditorTests: XCTestCase {
-    private func file(_ content: String, _ version: String) -> String {
-        #"{"exists":true,"content":"\#(content)","updatedAt":"\#(version)","maxBytes":64}"#
+    private func file(_ content: String, _ version: Int) -> String {
+        #"{"exists":true,"content":"\#(content)","updatedAt":\#(version),"maxBytes":64}"#
     }
 
     func testASaveLostToAnotherOneKeepsTheDraftAndReplacesTheNewVersionNext() async throws {
         let session = GatewaySettingsSession()
         session.replies = [
-            "GET /admin/instructions": [.json(file("Old", "1")), .json(file("Theirs", "2"))],
-            "PUT /admin/instructions": [.json(#"{"error":"changed"}"#, status: 409), .json(file("Mine", "3"))],
+            "GET /admin/instructions": [.json(file("Old", 1)), .json(file("Theirs", 2))],
+            "PUT /admin/instructions": [.json(#"{"error":"changed"}"#, status: 409), .json(file("Mine", 3))],
         ]
         let client = try session.client
         let editor = StandingInstructionsEditor()
@@ -26,7 +26,7 @@ final class StandingInstructionsEditorTests: XCTestCase {
         XCTAssertTrue(editor.canSave)
         XCTAssertFalse(editor.saved)
         await editor.save(client)
-        XCTAssertEqual(session.last, #"PUT /admin/instructions {"content":"Mine","expectedUpdatedAt":"2"}"#)
+        XCTAssertEqual(session.last, #"PUT /admin/instructions {"content":"Mine","expectedUpdatedAt":2}"#)
         XCTAssertTrue(editor.saved)
         XCTAssertFalse(editor.conflicted)
         XCTAssertFalse(editor.dirty)
@@ -34,7 +34,7 @@ final class StandingInstructionsEditorTests: XCTestCase {
 
     func testAReadKeepsADraftAndSaysTheFileChanged() async throws {
         let session = GatewaySettingsSession()
-        session.replies = ["GET /admin/instructions": [.json(file("Old", "1")), .json(file("Theirs", "2"))]]
+        session.replies = ["GET /admin/instructions": [.json(file("Old", 1)), .json(file("Theirs", 2))]]
         let client = try session.client
         let editor = StandingInstructionsEditor()
         await editor.load(client)
@@ -69,7 +69,7 @@ final class StandingInstructionsEditorTests: XCTestCase {
 
     func testAFileWhoseContentIsNotServedCannotBeOverwritten() async throws {
         let session = GatewaySettingsSession()
-        session.replies = ["GET /admin/instructions": [.json(#"{"exists":true,"problem":"too-large","updatedAt":"1"}"#)]]
+        session.replies = ["GET /admin/instructions": [.json(#"{"exists":true,"problem":"too-large","updatedAt":1}"#)]]
         let editor = StandingInstructionsEditor()
         try await editor.load(session.client)
         XCTAssertFalse(editor.editable)

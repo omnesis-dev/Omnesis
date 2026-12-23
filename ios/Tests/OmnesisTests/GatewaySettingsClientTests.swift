@@ -11,7 +11,7 @@ final class GatewaySettingsClientTests: XCTestCase {
         let session = GatewaySettingsSession()
         let storage = #"{"pressure":{"state":"normal"}}"#
         session.replies = [
-            "PUT /admin/instructions": [.json(#"{"exists":true,"content":"Hi","updatedAt":"b"}"#)],
+            "PUT /admin/instructions": [.json(#"{"exists":true,"content":"Hi","updatedAt":1772442000000.25}"#)],
             "DELETE /admin/instructions": [.json(#"{"exists":false}"#)],
             "PATCH /admin/storage/policy": [.json(storage)],
             "PATCH /admin/storage/retention": [.json(storage)],
@@ -25,12 +25,12 @@ final class GatewaySettingsClientTests: XCTestCase {
         ]
         let client = try session.client
 
-        _ = try await client.saveStandingInstructions("Hi", expectedUpdatedAt: "a")
-        XCTAssertEqual(session.last, #"PUT /admin/instructions {"content":"Hi","expectedUpdatedAt":"a"}"#)
+        _ = try await client.saveStandingInstructions("Hi", expectedUpdatedAt: 1_772_442_000_000.5)
+        XCTAssertEqual(session.last, #"PUT /admin/instructions {"content":"Hi","expectedUpdatedAt":1772442000000.5}"#)
         _ = try await client.saveStandingInstructions("Hi", expectedUpdatedAt: nil)
         XCTAssertEqual(session.last, #"PUT /admin/instructions {"content":"Hi","expectedUpdatedAt":null}"#)
-        _ = try await client.deleteStandingInstructions(expectedUpdatedAt: "b")
-        XCTAssertEqual(session.last, #"DELETE /admin/instructions {"expectedUpdatedAt":"b"}"#)
+        _ = try await client.deleteStandingInstructions(expectedUpdatedAt: 1_772_442_000_000.25)
+        XCTAssertEqual(session.last, #"DELETE /admin/instructions {"expectedUpdatedAt":1772442000000.25}"#)
         _ = try await client.setStorageLimit(nil)
         XCTAssertEqual(session.last, #"PATCH /admin/storage/policy {"maxBytes":null}"#)
         _ = try await client.setStorageRetention(sourceId: "notes:local", maxAgeDays: 30)

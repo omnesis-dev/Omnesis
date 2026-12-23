@@ -28,7 +28,7 @@ extension PreviewMocks {
 
     static let instructionsConflict = StandingInstructionsEditor(
         latest: gatewayFixture(##"""
-        {"exists":true,"content":"# OMNESIS.md\n\nAnswer in French.","updatedAt":"2026-05-02T09:00:00.000Z","maxBytes":32768}
+        {"exists":true,"content":"# OMNESIS.md\n\nAnswer in French.","updatedAt":1777712400000,"maxBytes":32768}
         """##),
         draft: """
         # OMNESIS.md
