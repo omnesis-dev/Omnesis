@@ -24,15 +24,53 @@ import SwiftUI
 /// Conversation deletion lives on a long-press `contextMenu` rather than a
 /// row-level `swipeActions`: a horizontal swipe on a row races the drag that
 /// slides the app back over the menu.
+///
+/// A search field sits above the rows once there are any; while it holds text
+/// the rows are what the search found.
 @available(iOS 17.0, *)
 struct AgentConversationsList: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Whether the surface holding the list is on screen; the keyboard goes when it is not.
+    var isShowing = true
     var onSelect: (ConversationSummary) -> Void
+    @State var search = ConversationSearchModel()
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
+        VStack(spacing: 0) {
+            if !store.agent.conversations.isEmpty || search.isActive {
+                ConversationSearchField(text: searchText).focused($searchFocused)
+            }
+            if search.isActive {
+                searchResults
+            } else {
+                allConversations
+            }
+        }
+        .onChange(of: isShowing) { _, showing in
+            if !showing { searchFocused = false }
+        }
+        .task { await store.agent.refreshConversations() }
+    }
+
+    @ViewBuilder
+    private var searchResults: some View {
+        if search.results.isEmpty {
+            ConversationSearchStatus(model: search)
+        } else {
+            LazyVStack(spacing: 0) {
+                if let error = store.agent.conversationActionError {
+                    conversationErrorBanner(error, retryable: false)
+                }
+                ForEach(search.results) { actionableRow($0) }
+            }
+        }
+    }
+
+    private var allConversations: some View {
         let items = store.agent.conversations
-        Group {
+        return Group {
             if items.isEmpty, store.agent.conversationsLoading {
                 LoadingSkeleton(style: .compact, label: "Loading conversations…").padding(Theme.Spacing.lg)
             } else if let error = store.agent.conversationsError, items.isEmpty {
@@ -58,46 +96,7 @@ struct AgentConversationsList: View {
                     if let error = store.agent.conversationActionError {
                         conversationErrorBanner(error, retryable: false)
                     }
-                    ForEach(items) { item in
-                        // Plain content + `.onTapGesture` rather than a `Button`:
-                        // a tap and the `.contextMenu` long-press are
-                        // duration-disambiguated, so they're mutually exclusive.
-                        // A `Button` (especially under a custom `ButtonStyle`)
-                        // fires its action on touch-up even when the long-press
-                        // pops the menu, which opened the conversation while
-                        // showing the menu.
-                        row(item: item)
-                            .contentShape(Rectangle())
-                            .onTapGesture { onSelect(item) }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityValue(unreadForDisplay(item) ? "Unread" : "")
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityAction { onSelect(item) }
-                            .contextMenu {
-                                Button {
-                                    Task {
-                                        await store.agent.togglePin(
-                                            id: item.sessionId,
-                                            pinned: !item.pinned
-                                        )
-                                    }
-                                } label: {
-                                    Label(
-                                        item.pinned ? "Unpin" : "Pin",
-                                        systemImage: item.pinned ? "pin.slash" : "pin"
-                                    )
-                                }
-                                // The Morning brief conversation is a standing
-                                // thread the gateway refuses to delete.
-                                if item.isDeletable {
-                                    Button(role: .destructive) {
-                                        Task { await store.agent.deleteConversation(id: item.sessionId) }
-                                    } label: {
-                                        Label("Delete", systemImage: "trash")
-                                    }
-                                }
-                            }
-                    }
+                    ForEach(items) { actionableRow($0) }
                     ListPagingFooter(
                         loadKey: store.agent.conversationsAutomaticLoadKey,
                         label: "Load more conversations",
@@ -110,7 +109,70 @@ struct AgentConversationsList: View {
                 }
             }
         }
-        .task { await store.agent.refreshConversations() }
+    }
+
+    private func actionableRow(_ item: ConversationSummary) -> some View {
+        // Plain content + `.onTapGesture` rather than a `Button`:
+        // a tap and the `.contextMenu` long-press are
+        // duration-disambiguated, so they're mutually exclusive.
+        // A `Button` (especially under a custom `ButtonStyle`)
+        // fires its action on touch-up even when the long-press
+        // pops the menu, which opened the conversation while
+        // showing the menu.
+        row(item: item)
+            .contentShape(Rectangle())
+            .onTapGesture { select(item) }
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(unreadForDisplay(item) ? "Unread" : "")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { select(item) }
+            .contextMenu {
+                Button {
+                    Task { await togglePin(item) }
+                } label: {
+                    Label(
+                        item.pinned ? "Unpin" : "Pin",
+                        systemImage: item.pinned ? "pin.slash" : "pin"
+                    )
+                }
+                // The Morning brief conversation is a standing
+                // thread the gateway refuses to delete.
+                if item.isDeletable {
+                    Button(role: .destructive) {
+                        Task { await delete(item) }
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
+            }
+    }
+
+    private var searchText: Binding<String> {
+        Binding(
+            get: { search.query },
+            set: { text in
+                guard text != search.query, let pairing = store.pairing else { return }
+                let client = AgentClient(baseURL: pairing.url, token: pairing.token)
+                search.search(text, loaded: { store.agent.conversations }, fetch: {
+                    try await client.listConversationPage(query: $0).conversations
+                })
+            }
+        )
+    }
+
+    private func select(_ item: ConversationSummary) {
+        searchFocused = false
+        onSelect(item)
+    }
+
+    private func togglePin(_ item: ConversationSummary) async {
+        await store.agent.togglePin(id: item.sessionId, pinned: !item.pinned)
+        if store.agent.conversationActionError == nil { search.pinned(id: item.sessionId, !item.pinned) }
+    }
+
+    private func delete(_ item: ConversationSummary) async {
+        await store.agent.deleteConversation(id: item.sessionId)
+        if store.agent.conversationActionError == nil { search.removed(id: item.sessionId) }
     }
 
     private var emptyState: some View {
@@ -198,16 +260,24 @@ extension AgentConversationsList {
                     .foregroundStyle(Theme.textMuted)
                     .accessibilityHidden(true)
             }
-            Text(item.title.isEmpty ? "(untitled)" : item.title)
-                .scaledFont(size: 15, weight: unreadForDisplay(item) ? .semibold : .regular)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                .truncationMode(.tail)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title.isEmpty ? "(untitled)" : item.title)
+                    .scaledFont(size: 15, weight: unreadForDisplay(item) ? .semibold : .regular)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .truncationMode(.tail)
+                if let snippet = item.matchSnippet?.nilIfBlank {
+                    Text(snippet)
+                        .scaledFont(size: 12)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2)
+                }
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, 10)
-        .frame(minHeight: 40, maxHeight: dynamicTypeSize.isAccessibilitySize ? nil : 40)
+        .frame(minHeight: 40, maxHeight: dynamicTypeSize.isAccessibilitySize || item.matchSnippet != nil ? nil : 40)
         .contentShape(Rectangle())
     }
 }
