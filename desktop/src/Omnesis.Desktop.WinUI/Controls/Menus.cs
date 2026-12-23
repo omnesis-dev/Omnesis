@@ -20,6 +20,11 @@ internal sealed class ItemMenu
         this.choose = choose;
         Flyout.Opened += (_, _) => IsOpen = true;
         Flyout.Closed += (_, _) => IsOpen = false;
+#if AUTOMATION
+        settling.Tick += (_, _) => settling.Stop();
+        Flyout.Opened += (_, _) => settling.Start();
+        Flyout.Closed += (_, _) => settling.Stop();
+#endif
     }
 
     public MenuFlyout Flyout { get; } = new();
@@ -50,8 +55,12 @@ internal sealed class ItemMenu
     }
 
 #if AUTOMATION
+    // Windows ignores a click on a menu that opened about a tenth of a second ago. No person is that
+    // fast, but the journeys are.
+    private readonly DispatcherTimer settling = new() { Interval = TimeSpan.FromMilliseconds(300) };
+
     public IEnumerable<AutomationPart> Parts() =>
-        IsOpen ? entries.SelectMany(entry => Stage.Part(entry.Entry, entry.Item.Id, entry.Item.Title, entry.Item.Checked == true)) : [];
+        IsOpen && !settling.IsEnabled ? entries.SelectMany(entry => Stage.Part(entry.Entry, entry.Item.Id, entry.Item.Title, entry.Item.Checked == true)) : [];
 #endif
 }
 
