@@ -4,7 +4,8 @@
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// The Access page: every access level with what it allows and the connections that use it.
+/// The Access page: every access level with what it allows and the connections that use it. A level opens its editor,
+/// a connection its own page, and an integration the choice of its level.
 @available(iOS 17.0, *)
 struct AccessHomeView: View {
     @Environment(AppStore.self) private var store
@@ -15,6 +16,9 @@ struct AccessHomeView: View {
     @State private var connecting = false
     @State private var menuOpen = false
     @State private var editingLevelId: String?
+    @State private var connectionId: String?
+    @State private var integration: AccessLevelSummary.Device?
+    @State private var hosts: AccessHostIdentity?
     @State private var deletion: AccessLevelDeletionPrompt?
     @State private var deleting = false
     /// Agent logos already in hand, by the app name they are drawn for, for previews and snapshots.
@@ -92,7 +96,26 @@ struct AccessHomeView: View {
                 }
             }
         }
-        .sheet(isPresented: $connecting) { AccessAuthorizationSheet() }
+        .navigationDestination(item: $connectionId) { id in
+            if let overview {
+                AccessConnectionView(
+                    connectionId: id,
+                    overview: overview,
+                    previewLogo: AccessConnectionDetail(id: id, overview: overview, nowMillis: now)?.clientName.flatMap { previewLogos[$0] }
+                ) { await load() }
+            }
+        }
+        .sheet(isPresented: $connecting) {
+            AgentConnectView(service: store.agentConnectService) { Task { await load() } }
+        }
+        .sheet(item: $integration) { device in
+            AccessIntegrationLevelSheet(
+                deviceId: device.id,
+                name: device.name,
+                levelId: overview?.levels.first { $0.devices?.contains(device) == true }?.id,
+                overview: overview
+            ) { await load() }
+        }
     }
 
     @ViewBuilder private func levels(_ overview: AccessOverview) -> some View {
@@ -100,6 +123,18 @@ struct AccessHomeView: View {
         ForEach(Array(listed.enumerated()), id: \.element.id) { index, level in
             levelGroup(level, overview: overview)
             if index < listed.count - 1 { AccessDivider() }
+        }
+        let others = accessUnlistedConnections(overview, nowMillis: now)
+        if !others.isEmpty {
+            AccessSectionHeading(String(localized: "Other connections"))
+            ForEach(others) { other in
+                connectionButton(id: other.id) {
+                    AccessLevelConnectionRow(
+                        connection: .init(detail: other),
+                        previewLogo: other.clientName.flatMap { previewLogos[$0] }
+                    )
+                }
+            }
         }
         Text(overview.levels.isEmpty
             ? String(localized: "No access levels yet.")
@@ -110,8 +145,9 @@ struct AccessHomeView: View {
     }
 
     private func levelGroup(_ level: AccessLevelSummary, overview: AccessOverview) -> some View {
-        let usage = AccessLevelUsage(level: level, overview: overview)
-        let connections = accessLevelConnections(level: level, overview: overview, nowMillis: Int64(Date().timeIntervalSince1970 * 1000))
+        let hostUses = hosts?.levelUses[level.id] ?? 0
+        let connections = accessLevelConnections(level: level, overview: overview, nowMillis: now)
+        let devices = level.devices ?? []
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -124,13 +160,24 @@ struct AccessHomeView: View {
                     .foregroundStyle(AccessUI.muted)
                     .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 12) {
+            .contentShape(.rect)
+            .onTapGesture { editingLevelId = level.id }
+            .onLongPressGesture { askDeletion(level, overview: overview) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "Delete access level") { askDeletion(level, overview: overview) }
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(connections) { connection in
-                    AccessLevelConnectionRow(connection: connection, previewLogo: connection.clientName.flatMap { previewLogos[$0] })
+                    connectionButton(id: connection.connectionId) {
+                        AccessLevelConnectionRow(connection: connection, previewLogo: connection.clientName.flatMap { previewLogos[$0] })
+                    }
                 }
-                AccessIntegrationNames(names: usage.integrations)
-                if connections.isEmpty, usage.integrations.isEmpty {
-                    Text(AccessConnectionCopy.connectionCount(0)).accessText(.subtitle, color: AccessUI.muted)
+                ForEach(devices, id: \.id) { device in integrationRow(device) }
+                if connections.isEmpty, devices.isEmpty {
+                    Text(hostUses > 0
+                        ? String(localized: "Used only by agent host grants and defaults (\(String(hostUses))).")
+                        : AccessConnectionCopy.connectionCount(0))
+                        .accessText(.subtitle, color: AccessUI.muted)
                 }
             }
             .padding(.leading, 14)
@@ -138,12 +185,55 @@ struct AccessHomeView: View {
         }
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
-        .onTapGesture { editingLevelId = level.id }
-        .onLongPressGesture { deletion = AccessLevelDeletionPrompt(level: level, overview: overview) }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Delete access level") { deletion = AccessLevelDeletionPrompt(level: level, overview: overview) }
+    }
+
+    private var now: Int64 {
+        Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
+    private func connectionButton(id: String, @ViewBuilder row: () -> some View) -> some View {
+        Button { connectionId = id } label: {
+            HStack(spacing: 12) {
+                row()
+                chevron
+            }
+            .padding(.vertical, 6)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func integrationRow(_ device: AccessLevelSummary.Device) -> some View {
+        let row = HStack(spacing: 8) {
+            Text(device.name).accessText(.subtitle)
+            AccessIntegrationPill()
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+        // Choosing an integration's level is the owner's decision, which an older gateway keeps for its portal.
+        if store.takesOwnerActions {
+            Button { integration = device } label: {
+                HStack(spacing: 12) {
+                    row
+                    chevron
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        } else {
+            row
+        }
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(AccessUI.muted)
+            .accessibilityHidden(true)
+    }
+
+    private func askDeletion(_ level: AccessLevelSummary, overview: AccessOverview) {
+        deletion = AccessLevelDeletionPrompt(level: level, overview: overview, hostUses: hosts?.levelUses[level.id] ?? 0)
     }
 
     private func dialog(_ prompt: AccessLevelDeletionPrompt) -> some View {
@@ -189,6 +279,8 @@ struct AccessHomeView: View {
             guard client.isCurrent(store.access) else { return }
             overview = value
             error = nil
+            // Only which levels agent hosts use: the page stands without it, and an older gateway has no hosts.
+            if let identity = try? await client.hostIdentity(), client.isCurrent(store.access) { hosts = identity }
         } catch is CancellationError {} catch { self.error = error }
     }
 }
@@ -257,8 +349,8 @@ struct AccessLevelDeletionPrompt {
     }
 
     /// Asks for confirmation when nothing uses the level, and names what still does otherwise.
-    init(level: AccessLevelSummary, overview: AccessOverview) {
-        let block = AccessLevelUsage(level: level, overview: overview).deletionBlock
+    init(level: AccessLevelSummary, overview: AccessOverview, hostUses: Int = 0) {
+        let block = AccessLevelUsage(level: level, overview: overview, hostUses: hostUses).deletionBlock
         self.init(level: level, refusal: block, inUse: block != nil)
     }
 

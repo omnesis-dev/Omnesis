@@ -224,6 +224,8 @@ public struct DeviceRecord: Decodable, Equatable, Sendable, Identifiable {
     public let connectionPath: String?
     /// How this device joined, for a device that joined by signing in.
     public let enrollment: DeviceEnrollmentInfo?
+    /// The access level an integration's questions are answered under; nil while it has none.
+    public let accessLevelId: String?
 
     /// Whether the gateway has revoked this device's access.
     public var isRevoked: Bool {
@@ -240,7 +242,8 @@ public struct DeviceRecord: Decodable, Equatable, Sendable, Identifiable {
         capabilities: DeviceCapabilities? = nil,
         online: Bool? = nil,
         connectionPath: String? = nil,
-        enrollment: DeviceEnrollmentInfo? = nil
+        enrollment: DeviceEnrollmentInfo? = nil,
+        accessLevelId: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -252,6 +255,7 @@ public struct DeviceRecord: Decodable, Equatable, Sendable, Identifiable {
         self.online = online
         self.connectionPath = connectionPath
         self.enrollment = enrollment
+        self.accessLevelId = accessLevelId
     }
 }
 

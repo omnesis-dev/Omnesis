@@ -48,7 +48,7 @@ struct AccessAuthorizationReviewSection: View {
         if let footnote = connection.levelFootnote {
             Text(footnote).accessText(.rowSecondary, color: AccessUI.secondary).padding(.top, 16)
         }
-        Text(String(localized: "Access can be edited or revoked later from Settings → Access in the Omnesis Portal."))
+        Text(String(localized: "Access can be edited or revoked later from Settings → Access."))
             .accessText(.rowSecondary, color: AccessUI.secondary)
             .padding(.top, 16)
     }
