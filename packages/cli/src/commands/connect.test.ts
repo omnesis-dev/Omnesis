@@ -2587,6 +2587,9 @@ describe("connect credential wiring", () => {
     "(node:12345) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n" +
     "(Use `node --trace-warnings ...` to show where the warning was created)\n";
 
+  const slowStatementLog =
+    "2026-12-23T16:26:34.396+00:00 [database] slow database statement engine=sqlite id=0123456789abcdef operation=COMMIT durationMs=245.2 outcome=ok threadId=3 isMainThread=false\n";
+
   const untrackedLegacyPlugin =
     'Plugin "omnesis-bridge" is not associated with a tracked package install. Refresh the plugin registry, then reinstall the package or run openclaw doctor before retrying.';
   const untrackedLegacyPluginWithOwnerGuidance =
@@ -2601,6 +2604,8 @@ describe("connect credential wiring", () => {
     { warning: colorWarning, absent: untrackedLegacyPlugin },
     { warning: "", absent: untrackedLegacyPluginWithOwnerGuidance },
     { warning: colorWarning, absent: untrackedLegacyPluginWithOwnerGuidance },
+    { warning: slowStatementLog, absent: "Plugin not found: omnesis-bridge" },
+    { warning: `${colorWarning}${slowStatementLog}`, absent: untrackedLegacyPlugin },
   ])(
     "accepts OpenClaw's no-legacy-record result $absent with runtime output $warning",
     async ({ warning, absent }) => {
@@ -2677,6 +2682,35 @@ describe("connect credential wiring", () => {
       }),
     ).rejects.toThrow(/Could not retire the legacy OpenClaw Omnesis registry entry/);
 
+    expect(spawnSync).toHaveBeenCalledTimes(2);
+    expect(existsSync(join(home, "omnesis", "connect-recovery.json"))).toBe(true);
+  });
+
+  it("names the real failure, not OpenClaw's own log line, when retirement fails", async () => {
+    const home = mkdtempSync(join(tmpdir(), "omnesis-openclaw-retirement-logged-error-"));
+    tempHomes.push(home);
+    writeFileSync(join(home, "openclaw.json"), "{}\n");
+    (spawnSync as Mock)
+      .mockReset()
+      .mockReturnValueOnce({ status: 0, stdout: "", stderr: "" })
+      .mockReturnValueOnce({
+        status: 1,
+        stdout: "",
+        stderr: `${slowStatementLog}Error: unable to write plugin registry\n`,
+      });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const failure = run({
+      harness: "openclaw",
+      dir: home,
+      "gateway-url": ENV.OMNESIS_GATEWAY_URL,
+      code: "PAIR-CODE",
+    });
+
+    await expect(failure).rejects.toThrow(
+      /Could not retire the legacy OpenClaw Omnesis registry entry: Error: unable to write plugin registry/,
+    );
+    await expect(failure).rejects.not.toThrow(/slow database statement/);
     expect(spawnSync).toHaveBeenCalledTimes(2);
     expect(existsSync(join(home, "omnesis", "connect-recovery.json"))).toBe(true);
   });
