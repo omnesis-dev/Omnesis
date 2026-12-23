@@ -365,6 +365,8 @@ export interface SearchResponse {
   };
   timing: {
     totalMs: number;
+    /** Wait for a free search worker before any stage ran. */
+    queueMs?: number;
     bm25Ms?: number;
     vectorMs?: number;
     bm25Candidates?: number;

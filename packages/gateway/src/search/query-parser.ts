@@ -140,7 +140,7 @@ function pushPersonRef(
  * - `type:email` / `in:email` → document type filter
  * - `after:2026-01-01` / `since:last week` → date from filter
  * - `before:2026-01-01` / `until:2026-01-01` → date to filter
- * - `#tag` / `tag:work` → tag filter
+ * - `#tag` / `tag:work` → tag filter (`#4821` is text: a ticket or pull request number)
  * - `source:gmail` → source filter (bare type, full source ID, provider type,
  *   or provider ID; expansion happens in `pipeline.expandSourcePatterns`)
  *
@@ -216,8 +216,8 @@ export function parseQuery(input: string): ParsedQuery {
     },
   );
 
-  // Extract hashtags (#tag)
-  remaining = remaining.replace(/#(\w+)/g, (token: string, tag: string) => {
+  // Extract hashtags (#tag). A bare number is a reference ("PR #4821"), so it stays text.
+  remaining = remaining.replace(/#(?!\d+\b)(\w+)/g, (token: string, tag: string) => {
     tokens.push({ filter: "tag", token });
     (filters.tags ??= []).push(tag);
     return "";

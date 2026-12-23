@@ -52,6 +52,7 @@ import { withDocIdRestriction } from "./docid-filter.js";
 import { buildMetadataFilter } from "./metadata.js";
 import { browseByRecency } from "./browse.js";
 import { bm25Search } from "./bm25.js";
+import { REJECTED, storedCosine, vectorNorm, type RowReaders } from "./row-job.js";
 import {
   cutQuery,
   withReadSnapshot,
@@ -133,6 +134,8 @@ export function temporalLaneCandidates(
     expectedModelId?: string | null;
     filteredAnnMaxCandidates?: number;
     filteredMinSimilarity?: number;
+    /** Shares the window's reads of `chunks` rows with other threads. */
+    readers?: RowReaders;
   },
 ): { candidates: SearchCandidate[]; report: TemporalLaneReport } {
   const start = Date.now();
@@ -192,6 +195,7 @@ export function temporalLaneCandidates(
                   documentIds: allowedDocumentIds,
                   expectedModelId: options.expectedModelId,
                   filteredAnnMaxCandidates: options.filteredAnnMaxCandidates,
+                  readers: options.readers,
                 })
               : []))
           : [];
@@ -235,7 +239,7 @@ export function temporalLaneCandidates(
       : undefined;
   const window = windowRowids(lane, narrow);
   const documents = (rank: (k: number) => RankedChunk[]) =>
-    rankedDocuments(db, rank, filters, allowed, limit);
+    rankedDocuments(db, rank, filters, allowed, limit, options.readers);
 
   const bm25: SearchCandidate[] = [];
   const vector: SearchCandidate[] = [];
@@ -251,7 +255,7 @@ export function temporalLaneCandidates(
     const exact =
       countWindowChunks(db, window, EXACT_WINDOW_MAX_CHUNKS + 1) <= EXACT_WINDOW_MAX_CHUNKS;
     const ranked = exact
-      ? exactCosineInWindow(db, window, lane.vector, MAX_HEAD_CHUNKS)
+      ? exactCosineInWindow(db, window, lane.vector, MAX_HEAD_CHUNKS, options.readers)
       : usearch
         ? windowNeighbours(db, usearch, window, lane.vector)
         : null;
@@ -319,29 +323,33 @@ function exactCosineInWindow(
   window: WindowRowids,
   query: Float32Array,
   k: number,
+  readers: RowReaders | undefined,
 ): RankedChunk[] {
-  let queryNorm = 0;
-  for (let i = 0; i < query.length; i++) queryNorm += query[i]! * query[i]!;
-  queryNorm = Math.sqrt(queryNorm);
+  const queryNorm = vectorNorm(query);
   if (queryNorm === 0) return [];
   const scored: RankedChunk[] = [];
+  let rowids = db
+    .prepare<(string | number)[], number>(window.sql)
+    .pluck()
+    .all(...window.params);
+  if (readers && readers.helpers > 0) {
+    const scores = readers.score(db, query, rowids);
+    const unknown: number[] = [];
+    rowids.forEach((rowid, i) => {
+      if (Number.isNaN(scores[i])) unknown.push(rowid);
+      else if (scores[i] !== REJECTED) scored.push({ rowid, score: scores[i]! });
+    });
+    rowids = unknown;
+  }
   const rows = db
-    .prepare<(string | number)[], { rowid: number; embedding: Buffer | null }>(
-      `SELECT rowid, embedding FROM chunks WHERE rowid IN (${window.sql}) AND embedding IS NOT NULL`,
+    .prepare<[string], { rowid: number; embedding: Buffer | null }>(
+      "SELECT rowid, embedding FROM chunks WHERE rowid IN (SELECT value FROM json_each(?))",
     )
-    .iterate(...window.params);
+    .iterate(JSON.stringify(rowids));
   for (const row of rows) {
-    const blob = row.embedding;
     // A vector of another dimension belongs to another embedding generation.
-    if (!blob || blob.byteLength !== query.length * 4) continue;
-    const v = new Float32Array(blob.buffer, blob.byteOffset, query.length);
-    let dot = 0;
-    let norm = 0;
-    for (let i = 0; i < v.length; i++) {
-      dot += v[i]! * query[i]!;
-      norm += v[i]! * v[i]!;
-    }
-    if (norm > 0) scored.push({ rowid: row.rowid, score: dot / (Math.sqrt(norm) * queryNorm) });
+    const score = storedCosine(query, queryNorm, row.embedding);
+    if (score !== null) scored.push({ rowid: row.rowid, score });
   }
   scored.sort((a, b) => b.score - a.score || a.rowid - b.rowid);
   return scored.slice(0, k);
@@ -359,12 +367,13 @@ function rankedDocuments(
   filters: SearchFilters,
   allowed: Set<string> | undefined,
   limit: number,
+  readers: RowReaders | undefined,
 ): SearchCandidate[] {
   let previous = -1;
   for (let k = limit * CHUNKS_PER_DOCUMENT; ; k *= 4) {
     const head = Math.min(k, MAX_HEAD_CHUNKS);
     const ranked = rank(head);
-    const joined = joinRankedCandidates(db, ranked, filters, ranked.length).filter(
+    const joined = joinRankedCandidates(db, ranked, filters, ranked.length, readers).filter(
       (c) => !allowed || allowed.has(c.documentId),
     );
     const docs = perDocument(joined, limit);

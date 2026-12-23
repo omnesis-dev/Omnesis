@@ -729,16 +729,54 @@ describe("bm25Search — type-ahead prefixes", () => {
 });
 
 describe("bm25Search — rank-first", () => {
+  const NO_SOURCE = { sourceIds: ["absent"] };
+
+  /** The answer by definition: every match joined to its row, filtered, then sorted. */
+  const joinEveryMatch = (match: string, where: string) =>
+    db
+      .prepare<[string], { rowid: number; score: number }>(
+        `SELECT c.rowid, -bm25(chunks_fts, 1.0, 2.0) AS score
+           FROM chunks_fts JOIN chunks c ON c.rowid = chunks_fts.rowid
+          WHERE chunks_fts MATCH ? AND ${where}
+          ORDER BY bm25(chunks_fts, 1.0, 2.0), c.rowid LIMIT 50`,
+      )
+      .all(match);
+
   test("returns the same candidates as joining every match first", () => {
     seedCorpus(600);
     const rankFirst = bm25Search(db, "the budget review", {}, 50).candidates;
-    // A one-document restriction set per doc forces the filter-first plan.
-    const all = db.prepare<[], { document_id: string }>("SELECT document_id FROM chunks").all();
-    const filterFirst = bm25Search(db, "the budget review", {}, 50, {
-      documentIds: all.map((r) => r.document_id),
-    }).candidates;
-    expect(rankFirst.map((c) => c.chunkRowid)).toEqual(filterFirst.map((c) => c.chunkRowid));
-    expect(rankFirst.map((c) => c.score)).toEqual(filterFirst.map((c) => c.score));
+    const joined = joinEveryMatch("the OR budget OR review", "1");
+    expect(rankFirst.map((c) => c.chunkRowid)).toEqual(joined.map((r) => r.rowid));
+    expect(rankFirst.map((c) => c.score)).toEqual(joined.map((r) => r.score));
+  });
+
+  test.each<[string, (n: number) => boolean, { sourceIds?: string[] }]>([
+    ["a few documents", (n: number) => n % 97 === 5, {}],
+    ["half the corpus", (n: number) => n % 2 === 0, {}],
+    ["documents with nothing in the source asked for", (n: number) => n % 97 === 5, NO_SOURCE],
+    ["half the corpus and a source", (n: number) => n % 2 === 0, { sourceIds: ["notes"] }],
+  ])("a person's documents rank the same through either ranker: %s", (_, keep, filters) => {
+    seedCorpus(1500);
+    const index = LexicalIndex.build(db);
+    // Written after the build, so ranked from the delta.
+    upsertChunks(db, [
+      chunk({ id: "late-in", documentId: "late-in", content: "budget review budget" }),
+      chunk({ id: "late-out", documentId: "late-out", content: "budget review budget" }),
+    ]);
+    const documentIds = db
+      .prepare<[], string>("SELECT document_id FROM chunks ORDER BY rowid")
+      .pluck()
+      .all()
+      .filter((id, i) => id === "late-in" || (id !== "late-out" && keep(i)));
+    const wanted = documentIds.map((id) => `'${id}'`).join(",");
+    const source = filters.sourceIds ? ` AND c.source_id = '${filters.sourceIds[0]}'` : "";
+    const joined = joinEveryMatch("budget OR review", `c.document_id IN (${wanted})${source}`);
+    for (const ranker of [undefined, index]) {
+      const found = bm25Search(db, "budget review", filters, 50, { documentIds, ranker });
+      expect(found.ranker).toBe(ranker ? "memory" : "fts5");
+      expect(found.candidates.map((c) => c.chunkRowid)).toEqual(joined.map((r) => r.rowid));
+      found.candidates.forEach((c, i) => expect(c.score).toBeCloseTo(joined[i].score, 6));
+    }
   });
 
   test("widens the ranked window when a filter rejects most of it", () => {
@@ -792,6 +830,17 @@ describe("bm25Search — rank-first", () => {
     const result = bm25Search(db, "budget", {}, 10, { ranker: phantom });
     expect(windows).toEqual([200, 1_600, 12_800, 25_000]);
     expect(result.candidates.map((c) => c.chunkRowid)).toEqual(viaFts.map((c) => c.chunkRowid));
+
+    const documentIds = ["d3", "d5"];
+    const restricted = bm25Search(db, "budget", {}, 10, {
+      ranker: { ...phantom, rules: LexicalIndex.build(db).rules },
+      documentIds,
+    });
+    expect(restricted.ranker).toBe("memory");
+    expect(restricted.candidates.map((c) => c.chunkRowid)).toEqual(
+      bm25Search(db, "budget", {}, 10, { documentIds }).candidates.map((c) => c.chunkRowid),
+    );
+    expect(new Set(restricted.candidates.map((c) => c.documentId))).toEqual(new Set(documentIds));
   });
 
   test("a large limit starts from a proportionally larger window", () => {
