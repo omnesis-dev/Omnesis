@@ -5,7 +5,6 @@ package dev.omnesis.android.transport.dto
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonElement
 
 /**
  * The watch runtime's own surface, as the phone reads it.
@@ -54,6 +53,11 @@ data class WatchRecordDto(
     val awaitingTaskConfirmation: Boolean = false,
     /** A short human name for the watch. Absent on a gateway that predates it. */
     val label: String? = null,
+    /**
+     * Why Omnesis itself stopped it, when it did: `drifted` when what it reads changed. Absent
+     * otherwise, and on a gateway that predates the field.
+     */
+    val stoppedCause: String? = null,
 )
 
 /**
@@ -117,6 +121,9 @@ data class WatchFiringDeliveryDto(
     val attempted: Int? = null,
     /** Why nothing arrived, when the channel could say. */
     val error: String? = null,
+    /** What the connected app it was sent to did with it, when the gateway says. */
+    @Serializable(with = WatchLedgerReceiptSerializer::class)
+    val received: WatchDeliveryReceipt? = null,
 )
 
 /** A document the runtime read to decide a firing, named by the gateway. */
@@ -147,6 +154,11 @@ data class WatchFiringDto(
      * clock, a row, a deadline — and for one recorded before these were kept.
      */
     val documents: List<WatchFiringDocumentDto> = emptyList(),
+    /** The items it was about, for a watch on items. Empty for every other firing. */
+    @Serializable(with = WatchFiringItemsSerializer::class)
+    val items: List<WatchFiringItem> = emptyList(),
+    /** Whether it was fired by hand, as a test. */
+    val forced: Boolean = false,
 )
 
 @Serializable
@@ -154,10 +166,6 @@ data class WatchFiringsDto(
     @SerialName("watch") val watchName: String = "",
     val firings: List<WatchFiringDto> = emptyList(),
 )
-
-/** `GET /admin/watch/watches/:id` — one watch, with its definition and disclosure. */
-@Serializable
-data class WatchDetailDto(val watch: JsonElement)
 
 /**
  * A connected app's watch request that is not a watch yet: still compiling, or ended without one

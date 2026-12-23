@@ -198,9 +198,14 @@ suspend inline fun <reified T> GatewayHttp.getPrivateJson(
 /**
  * GET of a binary file (an image) by raw path segments, returning its bytes on 2xx. Failures map
  * to [GatewayException] as every other call does, without reading a binary body as an envelope.
+ * [noStore] keeps private bytes out of every cache on the way.
  */
-suspend fun GatewayHttp.getBytes(segments: List<String>, accept: String): ByteArray {
-    val request = newRequest(urlForSegments(segments)).header("Accept", accept).get().build()
+suspend fun GatewayHttp.getBytes(segments: List<String>, accept: String, noStore: Boolean = false): ByteArray {
+    val request = newRequest(urlForSegments(segments))
+        .header("Accept", accept)
+        .apply { if (noStore) header("Cache-Control", "no-store") }
+        .get()
+        .build()
     val response = try {
         client.newCall(request).await()
     } catch (e: IOException) {

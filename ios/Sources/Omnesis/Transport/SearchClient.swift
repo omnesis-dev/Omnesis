@@ -1464,6 +1464,9 @@ public struct StatusSnapshot: Decodable, Sendable {
     public let watchCapture: WatchCaptureStatus?
     public let capture: WatchCaptureStatus?
     public let dictation: DictationStatus?
+    /// Whether a model can turn requests into watches. `nil` from a gateway
+    /// that does not say, or where Watches is off.
+    public let watchCompilerAssigned: Bool?
     /// Gateway personal vocabulary opt-in; absent on older gateways.
     public let transcriptionVocabulary: Bool
     /// The optional features the gateway serves; none from a gateway that predates the map.
@@ -1486,7 +1489,8 @@ public struct StatusSnapshot: Decodable, Sendable {
         capture: WatchCaptureStatus? = nil,
         transcriptionVocabulary: Bool = false,
         capabilities: GatewayCapabilities = GatewayCapabilities(),
-        modelHealth: ModelHealth? = nil
+        modelHealth: ModelHealth? = nil,
+        watchCompilerAssigned: Bool? = nil
     ) {
         self.documents = documents
         self.dbSizeBytes = dbSizeBytes
@@ -1505,9 +1509,13 @@ public struct StatusSnapshot: Decodable, Sendable {
         self.transcriptionVocabulary = transcriptionVocabulary
         self.capabilities = capabilities
         self.modelHealth = modelHealth
+        self.watchCompilerAssigned = watchCompilerAssigned
     }
 
+    private struct WatchCompiler: Decodable { let modelAssigned: Bool }
+
     private enum CodingKeys: String, CodingKey {
+        case watchCompiler
         case modelHealth
         case documents
         case dbSizeBytes
@@ -1550,6 +1558,7 @@ public struct StatusSnapshot: Decodable, Sendable {
         watchCapture = try? c.decodeIfPresent(WatchCaptureStatus.self, forKey: .watchCapture)
         capture = try? c.decodeIfPresent(WatchCaptureStatus.self, forKey: .capture)
         dictation = try? c.decodeIfPresent(DictationStatus.self, forKey: .dictation)
+        watchCompilerAssigned = (try? c.decodeIfPresent(WatchCompiler.self, forKey: .watchCompiler))?.modelAssigned
         transcriptionVocabulary = try c.decodeIfPresent(Bool.self, forKey: .transcriptionVocabulary) ?? false
         // An unreadable map offers no features rather than failing the snapshot.
         capabilities = (try? c.decodeIfPresent(GatewayCapabilities.self, forKey: .capabilities)) ?? GatewayCapabilities()

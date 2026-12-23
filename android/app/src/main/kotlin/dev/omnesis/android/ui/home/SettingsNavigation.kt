@@ -37,6 +37,9 @@ internal const val ACCESS_AUTHORIZATION_ROUTE = "access/authorize"
 /** The access levels and the agents connected under each, opened from Settings. */
 internal const val ACCESS_HOME_ROUTE = "access-home"
 
+/** The recordings a restored backup holds back until the owner checks them. */
+internal const val RECORDING_RESTORE_ROUTE = "recordings/restore"
+
 /** The gateway's Omnesis account and remote access. */
 internal const val OMNESIS_ACCOUNT_ROUTE = "omnesis-account"
 

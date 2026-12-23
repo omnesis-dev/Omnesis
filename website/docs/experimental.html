@@ -615,8 +615,8 @@
 
         <h2 id="recordings">Recording conversations on Android</h2>
         <p>
-          The Google Play edition omits experimental conversation recording. Ordinary voice notes
-          and dictation remain available.
+          The Google Play edition omits experimental conversation recording and its Recordings page.
+          Ordinary voice notes and dictation remain available.
         </p>
         <p>
           With <code>OMNESIS_EXPERIMENTAL=1</code> on the gateway and
@@ -627,7 +627,8 @@
           advertises it, which also needs a runnable
           <strong>Transcriber</strong>
           assignment and gateway transcription switched on (the setting Tell Omnesis voice notes
-          use).
+          use). The iPhone app does not record conversations; its <strong>Recordings</strong> page
+          lists, plays and manages the ones the gateway keeps.
         </p>
         <p>
           Recording runs in a foreground service with a persistent notification that shows the
@@ -700,26 +701,26 @@
         </p>
         <p>
           To have your own voice recognised, also set <code>inference.recordings.selfVoice</code> to
-          <code>"match"</code>. The portal's <strong>Recordings</strong> page then shows
-          <strong>Your voice</strong>: read the passage it shows aloud for at least 20 seconds, with
-          the browser's microphone or as an audio file you send. The gateway separates the clip's
-          voice as it does a recording's, keeps one summary of it and deletes the audio. In each
-          recording written after that, the speaker who sounds most like you is named as you and
-          marked <em>recognised by your voice</em>; clearing or changing that speaker stops the
+          <code>"match"</code>. The <strong>Recordings</strong> page in the portal and the apps then
+          offers <strong>Your voice</strong>: read the passage it shows aloud for at least 20
+          seconds, with the microphone or as an audio file you send. The gateway separates the
+          clip's voice as it does a recording's, keeps one summary of it and deletes the audio. In
+          each recording written after that, the speaker who sounds most like you is named as you
+          and marked <em>recognised by your voice</em>; clearing or changing that speaker stops the
           recording from recognising you again. A microphone changes how a voice sounds, so the
-          gateway keeps one summary per device: an app that records conversations can enrol your
-          voice through its own microphone, and enrolling again on a device replaces only that
-          device's summary. A recording is compared with the summary from the device that made it,
-          or, when that device has none, with the closest of the others. The page lists the voices
-          enrolled on your devices, each with its own <strong>Delete</strong>. Each summary is tied
-          to the voice model, so a different model asks you to enrol again, and setting
+          gateway keeps one summary per device: the apps enrol your voice through the phone's own
+          microphone, and enrolling again on a device replaces only that device's summary. A
+          recording is compared with the summary from the device that made it, or, when that device
+          has none, with the closest of the others. The page lists the voices enrolled on your
+          devices, each with its own <strong>Delete</strong>. Each summary is tied to the voice
+          model, so a different model asks you to enrol again, and setting
           <code>selfVoice</code> back to <code>"off"</code> deletes them all. A clip still being
           read when its device's voice is deleted is not kept, and of two clips sent together from
           one device the one sent last is kept.
         </p>
         <p>
           To have other people recognised too, such as the family you record most, set
-          <code>inference.recordings.knownVoices</code> to <code>"match"</code>. The portal's
+          <code>inference.recordings.knownVoices</code> to <code>"match"</code>. The
           <strong>Recordings</strong> page then shows <strong>Other voices</strong>: choose
           <strong>Add a voice</strong>, link it to a person in Omnesis or type a name, and have that
           person read the same passage aloud, alone, for at least 20 seconds. The gateway keeps one
@@ -733,15 +734,15 @@
           given. No voice is kept that was not enrolled.
         </p>
         <p>
-          In the app, open a recording under <strong>Recent recordings</strong> to see each speaker
-          with the first things they said, and say who they are: you, a person in Omnesis, or just a
-          name. The document is rewritten with those names, and every person you choose is listed as
-          a participant, so the conversation appears with that person like their messages and emails
-          do. Two speakers can be the same person when one voice was split, and someone who says
-          very little in a long recording can be counted with another speaker. The portal's
-          <strong>Recordings</strong> page, shown while Recordings is on in Omnesis Lab, does the
-          same, and also lists every recording with its state (recording, transcribing, done), its
-          chunks and any that could not be transcribed.
+          Open a recording to see each speaker with the first things they said, and say who they
+          are: you, a person in Omnesis, or just a name. The document is rewritten with those names,
+          and every person you choose is listed as a participant, so the conversation appears with
+          that person like their messages and emails do. Two speakers can be the same person when
+          one voice was split, and someone who says very little in a long recording can be counted
+          with another speaker. The <strong>Recordings</strong> page, in the portal and the apps
+          while Recordings is on in Omnesis Lab, lists every recording with its state (recording,
+          transcribing, done); a recording's own page lists its chunks and any that could not be
+          transcribed.
         </p>
         <p>
           Under <strong>Also present</strong>, in the app and the portal, you can add people who
@@ -754,22 +755,23 @@
           you named is a participant only of the conversations they speak in.
         </p>
         <p>
-          The portal also suggests who took part and what the recording was, and applies a
+          A recording's page also suggests who took part and what the recording was, and applies a
           suggestion only when you accept it. A meeting on your calendar that overlaps the recording
           offers its attendees for any unnamed speaker or as present, and its title as the
           recording's title. A dismissed suggestion is not offered again for that recording.
         </p>
         <p>
-          On the portal, an all-day recording shows a section for each conversation, with its own
-          title, transcript, speakers and suggestions; speakers are numbered across the whole
-          recording, since voices are only compared within one conversation.
+          An all-day recording shows a section for each conversation, with its own title,
+          transcript, speakers and suggestions; speakers are numbered across the whole recording,
+          since voices are only compared within one conversation.
         </p>
         <p>
           To listen back, set <code>inference.recordings.keepAudioDays</code> to the number of days
-          the gateway keeps each chunk's audio after transcribing it (up to 365). The portal's
-          Recordings page then plays each kept chunk and says until when it is kept. The setting
-          takes effect without a restart, and lowering it deletes the audio that is now older. The
-          default, 0, deletes the audio as soon as it is transcribed.
+          the gateway keeps each chunk's audio after transcribing it (up to 365). A recording's page
+          then plays each kept chunk and says until when it is kept. The apps play it from memory
+          and store none of it on the phone. The setting takes effect without a restart, and
+          lowering it deletes the audio that is now older. The default, 0, deletes the audio as soon
+          as it is transcribed.
         </p>
         <p>
           The document is read-only in the corpus. Deleting the recording from the app or the portal
@@ -783,11 +785,12 @@
         <p>
           A library restore preserves recording history and pauses all recording background work for
           review, including audio deletion, transcription and document processing. Review the
-          current transcription model, speaker setting and audio retention in the portal before
-          resuming. Selecting local speakers can download voice models. Retention of zero days can
-          remove old or failed audio immediately; it does not promise to keep audio until
-          transcription succeeds. Unrelated configuration updates preserve this pause. An advanced
-          administrator can explicitly acknowledge these choices by setting
+          current transcription model, speaker setting and audio retention in the portal or the
+          apps, which show a notice while the pause lasts, before resuming. Selecting local speakers
+          can download voice models. Retention of zero days can remove old or failed audio
+          immediately; it does not promise to keep audio until transcription succeeds. Unrelated
+          configuration updates preserve this pause. An advanced administrator can explicitly
+          acknowledge these choices by setting
           <code>inference.recordings.restoreReviewRequired</code> to <code>false</code> through the
           configuration API. Omitting the field from an older API configuration replacement does not
           acknowledge review.
@@ -3370,13 +3373,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           first row), every watch is checked again. A watch whose own inputs are byte-for-byte
           unchanged keeps running; one whose inputs moved is paused with a note, even if it still
           validates, because the same definition could now select different records. After
-          reviewing, re-stamp that watch individually from its detail page in the portal's
-          <strong>Watches</strong> view (which lists the source profiles, analytics tables or people
-          that changed on its surface, and shows validation diagnostics inline if it no longer
-          holds), use <strong>Re-stamp all</strong> on the Watches list, or run
-          <code>omnesis watch restamp</code> to re-validate every watch and resume the ones that
-          still hold; a watch you or its agent paused on purpose stays paused. This happens when the
-          new data arrives, which can be hours or days after an update.
+          reviewing, re-stamp that watch from its page in the portal or on your phone (which lists
+          the source profiles, analytics tables or people that changed on its surface, and shows
+          validation diagnostics inline if it no longer holds), use <strong>Re-stamp all</strong> on
+          the Watches list, or run <code>omnesis watch restamp</code> to re-validate every watch and
+          resume the ones that still hold; a watch you or its agent paused on purpose stays paused.
+          This happens when the new data arrives, which can be hours or days after an update.
         </p>
         <p>
           <strong>History never fires an item watch.</strong> The gateway always records which
@@ -3900,7 +3902,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           firing takes one route only, so while the watch has a hook the app is no longer woken by
           it; the app can still ask Omnesis about the watch's firings. A watch has at most one hook;
           choosing the app again removes it and returns its firings to the routes above, and
-          removing the watch removes its hook within a minute.
+          removing the watch removes its hook within a minute. The iOS and Android apps set,
+          replace, test and remove a hook too; a gateway that takes these changes only from the
+          portal leaves them out of the apps.
         </p>
         <p>
           A <strong>signed webhook</strong> is an address you type. Each firing is a POST of the
@@ -4052,8 +4056,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <strong>Debug → Watch runtime</strong> draws one watch as a graph, shows what each
           stateful node is holding per key and every armed timer, and lights up the path an event
           took, including the times the watch looked and did not fire. It is read-only; actions stay
-          in the CLI. The iOS and Android apps show watches read-only when Watches is enabled in
-          Omnesis Lab.
+          in the CLI. The iOS and Android apps show the same page and act on a watch as the portal
+          does; only the runtime graph is in the portal alone.
         </p>
         <p>
           <code>omnesis watch report</code> puts every stopped watch in one bucket:
@@ -4096,26 +4100,26 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           watch that would be paused again on its next pass. <code>--skip</code> moves a failed
           watch past the one event or parked nomination it could not get through and records the
           skip in the trace; everything else is untouched. <code>rm</code> (or
-          <strong>Remove watch</strong> on its portal page) deletes the definition, its state, its
-          traces and its firings, so a new watch with the same name starts fresh. For a watch that
-          woke an agent, the record of what was sent to that agent is kept, marked revoked, because
-          the Answer audit log points at it.
+          <strong>Remove watch</strong> on its page) deletes the definition, its state, its traces
+          and its firings, so a new watch with the same name starts fresh. For a watch that woke an
+          agent, the record of what was sent to that agent is kept, marked revoked, because the
+          Answer audit log points at it.
         </p>
         <p>
-          On a watch's portal page, <strong>Pause</strong> and <strong>Resume</strong> sit beside
-          its status, which says who paused it: you or the agent. Pausing stops watching; what
-          arrives while a watch is paused is not evaluated when it resumes. Scheduled reminders due
-          during a pause are skipped. After ordinary gateway downtime, the watch still catches up on
-          missed reminders. You can resume a watch its agent paused, but the agent cannot resume one
-          you paused. A watch Omnesis stopped itself (drifted, failed or retired) is resumed from
-          the CLI as above. Revoking and removing are in the page's
-          <strong>More actions</strong> menu.
+          On a watch's page, in the portal and the iOS and Android apps, you can
+          <strong>Pause</strong> and <strong>Resume</strong> it; its status says who paused it: you
+          or the agent. Pausing stops watching; what arrives while a watch is paused is not
+          evaluated when it resumes. Scheduled reminders due during a pause are skipped. After
+          ordinary gateway downtime, the watch still catches up on missed reminders. You can resume
+          a watch its agent paused, but the agent cannot resume one you paused. A watch Omnesis
+          stopped itself (drifted, failed or retired) is resumed from the CLI as above. In the
+          portal, revoking and removing are in the page's <strong>More actions</strong> menu.
         </p>
         <p>
-          An agent's watch has a second record, the approved request behind it. Revoking it from the
-          portal stops it waking the agent; when the agent itself revokes it, the watch is removed
-          too. <code>omnesis watches purge &lt;id&gt;</code> (or <code>--all-revoked</code>) then
-          deletes a revoked or expired request with its revisions, firings and answers for good.
+          An agent's watch has a second record, the approved request behind it. Revoking it stops it
+          waking the agent; when the agent itself revokes it, the watch is removed too.
+          <code>omnesis watches purge &lt;id&gt;</code> (or <code>--all-revoked</code>) then deletes
+          a revoked or expired request with its revisions, firings and answers for good.
         </p>
 
         <h3 id="watch-config">Configuration reference</h3>

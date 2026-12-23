@@ -1022,8 +1022,8 @@ public final class AppStore {
         adminCoord.admin
     }
 
-    /// Watches client exposed to the Watches tab — the read-only window onto
-    /// what each Watch V2 watch has found. `nil` until pairing completes.
+    /// Watches client exposed to the Watches tab. `nil` until pairing
+    /// completes.
     public var watches: WatchesClient? {
         adminCoord.watches
     }

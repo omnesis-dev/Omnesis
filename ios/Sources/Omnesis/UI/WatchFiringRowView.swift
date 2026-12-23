@@ -19,6 +19,16 @@ struct WatchFiringRowView: View {
     /// instants looks the same whichever line brought you here, so the one that
     /// did says so.
     var fromNotification: Bool = false
+    /// The connected app the firing was sent to, which names it in the receipt.
+    var app: String?
+    /// Where the watch's firings go now, which tells one waiting for a session
+    /// from one in flight.
+    var route: WatchRoute?
+
+    /// What became of a firing sent to a connected app, when the gateway says.
+    private var outcome: WatchDeliveryLine? {
+        row.caught?.receipt.map { watchFiringOutcome($0, route: route, app: app) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -51,7 +61,25 @@ struct WatchFiringRowView: View {
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                deliveryLine(caught.delivery)
+                // Only when the firing was meant to go somewhere. A watch that
+                // delivers nowhere was never sent, and saying so here would
+                // read as a failure rather than as the watch doing what was asked.
+                if caught.forced {
+                    WatchIndicator(text: String(localized: "Test firing"))
+                }
+                if let outcome {
+                    Text(outcome.label)
+                        .font(.caption)
+                        .foregroundStyle(outcome.tone == .bad ? Theme.danger : Theme.textSecondary)
+                } else if let delivery = caught.delivery {
+                    WatchFiringDeliveryLine(delivery: delivery)
+                }
+                if let excerpt = caught.items.first?.excerpt, !excerpt.isEmpty {
+                    Text(verbatim: "“\(excerpt)”")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(2)
+                }
                 // What it read to decide. Absent rather than empty for a firing
                 // with nothing behind it — a clock reaching a boundary, a
                 // deadline passing — where a "no documents" line would read as
@@ -88,27 +116,6 @@ struct WatchFiringRowView: View {
         return subscriptionDate(at)
     }
 
-    /// Only when the firing was meant to go somewhere. A watch that delivers
-    /// nowhere was never sent, and saying so here would read as a failure
-    /// rather than as the watch doing what was asked.
-    @ViewBuilder
-    private func deliveryLine(_ delivery: WatchFiringDelivery?) -> some View {
-        if let delivery {
-            if delivery.delivered > 0 {
-                Text(delivery.kind == "agent-wake" ? "woke an agent" : "notified you")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            } else {
-                // The case this whole row exists for: it fired, and you were
-                // never told. Without it, that is indistinguishable from a
-                // watch that never fired at all.
-                Text(delivery.error.map { "not delivered — \($0)" } ?? "not delivered")
-                    .font(.caption)
-                    .foregroundStyle(Theme.danger)
-            }
-        }
-    }
-
     private func display(_ iso: String) -> String {
         guard let date = ISO8601DateFormatter.omnesisParser.date(from: iso) else { return iso }
         return date.formatted(date: .abbreviated, time: .shortened)
@@ -125,10 +132,8 @@ struct WatchFiringRowView: View {
 
 /// One document behind a firing: the source it came from, and its title.
 ///
-/// Named rather than linked. A watch's ledger is read to answer "why did this
-/// fire?", and the honest answer here is what the runtime read — following it
-/// into the document belongs to a screen that can hold one, which this list
-/// inside a row cannot.
+/// Named rather than linked: the row it sits in opens the firing, and the
+/// firing's own page opens the document.
 ///
 /// The store is optional because this row is reachable from a view built
 /// without one: `WatchDetailContent` takes its data as arguments so previews

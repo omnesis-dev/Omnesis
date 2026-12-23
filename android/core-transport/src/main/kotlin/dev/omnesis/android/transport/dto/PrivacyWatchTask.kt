@@ -101,16 +101,26 @@ data class SubscriptionTaskConfirmation(val askGrantId: String? = null)
 @Serializable
 data class WatchAskConnection(val grantId: String, val name: String)
 
-/** Read just the fields for an owner decision, never delivery URLs or credentials. */
+/** The webhook or Claude task a watch's firings go to before any other route. Never its credential. */
 @Serializable
 data class WatchHook(
     val id: String,
-    val watchId: String,
+    val watchId: String = "",
+    /** `signed` or `claude_task`. */
     val format: String,
-    val suppliedBy: String,
-    val awaitingOwner: Boolean,
+    val suppliedBy: String = "",
+    val awaitingOwner: Boolean = false,
     val triggerId: String? = null,
     val askGrantId: String? = null,
+    val host: String? = null,
+    val url: String? = null,
+    /** Firings stopped going here after a day of failures, until the owner saves it again. */
+    val suspended: Boolean = false,
+    /** Epoch milliseconds of the last accepted delivery. */
+    val lastDeliveryAt: Long? = null,
+    val lastError: String? = null,
+    /** The secret replaced within the last day still signs beside the new one. */
+    val previousSecretSigning: Boolean = false,
 )
 
 @Serializable

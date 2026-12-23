@@ -20,10 +20,12 @@ import dev.omnesis.android.transport.dto.PrivacySubscriptionFiring
 import dev.omnesis.android.transport.dto.WatchAgentRequestDto
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
+import dev.omnesis.android.transport.dto.WatchPage
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionResolutionBus
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionRevokeOutcome
 import dev.omnesis.android.ui.privacy.revokeSubscriptionAndReconcile
 import dev.omnesis.android.transport.dto.WatchRecordDto
+import dev.omnesis.android.transport.dto.WatchRestampReport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,18 +41,31 @@ data class WatchesUiState(
     /** Connected apps' requests not yet a watch; empty where the gateway does not list them. */
     val requests: List<WatchAgentRequestDto> = emptyList(),
     val error: Throwable? = null,
+    /** The ended requests the owner put away on this phone. */
+    val dismissedRequests: Set<String> = emptySet(),
+    val restamp: WatchesRestampUi = WatchesRestampUi(),
+    /** No model is assigned to turn requests into watches. */
+    val compilerMissing: Boolean = false,
 ) {
     internal val sections: WatchListSections
-        get() = watchListSections(watches, pendingApprovals, requests)
+        get() = watchListSections(watches, pendingApprovals, requests, dismissedRequests)
 }
+
+/** How re-stamping every stopped watch is going, or how it went. */
+data class WatchesRestampUi(
+    val running: Boolean = false,
+    val report: WatchRestampReport? = null,
+    val error: Throwable? = null,
+)
 
 @HiltViewModel
 class WatchesViewModel @Inject constructor(
     private val session: SessionManager,
     watchSignals: WatchSignalBus,
     subscriptionResolutions: PrivacySubscriptionResolutionBus,
+    private val dismissedRequests: DismissedWatchRequests,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(WatchesUiState())
+    private val _state = MutableStateFlow(WatchesUiState(dismissedRequests = dismissedRequests.ids()))
     val state = _state.asStateFlow()
     private var generation = 0L
 
@@ -59,6 +74,31 @@ class WatchesViewModel @Inject constructor(
         // A request arriving or decided anywhere, or a compile ending, moves the list at once.
         viewModelScope.launch { watchSignals.changed.collect { refresh() } }
         viewModelScope.launch { subscriptionResolutions.changed.collect { refresh() } }
+        viewModelScope.launch {
+            session.watchCompilerMissing.collect { missing -> _state.value = _state.value.copy(compilerMissing = missing) }
+        }
+    }
+
+    /** Put away a request that ended without a watch. */
+    fun dismissRequest(id: String) {
+        _state.value = _state.value.copy(dismissedRequests = dismissedRequests.add(id))
+    }
+
+    /** Accept what changed under every watch Omnesis stopped, and resume them. */
+    fun restampAll() {
+        if (_state.value.restamp.running) return
+        _state.value = _state.value.copy(restamp = WatchesRestampUi(running = true))
+        viewModelScope.launch {
+            val restamp = try {
+                WatchesRestampUi(report = session.requireSession().watches.restampAll())
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                WatchesRestampUi(error = error)
+            }
+            _state.value = _state.value.copy(restamp = restamp)
+            refresh()
+        }
     }
 
     /**
@@ -92,8 +132,9 @@ class WatchesViewModel @Inject constructor(
                 }
                 val requests = optional { gateway.watches.agentRequests() }
                 if (read != generation) return@launch
-                _state.value = WatchesUiState(
+                _state.value = _state.value.copy(
                     loading = false,
+                    error = null,
                     watches = watches,
                     pendingApprovals = approvals.orEmpty(),
                     requests = requests.orEmpty(),
@@ -104,7 +145,7 @@ class WatchesViewModel @Inject constructor(
                 if (read != generation) return@launch
                 // A failed background refresh keeps the list the owner is reading.
                 if (_state.value.loading || _state.value.error != null) {
-                    _state.value = WatchesUiState(loading = false, error = error)
+                    _state.value = _state.value.copy(loading = false, watches = emptyList(), error = error)
                 }
             }
         }
@@ -116,10 +157,8 @@ data class WatchDetailUiState(
     val watch: WatchRecordDto? = null,
     val firings: List<WatchFiringDto> = emptyList(),
     val error: Throwable? = null,
-    /** The DSL, fetched only when the reader asks to see it. */
-    val definition: String? = null,
-    val definitionLoading: Boolean = false,
-    val definitionError: Throwable? = null,
+    /** The watch as its own page reads it. Null on a gateway that could not answer it. */
+    val page: WatchPage? = null,
     /** Journal sequence named by a notification deep link, when it belongs to this watch. */
     val targetFiringSeq: Int? = null,
     /** What this watch may tell an integration. Null when it tells nobody anything. */
@@ -262,12 +301,11 @@ class WatchDetailViewModel @Inject constructor(
                 // times it has fired in total.
                 val watch = client.list().firstOrNull { it.id == watchId }
                 val firings = client.firings(watchId).firings
-                // A gateway that predates the disclosure read answers 404 here. That is not a
-                // failure of the screen — it means this build cannot say who the watch reports
-                // to, which reads correctly as "nobody is told". Cancellation is rethrown
-                // rather than folded into that absence: a coroutine told to stop must not go on
-                // to publish a state.
-                val disclosure = optional { client.disclosure(watchId) } ?: watch?.disclosure
+                // The page carries what the row does not: the full record, where firings go, why
+                // it stopped, its definition. A gateway that cannot answer it leaves the row's own
+                // summary, which still says whether the watch tells anybody anything.
+                val page = optional { client.page(watchId) }
+                val disclosure = page?.disclosure ?: watch?.disclosure
                 val subscriptionId = disclosure?.subscriptionId?.takeIf { it.isNotBlank() }
                 val sent = subscriptionId?.let { id ->
                     optional { gateway.admin.privacySubscriptionFirings(id).firings }
@@ -304,7 +342,7 @@ class WatchDetailViewModel @Inject constructor(
                     taskActions = if (sameTask) previous.taskActions else WatchTaskActionsUi(
                         portalUrl = watchPortalUrl(gateway.pairing.url, watchId),
                     ),
-                    definition = previous.definition,
+                    page = page,
                     watch = watch,
                     firings = firings,
                     disclosure = disclosure,
@@ -360,31 +398,6 @@ class WatchDetailViewModel @Inject constructor(
                 }
                 is PrivacySubscriptionRevokeOutcome.Failed ->
                     _state.value = _state.value.copy(revoking = false, actionError = outcome.error)
-            }
-        }
-    }
-
-    /**
-     * Read the definition, once, the first time it is opened.
-     *
-     * Not fetched with the rest: it is the largest thing on the screen and the
-     * one nobody opens by default, and a list of watches should not pay for a
-     * DSL document per row on the chance somebody expands one.
-     */
-    fun loadDefinition() {
-        if (_state.value.definition != null || _state.value.definitionLoading) return
-        viewModelScope.launch {
-            _state.value = _state.value.copy(definitionLoading = true, definitionError = null)
-            try {
-                val text = session.requireSession().watches.definition(watchId)
-                _state.value = _state.value.copy(definitionLoading = false, definition = text)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                _state.value = _state.value.copy(
-                    definitionLoading = false,
-                    definitionError = error,
-                )
             }
         }
     }

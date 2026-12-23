@@ -399,6 +399,14 @@ class SessionManager @Inject constructor(
     private val _watchTaskConfirm = MutableStateFlow(false)
     val watchTaskConfirm: StateFlow<Boolean> = _watchTaskConfirm.asStateFlow()
 
+    /** The gateway lets the owner pause and resume a watch (`watchOwnerPause` on `/status`). */
+    private val _watchOwnerPauseAvailable = MutableStateFlow(false)
+    val watchOwnerPauseAvailable: StateFlow<Boolean> = _watchOwnerPauseAvailable.asStateFlow()
+
+    /** The gateway says no model can turn a request into a watch. */
+    private val _watchCompilerMissing = MutableStateFlow(false)
+    val watchCompilerMissing: StateFlow<Boolean> = _watchCompilerMissing.asStateFlow()
+
     /**
      * Whether the gateway's status says it follows a compiling watch request live; null until a
      * status has been read. Without it, a compiling request's page re-reads it until it settles.
@@ -658,6 +666,8 @@ class SessionManager @Inject constructor(
         _watchApprovalStepUp.value = false
         _watchInstructionsDecide.value = null
         _watchTaskConfirm.value = false
+        _watchOwnerPauseAvailable.value = false
+        _watchCompilerMissing.value = false
         _watchCompileTranscript.value = null
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
@@ -1055,6 +1065,8 @@ class SessionManager @Inject constructor(
         _watchApprovalStepUp.value = status.watchApprovalStepUp
         _watchInstructionsDecide.value = status.watchInstructionsDecide
         _watchTaskConfirm.value = status.watchTaskConfirm
+        _watchOwnerPauseAvailable.value = status.watchOwnerPause
+        _watchCompilerMissing.value = status.watchCompiler?.modelAssigned == false
         _watchCompileTranscript.value = status.watchCompileTranscript
         val tasksWereAvailable = _tasksAvailable.value
         _tasksAvailable.value = status.tasksAvailable

@@ -304,6 +304,23 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    private func modelsDestinationView(_ initialRole: String?) -> some View {
+        #if DEBUG
+        if destinationMode == .preview {
+            ModelsView(
+                previewOverview: ModelsPreviewData.overview(),
+                previewSystem: ModelsPreviewData.systemInfo(),
+                initialPickerRole: initialRole
+            )
+        } else {
+            ModelsView(initialPickerRole: initialRole)
+        }
+        #else
+        ModelsView(initialPickerRole: initialRole)
+        #endif
+    }
+
+    @ViewBuilder
     private func destinationView(_ destination: SettingsDestination) -> some View {
         switch destination {
         case .root: EmptyView()
@@ -318,19 +335,7 @@ struct SettingsView: View {
                 deviceName: deviceName
             )
         case .models(let initialRole):
-            #if DEBUG
-            if destinationMode == .preview {
-                ModelsView(
-                    previewOverview: ModelsPreviewData.overview(),
-                    previewSystem: ModelsPreviewData.systemInfo(),
-                    initialPickerRole: initialRole
-                )
-            } else {
-                ModelsView(initialPickerRole: initialRole)
-            }
-            #else
-            ModelsView(initialPickerRole: initialRole)
-            #endif
+            modelsDestinationView(initialRole)
         case .devices:
             devicesDestinationView
         case .lab:
@@ -354,6 +359,7 @@ struct SettingsView: View {
             PrivacyPolicyScreen(familyId: familyId, name: name)
             #endif
         case .omnesisAccount: OmnesisAccountView(model: omnesisAccount, client: store.admin)
+        case .recordingRestore: RecordingRestoreReviewView()
         }
     }
 
@@ -818,6 +824,11 @@ extension SettingsView {
             if store.statusSnapshot?.capabilities.supportsAccessLevelEditing ?? false {
                 NavigationLink(value: SettingsDestination.access) {
                     Label("Access", systemImage: "person.badge.key")
+                }
+            }
+            if RecordingRestoreReviewModel.shared.isPaused {
+                NavigationLink(value: SettingsDestination.recordingRestore) {
+                    Label("Review restored recordings", systemImage: "pause.circle")
                 }
             }
             Button {

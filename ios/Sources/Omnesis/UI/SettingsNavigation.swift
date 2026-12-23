@@ -31,6 +31,8 @@ enum SettingsDestination: Hashable, Identifiable {
     /// the screen is titled before the document arrives.
     case policy(familyId: String, name: String?)
     case omnesisAccount
+    /// What automatic work on recordings from a restored backup would do.
+    case recordingRestore
 
     var id: String {
         switch self {
@@ -48,6 +50,7 @@ enum SettingsDestination: Hashable, Identifiable {
         case .policies: "policies"
         case .policy(let familyId, _): "policy:\(familyId)"
         case .omnesisAccount: "omnesis-account"
+        case .recordingRestore: "recording-restore"
         }
     }
 }

@@ -15,30 +15,48 @@ import dev.omnesis.android.transport.dto.RecordingStatusDto
 import dev.omnesis.android.transport.dto.RecordingSummaryDto
 import dev.omnesis.android.transport.dto.RecordingsListResponse
 import dev.omnesis.android.transport.dto.SpeakerMapping
+import dev.omnesis.android.transport.dto.KnownVoice
+import dev.omnesis.android.transport.dto.KnownVoicesStatus
+import dev.omnesis.android.transport.dto.RecordingDetail
+import dev.omnesis.android.transport.dto.RecordingOverview
+import dev.omnesis.android.transport.dto.RecordingOverviewAnswer
+import dev.omnesis.android.transport.dto.RecordingRestoreReview
+import dev.omnesis.android.transport.dto.RecordingSuggestion
+import dev.omnesis.android.transport.dto.RecordingSuggestions
+import dev.omnesis.android.transport.dto.SelfVoiceStatus
 import dev.omnesis.android.transport.dto.StartRecordingBody
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.http.GatewayStepUp
+import dev.omnesis.android.transport.http.StepUpConfirm
+import dev.omnesis.android.transport.http.delete
 import dev.omnesis.android.transport.http.deleteJsonSegments
 import dev.omnesis.android.transport.http.deleteSegments
+import dev.omnesis.android.transport.http.getBytes
 import dev.omnesis.android.transport.http.getPrivateJson
+import dev.omnesis.android.transport.http.postBody
 import dev.omnesis.android.transport.http.postJson
 import dev.omnesis.android.transport.http.postJsonSegments
+import dev.omnesis.android.transport.http.postJsonSegmentsDiscarding
 import dev.omnesis.android.transport.http.putBodySegments
 import dev.omnesis.android.transport.http.putJsonSegments
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.File
 import java.time.Duration
 import kotlinx.serialization.encodeToString
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * The gateway's recorded-conversation routes (experimental; a gateway without
  * them answers 404). Every call is idempotent, so an outbox may repeat any of
  * them after a lost reply.
  */
-class RecordingsClient(private val http: GatewayHttp) {
+class RecordingsClient(private val http: GatewayHttp) : RecordingLibrary {
     /** `POST /recordings` — 201 for a new session, 200 for a retry. 409 `DICTATION_DISABLED` when transcription is off. */
     suspend fun start(body: StartRecordingBody): RecordingStatusDto = http.postJson("recordings", body)
 
@@ -66,10 +84,10 @@ class RecordingsClient(private val http: GatewayHttp) {
     suspend fun status(id: String): RecordingStatusDto = http.getPrivateJson(listOf("recordings", id))
 
     /** `DELETE /recordings/:id` — the session, its chunks and its document. */
-    suspend fun delete(id: String) = http.deleteSegments(listOf("recordings", id))
+    override suspend fun delete(id: String) = http.deleteSegments(listOf("recordings", id))
 
     /** `GET /recordings?limit=` — the gateway's most recent recordings, newest first. */
-    suspend fun list(limit: Int = 20): List<RecordingSummaryDto> =
+    suspend fun list(limit: Int): List<RecordingSummaryDto> =
         http.getPrivateJson<RecordingsListResponse>(listOf("recordings"), mapOf("limit" to limit.toString()))
             .recordings
 
@@ -107,7 +125,77 @@ class RecordingsClient(private val http: GatewayHttp) {
             mapping.toJson(),
         ).speakers
 
+    override suspend fun detail(id: String): RecordingDetail = http.getPrivateJson(listOf("recordings", id, "chunks"))
+
+    override suspend fun chunkAudio(id: String, seq: Int): ByteArray =
+        http.getBytes(listOf("recordings", id, "chunks", seq.toString(), "audio"), "audio/*", noStore = true)
+
+    override suspend fun setTitle(id: String, title: String, conversation: Int?): RecordingOverview {
+        val target = if (conversation == null) emptyList() else listOf("conversations", conversation.toString())
+        return http.putJsonSegments<JsonObject, RecordingOverviewAnswer>(
+            listOf("recordings", id) + target + "title",
+            buildJsonObject { put("title", title) },
+        ).recording
+    }
+
+    override suspend fun suggestions(id: String, conversation: Int?): List<RecordingSuggestion> =
+        http.getPrivateJson<RecordingSuggestions>(
+            listOf("recordings", id, "suggestions"),
+            conversation?.let { mapOf("conversation" to it.toString()) }.orEmpty(),
+        ).suggestions
+
+    override suspend fun dismissSuggestion(id: String, key: String) =
+        http.postJsonSegmentsDiscarding(
+            listOf("recordings", id, "suggestions", "dismiss"),
+            buildJsonObject { put("key", key) },
+        )
+
+    override suspend fun selfVoice(): SelfVoiceStatus = http.getPrivateJson(listOf("recordings", "self-voice"))
+
+    override suspend fun enrolSelfVoice(clip: VoiceClip): SelfVoiceStatus =
+        http.putBodySegments(listOf("recordings", "self-voice"), clipBody(clip), ENROLMENT_TIMEOUT)
+
+    override suspend fun deleteSelfVoice(device: String?) =
+        http.delete("recordings/self-voice", device?.let { mapOf("device" to it) }.orEmpty())
+
+    override suspend fun knownVoices(): KnownVoicesStatus = http.getPrivateJson(listOf("recordings", "voices"))
+
+    override suspend fun enrolKnownVoice(clip: VoiceClip, who: NewParticipant, voiceId: String?): KnownVoice {
+        val fields = buildMap {
+            when (who) {
+                is NewParticipant.Person -> put("personId", who.personId)
+                is NewParticipant.Name -> put("name", who.name)
+            }
+            voiceId?.let { put("voiceId", it) }
+        }
+        return http.postBody("recordings/voices", clipBody(clip, fields), ENROLMENT_TIMEOUT)
+    }
+
+    override suspend fun deleteKnownVoice(id: String) = http.deleteSegments(listOf("recordings", "voices", id))
+
+    override suspend fun restoreReview(): RecordingRestoreReview =
+        http.getPrivateJson(listOf("admin", "recordings", "restore-review"))
+
+    override suspend fun resumeRestored(version: String, confirm: StepUpConfirm) {
+        val body = buildJsonObject { put("version", version) }.toString().toRequestBody("application/json".toMediaType())
+        val request = http.newRequest(http.urlForSegments(listOf("admin", "recordings", "restore-review", "resume")))
+            .apply { GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
+            .post(body)
+            .build()
+        GatewayStepUp(http, confirm).send(request)
+    }
+
     companion object {
+        /** Reading a clip takes the gateway longer than an ordinary request. */
+        private val ENROLMENT_TIMEOUT: Duration = Duration.ofMinutes(2)
+
+        private fun clipBody(clip: VoiceClip, fields: Map<String, String> = emptyMap()): MultipartBody =
+            MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .apply { fields.forEach { (name, value) -> addFormDataPart(name, value) } }
+                .addFormDataPart("audio", clip.filename, clip.audio.toRequestBody(clip.contentType.toMediaType()))
+                .build()
+
         /** A chunk is about a minute of compressed audio; a slow uplink still gets it through. */
         val CHUNK_UPLOAD_TIMEOUT: Duration = Duration.ofMinutes(2)
 
