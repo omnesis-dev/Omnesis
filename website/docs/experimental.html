@@ -3370,13 +3370,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           first row), every watch is checked again. A watch whose own inputs are byte-for-byte
           unchanged keeps running; one whose inputs moved is paused with a note, even if it still
           validates, because the same definition could now select different records. After
-          reviewing, re-stamp that watch individually from its detail page in the portal's
-          <strong>Watches</strong> view (which lists the source profiles, analytics tables or people
-          that changed on its surface, and shows validation diagnostics inline if it no longer
-          holds), use <strong>Re-stamp all</strong> on the Watches list, or run
-          <code>omnesis watch restamp</code> to re-validate every watch and resume the ones that
-          still hold; a watch you or its agent paused on purpose stays paused. This happens when the
-          new data arrives, which can be hours or days after an update.
+          reviewing, re-stamp that watch from its page in the portal or on your phone (which lists
+          the source profiles, analytics tables or people that changed on its surface, and shows
+          validation diagnostics inline if it no longer holds), use <strong>Re-stamp all</strong> on
+          the Watches list, or run <code>omnesis watch restamp</code> to re-validate every watch and
+          resume the ones that still hold; a watch you or its agent paused on purpose stays paused.
+          This happens when the new data arrives, which can be hours or days after an update.
         </p>
         <p>
           <strong>History never fires an item watch.</strong> The gateway always records which
@@ -3900,7 +3899,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           firing takes one route only, so while the watch has a hook the app is no longer woken by
           it; the app can still ask Omnesis about the watch's firings. A watch has at most one hook;
           choosing the app again removes it and returns its firings to the routes above, and
-          removing the watch removes its hook within a minute.
+          removing the watch removes its hook within a minute. The iOS and Android apps set,
+          replace, test and remove a hook too; a gateway that takes these changes only from the
+          portal leaves them out of the apps.
         </p>
         <p>
           A <strong>signed webhook</strong> is an address you type. Each firing is a POST of the
@@ -4052,8 +4053,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <strong>Debug → Watch runtime</strong> draws one watch as a graph, shows what each
           stateful node is holding per key and every armed timer, and lights up the path an event
           took, including the times the watch looked and did not fire. It is read-only; actions stay
-          in the CLI. The iOS and Android apps show watches read-only when Watches is enabled in
-          Omnesis Lab.
+          in the CLI. The iOS and Android apps show the same page and act on a watch as the portal
+          does; only the runtime graph is in the portal alone.
         </p>
         <p>
           <code>omnesis watch report</code> puts every stopped watch in one bucket:
@@ -4096,26 +4097,26 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           watch that would be paused again on its next pass. <code>--skip</code> moves a failed
           watch past the one event or parked nomination it could not get through and records the
           skip in the trace; everything else is untouched. <code>rm</code> (or
-          <strong>Remove watch</strong> on its portal page) deletes the definition, its state, its
-          traces and its firings, so a new watch with the same name starts fresh. For a watch that
-          woke an agent, the record of what was sent to that agent is kept, marked revoked, because
-          the Answer audit log points at it.
+          <strong>Remove watch</strong> on its page) deletes the definition, its state, its traces
+          and its firings, so a new watch with the same name starts fresh. For a watch that woke an
+          agent, the record of what was sent to that agent is kept, marked revoked, because the
+          Answer audit log points at it.
         </p>
         <p>
-          On a watch's portal page, <strong>Pause</strong> and <strong>Resume</strong> sit beside
-          its status, which says who paused it: you or the agent. Pausing stops watching; what
-          arrives while a watch is paused is not evaluated when it resumes. Scheduled reminders due
-          during a pause are skipped. After ordinary gateway downtime, the watch still catches up on
-          missed reminders. You can resume a watch its agent paused, but the agent cannot resume one
-          you paused. A watch Omnesis stopped itself (drifted, failed or retired) is resumed from
-          the CLI as above. Revoking and removing are in the page's
-          <strong>More actions</strong> menu.
+          On a watch's page, in the portal and the iOS and Android apps, you can
+          <strong>Pause</strong> and <strong>Resume</strong> it; its status says who paused it: you
+          or the agent. Pausing stops watching; what arrives while a watch is paused is not
+          evaluated when it resumes. Scheduled reminders due during a pause are skipped. After
+          ordinary gateway downtime, the watch still catches up on missed reminders. You can resume
+          a watch its agent paused, but the agent cannot resume one you paused. A watch Omnesis
+          stopped itself (drifted, failed or retired) is resumed from the CLI as above. In the
+          portal, revoking and removing are in the page's <strong>More actions</strong> menu.
         </p>
         <p>
-          An agent's watch has a second record, the approved request behind it. Revoking it from the
-          portal stops it waking the agent; when the agent itself revokes it, the watch is removed
-          too. <code>omnesis watches purge &lt;id&gt;</code> (or <code>--all-revoked</code>) then
-          deletes a revoked or expired request with its revisions, firings and answers for good.
+          An agent's watch has a second record, the approved request behind it. Revoking it stops it
+          waking the agent; when the agent itself revokes it, the watch is removed too.
+          <code>omnesis watches purge &lt;id&gt;</code> (or <code>--all-revoked</code>) then deletes
+          a revoked or expired request with its revisions, firings and answers for good.
         </p>
 
         <h3 id="watch-config">Configuration reference</h3>

@@ -12,7 +12,8 @@ import dev.omnesis.android.transport.dto.WatchRecordDto
 
 /**
  * The Watches list as the owner reads it: what waits for them first, then what is still being
- * compiled, then the watches themselves, then recent requests that ended without a watch.
+ * compiled, then the watches themselves, then recent requests that ended without a watch, then the
+ * watches that are over.
  *
  * Three reads feed it — the watches, the watch requests waiting for the owner, and the requests
  * still compiling — and none of them alone says whether a watch needs the owner: a watch whose
@@ -24,10 +25,21 @@ internal data class WatchListSections(
     val watches: List<WatchRecordDto> = emptyList(),
     /** Recent requests the compiler refused or failed; the gateway keeps only the last few. */
     val notCompiled: List<WatchAgentRequestDto> = emptyList(),
+    /** Watches that finished, or whose access to an agent ended. */
+    val past: List<WatchRecordDto> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = needsApproval.isEmpty() && compiling.isEmpty() && watches.isEmpty() && notCompiled.isEmpty()
+        get() = needsApproval.isEmpty() && compiling.isEmpty() && watches.isEmpty() && notCompiled.isEmpty() && past.isEmpty()
+
+    /** How many watches Omnesis stopped because what they read changed. */
+    val driftedCount: Int
+        get() = (watches + needsApproval.filterIsInstance<WatchListEntry.Watch>().map { it.watch })
+            .count { watchDrifted(it.status, it.stoppedCause, it.note) }
 }
+
+/** Whether the watch is over: finished, or refused, revoked or expired. */
+internal fun isPastWatch(watch: WatchRecordDto): Boolean =
+    watch.status == "retired" || watch.disclosure?.status in setOf("denied", "revoked", "expired")
 
 /** One row of the "Needs approval" group. */
 internal sealed interface WatchListEntry {
@@ -73,12 +85,13 @@ internal fun watchAwaitsApproval(watch: WatchRecordDto): Boolean =
  *
  * A watch whose subscription has a pending request is represented by that request, as on the
  * portal, so it is listed once. A compiling request whose watch already exists has settled and is
- * listed as the watch.
+ * listed as the watch. [dismissed] are the ended requests the owner put away on this phone.
  */
 internal fun watchListSections(
     watches: List<WatchRecordDto>,
     pendingApprovals: List<PrivacySubscriptionApprovalSummary>,
     requests: List<WatchAgentRequestDto>,
+    dismissed: Set<String> = emptySet(),
 ): WatchListSections {
     val pending = pendingApprovals.filter { it.status == "pending" }
     val pendingSubscriptions = pending.map { it.subscriptionId }.filter { it.isNotBlank() }.toSet()
@@ -93,11 +106,13 @@ internal fun watchListSections(
     }
     val waitingIds = waiting.map { it.watch.id }.toSet()
     val watchIds = watches.map { it.id }.toSet()
+    val (past, current) = orderedWatches(listed.filterNot { it.id in waitingIds }).partition(::isPastWatch)
     return WatchListSections(
         needsApproval = pending.map(WatchListEntry::Request) + waiting,
         compiling = requests.filter { it.compiling && it.watchId !in watchIds },
-        watches = orderedWatches(listed.filterNot { it.id in waitingIds }),
-        notCompiled = requests.filter { it.notCompiled },
+        watches = current,
+        notCompiled = requests.filter { it.notCompiled && it.id !in dismissed },
+        past = past,
     )
 }
 

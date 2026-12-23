@@ -946,6 +946,7 @@ fun HomeScaffold(
                     onOpenApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
                     onOpenCompiling = { nav.navigate("watches/compiling/${Uri.encode(it)}") },
                     onOpenSettings = openSettings,
+                    onOpenModels = openModels,
                 )
             }
             // A connected app's request while it compiles. When it settles, the page is replaced
@@ -986,6 +987,8 @@ fun HomeScaffold(
                     },
                     onOpenApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
                     onOpenSettings = openSettings,
+                    onOpenDocument = { id, item -> nav.navigate(documentRoute(id, item)) },
+                    onOpenExchange = openPrivacyExchange,
                 )
             }
             composable(
