@@ -89,7 +89,7 @@ function handler(scope: EventStreamScope, overrides: Partial<EventStreamDeps> = 
         { name: "omnesis-test", version: "1" },
         {
           capabilities: eventsCapabilities() as never,
-          supportedProtocolVersions: ["2026-07-28"],
+          supportedProtocolVersions: ["2026-07-28", "2025-11-25"],
         },
       );
       registerEventStreamHandler(server, {
@@ -122,33 +122,55 @@ interface Message {
   error?: { code: number; message: string };
 }
 
-/** Open a stream and read its messages as they arrive. */
-async function open(
+/** The headers a 2026-07-28 request carries, less `Mcp-Name`. */
+const MODERN_HEADERS = {
+  "mcp-protocol-version": "2026-07-28",
+  "mcp-method": "events/stream",
+};
+
+/**
+ * One `events/stream` request. A `modern` client sends the per-request
+ * envelope; a `legacy` one does not.
+ */
+function request(
   built: ReturnType<typeof handler>,
   params: Record<string, unknown>,
-  name = String(params["name"] ?? WATCH_FIRED_EVENT),
-) {
-  const abort = new AbortController();
-  const response = await built.fetch(
+  headers: Record<string, string>,
+  era: "modern" | "legacy" = "modern",
+  signal?: AbortSignal,
+): Promise<Response> {
+  return built.fetch(
     new Request("http://localhost/mcp", {
       method: "POST",
-      signal: abort.signal,
+      ...(signal ? { signal } : {}),
       headers: {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
-        "mcp-protocol-version": "2026-07-28",
-        "mcp-method": "events/stream",
-        "mcp-name": name,
+        ...headers,
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: 7,
         method: "events/stream",
-        params: { ...params, _meta: MODERN_META },
+        params: era === "modern" ? { ...params, _meta: MODERN_META } : params,
       }),
     }),
     {},
   );
+}
+
+/** Open a stream and read its messages as they arrive. */
+async function open(
+  built: ReturnType<typeof handler>,
+  params: Record<string, unknown>,
+  era: "modern" | "legacy" = "modern",
+) {
+  const abort = new AbortController();
+  const headers =
+    era === "modern"
+      ? { ...MODERN_HEADERS, "mcp-name": String(params["name"] ?? WATCH_FIRED_EVENT) }
+      : { "mcp-protocol-version": "2025-11-25" };
+  const response = await request(built, params, headers, era, abort.signal);
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   const queue: Message[] = [];
@@ -373,9 +395,33 @@ describe("events/stream", () => {
     expect((await refused.next((m) => m.id === 7)).error).toMatchObject({ code: -32024 });
   });
 
-  it("refuses a name header that does not match the event", async () => {
-    const stream = await open(handler(sinkScope), { name: WATCH_FIRED_EVENT }, "example.other");
-    expect((await stream.next((m) => m.id === 7)).error).toMatchObject({ code: -32020 });
+  it("refuses a 2026-07-28 request whose Mcp-Name header is missing or names another event", async () => {
+    const built = handler(sinkScope);
+    for (const headers of [MODERN_HEADERS, { ...MODERN_HEADERS, "mcp-name": "example.other" }]) {
+      const response = await request(built, { name: WATCH_FIRED_EVENT }, headers);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ id: 7, error: { code: -32020 } });
+    }
+    expect(db.prepare("SELECT COUNT(*) AS n FROM mcp_event_streams").get()).toEqual({ n: 0 });
+  });
+
+  it("streams to a client with no per-request envelope, which sends no Mcp-Name header", async () => {
+    const stream = await open(handler(ticketScope), { name: WATCH_FIRED_EVENT }, "legacy");
+    await stream.next(method("notifications/events/active"));
+    const firingId = fire("watch-1");
+    const event = await stream.next(method("notifications/events/event"));
+    expect((event.params!["data"] as { firingId: string }).firingId).toBe(firingId);
+    await stream.close();
+  });
+
+  it("refuses a wrong Mcp-Name header from a client with no per-request envelope", async () => {
+    const response = await request(
+      handler(sinkScope),
+      { name: WATCH_FIRED_EVENT },
+      { "mcp-protocol-version": "2025-11-25", "mcp-name": "example.other" },
+      "legacy",
+    );
+    expect(await response.text()).toContain('"code":-32020');
   });
 
   it("sends a sign-in stream every watch the keeper keeps", async () => {

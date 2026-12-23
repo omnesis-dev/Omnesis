@@ -829,6 +829,7 @@ export function registerWatchMcpTools(
       description:
         "Issue a receive-only ticket for one of your watches, for a helper process that receives its firings without this connection's sign-in, such as a scheduled script with no model in it. " +
         "The helper sends MCP events/poll (or holds events/stream open) at the returned resource with the ticket as its bearer token, starting from the returned cursor; the ticket reads that watch's firings and nothing else. " +
+        `On MCP 2026-07-28 each request needs the HTTP headers MCP-Protocol-Version, Mcp-Method (the method) and Mcp-Name (${WATCH_FIRED_EVENT}). ` +
         "Call it once for each helper and keep the ticket: a watch holds at most four, and each new one revokes the oldest. " +
         "The Omnesis Claude Code plugin calls it itself after create_watch.",
       inputSchema: watchIdInputSchema,
