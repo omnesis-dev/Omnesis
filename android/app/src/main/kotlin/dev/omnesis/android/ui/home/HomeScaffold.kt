@@ -102,6 +102,10 @@ import dev.omnesis.android.ui.privacy.PrivacySubscriptionApprovalScreen
 import dev.omnesis.android.ui.search.SearchScreen
 import dev.omnesis.android.ui.tasks.TasksScreen
 import dev.omnesis.android.ui.settings.CloudAccountScreen
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsHomeScreen
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsNavigation
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScreen
+import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScreenHost
 import dev.omnesis.android.ui.settings.SettingsScreen
 import dev.omnesis.android.setup.flow.PhoneSetupEntry
 import dev.omnesis.android.ui.phonesetup.PhoneSetupScreen
@@ -844,6 +848,32 @@ fun HomeScaffold(
             composable(OMNESIS_ACCOUNT_ROUTE) {
                 CloudAccountScreen(onBack = { nav.returnToSettings() })
             }
+            composable(GATEWAY_SETTINGS_ROUTE) {
+                GatewaySettingsHomeScreen(
+                    onBack = { nav.returnToSettings() },
+                    onOpen = { nav.navigate("$GATEWAY_SETTINGS_ROUTE/${it.route}") { launchSingleTop = true } },
+                )
+            }
+            composable(GATEWAY_SETTINGS_ROUTE_PATTERN) { entry ->
+                val page = entry.arguments?.getString("page")
+                val screen = GatewaySettingsScreen.entries.firstOrNull { it.route == page }
+                if (screen == null) {
+                    LaunchedEffect(Unit) { nav.returnToSettings() }
+                } else {
+                    GatewaySettingsScreenHost(
+                        screen,
+                        GatewaySettingsNavigation(
+                            onBack = { nav.popBackStack() },
+                            onOpenSettings = { nav.returnToSettings() },
+                            onOpenDevices = {
+                                focusedDeviceId = null
+                                openSettingsChild(DEVICES_ROUTE)
+                            },
+                            onOpenAccount = { openSettingsChild(OMNESIS_ACCOUNT_ROUTE) },
+                        ),
+                    )
+                }
+            }
             composable(ACCESS_HOME_ROUTE) {
                 dev.omnesis.android.ui.access.AccessHomeScreen(
                     onClose = { nav.returnToSettings() },
@@ -1277,6 +1307,7 @@ fun HomeScaffold(
                     },
                     onOpenPolicies = { openSettingsChild(POLICIES_ROUTE) },
                     onOpenOmnesisAccount = { openSettingsChild(OMNESIS_ACCOUNT_ROUTE) },
+                    onOpenGatewaySettings = { openSettingsChild(GATEWAY_SETTINGS_ROUTE) },
                     onOpenAccessHome = { openSettingsChild(ACCESS_HOME_ROUTE) },
                     onOpenAccessAuthorization = {
                         openSettingsChild(ACCESS_AUTHORIZATION_ROUTE)

@@ -37,6 +37,10 @@ internal const val ACCESS_HOME_ROUTE = "access-home"
 /** The gateway's Omnesis account and remote access. */
 internal const val OMNESIS_ACCOUNT_ROUTE = "omnesis-account"
 
+/** What can be set on the gateway itself: a list, and one route beneath it per screen. */
+internal const val GATEWAY_SETTINGS_ROUTE = "gateway-settings"
+internal const val GATEWAY_SETTINGS_ROUTE_PATTERN = "$GATEWAY_SETTINGS_ROUTE/{page}"
+
 /**
  * The phone setup flow. Opened from Settings it starts at Choose, or shows one
  * source's page when that source's card opens it; the first run hosts it
@@ -81,6 +85,7 @@ private val settingsChildRoutes =
         ACCESS_HOME_ROUTE,
         ACCESS_AUTHORIZATION_ROUTE,
         OMNESIS_ACCOUNT_ROUTE,
+        GATEWAY_SETTINGS_ROUTE,
     )
 
 /**
@@ -127,7 +132,7 @@ private fun NavController.popToCanonicalSettings(): Boolean {
 private fun String?.isSettingsLineage(): Boolean =
     this == SETTINGS_ROUTE || this in settingsChildRoutes ||
         this == ACCESS_AUTHORIZATION_ROUTE_PATTERN || this == POLICY_ROUTE_PATTERN ||
-        this?.startsWith("$MODELS_ROUTE/") == true
+        this == GATEWAY_SETTINGS_ROUTE_PATTERN || this?.startsWith("$MODELS_ROUTE/") == true
 
 /** Both segments are URL-encoded so an id or a name with `/`, `?` or `&` round-trips. */
 internal fun policyRoute(familyId: String, name: String? = null): String {

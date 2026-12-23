@@ -5,6 +5,7 @@ package dev.omnesis.android.pairing
 
 import dev.omnesis.android.transport.dto.CloudRelayStatus
 import dev.omnesis.android.transport.dto.CloudRelayConnect
+import dev.omnesis.android.transport.dto.DeviceEnrollmentSettings
 import dev.omnesis.android.transport.dto.RelaySignupAccess
 import dev.omnesis.android.transport.dto.relaySignupAccess
 import dev.omnesis.android.transport.dto.relayEpochMillis
@@ -20,7 +21,7 @@ import java.time.format.DateTimeFormatter
  * and the portal never describe one gateway two ways.
  */
 enum class CloudAccountPhase {
-    Unavailable, NotConnected, Waiting, Registering, Linking, Failed, Off, Connected, Reconnecting, Disconnected;
+    Unavailable, NotConnected, Waiting, Registering, Linking, Unfinished, Failed, Off, Connected, Reconnecting, Disconnected;
 
     /** The gateway has an address: the account, remote access and new devices sections apply. */
     val established: Boolean get() = this == Connected || this == Reconnecting || this == Disconnected || this == Off
@@ -29,14 +30,17 @@ enum class CloudAccountPhase {
     val inProgress: Boolean get() = this == Waiting || this == Registering || this == Linking
 }
 
-/** An active connect outranks everything, then a failure, then the connection. */
+/** An active connect outranks everything, then one that stopped or failed, then the connection. */
 fun cloudAccountPhase(status: CloudRelayStatus): CloudAccountPhase {
     when (status.connect?.state) {
         "waiting" -> return CloudAccountPhase.Waiting
         "registering" -> return CloudAccountPhase.Registering
         "linking" -> return CloudAccountPhase.Linking
-        "failed" -> return CloudAccountPhase.Failed
     }
+    val failed = status.connect?.state == "failed"
+    if (failed && cloudAccountCreateRefused(status.connect?.error)) return CloudAccountPhase.Failed
+    if (status.unfinished != null) return CloudAccountPhase.Unfinished
+    if (failed) return CloudAccountPhase.Failed
     val enrolled = status.enrollment?.state == "enrolled"
     val enabled = status.enabled == true
     if (!enrolled && !enabled) {
@@ -83,8 +87,40 @@ fun cloudAccountChoosing(status: CloudRelayStatus, phase: CloudAccountPhase): Bo
     phase == CloudAccountPhase.NotConnected ||
         (phase == CloudAccountPhase.Failed && status.connect?.state == "failed" && cloudAccountCreateRefused(status.connect?.error))
 
-/** Whether "Create an Omnesis account" is offered. Where an invite is needed it is pasted in the portal. */
-fun cloudAccountOffersCreate(signup: RelaySignupAccess): Boolean = signup == RelaySignupAccess.Open
+/** Whether "Create an Omnesis account" is offered. Where an invite is needed, it is pasted first. */
+fun cloudAccountOffersCreate(signup: RelaySignupAccess): Boolean = signup != RelaySignupAccess.Closed
+
+private val inviteToken = Regex("[A-Za-z0-9_-]{1,200}\\.[A-Za-z0-9_-]{1,700}\\.[A-Za-z0-9_-]{86}")
+
+/**
+ * The invite in what the person pasted: a whole invite link, its fragment, or the bare code. Null
+ * when it can't be one. The relay checks the invite itself.
+ */
+fun cloudAccountInvite(text: String): String? =
+    text.trim().substringAfterLast('#').takeIf { it.length <= 1024 && inviteToken.matches(it) }
+
+/** One sign-in on the account, with how it was confirmed on this gateway, or null when it was not. */
+data class CloudAccountSignIn(val type: String, val label: String?, val confirmedVia: String?, val addedAtMillis: Long?)
+
+/** The sign-ins this gateway has on record, then any it confirmed and no longer lists. */
+fun cloudAccountSignIns(enrollment: DeviceEnrollmentSettings): List<CloudAccountSignIn> {
+    val confirmed = enrollment.confirmedSignIns.orEmpty().associateBy { it.type to it.id }
+    val recorded = enrollment.trustedSignIns.orEmpty().associateBy { it.type to it.id }
+    return (recorded + confirmed.filterKeys { it !in recorded }).map { (key, signIn) ->
+        CloudAccountSignIn(
+            signIn.type,
+            signIn.label?.trim()?.ifEmpty { null },
+            confirmed[key]?.let { it.via.orEmpty() },
+            relayEpochMillis(signIn.createdAt ?: signIn.addedAt ?: signIn.at),
+        )
+    }
+}
+
+/** Where a passkey still to be confirmed is confirmed, on a gateway with a page of its own. */
+fun cloudAccountPasskeyPage(enrollment: DeviceEnrollmentSettings): String? {
+    if (cloudAccountSignIns(enrollment).none { it.type == "passkey" && it.confirmedVia == null }) return null
+    return cloudAccountHttpsUrl(enrollment.confirmOrigin)?.let { "${it.trimEnd('/')}/portal/settings/account" }
+}
 
 /** How often the screen re-reads the status: closely while a connect is under way. */
 fun cloudAccountPollMillis(status: CloudRelayStatus?): Long =
@@ -151,6 +187,8 @@ internal fun cloudAccountKnownErrorText(code: String?): String? = if (code in er
 
 const val CLOUD_ACCOUNT_REQUEST_FAILED =
     "Couldn't load or update your Omnesis account settings. Check the connection and try again."
+
+const val CLOUD_ACCOUNT_STEP_UP = "This change needs your fingerprint. Change it in Gateway settings, under Connectivity."
 
 /** [value] when it is an HTTPS address without credentials, the only kind this screen opens or shows. */
 fun cloudAccountHttpsUrl(value: String?): String? {
@@ -288,7 +326,7 @@ private fun reported(status: CloudRelayStatus): List<Pair<String, String>> = lis
  */
 fun cloudAccountProblems(status: CloudRelayStatus, phase: CloudAccountPhase, date: (Long) -> String): List<String> {
     val inHeadline = when (phase) {
-        CloudAccountPhase.Failed -> setOf("connect", "registration")
+        CloudAccountPhase.Failed, CloudAccountPhase.Unfinished -> setOf("connect", "registration")
         CloudAccountPhase.Disconnected -> setOf("tunnel")
         CloudAccountPhase.Unavailable -> setOf("service")
         else -> emptySet()
@@ -319,8 +357,12 @@ const val CLOUD_ACCOUNT_PROBLEMS_HELP =
         "Running omnesis cloud status on this gateway prints the same details."
 
 /** Whether the problems box is shown. A failed connect or a dropped connection is said in the headline; the details still help. */
-fun cloudAccountTroubled(problems: List<String>, phase: CloudAccountPhase): Boolean =
-    problems.isNotEmpty() || phase == CloudAccountPhase.Failed || phase == CloudAccountPhase.Disconnected
+fun cloudAccountTroubled(status: CloudRelayStatus, problems: List<String>, phase: CloudAccountPhase): Boolean = when (phase) {
+    // A create the relay refused is said with the choice it leaves, not as something wrong.
+    CloudAccountPhase.Failed -> problems.isNotEmpty() || !cloudAccountChoosing(status, phase)
+    CloudAccountPhase.Unfinished -> problems.isNotEmpty() || status.unfinished?.error != null
+    else -> problems.isNotEmpty() || phase == CloudAccountPhase.Disconnected
+}
 
 /** An instant with milliseconds, always: `2027-01-10T16:42:00.000Z`. */
 private val isoMillis = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
@@ -341,6 +383,7 @@ private val phaseNames = mapOf(
     CloudAccountPhase.Waiting to "waiting",
     CloudAccountPhase.Registering to "registering",
     CloudAccountPhase.Linking to "linking",
+    CloudAccountPhase.Unfinished to "unfinished",
     CloudAccountPhase.Failed to "failed",
     CloudAccountPhase.Off to "off",
     CloudAccountPhase.Connected to "connected",

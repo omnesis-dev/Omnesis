@@ -45,6 +45,7 @@ import dev.omnesis.android.transport.client.AgentClient
 import dev.omnesis.android.transport.client.AgentEventSource
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
+import dev.omnesis.android.transport.client.GatewaySettingsClient
 import dev.omnesis.android.transport.client.GatewayClient
 import dev.omnesis.android.transport.client.NotesClient
 import dev.omnesis.android.transport.client.NotificationsClient
@@ -261,6 +262,7 @@ class SessionManager @Inject constructor(
         val notes: NotesClient,
         val recordings: RecordingsClient,
         val watches: WatchesClient,
+        val gatewaySettings: GatewaySettingsClient,
         val tasks: TasksClient,
         val socket: DeviceSocket,
         val analytics: AnalyticsClient,
@@ -762,6 +764,7 @@ class SessionManager @Inject constructor(
             notes = NotesClient(http),
             recordings = RecordingsClient(http),
             watches = WatchesClient(http),
+            gatewaySettings = GatewaySettingsClient(http),
             tasks = TasksClient(http),
             socket = socket,
             analytics = analytics,

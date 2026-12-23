@@ -214,8 +214,8 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
     override suspend fun cloudRelayStatus(signup: Boolean): CloudRelayStatus =
         http.getJson("admin/cloud-relay", if (signup) mapOf("signup" to "1") else emptyMap())
 
-    override suspend fun connectCloudRelay(intent: String): CloudRelayStatus =
-        http.postJson("admin/cloud-relay/connect", CloudRelayConnectBody(termsAccepted = true, intent = intent))
+    override suspend fun connectCloudRelay(intent: String, invite: String?): CloudRelayStatus =
+        http.postJson("admin/cloud-relay/connect", CloudRelayConnectBody(termsAccepted = true, intent = intent, invite = invite))
 
     override suspend fun cancelCloudRelayConnect(): CloudRelayStatus = http.postEmpty("admin/cloud-relay/connect/cancel")
 

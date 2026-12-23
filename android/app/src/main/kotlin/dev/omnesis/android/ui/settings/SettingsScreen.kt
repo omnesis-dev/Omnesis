@@ -116,6 +116,7 @@ fun SettingsScreen(
     onOpenDevices: () -> Unit = {},
     onOpenPolicies: () -> Unit = {},
     onOpenOmnesisAccount: () -> Unit = {},
+    onOpenGatewaySettings: () -> Unit = {},
     onOpenAccessAuthorization: () -> Unit = {},
     onOpenAccessHome: () -> Unit = {},
     onOpenPhoneSetup: () -> Unit = {},
@@ -184,6 +185,7 @@ fun SettingsScreen(
             onSetTranscribeOnGateway = vm::setTranscribeOnGateway,
             omnesisAccountOffered = omnesisAccountOffered,
             onOpenOmnesisAccount = onOpenOmnesisAccount,
+            onOpenGatewaySettings = onOpenGatewaySettings,
             // Undelivered data from this phone's own sources. The section is drawn
             // here rather than by the banner so a healthy phone shows no chrome at
             // all — no heading over an empty card.
@@ -314,6 +316,7 @@ fun SettingsContent(
     /** The gateway has Omnesis account settings; shows the row that opens them. */
     omnesisAccountOffered: Boolean = false,
     onOpenOmnesisAccount: () -> Unit = {},
+    onOpenGatewaySettings: () -> Unit = {},
     /**
      * Undelivered data from this phone's own sources. A slot rather than a set
      * of fields, so this screen carries no knowledge of what "undelivered" means.
@@ -385,6 +388,8 @@ fun SettingsContent(
                     NavigationRow(stringResource(R.string.settings_nav_models), onOpenModels, warning = modelsNeedAttention)
                     RowDivider()
                     NavigationRow(stringResource(R.string.settings_nav_devices), onOpenDevices)
+                    RowDivider()
+                    NavigationRow(stringResource(R.string.gateway_settings_gateway_settings), onOpenGatewaySettings)
                     RowDivider()
                     // The rules an answer is judged by sit beside the grants that name them.
                     NavigationRow(stringResource(R.string.settings_nav_policies), onOpenPolicies)
