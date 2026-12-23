@@ -518,10 +518,11 @@ final class AdminCoordinator {
         if isInternalSource(sourceId) { throw GatewayClient.Error.internalSource }
     }
 
-    func triggerSync(sourceId: String) async throws {
+    @discardableResult
+    func triggerSync(sourceId: String) async throws -> SourceSyncOutcome {
         try requireMutable(sourceId)
         guard let admin = adminClient else { throw GatewayClient.Error.invalidResponse }
-        try await admin.syncSource(sourceId: sourceId)
+        return try await admin.syncSource(sourceId: sourceId)
     }
 
     func setEnabled(sourceId: String, enabled: Bool) async throws {
@@ -542,12 +543,16 @@ final class AdminCoordinator {
     }
 
     /// Resync the source in `mode`, through the requests its gateway
-    /// understands (`sourceResyncSteps`).
-    func resync(sourceId: String, mode: SourceResyncMode) async throws {
+    /// understands (`sourceResyncSteps`), or only what `deviceId` sent.
+    @discardableResult
+    func resync(sourceId: String, mode: SourceResyncMode, deviceId: String? = nil) async throws -> SourceActionAnswer? {
         try requireMutable(sourceId)
         guard let admin = adminClient else { throw GatewayClient.Error.invalidResponse }
+        if let deviceId {
+            return try await .resync(admin.resyncSourceMember(sourceId: sourceId, deviceId: deviceId, mode: mode))
+        }
         let offer = SourceResyncOffer(resyncModes: sources.first { $0.id == sourceId }?.resyncModes)
-        try await admin.runResync(sourceResyncSteps(offer: offer, mode: mode), sourceId: sourceId)
+        return try await admin.runResync(sourceResyncSteps(offer: offer, mode: mode), sourceId: sourceId)
     }
 
     /// Drop a single source from the local caches. Used by AppStore

@@ -121,6 +121,9 @@ struct SafariCaptureSettingsSection: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            if status == .ready {
+                NavigationLink(SourceAdminCopy.captureMenu) { WebCaptureSettingsScreen() }
+            }
         }
         .listRowBackground(Theme.bgSecondary)
     }
