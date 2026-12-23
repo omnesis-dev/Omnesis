@@ -3,6 +3,7 @@
 
 using System.Runtime.InteropServices;
 using Omnesis.Desktop.Shared.Client;
+using Windows.Security.Authorization.AppCapabilityAccess;
 
 namespace Omnesis.Desktop.WinUI.Host;
 
@@ -16,7 +17,6 @@ internal sealed partial class Recorder(Action<double> level, Action<string> fail
     private const uint DefaultDevice = uint.MaxValue;
     private const uint CallsEvent = 0x50000;
     private const uint Done = 1;
-    private const uint NotAllowed = 1;
     // Less than half a second is a slip of the finger, not a note.
     private const int ShortestNote = Sound.SampleRate;
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(3);
@@ -33,9 +33,7 @@ internal sealed partial class Recorder(Action<double> level, Action<string> fail
         if (problem != 0)
         {
             next.Filled.Dispose();
-            throw new InvalidOperationException(problem == NotAllowed
-                ? "Windows does not let applications use the microphone. Allow it in Settings, under Privacy & security."
-                : "No microphone is connected.");
+            throw new InvalidOperationException(ReasonNotToStart());
         }
 
         session = next;
@@ -61,6 +59,19 @@ internal sealed partial class Recorder(Action<double> level, Action<string> fail
         session = null;
         await End(current);
         Delete(current.Path);
+    }
+
+    /// <remarks>Windows answers a forbidden microphone, a broken one and one just unplugged with the same unspecified error.</remarks>
+    private static string ReasonNotToStart()
+    {
+        if (AppCapability.Create("microphone").CheckAccess() is AppCapabilityAccessStatus.DeniedByUser or AppCapabilityAccessStatus.DeniedBySystem)
+        {
+            return "Windows does not let applications use the microphone. Allow it in Settings, under Privacy & security.";
+        }
+
+        return WaveInGetNumDevs() == 0
+            ? "No microphone is connected."
+            : "The microphone could not be started. Check that it is connected and that no other application is using it.";
     }
 
     private static async Task<int> End(Session session)
@@ -186,6 +197,9 @@ internal sealed partial class Recorder(Action<double> level, Action<string> fail
 
         Header* HeaderAt(int index) => (Header*)(memory + (index * (size + ChunkLength)));
     }
+
+    [LibraryImport("winmm.dll", EntryPoint = "waveInGetNumDevs")]
+    private static partial uint WaveInGetNumDevs();
 
     [LibraryImport("winmm.dll", EntryPoint = "waveInOpen")]
     private static partial uint WaveInOpen(out nint device, uint number, in Format format, nint callback, nint instance, uint flags);

@@ -20,8 +20,9 @@ public sealed class RecorderTests : IDisposable
 
     public RecorderTests()
     {
-        recorder = new Recorder(_ => { }, failures.Add);
+        recorder = new Recorder(_ => { }, failures.Add, checks: TimeSpan.FromMilliseconds(50));
         Environment.SetEnvironmentVariable("PATH", $"{folder}:{path}");
+        SourceIs("alsa_input.usb-desk");
     }
 
     [Fact]
@@ -52,6 +53,33 @@ public sealed class RecorderTests : IDisposable
         MicrophoneGivesUpAfter(OneSecond / 4);
         string file = Record("short.wav");
         Assert.Null(Finish(recorder.Stop()));
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public void AnUnpluggedMicrophoneEndsTheRecording()
+    {
+        // The sound system goes on with what the computer plays.
+        MicrophoneIs($"head -c {OneSecond} /dev/zero\nexec sleep 60");
+        string file = Path.Combine(folder, "cut.wav");
+        Finish(recorder.Start(file));
+        Until(() => new FileInfo(file).Length > OneSecond / 2);
+        SourceIs("alsa_output.pci-speakers.monitor");
+        Until(() => failures.Count > 0);
+        Assert.Equal(["The microphone stopped."], failures);
+        Assert.Equal(file, Finish(recorder.Stop()));
+        Assert.Equal(Sound.HeaderLength + OneSecond, new FileInfo(file).Length);
+    }
+
+    [Theory]
+    [InlineData("auto_null.monitor")]
+    [InlineData("@DEFAULT_SOURCE@")]
+    public void WithoutAMicrophoneNothingIsRecorded(string source)
+    {
+        SourceIs(source);
+        string file = Path.Combine(folder, "none.wav");
+        InvalidOperationException refusal = Assert.Throws<InvalidOperationException>(() => Finish(recorder.Start(file)));
+        Assert.Equal("No microphone is connected.", refusal.Message);
         Assert.False(File.Exists(file));
     }
 
@@ -91,10 +119,18 @@ public sealed class RecorderTests : IDisposable
         return file;
     }
 
-    private void MicrophoneGivesUpAfter(int bytes)
+    private void MicrophoneGivesUpAfter(int bytes) => MicrophoneIs($"head -c {bytes} /dev/zero\necho unplugged >&2\nexit 1");
+
+    private void MicrophoneIs(string script) => Program("parecord", script);
+
+    private void SourceIs(string name) => Program("pactl", $"echo {name}");
+
+    private void Program(string name, string script)
     {
-        string program = Path.Combine(folder, "parecord");
-        File.WriteAllText(program, $"#!/bin/sh\nhead -c {bytes} /dev/zero\necho unplugged >&2\nexit 1\n");
-        File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        string next = Path.Combine(folder, $"{name}.next");
+        File.WriteAllText(next, $"#!/bin/sh\n{script}\n");
+        File.SetUnixFileMode(next, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        // In one step, because the recorder may be starting it at this moment.
+        File.Move(next, Path.Combine(folder, name), overwrite: true);
     }
 }

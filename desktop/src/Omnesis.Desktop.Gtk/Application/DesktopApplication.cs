@@ -158,7 +158,8 @@ internal sealed class DesktopApplication
                 kit.ReportRecordingLevel(level);
                 Send(app => app.RecordingLevel(level));
             },
-            reason => Send(app => app.RecordingFailed(reason)));
+            reason => Send(app => app.RecordingFailed(reason)),
+            checks: TimeSpan.FromSeconds(1));
         UiConnection current = new(
             process.Output, process.Input, factory, new HostCalls(this, kit, recorder), assets, MainLoop.Post);
         connection = current;
