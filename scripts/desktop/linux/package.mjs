@@ -56,7 +56,7 @@ const DEPENDS = [
 ];
 
 /** The service of the owner's account, and a program that records speech. */
-const RECOMMENDS = ["dbus-user-session", "systemd", "pulseaudio-utils | alsa-utils"];
+const RECOMMENDS = ["dbus-user-session", "systemd", "pulseaudio-utils"];
 
 export function debianArchitecture(architecture) {
   if (!Object.hasOwn(DEBIAN, architecture)) throw new Error("Unsupported Debian architecture");
