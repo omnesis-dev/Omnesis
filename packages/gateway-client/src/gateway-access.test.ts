@@ -9,8 +9,8 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { Hono } from "hono";
-import { serve } from "@hono/node-server";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { serve, upgradeWebSocket } from "@hono/node-server";
+import { WebSocketServer } from "ws";
 import {
   CloudflareAccessRefusedError,
   installGatewayAccess,
@@ -43,7 +43,6 @@ async function waitFor(condition: () => boolean, timeoutMs = 3000): Promise<void
 
 beforeAll(async () => {
   const app = new Hono();
-  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   app.use("*", async (c, next) => {
     const path = new URL(c.req.url).pathname;
     if (
@@ -85,12 +84,12 @@ beforeAll(async () => {
       },
     })),
   );
-  server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }) as Server;
-  // A refused upgrade is answered on the raw socket, which has no error
-  // listener of its own: a client that drops the connection while that answer
-  // is in flight would otherwise surface here as an uncaught ECONNRESET.
-  server.on("upgrade", (_request, socket) => socket.on("error", () => undefined));
-  injectWebSocket(server);
+  server = serve({
+    fetch: app.fetch,
+    port: 0,
+    hostname: "127.0.0.1",
+    websocket: { server: new WebSocketServer({ noServer: true }) },
+  }) as Server;
   await new Promise<void>((resolve) => {
     if (server.listening) resolve();
     else server.once("listening", () => resolve());

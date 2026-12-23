@@ -9,8 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, test, expect, afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
-import { serve } from "@hono/node-server";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { serve, upgradeWebSocket } from "@hono/node-server";
 import {
   spawnWindowsJob,
   makeCommand,
@@ -41,6 +40,7 @@ import { createFreshTestDatabase } from "./testing/fresh-database.js";
 import { createServer } from "./server.js";
 import { DeviceWsServer } from "./ws.js";
 import { mountDeviceWsRoute } from "./device-ws-route.js";
+import { createUpgradeDispatcher } from "./http/websocket-upgrades.js";
 import { createDevice } from "./data/repositories/DeviceRepository.js";
 import { createToken, listTokens } from "./data/repositories/TokenRepository.js";
 import { directWriteGate } from "./write-gate.js";
@@ -252,11 +252,10 @@ beforeAll(async () => {
     wsServer,
   });
 
-  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   mountDeviceWsRoute(app, wsServer, upgradeWebSocket);
 
   server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
-  injectWebSocket(server);
+  server.on("upgrade", createUpgradeDispatcher(app.fetch));
 
   const port = await listeningPort(server);
   httpUrl = `http://127.0.0.1:${port}`;
@@ -288,12 +287,9 @@ describe("DeviceWsServer", () => {
       heartbeatIntervalMs: 10_000,
     });
     const app = createServer(localDb, localDbPath, { wsServer: wss });
-    const { injectWebSocket: injectLocal, upgradeWebSocket: upgradeLocal } = createNodeWebSocket({
-      app,
-    });
-    mountDeviceWsRoute(app, wss, upgradeLocal);
+    mountDeviceWsRoute(app, wss, upgradeWebSocket);
     const localServer = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
-    injectLocal(localServer);
+    localServer.on("upgrade", createUpgradeDispatcher(app.fetch));
     wss.start();
     const localPort = await listeningPort(localServer);
 
@@ -757,12 +753,9 @@ describe("DeviceWsServer", () => {
     });
     const app = createServer(localDb, localDbPath, { wsServer: wss });
 
-    const { injectWebSocket: injectLocal, upgradeWebSocket: upgradeLocal } = createNodeWebSocket({
-      app,
-    });
-    mountDeviceWsRoute(app, wss, upgradeLocal);
+    mountDeviceWsRoute(app, wss, upgradeWebSocket);
     const s = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
-    injectLocal(s);
+    s.on("upgrade", createUpgradeDispatcher(app.fetch));
     wss.start();
     const localPort = await listeningPort(s);
 
@@ -822,12 +815,9 @@ describe("DeviceWsServer", () => {
       heartbeatIntervalMs: 10_000,
     });
     const app = createServer(localDb, localDbPath, { wsServer: wss });
-    const { injectWebSocket: injectLocal, upgradeWebSocket: upgradeLocal } = createNodeWebSocket({
-      app,
-    });
-    mountDeviceWsRoute(app, wss, upgradeLocal);
+    mountDeviceWsRoute(app, wss, upgradeWebSocket);
     const s = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
-    injectLocal(s);
+    s.on("upgrade", createUpgradeDispatcher(app.fetch));
     wss.start();
     const localPort = await listeningPort(s);
 
@@ -973,12 +963,9 @@ describe("DeviceWsServer", () => {
     });
     const app = createServer(localDb, localDbPath, { wsServer: wss });
 
-    const { injectWebSocket: injectLocal, upgradeWebSocket: upgradeLocal } = createNodeWebSocket({
-      app,
-    });
-    mountDeviceWsRoute(app, wss, upgradeLocal);
+    mountDeviceWsRoute(app, wss, upgradeWebSocket);
     const s = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
-    injectLocal(s);
+    s.on("upgrade", createUpgradeDispatcher(app.fetch));
     wss.start();
     const localPort = await listeningPort(s);
 
@@ -1445,12 +1432,9 @@ describe("DeviceWsServer heartbeat on the device route", () => {
     });
     const pongs = vi.spyOn(wss, "onPong");
     const app = createServer(localDb, localDbPath, { wsServer: wss });
-    const { injectWebSocket: injectLocal, upgradeWebSocket: upgradeLocal } = createNodeWebSocket({
-      app,
-    });
-    mountDeviceWsRoute(app, wss, upgradeLocal);
+    mountDeviceWsRoute(app, wss, upgradeWebSocket);
     const localServer = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
-    injectLocal(localServer);
+    localServer.on("upgrade", createUpgradeDispatcher(app.fetch));
     wss.start();
     const ws = new WebSocket(
       `ws://127.0.0.1:${await listeningPort(localServer)}/device/ws`,

@@ -7,7 +7,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostname as osHostname, totalmem } from "node:os";
-import { EventEmitter } from "node:events";
 import {
   startGatewayCloudTunnel,
   createGatewayAcmeController,
@@ -16,8 +15,7 @@ import {
   GatewayCloudRelayManagement,
 } from "@omnesis/cloud-relay";
 import { CONFIG_DEFAULTS, DEFAULT_PUSH_WAKE_RETRY_SETTINGS, scaffoldDotEnv } from "@omnesis/config";
-import { getRequestListener } from "@hono/node-server";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { getRequestListener, upgradeWebSocket } from "@hono/node-server";
 import {
   GATEWAY_SHUTDOWN_BUDGET_MS,
   SCOPE_ADMIN,
@@ -135,6 +133,7 @@ import { DeviceWsServer } from "./ws.js";
 import { mountDeviceWsRoute } from "./device-ws-route.js";
 import { RealtimeService } from "./realtime/service.js";
 import { mountRealtimeRoutes } from "./realtime/route.js";
+import { createUpgradeDispatcher } from "./http/websocket-upgrades.js";
 import { lookupToken, listDeviceIdsWithActiveScope } from "./data/repositories/TokenRepository.js";
 import { PairingNotifier } from "./push/pairing-notifier.js";
 import { TailscaleJoinNotifier } from "./tailscale-embed/notifier.js";
@@ -4051,11 +4050,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // The bootstrap resolved TLS before createServer, so pairing advertises the
   // same certificate fingerprint that the listener already serves.
 
-  // Wire WebSocket support into the Hono app. `createNodeWebSocket` returns
-  // `upgradeWebSocket` (a Hono middleware) and `injectWebSocket` (attaches
-  // the `upgrade` handler to the underlying node:http server). The route
-  // must be registered before the startup dispatcher activates this app.
-  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
+  // WebSocket routes are ordinary app routes, so they are registered before the
+  // startup dispatcher activates this app. Each listener hands its upgrades to
+  // one dispatcher, which runs them through those routes.
+  const dispatchUpgrade = createUpgradeDispatcher((request, env) => app.fetch(request, env));
 
   mountDeviceWsRoute(app, wsServer, upgradeWebSocket);
   const realtimeService = new RealtimeService({
@@ -4084,14 +4082,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   if (tailscaleEmbed) {
     // The helper forwards to a private socket served by the same app, with the
     // same WebSocket routes and drain tracking as the main listener.
-    const tailnetUpgrades = new EventEmitter();
-    injectWebSocket(tailnetUpgrades as unknown as Parameters<typeof injectWebSocket>[0]);
     await tailscaleEmbed.attach({
       listener: getRequestListener((request, env) => boot.listener.handle(request, env)),
       upgrade: (req, socket, head) =>
-        boot.listener.admitUpgrade(req, socket, () => {
-          tailnetUpgrades.emit("upgrade", req, socket, head);
-        }),
+        boot.listener.admitUpgrade(req, socket, () => dispatchUpgrade(req, socket, head)),
       onServer: (tailnetServer) => httpShutdown.attach(tailnetServer),
     });
   }
@@ -5148,7 +5142,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   boot.signal.throwIfAborted();
   complete("services");
   phase("portal");
-  boot.listener.activate((request, env) => app.fetch(request, env), injectWebSocket);
+  boot.listener.activate(
+    (request, env) => app.fetch(request, env),
+    (mainServer) => mainServer.on("upgrade", dispatchUpgrade),
+  );
   // Plain HTTP on loopback alone, so an agent on this computer needs no certificate step.
   // Never in a container, whose loopback is not the host's; a busy port is reported, not fatal.
   localMcp = inContainer
