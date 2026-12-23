@@ -57,10 +57,10 @@ final class WatchTaskConfirmTests: XCTestCase {
         let http = SafariScriptedHTTP([(200, #"{"watch":{}}"#), (200, pending), (200, options), (200, confirmed)])
         let api = client(http)
         let id = "watch-invoices"
-        let old = try await api.watchReview(watchId: id)
+        let old = try await api.watchPage(watchId: id)
         let absent = try await api.waitingTaskOptions(watchId: id, review: old)
         XCTAssertNil(absent)
-        let review = try await api.watchReview(watchId: id)
+        let review = try await api.watchPage(watchId: id)
         let loaded = try await api.waitingTaskOptions(watchId: id, review: review)
         let available = try XCTUnwrap(loaded)
         XCTAssertNil(available.waitingTask(for: "other"))

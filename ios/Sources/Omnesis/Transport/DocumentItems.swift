@@ -240,7 +240,7 @@ extension KeyedDecodingContainer {
 }
 
 /// Decodes one element without failing the list it sits in.
-private struct LenientElement<Value: Decodable>: Decodable {
+struct LenientElement<Value: Decodable>: Decodable {
     let value: Value?
 
     init(from decoder: Decoder) throws {

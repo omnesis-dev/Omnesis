@@ -39,6 +39,9 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// compiles, with the compile's transcript live
     /// (`GET /admin/watch/watches/:id/compile[/events]`).
     public let watchCompileTranscript: GatewayCapabilityRange?
+    /// The owner pausing and resuming a watch from this app
+    /// (`POST /admin/watch/watches/:id/pause|resume`). Absent where Watches is off.
+    public let watchOwnerPause: GatewayCapabilityRange?
     /// Reading and changing one source's settings (`GET`/`PATCH /admin/sources/:id/settings`).
     public let sourceSettings: GatewayCapabilityRange?
 
@@ -57,6 +60,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         watchInstructionsDecide: GatewayCapabilityRange? = nil,
         watchTaskConfirm: GatewayCapabilityRange? = nil,
         watchCompileTranscript: GatewayCapabilityRange? = nil,
+        watchOwnerPause: GatewayCapabilityRange? = nil,
         sourceSettings: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
@@ -70,13 +74,14 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         self.watchInstructionsDecide = watchInstructionsDecide
         self.watchTaskConfirm = watchTaskConfirm
         self.watchCompileTranscript = watchCompileTranscript
+        self.watchOwnerPause = watchOwnerPause
         self.sourceSettings = sourceSettings
     }
 
     private enum CodingKeys: String, CodingKey {
         case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
         case accessLevelEditing, ownerActions
-        case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript
+        case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript, watchOwnerPause
         case sourceSettings
     }
 
@@ -100,6 +105,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
             GatewayCapabilityRange.self,
             forKey: .watchCompileTranscript
         )
+        watchOwnerPause = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchOwnerPause)
         sourceSettings = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .sourceSettings)
     }
 
@@ -142,6 +148,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Whether this app may confirm or remove a Claude task waiting on a watch here.
     public var supportsWatchTaskConfirm: Bool {
         watchTaskConfirm?.contains(1) ?? false
+    }
+
+    /// Whether this app may pause and resume a watch here.
+    public var supportsWatchOwnerPause: Bool {
+        watchOwnerPause?.contains(1) ?? false
     }
 
     /// Whether this app can confirm a step-up on the gateway's own page.
