@@ -665,6 +665,8 @@ describe("search worker — real thread parity", () => {
     // the same function over the same on-disk data, only a different thread.
     expect(remote.results).toEqual(local.results);
     expect(remote.results.length).toBeGreaterThan(0);
+    expect(local.timing.queueMs).toBeUndefined();
+    expect(remote.timing.queueMs).toBeGreaterThanOrEqual(0);
     // The content-hash map survives structured-clone with its values intact.
     expect({ ...remote.contentHashByDoc }).toEqual({ ...local.contentHashByDoc });
     expect(remote.vectorDegraded).toBe(local.vectorDegraded);

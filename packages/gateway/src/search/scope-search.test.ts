@@ -48,7 +48,8 @@ import { LexicalIndex } from "./lexical-index.js";
 import { bm25Search } from "./bm25.js";
 import { browseByRecency } from "./browse.js";
 import { boundedExactVectorCandidates } from "./vector-bounded-exact.js";
-import { hnswSearchCandidates } from "./vector-hnsw.js";
+import { hnswSearchCandidates, type HnswSearchOptions } from "./vector-hnsw.js";
+import { createRowJob, workOnRowJob, type RowReaders } from "./row-job.js";
 import { temporalLaneCandidates } from "./temporal-lane.js";
 import {
   DEFAULT_SEARCH_PARAMS,
@@ -411,6 +412,49 @@ test("large scoped sets use ANN instead of reading every permitted embedding", (
     expect(hits).toHaveLength(2);
     expect(hits.every((hit) => hit.documentId !== "hidden-neighbour")).toBe(true);
   });
+});
+
+test("a filtered search ranks the same with its rows scored by other threads, which decide nothing", () => {
+  for (let i = 0; i < 60; i++) {
+    const angle = (i * 7) % 60;
+    document(`entry-${i}`, [i < 8 || i % 3 === 0 ? "L-secret" : "L-public"], {
+      embedding: new Float32Array([Math.cos(angle / 60), Math.sin(angle / 60), 0, 0]),
+    });
+  }
+  sync();
+  const hits = index
+    .prepare<[], number>("SELECT rowid FROM chunks ORDER BY rowid")
+    .pluck()
+    .all()
+    .map((rowid) => ({ key: BigInt(rowid), distance: 0 }));
+  const graph = {
+    search: (_: Float32Array, k: number) => hits.slice(0, k),
+    maybeRefresh() {},
+    size: () => hits.length,
+  };
+  const scored: number[] = [];
+  const readers: RowReaders = {
+    helpers: 1,
+    score(db, query, rowids, filter) {
+      scored.push(...rowids);
+      const job = createRowJob("score", rowids, query, filter);
+      workOnRowJob(db, job);
+      return job.scores;
+    },
+    warm() {},
+  };
+  const search = (options: HnswSearchOptions) =>
+    withScopeSearchAuthorization(index, authorization(), () =>
+      hnswSearchCandidates(graph, index, vector, {}, 5, { hnswOverFetch: 2, ...options }),
+    );
+  const alone = search({});
+  expect(alone).toHaveLength(5);
+  const hidden = (id: string) => Number(id.split("-")[1]) < 8 || Number(id.split("-")[1]) % 3 === 0;
+  expect(alone.filter((item) => hidden(item.documentId))).toEqual([]);
+  expect(search({ readers })).toEqual(alone);
+  expect(scored.length).toBeGreaterThan(10);
+  // Widening the graph's head scores only the rows the narrower head did not have.
+  expect(new Set(scored).size).toBe(scored.length);
 });
 
 test("filtered native batches check cancellation and release authorization after failure", () => {

@@ -30,11 +30,25 @@ export interface RowJob {
   rowids: Float64Array<SharedArrayBuffer>;
   /** The query vector; empty for `metadata`. */
   query: Float32Array<SharedArrayBuffer>;
-  /** One per row for `score`; NaN until known. */
+  /**
+   * One per row for `score`: NaN until known, and {@link REJECTED} for a row
+   * that `filter` turns away or that is gone.
+   */
   scores: Float64Array<SharedArrayBuffer>;
   /** Next index to claim, and how many rows are done. */
   progress: Int32Array<SharedArrayBuffer>;
+  /** For `score`: only rows that pass are scored. The others' vectors are never read. */
+  filter?: RowFilter;
 }
+
+/** An SQL predicate on the chunk alias `c`. */
+export interface RowFilter {
+  clause: string;
+  params: readonly (string | number)[];
+}
+
+/** The score of a row its search cannot return. No cosine has this value. */
+export const REJECTED = -Infinity;
 
 const NEXT = 0;
 const DONE = 1;
@@ -43,6 +57,7 @@ export function createRowJob(
   kind: RowJob["kind"],
   rowids: readonly number[],
   query?: Float32Array,
+  filter?: RowFilter,
 ): RowJob {
   const job: RowJob = {
     kind,
@@ -50,6 +65,7 @@ export function createRowJob(
     query: new Float32Array(new SharedArrayBuffer((query?.length ?? 0) * 4)),
     scores: new Float64Array(new SharedArrayBuffer(kind === "score" ? rowids.length * 8 : 0)),
     progress: new Int32Array(new SharedArrayBuffer(8)),
+    ...(filter ? { filter } : {}),
   };
   job.rowids.set(rowids);
   if (query) job.query.set(query);
@@ -101,11 +117,16 @@ function rowHandler(db: Db, job: RowJob): (rowid: number, i: number) => void {
     return (rowid) => void read.get(rowid);
   }
   const read = db
-    .prepare<[number], Buffer | null>("SELECT embedding FROM chunks WHERE rowid = ?")
+    .prepare<(string | number)[], Buffer | null>(
+      `SELECT c.embedding FROM chunks c WHERE c.rowid = ? AND (${job.filter?.clause ?? "1"})`,
+    )
     .pluck();
+  const params = job.filter?.params ?? [];
   const norm = vectorNorm(job.query);
   return (rowid, i) => {
-    job.scores[i] = storedCosine(job.query, norm, read.get(rowid) ?? null) ?? NaN;
+    const stored = read.get(rowid, ...params);
+    job.scores[i] =
+      stored === undefined ? REJECTED : (storedCosine(job.query, norm, stored) ?? NaN);
   };
 }
 
@@ -139,8 +160,16 @@ export function storedCosine(
 export interface RowReaders {
   /** Threads that would share a job now, beside the caller's; 0 when there is no help to have. */
   readonly helpers: number;
-  /** The cosine of `query` with each row's stored vector; NaN where it is not known. */
-  score(indexDb: Db, query: Float32Array, rowids: readonly number[]): Float64Array;
+  /**
+   * The cosine of `query` with each row's stored vector: NaN where it is not
+   * known, {@link REJECTED} where the row does not pass `filter`.
+   */
+  score(
+    indexDb: Db,
+    query: Float32Array,
+    rowids: readonly number[],
+    filter?: RowFilter,
+  ): Float64Array;
   /** Bring the columns a result carries into the operating system's cache. */
   warm(indexDb: Db, rowids: readonly number[]): void;
 }
