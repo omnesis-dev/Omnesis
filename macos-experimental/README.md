@@ -99,6 +99,11 @@ Running a retained version while a newer app remains installed leaves an explici
 installation prerequisite; login-item enabled status alone does not clear it.
 Actual signed handoff, Finder move/replacement/Trash and next-login behavior need
 packaged qualification; pure metadata and owned-process tests do not prove them.
+When a source loses its sign-in, choose **Sign in again** in **Sources** to
+reconnect the existing account on the device that reported the problem.
+If an access check fails, **Setup → Give Access** still offers the settings
+declared by the local source. Return to Omnesis to recheck access.
+
 The source access coach asks only for descriptor-declared scopes. Opening System
 Settings or restarting collection never grants access, and a readable source root
 does not clear a retained error for an unreadable descendant.
