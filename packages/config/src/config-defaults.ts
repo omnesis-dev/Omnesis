@@ -214,6 +214,10 @@ export const CONFIG_DEFAULTS = {
       hnswOverFetch: 10,
       alwaysOverFetch: true,
     },
+    parallelReads: {
+      enabled: true,
+      maxThreads: 8,
+    },
     // Mirrors DEFAULT_TEMPORAL_ENABLED / DEFAULT_TEMPORAL_WEIGHT in the gateway's search-config.
     temporal: {
       enabled: true,

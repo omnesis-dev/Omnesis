@@ -27,6 +27,14 @@ export interface ProcessGroupMember {
   args?: string;
   /** With `detail`, Linux only: the kernel function the process is blocked in. */
   wchan?: string;
+  /**
+   * The kernel has started tearing the process down (Linux `PF_EXITING` in the
+   * `stat` flags, the BSD `ps` state flag `E`). An exiting process can still
+   * block on I/O while it closes its files and frees its memory.
+   */
+  exiting?: boolean;
+  /** Linux only: SIGKILL is pending for the process and not yet acted on. */
+  killPending?: boolean;
 }
 
 /** Whether a member has finished running and only waits to be reaped. */
@@ -41,6 +49,36 @@ export function memberIsDead(member: ProcessGroupMember): boolean {
  */
 export function memberInUninterruptibleSleep(member: ProcessGroupMember): boolean {
   return member.state.startsWith("D") || member.state.startsWith("U");
+}
+
+/**
+ * Whether a member of a group that was just sent SIGKILL is still on its way
+ * out: blocked in uninterruptible sleep, which holds a pending SIGKILL until
+ * the blocked call returns, or already carrying the kill (pending or exiting).
+ * Such a member alternates between running and disk sleep while its exit path
+ * writes back and closes files, so its state letter alone says nothing about
+ * whether the kill has reached it.
+ */
+export function memberStillActingOnKill(member: ProcessGroupMember): boolean {
+  return (
+    memberInUninterruptibleSleep(member) || member.exiting === true || member.killPending === true
+  );
+}
+
+/** Linux `PF_EXITING`: set on a task once it has entered `do_exit`. */
+const PF_EXITING = 0x4;
+
+/** Linux signal masks put signal `n` at bit `n - 1`; SIGKILL is 9. */
+const SIGKILL_MASK = 1n << 8n;
+
+/**
+ * Whether a Linux `/proc/<pid>/status` text shows SIGKILL pending, for the
+ * thread (`SigPnd`) or the whole process (`ShdPnd`).
+ */
+export function statusShowsKillPending(status: string): boolean {
+  return [...status.matchAll(/^(?:SigPnd|ShdPnd):\s*([0-9a-f]+)\s*$/gim)].some(
+    (match) => (BigInt(`0x${match[1]}`) & SIGKILL_MASK) !== 0n,
+  );
 }
 
 function shorten(text: string): string | undefined {
@@ -67,7 +105,7 @@ function linuxGroupMembers(pgid: number, detail: boolean): ProcessGroupMember[] 
     // `pid (comm) state ppid pgrp …` — comm may itself contain ") ".
     const open = stat.indexOf("(");
     const close = stat.lastIndexOf(")");
-    const [state, ppid, pgrp] = stat.slice(close + 2).split(" ");
+    const [state, ppid, pgrp, , , , flags] = stat.slice(close + 2).split(" ");
     if (Number(pgrp) !== pgid) continue;
     const member: ProcessGroupMember = {
       pid: Number(entry),
@@ -75,6 +113,11 @@ function linuxGroupMembers(pgid: number, detail: boolean): ProcessGroupMember[] 
       state: state ?? "?",
       command: stat.slice(open + 1, close),
     };
+    if (!memberIsDead(member)) {
+      if ((Number(flags) & PF_EXITING) !== 0) member.exiting = true;
+      const status = readOptional(`/proc/${entry}/status`);
+      if (status !== undefined && statusShowsKillPending(status)) member.killPending = true;
+    }
     if (detail) {
       const args = shorten(readOptional(`/proc/${entry}/cmdline`)?.replaceAll("\0", " ") ?? "");
       const wchan = readOptional(`/proc/${entry}/wchan`)?.trim();
@@ -99,12 +142,15 @@ function psGroupMembers(pgid: number, detail: boolean): ProcessGroupMember[] {
     const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/.exec(line);
     if (!match || Number(match[3]) !== pgid) continue;
     const args = shorten(match[5]!);
+    const state = match[4]!;
     members.push({
       pid: Number(match[1]),
       ppid: Number(match[2]),
-      state: match[4]!,
+      state,
       command: args?.split(" ")[0] ?? "?",
       ...(detail && args ? { args } : {}),
+      // BSD `ps` appends `E` to the state of a process that is trying to exit.
+      ...(state.slice(1).includes("E") ? { exiting: true } : {}),
     });
   }
   return members;
@@ -137,6 +183,7 @@ export function describeGroupMembers(members: readonly ProcessGroupMember[]): st
     .map(
       (m) =>
         `pid ${m.pid} (${m.command}) state ${m.state} ppid ${m.ppid}` +
+        `${m.exiting ? " exiting" : ""}${m.killPending ? " SIGKILL pending" : ""}` +
         `${m.wchan ? ` wchan ${m.wchan}` : ""}${m.args ? ` [${m.args}]` : ""}`,
     )
     .join("; ");

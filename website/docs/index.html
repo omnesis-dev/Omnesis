@@ -287,9 +287,10 @@
           <li>
             <strong>Installation telemetry.</strong> Production gateways share minimal daily
             statistics by default: version, verified public commit (or <code>custom</code>), OS, CPU
-            architecture and an identifier that rotates each UTC month. No personal content,
-            connected accounts or conversations are included. Disable it in Settings →
-            Configuration, with <code>omnesis config set /telemetry/enabled false</code>, or with
+            architecture, installation method (such as npm or Docker) and an identifier that rotates
+            each UTC month. No personal content, connected accounts or conversations are included.
+            Disable it in Settings → Configuration, with
+            <code>omnesis config set /telemetry/enabled false</code>, or with
             <code>OMNESIS_TELEMETRY=off</code> on the gateway. See
             <a href="operating#installation-telemetry">Installation telemetry</a>.
           </li>

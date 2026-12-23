@@ -73,6 +73,8 @@ export interface ResolvedRuntimeSettings {
   indexerCatchUp: { enabled: boolean; maxPageSize: number; minSleepMs: number };
   /** Keyword-index rebuild pacing (`indexer.lexicalRebuild`). */
   lexicalRebuild: { batchSize: number; pauseMs: number };
+  /** Row reader threads (`search.parallelReads`); 0 runs none. */
+  rowReaderMaxThreads: number;
   /** Whether to run `reindexMissing` at gateway boot. */
   reindexMissingAtBoot: boolean;
   /** Chunker max chunk length, characters. */
@@ -579,6 +581,11 @@ export function resolveRuntimeSettings(config: OmnesisConfig | undefined): Resol
       batchSize: indexer?.lexicalRebuild?.batchSize ?? DEFAULTS.lexicalRebuildBatchSize,
       pauseMs: parseDuration(indexer?.lexicalRebuild?.pause ?? DEFAULTS.lexicalRebuildPause),
     },
+    rowReaderMaxThreads:
+      (config?.search?.parallelReads?.enabled ?? CONFIG_DEFAULTS.search.parallelReads.enabled)
+        ? (config?.search?.parallelReads?.maxThreads ??
+          CONFIG_DEFAULTS.search.parallelReads.maxThreads)
+        : 0,
     reindexMissingAtBoot: indexer?.reindexMissingAtBoot ?? DEFAULTS.reindexMissingAtBoot,
     chunkerChunkSize: indexer?.chunker?.chunkSize ?? DEFAULTS.chunkerChunkSize,
     chunkerOverlap: indexer?.chunker?.overlap ?? DEFAULTS.chunkerOverlap,

@@ -14,7 +14,10 @@
  * The graph ranks its candidates by one bit per dimension (see
  * `VECTOR_ENCODING`), which is enough to find the neighbourhood but not to
  * order it. Each candidate's stored vector, read with its metadata, re-ranks
- * the over-fetched set by cosine before it is cut to `limit`.
+ * the over-fetched set by cosine before it is cut to `limit`. Those reads are
+ * most of a search, so with row readers up they are shared: every candidate is
+ * scored first, on several threads, and only the best are read with their
+ * metadata. The results are the same either way.
  */
 
 import { getActiveIndexVersion, getIndexVersion } from "../indexer/db.js";
@@ -24,6 +27,7 @@ import { scopeSearchActive, scopeSearchSql, scopeSearchCheckpoint } from "./scop
 import { hasPostJoinFilter, normalizeDateTo } from "./metadata.js";
 import { hiddenSourceIdsToExclude } from "./hidden-sources.js";
 import { visibleChunkClause } from "./visible-chunks.js";
+import { storedCosine, vectorNorm, type RowReaders } from "./row-job.js";
 import type Database from "better-sqlite3";
 import type { VectorEncoding, VectorReadSource } from "../indexer/usearch-index.js";
 import type { SearchCandidate, SearchFilters } from "./types.js";
@@ -47,6 +51,19 @@ export interface HnswSearchOptions {
    * present, to feed the JS post-filter).
    */
   alwaysOverFetch?: boolean;
+  /** Shares the candidates' reads with other threads. A source-filtered search does not use it. */
+  readers?: RowReaders;
+  /** Filled in as the search runs, for the stage report. */
+  cost?: VectorSearchCost;
+}
+
+/** Where a vector search's time went. */
+export interface VectorSearchCost {
+  graphMs: number;
+  /** Reading and scoring the candidates' rows. */
+  rowsMs: number;
+  /** Other threads that shared those reads, at most. */
+  rowReaders: number;
 }
 
 export function hnswSearchCandidates(
@@ -122,6 +139,8 @@ export function hnswSearchCandidates(
     limit,
     filters,
     options?.documentIds,
+    undefined,
+    options,
   );
 
   if (results.length >= limit || !hasFilters) return results;
@@ -136,6 +155,8 @@ export function hnswSearchCandidates(
     limit,
     filters,
     options?.documentIds,
+    undefined,
+    options,
   );
 }
 
@@ -148,8 +169,11 @@ function fetchAndFilter(
   filters: SearchFilters,
   documentIds?: readonly string[],
   expectedModelId?: string | null,
+  { readers, cost }: Pick<HnswSearchOptions, "readers" | "cost"> = {},
 ): SearchCandidate[] {
+  const graphStart = performance.now();
   const hnswResults = usearch.search(queryEmbedding, effectiveK);
+  if (cost) cost.graphMs += performance.now() - graphStart;
   if (hnswResults.length === 0) return [];
 
   const encoding = usearch.encoding?.() ?? "f32";
@@ -163,6 +187,8 @@ function fetchAndFilter(
       filters,
       documentIds,
       expectedModelId,
+      readers,
+      cost,
     );
   let head: SearchCandidate[] = [];
   for (let offset = 0; offset < hnswResults.length; offset += 256) {
@@ -197,16 +223,16 @@ function rankAnnHead(
   filters: SearchFilters,
   documentIds?: readonly string[],
   expectedModelId?: string | null,
+  readers?: RowReaders,
+  cost?: VectorSearchCost,
 ): SearchCandidate[] {
-  const rowids = hnswResults.map((r) => r.key);
   const distanceByRowid = new Map<bigint, number>();
   for (const r of hnswResults) distanceByRowid.set(r.key, r.distance);
 
   // Batch fetch chunk metadata via rowid IN (...).
   const scoped = scopeSearchActive(indexDb);
-  const placeholders = scoped ? "SELECT value FROM json_each(?)" : rowids.map(() => "?").join(",");
   const scope = scopeSearchSql(indexDb);
-  const read = () => {
+  const read = (rowids: readonly number[]) => {
     if (scoped && expectedModelId != null) {
       const version = getActiveIndexVersion(indexDb);
       const active = version === null ? null : getIndexVersion(indexDb, version);
@@ -230,14 +256,11 @@ function rankAnnHead(
         `SELECT c.rowid, c.document_id, c.source_id, c.document_type,
               c.title, c.source_url, c.source_created_at, c.author, c.tags, c.relevance_score,
               c.embedding
-         ${scoped ? "FROM json_each(?) scope_rows CROSS JOIN chunks c ON c.rowid = scope_rows.value WHERE 1" : `FROM chunks c WHERE c.rowid IN (${placeholders})`}
+         ${scoped ? "FROM json_each(?) scope_rows CROSS JOIN chunks c ON c.rowid = scope_rows.value WHERE 1" : `FROM chunks c WHERE c.rowid IN (${rowids.map(() => "?").join(",")})`}
           AND ${visibleChunkClause("c")}
           ${scope.sql === "1" ? "" : `AND (${scope.sql})`}`,
       )
-      .all(
-        ...(scoped ? [JSON.stringify(rowids.map(Number))] : rowids.map(Number)),
-        ...scope.params,
-      ) as Array<{
+      .all(...(scoped ? [JSON.stringify(rowids)] : rowids), ...scope.params) as Array<{
       rowid: number;
       document_id: string;
       source_id: string;
@@ -251,9 +274,8 @@ function rankAnnHead(
       embedding: Buffer | null;
     }>;
   };
-  const rows = scoped ? indexDb.transaction(read)() : read();
   const docIdSet = documentIds ? new Set(documentIds) : undefined;
-  const queryNorm = Math.sqrt(queryEmbedding.reduce((sum, x) => sum + x * x, 0));
+  const queryNorm = vectorNorm(queryEmbedding);
 
   // Tags filter: case-insensitive JSON-array membership check in JS.
   const filterTags = filters.tags?.map((t) => t.toLowerCase());
@@ -269,66 +291,95 @@ function rankAnnHead(
   const hiddenSourceIds = hiddenSourceIdsToExclude(filters);
 
   const candidates: SearchCandidate[] = [];
-  for (const row of rows) {
-    if (hiddenSourceIds.includes(row.source_id)) continue;
-    if (filters.sourceIds?.length && !filters.sourceIds.includes(row.source_id)) continue;
-    if (
-      filters.documentTypes?.length &&
-      (!row.document_type || !filters.documentTypes.includes(row.document_type))
-    )
-      continue;
-    if (filters.dateFrom && row.source_created_at < filters.dateFrom) continue;
-    if (dateTo && row.source_created_at > dateTo) continue;
-    if (docIdSet && !docIdSet.has(row.document_id)) continue;
+  /** Read rows and keep those that pass the filters, scored by their stored vectors. */
+  const collect = (rowids: readonly number[]): void => {
+    const rows = scoped ? indexDb.transaction(read)(rowids) : read(rowids);
+    for (const row of rows) {
+      if (hiddenSourceIds.includes(row.source_id)) continue;
+      if (filters.sourceIds?.length && !filters.sourceIds.includes(row.source_id)) continue;
+      if (
+        filters.documentTypes?.length &&
+        (!row.document_type || !filters.documentTypes.includes(row.document_type))
+      )
+        continue;
+      if (filters.dateFrom && row.source_created_at < filters.dateFrom) continue;
+      if (dateTo && row.source_created_at > dateTo) continue;
+      if (docIdSet && !docIdSet.has(row.document_id)) continue;
 
-    if (filterTags?.length) {
-      const rowTags: string[] = row.tags ? JSON.parse(row.tags) : [];
-      const lower = rowTags.map((t) => t.toLowerCase());
-      if (!filterTags.every((ft) => lower.includes(ft))) continue;
+      if (filterTags?.length) {
+        const rowTags: string[] = row.tags ? JSON.parse(row.tags) : [];
+        const lower = rowTags.map((t) => t.toLowerCase());
+        if (!filterTags.every((ft) => lower.includes(ft))) continue;
+      }
+
+      const score =
+        storedCosine(queryEmbedding, queryNorm, row.embedding) ??
+        graphScore(distanceByRowid.get(BigInt(row.rowid)), queryEmbedding.length, encoding);
+      candidates.push({
+        documentId: row.document_id,
+        chunkRowid: row.rowid,
+        sourceId: row.source_id,
+        documentType: row.document_type ?? "",
+        title: row.title,
+        sourceUrl: row.source_url,
+        sourceCreatedAt: row.source_created_at,
+        author: row.author,
+        tags: row.tags,
+        chunkText: "", // hydrated for final results by chunkRowid (hydrate-chunks.ts)
+        score,
+        rank: 0,
+        relevanceScore: row.relevance_score,
+      });
     }
+  };
 
-    const score =
-      rescore(queryEmbedding, queryNorm, row.embedding) ??
-      graphScore(distanceByRowid.get(BigInt(row.rowid)), queryEmbedding.length, encoding);
-    candidates.push({
-      documentId: row.document_id,
-      chunkRowid: row.rowid,
-      sourceId: row.source_id,
-      documentType: row.document_type ?? "",
-      title: row.title,
-      sourceUrl: row.source_url,
-      sourceCreatedAt: row.source_created_at,
-      author: row.author,
-      tags: row.tags,
-      chunkText: "", // hydrated for final results by chunkRowid (hydrate-chunks.ts)
-      score,
-      rank: 0,
-      relevanceScore: row.relevance_score,
-    });
+  const rowids = hnswResults.map((r) => Number(r.key));
+  const rowsStart = performance.now();
+  const helpers = scoped ? 0 : (readers?.helpers ?? 0);
+  if (readers && helpers > 0 && rowids.length > limit) {
+    collectBest(rowids, readers.score(indexDb, queryEmbedding, rowids), limit, candidates, collect);
+  } else {
+    collect(rowids);
+  }
+  if (cost) {
+    cost.rowsMs += performance.now() - rowsStart;
+    cost.rowReaders = Math.max(cost.rowReaders, helpers);
   }
 
-  candidates.sort((a, b) => b.score - a.score);
+  // Equal scores keep rowid order, whichever order the rows were read in.
+  candidates.sort((a, b) => b.score - a.score || a.chunkRowid! - b.chunkRowid!);
   for (let i = 0; i < candidates.length; i++) candidates[i].rank = i + 1;
   return candidates.slice(0, limit);
 }
 
 /**
- * Cosine similarity of the query with a candidate's stored vector, or null
- * when the row holds no vector of the query's dimension (an orphan the graph
- * still names, or a row mid-re-embed), in which case the graph's own distance
- * scores it.
+ * Collect the best `limit` candidates by scores already known, best first,
+ * until `limit` of them passed the filters and no unread row could tie with or
+ * beat the last one. A row whose score is unknown could have any, so it is read
+ * with the first batch; batches double, so a filter that rejects nearly every
+ * row costs few statements.
  */
-function rescore(query: Float32Array, queryNorm: number, stored: Buffer | null): number | null {
-  if (!stored || stored.byteLength !== query.length * 4 || queryNorm === 0) return null;
-  const vector = new Float32Array(stored.buffer, stored.byteOffset, query.length);
-  let dot = 0;
-  let norm = 0;
-  for (let i = 0; i < query.length; i++) {
-    dot += query[i] * vector[i];
-    norm += vector[i] * vector[i];
+function collectBest(
+  rowids: readonly number[],
+  scores: Float64Array,
+  limit: number,
+  candidates: SearchCandidate[],
+  collect: (rowids: readonly number[]) => void,
+): void {
+  const order = rowids
+    .map((rowid, i) => ({ rowid, score: Number.isNaN(scores[i]) ? Infinity : scores[i] }))
+    .sort((a, b) => (a.score === b.score ? 0 : b.score - a.score));
+  const unknown = order.filter((row) => row.score === Infinity).length;
+  let next = 0;
+  while (next < order.length) {
+    if (candidates.length >= limit) {
+      const last = candidates.map((c) => c.score).sort((a, b) => b - a)[limit - 1];
+      if (order[next].score < last) return;
+    }
+    const batch = order.slice(next, next === 0 ? unknown + limit : next * 2);
+    collect(batch.map((row) => row.rowid));
+    next += batch.length;
   }
-  if (norm === 0) return null;
-  return dot / (queryNorm * Math.sqrt(norm));
 }
 
 /** A similarity in [0, 1] from the graph's distance: cosine, or bits that differ. */

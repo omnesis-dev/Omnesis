@@ -12,7 +12,7 @@ import { RealtimeAdmissionError, callError } from "./call-error.js";
 import { mountRealtimeRoutes } from "./route.js";
 import type WebSocket from "ws";
 import type { Context } from "hono";
-import type { NodeWebSocket } from "@hono/node-ws";
+import type { NodeUpgradeWebSocket } from "../http/websocket-upgrades.js";
 import type { AppEnv, AuthContext } from "../http/routes/types.js";
 import type { RealtimeService } from "./service.js";
 
@@ -28,7 +28,7 @@ function fixture(auth: AuthContext | undefined, available = true) {
   });
   const upgrade = vi.fn(() =>
     vi.fn((c: Context<AppEnv>) => c.json({ upgraded: true })),
-  ) as unknown as NodeWebSocket["upgradeWebSocket"];
+  ) as unknown as NodeUpgradeWebSocket;
   const service = {
     capability: () => ({ available }),
     open: vi.fn(),

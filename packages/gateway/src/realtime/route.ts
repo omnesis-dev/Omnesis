@@ -3,11 +3,11 @@
 
 import { z } from "zod";
 import { scope } from "../http/scope.js";
+import { nodeSocket, type NodeUpgradeWebSocket } from "../http/websocket-upgrades.js";
 import { withActivity } from "../observability/main-activity.js";
 import { RealtimeAdmissionError, transportCallError } from "./call-error.js";
 import { mountLiveVoiceRoutes } from "./live-route.js";
 import type { RouteApp } from "../http/routes/types.js";
-import type { NodeWebSocket } from "@hono/node-ws";
 import type { RealtimeConnection, RealtimeService } from "./service.js";
 
 const query = z.object({
@@ -21,7 +21,7 @@ const protocolVersion = z.enum(["1", "2"]).default("1");
 export function mountRealtimeRoutes(
   app: RouteApp,
   service: RealtimeService,
-  upgrade: NodeWebSocket["upgradeWebSocket"],
+  upgrade: NodeUpgradeWebSocket,
 ): void {
   mountLiveVoiceRoutes(app, service.live, upgrade);
   app.get("/agent/realtime", scope.admin(), (c) => c.json(service.capability()));
@@ -53,7 +53,7 @@ export function mountRealtimeRoutes(
                 send: (data) => ws.send(data),
                 close: (code, reason) => ws.close(code, reason),
                 get bufferedAmount() {
-                  return ws.raw?.bufferedAmount ?? 0;
+                  return nodeSocket(ws)?.bufferedAmount ?? 0;
                 },
               },
               `token:${c.get("auth").tokenId}`,

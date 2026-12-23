@@ -32,6 +32,7 @@ import type { LexicalIndexData } from "../search/lexical-index-data.js";
 import type { LexicalIndexAlert } from "../search/lexical-index.js";
 import type { TemporalIntent, TemporalIntentOptions } from "../search/temporal-intent.js";
 import type { WorkerLogMessage } from "./protocol.js";
+import type { RowReaderLink } from "./row-reader-protocol.js";
 
 export type SearchInit = {
   type: "init";
@@ -52,6 +53,8 @@ export type SearchInit = {
    * ranker's default.
    */
   lexicalDeltaMaxPostings?: number;
+  /** The gateway's row readers; omitted, the worker reads every row itself. */
+  rowReaders?: RowReaderLink;
   /**
    * One `Int32` the pool sets to 1 when it starts shutting down, shared by
    * every worker it spawns. A call the worker takes off its queue after that

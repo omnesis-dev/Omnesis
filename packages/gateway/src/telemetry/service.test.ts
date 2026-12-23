@@ -37,6 +37,7 @@ describe("installation telemetry lifecycle", () => {
       configDir: directory,
       configStore: store,
       version,
+      installMethod: "apt",
       transport: { send },
       env,
       random: () => 0,
@@ -73,11 +74,13 @@ describe("installation telemetry lifecycle", () => {
         "gitCommit",
         "os",
         "arch",
+        "installMethod",
         "period",
       ].sort(),
     );
     expect(send.mock.calls[0]![0]).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
+      installMethod: "apt",
       period: "2026-11",
       gatewayVersion: "0.1.0",
       gitCommit: "custom",
@@ -181,6 +184,7 @@ describe("installation telemetry lifecycle", () => {
       configDir: directory,
       configStore: store,
       version: "0.1.0",
+      installMethod: "apt",
       transport: { send },
       env: {},
       random: () => 0,
@@ -203,6 +207,7 @@ describe("installation telemetry lifecycle", () => {
       configDir: directory,
       configStore: store,
       version: "0.1.0",
+      installMethod: "apt",
       transport: {
         send: async (_payload, pendingSignal) => {
           signal = pendingSignal;

@@ -7,7 +7,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostname as osHostname, totalmem } from "node:os";
-import { EventEmitter } from "node:events";
 import {
   startGatewayCloudTunnel,
   createGatewayAcmeController,
@@ -16,8 +15,7 @@ import {
   GatewayCloudRelayManagement,
 } from "@omnesis/cloud-relay";
 import { CONFIG_DEFAULTS, DEFAULT_PUSH_WAKE_RETRY_SETTINGS, scaffoldDotEnv } from "@omnesis/config";
-import { getRequestListener } from "@hono/node-server";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { getRequestListener, upgradeWebSocket } from "@hono/node-server";
 import {
   GATEWAY_SHUTDOWN_BUDGET_MS,
   SCOPE_ADMIN,
@@ -136,6 +134,7 @@ import { DeviceWsServer } from "./ws.js";
 import { mountDeviceWsRoute } from "./device-ws-route.js";
 import { RealtimeService } from "./realtime/service.js";
 import { mountRealtimeRoutes } from "./realtime/route.js";
+import { createUpgradeDispatcher } from "./http/websocket-upgrades.js";
 import { lookupToken, listDeviceIdsWithActiveScope } from "./data/repositories/TokenRepository.js";
 import { PairingNotifier } from "./push/pairing-notifier.js";
 import { TailscaleJoinNotifier } from "./tailscale-embed/notifier.js";
@@ -192,7 +191,7 @@ import {
   getUsearchBackfillCursor,
   getIndexEmbedModel,
 } from "./indexer/db.js";
-import { describeMemoryBudget } from "./memory-budget.js";
+import { describeMemoryBudget, graphAdmissionReserve, spareMemory } from "./memory-budget.js";
 import { encryptSidecar, tryUnlink as tryUnlinkSidecar } from "./indexer/usearch-sidecar-crypto.js";
 import { IndexerStatusReporter } from "./indexer/indexer-status.js";
 import { IndexerLifecycle } from "./indexer/indexer-lifecycle.js";
@@ -229,6 +228,7 @@ import {
 import { resolveSqlTimeoutMs, SqlQueryRunner } from "./sql-query-runner.js";
 import { PublicAddress } from "./public-address.js";
 import { SearchPipeline } from "./search/pipeline.js";
+import { RowReaderPool } from "./workers/row-reader-pool.js";
 import { SearchWorkerPool } from "./workers/search-pool.js";
 import { startSearchCacheWarm, type SearchCacheWarm } from "./workers/search-warm.js";
 import { startLexicalIndexBuild } from "./workers/lexical-index-build.js";
@@ -390,6 +390,7 @@ import { resolveStoragePolicy, type StoragePressureManager } from "./storage/pre
 import { DeferredStartupTasks } from "./startup/deferred-tasks.js";
 import { createStartupShutdown } from "./startup/shutdown.js";
 import { initializeGatewayDatabase, initializeGatewayIndex } from "./startup/storage.js";
+import { telemetryInstallMethod } from "./telemetry/install-method.js";
 import { runtimeInstallationTelemetry } from "./telemetry/service.js";
 import type { WatchDefinition } from "@omnesis/watch";
 import type { SourceDocCount } from "./search/source-isf-prior.js";
@@ -516,6 +517,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     configDir,
     configStore,
     version: GATEWAY_VERSION,
+    installMethod: telemetryInstallMethod({ configDir }),
   });
   boot.ownCleanup({ receipt: () => undefined, settle: async () => installationTelemetry?.stop() });
 
@@ -1290,6 +1292,22 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // `runCandidateGen` inline on main, so search is never failed by a worker fault.
   let searchWorkerPool: SearchWorkerPool | undefined;
   if (runtime.searchWorkerConcurrency > 0) {
+    const rowReaders =
+      runtime.rowReaderMaxThreads > 0
+        ? new RowReaderPool({
+            entry: resolveWorkerEntry(
+              "./workers/row-reader-worker.ts",
+              import.meta.url,
+              "./workers/register-strip-types.mjs",
+            ),
+            indexDbPath,
+            indexDbKeyHex: storageEncryption.indexDbKeyHex,
+            backgroundWorkerNice: runtime.backgroundWorkerNice,
+            maxThreads: runtime.rowReaderMaxThreads,
+            headroom: () => spareMemory(memoryBudget),
+            reserveBytes: graphAdmissionReserve(memoryBudget),
+          })
+        : undefined;
     const pool = new SearchWorkerPool({
       indexDbPath,
       indexDbKeyHex: storageEncryption.indexDbKeyHex,
@@ -1309,6 +1327,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       onLexicalIndexAlert: (alert, worker) =>
         lexicalIndexService?.report(alert, `search worker ${worker}`),
       lexicalDeltaMaxPostings,
+      rowReaders,
     });
     searchWorkerPool = pool;
     searchPipeline.setSearchPool(pool);
@@ -4034,11 +4053,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // The bootstrap resolved TLS before createServer, so pairing advertises the
   // same certificate fingerprint that the listener already serves.
 
-  // Wire WebSocket support into the Hono app. `createNodeWebSocket` returns
-  // `upgradeWebSocket` (a Hono middleware) and `injectWebSocket` (attaches
-  // the `upgrade` handler to the underlying node:http server). The route
-  // must be registered before the startup dispatcher activates this app.
-  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
+  // WebSocket routes are ordinary app routes, so they are registered before the
+  // startup dispatcher activates this app. Each listener hands its upgrades to
+  // one dispatcher, which runs them through those routes.
+  const dispatchUpgrade = createUpgradeDispatcher((request, env) => app.fetch(request, env));
 
   mountDeviceWsRoute(app, wsServer, upgradeWebSocket);
   const realtimeService = new RealtimeService({
@@ -4067,14 +4085,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   if (tailscaleEmbed) {
     // The helper forwards to a private socket served by the same app, with the
     // same WebSocket routes and drain tracking as the main listener.
-    const tailnetUpgrades = new EventEmitter();
-    injectWebSocket(tailnetUpgrades as unknown as Parameters<typeof injectWebSocket>[0]);
     await tailscaleEmbed.attach({
       listener: getRequestListener((request, env) => boot.listener.handle(request, env)),
       upgrade: (req, socket, head) =>
-        boot.listener.admitUpgrade(req, socket, () => {
-          tailnetUpgrades.emit("upgrade", req, socket, head);
-        }),
+        boot.listener.admitUpgrade(req, socket, () => dispatchUpgrade(req, socket, head)),
       onServer: (tailnetServer) => httpShutdown.attach(tailnetServer),
     });
   }
@@ -5137,7 +5151,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   boot.signal.throwIfAborted();
   complete("services");
   phase("portal");
-  boot.listener.activate((request, env) => app.fetch(request, env), injectWebSocket);
+  boot.listener.activate(
+    (request, env) => app.fetch(request, env),
+    (mainServer) => mainServer.on("upgrade", dispatchUpgrade),
+  );
   // Plain HTTP on loopback alone, so an agent on this computer needs no certificate step.
   // Never in a container, whose loopback is not the host's; a busy port is reported, not fatal.
   localMcp = inContainer

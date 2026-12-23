@@ -21,6 +21,7 @@ interface Report {
   gitCommit: string;
   os: string;
   arch: string;
+  installMethod: string;
   period: string;
 }
 
@@ -63,7 +64,7 @@ describe("installation census through a real isolated gateway and fake HTTP inge
       body: JSON.stringify({ telemetry }),
     });
 
-  test("displaying the notice admits only the seven fields; opt-out, restart and failures stay isolated", async () => {
+  test("displaying the notice admits only the eight fields; opt-out, restart and failures stay isolated", async () => {
     await pause(600);
     expect(reports).toHaveLength(0);
     await patch({ noticeShown: true });
@@ -81,12 +82,15 @@ describe("installation census through a real isolated gateway and fake HTTP inge
         "gitCommit",
         "os",
         "arch",
+        "installMethod",
         "period",
       ].sort(),
     );
     expect(first.installationId).toMatch(/^[a-f0-9]{64}$/);
     expect(first.period).toBe(new Date().toISOString().slice(0, 7));
     expect(first.gitCommit).toBe("custom");
+    // The spawned gateway runs from this checkout.
+    expect(first.installMethod).toBe("source");
     const secret = readFileSync(
       join(harness.gatewayConfigDir, "telemetry-secret-v1"),
       "utf8",

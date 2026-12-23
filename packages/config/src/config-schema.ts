@@ -289,6 +289,26 @@ const searchVector = z
   })
   .strict();
 
+const searchParallelReads = z
+  .object({
+    enabled: z
+      .boolean()
+      .describe(
+        "Read the passages a search scores on several threads at once. Results are identical; a search of a large index waits less for the disk. The gateway starts the threads when a search arrives, runs fewer or none when memory is short, and stops them after a few minutes without a search. Default true. Read at startup.",
+      )
+      .optional(),
+    maxThreads: z
+      .number()
+      .int()
+      .min(0)
+      .max(16)
+      .describe(
+        "Most reader threads the gateway runs, all searches together; never more than the machine has cores. Each holds about 25 MB. Default 8. Read at startup.",
+      )
+      .optional(),
+  })
+  .strict();
+
 const searchSnapshot = z
   .object({
     enabled: z
@@ -602,6 +622,9 @@ const search = z
       )
       .optional(),
     vector: searchVector.describe("Vector-stage tunables.").optional(),
+    parallelReads: searchParallelReads
+      .describe("Reader threads that share a search's disk reads.")
+      .optional(),
     temporal: searchTemporal.describe("Temporal-lane tunables.").optional(),
     bm25: searchBm25.describe("BM25-stage tunables.").optional(),
     lexicalIndex: searchLexicalIndex

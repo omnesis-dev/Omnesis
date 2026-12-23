@@ -51,7 +51,8 @@ only the isolated loopback test transport, never the production endpoint.
 The census owns a dedicated random local secret and monthly HMAC identifier.
 No gateway, account, pairing or source identity participates. Keep payload and
 retention changes consistent with `TELEMETRY.md` and the independent ingestion
-service; never add product events or correlate rotation periods.
+service; a new field is a new schema version, and the ingestion service must
+accept it in production before a gateway that sends it is released. Never add product events or correlate rotation periods.
 
 - Runtime policy: `packages/gateway/src/telemetry/policy.ts`
 - Lifecycle: `packages/gateway/src/telemetry/service.ts`

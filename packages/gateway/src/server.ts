@@ -3,7 +3,6 @@
 
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { matchedRoutes } from "hono/route";
 import {
   DEFAULT_PUSH_RELAY_URL,
   DEFAULT_SYNC_LEASE_TTL,
@@ -126,6 +125,7 @@ import { requestIdMiddleware } from "./http/middleware/request-id.js";
 import { requestContextMiddleware } from "./http/middleware/request-context.js";
 import { corsMiddleware } from "./http/middleware/cors.js";
 import { auditMiddleware } from "./http/middleware/audit.js";
+import { methodRoutePattern, routeTemplate } from "./http/route-template.js";
 import { EventService } from "./http/services/EventService.js";
 import { DocumentService } from "./http/services/DocumentService.js";
 import { SourceDataRemovalService } from "./http/services/SourceDataRemovalService.js";
@@ -932,7 +932,8 @@ export function createServer(
   app.use("*", async (c, next) => {
     let release: (() => void) | undefined;
     if (opts?.cloudRelayExposure?.()) {
-      // node-ws writes its upgrade symbol onto this exact original bindings object.
+      // The WebSocket adapter writes its upgrade symbol onto the bindings object it
+      // passed in and reads it back from that one, so the object is marked, not copied.
       const bindings = typeof c.env === "object" && c.env !== null ? c.env : {};
       c.env = bindings;
       release = markRelayRequestExposure(bindings);
@@ -1245,14 +1246,11 @@ export function createServer(
 
   // Mark each request with its method and the pattern of the route that
   // handles it (`GET /documents/:id`, never the URL), so a stall it causes on
-  // the main thread is reported under that name. The handler is the first
-  // matched route that is not middleware: matches are in registration order,
-  // and a catch-all registered later (`/portal/*`) matches too. Its `next()`
-  // runs every later middleware and the handler, auth included.
-  app.use("*", (c, next) => {
-    const handler = matchedRoutes(c).find((r) => r.method !== "ALL");
-    return withActivity(httpActivityName(c.req.method, handler?.path ?? ""), next);
-  });
+  // the main thread is reported under that name. Its `next()` runs every later
+  // middleware and the handler, auth included.
+  app.use("*", (c, next) =>
+    withActivity(httpActivityName(c.req.method, methodRoutePattern(c) ?? ""), next),
+  );
 
   app.use("*", async (c, next) => {
     const startMs = Date.now();
@@ -1279,8 +1277,7 @@ export function createServer(
     const calls = timing.writerCalls;
 
     if (opts?.metrics) {
-      const route = c.req.routePath || c.req.path;
-      opts.metrics.recordRequest(route, callerKind, {
+      opts.metrics.recordRequest(routeTemplate(c), callerKind, {
         ts: Date.now(),
         totalMs: tookMs,
         writerQueueMs: wq,
