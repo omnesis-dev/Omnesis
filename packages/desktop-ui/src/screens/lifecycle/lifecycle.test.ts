@@ -189,14 +189,6 @@ describe("updates", () => {
     expect(commands()).toContain("updateCleanup");
   });
 
-  it("advises a backup only where the library is kept", async () => {
-    const here = await open(home, updatesScreen);
-    expect(here.ui.get("update-backup-advice")).toBeDefined();
-    await here.app.close();
-    const elsewhere = await open({ ...home, mode: "joined" }, updatesScreen);
-    expect(elsewhere.ui.find("update-backup-advice")).toBeUndefined();
-  });
-
   it("goes back only after the owner agrees", async () => {
     const { ui, commands } = await open({ ...home, pending: "update" }, updatesScreen, {
       updateStatus: () => ({

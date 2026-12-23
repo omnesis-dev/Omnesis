@@ -40,14 +40,6 @@ export class UpdatesScreen extends Screen {
       update ? this.#card(update) : this.#unknown(),
       update?.codeCleanup && this.#cleanup(update.codeCleanup),
       session.library && update && !update.codeCleanup && this.#checks(update),
-      session.state?.mode === "home" &&
-        update?.recovery !== "snapshot" &&
-        ui.text({
-          name: "update-backup-advice",
-          style: "caption",
-          tone: "secondary",
-          text: "To keep a copy of your library, make a backup before updating. Once the new version starts, you can’t switch back.",
-        }),
     );
   }
 
