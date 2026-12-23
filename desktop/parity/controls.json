@@ -85,6 +85,10 @@
   },
   "macosOnly": [
     {
+      "reason": "The shared settings leave the collecting page out while the library is closed. On macOS it stays reachable, and says to start Omnesis first.",
+      "controls": ["collecting-stopped"]
+    },
+    {
       "reason": "The title and the line under it are properties of the page itself, not controls.",
       "controls": ["chat-document-title", "document-metadata-line"]
     },

@@ -200,6 +200,18 @@ final class DesktopOnboardingUXTests: XCTestCase {
         }
     }
 
+    func testAStoppedJoinedMacSaysOnlyThatNothingIsCollectedHere() async throws {
+        let store = try store(#"{"phase":"waiting","mode":"joined","stopped":true,"message":"Omnesis is stopped on this Mac."}"#)
+        try await render(DesktopOnboardingView().environment(store), "waiting-stopped-joined") { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("waiting-stopped-summary", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Nothing is collected on this Mac", in: view))
+            XCTAssertFalse(
+                try DesktopAccessibilityDriver.contains("browser extension", in: view),
+                "The library is elsewhere and still answers"
+            )
+        }
+    }
+
     func testStoppingSaysWhatStopsWorkingAndHowItComesBack() {
         let home = DesktopGeneralSettingsView.stopExplanation(home: true)
         for part in ["phone", "browser extension", "assistants", "Start Omnesis", "open Omnesis again"] {
