@@ -107,7 +107,7 @@ class GatewaySettingsScreenshotTest {
     @Test fun instructions_changed_elsewhere() = capture("instructions-conflict") {
         StandingInstructionsContent(
             StandingInstructionsEditor.State(
-                latest = StandingInstructions(true, "# OMNESIS.md\n\nAnswer in French.", "2026-05-02T09:00:00.000Z", maxBytes = 32_768),
+                latest = StandingInstructions(true, "# OMNESIS.md\n\nAnswer in French.", 1_777_712_400_000.0, maxBytes = 32_768),
                 text = "# OMNESIS.md\n\n## About me\n\nI train for a marathon and run a small design studio.\n\n" +
                     "## How I want answers\n\nShort, with dates written in full.",
                 original = "# OMNESIS.md\n\nAnswer in French.",
