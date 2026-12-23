@@ -111,8 +111,13 @@ class GatewaySettingsLiveE2ETest {
     @Test
     fun theSearchIndexIsRebuilt() = runBlocking<Unit> {
         val index = settings.searchIndex()
-        assertEquals(true, index.enabled)
         assertTrue(index.model?.name.orEmpty().isNotBlank())
+        if (index.state == "model-missing") {
+            // A host without the model file has no vectors to rebuild, and says so.
+            assertEquals(false, index.enabled)
+            return@runBlocking
+        }
+        assertEquals(true, index.enabled)
         assertTrue(index.totalGatewayDocs!! > 0)
         settings.rebuildSearchIndex(immediate = false)
         eventually("the rebuilt index", settings::searchIndex) { it.indexVersions?.building == null }

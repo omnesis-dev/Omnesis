@@ -97,8 +97,13 @@ final class GatewayLiveE2ESettingsTests: GatewayLiveE2ECase {
 
     func testTheSearchIndexIsRebuilt() async throws {
         let index = try await admin.searchIndex()
-        XCTAssertEqual(index.enabled, true)
         XCTAssertEqual(index.model?.name?.isEmpty, false)
+        if index.state == "model-missing" {
+            // A host without the model file has no vectors to rebuild, and says so.
+            XCTAssertEqual(index.enabled, false)
+            return
+        }
+        XCTAssertEqual(index.enabled, true)
         XCTAssertGreaterThan(index.totalGatewayDocs ?? 0, 0)
         try await admin.rebuildSearchIndex(immediate: false)
         _ = try await eventually("the rebuilt index") {
