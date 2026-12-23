@@ -139,25 +139,28 @@ struct DebugWatchView: View {
         }
         let steps = WatchStep.steps(of: watch.dsl)
         if !steps.isEmpty {
-            SectionTitle(DebugText.steps)
-            ForEach(steps, id: \.id) { step in
-                DebugCard {
-                    CardTitle(step.id) { TonePill(step.type, .neutral) }
-                    if !step.inputs.isEmpty { Fact(DebugText.inputs, step.inputs.joined(separator: ", ")) }
-                    Disclosure(DebugText.details) { CodeBlock(step.definition.pretty) }
+            TitledList(DebugText.steps) {
+                ForEach(steps, id: \.id) { step in
+                    DebugCard {
+                        CardTitle(step.id) { TonePill(step.type, .neutral) }
+                        if !step.inputs.isEmpty { Fact(DebugText.inputs, step.inputs.joined(separator: ", ")) }
+                        Disclosure(DebugText.details) { CodeBlock(step.definition.pretty) }
+                    }
                 }
             }
         }
-        SectionTitle(DebugText.liveState)
-        DebugLoaded(load: live, what: "load what this watch holds", retry: load, content: {
-            if let state = live.value { WatchHoldings(state: state) }
-        })
-        SectionTitle(DebugText.whatItDid)
-        DebugLoaded(load: history, what: "load what this watch did", retry: load, content: {
-            let paths = history.value ?? []
-            if paths.isEmpty { EmptyNote(DebugText.didNothing) }
-            ForEach(paths, id: \.seq) { WatchPathCard(path: $0) }
-        })
+        TitledList(DebugText.liveState) {
+            DebugLoaded(load: live, what: "load what this watch holds", retry: load, content: {
+                if let state = live.value { WatchHoldings(state: state) }
+            })
+        }
+        TitledList(DebugText.whatItDid) {
+            DebugLoaded(load: history, what: "load what this watch did", retry: load, content: {
+                let paths = history.value ?? []
+                if paths.isEmpty { EmptyNote(DebugText.didNothing) }
+                ForEach(paths, id: \.seq) { WatchPathCard(path: $0) }
+            })
+        }
         exchanges
         if let definition = watch.dsl {
             DebugCard { Disclosure(DebugText.raw) { CodeBlock(definition.pretty) } }
@@ -167,15 +170,16 @@ struct DebugWatchView: View {
     @ViewBuilder
     private var exchanges: some View {
         if let exchanges = judge.value, !exchanges.isEmpty {
-            SectionTitle(DebugText.judgeQuestions)
-            ForEach(Array(exchanges.enumerated()), id: \.offset) { _, exchange in
-                DebugCard {
-                    CardTitle(exchange.subject.filled ?? exchange.nodeId) {
-                        TonePill(DebugFormat.humanized(exchange.verdict), .neutral)
+            TitledList(DebugText.judgeQuestions) {
+                ForEach(Array(exchanges.enumerated()), id: \.offset) { _, exchange in
+                    DebugCard {
+                        CardTitle(exchange.subject.filled ?? exchange.nodeId) {
+                            TonePill(DebugFormat.humanized(exchange.verdict), .neutral)
+                        }
+                        Secondary("\(DebugFormat.instant(exchange.at)) · \(DebugFormat.duration(ms: exchange.ms))")
+                        Disclosure(DebugText.judgedInput) { CodeBlock(exchange.prompt) }
+                        Disclosure(DebugText.judgedOutput) { CodeBlock(exchange.reply) }
                     }
-                    Secondary("\(DebugFormat.instant(exchange.at)) · \(DebugFormat.duration(ms: exchange.ms))")
-                    Disclosure(DebugText.judgedInput) { CodeBlock(exchange.prompt) }
-                    Disclosure(DebugText.judgedOutput) { CodeBlock(exchange.reply) }
                 }
             }
         }

@@ -192,8 +192,9 @@ struct DebugConnectionsView: View {
             let groups = shown.neighbours(of: vertex.id)
             if groups.isEmpty { EmptyNote(DebugText.noConnections) }
             ForEach(groups, id: \.type) { type, neighbours in
-                SectionTitle("\(DebugFormat.humanized(type)) · \(DebugFormat.number(neighbours.count))")
-                ForEach(neighbours) { neighbour($0) }
+                TitledList("\(DebugFormat.humanized(type)) · \(DebugFormat.number(neighbours.count))") {
+                    ForEach(neighbours) { neighbour($0) }
+                }
             }
             Secondary(DebugText.graphStats(DebugFormat.number(shown.vertices.count), DebugFormat.number(shown.edges.count)))
         } else {

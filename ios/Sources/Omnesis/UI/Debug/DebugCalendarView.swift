@@ -12,7 +12,7 @@ struct DebugCalendarView: View {
     /// Nil shows every origin.
     @State var origin: String?
     @State var loader = DebugLoader<CalendarWindow>()
-    @State private var opened: DatesFound.Entry?
+    @State var opened: DatesFound.Entry?
     /// The clock, which previews hold still.
     var now: () -> Date = Date.init
 
@@ -270,7 +270,8 @@ private struct MonthGrid: View {
     var body: some View {
         DebugCard {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: Theme.Spacing.xs) {
-                ForEach(days.prefix(7), id: \.self) { day in
+                // Named by position, because the grid draws only one cell for each identity.
+                ForEach(Array(days.prefix(7).enumerated()), id: \.offset) { _, day in
                     Text(day.formatted(.dateTime.weekday(.abbreviated)))
                         .scaledFont(size: 11)
                         .foregroundStyle(Theme.textSecondary)
@@ -376,7 +377,7 @@ struct CalendarEntrySheet: View {
         }
         for id in entry.documentIds.prefix(Self.maxTitles) where titles[id] == nil {
             guard let search = store.search, !Task.isCancelled else { return }
-            if let title = try? await search.getDocument(id: id).title?.filled { titles[id] = title }
+            if let title = try? await search.getDocument(id: id).title.filled { titles[id] = title }
         }
     }
 
