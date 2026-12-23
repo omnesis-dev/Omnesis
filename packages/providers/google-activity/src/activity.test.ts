@@ -4,6 +4,7 @@
 import { expect, test } from "vitest";
 import { activityId, dayOf, normalizeActivity, unwrapGoogleRedirect } from "./activity.js";
 import { buildDayDocuments } from "./documents.js";
+import { isPrivateAddress } from "./private-address.js";
 import { RESOURCES, resourceScope, resourcesFromScope } from "./resources.js";
 import { activityRow, googleActivitySchema } from "./schemas.js";
 import { googleActivityStateSpec, emptyCursor } from "./state.js";
@@ -206,4 +207,91 @@ test("the cursor is accepted in its own shape and refused in any other", () => {
     googleActivityStateSpec.decode({ ...cursor, resources: { search: { job: { id: 1 } } } }),
   ).toBeNull();
   expect(googleActivityStateSpec.decode({ ...cursor, stored: "12" })).toBeNull();
+});
+
+function dayOfVisits(
+  product: "chrome" | "maps" | "search",
+  visits: Array<[time: string, title: string, url: string | null]>,
+) {
+  return buildDayDocuments({
+    product,
+    day: "2026-03-01",
+    ctx: {
+      sourceId: "google-activity:test" as SourceId,
+      providerId: "google-activity" as ProviderId,
+    },
+    activities: visits.map(([time, title, titleUrl], index) => ({
+      id: `v${index}`,
+      time: `2026-03-01T${time}:00.000Z`,
+      title,
+      titleUrl,
+      subtitle: null,
+      detail: null,
+    })),
+  });
+}
+
+test("repeat visits to a page share one line with a count, under the first visit's id", () => {
+  const [doc] = dayOfVisits("chrome", [
+    ["09:00", "Visited ferry times", "https://example.org/ferry?day=1"],
+    ["09:05", "Visited tide tables", "https://example.org/tides"],
+    ["11:30", "Visited ferry times", "https://example.org/ferry?day=2"],
+    ["12:00", "Visited ferry times", "https://example.org/other-ferry"],
+  ]);
+  expect(doc?.content).toContain("**Total:** 4 activities (times in UTC), repeats shown once");
+  expect(doc?.content).toContain(
+    "- 09:00 Visited ferry times (2 times, last at 11:30) https://example.org/ferry?day=1",
+  );
+  expect(doc?.items?.items.map((item) => item.id)).toEqual(["v0", "v1", "v3"]);
+});
+
+test("map records that read the same share a line whatever view they link to", () => {
+  const [doc] = dayOfVisits("maps", [
+    ["09:00", "Viewed area around the harbour", "https://www.google.com/maps/@1,2,15z"],
+    ["09:01", "Viewed area around the harbour", "https://www.google.com/maps/@1,3,16z"],
+  ]);
+  expect(doc?.items?.items).toHaveLength(1);
+  expect(doc?.content).toContain("(2 times, last at 09:01)");
+});
+
+test("a repeated search stays two records", () => {
+  const [doc] = dayOfVisits("search", [
+    ["09:00", "Searched for trail maps", null],
+    ["09:10", "Searched for trail maps", null],
+  ]);
+  expect(doc?.items?.items).toHaveLength(2);
+});
+
+test("pages on a private network are counted but not listed, and make no document alone", () => {
+  const router: [string, string, string] = ["08:00", "Visited router", "http://router.lan/"];
+  const [doc] = dayOfVisits("chrome", [
+    router,
+    ["09:00", "Visited ferry times", "https://example.org/ferry"],
+  ]);
+  expect(doc?.content).not.toContain("router");
+  expect(doc?.content).toContain("1 activity (times in UTC), 1 on private networks not listed");
+  expect(dayOfVisits("chrome", [router])).toEqual([]);
+});
+
+test("private addresses are told from public ones", () => {
+  for (const url of [
+    "http://localhost:3000/a",
+    "http://nas/files",
+    "http://printer.local/",
+    "https://box.tail0000.ts.net:8443/",
+    "http://127.0.0.1:8080/",
+    "http://0.0.0.0:8080/",
+    "http://build.internal/",
+    "http://[::1]:5000/",
+  ]) {
+    expect(isPrivateAddress(url), url).toBe(true);
+  }
+  for (const url of [
+    "https://example.com/localhost",
+    "https://localhost.example.com/",
+    "https://[2001:db8::1]/",
+    "not an address",
+  ]) {
+    expect(isPrivateAddress(url), url).toBe(false);
+  }
 });

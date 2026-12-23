@@ -3,6 +3,7 @@
 
 import { dayOf } from "./activity.js";
 import { epochMs, listDocuments, rowText } from "./itemized.js";
+import { isPrivateAddress } from "./private-address.js";
 import { isResource, resourceFamily, resourceLabel } from "./resources.js";
 import { GOOGLE_ACTIVITY_TABLE, activityRow } from "./schemas.js";
 import { sqlString } from "./values.js";
@@ -15,8 +16,14 @@ import type { Resource } from "./resources.js";
 /** The document type of every day of activity. */
 export const ACTIVITY_DOCUMENT_TYPE = "activity-log";
 
-/** The most records one day's documents carry. */
-const DAY_RECORD_LIMIT = 5000;
+/** The most records one day's documents are built from; one more is read to tell a longer day. */
+const DAY_RECORD_LIMIT = 9_999;
+
+/**
+ * The products that log every page load and map movement, where most records
+ * repeat another. Their days are shown one line per thing, with a count.
+ */
+const REPETITIVE: ReadonlySet<Resource> = new Set(["chrome", "maps"]);
 
 /** One stored activity record, as a day's document renders it. */
 export interface DayActivity {
@@ -29,6 +36,40 @@ export interface DayActivity {
   detail: string | null;
 }
 
+/** Records of one day that read the same, shown as one line. */
+interface Entry {
+  /** The earliest record, which gives the line its id, time and link. */
+  first: DayActivity;
+  lastTime: string;
+  count: number;
+}
+
+/**
+ * What makes two records the same line. A page is its title and its address
+ * up to the query, which often differs between loads of one page. A map
+ * record's address holds the exact view, so its text alone decides.
+ */
+function entryKey(product: Resource, activity: DayActivity): string {
+  const page = product === "chrome" ? (activity.titleUrl?.replace(/[?#].*$/u, "") ?? "") : "";
+  return [activity.title, activity.subtitle ?? "", activity.detail ?? "", page].join("\n");
+}
+
+/** The lines of a day, in the order each first happened. */
+function dayEntries(product: Resource, activities: readonly DayActivity[]): Entry[] {
+  const entries = new Map<string, Entry>();
+  for (const activity of activities) {
+    const key = REPETITIVE.has(product) ? entryKey(product, activity) : activity.id;
+    const entry = entries.get(key);
+    if (entry) {
+      entry.count += 1;
+      entry.lastTime = activity.time;
+    } else {
+      entries.set(key, { first: activity, lastTime: activity.time, count: 1 });
+    }
+  }
+  return [...entries.values()];
+}
+
 function clock(time: string): string {
   return time.slice(11, 16);
 }
@@ -36,8 +77,11 @@ function clock(time: string): string {
 /**
  * The documents for one product's activity on one UTC day.
  *
- * Each record is one line. The record's title is its text; the time, the
- * lines under the title and the link frame it.
+ * Each record is one line, except in a repetitive product, where records that
+ * read the same share one and pages on a private network are left out; the
+ * table holds every record either way. The title is a line's text; the time,
+ * the lines under the title and the link frame it. A day with nothing to show
+ * has no document. `activities` are in time order.
  */
 export function buildDayDocuments(options: {
   product: Resource;
@@ -47,17 +91,24 @@ export function buildDayDocuments(options: {
   /** Set when the day holds more records than `activities` carries. */
   truncated?: boolean;
 }): DocumentInput[] {
-  const { product, day, activities } = options;
-  const blocks: ItemizedBlock[] = activities.map((activity) => ({
+  const { product, day } = options;
+  const activities = REPETITIVE.has(product)
+    ? options.activities.filter(({ titleUrl }) => !titleUrl || !isPrivateAddress(titleUrl))
+    : options.activities;
+  if (activities.length === 0) return [];
+  const entries = dayEntries(product, activities);
+  const blocks: ItemizedBlock[] = entries.map(({ first: activity, lastTime, count }) => ({
     facts: { id: activity.id, at: activity.time },
     write: (writer) => {
       writer.append(`- ${clock(activity.time)} `).text(activity.title);
+      if (count > 1) writer.append(` (${count} times, last at ${clock(lastTime)})`);
       if (activity.subtitle) writer.append(` (${activity.subtitle})`);
       if (activity.detail) writer.append(` [${activity.detail}]`);
       if (activity.titleUrl) writer.append(` ${activity.titleUrl}`);
     },
   }));
   const count = activities.length;
+  const hidden = options.activities.length - count;
   return listDocuments({
     resource: product,
     externalId: `${product}:${day}`,
@@ -65,7 +116,9 @@ export function buildDayDocuments(options: {
     title: `${resourceLabel(product)} activity — ${day}`,
     summary:
       `**Total:** ${options.truncated ? "more than " : ""}${count} ` +
-      `${count === 1 ? "activity" : "activities"} (times in UTC)`,
+      `${count === 1 ? "activity" : "activities"} (times in UTC)` +
+      (entries.length < count ? `, repeats shown once` : "") +
+      (hidden > 0 ? `, ${hidden} on private networks not listed` : ""),
     blocks,
     createdAt: `${day}T00:00:00.000Z`,
     updatedAt: `${day}T23:59:59.999Z`,
@@ -92,7 +145,6 @@ export const activityFamily: FamilyHandler<ActivityEvent> = {
         `ORDER BY time, id`,
       DAY_RECORD_LIMIT + 1,
     );
-    if (rows.length === 0) return [];
     return buildDayDocuments({
       product,
       day,
