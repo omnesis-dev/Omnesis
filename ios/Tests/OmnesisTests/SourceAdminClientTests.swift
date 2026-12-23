@@ -61,6 +61,14 @@ final class SourceAdminClientTests: XCTestCase {
         XCTAssertEqual(policy.pause, .init(until: nil))
         XCTAssertNil(policy.screenshots)
 
+        // The gateway names `available` only when it has nowhere to keep screenshots.
+        session.respond(#"{"pause":null,"excludedDomains":[],"screenshots":{"enabled":true}}"#)
+        let usual = try await client.webCapturePolicy()
+        XCTAssertEqual(usual.screenshots, .init(enabled: true, available: true))
+        session.respond(#"{"excludedDomains":[],"screenshots":{"enabled":false,"available":false}}"#)
+        let unavailable = try await client.webCapturePolicy()
+        XCTAssertEqual(unavailable.screenshots?.available, false)
+
         _ = try await client.pauseWebCapture(until: Date(timeIntervalSince1970: 2))
         XCTAssertEqual((session.lastBody as? [String: Any])?["until"] as? Int, 2000)
         _ = try await client.includeWebDomain("bank.example.com")

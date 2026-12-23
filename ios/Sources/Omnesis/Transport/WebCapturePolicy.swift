@@ -6,6 +6,8 @@ import Foundation
 // What the browsers paired to the gateway may capture. The gateway keeps the
 // policy and every paired browser follows it.
 
+private enum ScreenshotsKeys: String, CodingKey { case enabled, available }
+
 public struct WebCapturePolicy: Decodable, Equatable, Sendable {
     /// Capture is paused: until `until` (Unix ms), or until the owner resumes
     /// it when nil.
@@ -25,6 +27,13 @@ public struct WebCapturePolicy: Decodable, Equatable, Sendable {
         public init(enabled: Bool, available: Bool) {
             self.enabled = enabled
             self.available = available
+        }
+
+        /// The gateway names `available` only when it is false.
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: ScreenshotsKeys.self)
+            enabled = try values.decode(Bool.self, forKey: .enabled)
+            available = try values.decodeIfPresent(Bool.self, forKey: .available) ?? true
         }
     }
 
