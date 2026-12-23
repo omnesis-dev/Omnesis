@@ -181,6 +181,7 @@ ENV HOME=/home/omnesis \
     OMNESIS_CONFIG_DIR=/var/lib/omnesis \
     NODE_ENV=production \
     OMNESIS_RUNTIME_MODE=production \
+    OMNESIS_IMAGE_RUNTIME=1 \
     OMNESIS_OAUTH_CALLBACK_HOST=0.0.0.0
 
 # ── Compiled, unprivileged gateway runtime ───────────────────────────────────

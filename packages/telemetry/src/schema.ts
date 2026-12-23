@@ -3,9 +3,7 @@
 
 import { z } from "zod";
 
-/** No extension fields: this endpoint is deliberately not an analytics event API. */
-export const heartbeatSchema = z.strictObject({
-  schemaVersion: z.literal(1),
+const census = {
   installationId: z.string().regex(/^[a-f0-9]{64}$/),
   gatewayVersion: z
     .string()
@@ -15,7 +13,31 @@ export const heartbeatSchema = z.strictObject({
   os: z.enum(["linux", "darwin", "win32", "other"]),
   arch: z.enum(["x64", "arm64", "arm", "ia32", "other"]),
   period: z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/),
-});
+};
+
+/**
+ * No extension fields: this endpoint is deliberately not an analytics event API.
+ * Released gateways keep sending the version they were built with, so a version
+ * is never removed or changed; a new field is a new version.
+ */
+export const heartbeatSchema = z.discriminatedUnion("schemaVersion", [
+  z.strictObject({ schemaVersion: z.literal(1), ...census }),
+  z.strictObject({
+    schemaVersion: z.literal(2),
+    ...census,
+    installMethod: z.enum([
+      "source",
+      "npm",
+      "brew-formula",
+      "brew-cask",
+      "apt",
+      "archive",
+      "docker",
+      "desktop",
+      "unknown",
+    ]),
+  }),
+]);
 
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
 

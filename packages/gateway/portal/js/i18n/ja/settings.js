@@ -74,7 +74,7 @@ export const settings = {
   "settings.telemetry.eyebrow": "インストール統計",
   "settings.telemetry.title": "Omnesisの改善にご協力ください",
   "settings.telemetry.p1": "Omnesisは、普及状況の把握とプラットフォーム対応の改善のため、最小限のインストール統計を収集します。",
-  "settings.telemetry.p2": "gatewayは1日1回、バージョン、Gitコミット、OS、CPUアーキテクチャ、毎月変わるランダム由来の識別子を送信します。",
+  "settings.telemetry.p2": "gatewayは1日1回、バージョン、Gitコミット、OS、CPUアーキテクチャ、インストール方法、毎月変わるランダム由来の識別子を送信します。",
   "settings.telemetry.p3": "個人データ、接続したアカウント、インデックス化した内容、会話が含まれることは一切ありません。IPアドレスは分析用に保持されません。",
   "settings.telemetry.settingsHint": "この設定は、{settingsLink}の{setting}でいつでも変更できます。{readLink}",
   "settings.telemetry.settingsLink": "設定",

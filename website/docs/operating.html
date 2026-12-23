@@ -644,12 +644,12 @@ omnesis storage cancel JOB_ID --yes</pre>
         <h2 id="installation-telemetry">Installation telemetry</h2>
         <p>
           Production gateways share a minimal daily installation census by default: gateway version,
-          verified public commit (or <code>custom</code>), operating-system family, CPU architecture
-          and an identifier derived from a local random secret that rotates every UTC calendar
-          month. The schema version and rotation month accompany the report. No personal content,
-          connected accounts, conversations or feature usage are included. Network failures never
-          affect the gateway. Test, synthetic and development gateways do not instantiate production
-          reporting.
+          verified public commit (or <code>custom</code>), operating-system family, CPU
+          architecture, installation method (such as npm, APT or Docker) and an identifier derived
+          from a local random secret that rotates every UTC calendar month. The schema version and
+          rotation month accompany the report. No personal content, connected accounts,
+          conversations or feature usage are included. Network failures never affect the gateway.
+          Test, synthetic and development gateways do not instantiate production reporting.
         </p>
         <p>
           The installer displays an informational notice before startup, without adding a prompt.

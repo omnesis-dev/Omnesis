@@ -74,7 +74,7 @@ export const settings = {
   "settings.telemetry.eyebrow": "Estatísticas de instalação",
   "settings.telemetry.title": "Ajude a melhorar o Omnesis",
   "settings.telemetry.p1": "O Omnesis coleta estatísticas mínimas de instalação para entendermos a adoção e melhorarmos o suporte às plataformas.",
-  "settings.telemetry.p2": "Uma vez por dia, seu gateway compartilha a versão, o commit do Git, o sistema operacional, a arquitetura da CPU e um identificador derivado aleatoriamente que muda todo mês.",
+  "settings.telemetry.p2": "Uma vez por dia, seu gateway compartilha a versão, o commit do Git, o sistema operacional, a arquitetura da CPU, o método de instalação e um identificador derivado aleatoriamente que muda todo mês.",
   "settings.telemetry.p3": "Seus dados pessoais, contas conectadas, conteúdo indexado e conversas nunca são incluídos. Endereços IP não são retidos para análise.",
   "settings.telemetry.settingsHint": "Você pode mudar essa preferência quando quiser na opção {setting}, em {settingsLink}. {readLink}",
   "settings.telemetry.settingsLink": "Configurações",
