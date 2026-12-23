@@ -129,6 +129,7 @@ private fun AgentAddressSection(state: AgentConnectState, actions: AgentConnectA
     val guide = state.guide
     val none = when {
         guide == null -> R.string.access_guide_no_oauth
+        guide.predatesLocations && state.addresses.isEmpty() -> R.string.access_guide_old_gateway
         state.location == AgentLocation.HOME && !guide.homeOffered -> R.string.access_guide_home_not_offered
         state.location == AgentLocation.HOME && !guide.homeAllowed -> null
         state.addresses.isNotEmpty() -> null

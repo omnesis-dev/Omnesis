@@ -137,6 +137,9 @@ internal data class AgentConnectGuide(
     /** Away from home when the gateway has an address there, else its own computer. */
     val initialLocation: AgentLocation get() = if (awayAddresses.isEmpty()) AgentLocation.MACHINE else AgentLocation.AWAY
 
+    /** A gateway older than v0.8 names no address by location, so an address missing here says nothing about it. */
+    val predatesLocations: Boolean get() = oauth.thisComputer == null
+
     /** Whether other computers of the home network can reach the gateway at all. */
     val homeOffered: Boolean get() = oauth.homeNetwork != null
     val homeAllowed: Boolean get() = oauth.homeNetwork?.allowed == true

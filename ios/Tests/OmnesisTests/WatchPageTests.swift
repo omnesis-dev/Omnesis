@@ -182,6 +182,11 @@ final class WatchPageTests: XCTestCase {
         XCTAssertEqual(watchActionFailure(URLError(.timedOut), fallback: "x"), "x")
     }
 
+    func testAnActionAnOlderGatewayKeepsForThePortalSaysToUpdate() {
+        let message = watchActionFailure(GatewayClient.Error.forbidden, fallback: "x")
+        XCTAssertEqual(message?.contains("Update the gateway"), true)
+    }
+
     // MARK: A firing
 
     func testReceiptTellsWaitingFromInFlight() {

@@ -28,6 +28,10 @@ func watchActionFailure(_ error: Error, fallback: String) -> String? {
         return message.isEmpty ? fallback : message
     case .notFound?:
         return watchActionNotFound
+    case .forbidden?:
+        return String(localized: """
+        This gateway does not let this phone make that change. Update the gateway, then try again.
+        """)
     default:
         return fallback
     }

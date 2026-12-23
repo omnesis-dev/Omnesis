@@ -178,6 +178,8 @@ struct AgentAddressSection: View {
     var body: some View {
         if let guide = model.guide {
             switch model.location {
+            case _ where guide.predatesLocations && model.addresses.isEmpty:
+                AccessBanner(message: String(localized: "Your gateway needs an update before this app can show its addresses here."))
             case .home where !guide.homeOffered:
                 AccessBanner(message: String(localized: """
                 This gateway listens on its own computer only, so other computers can't reach it. \

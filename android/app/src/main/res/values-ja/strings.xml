@@ -825,6 +825,7 @@
     <string name="access_guide_must_be_reachable">%1$sはインターネット経由で接続するため、このアドレスはインターネットから到達できる必要があります。</string>
     <string name="access_guide_must_be_reachable_443">%1$sはインターネット経由で接続するため、このアドレスはインターネットからポート443で到達できる必要があります。</string>
     <string name="access_guide_no_oauth">MCPクライアントの認可はOAuthで行うため、gatewayのアドレスが必要です。設定の「接続」で設定すると、このページで認可できるようになります。</string>
+    <string name="access_guide_old_gateway">このアプリでgatewayのアドレスをここに表示するには、gatewayの更新が必要です。</string>
     <string name="access_guide_omnesis_installed">Omnesis CLIがある場合</string>
     <string name="access_guide_omnesis_missing">そこにOmnesisがない場合</string>
     <string name="access_guide_only_add_server">サーバーだけを追加</string>

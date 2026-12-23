@@ -164,6 +164,11 @@ struct AgentConnectGuide: Equatable {
         awayAddresses.isEmpty ? .machine : .away
     }
 
+    /// A gateway older than v0.8 names no address by location, so an address missing here says nothing about it.
+    var predatesLocations: Bool {
+        oauth.thisComputer == nil
+    }
+
     /// Whether other computers of the home network can reach the gateway at all.
     var homeOffered: Bool {
         oauth.homeNetwork != nil

@@ -88,6 +88,12 @@ class AgentConnectGuideTest {
         assertNotNull(AgentConnectGuide(oauth(resource(OWN), thisComputer = AccessOAuthAddresses.ThisComputer("a-later-state"))).machineProblem)
     }
 
+    @Test fun a_gateway_that_names_no_location_is_told_from_one_that_listens_on_its_own_computer() {
+        val current = AccessOAuthAddresses.ThisComputer("off")
+        assertTrue(AgentConnectGuide(oauth(resource(OWN))).predatesLocations)
+        assertFalse(AgentConnectGuide(oauth(resource(OWN), thisComputer = current)).predatesLocations)
+    }
+
     @Test fun an_integrations_command_carries_the_code_and_the_fingerprint() {
         val guide = AgentConnectGuide(oauth(AccessOAuthAddresses.Resource(OWN, servedByGateway = true, direct = true)))
         val hermes = setup("hermes", guide, AgentLocation.AWAY, code = "FICTION-2486")

@@ -239,6 +239,7 @@ internal fun Resources.watchFailureText(error: Throwable, fallback: String): Str
     }
     return when (error) {
         is GatewayException.NotFound -> getString(R.string.watch_action_not_found)
+        is GatewayException.Forbidden -> getString(R.string.access_refused_by_older_gateway)
         is GatewayException.ServerError ->
             (error.userMessage ?: error.body)?.takeIf { it.isNotBlank() && !it.trimStart().startsWith("<") } ?: fallback
         else -> fallback

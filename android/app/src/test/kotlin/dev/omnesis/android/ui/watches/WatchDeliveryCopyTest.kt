@@ -145,6 +145,7 @@ class WatchDeliveryCopyTest {
         assertEquals("Stopped for another reason.", text(GatewayException.ServerError(409, "Stopped for another reason.")))
         assertEquals("fallback", text(GatewayException.ServerError(502, "<html></html>")))
         assertTrue("may need an update" in text(GatewayException.NotFound()))
+        assertTrue("Update the gateway" in text(GatewayException.Forbidden()))
         assertEquals("fallback", text(IllegalStateException("private detail")))
         assertTrue("passkey" in text(GatewayStepUpException(GatewayStepUpException.Reason.NOT_CONFIRMED)))
     }

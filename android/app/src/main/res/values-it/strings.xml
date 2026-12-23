@@ -827,6 +827,7 @@
     <string name="access_guide_must_be_reachable">%1$s si connette tramite Internet, quindi questo indirizzo deve essere raggiungibile da lì.</string>
     <string name="access_guide_must_be_reachable_443">%1$s si connette tramite Internet, quindi questo indirizzo deve essere raggiungibile da lì sulla porta 443.</string>
     <string name="access_guide_no_oauth">L\'autorizzazione di un client MCP avviene tramite OAuth, che richiede un indirizzo per il gateway. Configurane uno in Impostazioni, Connettività e questa pagina lo offrirà.</string>
+    <string name="access_guide_old_gateway">Il gateway va aggiornato prima che questa app possa mostrare qui i suoi indirizzi.</string>
     <string name="access_guide_omnesis_installed">La CLI di Omnesis è installata</string>
     <string name="access_guide_omnesis_missing">Omnesis non è installato lì</string>
     <string name="access_guide_only_add_server">Aggiungi solo il server</string>

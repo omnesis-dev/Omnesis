@@ -232,7 +232,8 @@ private class WidgetBrowser(
         hasStarted = true
         view.evaluateJavascript("typeof window.omnesisWidgetHost") { kind ->
             if (isClosed) return@evaluateJavascript
-            if (kind == "\"object\"") view.evaluateJavascript(session.script, null) else fail()
+            // An older gateway answers this address with the portal itself.
+            if (kind == "\"object\"") view.evaluateJavascript(session.script, null) else tell(WidgetEvent.PageMissing)
         }
     }
 

@@ -825,6 +825,7 @@
     <string name="access_guide_must_be_reachable">%1$s 通过互联网连接，因此此地址必须可从互联网访问。</string>
     <string name="access_guide_must_be_reachable_443">%1$s 通过互联网连接，因此此地址必须可从互联网通过 443 端口访问。</string>
     <string name="access_guide_no_oauth">授权 MCP 客户端通过 OAuth 进行，这需要 gateway 有一个地址。请在“设置”的“连接”中设置，此页面随后会提供该选项。</string>
+    <string name="access_guide_old_gateway">需要更新你的 gateway，本应用才能在此显示它的地址。</string>
     <string name="access_guide_omnesis_installed">已安装 Omnesis CLI</string>
     <string name="access_guide_omnesis_missing">那台机器未安装 Omnesis</string>
     <string name="access_guide_only_add_server">仅添加服务器</string>

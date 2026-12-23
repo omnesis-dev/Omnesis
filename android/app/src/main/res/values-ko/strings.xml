@@ -825,6 +825,7 @@
     <string name="access_guide_must_be_reachable">%1$s은(는) 인터넷을 통해 연결하므로 이 주소는 인터넷에서 접속할 수 있어야 합니다.</string>
     <string name="access_guide_must_be_reachable_443">%1$s은(는) 인터넷을 통해 연결하므로 이 주소는 인터넷에서 포트 443으로 접속할 수 있어야 합니다.</string>
     <string name="access_guide_no_oauth">MCP 클라이언트 승인은 OAuth로 진행되며 gateway 주소가 필요합니다. 설정 → 연결에서 주소를 설정하면 이 페이지에서 제공합니다.</string>
+    <string name="access_guide_old_gateway">이 앱에서 gateway 주소를 여기에 표시하려면 gateway를 업데이트해야 합니다.</string>
     <string name="access_guide_omnesis_installed">Omnesis CLI가 설치된 경우</string>
     <string name="access_guide_omnesis_missing">그곳에 Omnesis가 설치되지 않은 경우</string>
     <string name="access_guide_only_add_server">서버만 추가</string>

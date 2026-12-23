@@ -100,6 +100,12 @@ final class AgentConnectGuideTests: XCTestCase {
         )
     }
 
+    func testAGatewayThatNamesNoLocationIsToldFromOneThatListensOnItsOwnComputer() {
+        XCTAssertTrue(AgentConnectGuide(oauth: oauth([.init(resource: own)])).predatesLocations)
+        let current = oauth([.init(resource: own)], thisComputer: .init(state: "off"))
+        XCTAssertFalse(AgentConnectGuide(oauth: current).predatesLocations)
+    }
+
     func testAnIntegrationsCommandCarriesTheCodeAndTheFingerprint() throws {
         let guide = AgentConnectGuide(oauth: oauth([.init(resource: own, servedByGateway: true, direct: true)]))
         let hermes = try setup("hermes", guide, at: .away, pairingCode: "FICTION-2486")

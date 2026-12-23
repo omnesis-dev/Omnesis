@@ -135321,6 +135321,64 @@
         }
       }
     },
+    "Your gateway needs an update before this app can show its addresses here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Gateway braucht ein Update, bevor diese App seine Adressen hier anzeigen kann."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu gateway necesita una actualización para que esta app pueda mostrar aquí sus direcciones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre gateway doit être mis à jour pour que cette app puisse afficher ses adresses ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il gateway va aggiornato prima che questa app possa mostrare qui i suoi indirizzi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリでgatewayのアドレスをここに表示するには、gatewayの更新が必要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 앱에서 gateway 주소를 여기에 표시하려면 gateway를 업데이트해야 합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu gateway precisa de uma atualização para que este app possa mostrar os endereços dele aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы это приложение показывало здесь адреса gateway, обновите gateway."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要更新你的 gateway，本应用才能在此显示它的地址。"
+          }
+        }
+      }
+    },
     "Your gateway no longer accepts this device. Pair it again.": {
       "localizations": {
         "de": {

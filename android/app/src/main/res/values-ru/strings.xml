@@ -861,6 +861,7 @@
     <string name="access_guide_must_be_reachable">%1$s подключается через интернет, поэтому этот адрес должен быть оттуда доступен.</string>
     <string name="access_guide_must_be_reachable_443">%1$s подключается через интернет, поэтому этот адрес должен быть оттуда доступен через порт 443.</string>
     <string name="access_guide_no_oauth">Авторизация MCP-клиента работает по OAuth, для которого нужен адрес gateway. Настройте его в разделе «Настройки → Подключения», и здесь появится такая возможность.</string>
+    <string name="access_guide_old_gateway">Чтобы это приложение показывало здесь адреса gateway, обновите gateway.</string>
     <string name="access_guide_omnesis_installed">Omnesis CLI установлен</string>
     <string name="access_guide_omnesis_missing">Omnesis там не установлен</string>
     <string name="access_guide_only_add_server">Добавить только сервер</string>

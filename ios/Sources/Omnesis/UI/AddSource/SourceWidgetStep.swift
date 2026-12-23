@@ -161,8 +161,13 @@ private final class SourceWidgetCoordinator: NSObject, WKNavigationDelegate, WKU
     func webView(_ webView: WKWebView, didFinish _: WKNavigation?) {
         guard !isClosed, !hasStarted, webView.url == session.page else { return }
         hasStarted = true
-        webView.evaluateJavaScript(session.script) { [weak self] _, error in
-            if error != nil { self?.fail() }
+        webView.evaluateJavaScript("typeof window.omnesisWidgetHost") { [weak self] kind, _ in
+            guard let self, !self.isClosed else { return }
+            // An older gateway answers this address with the portal itself.
+            guard kind as? String == "object" else { return self.receive(.pageMissing) }
+            webView.evaluateJavaScript(self.session.script) { [weak self] _, error in
+                if error != nil { self?.fail() }
+            }
         }
     }
 
