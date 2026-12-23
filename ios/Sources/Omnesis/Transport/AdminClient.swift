@@ -714,7 +714,8 @@ extension AdminClient {
         method: String,
         path: String,
         body: Data?,
-        fresh: Bool = false
+        fresh: Bool = false,
+        stepUp: GatewayStepUp.Confirm? = nil
     ) async throws
         -> (Data, HTTPURLResponse) {
         guard let requestURL = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
@@ -738,7 +739,12 @@ extension AdminClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = if let stepUp {
+            try await GatewayStepUp(request: { [session] in try await session.data(for: $0) }, confirm: stepUp)
+                .send(request)
+        } else {
+            try await session.data(for: request)
+        }
         guard let http = response as? HTTPURLResponse else {
             throw GatewayClient.Error.invalidResponse
         }

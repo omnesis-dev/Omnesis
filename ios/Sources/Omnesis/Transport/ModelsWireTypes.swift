@@ -346,6 +346,8 @@ public struct InferenceOverview: Decodable, Equatable, Sendable {
     /// experimental model-management surfaces; `configured == false` means it is
     /// addable but not an installed backend row.
     public let codex: CodexBackendStatus?
+    /// Claude Code on the gateway's computer. Absent on older gateways.
+    public private(set) var claudeCode: ClaudeCodeBackendStatus?
     public let assignments: [String: ResolvedAssignment]
     public let health: ModelHealth?
     /// Whether models off the gateway's host may be sent data. Absent → unknown.

@@ -9,9 +9,9 @@ import Foundation
 public enum CloudRelaySignupAccess: Equatable, Sendable {
     case open, inviteOnly, closed
 
-    /// Whether "Create an Omnesis account" is offered. Where an invite is needed it is pasted in the portal.
+    /// Whether "Create an Omnesis account" is offered. Where an invite is needed, it is pasted first.
     public var offersCreate: Bool {
-        self == .open
+        self != .closed
     }
 }
 
@@ -55,6 +55,27 @@ public enum CloudRelaySignup {
         return code == "signup-closed" || code.hasPrefix("invite-")
     }
 
+    /// The invite in what the person pasted: a whole invite link, its fragment, or the bare code.
+    /// Nil when it can't be one. The relay checks the invite itself.
+    public static func invite(in text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = trimmed.split(separator: "#", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        let shape = #/[A-Za-z0-9_-]{1,200}\.[A-Za-z0-9_-]{1,700}\.[A-Za-z0-9_-]{86}/#
+        return token.count <= 1024 && token.wholeMatch(of: shape) != nil ? token : nil
+    }
+
+    /// Why the relay refused an invite.
+    public static func inviteRefusal(_ code: String?) -> String? {
+        switch code {
+        case "signup-closed", nil: nil
+        case "invite-used": String(localized: "That invite was already used to create an account. Ask for a new one.")
+        case "invite-expired": String(localized: "That invite has expired. Ask whoever sent it for a new one.")
+        case let code?: createRefused(code) ? String(localized: """
+            That invite isn't valid. Check that you pasted the whole invite link.
+            """) : nil
+        }
+    }
+
     /// The heading while no account can be created, so the one way in is signing in.
     public static var closedTitle: String {
         String(localized: "Do you already have an Omnesis account?")
@@ -66,10 +87,7 @@ public enum CloudRelaySignup {
         case .open:
             nil
         case .inviteOnly:
-            String(localized: """
-            Omnesis accounts are invite-only for now: creating one needs an invite link. \
-            To create one with your invite, open the portal on your gateway.
-            """)
+            String(localized: "Omnesis accounts are private and invite-only for now: creating one needs an invite link.")
         case .closed:
             String(localized: "Omnesis accounts are closed for now. Check omnesis.dev for news on when they'll reopen.")
         }

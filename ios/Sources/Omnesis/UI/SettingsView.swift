@@ -333,8 +333,7 @@ struct SettingsView: View {
             #endif
         case .devices:
             devicesDestinationView
-        case .lab:
-            labDestinationView
+        case .lab: labDestinationView
         case .notifications:
             notificationsDestinationView
         case .source(let source):
@@ -353,7 +352,7 @@ struct SettingsView: View {
             #else
             PrivacyPolicyScreen(familyId: familyId, name: name)
             #endif
-        case .omnesisAccount: OmnesisAccountView(model: omnesisAccount, client: store.admin)
+        case .omnesisAccount, .gateway: GatewayDestinationView(destination: destination, account: omnesisAccount)
         }
     }
 
@@ -800,6 +799,7 @@ extension SettingsView {
             NavigationLink(value: SettingsDestination.models(initialRole: nil)) {
                 modelsSettingsLabel
             }
+            GatewaySettingsLink()
             if store.labAvailable {
                 NavigationLink(value: SettingsDestination.lab) {
                     Label("Omnesis Lab", systemImage: "flask")

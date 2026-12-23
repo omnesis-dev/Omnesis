@@ -212,6 +212,37 @@ struct OmnesisAccountNewDevicesSection: View {
     }
 }
 
+/// The sign-ins on the account that this gateway has on record, and what each means for a new device.
+@available(iOS 17.0, *)
+struct OmnesisAccountSignInsSection: View {
+    let enrollment: CloudRelayStatus.DeviceEnrollment
+
+    var body: some View {
+        let rows = CloudRelayPresentation.signIns(enrollment)
+        if !rows.isEmpty {
+            FlatSection("Sign-ins on your account") {
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name).font(.body.weight(.medium)).foregroundStyle(Theme.textPrimary)
+                        Text(row.detail)
+                            .font(.footnote)
+                            .foregroundStyle(row.confirmed ? Theme.textSecondary : Theme.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let page = CloudRelayPresentation.passkeyPage(enrollment) {
+                    OmnesisAccountFootnote(text: String(localized:
+                        "A passkey is confirmed once on this gateway's own page. Open it in a browser signed in to the gateway."))
+                    Link("Open the gateway's page", destination: page)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: Theme.tapTarget)
+                }
+            }
+        }
+    }
+}
+
 #if DEBUG
 @available(iOS 17.0, *)
 #Preview("Omnesis account — problems box") {

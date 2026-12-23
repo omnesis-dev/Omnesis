@@ -27,16 +27,15 @@ final class OmnesisAccountSignupTests: XCTestCase {
 
     // MARK: - Choices
 
-    func testOnlyAnOpenRelayOffersCreate() {
+    func testAClosedRelayOffersNoCreate() {
         XCTAssertTrue(CloudRelaySignupAccess.open.offersCreate)
-        XCTAssertFalse(CloudRelaySignupAccess.inviteOnly.offersCreate)
+        XCTAssertTrue(CloudRelaySignupAccess.inviteOnly.offersCreate)
         XCTAssertFalse(CloudRelaySignupAccess.closed.offersCreate)
         XCTAssertNil(CloudRelaySignup.note(.open))
         XCTAssertEqual(CloudRelaySignup.note(.closed), Self.closedNote)
         XCTAssertEqual(
             CloudRelaySignup.note(.inviteOnly),
-            "Omnesis accounts are invite-only for now: creating one needs an invite link. "
-                + "To create one with your invite, open the portal on your gateway."
+            "Omnesis accounts are private and invite-only for now: creating one needs an invite link."
         )
     }
 
