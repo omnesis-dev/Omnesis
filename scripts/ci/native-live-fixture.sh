@@ -18,6 +18,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=../lib/boot_budget
+source "$ROOT/scripts/lib/boot_budget"
 DIR="${OMNESIS_CONFIG_DIR:?}-fixture"
 LOG="$OMNESIS_CONFIG_DIR/logs/native-live-fixture.log"
 
@@ -34,7 +36,7 @@ case "${1:-}" in
     nohup node --import tsx packages/collector/src/e2e/native-live-fixture.ts \
       serve "$DIR" "$OMNESIS_CONFIG_DIR" >"$LOG" 2>&1 </dev/null &
     echo $! >"$DIR/pid"
-    for _ in $(seq 1 120); do
+    for _ in $(seq 1 "$(($(gateway_boot_budget_seconds) * 2))"); do
       if [[ -s "$DIR/fixture.json" ]]; then
         echo "$DIR"
         exit 0
