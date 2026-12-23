@@ -56,6 +56,8 @@ final class AdminCoordinator {
     /// override. Populated from `/source-meta` alongside the icon maps.
     private(set) var sourceLabelByType: [String: String] = [:]
     private(set) var sourceLabelById: [String: String] = [:]
+    /// The provider behind each source type, as its descriptor names it.
+    private(set) var sourceProviderByType: [String: SerializedDescriptor.Provider] = [:]
     /// Per-source brand colors declared by the provider package — bg
     /// for dark-mode surface fills, accent for chrome. Populated from
     /// `/source-meta` alongside icons and labels. Consumed by the
@@ -597,9 +599,11 @@ final class AdminCoordinator {
         var descriptorAccentByType: [String: String] = [:]
         var unitByType: [String: String] = [:]
         var experimentalTypes: Set<String> = []
+        var providerByType: [String: SerializedDescriptor.Provider] = [:]
         do {
             for d in try await admin.listDescriptors() {
                 if d.experimental == true { experimentalTypes.insert(d.typeId) }
+                providerByType[d.typeId] = d.provider
                 if let unit = d.unitName, !unit.isEmpty { unitByType[d.typeId] = unit }
                 if !d.name.isEmpty { descriptorLabelByType[d.typeId] = d.name }
                 if let art = d.icon?.imageDataUri ?? d.icon?.url, !art.isEmpty {
@@ -612,6 +616,7 @@ final class AdminCoordinator {
             }
             sourceUnitNameByType = unitByType
             experimentalSourceTypes = experimentalTypes
+            sourceProviderByType = providerByType
         } catch {
             // Best-effort: the descriptor route needs an online collector, so
             // it is the rung most likely to be missing. Losing it leaves the

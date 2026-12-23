@@ -57,6 +57,10 @@ class PersonDetailViewModel @Inject constructor(
         val docTypeLabel: String? = null,
         val whenLabel: String? = null,
         val loaded: Boolean = true,
+        /** The source instance this came from; null until the preview loads. */
+        val sourceId: String? = null,
+        /** The instance's own name, which tells two accounts of one source apart. */
+        val sourceInstanceLabel: String = sourceLabel,
     )
 
     data class Content(
@@ -81,9 +85,11 @@ class PersonDetailViewModel @Inject constructor(
         load()
     }
 
-    fun load() {
+    /** [quiet] keeps the page on screen while it reloads, and through a failure to. */
+    fun load(quiet: Boolean = false) {
         val requestGeneration = ++generation
-        _state.value = Loadable.Loading
+        val kept = _state.value.takeIf { quiet && it is Loadable.Content }
+        if (kept == null) _state.value = Loadable.Loading
         viewModelScope.launch {
             runCatching {
                 val s = session.requireSession()
@@ -129,7 +135,7 @@ class PersonDetailViewModel @Inject constructor(
                     enrich(content.docs.filterNot { it.loaded }.map { it.id }, requestGeneration)
                 },
                 onFailure = {
-                    if (requestGeneration == generation) _state.value = Loadable.Error(it)
+                    if (requestGeneration == generation && kept == null) _state.value = Loadable.Error(it)
                 },
             )
         }
@@ -377,6 +383,8 @@ class PersonDetailViewModel @Inject constructor(
                     docTypeLabel = personDocTypeLabel(type),
                     whenLabel = personRelativeTime(doc.sourceCreatedAt),
                     loaded = true,
+                    sourceId = sourceId,
+                    sourceInstanceLabel = catalog.label(sourceId),
                 )
                 _state.value = Loadable.Content(current.copy(docs = loaded.toList()))
             }

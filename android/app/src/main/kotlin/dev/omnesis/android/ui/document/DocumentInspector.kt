@@ -33,10 +33,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.BlurCircular
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,8 +54,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -283,6 +288,8 @@ private fun MetadataPane(
         FlatSection("Document") {
             Kv("Type", docTypeLabel(doc.documentType) ?: "—")
             Kv("Source", display[doc.sourceId].label)
+            doc.deviceLabel?.let { Kv(stringResource(R.string.document_device), it) }
+            doc.relevancePercent()?.let { Kv(stringResource(R.string.document_relevance), "$it%") }
             doc.sourceUrl?.takeIf { it.isNotBlank() }?.let { Kv("URL", it, mono = true) }
         }
 
@@ -292,6 +299,12 @@ private fun MetadataPane(
         bundle.filterDetails?.lines(documentFilterLineWords())?.takeIf { it.isNotEmpty() }?.let { lines ->
             FlatSection(stringResource(R.string.document_filter_details_title)) {
                 lines.forEach { Kv(it.label, it.value) }
+            }
+        }
+
+        if (bundle.dates.isNotEmpty()) {
+            FlatSection(stringResource(R.string.document_dates_title)) {
+                bundle.dates.forEach { DocumentDateRow(it) }
             }
         }
 
@@ -322,7 +335,7 @@ private fun MetadataPane(
         }
 
         FlatSection("Identifiers") {
-            Kv("Document ID", doc.id, mono = true)
+            DocumentIdRow(doc.id)
             Kv("External ID", doc.externalId, mono = true)
             Kv("Source ID", doc.sourceId, mono = true)
             Kv("Provider ID", doc.providerId, mono = true)
@@ -836,6 +849,26 @@ private fun Kv(key: String, value: String, mono: Boolean = false) {
                 color = c.textPrimary,
                 textAlign = TextAlign.End,
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** The document's id with a button that copies it, for pasting into a query or a report. */
+@Composable
+private fun DocumentIdRow(id: String) {
+    val clipboard = LocalClipboardManager.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Kv("Document ID", id, mono = true) }
+        IconButton(
+            onClick = { clipboard.setText(AnnotatedString(id)) },
+            modifier = Modifier.testTag("document.copyId"),
+        ) {
+            Icon(
+                Icons.Outlined.ContentCopy,
+                contentDescription = stringResource(R.string.document_copy_id),
+                tint = OmTheme.colors.accent,
+                modifier = Modifier.size(16.dp),
             )
         }
     }

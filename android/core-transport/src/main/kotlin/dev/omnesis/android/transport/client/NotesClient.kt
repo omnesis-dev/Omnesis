@@ -5,6 +5,7 @@ package dev.omnesis.android.transport.client
 
 import dev.omnesis.android.transport.dto.NotesDayDto
 import dev.omnesis.android.transport.dto.NotesHistoryDto
+import dev.omnesis.android.transport.dto.NotesProvenanceDto
 import dev.omnesis.android.transport.dto.EditNoteBody
 import dev.omnesis.android.transport.http.getPrivateJson
 import dev.omnesis.android.transport.http.deleteSegments
@@ -73,6 +74,10 @@ class NotesClient(private val http: GatewayHttp) {
             put("limit", "25")
             cursor?.let { put("cursor", it) }
         })
+
+    /** `GET /notes/provenance` — [day] is `YYYY-MM-DD`. Older gateways 404. */
+    suspend fun provenance(day: String, timeZone: String): NotesProvenanceDto =
+        http.getPrivateJson(listOf("notes", "provenance"), mapOf("day" to day, "timeZone" to timeZone))
 
     suspend fun edit(id: String, text: String): NoteEntryDto {
         val body = OmnesisJson.encodeToString(EditNoteBody(text))

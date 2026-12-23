@@ -66,6 +66,8 @@ let package = Package(
                 "RecordingsSnapshotTests.swift",
                 "DocumentItemsSnapshotTests.swift",
                 "SourceFilterCompatibilitySnapshotTests.swift",
+                "PeopleActionsSnapshotTests.swift",
+                "FindingThingsSnapshotTests.swift",
                 "PrivacyHeldAnswerSnapshotTests.swift",
                 "PrivacyPolicySnapshotTests.swift",
                 "TaskWidgetSnapshotTests.swift",

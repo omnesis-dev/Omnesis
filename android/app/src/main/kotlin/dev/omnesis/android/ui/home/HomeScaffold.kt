@@ -703,6 +703,8 @@ fun HomeScaffold(
                 conversationsPaging = agentState.conversationsPaging,
                 conversationsError = agentState.conversationsError,
                 conversationActionError = agentState.conversationActionError,
+                conversationSearch = agentState.conversationSearch,
+                onSearchConversations = vm::searchConversations,
                 onNewConversation = {
                     closeDrawer()
                     vm.newConversation()
@@ -756,6 +758,8 @@ fun HomeScaffold(
                     connection = connection,
                     onOpenMenu = { openDrawer() },
                     onOpenDocument = { nav.navigate("document/${Uri.encode(it)}") },
+                    onOpenPerson = { id, name -> nav.navigate(personRoute(id, name)) },
+                    onOpenModels = openModels,
                 )
             }
             composable("sources") {
@@ -779,12 +783,14 @@ fun HomeScaffold(
                 MergeCandidatesScreen(
                     onBack = { nav.popBackStack() },
                     onOpenSettings = openSettings,
+                    onOpenPerson = { id, name -> nav.navigate(personRoute(id, name)) },
                 )
             }
             composable("people/merge-rules") {
                 MergeRulesScreen(
                     onBack = { nav.popBackStack() },
                     onOpenSettings = openSettings,
+                    onOpenPerson = { id, name -> nav.navigate(personRoute(id, name)) },
                 )
             }
             composable(DEVICES_ROUTE) {
@@ -1283,6 +1289,7 @@ fun HomeScaffold(
                         attentionNow = Instant.now()
                         pendingSheetOpen = true
                     },
+                    onOpenDocument = { nav.navigate("document/${Uri.encode(it)}") },
                 )
             }
             composable(

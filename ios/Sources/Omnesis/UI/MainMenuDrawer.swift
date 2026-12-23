@@ -119,7 +119,7 @@ struct MainMenuDrawer: View {
                 header
                 menuSection
                 conversationsHeader
-                AgentConversationsList(onSelect: { item in
+                AgentConversationsList(isShowing: isShowing || presentation.showsSidebar, onSelect: { item in
                     AutomationTouchLog.menuAction("menu.conversation")
                     // Always return to the Agent surface before resuming
                     // — taps from non-Agent sections (e.g. Search) would
@@ -130,6 +130,7 @@ struct MainMenuDrawer: View {
                 })
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.agent.refreshConversations() }
         // The bar is an inset, not an overlay: the list scrolls *under* it but
         // comes to rest clear of it, and the room it needs is measured from

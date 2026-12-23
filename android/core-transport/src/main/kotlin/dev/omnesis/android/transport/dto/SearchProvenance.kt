@@ -67,4 +67,20 @@ object LenientSearchProvenanceSerializer : KSerializer<SearchProvenance?> {
 }
 
 @Serializable
-data class SearchReadiness(val graphContextAvailable: Boolean = false)
+data class SearchReadiness(
+    val graphContextAvailable: Boolean = false,
+    /** Absent on a gateway that does not report it. */
+    val indexer: IndexerReadiness? = null,
+)
+
+/** Whether semantic search is up. [status] is open: a word this build does not know means nothing to show. */
+@Serializable
+data class IndexerReadiness(
+    val status: String = "",
+    /** 0 to 1. */
+    val progress: Double? = null,
+    val stage: String? = null,
+    val message: String? = null,
+    val reason: String? = null,
+    val keywordIndexingActive: Boolean? = null,
+)

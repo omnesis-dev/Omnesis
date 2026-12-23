@@ -10,8 +10,9 @@ import kotlinx.serialization.Serializable
  * detector surfaced for review. Mirrors the gateway's enriched candidate row
  * and the iOS `MergeCandidate`. `clusterId` groups pairs into one
  * connected-component decision; `resolvedSideA` / `resolvedSideB` carry the
- * people each side resolves to (with aliases + source ids). Only the fields
- * the review UI consumes are decoded.
+ * people each side resolves to (with aliases + source ids). The adjudication is
+ * the assistant's opinion on the pair, and [judgement] the merge judge's scored
+ * decision; both are absent until something has looked at the pair.
  */
 @Serializable
 data class MergeCandidate(
@@ -20,6 +21,14 @@ data class MergeCandidate(
     val clusterId: String? = null,
     val resolvedSideA: List<MergeRulePerson> = emptyList(),
     val resolvedSideB: List<MergeRulePerson> = emptyList(),
+    val adjudicationVerdict: String? = null,
+    val adjudicationReason: String? = null,
+    /** ISO-8601. */
+    val adjudicatedAt: String? = null,
+    /** The assistant left this pair for the owner to decide. */
+    val needsOperator: Boolean? = null,
+    @Serializable(with = LenientMergeJudgementSerializer::class)
+    val judgement: MergeJudgement? = null,
 )
 
 /**

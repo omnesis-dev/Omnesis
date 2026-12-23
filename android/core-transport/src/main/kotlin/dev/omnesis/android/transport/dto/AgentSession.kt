@@ -245,10 +245,15 @@ data class ConversationSummary(
      * withhold Delete from the Morning brief conversation, which the gateway refuses to delete.
      */
     val origin: ConversationOrigin? = null,
+    /** Where a searched conversation matched. Absent from an unsearched list and from a gateway that cannot search. */
+    val match: ConversationMatch? = null,
 ) {
     /** Whether the gateway lets this conversation be deleted. */
     val deletable: Boolean get() = origin?.isDailyBrief != true
 }
+
+@Serializable
+data class ConversationMatch(val snippet: String = "")
 
 @Serializable
 data class ConversationsResponse(

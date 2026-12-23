@@ -1,5 +1,5 @@
 {
-  "total": 566,
+  "total": 561,
   "files": {
     "android/app/src/main/kotlin/dev/omnesis/android/assistant/AssistantActionActivity.kt": 8,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/access/AccessAuthorizationScreen.kt": 2,
@@ -31,7 +31,7 @@
     "android/app/src/main/kotlin/dev/omnesis/android/ui/devices/QrCodeImage.kt": 1,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/devices/TailscaleJoinRequestCard.kt": 2,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/document/DocumentDetailScreen.kt": 3,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/document/DocumentInspector.kt": 12,
+    "android/app/src/main/kotlin/dev/omnesis/android/ui/document/DocumentInspector.kt": 11,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/home/HomeScaffold.kt": 4,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/home/MainMenuDrawer.kt": 6,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/models/BackendsScreen.kt": 46,
@@ -47,7 +47,7 @@
     "android/app/src/main/kotlin/dev/omnesis/android/ui/people/MergeCandidatesScreen.kt": 6,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/people/MergeRulesScreen.kt": 7,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/people/PeopleScreen.kt": 4,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/people/PersonDetailScreen.kt": 4,
+    "android/app/src/main/kotlin/dev/omnesis/android/ui/people/PersonDetailScreen.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/people/PersonMerge.kt": 8,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/phonesetup/PhoneSetupSettingsSection.kt": 5,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/AgentTraceCards.kt": 3,
@@ -62,7 +62,7 @@
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacySubscriptionsScreen.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyWatchCheck.kt": 1,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyWatchTaskCard.kt": 1,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/search/SearchScreen.kt": 13,
+    "android/app/src/main/kotlin/dev/omnesis/android/ui/search/SearchScreen.kt": 10,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/settings/CloudAccountScreen.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/settings/LabScreen.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/settings/SettingsScreen.kt": 5,
