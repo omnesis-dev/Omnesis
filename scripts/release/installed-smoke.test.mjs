@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,6 +53,52 @@ esac
       expect(result.stderr).toContain("Startup page listening");
       expect(result.stderr).toContain("SQLITE_BUSY");
       expect(result.stdout + result.stderr).not.toContain("private-");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test
+  .skipIf(process.platform === "win32" || process.getuid?.() === 0)
+  .each(["gateway", "collector"])(
+  "only the npm %s seeds the archive before the installed commands run offline",
+  (role) => {
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-smoke-seed-"));
+    try {
+      const cli = join(dir, "omnesis");
+      writeFileSync(
+        cli,
+        `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then
+  echo "\${HOME##*/} \${OMNESIS_RUNTIME_ARCHIVE:-offline}" >> "$(dirname "$0")/versions"
+  echo fixture
+  exit 0
+fi
+exit 18
+`,
+        { mode: 0o700 },
+      );
+      const result = spawnSync(
+        process.execPath,
+        [smoke, "--cli", cli, "--version", "fixture", "--npm-role", role],
+        {
+          env: { ...process.env, OMNESIS_RUNTIME_ARCHIVE: "private-archive" },
+          encoding: "utf8",
+          timeout: 10_000,
+        },
+      );
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("gateway: setup exited with 18");
+      expect(result.stderr).toMatch(new RegExp(role + " npm install: [0-9]+ms"));
+      expect(result.stdout + result.stderr).not.toContain("private-archive");
+      expect(readFileSync(join(dir, "versions"), "utf8").trim().split("\n")).toEqual([
+        `${role} private-archive`,
+        "gateway offline",
+        "collector offline",
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
