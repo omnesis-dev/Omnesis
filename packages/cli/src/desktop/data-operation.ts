@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { compileOnMainThread } from "../exit-deadlock.js";
 import { readDesktopDataFrame } from "./data-operation-frame.js";
 import { desktopDataOperationEnvironment } from "./environment.js";
 import { DesktopRestoreFailure } from "./restore-errors.js";
@@ -9,6 +10,7 @@ import { DesktopRestoreFailure } from "./restore-errors.js";
 // Started only through `desktopDataOperationInvocation`, which fixes the operation; on macOS
 // native runtime-exec also installs the verified FD7 authority before evaluation. Never print request data or caught exceptions.
 process.umask(0o077);
+compileOnMainThread();
 const controller = new AbortController();
 let finished = false;
 const cancel = () => {
