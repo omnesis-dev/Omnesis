@@ -566,6 +566,44 @@ function AuthCodePasteForm({ flowId }) {
 }
 
 /**
+ * A sign-in whose last page is served by the collector's own machine, shown in
+ * a browser that is not on it. The listener there is already running, so the
+ * link completes the flow from any browser on that machine while this surface
+ * waits. Going on in this browser stays possible: the provider's approval
+ * works, only the page it returns to does not load, and that page's address
+ * can be opened on the machine or, when the flow takes one, pasted here.
+ */
+function LoopbackSignIn({ flowId, url, machine, acceptsPaste }) {
+  const [copied, setCopied] = useState(false);
+  const name = machine || t("access.authFlow.loopbackMachine");
+  return html`
+    <div class="add-source-host-warning">
+      <strong>${t("access.authFlow.loopbackTitle", { machine: name })}</strong>
+      <p>${t("access.authFlow.loopbackBody", { machine: name })}</p>
+      <code class="add-source-host-url">${url}</code>
+      <button
+        class="btn-primary"
+        onClick=${() => {
+          copyToClipboard(url);
+          setCopied(true);
+        }}
+      >${t("access.authFlow.copyLink")}</button>
+      <span class="add-source-auth-code-status" role="status">${copied ? t("access.authFlow.linkCopied") : ""}</span>
+    </div>
+    <details class="add-source-continue-here">
+      <summary>${t("access.authFlow.continueHere")}</summary>
+      <p>
+        ${acceptsPaste
+          ? t("access.authFlow.continueHerePaste", { machine: name })
+          : t("access.authFlow.continueHereOpen", { machine: name })}
+      </p>
+      <a class="btn-tiny" href=${url} target="_blank" rel="noreferrer">${t("access.authFlow.openSignInHere")}</a>
+      ${acceptsPaste && html`<${AuthCodePasteForm} flowId=${flowId} />`}
+    </details>
+  `;
+}
+
+/**
  * Hosted-widget surface for the `link-widget` AuthType. Opens the registered
  * renderer for the flow's `{ kind, payload }` and posts EACH result the widget
  * yields to `POST /admin/auth-flows/:id/widget-result` (the endpoint is not
@@ -715,20 +753,21 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
         ${challenge.instructions && html`<${SetupMarkdown} className="add-source-qr-note" text=${challenge.instructions} />`}
 
         ${challenge.kind === "redirect" && html`
-          ${challenge.via === "loopback" && !isBrowserProbablyOnCollectorHost() && html`
-            <div class="add-source-host-warning">
-              <strong>${t("access.authFlow.completeOnCollector")}</strong>
-              <p>
-                ${t("access.authFlow.redirectLoopbackPrefix")}${collectorName ? html` (<code>${collectorName}</code>)` : ""}${t("access.authFlow.redirectLoopbackSuffix")}
-              </p>
-            </div>
-          `}
-          <div class="add-source-auth-url-row">
-            <a href=${challenge.url} target="_blank" rel="noreferrer">${challenge.url}</a>
-            <button class="btn-tiny" onClick=${() => copyToClipboard(challenge.url)}>${t("access.authFlow.copy")}</button>
-            <button class="btn-tiny" onClick=${() => window.open(challenge.url, "_blank", "noreferrer")}>${t("access.authFlow.open")}</button>
-          </div>
-          ${challenge.expectsAnswer && html`<${AuthCodePasteForm} flowId=${flowId} />`}
+          ${challenge.via === "loopback" && !isBrowserProbablyOnCollectorHost()
+            ? html`<${LoopbackSignIn}
+                flowId=${flowId}
+                url=${challenge.url}
+                machine=${collectorName}
+                acceptsPaste=${challenge.expectsAnswer === true}
+              />`
+            : html`
+                <div class="add-source-auth-url-row">
+                  <a href=${challenge.url} target="_blank" rel="noreferrer">${challenge.url}</a>
+                  <button class="btn-tiny" onClick=${() => copyToClipboard(challenge.url)}>${t("access.authFlow.copy")}</button>
+                  <button class="btn-tiny" onClick=${() => window.open(challenge.url, "_blank", "noreferrer")}>${t("access.authFlow.open")}</button>
+                </div>
+                ${challenge.expectsAnswer && html`<${AuthCodePasteForm} flowId=${flowId} />`}
+              `}
         `}
 
         ${challenge.kind === "qr" && html`
@@ -869,12 +908,11 @@ export function AuthStep({ descriptor, state, collectorName, onCancel }) {
       </div>
     `;
   }
-  // Only a sign-in whose redirect lands on the collector's loopback needs the
-  // "open on collector host" warning. Providers that redirect to the gateway's
-  // public URL, and provider-hosted sign-in pages that need no redirect, work
-  // from any browser.
-  const showHostWarning =
-    hasUrl && redirectsToLoopback(state.url) && !isBrowserProbablyOnCollectorHost();
+  // Only a sign-in whose redirect lands on the collector's loopback has to
+  // finish on that machine. Providers that redirect to the gateway's public
+  // URL, and provider-hosted sign-in pages that need no redirect, work from
+  // any browser.
+  const landsElsewhere = redirectsToLoopback(state.url) && !isBrowserProbablyOnCollectorHost();
 
   return html`
     <div class="add-source-form">
@@ -884,16 +922,18 @@ export function AuthStep({ descriptor, state, collectorName, onCancel }) {
           : t("access.authFlow.completeProviderSignIn", { provider: descriptor.provider.name })}
       </p>
 
-      ${showHostWarning && html`
-        <div class="add-source-host-warning">
-          <strong>${t("access.authFlow.completeOnCollector")}</strong>
-          <p>
-            ${t("access.authFlow.localhostRedirectBefore", { provider: descriptor.provider.name })}<code>localhost</code>${t("access.authFlow.localhostRedirectMiddle")}${collectorName ? html` (<code>${collectorName}</code>)` : ""}${t("access.authFlow.localhostRedirectAfter")}
-          </p>
+      ${hasUrl && landsElsewhere && html`
+        <div class="add-source-auth-card">
+          <${LoopbackSignIn}
+            flowId=${state.flowId}
+            url=${state.url}
+            machine=${collectorName}
+            acceptsPaste=${offersAuthCodePaste(descriptor, state)}
+          />
         </div>
       `}
 
-      ${hasUrl && html`
+      ${hasUrl && !landsElsewhere && html`
         <div class="add-source-auth-card">
           <div class="add-source-auth-label">${t("access.authFlow.openUrlInBrowser")}</div>
           <div class="add-source-auth-url-row">
@@ -925,7 +965,7 @@ export function AuthStep({ descriptor, state, collectorName, onCancel }) {
       `}
 
       <div class="add-source-actions">
-        <button class="btn-tiny danger" onClick=${onCancel}>Cancel</button>
+        <button class="btn-tiny danger" onClick=${onCancel}>${t("access.authFlow.cancel")}</button>
       </div>
     </div>
   `;

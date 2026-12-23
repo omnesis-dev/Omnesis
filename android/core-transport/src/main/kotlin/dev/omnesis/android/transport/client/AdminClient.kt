@@ -124,6 +124,8 @@ import dev.omnesis.android.transport.dto.SubscriptionApprovalDecisionBody
 import dev.omnesis.android.transport.dto.SubscriptionTaskConfirmation
 import dev.omnesis.android.transport.dto.VerifyBackendBody
 import dev.omnesis.android.transport.http.putJsonSegments
+import dev.omnesis.android.transport.sourcesetup.SourceSetupClient
+import dev.omnesis.android.transport.sourcesetup.SourceSetupGateway
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.decodeBody
 import dev.omnesis.android.transport.http.delete
@@ -231,6 +233,9 @@ class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, Clo
 
     override suspend fun setCloudRelayEnrollmentPolicy(policy: String): CloudRelayStatus =
         http.putJson("admin/cloud-relay/enrollment", DeviceEnrollmentPolicyBody(policy))
+
+    /** Adding sources, and signing in to one again. [languages] is the phone's own, first choice first. */
+    fun sourceSetup(languages: () -> List<String> = { emptyList() }): SourceSetupGateway = SourceSetupClient(http, languages)
 
     suspend fun lab(): dev.omnesis.android.transport.dto.LabSnapshot = http.getJson("admin/lab")
 

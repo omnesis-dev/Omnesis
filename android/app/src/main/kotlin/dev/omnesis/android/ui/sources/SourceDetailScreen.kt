@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.PhonelinkErase
 import androidx.compose.material.icons.outlined.PhonelinkSetup
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +95,8 @@ import dev.omnesis.android.transport.dto.SourceWatermark
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.gatewayActionError
+import dev.omnesis.android.ui.sources.add.SignInAgainHost
+import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
 
 @Composable
 fun SourceDetailScreen(
@@ -103,11 +107,14 @@ fun SourceDetailScreen(
     onOpenPageCapture: (String) -> Unit = {},
     vm: SourceDetailViewModel = hiltViewModel(),
     historyImport: HistoryImportViewModel = hiltViewModel(),
+    signInAgain: SignInAgainViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val importPhase by historyImport.phase.collectAsStateWithLifecycle()
     // An import still running when the screen comes back is shown again.
     var importing by rememberSaveable { mutableStateOf(importPhase is HistoryImportPhase.Running) }
+    val detail = (state as? Loadable.Content)?.value
+    LaunchedEffect(detail?.signIn != null) { if (detail?.signIn != null) signInAgain.loadOffers() }
     SourceDetailContent(
         state = state,
         onBack = onBack,
@@ -126,6 +133,9 @@ fun SourceDetailScreen(
             importing = true
         },
         onOpenPageCapture = { onOpenPageCapture(vm.sourceId) },
+        onSignInAgain = detail?.signIn
+            ?.takeIf { detail.syncState in SIGN_IN_STATES || signInAgain.offers.any { it.id == detail.type && it.hasAuthFlow } }
+            ?.let { group -> { signInAgain.open(group, detail.signInNames, onChange = vm::load) } },
     )
     val admin = (state as? Loadable.Content)?.value?.admin
     val spec = admin?.historyImport
@@ -139,7 +149,11 @@ fun SourceDetailScreen(
             onDismiss = { importing = false },
         )
     }
+    SignInAgainHost(signInAgain)
 }
+
+/** The states a new sign-in settles, whatever the catalogue says. */
+private val SIGN_IN_STATES = setOf("needs-auth", "auth-expiring")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -158,6 +172,8 @@ fun SourceDetailContent(
     onOpenPageCapture: () -> Unit = {},
     onRemove: () -> Unit = {},
     onLoadDebug: () -> Unit = {},
+    /** Null when the source does not run on a sign-in. */
+    onSignInAgain: (() -> Unit)? = null,
 ) {
     val c = OmTheme.colors
     val title = (state as? Loadable.Content)?.value?.label ?: "Source"
@@ -209,6 +225,7 @@ fun SourceDetailContent(
                 onOpenPageCapture = onOpenPageCapture,
                 onRemove = onRemove,
                 onLoadDebug = onLoadDebug,
+                onSignInAgain = onSignInAgain,
             )
         }
     }
@@ -229,6 +246,7 @@ private fun DetailBody(
     onOpenPageCapture: () -> Unit,
     onRemove: () -> Unit,
     onLoadDebug: () -> Unit,
+    onSignInAgain: (() -> Unit)?,
 ) {
     val c = OmTheme.colors
     var showRemoveConfirm by remember { mutableStateOf(false) }
@@ -281,6 +299,7 @@ private fun DetailBody(
             onChangeHost = { hostChange = it },
             onImportHistory = onImportHistory,
             onOpenPageCapture = onOpenPageCapture,
+            onSignInAgain = onSignInAgain,
         )
 
         detail.actionError?.let { ErrorLabel(it) }
@@ -435,6 +454,7 @@ private fun ActionsSection(
     onChangeHost: (HostChange) -> Unit,
     onImportHistory: () -> Unit,
     onOpenPageCapture: () -> Unit,
+    onSignInAgain: (() -> Unit)? = null,
 ) {
     val c = OmTheme.colors
     // Gateway-internal sources have no sync engine, registration or host
@@ -466,6 +486,18 @@ private fun ActionsSection(
                 onClick = onTogglePause,
             )
             ActionDivider()
+            }
+            if (onSignInAgain != null) {
+                ActionRow(
+                    icon = Icons.Outlined.Key,
+                    label = stringResource(R.string.add_source_sign_in_again),
+                    labelColor = c.accent,
+                    iconColor = c.accent,
+                    showChevron = true,
+                    enabled = true,
+                    onClick = onSignInAgain,
+                )
+                ActionDivider()
             }
             // A source whose devices were all forgotten offers this only while some device can take it.
             if (admin.sharesHosts && (!archived || admin.join.isNotEmpty())) {

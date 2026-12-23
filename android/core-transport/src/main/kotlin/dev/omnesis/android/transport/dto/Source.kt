@@ -3,7 +3,13 @@
 
 package dev.omnesis.android.transport.dto
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 
 /**
@@ -172,6 +178,14 @@ data class SourceSyncStatus(
      */
     @Serializable(with = LenientNoticeListSerializer::class)
     val notices: List<SourceNotice>? = null,
+    /**
+     * The sign-in the source runs on, as `type:account`. Sources of one provider account share it,
+     * so signing in again renews them together.
+     */
+    val providerId: String? = null,
+    /** What to do on the device about a failure the source knows the fix for. */
+    @Serializable(with = LenientRemediationSerializer::class)
+    val remediation: SourceRemediation? = null,
 ) {
     /**
      * The notices to show for this status (not its members). An aggregate with
@@ -199,4 +213,29 @@ data class SourceSyncStatus(
     fun forDevice(deviceId: String): SourceSyncStatus? =
         members?.firstOrNull { it.deviceId == deviceId }
             ?: if (members == null && (this.deviceId == null || this.deviceId == deviceId)) this else null
+}
+
+/** The fix a source knows for its own failure, for the device it runs on. */
+@Serializable
+data class SourceRemediation(
+    val summary: String,
+    val steps: List<String> = emptyList(),
+    /** The program on that device a permission has to be given to. */
+    val executable: String? = null,
+    val restartRequired: Boolean = false,
+)
+
+/** A fix of a shape this app cannot read costs the fix alone, never the status it comes with. */
+internal object LenientRemediationSerializer : KSerializer<SourceRemediation?> {
+    private val delegate = SourceRemediation.serializer().nullable
+
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): SourceRemediation? {
+        val input = decoder as? JsonDecoder ?: return delegate.deserialize(decoder)
+        val element = input.decodeJsonElement()
+        return runCatching { input.json.decodeFromJsonElement(delegate, element) }.getOrNull()
+    }
+
+    override fun serialize(encoder: Encoder, value: SourceRemediation?) = delegate.serialize(encoder, value)
 }
