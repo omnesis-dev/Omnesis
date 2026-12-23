@@ -47,6 +47,17 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertNil(ModelManagement.catalogRole(for: "ocr"))
     }
 
+    func testLegacyGatewayOnlyDefaultsTheWatchCompilerToAgent() {
+        let compiler = CapabilityMeta(role: "watch-compiler", title: "Compiler", description: "", icon: "bot")
+        XCTAssertTrue(compiler.defaultsToAgent)
+        XCTAssertNil(compiler.modelChoiceLabel(in: overview()))
+        for role in ["agent", "privacy-reviewer", "background-agent", "watch-judge", "entailment-verifier"] {
+            let cap = CapabilityMeta(role: role, title: role, description: "", icon: "bot")
+            XCTAssertFalse(cap.followsAgent(in: overview()))
+            XCTAssertNil(cap.modelChoiceLabel(in: overview()))
+        }
+    }
+
     func testWatchJudgeIsLabelledAndVerifiable() {
         XCTAssertEqual(ModelManagement.roleLabel("watch-judge"), "Watch judge")
         XCTAssertTrue(ModelManagement.verifiableRoles.contains("watch-judge"))
@@ -242,17 +253,15 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertTrue(ids.contains("northstar/llama-vision-8b"))
     }
 
-    func testPrivacyReviewerCatalogActivationTargetsReviewerCapability() {
-        let opts = ModelManagement.pickerOptions(capabilityRole: "privacy-reviewer", overview: overview())
-        let anthropic = opts.first { $0.providerId == "anthropic" }
-        XCTAssertEqual(
-            anthropic?.apply,
-            .activate(
-                catalogId: "anthropic/claude-sonnet-5",
-                catalogRole: "agent",
-                capabilityRole: "privacy-reviewer"
+    func testAgentCatalogOverridesTargetTheChosenCapability() {
+        for role in ["privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier"] {
+            let options = ModelManagement.pickerOptions(capabilityRole: role, overview: overview())
+            let anthropic = options.first { $0.providerId == "anthropic" }
+            XCTAssertEqual(
+                anthropic?.apply,
+                .activate(catalogId: "anthropic/claude-sonnet-5", catalogRole: "agent", capabilityRole: role)
             )
-        )
+        }
     }
 
     func testAgentOptionsIncludeConfiguredCodexModels() {

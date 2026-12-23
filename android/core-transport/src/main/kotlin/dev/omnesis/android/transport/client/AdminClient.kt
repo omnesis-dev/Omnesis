@@ -795,7 +795,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
      * `PATCH /admin/config` — assign or clear a capability via the generic config
      * patch the portal uses (`assignCapability`). `assignment` is the wire value
      * ("&lt;backendKey&gt;/&lt;model&gt;" for an HTTP-backend model, or null to
-     * disable); catalog models go through [activateModel] instead.
+     * clear the assignment and use any fallback). Catalog models use [activateModel].
      */
     suspend fun assignCapability(role: String, assignment: String?) {
         val value: JsonElement = if (assignment == null) JsonNull else JsonPrimitive(assignment)

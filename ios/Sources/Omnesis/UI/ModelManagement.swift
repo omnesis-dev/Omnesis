@@ -42,19 +42,8 @@ enum ModelManagement {
         return .off
     }
 
-    /// Capability role → catalog role, the inverse of the gateway's
-    /// `CATALOG_TO_CAPABILITY`. `ocr` has no catalog role (its
-    /// catalog/local lifecycle is out of this surface's scope); it returns nil.
     static func catalogRole(for capabilityRole: String) -> String? {
-        switch capabilityRole {
-        case "embedder": "embed"
-        case "agent": "agent"
-        case "privacy-reviewer": "agent"
-        case "watch-compiler": "agent"
-        case "watch-judge": "agent"
-        case "transcriber": "transcribe"
-        default: nil
-        }
+        CapabilityMeta.catalogRole(for: capabilityRole)
     }
 
     /// How the gateway is told to assign a `PickerOption`.
@@ -402,6 +391,8 @@ enum ModelManagement {
         case "embedder": "Embedder"
         case "agent": "Agent"
         case "privacy-reviewer": "Privacy reviewer"
+        case "background-agent": "Brain agent"
+        case "entailment-verifier": "Entailment verifier"
         case "watch-compiler": "Watch compiler"
         case "watch-judge": "Watch judge"
         case "transcriber": "Transcriber"

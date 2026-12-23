@@ -29,6 +29,7 @@ describe("CAPABILITY_METADATA", () => {
   it("exposes the privacy reviewer as an independent core capability", () => {
     expect(CAPABILITY_METADATA["privacy-reviewer"]).toMatchObject({
       role: "privacy-reviewer",
+      fallbackRole: "agent",
       section: "core",
     });
     expect(CAPABILITY_METADATA["privacy-reviewer"].experimental).not.toBe(true);

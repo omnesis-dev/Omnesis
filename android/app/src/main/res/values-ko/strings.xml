@@ -550,4 +550,7 @@
     <string name="models_native_tools_missing">%1$s을(를) 사용하려면 Apple의 Command Line Tools가 필요합니다. gateway의 Mac에서 터미널을 열어 이 명령을 실행한 후 여기로 돌아오세요:</string>
     <string name="models_native_tools_too_old">%1$s을(를) 사용하려면 최신 Command Line Tools가 필요합니다. gateway의 Mac에서 시스템 설정 → 일반 → 소프트웨어 업데이트로 업데이트한 후 여기로 돌아오세요.</string>
     <string name="models_native_cannot_run">%1$s을(를) 아직 gateway에서 실행할 수 없습니다.</string>
+    <string name="models_inherited">%1$s 모델 사용 중</string>
+    <string name="models_use_default">%1$s 모델 사용</string>
+    <string name="models_clear_assignment">할당 해제</string>
 </resources>

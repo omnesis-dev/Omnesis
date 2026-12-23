@@ -7,8 +7,7 @@ anywhere: the run prompt splices it into a fixed guardrail envelope the sweep
 does not control, and nothing ever parses it.
 
 Sweeps are experimental — the whole lane is gated by `brain.sweepsEnabled` on
-top of the brain gate (experimental mode plus an assigned background-agent
-model), and the portal's Sweeps tab is hidden outside experimental mode.
+top of the brain gate (experimental mode, Brain enabled in Omnesis Lab and a runnable Agent model or Brain agent override), and the portal's Sweeps tab is hidden outside experimental mode.
 `brain.sweepsEnabled` defaults on, so satisfying the brain gate starts every
 built-in sweep; the switch is how an operator turns the lane back off. They are deliberately absent from the public docs; this file
 is the reference.

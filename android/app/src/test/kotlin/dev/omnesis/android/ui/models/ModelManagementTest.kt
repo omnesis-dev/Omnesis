@@ -236,13 +236,17 @@ class ModelManagementTest {
     }
 
     @Test
-    fun privacyReviewerUsesAgentCatalogWithoutOverwritingAgentCapability() {
-        val anthropic = ModelManagement.pickerOptions("privacy-reviewer", overview())
-            .first { it.providerId == "anthropic" }
-        assertEquals(
-            ModelManagement.Apply.Activate("anthropic/claude-sonnet-5", "agent", "privacy-reviewer"),
-            anthropic.apply,
-        )
+    fun agentOverridesTargetTheirOwnCapabilityEvenWhenTheyShareTheAgentCatalog() {
+        val roles = listOf("privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier")
+        for (role in roles) {
+            val anthropic = ModelManagement.pickerOptions(role, overview()).first { it.providerId == "anthropic" }
+            assertEquals(
+                ModelManagement.Apply.Activate("anthropic/claude-sonnet-5", "agent", role),
+                anthropic.apply,
+            )
+            assertTrue(role in ModelManagement.VERIFIABLE_ROLES)
+            assertTrue(ModelManagement.roleLabel(role) != role)
+        }
     }
 
     @Test

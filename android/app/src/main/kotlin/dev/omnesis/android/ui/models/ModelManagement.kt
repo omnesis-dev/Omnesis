@@ -69,10 +69,7 @@ object ModelManagement {
      */
     fun catalogRole(capabilityRole: String): String? = when (capabilityRole) {
         "embedder" -> "embed"
-        "agent" -> "agent"
-        "privacy-reviewer" -> "agent"
-        "watch-compiler" -> "agent"
-        "watch-judge" -> "agent"
+        "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier" -> "agent"
         "transcriber" -> "transcribe"
         else -> null
     }
@@ -496,8 +493,10 @@ object ModelManagement {
         "embedder",
         "agent",
         "privacy-reviewer",
+        "background-agent",
         "watch-compiler",
         "watch-judge",
+        "entailment-verifier",
     )
 
     /**
@@ -509,6 +508,8 @@ object ModelManagement {
         "embedder" -> "Embedder"
         "agent" -> "Agent"
         "privacy-reviewer" -> "Privacy reviewer"
+        "background-agent" -> "Brain agent"
+        "entailment-verifier" -> "Entailment verifier"
         "watch-compiler" -> "Watch compiler"
         "watch-judge" -> "Watch judge"
         "transcriber" -> "Transcriber"

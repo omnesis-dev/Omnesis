@@ -172,7 +172,7 @@
           Tell Omnesis to create and update tasks. With both enabled, the Brain can also suggest
           tasks and update them in the background. With Tasks off, neither agent receives task tools
           or task instructions. Watches runs independently of the Brain. The Brain also needs a
-          runnable <strong>Brain agent</strong> model assignment.
+          runnable Agent model or a separate <strong>Brain agent</strong> model.
           <strong>Settings → Sweeps</strong> and <strong>Debug → Brain</strong> appear only while
           the Brain is enabled.
         </p>
@@ -1095,12 +1095,12 @@
         <h3 id="brain-turning-on">Turning it on</h3>
         <p>
           Brain runs only when the gateway runs with <code>OMNESIS_EXPERIMENTAL=1</code>, Brain is
-          enabled in <strong>Settings → Omnesis Lab</strong>, and a model is assigned to the
-          <code>background-agent</code> role and can actually be reached. All three are required.
-          Once both the opt-in and a runnable model are present, the gateway starts the enabled
-          producers, from reacting to new records to scheduled sweeps and the morning brief. Read
-          <a href="#brain-spend">Bounding the spend</a> before you assign it. The one exception is
-          the catch-up over your history, which waits until you start it yourself (see
+          enabled in <strong>Settings → Omnesis Lab</strong>, and the Agent model or your Brain
+          agent override is reachable. Once both the opt-in and a runnable model are present, the
+          gateway starts the enabled producers, from reacting to new records to scheduled sweeps and
+          the morning brief. Read <a href="#brain-spend">Bounding the spend</a> before you enable
+          it. Use the command below only to override the Agent model. The one exception is the
+          catch-up over your history, which waits until you start it yourself (see
           <a href="#brain-how-it-runs">How it runs</a>).
         </p>
         <div class="term">
@@ -1134,6 +1134,16 @@
           stable roles and their setup are listed under
           <a href="operating#model-capabilities">Operating → Models</a>.
         </p>
+        <p>
+          In <strong>Settings → Models</strong>, Brain agent, Watch compiler, Watch judge and
+          Entailment verifier each follow the Agent model by default. A separate choice stays pinned
+          even when you change Agent. Select <strong>Use Agent model</strong> to remove it. In the
+          CLI, <code>omnesis model assign background-agent default</code> removes the Brain
+          override. The older <code>disabled</code> value also clears an override. To stop
+          autonomous work, turn off Brain or Watches in <strong>Omnesis Lab</strong>. Choosing a
+          model does not turn either feature on. With Brain off, interactive memory only runs
+          entailment checks if you explicitly assigned a verifier.
+        </p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1150,12 +1160,11 @@
                   Shown as <strong>Brain agent</strong> in Settings → Models. Runs every Brain agent
                   run. Tell Omnesis uses the ordinary <strong>Agent</strong> model, independently of
                   this assignment; its tokens appear as <strong>Note agent</strong> in the spend
-                  breakdown. The two assignments are separate and are never copied automatically. If
-                  an existing setup assigned only Brain agent, select Agent explicitly to process
-                  Tell Omnesis notes. Optional model-based identity classification also requires the
-                  Brain to be active; ordinary deterministic contact matching works without it.
+                  breakdown. Choosing a Brain agent model never changes the model for chat or notes.
+                  Optional model-based identity classification also requires the Brain to be active;
+                  ordinary deterministic contact matching works without it.
                 </td>
-                <td>Brain does not run. Stored records stay readable.</td>
+                <td>Uses the Agent model. Without a runnable model, background work pauses.</td>
               </tr>
               <tr>
                 <td><code>watch-compiler</code></td>
@@ -1172,7 +1181,7 @@
                   stored. A small, fast model is enough.
                 </td>
                 <td>
-                  Claims are stored after the citation check alone, with no verification stamp.
+                  Uses the Agent model. Without a usable verifier, only the citation check runs.
                 </td>
               </tr>
               <tr>
@@ -1198,7 +1207,10 @@
                   Judges semantic conditions for automation Watches. This is separate from the
                   <code>decision</code> role that routes Apple Watch complication captures.
                 </td>
-                <td>Conditions that need a semantic judge cannot be evaluated.</td>
+                <td>
+                  Uses the Agent model. Conditions that need a judge wait if the model is
+                  incompatible or unavailable.
+                </td>
               </tr>
               <tr>
                 <td><code>speech-to-speech</code></td>
@@ -1769,13 +1781,13 @@
             below 0.25 (<code>confidenceFloor</code>) is refused as too weak to keep.
           </li>
           <li>
-            <strong>Entailment verifier.</strong> With the role assigned, a second model must agree
-            that the quote supports the claim; a neutral or contradicting verdict refuses the write
-            and tells the agent to weaken the claim. It checks annotations, dated facts that quote
-            evidence, and, at the morning recheck, the claims inside an observation. If the verifier
-            errors or takes longer than 45 seconds, a new or reworded annotation is stored marked
-            unverified for the daily re-check, an unchanged annotation keeps the verdict it had, and
-            an observation ships unverified. A background re-check may wait up to five minutes for a
+            <strong>Entailment verifier.</strong> A separate model call checks that the quote
+            supports the claim; a neutral or contradicting verdict refuses the write and tells the
+            agent to weaken the claim. It checks annotations, dated facts that quote evidence, and,
+            at the morning recheck, the claims inside an observation. If the verifier errors or
+            takes longer than 45 seconds, a new or reworded annotation is stored marked unverified
+            for the daily re-check, an unchanged annotation keeps the verdict it had, and an
+            observation ships unverified. A background re-check may wait up to five minutes for a
             free verifier before that limit starts. Autonomous document and person notes use
             structured assessments of individually identified factual assertions, preserving their
             surrounding conditions and attribution. A negative assertion refuses the note; positive
@@ -2296,14 +2308,6 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           <li>
             <strong>Switch a producer off.</strong> Each producer has its own
             <code>enabled</code> key (<a href="#brain-config">reference</a>).
-          </li>
-          <li>
-            <strong>Unassign the model.</strong>
-            <code>omnesis model assign background-agent disabled</code> stops all new Brain work at
-            once. While experimental mode is on, <strong>Debug → Brain</strong> still shows what was
-            written, the Morning brief conversation keeps its past messages, and Tasks keeps every
-            task, including suggestions not yet accepted. Tell Omnesis notes continue using the
-            Agent model.
           </li>
           <li>
             <strong>Disable Brain in Omnesis Lab.</strong> Background processing stops and Sweeps
@@ -3334,14 +3338,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <a href="updating#backup">backups</a>; a definition exists nowhere else.
         </p>
         <p>
-          The <strong>judge</strong> runs on the <code>watch-judge</code> role, which must be
-          assigned explicitly: it does not inherit the Brain's model, and until it is assigned,
-          events that need a judgement wait, with no model call and no spend. It can be Codex,
-          Claude Code, a local GGUF model, an Anthropic model or an OpenAI-compatible backend that
-          speaks Chat Completions. An inline document judge sees the document's id and title, its
-          kind, time and participant roles; a body excerpt is shown only in a second, veto-only
-          check after the title-based decision says yes, so a body-reviewed nomination can cost two
-          calls.
+          The <strong>judge</strong> uses the Agent model unless you override
+          <code>watch-judge</code>. If Agent uses Replay or a Responses-only HTTP backend, choose a
+          compatible judge. Events that need a judgement wait without spending tokens until a usable
+          model is available. The judge can use Codex, Claude Code, a local GGUF model, an Anthropic
+          model or an OpenAI-compatible backend that speaks Chat Completions. An inline document
+          judge sees the document's id and title, its kind, time and participant roles; a body
+          excerpt is shown only in a second, veto-only check after the title-based decision says
+          yes, so a body-reviewed nomination can cost two calls.
         </p>
         <p>
           It fails closed: an error, an unparseable reply or a spent budget produces no decision and

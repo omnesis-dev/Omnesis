@@ -194,6 +194,8 @@ data class CapabilityMeta(
      * or null when an ordinary model serves it. Null on older gateways.
      */
     val backendFamily: String? = null,
+    /** Capability supplying the model when no override is saved. */
+    val fallbackRole: String? = null,
 ) {
     /**
      * Whether the ordinary model picker can assign the role. A role served by a

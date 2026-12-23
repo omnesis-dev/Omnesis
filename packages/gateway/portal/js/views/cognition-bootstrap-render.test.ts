@@ -419,7 +419,7 @@ describe("Bootstrap panel — starting the backfill", () => {
     const text = flatText(
       StartControl({ status: UNSTARTED, backlog: null, busy: false, onStart: () => {}, disabled: true }),
     );
-    expect(text).toContain("needs a running Brain");
+    expect(text).toContain("Check the Agent model or choose a separate Brain agent model");
   });
 
   it("says why adding sources first gives better results, not merely fewer runs", async () => {

@@ -508,6 +508,7 @@ export const content = {
   "content.watches.restampedRefusedMany": "{count} Watches réestampillées{resumed} ; {refused} refusées et laissées en pause.",
   "content.watches.watchFallback": "Watch",
   "content.watches.title": "Watches",
+  "content.watches.compilerUnavailable": "Omnesis ne peut pas compiler de nouveaux Watches. Vérifiez le modèle de l’agent ou choisissez un modèle distinct pour le compilateur de Watches.",
   "content.watches.assignInModels": "En attribuer un dans Modèles",
   "content.watches.loadRequestsFailed": "Échec du chargement des demandes de Watch : {error}",
   "content.watches.loadWatchesFailed": "Échec du chargement des Watches : {error}",

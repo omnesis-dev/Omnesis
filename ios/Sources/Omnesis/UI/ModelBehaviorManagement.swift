@@ -102,6 +102,11 @@ extension ModelManagement {
             (values.reasoningBudgetTokens != nil && !keys.contains("reasoningBudgetTokens"))
     }
 
+    static func capabilitySummary(_ cap: CapabilityMeta, overview: ModelsOverview) -> String? {
+        let labels = [cap.modelChoiceLabel(in: overview), behaviorSummary(role: cap.role, overview: overview)].compactMap { $0 }
+        return labels.isEmpty ? nil : labels.joined(separator: " · ")
+    }
+
     static func behaviorSummary(role: String, overview: ModelsOverview) -> String? {
         guard let behavior = activeBehavior(role: role, overview: overview) else { return nil }
         let controls = behavior.metadata

@@ -508,6 +508,7 @@ export const content = {
   "content.watches.restampedRefusedMany": "{count}件のWatchを再スタンプしました{resumed}。{refused}件は拒否され、一時停止のままです。",
   "content.watches.watchFallback": "Watch",
   "content.watches.title": "Watches",
+  "content.watches.compilerUnavailable": "Omnesisは新しいWatchをコンパイルできません。エージェントのモデルを確認するか、Watchのコンパイラ専用のモデルを選択してください。",
   "content.watches.assignInModels": "「モデル」で割り当てる",
   "content.watches.loadRequestsFailed": "Watchリクエストを読み込めませんでした: {error}",
   "content.watches.loadWatchesFailed": "Watchを読み込めませんでした: {error}",
