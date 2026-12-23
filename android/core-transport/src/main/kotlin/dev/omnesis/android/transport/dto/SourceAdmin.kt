@@ -44,6 +44,13 @@ data class SourceResyncOutcome(
     val disabled: List<String> = emptyList(),
 )
 
+/** What a source's sync or resync answered, for the line that says where it went. */
+sealed interface SourceActionAnswer {
+    data class Sync(val outcome: SourceSyncOutcome) : SourceActionAnswer
+
+    data class Resync(val outcome: SourceResyncOutcome) : SourceActionAnswer
+}
+
 /** How far a source's data is known to reach, from `GET /admin/watermarks`. Times are ISO-8601. */
 @Serializable
 data class SourceWatermark(

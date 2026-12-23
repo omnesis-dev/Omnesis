@@ -22,16 +22,17 @@ val SourceRecord.keepsPerDeviceData: Boolean
     get() = multiDeviceMode == SourceMultiDeviceMode.PARTITIONED.wireValue
 
 /**
- * The devices that can join [source] now. The gateway names them in `joinCandidates`; one that
- * predates the field leaves the paired devices that could run the type.
+ * The devices that can join [source] now, one that is offline left out. The gateway names them in
+ * `joinCandidates`; one that predates the field leaves the paired devices that could run the type.
+ * A source whose devices were all forgotten takes a new one the same way.
  */
 fun joinCandidates(source: SourceRecord, devices: List<DeviceRecord>): List<DeviceRecord> {
-    if (source.archived || !source.sharesHosts) return emptyList()
+    if (!source.sharesHosts) return emptyList()
     val named = source.joinCandidates
     return devices.filter { device ->
         when {
-            device.revoked || source.hosts(device.id) -> false
-            named != null -> device.id in named && device.online != false
+            device.revoked || device.online == false || source.hosts(device.id) -> false
+            named != null -> device.id in named
             device.kind in CLIENT_KINDS -> false
             else -> device.capabilities?.hostableSourceTypes?.contains(source.type) ?: true
         }

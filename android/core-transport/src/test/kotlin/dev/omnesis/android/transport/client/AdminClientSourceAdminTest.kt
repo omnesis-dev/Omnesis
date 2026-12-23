@@ -77,9 +77,11 @@ class AdminClientSourceAdminTest {
 
     @Test fun a_sync_reads_both_answer_shapes() = runTest {
         answer("""{"deviceId":"a","result":{"triggered":0,"disabled":1}}""")
+        answer("accepted")
         answer("""{"results":[{"deviceId":"a","ok":true,"triggered":1},{"deviceId":"b","ok":false,"error":"offline"}]}""")
-        assertEquals(1, gateway.client.syncSourceNow("notes:main").result?.disabled)
-        val shared = gateway.client.syncSourceNow("notes:main")
+        assertEquals(1, gateway.client.syncSource("notes:main").result?.disabled)
+        assertNull("accepted, with nothing to say", gateway.client.syncSource("notes:main").result)
+        val shared = gateway.client.syncSource("notes:main")
         assertEquals(listOf(true, false), shared.results!!.map { it.ok })
     }
 

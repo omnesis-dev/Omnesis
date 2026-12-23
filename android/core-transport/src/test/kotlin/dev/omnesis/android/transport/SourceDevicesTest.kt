@@ -38,11 +38,11 @@ class SourceDevicesTest {
         val shared = source("replicated", "a").copy(joinCandidates = listOf("a", "b", "c", "d"))
         assertEquals(listOf("c"), joinCandidates(shared, devices).ids())
         assertEquals(emptyList<String>(), joinCandidates(shared.copy(joinCandidates = emptyList()), devices).ids())
-        assertEquals(emptyList<String>(), joinCandidates(shared.copy(archived = true), devices).ids())
+        assertEquals(listOf("a", "c"), joinCandidates(shared.copy(archived = true), devices).ids())
     }
 
     @Test fun without_named_candidates_the_devices_that_could_run_the_type_join() {
-        assertEquals(listOf("b", "c"), joinCandidates(source("handoff", "a"), devices).ids())
+        assertEquals(listOf("c"), joinCandidates(source("handoff", "a"), devices).ids())
         assertEquals(emptyList<String>(), joinCandidates(source("exclusive", "a"), devices).ids())
         assertEquals(emptyList<String>(), joinCandidates(source(null, "a"), devices).ids())
     }

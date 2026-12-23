@@ -16,7 +16,6 @@ import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SourceMemberResyncBody
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResyncOutcome
-import dev.omnesis.android.transport.dto.SourceSyncOutcome
 import dev.omnesis.android.transport.dto.SourceWatermark
 import dev.omnesis.android.transport.dto.WebCapturePolicy
 import dev.omnesis.android.transport.dto.WebCaptureScreenshotsBody
@@ -25,7 +24,6 @@ import dev.omnesis.android.transport.http.deleteJsonSegments
 import dev.omnesis.android.transport.http.deleteSegments
 import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.getPrivateJson
-import dev.omnesis.android.transport.http.postEmptySegments
 import dev.omnesis.android.transport.http.postJson
 import dev.omnesis.android.transport.http.postJsonSegments
 import dev.omnesis.android.transport.http.postJsonSegmentsDiscarding
@@ -37,10 +35,6 @@ import kotlinx.serialization.json.JsonPrimitive
 
 // Managing a source that already exists, and the devices paired with the gateway.
 
-/** `POST /admin/sources/:id/sync`, with what each device did with it. */
-suspend fun AdminClient.syncSourceNow(sourceId: String): SourceSyncOutcome =
-    http.postEmptySegments(listOf("admin", "sources", sourceId, "sync"))
-
 /**
  * `POST /admin/sources/:id/resync` for one device of a shared source. An older gateway ignores
  * the mode and deletes, so the source is read again first and an unconfirmed mode is not sent.
@@ -51,10 +45,9 @@ suspend fun AdminClient.resyncSourceMember(sourceId: String, deviceId: String, m
         headers = mapOf("Cache-Control" to "no-cache, no-store"),
     ).items.singleOrNull { it.id == sourceId }
     if (source == null || !source.hosts(deviceId) || mode !in memberResyncModes(source)) throw ResyncNotOffered()
-    return http.postJsonSegments(
-        listOf("admin", "sources", sourceId, "resync"),
-        SourceMemberResyncBody(mode.wire, deviceId),
-    )
+    return accepted(SourceResyncOutcome(mode = mode.wire)) {
+        http.postJsonSegments(listOf("admin", "sources", sourceId, "resync"), SourceMemberResyncBody(mode.wire, deviceId))
+    }
 }
 
 /** `GET /admin/watermarks` — the source's coverage, or null before a sync recorded any. */

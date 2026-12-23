@@ -38,6 +38,8 @@ data class SourceRecord(
     val joinCandidates: List<String>? = null,
     /** Its data only arrives when a device sends it, so nothing can be asked to sync it. */
     val pushBased: Boolean = false,
+    /** The device whose turn it is on a source its devices take turns syncing. */
+    val leaseHolder: String? = null,
 ) {
     /** Whether [deviceId] contributes to this source, on gateways with and without membership. */
     fun hosts(deviceId: String): Boolean = !archived && (deviceId == this.deviceId || deviceId in members)

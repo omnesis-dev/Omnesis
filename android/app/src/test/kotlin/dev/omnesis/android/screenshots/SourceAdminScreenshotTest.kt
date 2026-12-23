@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+package dev.omnesis.android.screenshots
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.designsystem.components.SourceIconModel
+import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.client.HistoryImportEvent
+import dev.omnesis.android.transport.ResyncOffer
+import dev.omnesis.android.transport.dto.HistoryImportSpec
+import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.ResyncMode
+import dev.omnesis.android.transport.dto.SourceActionAnswer
+import dev.omnesis.android.transport.dto.SourceSyncMember
+import dev.omnesis.android.transport.dto.SourceSyncOutcome
+import dev.omnesis.android.transport.dto.WebCapturePause
+import dev.omnesis.android.transport.dto.WebCapturePolicy
+import dev.omnesis.android.transport.dto.WebCaptureScreenshots
+import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.sources.DeviceChoice
+import dev.omnesis.android.ui.sources.HistoryImportPhase
+import dev.omnesis.android.ui.sources.HistoryImportSheetBody
+import dev.omnesis.android.ui.sources.HostChange
+import dev.omnesis.android.ui.sources.HostChangeSheetBody
+import dev.omnesis.android.ui.sources.MemberState
+import dev.omnesis.android.ui.sources.ResyncMembers
+import dev.omnesis.android.ui.sources.ResyncSheetBody
+import dev.omnesis.android.ui.sources.SourceActionNote
+import dev.omnesis.android.ui.sources.SourceAdminUi
+import dev.omnesis.android.ui.sources.SourceDetailContent
+import dev.omnesis.android.ui.sources.SourceDetailUi
+import dev.omnesis.android.ui.sources.SourceHostDeviceUi
+import dev.omnesis.android.ui.sources.WebCaptureContent
+import dev.omnesis.android.ui.sources.WebCaptureNote
+import dev.omnesis.android.ui.sources.WebCaptureUi
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Managing a source that already exists: its devices, one device's resync, its history import, and page capture. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+class SourceAdminScreenshotTest {
+    private fun both(name: String, content: @Composable () -> Unit) = listOf(false to "light", true to "dark").forEach { (dark, suffix) ->
+        captureRoboImage(filePath = "src/test/roborazzi/${name}_$suffix.png") {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                OmnesisTheme(darkTheme = dark) { content() }
+            }
+        }
+    }
+
+    private fun sheet(name: String, content: @Composable () -> Unit) = both(name) {
+        Surface(color = OmTheme.colors.bgPrimary) { Box(Modifier.fillMaxWidth().padding(top = 24.dp)) { content() } }
+    }
+
+    private val studio = DeviceChoice("dev_studio", "studio-mac")
+    private val travel = DeviceChoice("dev_travel", "travel-laptop")
+    private val home = DeviceChoice("dev_home", "home-server")
+    private val spec = OmnesisJson.decodeFromString<HistoryImportSpec>(
+        """{"label":"Import message history","description":"Reads a phone backup once and merges its older messages.","fields":[
+        {"key":"kind","label":"Backup type","type":"select","required":true,"options":[{"value":"folder","label":"Backup folder"}]},
+        {"key":"path","label":"Backup folder","type":"directory","required":true,"help":"The folder that holds the backup."}]}""",
+    )
+    private val shared = SourceAdminUi(
+        sharesHosts = true, members = listOf(studio, travel), join = listOf(home), detachDeletes = true,
+        memberModes = ResyncMode.entries, historyImport = spec,
+    )
+
+    private fun detail(admin: SourceAdminUi, hosts: List<SourceHostDeviceUi>, note: SourceActionNote? = null) = SourceDetailUi(
+        sourceId = "notes:local", label = "Notes", accountId = "local", icon = SourceIconModel(fallbackInitial = "N"), type = "notes",
+        hostDevices = hosts, syncState = "synced", lastSyncAt = "2026-01-06T08:55:00Z", percentIndexed = 100.0,
+        progressPercent = null, progressMessage = null, admin = admin, note = note,
+    )
+
+    @Test fun a_source_two_devices_share() = both("source_admin_shared") {
+        val note = SourceActionNote(
+            SourceActionNote.Kind.Answered(
+                SourceActionAnswer.Sync(SourceSyncOutcome(results = listOf(SourceSyncMember(studio.id, ok = true, triggered = 1)))),
+            ),
+            mapOf(studio.id to studio.name),
+        )
+        val hosts = listOf(
+            SourceHostDeviceUi(studio.id, studio.name, state = MemberState.Synced, lastSyncAt = "2026-01-06T08:55:00Z"),
+            SourceHostDeviceUi(travel.id, travel.name, state = MemberState.Offline),
+        )
+        SourceDetailContent(Loadable.Content(detail(shared, hosts, note)), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
+
+    @Test fun a_source_one_device_hosts() = both("source_admin_one_device") {
+        val admin = SourceAdminUi(canSync = false, members = listOf(studio), move = listOf(home), capturesPages = true)
+        SourceDetailContent(
+            Loadable.Content(detail(admin, listOf(SourceHostDeviceUi(studio.id, studio.name)))),
+            onBack = {}, onRetry = {}, onOpenRecent = {},
+        )
+    }
+
+    @Test fun adding_a_device() = sheet("source_host_join") {
+        HostChangeSheetBody(HostChange.Join, "Notes", "notes:local", shared.copy(join = listOf(home, DeviceChoice("d", "attic-pi"))), {}, {})
+    }
+
+    @Test fun removing_a_device_that_takes_its_data() = sheet("source_host_detach") {
+        HostChangeSheetBody(HostChange.Detach, "Notes", "notes:local", shared, {}, {}, initial = travel.id)
+    }
+
+    @Test fun moving_to_another_device() = sheet("source_host_move") {
+        val admin = SourceAdminUi(members = listOf(studio), move = listOf(home))
+        HostChangeSheetBody(HostChange.Move, "Notes", "notes:local", admin, {}, {}, initial = home.id)
+    }
+
+    @Test fun resyncing_one_device() = sheet("source_resync_one_device") {
+        ResyncSheetBody(
+            "Notes", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = { _, _ -> }, onCancel = {},
+            initialMode = ResyncMode.FROM_SCRATCH, members = ResyncMembers(shared.members, shared.memberModes), initialDeviceId = travel.id,
+        )
+    }
+
+    private fun import(name: String, phase: HistoryImportPhase, values: Map<String, String> = emptyMap()) = sheet("source_import_$name") {
+        HistoryImportSheetBody(spec, "studio-mac", phase, {}, {}, {}, initialValues = values)
+    }
+
+    @Test fun importing_history_from_a_folder() = import("form", HistoryImportPhase.Form, mapOf("kind" to "folder", "path" to "/backups/maya"))
+
+    @Test fun importing_history_running() =
+        import("running", HistoryImportPhase.Running(HistoryImportEvent.Progress("Reading messages", 1240, 5200)))
+
+    @Test fun importing_history_done() = import("done", HistoryImportPhase.Done(4100, 1080, 20))
+
+    @Test fun importing_history_failed() =
+        import("failed", HistoryImportPhase.Failed(HistoryImportPhase.Reason.Said("The folder holds no backup.")))
+
+    @Test fun page_capture() = both("page_capture") {
+        val policy = WebCapturePolicy(
+            excludedDomains = listOf("bank.example.com", "health.example.org"), screenshots = WebCaptureScreenshots(enabled = true),
+        )
+        WebCaptureContent(Loadable.Content(WebCaptureUi(policy, note = WebCaptureNote.Excluded("bank.example.com", 12))))
+    }
+
+    @Test fun page_capture_paused() = both("page_capture_paused") {
+        val policy = WebCapturePolicy(pause = WebCapturePause(), screenshots = WebCaptureScreenshots(available = false))
+        WebCaptureContent(
+            Loadable.Content(WebCaptureUi(policy, error = "Pair a browser before changing its capture settings")),
+            initialInput = "not a domain",
+        )
+    }
+}
