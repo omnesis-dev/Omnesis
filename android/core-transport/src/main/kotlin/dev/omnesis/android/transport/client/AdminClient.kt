@@ -163,7 +163,7 @@ import kotlinx.serialization.json.put
  * Admin surface (sources, descriptors, sync status, devices) plus the mutating source
  * actions. Mirrors the iOS `AdminClient` routes/shapes exactly.
  */
-class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, CloudRelayManaging, TailscaleJoinApproving {
+class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, CloudRelayManaging, TailscaleJoinApproving {
     override suspend fun tailscaleJoinRequests(): List<TailscaleJoinRequest> =
         http.getPrivateJson<TailscaleJoinRequests>(listOf("admin", "tailscale", "join-requests")).requests
 
