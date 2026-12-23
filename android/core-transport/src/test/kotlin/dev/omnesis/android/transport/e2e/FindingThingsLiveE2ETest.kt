@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+package dev.omnesis.android.transport.e2e
+
+import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.client.AgentClient
+import dev.omnesis.android.transport.client.NotesClient
+import dev.omnesis.android.transport.client.SearchClient
+import dev.omnesis.android.transport.dto.CreateMergeRuleBody
+import dev.omnesis.android.transport.dto.CreateNoteBody
+import dev.omnesis.android.transport.dto.MergeRuleSide
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+
+/** People, what a document says about itself, notes and past conversations, against a live gateway. */
+class FindingThingsLiveE2ETest {
+    private lateinit var live: LiveGateway
+    private lateinit var search: SearchClient
+
+    @Before
+    fun setUp() {
+        live = LiveGateway.open()
+        search = SearchClient(live.http)
+    }
+
+    @Test
+    fun aDocumentNamesItsPeopleAndDates() = runBlocking {
+        val readiness = search.readiness()
+        assertEquals("ready", readiness.indexer?.status)
+        assertTrue(readiness.graphContextAvailable)
+        val jane = search.people("Jane Doe", limit = 1).single()
+        val documents = search.personDocuments(jane.id).map { it.id }
+        val named = search.documentPeople(documents)
+        assertTrue(named.values.any { entry -> entry.people.any { it.personId == jane.id && it.canonicalName == "Jane Doe" } })
+        val dates = search.search("meeting tomorrow deadline", limit = 10).results.flatMap { search.documentDates(it.documentId) }
+        assertTrue(dates.any { it.text.isNotBlank() && it.resolvedStart != null })
+        // The corpus holds no Brain annotation and no judged merge.
+        failure<GatewayException.NotFound> { search.annotationDependents("document", "missing") }
+        failure<GatewayException.NotFound> { search.mergeDecision("missing") }
+    }
+
+    @Test
+    fun aMergeRuleJoinsAnAddressUntilItIsDeleted() = runBlocking {
+        val jane = search.people("Jane Doe", limit = 1).single()
+        val email = search.person(jane.id).aliases.first { it.aliasType == "email" }.alias
+        val before = search.mergeRules().map { it.id }.toSet()
+        search.createMergeRule(
+            CreateMergeRuleBody(MergeRuleSide("email", email), MergeRuleSide("email", "jane@example.org"), "a", "The same person"),
+        )
+        val rule = search.mergeRules().single { it.id !in before }
+        assertEquals("user", rule.kind)
+        assertEquals("The same person", rule.reason)
+        assertEquals("jane@example.org", rule.sideB.alias)
+        val ofJane = search.personMergeRules(jane.id, limit = 25)
+        assertTrue(ofJane.rules.any { it.id == rule.id })
+        assertEquals(false, ofJane.pageInfo?.hasMore)
+        val groups = search.mergeRuleGroups(limit = 25)
+        assertTrue(groups.items.any { rule.id in it.ruleIds && it.sources.any { source -> source.ruleId == rule.id } })
+        search.deleteMergeRule(rule.id)
+        assertTrue(search.mergeRules().none { it.id == rule.id })
+    }
+
+    @Test
+    fun peopleMergedTogetherAreSeparatedTogether() = runBlocking {
+        val people = search.people(limit = 50).filterNot { it.isSelf }.takeLast(2)
+        val merged = search.mergeCluster(people.map { it.id }, "Fictional duplicate")
+        assertTrue(merged.rulesCreated >= 1)
+        assertTrue(search.mergeRules().any { it.groupId == merged.groupId })
+        search.deleteMergeRuleGroup(merged.groupId!!)
+        assertTrue(search.mergeRules().none { it.groupId == merged.groupId })
+    }
+
+    @Test
+    fun theOwnerSaysWhichPersonTheyAre() = runBlocking {
+        val chosen = search.setSelf("john.smith@example.com")
+        assertTrue(search.person(chosen.personId).isSelf)
+        // Once somebody is, there is nobody to propose.
+        assertNull(search.selfCandidate())
+    }
+
+    @Test
+    fun aNoteIsFoundOnItsDay() = runBlocking {
+        val notes = NotesClient(live.http)
+        val now = Instant.now()
+        val day = now.atZone(ZoneOffset.UTC).toLocalDate().toString()
+        val note = notes.create(
+            CreateNoteBody(
+                id = UUID.randomUUID().toString(),
+                text = "Book the fictional pottery class for 14 March 2027.",
+                capturedAt = now.toString(),
+                capturedTimeZoneId = "UTC",
+                capturedUtcOffsetSeconds = 0,
+                surface = "android-app",
+            ),
+        )
+        try {
+            assertTrue(notes.day(day).entries.any { it.id == note.id })
+            assertTrue(notes.history().entries.any { it.id == note.id })
+            val provenance = eventually("the day's document", { notes.provenance(day, "UTC") }) { it.documentId != null }
+            assertTrue(provenance.mentions.all { it.id.isNotBlank() && it.label.isNotBlank() })
+        } finally {
+            notes.delete(note.id)
+        }
+        assertTrue(notes.day(day).entries.none { it.id == note.id })
+    }
+
+    @Test
+    fun aPastConversationIsFoundByItsWords() = runBlocking {
+        val agent = AgentClient(live.http)
+        val found = agent.conversationPage(query = "pottery").conversations.single { it.sessionId == live.fixture.conversationId }
+        assertTrue(found.title.contains("pottery"))
+        assertTrue(found.messageCount >= 2)
+        assertTrue(agent.conversationPage(query = "zeppelin").conversations.isEmpty())
+    }
+}
