@@ -40,6 +40,12 @@ class NotesHistoryViewModelTest {
             dayReads++
             return entries.filter { it.day == day }
         }
+        var combined: suspend (String) -> String? = { null }
+        val combinedAsked = mutableListOf<String>()
+        override suspend fun combinedNote(day: String): String? {
+            combinedAsked += day
+            return combined(day)
+        }
         override suspend fun edit(id: String, text: String): NoteEntryDto {
             editGate?.await()
             failure?.let { throw it }
@@ -50,6 +56,36 @@ class NotesHistoryViewModelTest {
     }
     @Before fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
     @After fun teardown() { Dispatchers.resetMain() }
+
+    @Test fun each_loaded_day_gets_the_link_the_gateway_has_for_it() = runTest {
+        val gateway = Gateway()
+        gateway.entries = listOf(note, note.copy(id = "note-2"), note.copy(id = "note-3", day = "2026-07-12"),
+            note.copy(id = "note-4", day = "2026-07-11"))
+        gateway.combined = { day ->
+            when (day) {
+                "2026-07-13" -> "doc-13"
+                "2026-07-12" -> throw java.io.IOException("offline")
+                else -> null
+            }
+        }
+        val vm = NotesHistoryViewModel(gateway)
+        assertEquals(mapOf("2026-07-13" to "doc-13"), vm.state.value.combinedNotes)
+        assertEquals(listOf("2026-07-13", "2026-07-12", "2026-07-11"), gateway.combinedAsked)
+        gateway.combinedAsked.clear()
+        vm.refresh()
+        assertEquals("a known link is not asked for again", listOf("2026-07-12", "2026-07-11"), gateway.combinedAsked)
+    }
+
+    @Test fun a_gateway_without_combined_notes_is_asked_once_and_shows_the_notes() = runTest {
+        val gateway = Gateway()
+        gateway.entries = listOf(note, note.copy(id = "note-2", day = "2026-07-12"))
+        gateway.combined = { throw GatewayException.NotFound() }
+        val vm = NotesHistoryViewModel(gateway)
+        assertEquals(listOf("2026-07-13"), gateway.combinedAsked)
+        assertTrue(vm.state.value.combinedNotes.isEmpty())
+        assertEquals(2, vm.state.value.entries.size)
+        assertNull(vm.state.value.error)
+    }
 
     @Test fun edit_uses_gateway_receipt_and_supersedes_pending_transcript() = runTest {
         val gateway = Gateway()

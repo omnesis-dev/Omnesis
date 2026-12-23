@@ -116,6 +116,12 @@ class SourceCatalog @Inject constructor() {
             ?: type
     }
 
+    fun isExperimental(sourceId: String): Boolean = descriptorsByType[typeOf(sourceId)]?.experimental == true
+
+    /** The provider the source's type belongs to, null when its descriptor is not loaded. */
+    fun provider(sourceId: String): SerializedDescriptor.Provider? =
+        descriptorsByType[typeOf(sourceId)]?.provider?.takeIf { it.id.isNotBlank() }
+
     /** Provider-declared plural noun ("emails", "messages", "activities"). */
     fun unitName(sourceId: String): String? = descriptorsByType[typeOf(sourceId)]?.unitName?.nonBlank()
 

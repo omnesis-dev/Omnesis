@@ -13,7 +13,9 @@ import dev.omnesis.android.transport.dto.NotesHistoryDto
 import dev.omnesis.android.ui.common.classifyGatewayError
 import javax.inject.Inject
 import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -25,6 +27,8 @@ internal interface NotesHistoryGateway {
     suspend fun edit(id: String, text: String): NoteEntryDto
     suspend fun delete(id: String)
     suspend fun undo(seq: Long)
+    /** The document holding [day]'s notes together; null until the gateway has built it. */
+    suspend fun combinedNote(day: String): String?
 }
 
 private class SessionNotesHistoryGateway(private val session: SessionManager) : NotesHistoryGateway {
@@ -32,6 +36,8 @@ private class SessionNotesHistoryGateway(private val session: SessionManager) : 
     override suspend fun history(cursor: String?) = session.requireSession().notes.history(cursor)
     override suspend fun edit(id: String, text: String) = session.requireSession().notes.edit(id, text)
     override suspend fun delete(id: String) = session.requireSession().notes.delete(id)
+    override suspend fun combinedNote(day: String) =
+        session.requireSession().notes.provenance(day, ZoneId.systemDefault().id).documentId
     override suspend fun undo(seq: Long) { session.requireSession().tasks.undo(seq) }
 }
 
@@ -45,6 +51,8 @@ data class NotesHistoryState(
     val selectedId: String? = null,
     val busy: Boolean = false,
     val undone: Set<Long> = emptySet(),
+    /** The combined note document of each loaded day that has one. */
+    val combinedNotes: Map<String, String> = emptyMap(),
 ) {
     val selected get() = entries.firstOrNull { it.id == selectedId }
 }
@@ -56,6 +64,7 @@ class NotesHistoryViewModel internal constructor(private val gateway: NotesHisto
     private val mutableState = MutableStateFlow(NotesHistoryState())
     val state = mutableState.asStateFlow()
     private var generation = 0L
+    private var combinedNotesJob: Job? = null
 
     init { refresh() }
 
@@ -109,6 +118,7 @@ class NotesHistoryViewModel internal constructor(private val gateway: NotesHisto
                         it.copy(entries = entries, cursor = page.pageInfo.nextCursor,
                             loading = false, paging = false, error = null)
                     }
+                    findCombinedNotes()
                 }
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Throwable) {
@@ -129,9 +139,33 @@ class NotesHistoryViewModel internal constructor(private val gateway: NotesHisto
                 if (stamp != generation) return@launch
                 mutableState.update { it.copy(entries = mergeHistoryEntries(page.entries, it.entries),
                     cursor = page.pageInfo.nextCursor, paging = false) }
+                findCombinedNotes()
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Throwable) {
                 if (stamp == generation) mutableState.update { it.copy(paging = false, error = error) }
+            }
+        }
+    }
+
+    /**
+     * Look up the combined document of every loaded day that has none yet. A day whose lookup
+     * fails, or a gateway that cannot answer, leaves the day without its link.
+     */
+    private fun findCombinedNotes() {
+        combinedNotesJob?.cancel()
+        combinedNotesJob = viewModelScope.launch {
+            val days = state.value.entries.map { it.day }.distinct() - state.value.combinedNotes.keys
+            for (day in days) {
+                val documentId = try {
+                    gateway.combinedNote(day)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: GatewayException.NotFound) {
+                    return@launch
+                } catch (_: Throwable) {
+                    null
+                } ?: continue
+                mutableState.update { it.copy(combinedNotes = it.combinedNotes + (day to documentId)) }
             }
         }
     }
