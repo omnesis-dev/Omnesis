@@ -348,4 +348,21 @@
     <string name="debug_merged_n">Zusammengefasste Duplikate: %1$s</string>
     <string name="debug_record">Datensatz</string>
     <string name="debug_person">Person</string>
+    <string name="debug_behavioral_notes">Verhaltensnotizen</string>
+    <string name="debug_behavioral_notes_hint">Arbeitsvorlieben und Lehren leiten künftige Läufe.</string>
+    <string name="debug_behavioral_notes_empty">Noch keine Verhaltensnotizen</string>
+    <string name="debug_morning_brief">Morgenüberblick</string>
+    <string name="debug_would_push">Hätte gepusht</string>
+    <string name="debug_would_push_hint">Beobachtungen mit höchster Folgenstufe und einer Frist vor dem nächsten Morgenüberblick. Omnesis sendet keine Push-Nachricht am selben Tag; dieses Protokoll erfasst, wann eine ausgelöst worden wäre.</string>
+    <string name="debug_would_push_at">Würde pushen</string>
+    <string name="debug_no_would_push">Keine Beobachtung hätte eine Push-Nachricht ausgelöst.</string>
+    <string name="debug_no_brief">Noch kein Morgenüberblick gesendet.</string>
+    <string name="debug_no_brief_day">Für %1$s wurde kein Morgenüberblick gesendet.</string>
+    <string name="debug_brief_waiting">Die gereihten Einträge unten warten auf den Versand.</string>
+    <string name="debug_brief_no_items">Keine Einträge.</string>
+    <string name="debug_all_reasons">Alle Gründe</string>
+    <string name="debug_all_tiers">Alle Stufen</string>
+    <string name="debug_search_entries">Einträge suchen…</string>
+    <string name="debug_search_signals">Geladene Signale durchsuchen</string>
+    <string name="debug_expected_error">Erwarteter Kalibrierungsfehler</string>
 </resources>

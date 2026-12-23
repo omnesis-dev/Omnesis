@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.components.MarkdownText
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.dto.debug.BootstrapMonth
@@ -34,6 +35,7 @@ import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BootstrapTimeline
 import dev.omnesis.android.transport.dto.debug.BrainBudget
 import dev.omnesis.android.transport.dto.debug.BrainInterest
+import dev.omnesis.android.transport.dto.debug.BrainNotes
 import dev.omnesis.android.transport.dto.debug.CalibrationReport
 import dev.omnesis.android.transport.dto.debug.InterestExample
 import dev.omnesis.android.transport.dto.debug.InterestLookup
@@ -283,7 +285,7 @@ private fun limitText(used: Long, limit: Long?): String =
     if (limit == null) numberText(used) else stringResource(R.string.debug_of_limit, numberText(used), numberText(limit))
 
 @Composable
-private fun dayText(day: String): String {
+internal fun dayText(day: String): String {
     val locale = currentLocale()
     return runCatching { formatDay(LocalDate.parse(day), locale) }.getOrDefault(day)
 }
@@ -341,6 +343,8 @@ internal fun BrainInterestContent(
     onOfferAgain: (Long) -> Unit,
 ) {
     var subject by rememberSaveable { mutableStateOf("") }
+    var wanted by rememberSaveable { mutableStateOf("") }
+    var interested by rememberSaveable { mutableStateOf<Boolean?>(null) }
     DebugPage(stringResource(R.string.debug_interest), interest, "load what interests you", nav, onRefresh) { value ->
         actionError(action)
         item {
@@ -378,8 +382,24 @@ internal fun BrainInterestContent(
             }
         }
         item { SectionTitle(stringResource(R.string.debug_signals)) }
-        if (value.signals.isEmpty()) item { EmptyNote(stringResource(R.string.debug_nothing)) }
-        items(value.signals.size) { SignalCard(value.signals[it]) }
+        item {
+            Choices(
+                listOf(
+                    null to stringResource(R.string.debug_all_kinds),
+                    true to stringResource(R.string.debug_interested),
+                    false to stringResource(R.string.debug_not_interested),
+                ),
+                interested,
+            ) { interested = it }
+        }
+        item { FilterField(stringResource(R.string.debug_search_signals), wanted) { wanted = it } }
+        val signals = value.signals.matching(wanted, interested)
+        if (signals.isEmpty()) item { EmptyNote(stringResource(R.string.debug_nothing)) }
+        items(signals.size) { SignalCard(signals[it]) }
+        if (value.decisions.isNotEmpty()) {
+            item { SectionTitle(stringResource(R.string.debug_decisions)) }
+            items(value.decisions.size) { DebugCard { DecisionBody(value.decisions[it], nav) } }
+        }
     }
 }
 
@@ -443,6 +463,7 @@ internal fun BrainCalibrationContent(load: DebugLoad<CalibrationReport>, nav: De
                     },
                 )
                 Secondary(stringResource(R.string.debug_labelled_n, numberText(family.labeled), numberText(family.total)))
+                family.ece?.let { Fact(stringResource(R.string.debug_expected_error), percentText(it)) }
                 // A band nothing was labelled in has no rate to state.
                 family.bins.filter { it.n > 0 }.forEach { bin ->
                     Fact(
@@ -450,6 +471,35 @@ internal fun BrainCalibrationContent(load: DebugLoad<CalibrationReport>, nav: De
                         "${percentText(bin.empiricalCorrectness)} · ×${numberText(bin.n)}",
                     )
                 }
+            }
+        }
+    }
+}
+
+// --- Behavioral notes ---
+
+@HiltViewModel
+class BrainNotesViewModel internal constructor(gateway: DebugGateway) :
+    DebugValueViewModel<BrainNotes>({ gateway.call { debug.brainNotes() } }) {
+    @Inject constructor(session: SessionManager) : this(SessionDebugGateway(session))
+}
+
+@Composable
+internal fun BrainNotesScreen(nav: DebugNav, vm: BrainNotesViewModel = hiltViewModel()) {
+    val notes by vm.state.collectAsStateWithLifecycle()
+    LoadOnce(notes, vm::refresh)
+    BrainNotesContent(notes, nav, vm::refresh)
+}
+
+@Composable
+internal fun BrainNotesContent(load: DebugLoad<BrainNotes>, nav: DebugNav, onRefresh: () -> Unit) {
+    DebugPage(stringResource(R.string.debug_behavioral_notes), load, "load the behavioral notes", nav, onRefresh) { notes ->
+        item { Secondary(stringResource(R.string.debug_behavioral_notes_hint)) }
+        item {
+            if (notes.content.isBlank()) {
+                EmptyNote(stringResource(R.string.debug_behavioral_notes_empty))
+            } else {
+                MarkdownText(notes.content, color = OmTheme.colors.textPrimary)
             }
         }
     }

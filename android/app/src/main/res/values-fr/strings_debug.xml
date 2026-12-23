@@ -348,4 +348,21 @@
     <string name="debug_merged_n">Doublons fusionnés : %1$s</string>
     <string name="debug_record">Enregistrement</string>
     <string name="debug_person">Personne</string>
+    <string name="debug_behavioral_notes">Notes de comportement</string>
+    <string name="debug_behavioral_notes_hint">Les préférences et leçons de travail guident les prochaines exécutions.</string>
+    <string name="debug_behavioral_notes_empty">Aucune note de comportement</string>
+    <string name="debug_morning_brief">Brief du matin</string>
+    <string name="debug_would_push">Aurait été poussée</string>
+    <string name="debug_would_push_hint">Observations notées au plus haut niveau de conséquence avec une échéance avant le prochain brief du matin. Omnesis n’envoie aucune notification le jour même ; ce journal indique quand il y en aurait eu une.</string>
+    <string name="debug_would_push_at">Serait poussée</string>
+    <string name="debug_no_would_push">Aucune observation n’aurait été poussée.</string>
+    <string name="debug_no_brief">Aucun brief du matin n’a encore été envoyé.</string>
+    <string name="debug_no_brief_day">Aucun brief du matin n’a été envoyé pour %1$s.</string>
+    <string name="debug_brief_waiting">Les éléments classés ci-dessous attendent d’être envoyés.</string>
+    <string name="debug_brief_no_items">Aucun élément.</string>
+    <string name="debug_all_reasons">Tous les motifs</string>
+    <string name="debug_all_tiers">Tous les niveaux</string>
+    <string name="debug_search_entries">Rechercher des entrées…</string>
+    <string name="debug_search_signals">Rechercher dans les signaux chargés</string>
+    <string name="debug_expected_error">Erreur de calibration attendue</string>
 </resources>

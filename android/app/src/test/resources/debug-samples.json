@@ -1138,6 +1138,7 @@
   }
  ],
  "interest": {
+  "decisions": [{"id": "i1", "purpose": "task-propose", "verdict": "drop", "score": 0.18, "threshold": 0.3, "createdAt": "2027-01-10T12:00:00.000Z"}],
   "counts": {
    "live": 3,
    "positive": 2,
@@ -1180,12 +1181,48 @@
    ]
   }
  },
+ "morningBrief": {
+  "sent": {
+   "day": "2027-01-13",
+   "sentAt": "2027-01-13T07:30:00.000Z"
+  },
+  "items": [
+   {
+    "rank": 1,
+    "observationId": "o1",
+    "observation": {
+     "id": "o1",
+     "state": "shipped",
+     "summary": "The boat hire deposit is due before the crew list is final"
+    }
+   },
+   {
+    "rank": 2,
+    "observationId": "o7",
+    "observation": null
+   }
+  ]
+ },
+ "wouldPush": [
+  {
+   "id": "o1",
+   "state": "shipped",
+   "summary": "The boat hire deposit is due before the crew list is final",
+   "wouldPushAt": "2027-01-12T16:05:00.000Z",
+   "shippedAt": "2027-01-13T07:30:00.000Z",
+   "relevantUntil": "2027-01-15T17:00:00.000Z"
+  }
+ ],
+ "notes": {
+  "content": "## How to work\n\n- Keep the morning brief to five items.\n- Ask before turning a newsletter into a task.\n\n## Learned\n\n- The quarterly budget review moves often; check the calendar first."
+ },
  "calibration": {
   "families": [
    {
     "family": "doc-annotation",
     "total": 120,
     "labeled": 34,
+    "ece": 0.08,
     "bins": [
      {
       "lo": 0.6,

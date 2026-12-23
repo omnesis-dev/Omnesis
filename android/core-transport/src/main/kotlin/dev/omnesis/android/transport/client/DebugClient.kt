@@ -12,6 +12,7 @@ import dev.omnesis.android.transport.dto.debug.BootstrapTimeline
 import dev.omnesis.android.transport.dto.debug.BrainBudget
 import dev.omnesis.android.transport.dto.debug.BrainDecision
 import dev.omnesis.android.transport.dto.debug.BrainInterest
+import dev.omnesis.android.transport.dto.debug.BrainNotes
 import dev.omnesis.android.transport.dto.debug.BrainObservation
 import dev.omnesis.android.transport.dto.debug.BrainObservationDetail
 import dev.omnesis.android.transport.dto.debug.BrainPage
@@ -43,6 +44,7 @@ import dev.omnesis.android.transport.dto.debug.KnowledgeItem
 import dev.omnesis.android.transport.dto.debug.KnowledgeNode
 import dev.omnesis.android.transport.dto.debug.KnowledgeRevision
 import dev.omnesis.android.transport.dto.debug.KnowledgeStatus
+import dev.omnesis.android.transport.dto.debug.MorningBrief
 import dev.omnesis.android.transport.dto.debug.ProcessVitals
 import dev.omnesis.android.transport.dto.debug.SchedulerMetrics
 import dev.omnesis.android.transport.dto.debug.SpendReport
@@ -54,6 +56,7 @@ import dev.omnesis.android.transport.dto.debug.WatchHistory
 import dev.omnesis.android.transport.dto.debug.WatchPath
 import dev.omnesis.android.transport.dto.debug.WatchReport
 import dev.omnesis.android.transport.dto.debug.WatchState
+import dev.omnesis.android.transport.dto.debug.WouldPush
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.JSON_MEDIA
 import dev.omnesis.android.transport.http.getPrivateJson
@@ -152,6 +155,12 @@ class DebugClient internal constructor(private val http: GatewayHttp) {
 
     suspend fun brainObservation(id: String): BrainObservationDetail = read(BRAIN + listOf("observations", id))
 
+    /** The observations urgent enough that the gateway would have pushed them the same day. */
+    suspend fun wouldPush(): List<WouldPush> = read<BrainPage<WouldPush>>(BRAIN + listOf("observations", "would-push")).items
+
+    /** The brief sent on [day], written `2026-12-23`, or the latest one. */
+    suspend fun morningBrief(day: String?): MorningBrief = read(BRAIN + "morning-brief", "day" to day)
+
     suspend fun knowledge(kind: String?, cursor: String?): BrainPage<KnowledgeItem> =
         read(BRAIN + listOf("knowledge", "library"), "kind" to kind, "limit" to PAGE_LIMIT, "cursor" to cursor)
 
@@ -165,8 +174,14 @@ class DebugClient internal constructor(private val http: GatewayHttp) {
 
     suspend fun knowledgeStatus(): KnowledgeStatus = read(BRAIN + listOf("knowledge", "status"))
 
-    suspend fun knowledgeBatches(cursor: String?): BrainPage<KnowledgeBatch> =
-        read(BRAIN + listOf("knowledge", "batches"), "status" to "all", "limit" to PAGE_LIMIT, "cursor" to cursor)
+    suspend fun knowledgeBatches(tier: String?, reason: String?, cursor: String?): BrainPage<KnowledgeBatch> = read(
+        BRAIN + listOf("knowledge", "batches"),
+        "status" to "all",
+        "tier" to tier,
+        "reason" to reason,
+        "limit" to PAGE_LIMIT,
+        "cursor" to cursor,
+    )
 
     suspend fun knowledgeBatch(id: String): KnowledgeBatch = read(BRAIN + listOf("knowledge", "batches", id))
 
@@ -181,6 +196,9 @@ class DebugClient internal constructor(private val http: GatewayHttp) {
         read<SpendReport>(listOf("admin", "cognition", "spend"), "days" to days.toString()).rows
 
     suspend fun brainCalibration(): CalibrationReport = read(listOf("admin", "cognition", "calibration"))
+
+    /** What the agent has noted about how to work, as Markdown. */
+    suspend fun brainNotes(): BrainNotes = brain("notes")
 
     suspend fun bootstrap(): BootstrapStatus = brain("bootstrap")
 

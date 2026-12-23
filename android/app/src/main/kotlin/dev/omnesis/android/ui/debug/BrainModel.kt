@@ -4,6 +4,8 @@
 package dev.omnesis.android.ui.debug
 
 import dev.omnesis.android.transport.dto.debug.BrainRun
+import dev.omnesis.android.transport.dto.debug.InterestSignal
+import dev.omnesis.android.transport.dto.debug.KnowledgeItem
 import dev.omnesis.android.transport.dto.debug.KnowledgeWork
 import dev.omnesis.android.transport.dto.debug.SpendRow
 import kotlinx.serialization.json.JsonElement
@@ -114,3 +116,24 @@ internal fun List<SpendRow>.byWork(): List<SpendByWork> =
 /** Tokens used on each day that has any, oldest first. */
 internal fun List<SpendRow>.byDay(): List<Pair<String, Long>> =
     groupBy { it.day }.map { (day, rows) -> day to rows.sumOf { it.promptTokens + it.completionTokens } }.sortedBy { it.first }
+
+/** Whether this validity says the information a page stands on changed since it was written. */
+internal fun String.needsReview(): Boolean = isNotBlank() && this != "current"
+
+/** The pages whose title or text contains [text], and only those waiting for a review when [onlyReview]. */
+internal fun List<KnowledgeItem>.matching(text: String, onlyReview: Boolean): List<KnowledgeItem> {
+    val wanted = text.trim()
+    return filter { item ->
+        (!onlyReview || item.validity.needsReview()) &&
+            (item.title.contains(wanted, ignoreCase = true) || item.plainText.contains(wanted, ignoreCase = true))
+    }
+}
+
+/** The signals about [text], and only those that point one way when [interested] is set. */
+internal fun List<InterestSignal>.matching(text: String, interested: Boolean?): List<InterestSignal> {
+    val wanted = text.trim()
+    return filter { signal ->
+        (interested == null || (signal.polarity > 0) == interested) &&
+            (signal.text.contains(wanted, ignoreCase = true) || signal.note.orEmpty().contains(wanted, ignoreCase = true))
+    }
+}

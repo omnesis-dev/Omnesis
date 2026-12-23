@@ -47,6 +47,7 @@ enum class BrainSection(val route: String, val title: Int) {
     Spend("spend", R.string.debug_spend),
     Interest("interest", R.string.debug_interest),
     Calibration("calibration", R.string.debug_calibration),
+    Notes("notes", R.string.debug_behavioral_notes),
 }
 
 /** What the gateway calls each kind of run. Empty until known, or when it does not name them. */

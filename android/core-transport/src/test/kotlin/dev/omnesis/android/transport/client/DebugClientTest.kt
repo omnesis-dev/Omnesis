@@ -138,6 +138,37 @@ class DebugClientTest {
     }
 
     @Test
+    fun aBriefReadsWithAnObservationThatIsGone() {
+        val (brief, request) = answer(
+            """{"sent":{"day":"2027-01-13","sentAt":"2027-01-13T07:30:00.000Z"},"items":[
+                {"rank":1,"observationId":"o1","observation":{"id":"o1","summary":"Deposit due"}},
+                {"rank":2,"observationId":"o7","observation":null}]}""",
+        ) { morningBrief("2027-01-13") }
+        assertEquals("2027-01-13", brief.sent?.day)
+        assertEquals(listOf("Deposit due", null), brief.items.map { it.observation?.summary })
+        assertEquals("/admin/brain/morning-brief", request.requestUrl?.encodedPath)
+        assertEquals("2027-01-13", request.query("day"))
+
+        val (none, latest) = answer("""{"sent":null,"items":[]}""") { morningBrief(null) }
+        assertNull(none.sent)
+        assertNull(latest.query("day"))
+    }
+
+    @Test
+    fun batchesSendTheFiltersThatAreSet() {
+        val (_, request) = answer("""{"items":[],"pageInfo":{}}""") { knowledgeBatches("soon", null, null) }
+        assertEquals("soon", request.query("tier"))
+        assertNull(request.query("reason"))
+    }
+
+    @Test
+    fun behavioralNotesReadAsTheTextTheyAre() {
+        val (notes, request) = answer("""{"content":"- Keep it short"}""") { brainNotes() }
+        assertEquals("- Keep it short", notes.content)
+        assertEquals("/admin/brain/notes", request.requestUrl?.encodedPath)
+    }
+
+    @Test
     fun anAddressReadsAsEveryDocumentCapturedFromIt() {
         val (ids, request) = answer("""{"matches":{"https://example.com/a":["d1","d2","d1"]}}""") { documentIdsForUrl("https://example.com/a") }
         assertEquals(listOf("d1", "d2"), ids)

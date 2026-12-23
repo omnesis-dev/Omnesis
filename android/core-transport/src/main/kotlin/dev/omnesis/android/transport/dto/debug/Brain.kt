@@ -359,6 +359,8 @@ data class BrainInterest(
     val counts: InterestCounts = InterestCounts(),
     val signals: List<InterestSignal> = emptyList(),
     val withheld: List<WithheldSuggestion> = emptyList(),
+    /** What the gateway decided about each suggestion it compared with these signals. */
+    val decisions: List<BrainDecision> = emptyList(),
 )
 
 @Serializable
@@ -394,8 +396,34 @@ data class CalibrationFamily(
     val family: String = "",
     val total: Long = 0,
     val labeled: Long = 0,
+    /** How far the stated confidence is from what turned out right, on average. */
+    val ece: Double? = null,
     val bins: List<CalibrationBin> = emptyList(),
 )
+
+@Serializable
+data class WouldPush(
+    val id: String,
+    val state: String = "",
+    val summary: String = "",
+    val wouldPushAt: WireInstant? = null,
+    val shippedAt: WireInstant? = null,
+    val relevantUntil: WireInstant? = null,
+)
+
+@Serializable
+data class SentBrief(val day: String = "", val sentAt: WireInstant? = null)
+
+/** An observation in a brief. [observation] is `null` once the gateway has removed it. */
+@Serializable
+data class BriefItem(val rank: Int = 0, val observationId: String = "", val observation: BrainObservation? = null)
+
+/** A morning brief: when it was sent, or `null` while its items still wait. */
+@Serializable
+data class MorningBrief(val sent: SentBrief? = null, val items: List<BriefItem> = emptyList())
+
+@Serializable
+data class BrainNotes(val content: String = "")
 
 @Serializable
 data class CalibrationReport(val families: List<CalibrationFamily> = emptyList())

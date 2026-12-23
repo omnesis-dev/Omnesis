@@ -348,4 +348,21 @@
     <string name="debug_merged_n">Duplicatas unidas: %1$s</string>
     <string name="debug_record">Registro</string>
     <string name="debug_person">Pessoa</string>
+    <string name="debug_behavioral_notes">Notas de comportamento</string>
+    <string name="debug_behavioral_notes_hint">Preferências e lições de trabalho orientam as próximas execuções.</string>
+    <string name="debug_behavioral_notes_empty">Nenhuma nota de comportamento ainda</string>
+    <string name="debug_morning_brief">Resumo da manhã</string>
+    <string name="debug_would_push">Teriam notificado</string>
+    <string name="debug_would_push_hint">Observações anotadas no nível máximo de consequência com prazo antes do próximo resumo da manhã. O Omnesis não envia notificação no mesmo dia; este log registra quando uma teria sido disparada.</string>
+    <string name="debug_would_push_at">Notificaria</string>
+    <string name="debug_no_would_push">Nenhuma observação teria gerado notificação.</string>
+    <string name="debug_no_brief">Nenhum resumo da manhã foi enviado ainda.</string>
+    <string name="debug_no_brief_day">Nenhum resumo da manhã foi enviado em %1$s.</string>
+    <string name="debug_brief_waiting">Os itens classificados abaixo aguardam envio.</string>
+    <string name="debug_brief_no_items">Nenhum item.</string>
+    <string name="debug_all_reasons">Todos os motivos</string>
+    <string name="debug_all_tiers">Todos os níveis</string>
+    <string name="debug_search_entries">Buscar entradas…</string>
+    <string name="debug_search_signals">Buscar nos sinais carregados</string>
+    <string name="debug_expected_error">Erro de calibração esperado</string>
 </resources>

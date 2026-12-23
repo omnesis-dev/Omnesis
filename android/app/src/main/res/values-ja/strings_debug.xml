@@ -348,4 +348,21 @@
     <string name="debug_merged_n">まとめた重複: %1$s</string>
     <string name="debug_record">記録データ</string>
     <string name="debug_person">人物</string>
+    <string name="debug_behavioral_notes">行動メモ</string>
+    <string name="debug_behavioral_notes_hint">作業上の好みと教訓が今後の実行を導きます。</string>
+    <string name="debug_behavioral_notes_empty">行動メモはまだありません</string>
+    <string name="debug_morning_brief">朝のブリーフ</string>
+    <string name="debug_would_push">プッシュ対象だったもの</string>
+    <string name="debug_would_push_hint">最高の影響レベルで記録され、次の朝のブリーフより前に期限がある気づきです。Omnesisは当日のプッシュ通知を送りません。このログは送られたはずの時点を記録します。</string>
+    <string name="debug_would_push_at">プッシュ対象</string>
+    <string name="debug_no_would_push">プッシュ対象になる気づきはありませんでした。</string>
+    <string name="debug_no_brief">朝のブリーフはまだ送信されていません。</string>
+    <string name="debug_no_brief_day">%1$sの朝のブリーフは送信されていません。</string>
+    <string name="debug_brief_waiting">以下の順位付けされた項目は送信待ちです。</string>
+    <string name="debug_brief_no_items">項目はありません。</string>
+    <string name="debug_all_reasons">すべての理由</string>
+    <string name="debug_all_tiers">すべての段階</string>
+    <string name="debug_search_entries">項目を検索…</string>
+    <string name="debug_search_signals">読み込み済みシグナルを検索</string>
+    <string name="debug_expected_error">期待較正誤差</string>
 </resources>

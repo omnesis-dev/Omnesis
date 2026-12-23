@@ -32,9 +32,13 @@ internal fun debugWatchRoute(id: String): String = "${debugRoute(DebugSection.Wa
 internal fun brainRoute(section: BrainSection, id: String? = null): String =
     listOfNotNull(debugRoute(DebugSection.Brain.route), section.route, id?.let(Uri::encode)).joinToString("/")
 
+internal fun brainRoute(page: String): String = "${debugRoute(DebugSection.Brain.route)}/$page"
+
 internal fun brainTranscriptRoute(fileName: String): String =
     "${debugRoute(DebugSection.Brain.route)}/$TRANSCRIPTS/${Uri.encode(fileName)}"
 
+internal const val MORNING_BRIEF = "morning-brief"
+internal const val WOULD_PUSH = "would-push"
 private const val TRANSCRIPTS = "transcripts"
 private val idArgument = listOf(navArgument("id") { type = NavType.StringType })
 
@@ -68,6 +72,8 @@ internal fun NavGraphBuilder.debugScreens(nav: DebugNav) {
     section(DebugSection.Brain, nav, "${BrainSection.Runs.route}/{id}") { BrainRunScreen(nav) }
     section(DebugSection.Brain, nav, "$TRANSCRIPTS/{id}") { BrainTranscriptScreen(nav) }
     section(DebugSection.Brain, nav, "${BrainSection.Knowledge.route}/{id}") { BrainKnowledgeNodeScreen(nav) }
+    section(DebugSection.Brain, nav, MORNING_BRIEF) { BrainMorningBriefScreen(nav) }
+    section(DebugSection.Brain, nav, WOULD_PUSH) { BrainWouldPushScreen(nav) }
     section(DebugSection.Brain, nav, "${BrainSection.Observations.route}/{id}") { BrainObservationScreen(nav) }
     section(DebugSection.Brain, nav, "${BrainSection.Maintenance.route}/{id}") { BrainBatchScreen(nav) }
     section(DebugSection.Brain, nav, "${BrainSection.Decisions.route}/{id}") { BrainDecisionScreen(nav) }
@@ -84,6 +90,7 @@ private fun BrainPart(part: BrainSection, nav: DebugNav) = when (part) {
     BrainSection.Spend -> BrainSpendScreen(nav)
     BrainSection.Interest -> BrainInterestScreen(nav)
     BrainSection.Calibration -> BrainCalibrationScreen(nav)
+    BrainSection.Notes -> BrainNotesScreen(nav)
 }
 
 /** A screen of a [section] the owner can switch off, which closes when they do. */

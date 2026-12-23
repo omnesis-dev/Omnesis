@@ -18,6 +18,7 @@ import dev.omnesis.android.transport.dto.debug.BootstrapStatus
 import dev.omnesis.android.transport.dto.debug.BootstrapTimeline
 import dev.omnesis.android.transport.dto.debug.BrainBudget
 import dev.omnesis.android.transport.dto.debug.BrainInterest
+import dev.omnesis.android.transport.dto.debug.BrainNotes
 import dev.omnesis.android.transport.dto.debug.BrainObservation
 import dev.omnesis.android.transport.dto.debug.BrainPulse
 import dev.omnesis.android.transport.dto.debug.BrainRunDetail
@@ -39,6 +40,7 @@ import dev.omnesis.android.transport.dto.debug.KnowledgeItem
 import dev.omnesis.android.transport.dto.debug.KnowledgeNode
 import dev.omnesis.android.transport.dto.debug.KnowledgeRevision
 import dev.omnesis.android.transport.dto.debug.KnowledgeStatus
+import dev.omnesis.android.transport.dto.debug.MorningBrief
 import dev.omnesis.android.transport.dto.debug.ProcessVitals
 import dev.omnesis.android.transport.dto.debug.SchedulerMetrics
 import dev.omnesis.android.transport.dto.debug.SpendRow
@@ -47,7 +49,9 @@ import dev.omnesis.android.transport.dto.debug.TableActivity
 import dev.omnesis.android.transport.dto.debug.WatchPath
 import dev.omnesis.android.transport.dto.debug.WatchReport
 import dev.omnesis.android.transport.dto.debug.WatchState
+import dev.omnesis.android.transport.dto.debug.WouldPush
 import dev.omnesis.android.ui.debug.ActivityTab
+import dev.omnesis.android.ui.debug.BatchFilter
 import dev.omnesis.android.ui.debug.BrainCalibrationContent
 import dev.omnesis.android.ui.debug.BrainDecisionsContent
 import dev.omnesis.android.ui.debug.BrainHistoryContent
@@ -55,6 +59,8 @@ import dev.omnesis.android.ui.debug.BrainInterestContent
 import dev.omnesis.android.ui.debug.BrainKnowledgeContent
 import dev.omnesis.android.ui.debug.BrainKnowledgeNodeContent
 import dev.omnesis.android.ui.debug.BrainMaintenanceContent
+import dev.omnesis.android.ui.debug.BrainMorningBriefContent
+import dev.omnesis.android.ui.debug.BrainNotesContent
 import dev.omnesis.android.ui.debug.BrainObservationContent
 import dev.omnesis.android.ui.debug.BrainObservationsContent
 import dev.omnesis.android.ui.debug.BrainOverviewContent
@@ -62,6 +68,7 @@ import dev.omnesis.android.ui.debug.BrainRunContent
 import dev.omnesis.android.ui.debug.BrainRunsContent
 import dev.omnesis.android.ui.debug.BrainSpendContent
 import dev.omnesis.android.ui.debug.BrainTranscriptContent
+import dev.omnesis.android.ui.debug.BrainWouldPushContent
 import dev.omnesis.android.ui.debug.CalendarActions
 import dev.omnesis.android.ui.debug.CalendarWindow
 import dev.omnesis.android.ui.debug.CalendarZoom
@@ -215,7 +222,7 @@ class DebugScreenshotTest {
     @Test fun brainObservation() = both("brain-observation") { BrainObservationContent(loaded("observation"), nav, {}) }
 
     @Test fun brainMaintenance() = both("brain-maintenance") {
-        BrainMaintenanceContent(loaded<KnowledgeStatus>("knowledgeStatus"), listed(sample<List<KnowledgeBatch>>("batches")), nav, {}, {})
+        BrainMaintenanceContent(loaded<KnowledgeStatus>("knowledgeStatus"), listed(sample<List<KnowledgeBatch>>("batches")), BatchFilter(), nav, {}, {}, {})
     }
 
     @Test fun brainDecisions() = both("brain-decisions") {
@@ -233,6 +240,14 @@ class DebugScreenshotTest {
     @Test fun brainInterest() = both("brain-interest") {
         BrainInterestContent(loaded<BrainInterest>("interest"), loaded("lookup"), DebugAction(), true, nav, {}, {}, {})
     }
+
+    @Test fun brainMorningBrief() = both("brain-morning-brief") {
+        BrainMorningBriefContent(loaded<MorningBrief>("morningBrief"), null, nav, {}, {}, {})
+    }
+
+    @Test fun brainWouldPush() = both("brain-would-push") { BrainWouldPushContent(loaded<List<WouldPush>>("wouldPush"), nav, {}) }
+
+    @Test fun brainNotes() = both("brain-notes") { BrainNotesContent(loaded<BrainNotes>("notes"), nav, {}) }
 
     @Test fun brainCalibration() = both("brain-calibration") { BrainCalibrationContent(loaded<CalibrationReport>("calibration"), nav, {}) }
 

@@ -5,6 +5,9 @@ package dev.omnesis.android.ui.debug
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -49,8 +52,6 @@ private val knowledgeKinds = listOf(
 private fun knowledgeKindText(kind: String): String =
     knowledgeKinds.firstOrNull { it.first == kind }?.let { stringResource(it.second) } ?: humanizeCode(kind)
 
-private fun String.needsReview(): Boolean = isNotBlank() && this != "current"
-
 @HiltViewModel
 class BrainKnowledgeViewModel internal constructor(gateway: DebugGateway) : ViewModel() {
     @Inject constructor(session: SessionManager) : this(SessionDebugGateway(session))
@@ -92,6 +93,8 @@ internal fun BrainKnowledgeContent(
     onRefresh: () -> Unit,
     onMore: () -> Unit,
 ) {
+    var text by rememberSaveable { mutableStateOf("") }
+    var onlyReview by rememberSaveable { mutableStateOf(false) }
     DebugListPage(
         stringResource(R.string.debug_knowledge),
         items,
@@ -109,7 +112,15 @@ internal fun BrainKnowledgeContent(
                     onKind,
                 )
             }
+            item {
+                Choices(
+                    listOf(false to stringResource(R.string.debug_all_statuses), true to stringResource(R.string.debug_needs_review)),
+                    onlyReview,
+                ) { onlyReview = it }
+            }
+            item { FilterField(stringResource(R.string.debug_search_entries), text) { text = it } }
         },
+        shown = items.items.matching(text, onlyReview),
     ) { item ->
         DebugCard(onClick = { nav.open(brainRoute(BrainSection.Knowledge, item.id)) }) {
             CardTitle(item.title.ifBlank { item.id }, chevron = true) {
@@ -314,6 +325,12 @@ internal fun BrainObservationsContent(
                     onFilter,
                 )
             }
+            item {
+                DebugCard {
+                    Link(stringResource(R.string.debug_morning_brief)) { nav.open(brainRoute(MORNING_BRIEF)) }
+                    Link(stringResource(R.string.debug_would_push)) { nav.open(brainRoute(WOULD_PUSH)) }
+                }
+            }
         },
     ) { observation ->
         DebugCard(onClick = { nav.open(brainRoute(BrainSection.Observations, observation.id)) }) {
@@ -324,7 +341,7 @@ internal fun BrainObservationsContent(
 }
 
 @Composable
-private fun ObservationPill(state: String) = when (state) {
+internal fun ObservationPill(state: String) = when (state) {
     "live" -> TonePill(stringResource(R.string.debug_obs_live), Tone.Active)
     "held" -> TonePill(stringResource(R.string.debug_obs_held), Tone.Warn)
     "shipped" -> TonePill(stringResource(R.string.debug_obs_shipped), Tone.Good)
@@ -396,12 +413,19 @@ private fun levelText(level: Double, top: Int): String =
 
 // --- Maintenance ---
 
+/** Which batches are listed. `null` leaves that side open. */
+data class BatchFilter(val tier: String? = null, val reason: String? = null)
+
 @HiltViewModel
 class BrainMaintenanceViewModel internal constructor(gateway: DebugGateway) : ViewModel() {
     @Inject constructor(session: SessionManager) : this(SessionDebugGateway(session))
 
     private val statusLoader = DebugLoader { gateway.call { debug.knowledgeStatus() } }
-    private val pager = DebugPager(viewModelScope, KnowledgeBatch::id) { cursor -> gateway.call { debug.knowledgeBatches(cursor) } }
+    private val _filter = MutableStateFlow(BatchFilter())
+    val filter: StateFlow<BatchFilter> = _filter.asStateFlow()
+    private val pager = DebugPager(viewModelScope, KnowledgeBatch::id) { cursor ->
+        gateway.call { debug.knowledgeBatches(_filter.value.tier, _filter.value.reason, cursor) }
+    }
     val status = statusLoader.state
     val batches = pager.state
 
@@ -414,6 +438,11 @@ class BrainMaintenanceViewModel internal constructor(gateway: DebugGateway) : Vi
         pager.reload()
     }
 
+    fun setFilter(filter: BatchFilter) {
+        _filter.value = filter
+        pager.reload(clear = true)
+    }
+
     fun more() = pager.loadMore()
 }
 
@@ -421,14 +450,17 @@ class BrainMaintenanceViewModel internal constructor(gateway: DebugGateway) : Vi
 internal fun BrainMaintenanceScreen(nav: DebugNav, vm: BrainMaintenanceViewModel = hiltViewModel()) {
     val status by vm.status.collectAsStateWithLifecycle()
     val batches by vm.batches.collectAsStateWithLifecycle()
-    BrainMaintenanceContent(status, batches, nav, vm::refresh, vm::more)
+    val filter by vm.filter.collectAsStateWithLifecycle()
+    BrainMaintenanceContent(status, batches, filter, nav, vm::setFilter, vm::refresh, vm::more)
 }
 
 @Composable
 internal fun BrainMaintenanceContent(
     status: DebugLoad<KnowledgeStatus>,
     batches: DebugList<KnowledgeBatch>,
+    filter: BatchFilter,
     nav: DebugNav,
+    onFilter: (BatchFilter) -> Unit,
     onRefresh: () -> Unit,
     onMore: () -> Unit,
 ) {
@@ -451,6 +483,18 @@ internal fun BrainMaintenanceContent(
                 }
             }
             item { SectionTitle(stringResource(R.string.debug_batches)) }
+            item {
+                Choices(
+                    listOf<Pair<String?, String>>(null to stringResource(R.string.debug_all_tiers)) + workTiers.map { it to tierText(it) },
+                    filter.tier,
+                ) { onFilter(filter.copy(tier = it)) }
+            }
+            item {
+                Choices(
+                    listOf<Pair<String?, String>>(null to stringResource(R.string.debug_all_reasons)) + workReasons.map { it to reasonText(it) },
+                    filter.reason,
+                ) { onFilter(filter.copy(reason = it)) }
+            }
         },
     ) { batch ->
         DebugCard(onClick = { nav.open(brainRoute(BrainSection.Maintenance, batch.id)) }) {
@@ -459,6 +503,9 @@ internal fun BrainMaintenanceContent(
         }
     }
 }
+
+private val workTiers = listOf("immediate", "soon", "routine")
+private val workReasons = listOf("change", "discovery", "review", "root", "upgrade")
 
 @Composable
 private fun batchTitle(batch: KnowledgeBatch): String =

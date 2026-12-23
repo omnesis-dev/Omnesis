@@ -348,4 +348,21 @@
     <string name="debug_merged_n">已合并重复项：%1$s</string>
     <string name="debug_record">记录项</string>
     <string name="debug_person">人物</string>
+    <string name="debug_behavioral_notes">行为笔记</string>
+    <string name="debug_behavioral_notes_hint">工作偏好和经验教训用于指导之后的运行。</string>
+    <string name="debug_behavioral_notes_empty">还没有行为笔记</string>
+    <string name="debug_morning_brief">晨间简报</string>
+    <string name="debug_would_push">本应推送</string>
+    <string name="debug_would_push_hint">这些观察的影响程度为最高级，且截止时间早于下一次晨间简报。Omnesis 不发送当日推送；此日志记录本应触发推送的时间。</string>
+    <string name="debug_would_push_at">推送时间</string>
+    <string name="debug_no_would_push">没有本应推送的观察。</string>
+    <string name="debug_no_brief">还没有发送过晨间简报。</string>
+    <string name="debug_no_brief_day">%1$s 未发送晨间简报。</string>
+    <string name="debug_brief_waiting">下面已排序的条目正等待发送。</string>
+    <string name="debug_brief_no_items">没有条目。</string>
+    <string name="debug_all_reasons">所有原因</string>
+    <string name="debug_all_tiers">所有级别</string>
+    <string name="debug_search_entries">搜索条目…</string>
+    <string name="debug_search_signals">搜索已加载的信号</string>
+    <string name="debug_expected_error">预期校准误差</string>
 </resources>

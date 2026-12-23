@@ -348,4 +348,21 @@
     <string name="debug_merged_n">Duplicates merged: %1$s</string>
     <string name="debug_record">Record</string>
     <string name="debug_person">Person</string>
+    <string name="debug_behavioral_notes">Behavioral notes</string>
+    <string name="debug_behavioral_notes_hint">Working preferences and lessons guide future runs.</string>
+    <string name="debug_behavioral_notes_empty">No behavioral notes yet</string>
+    <string name="debug_morning_brief">Morning brief</string>
+    <string name="debug_would_push">Would have pushed</string>
+    <string name="debug_would_push_hint">Observations noted at the top consequence level with a deadline before the next morning brief. Omnesis sends no same-day push; this log records when one would have fired.</string>
+    <string name="debug_would_push_at">Would push</string>
+    <string name="debug_no_would_push">No observation would have pushed.</string>
+    <string name="debug_no_brief">No morning brief has been sent yet.</string>
+    <string name="debug_no_brief_day">No morning brief was sent for %1$s.</string>
+    <string name="debug_brief_waiting">The ranked items below are waiting to be sent.</string>
+    <string name="debug_brief_no_items">No items.</string>
+    <string name="debug_all_reasons">All reasons</string>
+    <string name="debug_all_tiers">All tiers</string>
+    <string name="debug_search_entries">Search entries…</string>
+    <string name="debug_search_signals">Search loaded signals</string>
+    <string name="debug_expected_error">Expected calibration error</string>
 </resources>

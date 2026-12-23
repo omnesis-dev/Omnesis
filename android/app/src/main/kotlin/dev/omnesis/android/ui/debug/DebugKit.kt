@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -174,7 +175,7 @@ internal fun <T : Any> DebugPage(
     }
 }
 
-/** A Debug screen over a list read page by page. */
+/** A Debug screen over a list read page by page. [shown] keeps the read rows that match what the reader filtered on. */
 @Composable
 internal fun <T : Any> DebugListPage(
     title: String,
@@ -185,6 +186,7 @@ internal fun <T : Any> DebugListPage(
     onMore: () -> Unit,
     key: (T) -> Any,
     header: LazyListScope.() -> Unit = {},
+    shown: List<T> = list.items,
     row: @Composable (T) -> Unit,
 ) {
     DebugScaffold(title, nav.back, onRefresh, refreshing = list.first.loading && list.items.isNotEmpty()) { padding ->
@@ -194,7 +196,7 @@ internal fun <T : Any> DebugListPage(
             verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
         ) {
             header()
-            paged(list, what, nav, key, onRefresh, onMore, row)
+            paged(list, what, nav, key, onRefresh, onMore, shown, row)
         }
     }
 }
@@ -237,11 +239,12 @@ internal fun <T : Any> LazyListScope.paged(
     key: (T) -> Any,
     onRetry: () -> Unit,
     onMore: () -> Unit,
+    shown: List<T> = list.items,
     row: @Composable (T) -> Unit,
 ) {
     loaded(list.first, what, nav, onRetry) {
-        if (list.items.isEmpty()) item { EmptyNote(stringResource(R.string.debug_nothing)) }
-        items(list.items.size, key = { key(list.items[it]) }) { row(list.items[it]) }
+        if (shown.isEmpty()) item { EmptyNote(stringResource(R.string.debug_nothing)) }
+        items(shown.size, key = { key(shown[it]) }) { row(shown[it]) }
         if (list.nextCursor != null) item { LoadMoreButton(list.loadingMore, list.moreError, onMore) }
     }
 }
@@ -423,6 +426,12 @@ internal fun <T> Choices(options: List<Pair<T, String>>, selected: T, onSelect: 
             FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(label) })
         }
     }
+}
+
+/** A field that narrows the list under it as the reader types. */
+@Composable
+internal fun FilterField(label: String, text: String, onText: (String) -> Unit) {
+    OutlinedTextField(text, onText, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 }
 
 /** A row that opens to show more. */

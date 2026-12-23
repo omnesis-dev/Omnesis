@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,13 +103,7 @@ internal fun DebugDataContent(
         header = {
             item { Choices(storeChoices(), store, onStore) }
             item {
-                OutlinedTextField(
-                    filter,
-                    { filter = it },
-                    label = { Text(stringResource(R.string.debug_filter_tables)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                FilterField(stringResource(R.string.debug_filter_tables), filter) { filter = it }
             }
         },
     ) { all ->

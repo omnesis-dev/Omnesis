@@ -8,6 +8,8 @@ import dev.omnesis.android.transport.dto.debug.DebugWatch
 import dev.omnesis.android.transport.dto.debug.DocumentGraph
 import dev.omnesis.android.transport.dto.debug.GraphEdge
 import dev.omnesis.android.transport.dto.debug.GraphVertex
+import dev.omnesis.android.transport.dto.debug.InterestSignal
+import dev.omnesis.android.transport.dto.debug.KnowledgeItem
 import dev.omnesis.android.transport.dto.debug.KnowledgeWork
 import dev.omnesis.android.transport.dto.debug.SpendRow
 import dev.omnesis.android.transport.dto.debug.SqlResult
@@ -115,6 +117,28 @@ class DebugModelsTest {
             KnowledgeWork("pending", "someday", "review", 5),
         ).waiting()
         assertEquals(listOf("immediate" to 3, "routine" to 4, "someday" to 5), work.map { it.tier to it.count })
+    }
+
+    @Test
+    fun pagesNarrowByTextAndByReview() {
+        val pages = listOf(
+            KnowledgeItem(id = "a", title = "Boat hire", plainText = "Deposit due", validity = "current"),
+            KnowledgeItem(id = "b", title = "Crew list", plainText = "One name open", validity = "stale"),
+        )
+        assertEquals(listOf("a", "b"), pages.matching(" ", onlyReview = false).map { it.id })
+        assertEquals(listOf("a"), pages.matching("DEPOSIT", onlyReview = false).map { it.id })
+        assertEquals(listOf("b"), pages.matching("", onlyReview = true).map { it.id })
+    }
+
+    @Test
+    fun signalsNarrowByTextAndByDirection() {
+        val signals = listOf(
+            InterestSignal(polarity = 1, text = "Sailing news"),
+            InterestSignal(polarity = -1, text = "Parking receipts", note = "Never sailing"),
+        )
+        assertEquals(2, signals.matching("sailing", null).size)
+        assertEquals(listOf("Parking receipts"), signals.matching("sailing", false).map { it.text })
+        assertEquals(listOf("Sailing news"), signals.matching("", true).map { it.text })
     }
 
     @Test

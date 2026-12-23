@@ -348,4 +348,21 @@
     <string name="debug_merged_n">Объединено дубликатов: %1$s</string>
     <string name="debug_record">Запись</string>
     <string name="debug_person">Человек</string>
+    <string name="debug_behavioral_notes">Заметки о поведении</string>
+    <string name="debug_behavioral_notes_hint">Рабочие предпочтения и уроки направляют будущие запуски.</string>
+    <string name="debug_behavioral_notes_empty">Заметок о поведении пока нет</string>
+    <string name="debug_morning_brief">Утренняя сводка</string>
+    <string name="debug_would_push">Вызвали бы push</string>
+    <string name="debug_would_push_hint">Наблюдения с высшим уровнем последствий и сроком до следующей утренней сводки. Omnesis не отправляет push в тот же день; этот журнал фиксирует, когда он бы сработал.</string>
+    <string name="debug_would_push_at">Отправил бы push</string>
+    <string name="debug_no_would_push">Ни одно наблюдение не вызвало бы push.</string>
+    <string name="debug_no_brief">Утренняя сводка ещё не отправлялась.</string>
+    <string name="debug_no_brief_day">Утренняя сводка за %1$s не отправлялась.</string>
+    <string name="debug_brief_waiting">Пункты ниже, отсортированные по рангу, ждут отправки.</string>
+    <string name="debug_brief_no_items">Нет пунктов.</string>
+    <string name="debug_all_reasons">Все причины</string>
+    <string name="debug_all_tiers">Все уровни</string>
+    <string name="debug_search_entries">Поиск по записям…</string>
+    <string name="debug_search_signals">Поиск по загруженным сигналам</string>
+    <string name="debug_expected_error">Ожидаемая ошибка калибровки</string>
 </resources>

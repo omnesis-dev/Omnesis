@@ -11,6 +11,7 @@ import dev.omnesis.android.transport.client.TasksClient
 import dev.omnesis.android.transport.dto.LabFlags
 import dev.omnesis.android.transport.dto.debug.DebugStore
 import dev.omnesis.android.transport.http.GatewayHttp
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
@@ -120,6 +121,24 @@ class DebugViewModelsTest {
         vm.cancel()
         assertEquals(false, vm.state.value.running)
         assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun theLatestBriefStandsForItsDayWhenMovingAway() {
+        answer("GET /admin/brain/morning-brief", """{"sent":{"day":"2027-03-01"},"items":[]}""")
+        val vm = BrainMorningBriefViewModel(gateway) { LocalDate.of(2027, 3, 5) }
+        vm.refresh()
+        vm.brief.await { it.value != null }
+        assertNull(vm.day.value)
+
+        vm.shift(-1)
+        assertEquals(LocalDate.of(2027, 2, 28), vm.day.value)
+        vm.brief.await { it.value != null }
+        assertTrue(asked.last().endsWith("/admin/brain/morning-brief?day=2027-02-28"))
+
+        vm.latest()
+        vm.brief.await { it.value != null }
+        assertTrue(asked.last().endsWith("/admin/brain/morning-brief"))
     }
 
     @Test
