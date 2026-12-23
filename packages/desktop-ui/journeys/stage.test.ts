@@ -186,6 +186,18 @@ describe("the journey stage", () => {
     expect(application.events).toEqual([{ node: table.id, name: "activate", value: "b" }]);
   });
 
+  it("fails on a place that is selected but not drawn so", async () => {
+    const bounds = { x: 100, y: 100, width: 200, height: 40 };
+    const place = application.add("place", 100, {
+      kind: "navItem",
+      props: { selected: true },
+      parts: [{ id: "entry", bounds, enabled: true, selected: false }],
+    });
+    await expect(stage.selected("navItem", "place")).rejects.toThrow("is not the selected");
+    place.parts = [{ id: "entry", bounds, enabled: true, selected: true }];
+    await stage.selected("navItem", "place");
+  });
+
   it("fails on a control that does nothing", async () => {
     application.add("broken", 100);
     application.dead.add("broken");

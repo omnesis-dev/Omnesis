@@ -97,11 +97,16 @@ export class Stage {
     );
   }
 
-  /** Waits until this control is the one selected among its kind. */
+  /** Waits until this control is the one selected among its kind, and is drawn so where it is in view. */
   async selected(kind: string, name: string): Promise<void> {
     await this.#until(`"${name}" is not the selected ${kind}.`, ({ nodes }) => {
       const chosen = nodes.filter((node) => node.kind === kind && node.props?.["selected"]);
-      return chosen.length === 1 && chosen[0]?.name === name ? true : undefined;
+      if (chosen.length !== 1 || chosen[0]?.name !== name) return undefined;
+      const drawn = nodes
+        .filter((node) => node.kind === kind)
+        .flatMap((node) => node.parts.filter((part) => part.id === "entry" && part.selected));
+      const entry = chosen[0].parts.find((part) => part.id === "entry");
+      return entry === undefined || (entry.selected && drawn.length === 1) ? true : undefined;
     });
   }
 

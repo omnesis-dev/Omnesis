@@ -221,6 +221,11 @@ internal sealed class NavItemView : SidebarRowView<NavItemProps>
         dot.SetVisible(props.Attention == true && props.Count is null or 0);
         if (changes.Has(nameof(NavItemProps.Selected))) Select(props.Selected == true);
     }
+
+#if AUTOMATION
+    protected override IEnumerable<Shared.Automation.AutomationPart> Parts() =>
+        Automation.Geometry.Part(Row, "entry", null, Row.GetStateFlags().HasFlag(Gtk.StateFlags.Selected));
+#endif
 }
 
 internal sealed class NavSectionView : GtkView<NavSectionProps>

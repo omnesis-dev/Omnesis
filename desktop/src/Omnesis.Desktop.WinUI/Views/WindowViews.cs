@@ -269,7 +269,12 @@ internal sealed class SidebarView : WinView<SidebarProps>
         NavigationViewItem? selected = children.Children.OfType<NavSectionView>().Select(section => section.Selected).FirstOrDefault(item => item is not null)
             ?? children.Children.OfType<NavItemView>().FirstOrDefault(item => item.IsSelected)?.Item;
         if (IsFolded) selected = children.Children.OfType<NavItemView>().FirstOrDefault(item => item.IsSelected)?.Item;
-        if (!ReferenceEquals(Navigation.SelectedItem, selected)) Navigation.SelectedItem = selected;
+        if (ReferenceEquals(Navigation.SelectedItem, selected)) return;
+        // The pane marks no entry that a press may not select, even when asked to from here.
+        NavigationViewItem? before = Navigation.SelectedItem as NavigationViewItem;
+        if (selected is not null) selected.SelectsOnInvoked = true;
+        Navigation.SelectedItem = selected;
+        if (before is not null) before.SelectsOnInvoked = false;
     }
 
     private static void Sync(IList<object> shown, List<object> wanted)
@@ -303,7 +308,7 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
         };
     }
 
-    // The shared code says which entry is selected.
+    // The shared code says which entry is selected, so a press alone selects none.
     public NavigationViewItem Item { get; } = new() { SelectsOnInvoked = false };
 
     public override FrameworkElement Element => Item;
@@ -337,6 +342,10 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
         // On creation the parent arranges everything anyway.
         Ancestor<SidebarView>()?.SelectionChanged();
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Stage.Part(Item, "entry", null, Item.IsSelected);
+#endif
 }
 
 internal sealed class NavSectionView : WinView<NavSectionProps>
