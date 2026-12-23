@@ -8,7 +8,8 @@ import XCTest
 final class GatewayLiveE2EFindingTests: GatewayLiveE2ECase {
     func testADocumentNamesItsPeopleAndDates() async throws {
         let readiness = try await search.indexerReadiness()
-        XCTAssertEqual(readiness?.status, "ready")
+        // "disabled" is a host without the embedding model, where search answers by keyword.
+        XCTAssertTrue(["ready", "disabled"].contains(readiness?.status), readiness?.status ?? "no status")
         let jane = try await required(search.listPeople(query: "Jane Doe", limit: 1).first)
         let documents = try await search.getPersonDocuments(id: jane.id).map(\.id)
         let named = try await search.documentPeople(ids: documents)

@@ -38,7 +38,8 @@ class FindingThingsLiveE2ETest {
     @Test
     fun aDocumentNamesItsPeopleAndDates() = runBlocking<Unit> {
         val readiness = search.readiness()
-        assertEquals("ready", readiness.indexer?.status)
+        // "disabled" is a host without the embedding model, where search answers by keyword.
+        assertTrue(readiness.indexer?.status.orEmpty(), readiness.indexer?.status in setOf("ready", "disabled"))
         assertTrue(readiness.graphContextAvailable)
         val jane = search.people("Jane Doe", limit = 1).single()
         val documents = search.personDocuments(jane.id).map { it.id }
