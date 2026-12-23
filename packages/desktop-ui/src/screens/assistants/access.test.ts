@@ -56,6 +56,7 @@ describe("the assistants page", () => {
     access({ principals: [], levels: [] });
     await open();
     expect(ui.find("assistants-none")).toBeDefined();
+    expect(ui.find("assistant-connect")).toBeUndefined();
     expect(ui.get("access-level-create").props.style).not.toBe("suggested");
     await ui.act("assistant-connect-first");
     expect(ui.find("connect-assistant-chatgpt")).toBeDefined();
@@ -67,6 +68,7 @@ describe("the assistants page", () => {
     });
     await open();
     expect(ui.find("assistants-none")).toBeUndefined();
+    expect(ui.find("assistant-connect")).toBeDefined();
     access();
     await ui.act("try-again");
     expect(ui.find("connection-c1")).toBeDefined();

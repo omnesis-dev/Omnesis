@@ -25,6 +25,9 @@ import { termRows } from "./terms.js";
 import { WatchesScreen } from "./watches-page.js";
 import type { App } from "../../app/app.js";
 
+const isEmpty = ({ levels, connections }: Access): boolean =>
+  levels.length === 0 && connections.length === 0;
+
 /** Every access level with the assistants on it, and the way to connect another. */
 export class AssistantsScreen extends Screen implements ShowsRequests {
   readonly showsRequests = "assistants";
@@ -130,13 +133,15 @@ export class AssistantsScreen extends Screen implements ShowsRequests {
               symbol: "watch",
               onActivate: open(() => new WatchesScreen(app)),
             }),
-          ui.button({
-            name: "assistant-connect",
-            title: "Connect an Assistant…",
-            symbol: "add",
-            style: "suggested",
-            onActivate: open(() => new AssistantPickerScreen(app)),
-          }),
+          // A page without assistants asks for the first one itself.
+          !(access && isEmpty(access)) &&
+            ui.button({
+              name: "assistant-connect",
+              title: "Connect an Assistant…",
+              symbol: "add",
+              style: "suggested",
+              onActivate: open(() => new AssistantPickerScreen(app)),
+            }),
         ],
       },
       this.#trouble.render(),
@@ -162,7 +167,7 @@ export class AssistantsScreen extends Screen implements ShowsRequests {
       symbol: "add",
       onActivate: () => editLevel(this.app),
     });
-    if (access.levels.length === 0 && others.length === 0) {
+    if (isEmpty(access)) {
       return ui.empty(
         {
           name: "assistants-none",
