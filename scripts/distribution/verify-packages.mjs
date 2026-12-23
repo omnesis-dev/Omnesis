@@ -112,6 +112,8 @@ function check(kind) {
           gateway,
           "--collector-cli",
           collector,
+          "--npm-role",
+          gateway === cli ? "gateway" : "collector",
           "--version",
           version,
         ]);
