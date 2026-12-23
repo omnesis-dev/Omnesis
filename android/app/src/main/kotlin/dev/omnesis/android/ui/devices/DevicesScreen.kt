@@ -75,7 +75,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -144,7 +143,6 @@ fun DevicesScreen(
     val tokens by vm.tokens.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
     val careState by care.state.collectAsStateWithLifecycle()
-    val ownerActions by vm.ownerActions.collectAsStateWithLifecycle()
     val forget by vm.forget.collectAsStateWithLifecycle()
     var showApprovals by remember { mutableStateOf(false) }
     val approvalClient = vm.pairingApprovalClient()
@@ -237,6 +235,8 @@ fun DevicesScreen(
 @Composable
 internal fun PairDeviceHost(vm: DevicesViewModel) {
     val pair by vm.pair.collectAsStateWithLifecycle()
+    val ownerActions by vm.ownerActions.collectAsStateWithLifecycle()
+    val access by vm.access.collectAsStateWithLifecycle()
     pair?.let { state ->
         PairDeviceSheet(
             state = state,
@@ -244,7 +244,8 @@ internal fun PairDeviceHost(vm: DevicesViewModel) {
             onSelectAddress = vm::selectPairAddress,
             onDismiss = vm::closePair,
             repairTarget = state.repairTarget,
-            integrationAccess = integrationAccess,
+            // A new integration's level is chosen in the sheet itself, so nothing is opened from here.
+            integrationAccess = if (ownerActions) IntegrationAccess(access) else null,
         )
     }
 }

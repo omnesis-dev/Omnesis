@@ -138,7 +138,7 @@ class DevicesViewModel @Inject constructor(
         val levelName: String? = null,
     )
 
-    /** Whether the gateway takes the choice of an integration's access level from this phone. */
+    /** Whether the gateway takes the owner's decisions about sign-ins and access levels from this phone. */
     val ownerActions = session.ownerActionsAvailable
 
     /** The access levels an integration may be put on; null until they are read. */
@@ -182,9 +182,6 @@ class DevicesViewModel @Inject constructor(
             }
         }
     }
-
-    /** The gateway takes the owner's decisions about sign-ins from this phone. */
-    val ownerActions = session.ownerActionsAvailable
 
     fun pairingApprovalClient(): GatewayPairingApproving? = runCatching {
         val current = session.requireSession()
