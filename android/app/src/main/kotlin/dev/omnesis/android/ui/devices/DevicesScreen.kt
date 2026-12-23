@@ -125,7 +125,6 @@ fun DevicesScreen(
     val devices by vm.devices.collectAsStateWithLifecycle()
     val tokens by vm.tokens.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
-    val pair by vm.pair.collectAsStateWithLifecycle()
     val forget by vm.forget.collectAsStateWithLifecycle()
     var showApprovals by remember { mutableStateOf(false) }
     val approvalClient = vm.pairingApprovalClient()
@@ -177,6 +176,13 @@ fun DevicesScreen(
         )
     }
 
+    PairDeviceHost(vm)
+}
+
+/** The pair sheet, over whatever screen opened it on [vm]. */
+@Composable
+internal fun PairDeviceHost(vm: DevicesViewModel) {
+    val pair by vm.pair.collectAsStateWithLifecycle()
     pair?.let { state ->
         PairDeviceSheet(
             state = state,

@@ -109,6 +109,7 @@ import dev.omnesis.android.ui.sources.SourceDetailScreen
 import dev.omnesis.android.ui.sources.SourceRecentScreen
 import dev.omnesis.android.ui.sources.SourceSettingsScreen
 import dev.omnesis.android.ui.sources.SourcesScreen
+import dev.omnesis.android.ui.sources.add.AddSourceScreen
 import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.Instant
@@ -750,12 +751,25 @@ fun HomeScaffold(
                     onOpenDocument = { nav.navigate("document/${Uri.encode(it)}") },
                 )
             }
-            composable("sources") {
+            composable("sources") { entry ->
+                val hasChanged by entry.savedStateHandle.getStateFlow(SOURCES_CHANGED, false).collectAsStateWithLifecycle()
                 SourcesScreen(
                     connection = connection,
                     onOpenMenu = { openDrawer() },
                     onOpenSource = { nav.navigate("source/${Uri.encode(it)}") },
                     onOpenSettings = openSettings,
+                    onAddSource = { nav.navigate("sources/add") { launchSingleTop = true } },
+                    hasChanged = hasChanged,
+                    onChangeSeen = { entry.savedStateHandle[SOURCES_CHANGED] = false },
+                )
+            }
+            composable("sources/add") {
+                AddSourceScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenSettings = openSettings,
+                    onOpenSource = { nav.navigate("source/${Uri.encode(it)}") },
+                    onOpenPhoneSources = { nav.navigate(PHONE_SETUP_ROUTE) { launchSingleTop = true } },
+                    onChange = { nav.previousBackStackEntry?.savedStateHandle?.set(SOURCES_CHANGED, true) },
                 )
             }
             composable("people") {

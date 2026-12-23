@@ -267,7 +267,7 @@ private fun GroupSection(
  * and [problem], what is wrong with its unsaved value.
  */
 @Composable
-private fun SettingFieldRow(
+internal fun SettingFieldRow(
     field: SourceSettingField,
     current: SettingValue?,
     scope: String,

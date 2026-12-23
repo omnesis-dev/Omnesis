@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -45,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
@@ -81,6 +85,8 @@ import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.sources.add.SignInAgainHost
+import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
 
 @Composable
 fun SourceDetailScreen(
@@ -89,8 +95,11 @@ fun SourceDetailScreen(
     onOpenSettings: () -> Unit = {},
     onOpenSourceSettings: (String) -> Unit = {},
     vm: SourceDetailViewModel = hiltViewModel(),
+    signInAgain: SignInAgainViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val detail = (state as? Loadable.Content)?.value
+    LaunchedEffect(detail?.signIn != null) { if (detail?.signIn != null) signInAgain.loadOffers() }
     SourceDetailContent(
         state = state,
         onBack = onBack,
@@ -103,8 +112,15 @@ fun SourceDetailScreen(
         onResync = vm::resync,
         onRemove = vm::remove,
         onLoadDebug = vm::loadDebug,
+        onSignInAgain = detail?.signIn
+            ?.takeIf { detail.syncState in SIGN_IN_STATES || signInAgain.offers.any { it.id == detail.type && it.hasAuthFlow } }
+            ?.let { group -> { signInAgain.open(group, detail.signInNames, onChange = vm::load) } },
     )
+    SignInAgainHost(signInAgain)
 }
+
+/** The states a new sign-in settles, whatever the catalogue says. */
+private val SIGN_IN_STATES = setOf("needs-auth", "auth-expiring")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,6 +136,8 @@ fun SourceDetailContent(
     onResync: (ResyncMode) -> Unit = {},
     onRemove: () -> Unit = {},
     onLoadDebug: () -> Unit = {},
+    /** Null when the source does not run on a sign-in. */
+    onSignInAgain: (() -> Unit)? = null,
 ) {
     val c = OmTheme.colors
     val title = (state as? Loadable.Content)?.value?.label ?: "Source"
@@ -168,6 +186,7 @@ fun SourceDetailContent(
                 onResync = onResync,
                 onRemove = onRemove,
                 onLoadDebug = onLoadDebug,
+                onSignInAgain = onSignInAgain,
             )
         }
     }
@@ -185,6 +204,7 @@ private fun DetailBody(
     onResync: (ResyncMode) -> Unit,
     onRemove: () -> Unit,
     onLoadDebug: () -> Unit,
+    onSignInAgain: (() -> Unit)?,
 ) {
     val c = OmTheme.colors
     var showRemoveConfirm by remember { mutableStateOf(false) }
@@ -232,6 +252,7 @@ private fun DetailBody(
             onRemove = { showRemoveConfirm = true },
             onOpenRecent = onOpenRecent,
             onOpenSettings = onOpenSourceSettings,
+            onSignInAgain = onSignInAgain,
         )
 
         detail.actionError?.let { ErrorLabel(it) }
@@ -368,6 +389,7 @@ private fun ActionsSection(
     onRemove: () -> Unit,
     onOpenRecent: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onSignInAgain: (() -> Unit)? = null,
 ) {
     val c = OmTheme.colors
     // Gateway-internal sources have no sync engine, registration or host
@@ -396,6 +418,18 @@ private fun ActionsSection(
                 onClick = onTogglePause,
             )
             ActionDivider()
+            }
+            if (onSignInAgain != null) {
+                ActionRow(
+                    icon = Icons.Outlined.Key,
+                    label = stringResource(R.string.add_source_sign_in_again),
+                    labelColor = c.accent,
+                    iconColor = c.accent,
+                    showChevron = true,
+                    enabled = true,
+                    onClick = onSignInAgain,
+                )
+                ActionDivider()
             }
             if (settingsAvailable) {
                 ActionRow(

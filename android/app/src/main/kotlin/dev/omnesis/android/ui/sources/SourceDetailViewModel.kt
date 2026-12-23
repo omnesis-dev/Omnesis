@@ -24,6 +24,10 @@ import dev.omnesis.android.transport.resyncSteps
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.transport.ws.DeviceSocket.WsEvent
 import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.sources.add.AttentionNames
+import dev.omnesis.android.ui.sources.add.SignInAgainGroup
+import dev.omnesis.android.ui.sources.add.SourceAttention
+import dev.omnesis.android.ui.sources.add.listed
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -75,6 +79,10 @@ data class SourceDetailUi(
     val resyncBrainNote: Boolean = false,
     /** The gateway serves this source's settings, so the Settings action is offered. */
     val settingsAvailable: Boolean = false,
+    /** The sign-in the source runs on, when it runs on one. */
+    val signIn: SignInAgainGroup? = null,
+    /** How the sources and devices of [signIn] are called. */
+    val signInNames: AttentionNames = AttentionNames(),
 )
 
 data class SourceHostDeviceUi(
@@ -109,6 +117,8 @@ class SourceDetailViewModel @Inject constructor(
         val sync: SourceSyncStatus?,
         val index: IndexStats?,
         val deviceNames: Map<String, String>,
+        /** Read across every source, as one sign-in can feed several. */
+        val signIn: SignInAgainGroup? = null,
     )
 
     private val loads = SourceDetailLoads<SourceDetailUi>()
@@ -156,15 +166,17 @@ class SourceDetailViewModel @Inject constructor(
                     catalogReady.await()
 
                     val (registered, inner) = sources.await()
+                    val statuses = sync.await().associateBy { it.sourceId }
                     val (record, isInternal) = resolveRecord(registered, inner)
                         ?: throw SourceNoLongerAvailable()
 
                     Snapshot(
                         record = record,
                         isInternal = isInternal,
-                        sync = sync.await().firstOrNull { it.sourceId == sourceId },
+                        sync = statuses[sourceId],
                         index = index.await(),
                         deviceNames = devices.await().associate { it.id to it.name },
+                        signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses),
                     )
                 }
             }.fold(
@@ -240,6 +252,8 @@ class SourceDetailViewModel @Inject constructor(
                 snap.record.archived,
                 snap.record.hasSettings,
             ),
+            signIn = snap.signIn,
+            signInNames = AttentionNames(snap.signIn?.sourceIds.orEmpty().associateWith(catalog::label), snap.deviceNames),
         )
     }
 
@@ -322,12 +336,14 @@ class SourceDetailViewModel @Inject constructor(
                     val devices = async { runCatching { s.admin.devices() }.getOrDefault(emptyList()) }
                     val (registered, inner) = sources.await()
                     val (record, isInternal) = resolveRecord(registered, inner) ?: return@coroutineScope null
+                    val statuses = sync.await().associateBy { it.sourceId }
                     Snapshot(
                         record = record,
                         isInternal = isInternal,
-                        sync = sync.await().firstOrNull { it.sourceId == sourceId },
+                        sync = statuses[sourceId],
                         index = index.await(),
                         deviceNames = devices.await().associate { it.id to it.name },
+                        signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses),
                     )
                 }
             }.onSuccess { snap ->
