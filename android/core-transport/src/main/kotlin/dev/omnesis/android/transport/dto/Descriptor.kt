@@ -28,6 +28,12 @@ data class SerializedDescriptor(
     val attribution: SourceAttribution? = null,
     /** Whether the source is only offered while the gateway runs in experimental mode. */
     val experimental: Boolean = false,
+    /** The devices that can run this type. */
+    val devices: List<DescriptorDevice> = emptyList(),
+    /** The type's own one-time import of its full history. Null when it has none. */
+    val historyImport: HistoryImportSpec? = null,
+    /** Marks a type a companion collects, such as the browser extension. */
+    val setupGuide: String? = null,
 ) {
     @Serializable
     data class Provider(

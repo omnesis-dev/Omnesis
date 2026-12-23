@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.sources
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,12 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.PhonelinkErase
+import androidx.compose.material.icons.outlined.PhonelinkSetup
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Sync
@@ -48,11 +54,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
@@ -79,8 +89,10 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.dto.ResyncMode
+import dev.omnesis.android.transport.dto.SourceWatermark
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.common.gatewayActionError
 
 @Composable
 fun SourceDetailScreen(
@@ -88,9 +100,14 @@ fun SourceDetailScreen(
     onOpenRecent: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
     onOpenSourceSettings: (String) -> Unit = {},
+    onOpenPageCapture: (String) -> Unit = {},
     vm: SourceDetailViewModel = hiltViewModel(),
+    historyImport: HistoryImportViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val importPhase by historyImport.phase.collectAsStateWithLifecycle()
+    // An import still running when the screen comes back is shown again.
+    var importing by rememberSaveable { mutableStateOf(importPhase is HistoryImportPhase.Running) }
     SourceDetailContent(
         state = state,
         onBack = onBack,
@@ -103,7 +120,25 @@ fun SourceDetailScreen(
         onResync = vm::resync,
         onRemove = vm::remove,
         onLoadDebug = vm::loadDebug,
+        onChangeHost = vm::changeHost,
+        onImportHistory = {
+            historyImport.reset()
+            importing = true
+        },
+        onOpenPageCapture = { onOpenPageCapture(vm.sourceId) },
     )
+    val admin = (state as? Loadable.Content)?.value?.admin
+    val spec = admin?.historyImport
+    if (importing && spec != null) {
+        HistoryImportSheet(
+            spec = spec,
+            device = admin.members.firstOrNull()?.name ?: stringResource(R.string.source_admin_the_device),
+            phase = importPhase,
+            onStart = historyImport::start,
+            onCancelImport = historyImport::cancel,
+            onDismiss = { importing = false },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,7 +152,10 @@ fun SourceDetailContent(
     onOpenSourceSettings: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onTogglePause: () -> Unit = {},
-    onResync: (ResyncMode) -> Unit = {},
+    onResync: (ResyncMode, deviceId: String?) -> Unit = { _, _ -> },
+    onChangeHost: (HostChange, deviceId: String) -> Unit = { _, _ -> },
+    onImportHistory: () -> Unit = {},
+    onOpenPageCapture: () -> Unit = {},
     onRemove: () -> Unit = {},
     onLoadDebug: () -> Unit = {},
 ) {
@@ -166,6 +204,9 @@ fun SourceDetailContent(
                 onSyncNow = onSyncNow,
                 onTogglePause = onTogglePause,
                 onResync = onResync,
+                onChangeHost = onChangeHost,
+                onImportHistory = onImportHistory,
+                onOpenPageCapture = onOpenPageCapture,
                 onRemove = onRemove,
                 onLoadDebug = onLoadDebug,
             )
@@ -182,7 +223,10 @@ private fun DetailBody(
     onOpenSourceSettings: () -> Unit,
     onSyncNow: () -> Unit,
     onTogglePause: () -> Unit,
-    onResync: (ResyncMode) -> Unit,
+    onResync: (ResyncMode, deviceId: String?) -> Unit,
+    onChangeHost: (HostChange, deviceId: String) -> Unit,
+    onImportHistory: () -> Unit,
+    onOpenPageCapture: () -> Unit,
     onRemove: () -> Unit,
     onLoadDebug: () -> Unit,
 ) {
@@ -190,6 +234,7 @@ private fun DetailBody(
     var showRemoveConfirm by remember { mutableStateOf(false) }
     var showResyncConfirm by remember { mutableStateOf(false) }
     var showDebug by remember { mutableStateOf(false) }
+    var hostChange by remember { mutableStateOf<HostChange?>(null) }
     var noticesFor by remember { mutableStateOf<NoticeSheetKey?>(null) }
 
     Column(
@@ -221,6 +266,7 @@ private fun DetailBody(
         ActionsSection(
             paused = detail.paused,
             inFlight = detail.actionInFlight,
+            admin = detail.admin,
             isInternal = detail.isInternal,
             archived = detail.archived,
             resync = detail.resync,
@@ -232,9 +278,15 @@ private fun DetailBody(
             onRemove = { showRemoveConfirm = true },
             onOpenRecent = onOpenRecent,
             onOpenSettings = onOpenSourceSettings,
+            onChangeHost = { hostChange = it },
+            onImportHistory = onImportHistory,
+            onOpenPageCapture = onOpenPageCapture,
         )
 
         detail.actionError?.let { ErrorLabel(it) }
+        detail.note?.let {
+            Text(it.text(LocalContext.current.resources), fontSize = 13.sp, lineHeight = 18.sp, color = c.textSecondary)
+        }
 
         AboutSection(detail, onOpenDeviceNotices = { noticesFor = NoticeSheetKey.Device(it) })
     }
@@ -252,18 +304,29 @@ private fun DetailBody(
                 sourceName = detail.label,
                 offer = offer,
                 brainNote = detail.resyncBrainNote,
-                onConfirm = { mode -> showResyncConfirm = false; onResync(mode) },
+                onConfirm = { mode, deviceId -> showResyncConfirm = false; onResync(mode, deviceId) },
                 onDismiss = { showResyncConfirm = false },
+                members = ResyncMembers(detail.admin.members, detail.admin.memberModes),
             )
             ResyncOffer.WipeOnly -> ConfirmDialog(
                 title = ResyncCopy.WIPE_ONLY_TITLE,
                 body = ResyncCopy.WIPE_ONLY_BODY,
                 confirmLabel = ResyncCopy.WIPE_ONLY_CONFIRM,
-                onConfirm = { showResyncConfirm = false; onResync(ResyncMode.FROM_SCRATCH) },
+                onConfirm = { showResyncConfirm = false; onResync(ResyncMode.FROM_SCRATCH, null) },
                 onDismiss = { showResyncConfirm = false },
             )
             ResyncOffer.Unavailable -> Unit
         }
+    }
+    hostChange?.let { change ->
+        HostChangeSheet(
+            change = change,
+            label = detail.label,
+            sourceId = detail.sourceId,
+            admin = detail.admin,
+            onConfirm = { device -> hostChange = null; onChangeHost(change, device.id) },
+            onDismiss = { hostChange = null },
+        )
     }
     if (showDebug) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -272,7 +335,7 @@ private fun DetailBody(
             sheetState = sheetState,
             containerColor = c.bgPrimary,
         ) {
-            DebugSheetBody(detail.debug)
+            DebugSheetBody(detail.debug, detail.coverage)
         }
     }
     noticeSheetContent(detail, noticesFor)?.let { (title, notices) ->
@@ -357,6 +420,7 @@ private fun StatusSection(detail: SourceDetailUi, onOpenSourceNotices: () -> Uni
 private fun ActionsSection(
     paused: Boolean,
     inFlight: Boolean,
+    admin: SourceAdminUi,
     isInternal: Boolean = false,
     archived: Boolean = false,
     resync: ResyncOffer,
@@ -368,6 +432,9 @@ private fun ActionsSection(
     onRemove: () -> Unit,
     onOpenRecent: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onChangeHost: (HostChange) -> Unit,
+    onImportHistory: () -> Unit,
+    onOpenPageCapture: () -> Unit,
 ) {
     val c = OmTheme.colors
     // Gateway-internal sources have no sync engine, registration or host
@@ -376,16 +443,19 @@ private fun ActionsSection(
     Column {
         if (!isInternal) {
             if (!archived) {
-            ActionRow(
-                icon = Icons.Outlined.Sync,
-                label = if (inFlight) "Working…" else "Sync now",
-                labelColor = c.accent,
-                iconColor = c.accent,
-                showChevron = !inFlight,
-                enabled = !inFlight,
-                onClick = onSyncNow,
-            )
-            ActionDivider()
+            if (admin.canSync) {
+                val syncColor = if (paused) c.textMuted else c.accent
+                ActionRow(
+                    icon = Icons.Outlined.Sync,
+                    label = if (inFlight) "Working…" else "Sync now",
+                    labelColor = syncColor,
+                    iconColor = syncColor,
+                    showChevron = !inFlight && !paused,
+                    enabled = !inFlight && !paused,
+                    onClick = onSyncNow,
+                )
+                ActionDivider()
+            }
             ActionRow(
                 icon = if (paused) Icons.Outlined.PlayCircle else Icons.Outlined.PauseCircle,
                 label = if (paused) "Resume all devices" else "Pause all devices · keep data",
@@ -396,6 +466,19 @@ private fun ActionsSection(
                 onClick = onTogglePause,
             )
             ActionDivider()
+            }
+            // A source whose devices were all forgotten offers this only while some device can take it.
+            if (admin.sharesHosts && (!archived || admin.join.isNotEmpty())) {
+                AdminRow(Icons.Outlined.PhonelinkSetup, R.string.source_admin_join_menu, inFlight) { onChangeHost(HostChange.Join) }
+            }
+            if (!archived && admin.sharesHosts && admin.members.size > 1) {
+                AdminRow(Icons.Outlined.PhonelinkErase, R.string.source_admin_detach_menu, inFlight) { onChangeHost(HostChange.Detach) }
+            }
+            if (admin.move.isNotEmpty()) {
+                AdminRow(Icons.Outlined.SwapHoriz, R.string.source_admin_move_menu, inFlight) { onChangeHost(HostChange.Move) }
+            }
+            if (admin.capturesPages) {
+                AdminRow(Icons.Outlined.Public, R.string.source_admin_capture_menu, inFlight, onOpenPageCapture)
             }
             if (settingsAvailable) {
                 ActionRow(
@@ -433,6 +516,9 @@ private fun ActionsSection(
                 )
                 ActionDivider()
             }
+            if (admin.historyImport != null) {
+                AdminRow(Icons.Outlined.History, R.string.source_admin_import_menu, inFlight, onImportHistory)
+            }
             ActionRow(
                 icon = Icons.Outlined.Delete,
                 label = "Remove whole source",
@@ -455,6 +541,22 @@ private fun ActionsSection(
             onClick = onOpenRecent,
         )
     }
+}
+
+/** One of a source's device, import or capture actions, with the rule under it. */
+@Composable
+private fun AdminRow(icon: ImageVector, @StringRes label: Int, inFlight: Boolean, onClick: () -> Unit) {
+    val c = OmTheme.colors
+    ActionRow(
+        icon = icon,
+        label = stringResource(label),
+        labelColor = c.textPrimary,
+        iconColor = c.textPrimary,
+        showChevron = !inFlight,
+        enabled = !inFlight,
+        onClick = onClick,
+    )
+    ActionDivider()
 }
 
 @Composable
@@ -588,6 +690,17 @@ private fun HostDevices(devices: List<SourceHostDeviceUi>, onOpenNotices: (Strin
                         textAlign = TextAlign.End,
                     )
                 }
+                device.state?.let { state ->
+                    Text(
+                        memberStateLabel(LocalContext.current.resources, state, device.lastSyncAt),
+                        fontSize = 11.sp,
+                        color = when (state) {
+                            MemberState.NeedsSignIn, MemberState.Error -> c.danger
+                            MemberState.Syncing -> c.accent
+                            else -> c.textSecondary
+                        },
+                    )
+                }
             }
         }
     }
@@ -620,7 +733,7 @@ internal fun RemoveSourceDialog(label: String, onConfirm: () -> Unit, onDismiss:
 }
 
 @Composable
-private fun ConfirmDialog(
+internal fun ConfirmDialog(
     title: String,
     body: String,
     confirmLabel: String,
@@ -643,16 +756,18 @@ private fun ConfirmDialog(
 }
 
 @Composable
-private fun DebugSheetBody(debug: Loadable<String>?) {
+internal fun DebugSheetBody(debug: Loadable<String>?, coverage: Loadable<SourceWatermark?>? = null) {
     val c = OmTheme.colors
     Column(
         Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = OmSpacing.lg)
             .padding(bottom = OmSpacing.xl),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
         Text("Debug", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+        coverage?.let { Coverage(it) }
         when (debug) {
             null, Loadable.Loading -> LoadingRows(style = LoadingStyle.Detail, label = "Fetching debug info…")
             is Loadable.Error -> ErrorLabel(debug.throwable.message ?: "Couldn't fetch debug info.")
@@ -662,6 +777,34 @@ private fun DebugSheetBody(debug: Loadable<String>?) {
                 fontSize = 11.sp,
                 color = c.textPrimary,
             )
+        }
+    }
+}
+
+/** How far the source's data is known to reach. */
+@Composable
+private fun Coverage(coverage: Loadable<SourceWatermark?>) {
+    val c = OmTheme.colors
+    if (coverage == Loadable.Loading) return
+    SectionHeaderRule(stringResource(R.string.source_admin_coverage_title))
+    when (coverage) {
+        Loadable.Loading -> Unit
+        is Loadable.Error -> Text(
+            stringResource(R.string.source_admin_coverage_unavailable, gatewayActionError(coverage.throwable)),
+            fontSize = 13.sp,
+            color = c.textSecondary,
+        )
+        is Loadable.Content -> {
+            val mark = coverage.value
+            if (mark == null) {
+                Text(stringResource(R.string.source_admin_coverage_none), fontSize = 13.sp, color = c.textSecondary)
+                return
+            }
+            coverageGuarantee(mark)?.let { Text(stringResource(it), fontSize = 13.sp, lineHeight = 18.sp, color = c.textPrimary) }
+            mark.observedAt?.let { KV(stringResource(R.string.source_admin_coverage_observed), formatTimeAgo(it) ?: it) }
+            mark.semanticTimeThrough?.let { KV(stringResource(R.string.source_admin_coverage_through), formatTimeAgo(it) ?: it) }
+            mark.committedAt?.let { KV(stringResource(R.string.source_admin_coverage_updated), formatTimeAgo(it) ?: it) }
+            mark.detail?.takeIf(String::isNotBlank)?.let { Text(it, fontSize = 13.sp, color = c.textSecondary) }
         }
     }
 }

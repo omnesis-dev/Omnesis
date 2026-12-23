@@ -5,10 +5,11 @@ import Foundation
 
 /// Something the owner can do to a paired device from its row.
 public enum DeviceAction: String, CaseIterable, Sendable {
-    case repair, revoke, forget
+    case update, repair, revoke, forget
 
     public var title: String {
         switch self {
+        case .update: DeviceCareCopy.updateMenu
         case .repair: "Repair device"
         case .revoke: "Revoke device"
         case .forget: "Forget device"
@@ -17,13 +18,14 @@ public enum DeviceAction: String, CaseIterable, Sendable {
 
     public var symbol: String {
         switch self {
+        case .update: "arrow.down.circle"
         case .repair: "arrow.triangle.2.circlepath"
         case .revoke, .forget: "trash"
         }
     }
 
     public var destructive: Bool {
-        self != .repair
+        self == .revoke || self == .forget
     }
 }
 
@@ -42,13 +44,18 @@ public struct DeviceMenuItem: Equatable, Identifiable, Sendable {
 /// which order, is a change here alone.
 public enum DeviceActions {
     /// Non-portal devices can be repaired while offline. A paired device can be revoked;
-    /// a revoked device can be repaired or forgotten.
-    public static func menu(for device: DeviceRecord, isThis: Bool) -> [DeviceMenuItem] {
+    /// a revoked device can be repaired or forgotten. A device another program depends on
+    /// stays paired (`keptPaired`) until that program lets it go.
+    public static func menu(
+        for device: DeviceRecord, isThis: Bool, canUpdate: Bool = false, keptPaired: Bool = false
+    )
+        -> [DeviceMenuItem] {
         var items: [DeviceMenuItem] = []
+        if canUpdate { items.append(DeviceMenuItem(action: .update)) }
         if device.kind != "portal" {
             items.append(DeviceMenuItem(action: .repair, enabled: !isThis && device.online != true))
         }
-        items.append(DeviceMenuItem(action: device.isRevoked ? .forget : .revoke))
+        items.append(device.isRevoked ? DeviceMenuItem(action: .forget) : DeviceMenuItem(action: .revoke, enabled: !keptPaired))
         return items
     }
 }

@@ -989,10 +989,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           the full history on the phone. To recover older messages, import them once from a local
           phone backup. An import adds only the history actually present in the backup you provide —
           it is not a guaranteed universal lookback window. Run it with
-          <code>omnesis sources import-history &lt;sourceId&gt;</code>; imported messages merge into
-          the source by stable id, so re-running an import is safe and adds nothing already present,
-          and a message already captured by live sync is never overwritten by a sparser imported
-          copy.
+          <code>omnesis sources import-history &lt;sourceId&gt;</code>, or choose
+          <strong>Import full history</strong> in the source's menu in the portal or the phone apps.
+          The backup is read on the computer that runs the source, so a path you type in a phone app
+          is a path on that computer; the app names it. Imported messages merge into the source by
+          stable id, so re-running an import is safe and adds nothing already present, and a message
+          already captured by live sync is never overwritten by a sparser imported copy.
         </p>
         <ul>
           <li>
@@ -2747,7 +2749,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>Move</td>
                 <td>
                   <strong>+ Add source</strong> on the other machine, which offers
-                  <strong>Move</strong>, or<br />
+                  <strong>Move</strong>; <strong>Move to another device…</strong> in the source's
+                  menu in the phone apps; or<br />
                   <code>omnesis sources move &lt;id&gt; --device &lt;collector&gt;</code>.<br />
                   Hands a source to another collector. Indexed data stays; the old collector stops
                   syncing it, and the new one signs in with its own credentials if the source needs
@@ -2931,8 +2934,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         </p>
         <p>
           From the CLI, <code>omnesis sources join &lt;id&gt; --device &lt;device&gt;</code> adds a
-          member, and the portal's <strong>Join a device…</strong> action does the same. Each member
-          syncs with its own credentials, so if the source needs a sign-in, run
+          member, and <strong>Join a device…</strong> in the source's menu in the portal and the
+          phone apps does the same. Each member syncs with its own credentials, so if the source
+          needs a sign-in, run
           <code
             >omnesis sources reauth &lt;provider&gt;:&lt;account&gt; --device &lt;device&gt;</code
           >
@@ -2977,21 +2981,21 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         </p>
         <p>
           <code>omnesis sources detach &lt;id&gt; --device &lt;device&gt;</code>, or
-          <strong>Detach a device…</strong> in the portal, stops one member hosting the source
-          without removing it. What happens to the data depends on the mode, as in the table above,
-          so the CLI and the portal both say it before you confirm; pass <code>--yes</code> in
+          <strong>Detach a device…</strong> in the portal and the phone apps, stops one member
+          hosting the source without removing it. What happens to the data depends on the mode, as
+          in the table above, so each of them says it before you confirm; pass <code>--yes</code> in
           scripts. The last member cannot be detached — pause the source to keep its data, or remove
           it. On a phone, turning a source off in the app asks the gateway to detach that phone,
           with the same outcome.
         </p>
         <p>
           <code>omnesis sources resync &lt;id&gt; --device &lt;device&gt;</code>, or picking the
-          device in the portal's Resync dialog, re-syncs one member of a shared or per-device source
-          and leaves the others alone. In place, that member's sync progress starts over and nothing
-          is deleted. From scratch applies to a per-device source only: that member's data is
-          deleted and synced again. A member of a shared source is always resynced in place, because
-          the data is shared. Resync the whole source to rebuild it from scratch. If the selected
-          device leaves while the dialog is open, the portal cancels the request.
+          device in the Resync dialog of the portal or a phone app, re-syncs one member of a shared
+          or per-device source and leaves the others alone. In place, that member's sync progress
+          starts over and nothing is deleted. From scratch applies to a per-device source only: that
+          member's data is deleted and synced again. A member of a shared source is always resynced
+          in place, because the data is shared. Resync the whole source to rebuild it from scratch.
+          If the selected device leaves while the dialog is open, the portal cancels the request.
         </p>
         <p>
           If shared members disagree about whether an item was deleted — one reports it gone while

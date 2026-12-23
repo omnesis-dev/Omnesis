@@ -116,6 +116,7 @@ import dev.omnesis.android.ui.phonesetup.PhoneSetupScreen
 import dev.omnesis.android.ui.sources.SourceDetailScreen
 import dev.omnesis.android.ui.sources.SourceRecentScreen
 import dev.omnesis.android.ui.sources.SourceSettingsScreen
+import dev.omnesis.android.ui.sources.WebCaptureScreen
 import dev.omnesis.android.ui.sources.SourcesScreen
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -1233,7 +1234,14 @@ fun HomeScaffold(
                     onOpenRecent = { nav.navigate("source/${Uri.encode(it)}/recent") },
                     onOpenSettings = openSettings,
                     onOpenSourceSettings = { nav.navigate("source/${Uri.encode(it)}/settings") },
+                    onOpenPageCapture = { nav.navigate("source/${Uri.encode(it)}/capture") },
                 )
+            }
+            composable(
+                route = "source/{id}/capture",
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) {
+                WebCaptureScreen(onBack = { nav.popBackStack() }, onOpenSettings = openSettings)
             }
             composable(
                 route = "source/{id}/settings",

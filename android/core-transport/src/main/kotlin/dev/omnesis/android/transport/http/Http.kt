@@ -365,8 +365,8 @@ suspend fun GatewayHttp.delete(path: String, query: Map<String, String> = emptyM
 }
 
 /** DELETE with dynamic raw path segments encoded exactly once. */
-suspend fun GatewayHttp.deleteSegments(segments: List<String>) {
-    execute(newRequest(urlForSegments(segments)).delete().build())
+suspend fun GatewayHttp.deleteSegments(segments: List<String>, query: Map<String, String> = emptyMap()) {
+    execute(newRequest(urlForSegments(segments, query)).delete().build())
 }
 
 /** DELETE, decoding the response into [T]. */

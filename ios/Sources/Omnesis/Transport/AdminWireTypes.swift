@@ -90,6 +90,14 @@ public struct SourceRecord: Decodable, Hashable, Sendable, Identifiable {
     /// Whether the source has any setting its settings screen can show. Nil
     /// on a gateway that predates it, which leaves the screen offered.
     public let hasSettings: Bool?
+    /// The devices that can join the source now. Nil on a gateway that
+    /// predates the field.
+    public var joinCandidates: [String]?
+    /// Its data only arrives when a device sends it, so nothing can be asked
+    /// to sync it.
+    public var pushBased = false
+    /// The device whose turn it is on a source its devices take turns syncing.
+    public var leaseHolder: String?
 
     /// Whether `deviceId` contributes to this source, on gateways with and
     /// without membership.
@@ -145,6 +153,7 @@ public struct SourceRecord: Decodable, Hashable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, type, accountId, deviceId, config, enabled, createdAt, updatedAt
         case members, multiDeviceMode, resyncModes, dormantHosts, archived, archivedDevices, hasSettings
+        case joinCandidates, pushBased, leaseHolder
     }
 
     public init(from decoder: Decoder) throws {
@@ -164,6 +173,9 @@ public struct SourceRecord: Decodable, Hashable, Sendable, Identifiable {
         archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
         archivedDevices = try container.decodeIfPresent([ArchivedSourceDevice].self, forKey: .archivedDevices) ?? []
         hasSettings = try container.decodeIfPresent(Bool.self, forKey: .hasSettings)
+        joinCandidates = try container.decodeIfPresent([String].self, forKey: .joinCandidates)
+        pushBased = try container.decodeIfPresent(Bool.self, forKey: .pushBased) ?? false
+        leaseHolder = try container.decodeIfPresent(String.self, forKey: .leaseHolder)
     }
 }
 
@@ -226,6 +238,24 @@ public struct DeviceRecord: Decodable, Equatable, Sendable, Identifiable {
     public let enrollment: DeviceEnrollmentInfo?
     /// The access level an integration's questions are answered under; nil while it has none.
     public let accessLevelId: String?
+    /// The build the device last reported, and the gateway's verdict on it.
+    public var version: String?
+    public var versionState: String?
+    public var updateDisposition: DeviceUpdateDisposition?
+    /// Where the last update asked of the device stands, and the version it
+    /// was asked to reach.
+    public var updateState: String?
+    public var updateDetail: String?
+    public var desiredVersion: String?
+    /// Revoked while it still hosts sources, so they wait for it to be
+    /// repaired.
+    public var needsPairing: Bool?
+    public var pushTransport: String?
+    public var pushPlan: DevicePushPlan?
+    public var relayConsent: DeviceRelayConsent?
+    public var tlsTrust: DeviceTlsTrust?
+    public var agentAuthorization: DeviceAgentAuthorization?
+    public var revocationImpact: DeviceRevocationImpact?
 
     /// Whether the gateway has revoked this device's access.
     public var isRevoked: Bool {
@@ -298,6 +328,7 @@ public enum DeviceForgetData: String, CaseIterable, Hashable, Sendable {
 public struct DeviceCapabilities: Decodable, Equatable, Sendable {
     public let hostname: String?
     public let agentIntegration: AgentIntegrationCapability?
+    public var hostableSourceTypes: [String]?
 
     public init(
         hostname: String? = nil,
@@ -364,11 +395,37 @@ public struct TokenRecord: Decodable, Equatable, Sendable, Identifiable {
 public struct PendingPairing: Decodable, Equatable, Sendable {
     public let pairingCode: String
     public let expiresAt: Int64
+    /// Whether the browser extension can reach the gateway with the certificate
+    /// it serves. Only a browser's code carries it, and older gateways never do.
+    public let browserCertificate: BrowserCertificateVerdict?
 
-    public init(pairingCode: String, expiresAt: Int64) {
+    public init(pairingCode: String, expiresAt: Int64, browserCertificate: BrowserCertificateVerdict? = nil) {
         self.pairingCode = pairingCode
         self.expiresAt = expiresAt
+        self.browserCertificate = browserCertificate
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case pairingCode, expiresAt, browserCertificate
+    }
+
+    /// A verdict this build cannot read never costs the owner the code.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        pairingCode = try container.decode(String.self, forKey: .pairingCode)
+        expiresAt = try container.decode(Int64.self, forKey: .expiresAt)
+        browserCertificate = try? container.decodeIfPresent(BrowserCertificateVerdict.self, forKey: .browserCertificate)
+    }
+}
+
+/// The gateway's own words about its certificate, for the browser extension.
+/// A trusted certificate has neither title nor message.
+public struct BrowserCertificateVerdict: Decodable, Equatable, Sendable {
+    public var status: String?
+    public var title: String?
+    public var message: String?
+    public var remedy: String?
+    public var docsUrl: String?
 }
 
 /// One row of `/admin/sync/status`. Mirrors `DisplaySyncStatus` in
@@ -596,6 +653,18 @@ public struct SerializedDescriptor: Decodable, Equatable, Sendable, Identifiable
     /// Experimental source, advertised only when the operator opted in.
     /// Nil on a gateway that predates the field.
     public let experimental: Bool?
+    /// The devices that can run this type.
+    public var devices: [Device]?
+    /// The type's own one-time import of its full history. Nil when it has
+    /// none.
+    public var historyImport: HistoryImportSpec?
+    /// Marks a type a companion collects, such as the browser extension.
+    public var setupGuide: String?
+
+    public struct Device: Decodable, Equatable, Sendable {
+        public let id: String
+    }
+
     public struct Provider: Decodable, Equatable, Sendable {
         public let id: String
         public let name: String
@@ -620,5 +689,8 @@ public struct SerializedDescriptor: Decodable, Equatable, Sendable, Identifiable
         case unitName
         case icon
         case experimental
+        case devices
+        case historyImport
+        case setupGuide
     }
 }

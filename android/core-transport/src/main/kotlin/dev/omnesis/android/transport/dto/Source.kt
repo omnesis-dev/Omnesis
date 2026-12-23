@@ -34,6 +34,12 @@ data class SourceRecord(
     val archivedDevices: List<ArchivedSourceDevice> = emptyList(),
     /** Whether the source has any setting its settings screen can show. Null on a gateway that predates it. */
     val hasSettings: Boolean? = null,
+    /** The devices that can join the source now. Null on a gateway that predates the field. */
+    val joinCandidates: List<String>? = null,
+    /** Its data only arrives when a device sends it, so nothing can be asked to sync it. */
+    val pushBased: Boolean = false,
+    /** The device whose turn it is on a source its devices take turns syncing. */
+    val leaseHolder: String? = null,
 ) {
     /** Whether [deviceId] contributes to this source, on gateways with and without membership. */
     fun hosts(deviceId: String): Boolean = !archived && (deviceId == this.deviceId || deviceId in members)
@@ -85,6 +91,10 @@ enum class ResyncMode(val wire: String) {
 /** Request body for `POST /admin/sources/:id/resync` — a [ResyncMode.wire] value. */
 @Serializable
 data class SourceResyncBody(val mode: String)
+
+/** A resync of the part of a shared source one device sends. */
+@Serializable
+data class SourceMemberResyncBody(val mode: String, val deviceId: String)
 
 /** Request body for `POST /admin/sources/:id/members` — the device joining the source. */
 @Serializable

@@ -30,6 +30,7 @@ struct DeviceCard: View {
     /// Set where the owner may choose an integration's access level from this phone; called once it changed.
     var onAccessLevelChanged: (() async -> Void)?
     private let previewAccess: AccessOverview?
+    var care = DeviceCardCare()
 
     @State private var expanded: Bool
 
@@ -46,6 +47,7 @@ struct DeviceCard: View {
         mutationsDisabled: Bool = false,
         onAccessLevelChanged: (() async -> Void)? = nil,
         previewAccess: AccessOverview? = nil,
+        care: DeviceCardCare = DeviceCardCare(),
         startExpanded: Bool = false
     ) {
         self.device = device
@@ -60,6 +62,7 @@ struct DeviceCard: View {
         self.mutationsDisabled = mutationsDisabled
         self.onAccessLevelChanged = onAccessLevelChanged
         self.previewAccess = previewAccess
+        self.care = care
         self._expanded = State(initialValue: startExpanded)
     }
 
@@ -68,6 +71,10 @@ struct DeviceCard: View {
             header
             if let enrollment = device.enrollment {
                 DeviceJoinRow(enrollment: enrollment)
+                    .padding(.top, Theme.Spacing.sm)
+            }
+            if !device.notices.isEmpty {
+                DeviceNoticesView(notices: device.notices, expanded: expanded, care: care)
                     .padding(.top, Theme.Spacing.sm)
             }
             if let failure {
@@ -156,6 +163,12 @@ struct DeviceCard: View {
                                 .foregroundStyle(Theme.textMuted)
                                 .lineLimit(1)
                         }
+                        if !device.isRevoked, let version = device.version, !version.isEmpty {
+                            Text("· \(version)")
+                                .scaledFont(size: 11)
+                                .foregroundStyle(Theme.textMuted)
+                                .fixedSize()
+                        }
                     }
                     statusLabel
                 }
@@ -184,7 +197,9 @@ struct DeviceCard: View {
     /// Every action on the device, from the one list `DeviceActions.menu` gives.
     private var deviceActionsMenu: some View {
         Menu {
-            ForEach(DeviceActions.menu(for: device, isThis: isThis)) { item in
+            ForEach(DeviceActions.menu(
+                for: device, isThis: isThis, canUpdate: care.canUpdate, keptPaired: care.managedReason != nil
+            )) { item in
                 Button(role: item.action.destructive ? .destructive : nil) {
                     perform(item.action)
                 } label: {
@@ -204,6 +219,7 @@ struct DeviceCard: View {
 
     private func perform(_ action: DeviceAction) {
         switch action {
+        case .update: care.onUpdate()
         case .repair: onRepairDevice()
         case .revoke: onRevokeDevice()
         case .forget: onForgetDevice()
@@ -270,6 +286,21 @@ struct DeviceCard: View {
                !device.isRevoked || device.accessLevelId != nil {
                 IntegrationLevelRow(device: device, previewOverview: previewAccess, changed: onAccessLevelChanged)
             }
+            if !device.isRevoked, device.versionState == "behind" {
+                note(DeviceCareCopy.versionBehind)
+            }
+            if let reason = care.managedReason {
+                note(reason)
+            }
+            if let health = care.health {
+                DeviceHealthSection(entry: health, asking: care.asking || mutationsDisabled, onRun: care.onRunHealth)
+                    .padding(.top, Theme.Spacing.xs)
+            }
+            if device.isPhone {
+                DeviceNotificationsSection(device: device, onWithdraw: care.onWithdrawRelay)
+                    .disabled(mutationsDisabled)
+                    .padding(.vertical, Theme.Spacing.xs)
+            }
             if let tokens {
                 if tokens.isEmpty {
                     Text("No tokens")
@@ -283,7 +314,7 @@ struct DeviceCard: View {
                     ForEach(tokens) { token in
                         TokenRow(
                             token: token,
-                            onRevoke: mutationsDisabled ? nil : { onRevokeToken(token.id) }
+                            onRevoke: mutationsDisabled || care.managedReason != nil ? nil : { onRevokeToken(token.id) }
                         )
                     }
                 }
@@ -294,6 +325,13 @@ struct DeviceCard: View {
                 LoadingSkeleton(style: .compact, count: 2, label: "Loading tokens…")
             }
         }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .scaledFont(size: 12)
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Where a new credential comes from. A revoked device cannot be issued

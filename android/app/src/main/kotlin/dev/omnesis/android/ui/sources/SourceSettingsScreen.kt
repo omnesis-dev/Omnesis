@@ -411,7 +411,7 @@ private fun SettingInput(
 }
 
 @Composable
-private fun ChoiceDropdown(
+internal fun ChoiceDropdown(
     selected: String,
     choices: List<Pair<String, String>>,
     enabled: Boolean,
