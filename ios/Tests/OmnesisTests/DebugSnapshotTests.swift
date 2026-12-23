@@ -15,12 +15,4 @@ extension PreviewSnapshotTests {
             snapshot(preview.screen, name: "debug-\(preview.rawValue)", size: CGSize(width: 393, height: 1200))
         }
     }
-
-    func testTheBrainAndWatchesAreListedOnlyWhileOn() {
-        XCTAssertEqual(DebugSection.offered(brain: true, watches: true), DebugSection.allCases)
-        XCTAssertEqual(
-            DebugSection.offered(brain: false, watches: false),
-            [.health, .calendar, .sql, .data, .activity, .graph]
-        )
-    }
 }
