@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 @testable import Omnesis
+#if canImport(SwiftUI)
+import SwiftUI
+#endif
 import XCTest
 
 /// What one connection's page, its agent host and an integration's code show and offer.
