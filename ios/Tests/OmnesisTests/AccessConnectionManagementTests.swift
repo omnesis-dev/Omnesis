@@ -69,6 +69,15 @@ final class AccessConnectionManagementTests: XCTestCase {
         XCTAssertNil(detail(overview())?.levelLeftUnused(hostUses: ["level-1": 1]))
     }
 
+    #if canImport(SwiftUI) && canImport(UIKit)
+    /// The level stays unless the owner asks for it to go.
+    func testRemovingKeepsTheLevelByDefault() throws {
+        let sheet = try AccessRemoveConnectionSheet(connection: XCTUnwrap(detail(overview())), level: overview().levels[0]) { _ in }
+        let deletesLevel = Mirror(reflecting: sheet).children.first { $0.label == "_deletesLevel" }?.value as? State<Bool>
+        XCTAssertEqual(try XCTUnwrap(deletesLevel).wrappedValue, false)
+    }
+    #endif
+
     func testAConnectionOnNoListedLevelIsStillListed() {
         XCTAssertTrue(accessUnlistedConnections(overview(), nowMillis: 100).isEmpty)
         XCTAssertEqual(accessUnlistedConnections(overview(levelId: nil), nowMillis: 100).map(\.id), ["p1"])

@@ -180,19 +180,6 @@ public final class PrivacyClient: Sendable {
         try await resolveSubscriptionApproval(id: id, decision: "deny")
     }
 
-    public func getSubscription(id: String) async throws -> PrivacySubscriptionDetail {
-        let path = "/admin/privacy/subscriptions/\(percentEncode(id))"
-        let (data, _) = try await dispatch(method: "GET", path: path, body: nil)
-        return try decodeOrThrow(PrivacySubscriptionEnvelope.self, from: data).subscription
-    }
-
-    @discardableResult
-    public func revokeSubscription(id: String) async throws -> PrivacySubscriptionDetail {
-        let path = "/admin/privacy/subscriptions/\(percentEncode(id))/revoke"
-        let (data, _) = try await dispatch(method: "POST", path: path, body: nil)
-        return try decodeOrThrow(PrivacySubscriptionEnvelope.self, from: data).subscription
-    }
-
     public func listSubscriptionFirings(
         subscriptionId: String,
         limit: Int = 50,

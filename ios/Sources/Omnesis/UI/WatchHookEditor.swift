@@ -11,6 +11,9 @@ struct WatchHookEditor: View {
     let app: String
     let hook: WatchHook?
     let askConnections: [WatchAskConnection]
+    /// Whether the gateway takes a new address from this app. One that does not still lets the watch go back to
+    /// the app that asked.
+    let takesNewHook: Bool
     let busy: Bool
     let failure: String?
     let onSave: (WatchHookDestination) -> Void
@@ -28,6 +31,7 @@ struct WatchHookEditor: View {
         app: String,
         hook: WatchHook?,
         askConnections: [WatchAskConnection],
+        takesNewHook: Bool = true,
         busy: Bool,
         failure: String?,
         initialChoice: WatchDestinationChoice? = nil,
@@ -38,12 +42,13 @@ struct WatchHookEditor: View {
         self.app = app
         self.hook = hook
         self.askConnections = askConnections
+        self.takesNewHook = takesNewHook
         self.busy = busy
         self.failure = failure
         self.onSave = onSave
         self.onUseApp = onUseApp
         self.onCancel = onCancel
-        _choice = State(initialValue: initialChoice ?? WatchDestinationChoice(hook))
+        _choice = State(initialValue: initialChoice ?? (takesNewHook ? WatchDestinationChoice(hook) : .app))
         _url = State(initialValue: hook?.url ?? "")
         _askGrantId = State(initialValue: askConnections.first { $0.grantId == hook?.askGrantId }?.grantId)
     }
@@ -68,7 +73,7 @@ struct WatchHookEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(WatchDestinationChoice.allCases) { option in
+                    ForEach(takesNewHook ? WatchDestinationChoice.allCases : [.app]) { option in
                         Button { choice = option } label: { choiceRow(option) }
                             .accessibilityAddTraits(choice == option ? .isSelected : [])
                     }

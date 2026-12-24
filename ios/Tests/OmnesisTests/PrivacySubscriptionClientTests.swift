@@ -9,15 +9,6 @@ import XCTest
 /// gateway did not fully describe, and the reconciliation that keeps a lost
 /// response from repeating a POST.
 final class PrivacySubscriptionClientTests: PrivacyClientTestCase {
-    func testOnlyNonterminalSubscriptionsCanBeRevoked() {
-        XCTAssertTrue(canRevokePrivacySubscription("pending_approval"))
-        XCTAssertTrue(canRevokePrivacySubscription("active"))
-        XCTAssertTrue(canRevokePrivacySubscription("paused"))
-        XCTAssertFalse(canRevokePrivacySubscription("denied"))
-        XCTAssertFalse(canRevokePrivacySubscription("revoked"))
-        XCTAssertFalse(canRevokePrivacySubscription("expired"))
-    }
-
     /// A gateway that predates cursor paging omits both keys. The page still
     /// has to describe itself, or the list renders as if there were more.
     func testSubscriptionApprovalPageDefaultsLegacyPagingMetadata() async throws {
@@ -280,76 +271,25 @@ final class PrivacySubscriptionClientTests: PrivacyClientTestCase {
         XCTAssertEqual(latest?.status, "pending")
     }
 
-    func testLostRevokeResponseReconcilesTerminalStateWithoutRepeatingPost() async throws {
-        var postCount = 0
-        var getCount = 0
-        let outcome = try await revokeSubscriptionAndReconcile(
-            revoke: {
-                postCount += 1
-                throw URLError(.networkConnectionLost)
-            },
-            reload: {
-                getCount += 1
-                return self.subscriptionDetail(status: "revoked")
-            }
-        )
-
-        XCTAssertEqual(postCount, 1)
-        XCTAssertEqual(getCount, 1)
-        guard case .reconciled(let detail) = outcome else {
-            return XCTFail("expected reconciled revoke")
-        }
-        XCTAssertEqual(detail.status, "revoked")
-    }
-
-    func testNonTerminalRevokeReconciliationPreservesOriginalFailure() async throws {
-        let actionError = URLError(.networkConnectionLost)
-        let outcome = try await revokeSubscriptionAndReconcile(
-            revoke: { throw actionError },
-            reload: { self.subscriptionDetail(status: "active") }
-        )
-
-        guard case .failed(let error, let latest) = outcome else {
-            return XCTFail("expected original revoke failure")
-        }
-        XCTAssertEqual((error as? URLError)?.code, actionError.code)
-        XCTAssertEqual(latest?.status, "active")
-    }
-
     func testSubscriptionMutationsUseDistinctTrustedRoutes() async throws {
         let session = MockSession()
         session.responder = { [weak self] request in
-            let body = request.url?.path.hasSuffix("/revoke") == true
-                ? """
-                {"subscription":{"id":"subscription-example","workflowHandle":"workflow-example",
-                "integration":{"displayName":"OpenClaw","source":"token"},"status":"revoked",
-                "interpretedCondition":{"summary":"A fictional update requests a decision",
-                "pushDetail":"existence"},"revisionId":"revision-example","revision":1,
-                "createdAt":100,"updatedAt":200,"expiresAt":300,"revokedAt":200,
-                "firingCount":0,"lastFiredAt":null,
-                "condition":{"kind":"natural-language","description":"A fictional condition"},
-                "reaction":{"kind":"agent-workflow","instruction":"Prepare an invented checklist."},
-                "categories":["documents"],"policyRevision":"policy-example"}}
-                """
-                : "{}"
-            return self!.response(request, body: body)
+            self!.response(request, body: "{}")
         }
         let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
 
         try await client.approveSubscription(id: "approval/example")
         try await client.denySubscription(id: "approval/example")
-        try await client.revokeSubscription(id: "subscription/example")
 
         XCTAssertEqual(
             try session.requests.map { try XCTUnwrap($0.url).absoluteString },
             [
                 "http://gateway.example:7600/admin/privacy/subscription-approvals/approval%2Fexample/resolve",
                 "http://gateway.example:7600/admin/privacy/subscription-approvals/approval%2Fexample/resolve",
-                "http://gateway.example:7600/admin/privacy/subscriptions/subscription%2Fexample/revoke",
             ]
         )
         XCTAssertEqual(
-            session.requests.prefix(2).compactMap(\.httpBody).compactMap {
+            session.requests.compactMap(\.httpBody).compactMap {
                 try? JSONDecoder().decode([String: String].self, from: $0)["decision"]
             },
             ["approve", "deny"]
@@ -388,34 +328,6 @@ final class PrivacySubscriptionClientTests: PrivacyClientTestCase {
             createdAt: 100,
             expiresAt: 200,
             resolvedAt: status == "pending" ? nil : 150,
-            condition: PrivacySubscriptionCondition(
-                description: "A fictional project update requests a decision."
-            ),
-            reaction: PrivacySubscriptionReaction(
-                instruction: "Prepare an invented checklist."
-            ),
-            categories: ["documents"],
-            policyRevision: "policy-example"
-        )
-    }
-
-    private func subscriptionDetail(status: String) -> PrivacySubscriptionDetail {
-        PrivacySubscriptionDetail(
-            id: "subscription-example",
-            workflowHandle: "workflow-example",
-            integration: PrivacyExternalAgent(displayName: "OpenClaw", source: .token),
-            status: status,
-            interpretedCondition: PrivacyInterpretedCondition(
-                summary: "A fictional project update requests a decision."
-            ),
-            revisionId: "revision-example",
-            revision: 1,
-            createdAt: 100,
-            updatedAt: 200,
-            expiresAt: 300,
-            revokedAt: status == "revoked" ? 200 : nil,
-            firingCount: 0,
-            lastFiredAt: nil,
             condition: PrivacySubscriptionCondition(
                 description: "A fictional project update requests a decision."
             ),

@@ -3146,8 +3146,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     onRetry: {},
                     disclosure: PreviewMocks.watchDisclosure,
                     disclosed: true,
-                    egress: PreviewMocks.subscriptionFirings,
-                    onRevoke: {}
+                    egress: PreviewMocks.subscriptionFirings
                 )
                 .navigationTitle("invoice-due")
                 .navigationBarTitleDisplayMode(.inline)
@@ -3171,8 +3170,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     loadError: nil,
                     onRetry: {},
                     disclosure: PreviewMocks.watchDisclosureUnapproved,
-                    disclosed: true,
-                    onRevoke: {}
+                    disclosed: true
                 )
                 .navigationTitle("invoice-due")
                 .navigationBarTitleDisplayMode(.inline)
@@ -3197,8 +3195,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     onRetry: {},
                     disclosure: PreviewMocks.watchDisclosureRevoked,
                     disclosed: true,
-                    egress: PreviewMocks.subscriptionFirings,
-                    onRevoke: {}
+                    egress: PreviewMocks.subscriptionFirings
                 )
                 .navigationTitle("invoice-due")
                 .navigationBarTitleDisplayMode(.inline)
@@ -9845,11 +9842,11 @@ final class PreviewSnapshotTests: XCTestCase {
 
     // MARK: - Main menu drawer
 
-    /// Privacy is an ungated row, and carries the count of decisions waiting
-    /// on the owner so a held answer is not found only by going looking.
-    func testMainMenuDrawerPrivacyBadge() {
+    /// The first row counts what waits for the owner's approval, so a held
+    /// answer is not found only by going looking.
+    func testMainMenuDrawerApprovalsWaiting() {
         let store = AppStore.preview(
-            privacyPendingCount: 2,
+            pendingDecisions: PreviewMocks.pendingDecisions,
             agentPreview: PreviewMocks.agentConversationsRich
         )
         let view = ZStack(alignment: .leading) {
@@ -9861,7 +9858,7 @@ final class PreviewSnapshotTests: XCTestCase {
             )
             .frame(width: MenuReveal.menuWidth(forContainerWidth: 393), alignment: .leading)
         }
-        snapshot(view.environment(store), name: "99a-main-menu-drawer-privacy-badge")
+        snapshot(view.environment(store), name: "99a-main-menu-drawer-approvals")
     }
 
     // MARK: - Quick capture ("Tell Omnesis")
