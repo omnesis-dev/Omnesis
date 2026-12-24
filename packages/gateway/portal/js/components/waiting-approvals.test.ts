@@ -49,13 +49,13 @@ async function strip(waiting: Waiting, route: Record<string, unknown> = { view: 
 
 test("nothing waiting: no strip and nothing announced", async () => {
   expect(await strip({})).toBeNull();
-  expect(host.querySelector('[role="status"]')?.textContent).toBe("");
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("");
 });
 
 test("one kind is one line that opens it, and is announced", async () => {
   const shown = await strip({ devices: ["a"] });
   expect(shown?.text).toBe("A device is waiting for your approval to pair to this gateway.");
-  expect(host.querySelector('[role="status"]')?.textContent).toBe(shown?.text);
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(shown?.text);
   expect(shown?.review.textContent?.trim()).toBe("Review");
   await act(async () => shown?.review.click());
   expect(router.navigate).toHaveBeenCalledExactlyOnceWith("/portal/settings/devices?request=a");

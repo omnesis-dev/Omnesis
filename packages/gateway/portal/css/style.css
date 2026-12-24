@@ -20719,8 +20719,8 @@ a.approval-link-source:hover .approval-link-source-title { text-decoration: unde
 @media (min-width: 601px) { .relay-step-up-sheet { align-items: center; } }
 /* The waiting strip above every page. It is part of the page flow, so it never covers content. */
 /* The landing page bleeds over the page padding; below a strip or notice it starts under it
-   instead. An empty announcement region is hidden and does not count. */
-.app-main > :not(:empty) ~ .agent-page-hero { margin-top: 0; }
+   instead. An announcement only a screen reader hears takes no room and does not count. */
+.app-main > :not(:empty, .sr-only) ~ .agent-page-hero { margin-top: 0; }
 .cloud-pairing-login { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
 .cloud-pairing-login h2 { font-size: 1.1rem; }
 .cloud-pairing-login .btn-secondary { margin-top: 10px; }

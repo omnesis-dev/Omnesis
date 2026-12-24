@@ -34,7 +34,7 @@ export function WaitingApprovals({ attention, route }) {
     waitingKinds(attention).filter((item) => !isShown(item, route, attention.watches.watchId)),
   );
   return html`
-    <p class="sr-only" role="status">${waiting?.text ?? ""}</p>
+    <p class="sr-only" aria-live="polite">${waiting?.text ?? ""}</p>
     ${elsewhere && html`<${WaitingStrip}
       className="approvals-strip"
       label=${t("shell.nav.approvals")}
