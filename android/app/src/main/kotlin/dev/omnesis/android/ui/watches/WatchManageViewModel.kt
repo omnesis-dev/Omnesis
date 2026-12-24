@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 
 /** What the owner can do on a watch's page. */
 enum class WatchAction {
-    PAUSE, RESUME, RESTAMP, REMOVE, PURGE, TEST_ROUTE, SAVE_HOOK, ROTATE_HOOK, TEST_HOOK, REMOVE_HOOK;
+    PAUSE, RESUME, RESTAMP, REMOVE, TEST_ROUTE, SAVE_HOOK, ROTATE_HOOK, TEST_HOOK, REMOVE_HOOK;
 
     /** Whether the page's Delivery screen says how this one went, rather than the page itself. */
     val aboutDelivery: Boolean get() = this >= TEST_ROUTE
@@ -73,6 +73,13 @@ data class WatchManageUi(
      */
     val canEditHook: Boolean = false,
 ) {
+    /**
+     * Whether the owner can choose where firings go: among every destination, or, on a gateway that takes no hook from
+     * the app, back to the app that asked. A task the agent proposed is answered on the watch's page instead.
+     */
+    val canChangeDestination: Boolean
+        get() = hook != null && (canEditHook || hook.hook != null) && hook.hook?.awaitingOwner != true
+
     /** The secret is never printed. */
     override fun toString(): String = "WatchManageUi(busy=$busy, result=$result, removed=$removed)"
 }
@@ -117,11 +124,6 @@ class WatchManageViewModel @Inject constructor(
             if (client.list().any { it.id == watchId }) throw missing
         }
         state.update { it.copy(removed = true) }
-        WatchActionResult.Done(action)
-    }
-
-    fun purge(subscriptionId: String) = run(WatchAction.PURGE) { action ->
-        session.requireSession().watches.purgeRecord(subscriptionId)
         WatchActionResult.Done(action)
     }
 
@@ -221,7 +223,6 @@ private fun watchFailureFallback(action: WatchAction): Int = when (action) {
     WatchAction.RESUME -> R.string.watch_failed_resume
     WatchAction.RESTAMP -> R.string.watch_failed_resume
     WatchAction.REMOVE -> R.string.watch_failed_remove
-    WatchAction.PURGE -> R.string.watch_failed_purge
     WatchAction.TEST_ROUTE, WatchAction.TEST_HOOK -> R.string.watch_failed_test
     WatchAction.SAVE_HOOK -> R.string.watch_failed_hook_save
     WatchAction.ROTATE_HOOK -> R.string.watch_failed_hook_rotate

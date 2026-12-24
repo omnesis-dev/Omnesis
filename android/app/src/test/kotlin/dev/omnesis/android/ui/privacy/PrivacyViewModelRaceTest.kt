@@ -16,7 +16,6 @@ import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalsEnvelope
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.PrivacySubscriptionCondition
-import dev.omnesis.android.transport.dto.PrivacySubscriptionDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionIntegrationDevice
 import dev.omnesis.android.transport.dto.PrivacySubscriptionReaction
 import dev.omnesis.android.transport.dto.PrivacySubscriptionWorkflow
@@ -38,16 +37,6 @@ class PrivacyViewModelRaceTest {
         assertFalse(privacyApprovalIsTerminal(""))
         assertFalse(privacyApprovalIsTerminal("future-status"))
         assertFalse(privacyApprovalIsTerminal(null))
-    }
-
-    @Test
-    fun onlyNonterminalSubscriptionsCanBeRevoked() {
-        assertTrue(canRevokePrivacySubscription("pending_approval"))
-        assertTrue(canRevokePrivacySubscription("active"))
-        assertTrue(canRevokePrivacySubscription("paused"))
-        assertFalse(canRevokePrivacySubscription("denied"))
-        assertFalse(canRevokePrivacySubscription("revoked"))
-        assertFalse(canRevokePrivacySubscription("expired"))
     }
 
     @Test
@@ -129,41 +118,6 @@ class PrivacyViewModelRaceTest {
         outcome as PrivacySubscriptionResolutionOutcome.Failed
         assertEquals(transportFailure, outcome.error)
         assertEquals("pending", outcome.latest?.status)
-    }
-
-    @Test
-    fun lostRevokeResponseReconcilesTerminalStateWithoutSubmittingAgain() = runTest {
-        var submitCount = 0
-        var reloadCount = 0
-
-        val outcome = revokeSubscriptionAndReconcile(
-            revoke = {
-                submitCount += 1
-                throw IllegalStateException("fictional response loss")
-            },
-            reload = {
-                reloadCount += 1
-                subscriptionDetail("revoked")
-            },
-        )
-
-        assertEquals(1, submitCount)
-        assertEquals(1, reloadCount)
-        assertTrue(outcome is PrivacySubscriptionRevokeOutcome.Reconciled)
-    }
-
-    @Test
-    fun nonTerminalRevokeReconciliationPreservesOriginalFailure() = runTest {
-        val actionFailure = IllegalStateException("fictional response loss")
-        val outcome = revokeSubscriptionAndReconcile(
-            revoke = { throw actionFailure },
-            reload = { subscriptionDetail("active") },
-        )
-
-        assertTrue(outcome is PrivacySubscriptionRevokeOutcome.Failed)
-        outcome as PrivacySubscriptionRevokeOutcome.Failed
-        assertEquals(actionFailure, outcome.error)
-        assertEquals("active", outcome.latest?.status)
     }
 
     @Test
@@ -516,12 +470,5 @@ class PrivacyViewModelRaceTest {
         ),
         categories = listOf("documents"),
         policyRevision = "policy-example",
-    )
-
-    private fun subscriptionDetail(status: String) = PrivacySubscriptionDetail(
-        id = "subscription-example",
-        workflowHandle = "workflow-example",
-        integration = PrivacyExternalAgentIdentity(displayName = "OpenClaw", source = "token"),
-        status = status,
     )
 }

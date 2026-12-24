@@ -4,9 +4,10 @@
 package dev.omnesis.android.ui.privacy
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.PrivacyExchangeApproval
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
@@ -49,11 +50,11 @@ class PrivacyAccessibilityTest {
     }
 
     /**
-     * The count lives on the menu row that leads to the decisions, so the badge is where a
-     * screen reader must be told what the number means.
+     * The menu row that leads to the decisions is one node to a screen reader: what waits, then
+     * how many. Audit, where the past decisions are, carries no number.
      */
     @Test
-    fun thePrivacyMenuBadgeSaysWhatItCounts() {
+    fun theApprovalsRowIsReadWithItsNumber() {
         compose.setContent {
             OmnesisTheme(darkTheme = false) {
                 MainMenuDrawer(
@@ -65,15 +66,13 @@ class PrivacyAccessibilityTest {
                     onResumeConversation = {},
                     onDeleteConversation = {},
                     onOpenSettings = {},
-                    privacyPendingCount = 2,
+                    waitingApprovals = 2,
                 )
             }
         }
 
-        // The row is one merged node to a screen reader, so the phrase is asserted on the
-        // merged tree and the numeral it replaces must not survive beside it.
-        compose.onNodeWithContentDescription("2 decisions waiting for you").assertExists()
-        compose.onNodeWithText("2").assertDoesNotExist()
+        compose.onNodeWithTag("menu.approvals").assertTextEquals("Approvals waiting", "2")
+        compose.onNodeWithTag("menu.audit").assertTextEquals("Audit")
     }
 
     @Test

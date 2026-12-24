@@ -396,33 +396,30 @@ class ScreensScreenshotTest {
         )
     }
 
-    /**
-     * Decisions waiting: Privacy carries a count pill, the way Briefs carries its unread
-     * count. This is the state that makes the row worth glancing at.
-     */
+    /** Something waits for the owner: the row that counts it comes first. */
     @Test
-    fun main_menu_drawer_privacy_pending_light() =
-        capture("main_menu_drawer_privacy_pending_light", dark = false) {
+    fun main_menu_drawer_approvals_light() =
+        capture("main_menu_drawer_approvals_light", dark = false) {
             MainMenuDrawer(
                 currentRoute = "agent",
                 conversations = sampleConversations,
                 conversationsLoading = false,
                 onNewConversation = {}, onNavigate = {}, onResumeConversation = {},
                 onDeleteConversation = {}, onOpenSettings = {},
-                privacyPendingCount = 2,
+                waitingApprovals = 2,
             )
         }
 
     @Test
-    fun main_menu_drawer_privacy_pending_dark() =
-        capture("main_menu_drawer_privacy_pending_dark", dark = true) {
+    fun main_menu_drawer_approvals_dark() =
+        capture("main_menu_drawer_approvals_dark", dark = true) {
             MainMenuDrawer(
-                currentRoute = "privacy",
+                currentRoute = "approvals",
                 conversations = sampleConversations,
                 conversationsLoading = false,
                 onNewConversation = {}, onNavigate = {}, onResumeConversation = {},
                 onDeleteConversation = {}, onOpenSettings = {},
-                privacyPendingCount = 12,
+                waitingApprovals = 12,
             )
         }
 

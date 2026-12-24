@@ -92,8 +92,6 @@ import dev.omnesis.android.transport.dto.PrivacyReviewerHealth
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalEnvelope
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalsEnvelope
-import dev.omnesis.android.transport.dto.PrivacySubscriptionDetail
-import dev.omnesis.android.transport.dto.PrivacySubscriptionEnvelope
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiringPage
 import dev.omnesis.android.transport.dto.RecentModelsResponse
 import dev.omnesis.android.transport.dto.SerializedDescriptor
@@ -745,16 +743,6 @@ class AdminClient(internal val http: GatewayHttp) : GatewayPairingApproving, Clo
             SubscriptionApprovalDecisionBody("deny"),
         )
     }
-
-    suspend fun privacySubscription(id: String): PrivacySubscriptionDetail =
-        http.getPrivateJson<PrivacySubscriptionEnvelope>(
-            listOf("admin", "privacy", "subscriptions", id),
-        ).subscription
-
-    suspend fun revokePrivacySubscription(id: String): PrivacySubscriptionDetail =
-        http.postEmptySegments<PrivacySubscriptionEnvelope>(
-            listOf("admin", "privacy", "subscriptions", id, "revoke"),
-        ).subscription
 
     suspend fun privacySubscriptionFirings(
         subscriptionId: String,

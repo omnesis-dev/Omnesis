@@ -13,6 +13,8 @@ import dev.omnesis.android.setup.flow.PhoneSetupEntry
 import dev.omnesis.android.ui.phonesetup.PHONE_SETUP_ENTRY_ARGUMENT
 import dev.omnesis.android.ui.phonesetup.PHONE_SETUP_STEP_ARGUMENT
 
+/** Everything waiting for the owner's decision, one row per kind. */
+internal const val APPROVALS_ROUTE = "approvals"
 internal const val SETTINGS_ROUTE = "settings"
 internal const val LAB_ROUTE = "lab"
 internal const val MODELS_ROUTE = "models"
