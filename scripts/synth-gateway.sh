@@ -27,6 +27,8 @@ export OMNESIS_TELEMETRY=off
 #   OMNESIS_GATEWAY_PORT (default: 27600)
 #   OMNESIS_SYNTH_UNIVERSE (default: default)
 #   OMNESIS_SYNTH_READY_TIMEOUT (default: shared gateway boot budget)
+#   OMNESIS_SYNTH_COLLECTOR_TIMEOUT (default: shared gateway boot budget) — how
+#                               long a running collector may take to register
 #   OMNESIS_DEV_REAL_SOURCES=1  boot the collector WITHOUT synthetic mode and
 #                               WITHOUT seeding any universe, so the operator
 #                               adds real sources via the portal. Used by
@@ -41,6 +43,7 @@ URL="https://localhost:${PORT}"
 GATEWAY_PID="${CONFIG_DIR}/gateway.pid"
 GATEWAY_EXIT="${CONFIG_DIR}/gateway.exit"
 COLLECTOR_PID="${CONFIG_DIR}/collector.pid"
+COLLECTOR_EXIT="${CONFIG_DIR}/collector.exit"
 TOKEN_FILE="${CONFIG_DIR}/token"
 CA_CERT="${CONFIG_DIR}/tls/cert.pem"
 UNIVERSE="${OMNESIS_SYNTH_UNIVERSE:-default}"
@@ -67,6 +70,12 @@ source "${ROOT}/scripts/lib/test_instance"
 READY_TIMEOUT="${OMNESIS_SYNTH_READY_TIMEOUT:-$(gateway_boot_budget_seconds)}"
 # How much of the gateway log a failed boot prints.
 GATEWAY_LOG_TAIL_LINES=200
+# The collector is the same kind of cold tsx start as the gateway, so a running
+# collector gets the same allowance to register. One that has exited fails the
+# wait at once instead.
+COLLECTOR_TIMEOUT="${OMNESIS_SYNTH_COLLECTOR_TIMEOUT:-$(gateway_boot_budget_seconds)}"
+# How much of each collector log a failed registration prints.
+COLLECTOR_LOG_TAIL_LINES=60
 
 # kill_pid_tree: group TERM→KILL with confirmation — a bare `kill` on the
 # recorded wrapper PID leaves the node process underneath alive (see the lib).
@@ -164,6 +173,77 @@ report_gateway_not_ready() {
     echo "  (the gateway log is empty)" >&2
   fi
   echo "The gateway is NOT serving; refusing to start the collector." >&2
+}
+
+# The id of the first collector device the gateway lists, or empty.
+collector_device_id() {
+  curl -sk -H "Authorization: Bearer ${TOKEN}" "${URL}/admin/devices" 2>/dev/null \
+    | python3 -c "import sys,json; d=json.load(sys.stdin); ids=[x['id'] for x in d.get('items',[]) if x.get('kind')=='collector']; sys.stdout.write(ids[0] if ids else '')" 2>/dev/null \
+    || true
+}
+
+# Wait until the gateway lists a collector device and set DEVICE_ID to it. The
+# wait lasts while the collector process this script started is still running,
+# up to COLLECTOR_TIMEOUT; once that process has exited it fails at once, since
+# nothing else will register. Without a recorded collector (`seed` against an
+# instance started some other way) the timeout alone bounds it.
+wait_for_collector_device() {
+  case "${COLLECTOR_TIMEOUT}" in
+    '' | *[!0-9]* | 0)
+      echo "OMNESIS_SYNTH_COLLECTOR_TIMEOUT must be a positive integer (got: ${COLLECTOR_TIMEOUT})." >&2
+      exit 2
+      ;;
+  esac
+  local started=${SECONDS} deadline=$((SECONDS + COLLECTOR_TIMEOUT)) pid="" exited=0
+  [[ -s "${COLLECTOR_PID}" ]] && pid="$(cat "${COLLECTOR_PID}")"
+  DEVICE_ID=""
+  while :; do
+    DEVICE_ID="$(collector_device_id)"
+    [[ -n "${DEVICE_ID}" ]] && break
+    if [[ -n "${pid}" ]] && ! kill -0 "${pid}" 2>/dev/null; then
+      # It may have registered just before exiting; ask once more.
+      DEVICE_ID="$(collector_device_id)"
+      [[ -n "${DEVICE_ID}" ]] && break
+      exited=1
+      break
+    fi
+    (( SECONDS < deadline )) || break
+    sleep 1
+  done
+  if [[ -z "${DEVICE_ID}" ]]; then
+    report_collector_not_registered "$((SECONDS - started))" "${pid}" "${exited}"
+    exit 1
+  fi
+  echo "Collector registered (device ${DEVICE_ID}) after $((SECONDS - started))s."
+}
+
+# Say why no collector registered: whether its process is still running or how
+# it exited, and the end of both of its logs. Everything goes to stderr, which
+# is what a CI job keeps.
+report_collector_not_registered() {
+  local waited="$1" pid="$2" exited="$3" status i log
+  if [[ "${exited}" == "1" ]]; then
+    for ((i = 0; i < 20; i++)); do
+      [[ -s "${COLLECTOR_EXIT}" ]] && break
+      sleep 0.1
+    done
+    status="$(cat "${COLLECTOR_EXIT}" 2>/dev/null || true)"
+    echo "SYNTH_COLLECTOR_NOT_REGISTERED: the collector exited (pid ${pid}) with status ${status:-unknown} after ${waited}s without registering." >&2
+  elif [[ -n "${pid}" ]]; then
+    echo "SYNTH_COLLECTOR_NOT_REGISTERED: the collector is still running (pid ${pid}) but did not register within ${COLLECTOR_TIMEOUT}s." >&2
+  else
+    echo "SYNTH_COLLECTOR_NOT_REGISTERED: no collector device registered within ${COLLECTOR_TIMEOUT}s, and this script recorded no collector process (${COLLECTOR_PID})." >&2
+  fi
+  echo "  config dir: ${CONFIG_DIR}" >&2
+  for log in "${CONFIG_DIR}/logs/collector.stdout.log" "${CONFIG_DIR}/logs/collector.log"; do
+    if [[ -s "${log}" ]]; then
+      echo "── last ${COLLECTOR_LOG_TAIL_LINES} lines of ${log##*/} ──" >&2
+      tail -n "${COLLECTOR_LOG_TAIL_LINES}" "${log}" >&2 || true
+      echo "── end of ${log##*/} ──" >&2
+    else
+      echo "  (${log} is missing or empty)" >&2
+    fi
+  done
 }
 
 # The external-agent requests that drive this universe's privacy cassettes, or
@@ -326,13 +406,28 @@ start() {
       # real hostname. Matches the universe's John Smith persona.
       export OMNESIS_COLLECTOR_HOSTNAME="${OMNESIS_COLLECTOR_HOSTNAME:-Johns-MacBook-Pro}"
     fi
-    nohup npx tsx packages/collector/src/main.ts \
-      >"${CONFIG_DIR}/logs/collector.stdout.log" 2>&1 </dev/null &
-    echo $! >"${COLLECTOR_PID}"
+    # As for the gateway, a parent stays behind to record the exit status. A
+    # PID file left by an earlier collector must not stand in for this one.
+    rm -f "${COLLECTOR_PID}" "${COLLECTOR_EXIT}"
+    (
+      nohup npx tsx packages/collector/src/main.ts \
+        >"${CONFIG_DIR}/logs/collector.stdout.log" 2>&1 </dev/null &
+      collector_pid=$!
+      echo "${collector_pid}" >"${COLLECTOR_PID}"
+      status=0
+      wait "${collector_pid}" || status=$?
+      echo "${status}" >"${COLLECTOR_EXIT}"
+    ) </dev/null >/dev/null 2>&1 &
   )
 
-  # Wait for collector to connect.
-  sleep 8
+  # The PID file is written by the background parent; give it a moment so the
+  # registration wait below knows which process to watch.
+  local i
+  for ((i = 0; i < 50; i++)); do
+    [[ -s "${COLLECTOR_PID}" ]] && break
+    sleep 0.1
+  done
+  wait_for_collector_device
 
   if [[ "${seed}" == "1" ]]; then
     seed_sources
@@ -365,23 +460,9 @@ seed_sources() {
   fi
 
   TOKEN="$(read_instance_token "${CONFIG_DIR}")"
-  # The collector registers as a device asynchronously after boot; under load
-  # (e.g. a concurrent app build during demo recording) that can take longer
-  # than the initial settle wait. Poll /admin/devices until a collector device
-  # appears rather than querying once and dying on an empty list — and if it
-  # never shows, fail loud with a pointer to the collector log (the usual
-  # cause is the collector process having crashed on startup).
-  DEVICE_ID=""
-  for _ in $(seq 1 40); do
-    DEVICE_ID=$(curl -sk -H "Authorization: Bearer ${TOKEN}" "${URL}/admin/devices" \
-      | python3 -c "import sys,json; d=json.load(sys.stdin); ids=[x['id'] for x in d.get('items',[]) if x.get('kind')=='collector']; sys.stdout.write(ids[0] if ids else '')" 2>/dev/null)
-    [[ -n "${DEVICE_ID}" ]] && break
-    sleep 1
-  done
-  if [[ -z "${DEVICE_ID}" ]]; then
-    echo "No collector device registered after boot — the collector likely failed to start; see ${CONFIG_DIR}/logs/collector.stdout.log" >&2
-    exit 1
-  fi
+  # The collector registers as a device asynchronously after boot; a fresh
+  # `start` has already waited for it.
+  [[ -n "${DEVICE_ID:-}" ]] || wait_for_collector_device
 
   # Read (descriptorId, accountId) pairs out of universe.json:sources[]. Each
   # entry expands to one source per accountId so multi-account universes
