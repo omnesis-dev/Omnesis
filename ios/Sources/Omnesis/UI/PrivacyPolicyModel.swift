@@ -109,7 +109,7 @@ final class PrivacyPolicyModel {
     func edit(_ text: String) {
         guard let document else { return }
         let next = PrivacyPolicyDraft(text: text, baseRevision: draft?.baseRevision ?? document.revision)
-        setDraft(text == document.policy ? nil : next)
+        setDraft(text.isIdentical(to: document.policy) ? nil : next)
     }
 
     func discardDraft() {
@@ -260,7 +260,7 @@ final class PrivacyPolicyModel {
     }
 
     private func dropSettledDraft() {
-        if let document, draft?.text == document.policy { setDraft(nil) }
+        if let document, draft?.text.isIdentical(to: document.policy) == true { setDraft(nil) }
     }
 
     private func setDraft(_ next: PrivacyPolicyDraft?) {

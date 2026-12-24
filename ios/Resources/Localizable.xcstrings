@@ -14559,6 +14559,64 @@
         }
       }
     },
+    "Allow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlauben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许"
+          }
+        }
+      }
+    },
     "Allow access": {
       "localizations": {
         "de": {
@@ -16937,6 +16995,122 @@
         }
       }
     },
+    "Answers that contain passwords, codes or keys will be blocked, and you won’t be able to approve them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antworten mit Passwörtern, Codes oder Schlüsseln werden blockiert, und Sie können sie nicht genehmigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las respuestas que contengan contraseñas, códigos o claves se bloquearán y no podrás aprobarlas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les réponses contenant des mots de passe, des codes ou des clés seront bloquées, et vous ne pourrez pas les approuver."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le risposte che contengono password, codici o chiavi verranno bloccate e non potrai approvarle."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワード、コード、鍵を含む回答はブロックされ、承認できなくなります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비밀번호, 코드, 키가 담긴 답변은 차단되며 승인할 수 없게 됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respostas que contêm senhas, códigos ou chaves serão bloqueadas, e você não poderá aprová-las."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответы с паролями, кодами или ключами будут блокироваться, и одобрить их будет нельзя."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含密码、验证码或密钥的回答将被阻止，你将无法批准。"
+          }
+        }
+      }
+    },
+    "Answers that contain passwords, codes or keys will wait for your approval each time, instead of being blocked.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antworten mit Passwörtern, Codes oder Schlüsseln warten künftig jedes Mal auf Ihre Genehmigung, statt blockiert zu werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las respuestas que contengan contraseñas, códigos o claves esperarán tu aprobación cada vez, en lugar de bloquearse."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les réponses contenant des mots de passe, des codes ou des clés attendront chaque fois votre approbation au lieu d’être bloquées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le risposte che contengono password, codici o chiavi attenderanno ogni volta la tua approvazione, invece di essere bloccate."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワード、コード、鍵を含む回答は、ブロックされず、毎回承認を待つようになります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비밀번호, 코드, 키가 담긴 답변은 차단되지 않고 매번 승인을 기다리게 됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respostas que contêm senhas, códigos ou chaves passarão a aguardar sua aprovação a cada vez, em vez de serem bloqueadas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответы с паролями, кодами или ключами будут каждый раз ждать вашего одобрения, а не блокироваться."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含密码、验证码或密钥的回答将每次等待你的批准，而不是被阻止。"
+          }
+        }
+      }
+    },
     "Any agent the host says acts for %@ gets this level unless it is named. Name an agent with No access to keep it out.": {
       "localizations": {
         "de": {
@@ -17571,6 +17745,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "审批钩子已开启。"
+          }
+        }
+      }
+    },
+    "Approval required": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genehmigung erforderlich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requiere aprobación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approbation requise"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approvazione richiesta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承認が必要"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "승인 필요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requer aprovação"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется одобрение"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要批准"
           }
         }
       }
@@ -18387,6 +18619,64 @@
         }
       }
     },
+    "Ask every time": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jedes Mal fragen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preguntar siempre"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demander à chaque fois"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi ogni volta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "毎回確認する"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "매번 묻기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar sempre"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спрашивать каждый раз"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次都询问"
+          }
+        }
+      }
+    },
     "Ask me first": {
       "localizations": {
         "de": {
@@ -18557,6 +18847,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用获准的数据源向 Omnesis agent 提问。"
+          }
+        }
+      }
+    },
+    "Ask you about passwords, codes and keys?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Passwörtern, Codes und Schlüsseln nachfragen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Preguntarte por contraseñas, códigos y claves?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous demander pour les mots de passe, codes et clés ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiederti per password, codici e chiavi?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワード、コード、鍵について確認しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비밀번호, 코드, 키에 대해 물어볼까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar a você sobre senhas, códigos e chaves?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спрашивать о паролях, кодах и ключах?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遇到密码、验证码和密钥时询问你？"
           }
         }
       }
@@ -20239,6 +20587,122 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部阻止"
+          }
+        }
+      }
+    },
+    "Block passwords, codes and keys?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passwörter, Codes und Schlüssel blockieren?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Bloquear contraseñas, códigos y claves?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquer les mots de passe, codes et clés ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloccare password, codici e chiavi?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワード、コード、鍵をブロックしますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비밀번호, 코드, 키를 차단할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear senhas, códigos e chaves?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Блокировать пароли, коды и ключи?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻止密码、验证码和密钥？"
+          }
+        }
+      }
+    },
+    "Block them": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blockieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocca"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブロックする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "차단"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Блокировать"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻止"
           }
         }
       }
@@ -36541,6 +37005,122 @@
         }
       }
     },
+    "Edit as text": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als Text bearbeiten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar como texto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier en texte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica come testo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テキストとして編集"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "텍스트로 편집"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar como texto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменить как текст"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以文本编辑"
+          }
+        }
+      }
+    },
+    "Edit by section": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Abschnitt bearbeiten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar por secciones"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier par section"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica per sezione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セクションごとに編集"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "섹션별로 편집"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar por seção"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменить по разделам"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按部分编辑"
+          }
+        }
+      }
+    },
     "Edit host…": {
       "localizations": {
         "de": {
@@ -39151,6 +39731,122 @@
         }
       }
     },
+    "Exact details, quotes and files.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genaue Angaben, Zitate und Dateien."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detalles exactos, citas y archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détails exacts, citations et fichiers."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dettagli esatti, citazioni e file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正確な詳細、引用、ファイル。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정확한 세부 정보, 인용문, 파일."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detalhes exatos, citações e arquivos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Точные данные, цитаты и файлы."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准确细节、引文和文件。"
+          }
+        }
+      }
+    },
+    "Exact or original": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genau oder im Original"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exacto u original"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact ou original"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esatto o originale"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正確な情報または原文"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정확한 내용 또는 원본"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exato ou original"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Точно или в оригинале"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准确内容或原文"
+          }
+        }
+      }
+    },
     "Exclude %@": {
       "localizations": {
         "de": {
@@ -39379,6 +40075,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "排除的网站"
+          }
+        }
+      }
+    },
+    "Existence": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorhandensein"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existence"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esistenza"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有無"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "존재 여부"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existência"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Наличие"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否存在"
           }
         }
       }
@@ -48373,6 +49127,64 @@
         }
       }
     },
+    "Introduction": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einleitung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introducción"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduction"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduzione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "はじめに"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "소개"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introdução"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введение"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引言"
+          }
+        }
+      }
+    },
     "Invalid value": {
       "localizations": {
         "de": {
@@ -54637,6 +55449,64 @@
         }
       }
     },
+    "Make them agree": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angleichen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacer que coincidan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les accorder"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rendile coerenti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一致させる"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일치시키기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer coincidir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Привести в соответствие"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使其一致"
+          }
+        }
+      }
+    },
     "Making the QR code…": {
       "localizations": {
         "de": {
@@ -56319,6 +57189,64 @@
         }
       }
     },
+    "More text": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiterer Text"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más texto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suite du texte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altro testo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "続きの文章"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추가 내용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais texto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остальной текст"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他文字"
+          }
+        }
+      }
+    },
     "Morning brief": {
       "localizations": {
         "de": {
@@ -57881,6 +58809,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "网络优先级"
+          }
+        }
+      }
+    },
+    "Never released, and you aren’t asked.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird nie herausgegeben, und Sie werden nicht gefragt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se entrega nunca y no se te pregunta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jamais transmis, et rien ne vous est demandé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non viene mai fornito e non ti viene chiesto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提供せず、確認もしません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "절대 제공하지 않으며 묻지도 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nunca é liberado, e você não é consultado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Никогда не передаётся, и вас не спрашивают."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "绝不提供，也不会询问你。"
           }
         }
       }
@@ -66817,6 +67803,122 @@
         }
       }
     },
+    "Omnesis can’t change the written rules by itself here. Edit the policy as text.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis kann die schriftlichen Regeln hier nicht selbst ändern. Bearbeiten Sie die Richtlinie als Text."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis no puede cambiar aquí las reglas escritas por sí mismo. Edita la política como texto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis ne peut pas modifier lui-même les règles écrites ici. Modifiez la règle en texte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui Omnesis non può modificare da solo le regole scritte. Modifica la policy come testo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここでは文章のルールを自動で変更できません。ポリシーをテキストとして編集してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기서는 글로 쓴 규칙을 자동으로 바꿀 수 없습니다. 정책을 텍스트로 편집하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis não consegue alterar sozinho as regras escritas aqui. Edite a política como texto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь Omnesis не может сам изменить правила в тексте. Измените политику как текст."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 无法在此自行更改文字规则。请以文本编辑策略。"
+          }
+        }
+      }
+    },
+    "Omnesis can’t show this policy section by section, so it is edited as text.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis kann diese Richtlinie nicht nach Abschnitten anzeigen, daher wird sie als Text bearbeitet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis no puede mostrar esta política por secciones, así que se edita como texto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis ne peut pas afficher cette règle section par section ; elle se modifie donc en texte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis non può mostrare questa policy per sezioni, quindi si modifica come testo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このポリシーはセクションごとに表示できないため、テキストとして編集します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 정책은 섹션별로 표시할 수 없어 텍스트로 편집합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis não consegue mostrar esta política por seções, por isso ela é editada como texto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis не может показать эту политику по разделам, поэтому она редактируется как текст."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 无法按部分显示此策略，因此以文本编辑。"
+          }
+        }
+      }
+    },
     "Omnesis can’t tell whether %@ records match this filter, so they stay hidden.": {
       "localizations": {
         "de": {
@@ -67339,6 +68441,64 @@
         }
       }
     },
+    "Omnesis looks for the exact line that starts with “Credential release”. If you change or remove it, answers that contain passwords, codes or keys are blocked, and you can’t approve them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis sucht nach der genauen Zeile, die mit „Credential release“ beginnt. Wenn Sie sie ändern oder entfernen, werden Antworten mit Passwörtern, Codes oder Schlüsseln blockiert, und Sie können sie nicht genehmigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis busca la línea exacta que empieza por «Credential release». Si la cambias o la quitas, las respuestas que contengan contraseñas, códigos o claves se bloquean y no puedes aprobarlas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis recherche la ligne exacte qui commence par « Credential release ». Si vous la modifiez ou la supprimez, les réponses contenant des mots de passe, des codes ou des clés sont bloquées, et vous ne pouvez pas les approuver."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis cerca la riga esatta che inizia con “Credential release”. Se la modifichi o la rimuovi, le risposte che contengono password, codici o chiavi vengono bloccate e non puoi approvarle."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisは「Credential release」で始まる決まった一文を探します。変更または削除すると、パスワード、コード、鍵を含む回答はブロックされ、承認できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis는 “Credential release”로 시작하는 정확한 문장을 찾습니다. 이 문장을 바꾸거나 지우면 비밀번호, 코드, 키가 담긴 답변은 차단되며 승인할 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis procura a linha exata que começa com “Credential release”. Se você alterá-la ou removê-la, respostas que contêm senhas, códigos ou chaves são bloqueadas, e você não pode aprová-las."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis ищет точную строку, которая начинается со слов «Credential release». Если её изменить или удалить, ответы с паролями, кодами или ключами блокируются, и одобрить их нельзя."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 会查找以“Credential release”开头的那一行原文。如果更改或删除它，包含密码、验证码或密钥的回答将被阻止，你也无法批准。"
+          }
+        }
+      }
+    },
     "Omnesis merged them. You can undo it.": {
       "localizations": {
         "de": {
@@ -67625,6 +68785,122 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omnesis 将其理解为"
+          }
+        }
+      }
+    },
+    "Omnesis recognizes passwords, codes and keys itself. Every answer that contains one is blocked, and you can’t approve it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis erkennt Passwörter, Codes und Schlüssel selbst. Jede Antwort, die so etwas enthält, wird blockiert und kann nicht genehmigt werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis reconoce por sí mismo contraseñas, códigos y claves. Toda respuesta que contenga alguno se bloquea y no puedes aprobarla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis reconnaît lui-même les mots de passe, les codes et les clés. Toute réponse qui en contient est bloquée, et vous ne pouvez pas l’approuver."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis riconosce da solo password, codici e chiavi. Ogni risposta che ne contiene viene bloccata e non puoi approvarla."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisはパスワード、コード、鍵を自動で見分けます。それらを含む回答はすべてブロックされ、承認もできません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis는 비밀번호, 코드, 키를 스스로 알아봅니다. 이런 내용이 담긴 답변은 모두 차단되며 승인할 수도 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis reconhece sozinho senhas, códigos e chaves. Toda resposta que contém algum deles é bloqueada, e você não pode aprová-la."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis сам распознаёт пароли, коды и ключи. Каждый ответ, где они есть, блокируется, и одобрить его нельзя."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 会自行识别密码、验证码和密钥。凡包含这些内容的回答都会被阻止，你也无法批准。"
+          }
+        }
+      }
+    },
+    "Omnesis recognizes passwords, codes and keys itself. Every answer that contains one waits for your approval.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis erkennt Passwörter, Codes und Schlüssel selbst. Jede Antwort, die so etwas enthält, wartet auf Ihre Genehmigung."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis reconoce por sí mismo contraseñas, códigos y claves. Toda respuesta que contenga alguno espera tu aprobación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis reconnaît lui-même les mots de passe, les codes et les clés. Toute réponse qui en contient attend votre approbation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis riconosce da solo password, codici e chiavi. Ogni risposta che ne contiene attende la tua approvazione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisはパスワード、コード、鍵を自動で見分けます。それらを含む回答はすべて承認を待ちます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis는 비밀번호, 코드, 키를 스스로 알아봅니다. 이런 내용이 담긴 답변은 모두 승인을 기다립니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis reconhece sozinho senhas, códigos e chaves. Toda resposta que contém algum deles aguarda sua aprovação."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis сам распознаёт пароли, коды и ключи. Каждый ответ, где они есть, ждёт вашего одобрения."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 会自行识别密码、验证码和密钥。凡包含这些内容的回答都会等待你的批准。"
           }
         }
       }
@@ -77431,6 +78707,64 @@
         }
       }
     },
+    "Release with reductions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gekürzt herausgeben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entregar con recortes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transmettre en version réduite"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fornisci con riduzioni"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部を省いて提供"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부를 줄여 제공"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liberar com reduções"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Передать с сокращениями"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "精简后提供"
+          }
+        }
+      }
+    },
     "Release without privacy review": {
       "localizations": {
         "de": {
@@ -77485,6 +78819,122 @@
           "stringUnit": {
             "state": "translated",
             "value": "不经隐私审查直接发布"
+          }
+        }
+      }
+    },
+    "Released with the private details taken out or made general.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird herausgegeben, private Einzelheiten werden entfernt oder verallgemeinert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se entrega sin los detalles privados o con ellos generalizados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transmis sans les détails privés, ou avec des détails rendus généraux."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viene fornito senza i dettagli privati, o rendendoli generici."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "個人的な詳細を省くか、ぼかして提供します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사적인 세부 정보를 빼거나 일반화해 제공합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "É liberado sem os detalhes privados ou com eles generalizados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Передаётся без личных подробностей или в общем виде."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去除隐私细节或将其概括后提供。"
+          }
+        }
+      }
+    },
+    "Released without asking you.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird ohne Rückfrage herausgegeben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se entrega sin preguntarte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transmis sans vous demander."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viene fornito senza chiedertelo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認なしで提供します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "묻지 않고 제공합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "É liberado sem perguntar a você."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Передаётся без вопроса к вам."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需询问你即可提供。"
           }
         }
       }
@@ -94715,6 +96165,64 @@
         }
       }
     },
+    "Summary": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zusammenfassung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resumen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Résumé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riassunto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要約"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "요약"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resumo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Краткое содержание"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摘要"
+          }
+        }
+      }
+    },
     "Supplied by the agent; it receives nothing until you confirm it.": {
       "localizations": {
         "de": {
@@ -98017,6 +99525,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "这不是完整的邀请链接。请复制全部内容，包括 # 之后的部分。"
+          }
+        }
+      }
+    },
+    "That there is something, and roughly when.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dass es etwas gibt und ungefähr wann."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que hay algo y aproximadamente cuándo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qu’il y a quelque chose, et à peu près quand."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Che c'è qualcosa, e all'incirca quando."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何かがあること、そのおおよその時期。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무언가가 있다는 사실과 대략적인 시기."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que existe algo e aproximadamente quando."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что что-то есть и примерно когда."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有某项内容，以及大致时间。"
           }
         }
       }
@@ -101327,6 +102893,64 @@
         }
       }
     },
+    "The gist, without exact details.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Wesentliche ohne genaue Einzelheiten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo esencial, sin detalles exactos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’essentiel, sans détails exacts."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'essenziale, senza dettagli esatti."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正確な詳細を含まない要点。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정확한 세부 정보를 뺀 요점."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O essencial, sem detalhes exatos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суть без точных подробностей."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要点，不含准确细节。"
+          }
+        }
+      }
+    },
     "The hook at %@ accepted the test.": {
       "localizations": {
         "de": {
@@ -102777,6 +104401,64 @@
         }
       }
     },
+    "The policy changed while this section was open. Copy your text, close the section and open it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Richtlinie wurde geändert, während dieser Abschnitt geöffnet war. Kopieren Sie Ihren Text, schließen Sie den Abschnitt und öffnen Sie ihn erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La política cambió mientras esta sección estaba abierta. Copia tu texto, cierra la sección y vuelve a abrirla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La règle a changé pendant que cette section était ouverte. Copiez votre texte, fermez la section et rouvrez-la."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La policy è cambiata mentre questa sezione era aperta. Copia il tuo testo, chiudi la sezione e riaprila."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このセクションを開いている間にポリシーが変更されました。文章をコピーし、セクションを閉じて開き直してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 섹션이 열려 있는 동안 정책이 변경되었습니다. 텍스트를 복사한 뒤 섹션을 닫고 다시 여세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A política mudou enquanto esta seção estava aberta. Copie seu texto, feche a seção e abra-a de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Политика изменилась, пока этот раздел был открыт. Скопируйте свой текст, закройте раздел и откройте его снова."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此部分打开期间策略已更改。请复制你的文字，关闭此部分后重新打开。"
+          }
+        }
+      }
+    },
     "The policy goes back to its saved text.": {
       "localizations": {
         "de": {
@@ -103933,6 +105615,122 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法加载起始文本。"
+          }
+        }
+      }
+    },
+    "The table and the written rules change together.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Tabelle und die schriftlichen Regeln ändern sich gemeinsam."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tabla y las reglas escritas cambian a la vez."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le tableau et les règles écrites changent ensemble."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tabella e le regole scritte cambiano insieme."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表と文章のルールは一緒に変わります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "표와 글로 쓴 규칙이 함께 바뀝니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tabela e as regras escritas mudam juntas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Таблица и правила в тексте меняются вместе."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表格和文字规则会一起更改。"
+          }
+        }
+      }
+    },
+    "The table and the written rules say different things about passwords, codes and keys.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Tabelle und die schriftlichen Regeln widersprechen sich bei Passwörtern, Codes und Schlüsseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tabla y las reglas escritas dicen cosas distintas sobre contraseñas, códigos y claves."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le tableau et les règles écrites se contredisent sur les mots de passe, codes et clés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tabella e le regole scritte dicono cose diverse su password, codici e chiavi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワード、コード、鍵について、表と文章のルールが食い違っています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비밀번호, 코드, 키에 대해 표와 글로 쓴 규칙의 내용이 서로 다릅니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tabela e as regras escritas dizem coisas diferentes sobre senhas, códigos e chaves."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Таблица и правила в тексте по-разному говорят о паролях, кодах и ключах."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于密码、验证码和密钥，表格与文字规则的说法不一致。"
           }
         }
       }
@@ -110835,6 +112633,180 @@
           "stringUnit": {
             "state": "translated",
             "value": "此已保存过滤器已无法检查。请移除或替换其中无效的标识符。修复之前，此账号的全部内容保持隐藏。"
+          }
+        }
+      }
+    },
+    "This section describes what happens to passwords, codes and keys, but changing its words doesn’t change that. Choose it under “What may leave”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Abschnitt beschreibt, was mit Passwörtern, Codes und Schlüsseln geschieht. Ihn umzuformulieren ändert daran nichts. Legen Sie es unter „Was herausgegeben werden darf“ fest."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta sección describe qué pasa con contraseñas, códigos y claves, pero cambiar sus palabras no lo cambia. Elígelo en «Qué puede salir»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette section décrit ce qui arrive aux mots de passe, codes et clés, mais la reformuler n’y change rien. Choisissez-le sous « Ce qui peut sortir »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa sezione descrive cosa succede a password, codici e chiavi, ma cambiarne le parole non cambia nulla. Sceglilo in “Cosa può uscire”."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このセクションはパスワード、コード、鍵の扱いを説明するもので、文章を変えても扱いは変わりません。「外部に出してよい情報」で選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 섹션은 비밀번호, 코드, 키를 어떻게 다루는지 설명할 뿐이며, 문구를 바꿔도 처리 방식은 바뀌지 않습니다. ‘내보낼 수 있는 정보’에서 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta seção descreve o que acontece com senhas, códigos e chaves, mas mudar o texto não muda isso. Escolha em “O que pode sair”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот раздел описывает, что происходит с паролями, кодами и ключами, но правка текста этого не меняет. Выберите это в разделе «Что можно передавать»."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此部分说明如何处理密码、验证码和密钥，但修改文字不会改变处理方式。请在“可以对外提供的内容”中选择。"
+          }
+        }
+      }
+    },
+    "This section no longer has the exact line Omnesis looks for.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Abschnitt enthält die genaue Zeile, nach der Omnesis sucht, nicht mehr."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta sección ya no tiene la línea exacta que Omnesis busca."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette section ne contient plus la ligne exacte qu’Omnesis recherche."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa sezione non contiene più la riga esatta che Omnesis cerca."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisが探す決まった一文が、このセクションからなくなりました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis가 찾는 정확한 문장이 이 섹션에 더 이상 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta seção não tem mais a linha exata que o Omnesis procura."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этом разделе больше нет точной строки, которую ищет Omnesis."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此部分已不再包含 Omnesis 查找的那一行原文。"
+          }
+        }
+      }
+    },
+    "This section now has the exact line Omnesis looks for.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Abschnitt enthält jetzt die genaue Zeile, nach der Omnesis sucht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta sección tiene ahora la línea exacta que Omnesis busca."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette section contient désormais la ligne exacte qu’Omnesis recherche."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa sezione contiene ora la riga esatta che Omnesis cerca."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisが探す決まった一文が、このセクションに加わりました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis가 찾는 정확한 문장이 이제 이 섹션에 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta seção agora tem a linha exata que o Omnesis procura."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Теперь в этом разделе есть точная строка, которую ищет Omnesis."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此部分现在包含 Omnesis 查找的那一行原文。"
           }
         }
       }
@@ -119423,6 +121395,64 @@
         }
       }
     },
+    "Waits until you approve that one answer.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet, bis Sie diese eine Antwort genehmigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espera hasta que apruebes esa respuesta concreta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attend que vous approuviez cette réponse précise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attende che tu approvi quella singola risposta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "その回答を承認するまで保留します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "해당 답변을 승인할 때까지 기다립니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguarda até você aprovar essa resposta específica."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ждёт, пока вы одобрите именно этот ответ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待你批准这一条回答。"
+          }
+        }
+      }
+    },
     "Wake outbox": {
       "localizations": {
         "de": {
@@ -120927,6 +122957,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "提供的信息"
+          }
+        }
+      }
+    },
+    "What may leave": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was herausgegeben werden darf"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qué puede salir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce qui peut sortir"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cosa può uscire"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部に出してよい情報"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내보낼 수 있는 정보"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que pode sair"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что можно передавать"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以对外提供的内容"
           }
         }
       }
@@ -123537,6 +125625,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "编写 OMNESIS.md"
+          }
+        }
+      }
+    },
+    "Written rules": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schriftliche Regeln"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reglas escritas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Règles écrites"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regole scritte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文章で書いたルール"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "글로 쓴 규칙"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regras escritas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Правила в тексте"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字规则"
           }
         }
       }

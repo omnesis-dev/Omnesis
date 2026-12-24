@@ -6,40 +6,33 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// Edits one policy's Markdown, then shows what changes and for whom before anything is saved.
+/// Edits one policy, a section at a time or as one text, then shows what changes and for whom before anything is saved.
 /// Closing keeps the draft; only discarding it or saving it ends it.
 @available(iOS 17.0, *)
 struct PrivacyPolicyEditorSheet: View {
     let model: PrivacyPolicyModel
+    /// Whether the owner chose to edit the whole text rather than a section at a time.
+    @State var asText = false
 
     @Environment(\.dismiss) private var dismiss
     @State private var reviewing = false
     @State private var confirmingDiscard = false
 
     var body: some View {
+        let policy = PrivacyPolicySections(model.editedText)
         NavigationStack {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text(privacyPolicyDisplayName(model.name))
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, Theme.Spacing.lg)
-                if model.draftIsStale { PrivacyPolicyStaleDraftNote() }
-                TextEditor(text: Binding(get: { model.editedText }, set: { model.edit($0) }))
-                    .scaledFont(size: 14, design: .monospaced)
-                    .foregroundStyle(Theme.textPrimary)
-                    .scrollContentBackground(.hidden)
-                    // The text view keeps 5 points to itself on either side.
-                    .padding(.horizontal, Theme.Spacing.lg - 5)
-                    .padding(.vertical, Theme.Spacing.sm)
-                    .groupedCard()
-                    .accessibilityLabel(String(localized: "Policy (Markdown)"))
-                    .accessibilityIdentifier("policy.editor")
-                footer.padding(.horizontal, Theme.Spacing.lg)
+            Group {
+                if policy.rows != nil, !asText {
+                    PrivacyPolicySectionsForm(model: model, policy: policy) {
+                        Section { PageHeader(title: privacyPolicyDisplayName(model.name)) }
+                        if model.draftIsStale { Section { PrivacyPolicyStaleDraftNote() }.groupedRows() }
+                    } footer: {
+                        sectionsFooter
+                    }
+                } else {
+                    wholeText(readable: policy.rows != nil)
+                }
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.sm)
-            .background(Theme.bgPrimary.ignoresSafeArea())
             .navigationTitle(String(localized: "Edit policy"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -67,17 +60,74 @@ struct PrivacyPolicyEditorSheet: View {
     }
 
     @ViewBuilder
-    private var footer: some View {
+    private var sectionsFooter: some View {
+        Section {
+            GroupedActionRow(title: String(localized: "Edit as text")) { asText = true }
+                .accessibilityIdentifier("policy.as-text")
+        } footer: {
+            tooLong
+        }
+        .groupedRows()
+        if model.isDirty {
+            Section {
+                GroupedActionRow(title: String(localized: "Discard changes"), destructive: true) { confirmingDiscard = true }
+            }
+            .groupedRows()
+        }
+    }
+
+    private func wholeText(readable: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(privacyPolicyDisplayName(model.name))
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, Theme.Spacing.lg)
+            if model.draftIsStale { PrivacyPolicyStaleDraftNote() }
+            if !readable {
+                Text(String(localized: "Omnesis can’t show this policy section by section, so it is edited as text."))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Theme.Spacing.lg)
+            }
+            PrivacyPolicyTextField(
+                text: Binding(get: { model.editedText }, set: { text in
+                    // Stays on the text being typed, even once it reads as sections.
+                    asText = true
+                    model.edit(text)
+                }),
+                label: String(localized: "Policy (Markdown)"),
+                identifier: "policy.editor"
+            )
+            VStack(alignment: .leading, spacing: 0) {
+                tooLong
+                if readable {
+                    Button(String(localized: "Edit by section")) { asText = false }
+                        .foregroundStyle(Theme.accent)
+                        .frame(minHeight: Theme.tapTarget)
+                        .accessibilityIdentifier("policy.by-section")
+                }
+                if model.isDirty {
+                    Button(String(localized: "Discard changes"), role: .destructive) { confirmingDiscard = true }
+                        .foregroundStyle(Theme.danger)
+                        .frame(minHeight: Theme.tapTarget)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+        }
+        .padding(.horizontal, Theme.Spacing.lg)
+        .padding(.vertical, Theme.Spacing.sm)
+        .background(Theme.bgPrimary.ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private var tooLong: some View {
         if model.editedText.utf16.count > PrivacyPolicyLimits.text {
             Text(String(localized: "A policy can hold \(PrivacyPolicyLimits.text.formatted()) characters. Shorten it to save."))
                 .scaledFont(size: 13)
                 .foregroundStyle(Theme.warning)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-        if model.isDirty {
-            Button(String(localized: "Discard changes"), role: .destructive) { confirmingDiscard = true }
-                .foregroundStyle(Theme.danger)
-                .frame(minHeight: Theme.tapTarget)
         }
     }
 }
@@ -124,6 +174,7 @@ struct PrivacyPolicyReviewView: View {
             Section { PageHeader(title: privacyPolicyDisplayName(model.name)) }
             if model.draftIsStale { Section { PrivacyPolicyStaleDraftNote() }.groupedRows() }
             if let notice = model.notice, notice.failed { Section { AccessProblemRow(text: notice.text) }.groupedRows() }
+            credentials
             PrivacyPolicyChangesSection(before: model.document?.policy ?? "", after: model.editedText)
             affected
         }
@@ -143,6 +194,19 @@ struct PrivacyPolicyReviewView: View {
         .task {
             guard !isPreview else { return }
             await loadAccess()
+        }
+    }
+
+    @ViewBuilder
+    private var credentials: some View {
+        let notes = PrivacyPolicyCredentialWording.review(before: model.document?.policy ?? "", after: model.editedText)
+        if !notes.isEmpty {
+            Section {
+                ForEach(notes, id: \.self) { note in
+                    GroupedRow(title: note, symbol: "exclamationmark.triangle.fill", symbolColor: Theme.warning)
+                }
+            }
+            .groupedRows()
         }
     }
 
@@ -278,6 +342,18 @@ struct PrivacyPolicyLinesView: View {
 #if DEBUG
 #Preview("Policy editor — a draft") {
     PrivacyPolicyEditorSheet(model: PreviewMocks.privacyPolicyModelWithDraft())
+        .environment(AppStore.preview())
+        .omnesisColorScheme()
+}
+
+#Preview("Policy editor — by section") {
+    PrivacyPolicyEditorSheet(model: PreviewMocks.privacyPolicyGuarded())
+        .environment(AppStore.preview())
+        .omnesisColorScheme()
+}
+
+#Preview("Policy editor — as text") {
+    PrivacyPolicyEditorSheet(model: PreviewMocks.privacyPolicyGuarded(), asText: true)
         .environment(AppStore.preview())
         .omnesisColorScheme()
 }
