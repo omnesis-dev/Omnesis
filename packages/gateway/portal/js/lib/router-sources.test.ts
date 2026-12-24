@@ -5,12 +5,14 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { parseRoute } from "./router.js";
 
-function route(pathname: string) {
-  vi.stubGlobal("location", { pathname, search: "" });
+function route(pathname: string, search = "") {
+  vi.stubGlobal("location", { pathname, search });
   return parseRoute();
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+const typeOnly = { sourceId: null, accounts: false };
 
 describe("sources portal routes", () => {
   test("the Sources list", () => {
@@ -19,7 +21,7 @@ describe("sources portal routes", () => {
   });
 
   test("the Add a source catalogue, under the Sources view", () => {
-    const catalogue = { view: "sources", addSource: true, sourceType: null };
+    const catalogue = { view: "sources", addSource: true, sourceType: null, ...typeOnly };
     expect(route("/portal/sources/add")).toEqual(catalogue);
     expect(route("/portal/sources/add/")).toEqual(catalogue);
   });
@@ -29,11 +31,26 @@ describe("sources portal routes", () => {
       view: "sources",
       addSource: true,
       sourceType: "gmail",
+      ...typeOnly,
     });
     expect(route("/portal/sources/add/apple-notes/")).toEqual({
       view: "sources",
       addSource: true,
       sourceType: "apple-notes",
+      ...typeOnly,
+    });
+  });
+
+  test("one source's own flow, and a type's added accounts", () => {
+    expect(route("/portal/sources/add/gmail", "?source=gmail%3Amaya%40example.com")).toMatchObject({
+      sourceType: "gmail",
+      sourceId: "gmail:maya@example.com",
+      accounts: false,
+    });
+    expect(route("/portal/sources/add/gmail/accounts")).toMatchObject({
+      sourceType: "gmail",
+      sourceId: null,
+      accounts: true,
     });
   });
 
@@ -42,6 +59,7 @@ describe("sources portal routes", () => {
       view: "sources",
       addSource: true,
       sourceType: null,
+      ...typeOnly,
     });
   });
 

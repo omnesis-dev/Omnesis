@@ -71,12 +71,12 @@ const accountA = {
 describe("AddSourceFlow single-instance account routing", () => {
   let host: HTMLElement;
   let onAdded: ReturnType<typeof vi.fn>;
-  let onSelectType: ReturnType<typeof vi.fn>;
+  let onOpen: ReturnType<typeof vi.fn>;
 
   /**
-   * Render the flow at an address, as the routed page does: a tile asks for
-   * its type through `onSelectType`, and the address answering is a new flow
-   * for that `sourceType`.
+   * Render the flow at an address, as the routed page does: an added type's
+   * setup is opened from its source's page, which is a new flow for that
+   * `sourceType`.
    */
   async function mount(sourceType: string | null = null) {
     await act(async () =>
@@ -85,7 +85,7 @@ describe("AddSourceFlow single-instance account routing", () => {
           key: sourceType ?? "",
           sourceType,
           onAdded,
-          onSelectType,
+          onOpen,
           onBackToCatalogue: vi.fn(),
           onLeave: vi.fn(),
           onFinish: vi.fn(),
@@ -96,16 +96,18 @@ describe("AddSourceFlow single-instance account routing", () => {
     await settleEffects();
   }
 
+  /** Pick a type nothing is added of, and follow the address its tile opens. */
   async function pickTile(name: string) {
     const tile = [...host.querySelectorAll("button")].find((button) =>
       button.textContent?.includes(name),
     ) as HTMLButtonElement;
     expect(tile).toBeTruthy();
     await act(async () => tile.click());
-    const [type] = onSelectType.mock.calls.at(-1) ?? [];
-    expect(type).toBeTruthy();
-    await mount(type);
+    const [path] = onOpen.mock.calls.at(-1) ?? [];
+    expect(path).toMatch(/^\/portal\/sources\/add\/[^/]+$/);
+    await mount(decodeURIComponent(path.split("/").at(-1)));
   }
+
   let originalDocument: typeof globalThis.document | undefined;
   let originalWindow: typeof globalThis.window | undefined;
 
@@ -123,7 +125,7 @@ describe("AddSourceFlow single-instance account routing", () => {
     api.addSource.mockResolvedValue({ sourceIds: ["notes-synth:jamie@example.org"] });
     api.joinSourceMember.mockResolvedValue({ members: ["owner", "fresh"] });
     onAdded = vi.fn();
-    onSelectType = vi.fn();
+    onOpen = vi.fn();
     await mount();
   });
 
@@ -143,7 +145,7 @@ describe("AddSourceFlow single-instance account routing", () => {
 
   async function chooseAndContinue(accountId: string) {
     api.discoverSourceAccounts.mockResolvedValue({ accounts: [accountId] });
-    await pickTile("Synthetic notes");
+    await mount("notes-synth");
     expect(api.getSourcesSnapshot).toHaveBeenCalledWith("fresh");
     expect(api.discoverSourceAccounts).toHaveBeenCalledWith("notes-synth", "fresh");
     const continueButton = [...host.querySelectorAll("button")].find(

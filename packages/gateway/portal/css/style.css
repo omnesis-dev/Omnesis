@@ -10865,7 +10865,6 @@ div.source-activity-popover-link:hover {
   border: 1px solid var(--border);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.5px;
   flex-shrink: 0;
 }
 .overview-pill-dot {
@@ -10882,7 +10881,6 @@ div.source-activity-popover-link:hover {
 .overview-pill-pct {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  letter-spacing: 0;
 }
 .overview-pill-eta {
   font-size: 11px;
@@ -10929,7 +10927,6 @@ div.source-activity-popover-link:hover {
 .overview-stat-error { color: var(--danger); }
 .overview-stat-error strong { color: var(--danger); }
 .overview-stat-muted { color: var(--text-muted); }
-.overview-stat-muted strong { color: var(--text-secondary); font-weight: 500; }
 .overview-stat-sub { color: var(--text-muted); font-size: 12px; }
 
 /* "On disk" total — hover or keyboard focus opens the per-store breakdown
@@ -10984,17 +10981,6 @@ div.source-activity-popover-link:hover {
   border-top: 1px solid var(--border);
   font-weight: 600;
 }
-
-.overview-model {
-  flex-basis: 100%;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.overview-model-label { text-transform: uppercase; letter-spacing: 0.5px; }
-.overview-model-path { font-family: var(--font-mono); color: var(--text-secondary); }
 
 /* Index migration / build readout (epic #1011) — a separate background-progress
    element for a graceful embedder swap. Sits below the OverviewBar, which keeps
@@ -11208,8 +11194,7 @@ div.source-activity-popover-link:hover {
   overflow-wrap: break-word;
   max-width: 100%;
 }
-/* The state line under a tile's name: what the gateway already lists of the
-   source, and what picking the tile does about it (add, join, move). */
+/* The line under a tile's name: add it, or what is added already. */
 .add-source-tile-state {
   font-size: 10px;
   line-height: 1.2;
@@ -11221,34 +11206,21 @@ div.source-activity-popover-link:hover {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* States whose line says the tile does something other than add — the reader
-   has to notice them, so they lift out of the muted default. `is-add` and
-   `is-accounts` keep the muted colour by design: for those the tile does the
-   obvious thing and the line is only a count. */
-.add-source-tile.is-join .add-source-tile-state,
-.add-source-tile.is-paused .add-source-tile-state,
-.add-source-tile.is-exclusive .add-source-tile-state {
-  color: var(--text-secondary);
+/* A type already added opens a page instead of starting a setup: the arrow
+   and the stronger line tell it from the tiles that add. */
+.add-source-tile.is-added .add-source-tile-state { color: var(--text-secondary); }
+.add-source-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-/* A single-instance source that is already set up. Left in the grid rather
-   than filtered out, so the catalogue stays stable and the user can see the
-   source is present and configured — but not clickable, because there is no
-   second instance to add. */
-.add-source-tile.is-configured {
-  cursor: default;
-  opacity: 0.55;
-}
-.add-source-tile.is-configured:hover {
-  border-color: var(--border);
-  background: var(--bg-secondary);
-}
-.add-source-tile-check {
+.add-source-account-arrow { flex-shrink: 0; color: var(--text-muted); }
+.add-source-account-further { color: var(--accent); }
+.add-source-tile-arrow {
   position: absolute;
-  top: 4px;
-  right: 5px;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--success);
+  top: 8px;
+  right: 8px;
+  color: var(--text-muted);
 }
 /* Subtle amber pill flagging a not-yet-battle-tested source — used in the
    breadcrumb header once an experimental source is selected. In the picker
@@ -11832,7 +11804,17 @@ div.source-activity-popover-link:hover {
   border-radius: 3px;
   padding: 1px 4px;
 }
-.source-recent-actions { margin-left: auto; }
+.source-recent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+@media (max-width: 720px) {
+  .source-recent-header { flex-wrap: wrap; }
+  .source-recent-actions { flex-basis: 100%; justify-content: flex-start; }
+}
 .source-recent-limit {
   font-size: 12px;
   color: var(--text-secondary);
