@@ -98,7 +98,7 @@ class DeviceCareScreenshotTest {
             ),
         )
         DevicePage(
-            device = studio, tokens = Loadable.Content(emptyList()), advanced = true, now = now, onUpdate = {},
+            device = studio, tokens = Loadable.Content(emptyList()), advanced = true, now = now, onUpdate = {}, updateTarget = "0.10.0",
             health = DeviceDoctorEntry(studio.id, state = DeviceDoctorState.Complete, completedAt = "2026-03-02T09:15:00Z", report = report),
         )
     }

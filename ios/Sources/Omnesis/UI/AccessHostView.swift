@@ -55,7 +55,8 @@ struct AccessHostView: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.success)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Theme.Spacing.lg)
+                        // In line with the text of the rows, not with the edge of their group.
+                        .padding(.horizontal, 2 * Theme.Spacing.lg)
                         .padding(.vertical, Theme.Spacing.md)
                         .background(Theme.bgPrimary)
                 }

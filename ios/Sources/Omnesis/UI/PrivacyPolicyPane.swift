@@ -17,6 +17,7 @@ struct PrivacyPolicyPane: View {
 
     var body: some View {
         Form {
+            Section { PageHeader(title: privacyPolicyDisplayName(model.name)) }
             if editing == .needsUpdate { PrivacyPolicyUpdateNote() }
             if let notice = model.notice {
                 Section {

@@ -1913,6 +1913,7 @@
     <string name="device_update_sent">%1$s에 업데이트를 보냈습니다. 각 기기의 버전은 다시 시작한 뒤 바뀝니다.</string>
     <string name="device_update_available">업데이트 있음</string>
     <string name="device_update_ask">기기 업데이트…</string>
+    <string name="device_update_short">업데이트…</string>
     <string name="device_too_old">이 gateway에 비해 너무 오래되었습니다. 다시 동기화하려면 업데이트하세요.</string>
     <string name="device_behind_app">gateway보다 오래된 버전입니다. 앱 업데이트가 스토어에 올라오기까지 시간이 걸릴 수 있습니다.</string>
     <string name="device_behind">gateway보다 오래된 버전입니다.</string>
@@ -2029,4 +2030,5 @@
     <string name="device_joined_account">Omnesis 계정으로 참여함</string>
     <string name="device_status_revoked">철회됨: %1$s</string>
     <string name="device_approved">승인됨</string>
+    <string name="policy_bar">정책</string>
 </resources>

@@ -459,10 +459,8 @@ struct BackendsContent: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Theme.accent)
-            .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.accent.opacity(0.10))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+            .padding(Theme.Spacing.lg)
+            .groupedCard()
         }
         .buttonStyle(.plain)
         .disabled(busy)
@@ -713,10 +711,8 @@ struct BackendsContent: View {
                 .scaledFont(size: 11)
                 .foregroundStyle(Theme.textMuted)
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .padding(Theme.Spacing.lg)
+        .groupedCard()
     }
 
     private var footerNote: some View {

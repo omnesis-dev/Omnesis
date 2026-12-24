@@ -39,7 +39,8 @@ extension View {
     /// Text that stands on the page itself rather than on the raised surface of a group.
     func pageHeaderRow() -> some View {
         fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // One line of text stands as high as a longer header does, not in the middle of the least height of a row.
+            .frame(maxWidth: .infinity, minHeight: Theme.tapTarget - 2 * Theme.Spacing.xs, alignment: .topLeading)
             // In line with the text of the rows below, and clear of the rounded corners the system clips a section to.
             .listRowInsets(EdgeInsets(
                 top: Theme.Spacing.xs, leading: Theme.Spacing.lg, bottom: Theme.Spacing.xs, trailing: Theme.Spacing.lg
@@ -47,6 +48,18 @@ extension View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
     }
+
+    /// The surface and the corners of a group, for a page that scrolls cards rather than the sections of a `Form`.
+    func groupedCard() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.bgSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: groupedCornerRadius, style: .continuous))
+    }
+}
+
+/// The corners the system gives a section of a `Form`.
+private var groupedCornerRadius: CGFloat {
+    if #available(iOS 26.0, *) { 26 } else { 10 }
 }
 
 /// What a page is about: its name, how it is doing, and the sentence the owner knows it by.
@@ -108,6 +121,8 @@ struct GroupedRow: View {
     var symbolColor = Theme.accent
     /// When the caption says that something needs attention.
     var captionColor = Theme.textSecondary
+    /// When the value is what a tap changes.
+    var valueColor = Theme.textSecondary
 
     var body: some View {
         if let symbol {
@@ -124,11 +139,11 @@ struct GroupedRow: View {
                     HStack(spacing: Theme.Spacing.md) {
                         name
                         Spacer(minLength: 0)
-                        Text(value).foregroundStyle(Theme.textSecondary)
+                        Text(value).foregroundStyle(valueColor)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         name
-                        Text(value).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                        Text(value).font(.subheadline).foregroundStyle(valueColor)
                     }
                 }
             } else {
@@ -215,6 +230,45 @@ struct GroupedChoice<Label: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A row that shows or hides the rows under it: details that few people need. Its chevron is the one of a row that
+/// opens a page, pointing down or up.
+@available(iOS 17.0, *)
+struct GroupedDisclosure<Label: View, Content: View>: View {
+    /// Given when the page has to know, or decide, whether the rows are shown.
+    var isExpanded: Binding<Bool>?
+    /// Names the row for a test.
+    var identifier = ""
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var label: () -> Label
+    @State private var open = false
+
+    private var shown: Bool {
+        isExpanded?.wrappedValue ?? open
+    }
+
+    var body: some View {
+        Button {
+            withAnimation {
+                if let isExpanded { isExpanded.wrappedValue.toggle() } else { open.toggle() }
+            }
+        } label: {
+            HStack(spacing: Theme.Spacing.md) {
+                label().foregroundStyle(Theme.textPrimary)
+                Spacer(minLength: 0)
+                Image(systemName: shown ? "chevron.up" : "chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.textMuted)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(shown ? String(localized: "Expanded") : String(localized: "Collapsed"))
+        .accessibilityIdentifier(identifier)
+        if shown { content() }
     }
 }
 

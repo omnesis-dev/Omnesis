@@ -84,7 +84,7 @@ struct DevicePage: View {
             ending
         }
         .groupedPage()
-        .navigationTitle(device.name)
+        .navigationTitle("Device")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: outstanding) { await actions.follow() }
         .modifier(DeviceCareAlerts(
@@ -163,6 +163,12 @@ struct DevicePage: View {
         care.model.target != nil && device.acceptsUpdate
     }
 
+    /// The version the device runs and the one an update brings it to, when an update can be asked for from here.
+    private var versionStep: String? {
+        guard updatable, let version = device.version, !version.isEmpty, let target = care.model.target else { return nil }
+        return "\(version) → \(target)"
+    }
+
     private var keptPaired: String? {
         care.managed.flatMap { $0.keepsDevicePaired(device.id) ? $0.reason : nil }
     }
@@ -176,8 +182,17 @@ struct DevicePage: View {
             Section {
                 if let answer { DeviceAnswerRow(answer: answer).accessibilityIdentifier("devices.answer") }
                 ForEach(device.notices) { DeviceNoticeRow(notice: $0) }
-                if behind { GroupedRow(title: DeviceCareCopy.updateAvailable, caption: DeviceCareCopy.behind(device)) }
-                if updatable { Button("Update device…") { updating = [device] }.disabled(busy) }
+                if behind {
+                    HStack(spacing: Theme.Spacing.md) {
+                        GroupedRow(title: DeviceCareCopy.updateAvailable, caption: versionStep ?? DeviceCareCopy.behind(device))
+                        Spacer(minLength: 0)
+                        if updatable {
+                            Button("Update…") { updating = [device] }.buttonStyle(.borderless).disabled(busy)
+                        }
+                    }
+                } else if updatable {
+                    Button("Update device…") { updating = [device] }.disabled(busy)
+                }
             }
             .groupedRows()
         }
@@ -244,15 +259,15 @@ struct DevicePage: View {
 
     private var advancedSection: some View {
         Section {
-            DisclosureGroup("Advanced", isExpanded: $advanced) {
+            GroupedDisclosure(isExpanded: $advanced, identifier: "devices.advanced") {
                 LabeledContent("Paired", value: formatUnixMillisAgo(device.pairedAt))
                 LabeledContent("Last activity", value: activity)
                 if let path { LabeledContent("Connection", value: path.label) }
                 GatewaySettingsCopyRow(text: device.id, label: String(localized: "Device id"))
                 credentials
+            } label: {
+                Text(String(localized: "Advanced"))
             }
-            .tint(Theme.textMuted)
-            .accessibilityIdentifier("devices.advanced")
         } footer: {
             if advanced, !device.isRevoked, tokens != nil {
                 Text(withCode(String(localized: """

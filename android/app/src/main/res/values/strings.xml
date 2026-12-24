@@ -1930,6 +1930,7 @@
     <string name="device_update_sent">Update sent to %1$s. The version of each device changes once it has restarted.</string>
     <string name="device_update_available">Update available</string>
     <string name="device_update_ask">Update device…</string>
+    <string name="device_update_short">Update…</string>
     <string name="device_too_old">Too old for this gateway. Update it before it can sync again.</string>
     <string name="device_behind_app">Older than the gateway. An app update can take a while to reach the store.</string>
     <string name="device_behind">Older than the gateway.</string>
@@ -2046,4 +2047,5 @@
     <string name="device_joined_account">Joined with Omnesis account</string>
     <string name="device_status_revoked">Revoked %1$s</string>
     <string name="device_approved">Approved</string>
+    <string name="policy_bar">Policy</string>
 </resources>

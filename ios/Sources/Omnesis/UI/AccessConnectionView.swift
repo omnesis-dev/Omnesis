@@ -51,7 +51,7 @@ struct AccessConnectionView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bgPrimary.ignoresSafeArea())
-        .navigationTitle(detail?.name ?? String(localized: "Connection"))
+        .navigationTitle(String(localized: "Connection"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadHosts() }
         .sheet(isPresented: $renaming) {

@@ -405,7 +405,7 @@ struct PairingResultView: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("pair.reach")
             if let title = PairingAddressPresentation.alternativesTitle(plan) {
-                DisclosureGroup(isExpanded: $alternativesOpen) {
+                GroupedDisclosure(isExpanded: $alternativesOpen, identifier: "pair.alternatives") {
                     if plan.usable.count > 1 {
                         ForEach(plan.usable) { option in
                             GroupedChoice(selected: option.gatewayUrl == selected.gatewayUrl) {
@@ -423,10 +423,8 @@ struct PairingResultView: View {
                         PairingRefusedAddresses(plan: plan)
                     }
                 } label: {
-                    Text(title).foregroundStyle(Theme.textPrimary)
+                    Text(title)
                 }
-                .tint(Theme.textMuted)
-                .accessibilityIdentifier("pair.alternatives")
             }
         }
         .groupedRows()
@@ -445,7 +443,7 @@ struct PairingResultView: View {
     private func cantScan(_ selected: PairingAddressOption) -> some View {
         if let payload = model.payload {
             Section {
-                DisclosureGroup(isExpanded: $manualOpen) {
+                GroupedDisclosure(isExpanded: $manualOpen, identifier: "pair.cantScan") {
                     Text(String(localized: "In the Omnesis app, choose Paste JSON and paste:"))
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
@@ -458,10 +456,8 @@ struct PairingResultView: View {
                         GatewaySettingsCopyRow(text: selected.gatewayUrl)
                     }
                 } label: {
-                    Text(String(localized: "Can't scan the code?")).foregroundStyle(Theme.textPrimary)
+                    Text(String(localized: "Can't scan the code?"))
                 }
-                .tint(Theme.textMuted)
-                .accessibilityIdentifier("pair.cantScan")
             }
             .groupedRows()
         }

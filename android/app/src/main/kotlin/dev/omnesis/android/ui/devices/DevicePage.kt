@@ -71,6 +71,8 @@ internal fun DevicePage(
     managed: ManagedInstallation? = null,
     /** Null when the gateway would not command this device to update. */
     onUpdate: (() -> Unit)? = null,
+    /** The version an update brings the device to. */
+    updateTarget: String? = null,
     onRunHealth: () -> Unit = {},
     onWithdrawRelay: () -> Unit = {},
     onLoadTokens: () -> Unit = {},
@@ -85,9 +87,9 @@ internal fun DevicePage(
     /** Given where this phone may choose an integration's access level. */
     integrationAccess: IntegrationAccess? = null,
     onBack: () -> Unit = {},
-) = GatewaySettingsPage(device.name, onBack) {
+) = GatewaySettingsPage(stringResource(R.string.document_device), onBack) {
     DeviceHeader(device, isThis, now)
-    Problems(device, answer, onUpdate)
+    Problems(device, answer, updateTarget, onUpdate)
     // A revoked integration keeps its row only to be taken off its level.
     if (integrationAccess != null && device.kind == INTEGRATION_KIND && (!device.revoked || device.accessLevelId != null)) {
         GroupedSection { IntegrationLevelRow(device, integrationAccess) }
@@ -168,7 +170,7 @@ private fun agentHarnessLabel(harness: String): String = when (harness.lowercase
 // --- What needs the owner --------------------------------------------------
 
 @Composable
-private fun Problems(device: DeviceRecord, answer: DevicesViewModel.Notice?, onUpdate: (() -> Unit)?) {
+private fun Problems(device: DeviceRecord, answer: DevicesViewModel.Notice?, updateTarget: String?, onUpdate: (() -> Unit)?) {
     val notices = deviceNotices(device)
     val behind = !device.revoked && device.versionState == "behind"
     if (answer == null && notices.isEmpty() && !behind && onUpdate == null) return
@@ -177,9 +179,17 @@ private fun Problems(device: DeviceRecord, answer: DevicesViewModel.Notice?, onU
         notices.forEach { DeviceNoticeRow(it) }
         if (behind) {
             val why = if (device.isPhone) R.string.device_behind_app else R.string.device_behind
-            GroupedRow(stringResource(R.string.device_update_available), stringResource(why))
+            val step = device.version?.takeIf { onUpdate != null && it.isNotEmpty() && updateTarget != null }?.let { "$it → $updateTarget" }
+            GroupedRow(
+                stringResource(R.string.device_update_available),
+                step ?: stringResource(why),
+                trailing = onUpdate?.let { ask ->
+                    { TextButton(onClick = ask) { Text(stringResource(R.string.device_update_short), color = OmTheme.colors.accent) } }
+                },
+            )
+        } else {
+            onUpdate?.let { ActionRow(stringResource(R.string.device_update_ask), onClick = it) }
         }
-        onUpdate?.let { ActionRow(stringResource(R.string.device_update_ask), onClick = it) }
     }
 }
 

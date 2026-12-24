@@ -98,8 +98,18 @@ struct McpAddressesView: View {
     }
 
     private func picker(_ row: RemoteAccess.McpAddress, _ value: Connectivity) -> some View {
-        Picker(row.title, selection: Binding(get: { row.reach }, set: { choose($0, row, value) })) {
-            ForEach(row.choices ?? [row.reach], id: \.self) { Text(row.name(ofReach: $0)).tag($0) }
+        Menu {
+            Picker(row.title, selection: Binding(get: { row.reach }, set: { choose($0, row, value) })) {
+                ForEach(row.choices ?? [row.reach], id: \.self) { Text(row.name(ofReach: $0)).tag($0) }
+            }
+        } label: {
+            // A long answer goes under the title, on the same edge.
+            HStack(spacing: Theme.Spacing.sm) {
+                GroupedRow(title: row.title, value: row.name(ofReach: row.reach), valueColor: Theme.accent)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(Theme.accent).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
         }
         .disabled(resource.busy != nil || (row.id == "home" && row.available != true && row.reach == "off"))
     }

@@ -52,6 +52,7 @@ struct PrivacyPolicyDiffView: View {
                 LoadingSkeleton(style: .detail, label: String(localized: "Comparing…")).padding(Theme.Spacing.lg)
             }
         }
+        .padding(.bottom, Theme.Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         // The colour of a changed line reaches both edges of its group.
         .listRowInsets(EdgeInsets())

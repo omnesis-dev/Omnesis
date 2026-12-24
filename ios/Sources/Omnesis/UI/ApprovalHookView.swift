@@ -115,7 +115,7 @@ struct ApprovalHookView: View {
         Section {
             GatewaySettingsCopyRow(text: settings.url ?? "", label: String(localized: "Service address"))
             if let publicKey = settings.publicKey {
-                DisclosureGroup {
+                GroupedDisclosure {
                     Text(verbatim: publicKey)
                         .font(Theme.monospace(size: 12))
                         .foregroundStyle(Theme.textSecondary)
@@ -126,7 +126,6 @@ struct ApprovalHookView: View {
                         caption: String(localized: "Each one is checked against the service's public key.")
                     )
                 }
-                .foregroundStyle(Theme.textMuted)
             } else {
                 GroupedRow(
                     title: String(localized: "Password only"),

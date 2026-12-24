@@ -4184,6 +4184,12 @@ final class PreviewSnapshotTests: XCTestCase {
             name: "settings-hierarchy-overview",
             size: CGSize(width: 393, height: 2300)
         )
+        snapshot(
+            SettingsView(initialDestination: .root, previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore(owner: true)),
+            name: "settings-hierarchy-owner",
+            size: CGSize(width: 393, height: 1300)
+        )
     }
 
     func testSettingsHierarchySources() {

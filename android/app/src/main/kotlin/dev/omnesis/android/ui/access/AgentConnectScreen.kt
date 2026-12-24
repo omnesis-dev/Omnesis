@@ -189,7 +189,7 @@ private fun AllowHomeNetwork(state: AgentConnectState, actions: AgentConnectActi
 @Composable
 private fun AgentSetupPage(state: AgentConnectState, actions: AgentConnectActions, onReview: (String?) -> Unit, onConnectivity: () -> Unit) {
     val setup = state.setup
-    GatewaySettingsPage(setup?.name.orEmpty(), { actions.openAgent(null) }) {
+    GatewaySettingsPage(stringResource(R.string.access_guide_setup), { actions.openAgent(null) }) {
         if (setup == null) {
             GroupedSection { NoteRow(stringResource(R.string.access_guide_address_gone), Tone.WARNING) }
             return@GatewaySettingsPage
@@ -223,7 +223,7 @@ private fun BlockedGroup(block: AgentBlock, name: String, onConnectivity: () -> 
     val lines = block.lines(name)
     GroupedSection {
         NoteRow(lines.first().text(), Tone.WARNING)
-        NoteRow(lines.drop(1).map { it.text() }.joinToString("\n\n"))
+        NoteRow(lines.drop(1).map { it.text() }.joinToString("\n\n"), joined = true)
         if (lines.last() == accessWords(R.string.access_guide_publish)) ConnectivityRow(onConnectivity)
     }
 }

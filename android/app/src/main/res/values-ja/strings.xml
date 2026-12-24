@@ -1913,6 +1913,7 @@
     <string name="device_update_sent">%1$sにアップデートを送信しました。各デバイスのバージョンは再起動後に変わります。</string>
     <string name="device_update_available">アップデートがあります</string>
     <string name="device_update_ask">デバイスをアップデート…</string>
+    <string name="device_update_short">アップデート…</string>
     <string name="device_too_old">このgatewayには古すぎます。再び同期するにはアップデートしてください。</string>
     <string name="device_behind_app">gatewayより古いバージョンです。アプリのアップデートがストアに届くまで時間がかかることがあります。</string>
     <string name="device_behind">gatewayより古いバージョンです。</string>
@@ -2029,4 +2030,5 @@
     <string name="device_joined_account">Omnesisアカウントで参加</string>
     <string name="device_status_revoked">取り消し：%1$s</string>
     <string name="device_approved">承認済み</string>
+    <string name="policy_bar">ポリシー</string>
 </resources>

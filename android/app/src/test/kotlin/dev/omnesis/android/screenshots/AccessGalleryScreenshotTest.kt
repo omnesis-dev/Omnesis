@@ -263,7 +263,7 @@ class AccessGalleryScreenshotTest {
         var current by mutableStateOf(draft)
         show {
             AccessHomeContent(AccessManagementState(overview, current, error = "stale-revision".takeIf { conflict }, conflict = conflict), gateway, onClose = {},
-                onUpdate = { current = it }, iconFor = fixture.icons, nameFor = fixture.names, menuOpen = menuOpen)
+                onUpdate = { current = it }, onEdit = { current = AccessLevelDraft.opening(it, overview) }, iconFor = fixture.icons, nameFor = fixture.names, menuOpen = menuOpen)
         }
     }
     private fun saved() = AccessLevelDraft.opening(fixture.level, fixture.overview)

@@ -281,14 +281,10 @@ struct AgentCopyBox: View {
                     UIPasteboard.general.string = value
                     copied = true
                 } label: {
-                    Label(
-                        copied ? String(localized: "Copied") : String(localized: "Copy"),
-                        systemImage: copied ? "checkmark" : "doc.on.doc"
-                    )
-                    .frame(minHeight: Theme.tapTarget)
+                    action(copied ? String(localized: "Copied") : String(localized: "Copy"), copied ? "checkmark" : "doc.on.doc")
                 }
                 ShareLink(item: value) {
-                    Label(String(localized: "Share"), systemImage: "square.and.arrow.up").frame(minHeight: Theme.tapTarget)
+                    action(String(localized: "Share"), "square.and.arrow.up")
                 }
             }
             .font(.subheadline)
@@ -301,6 +297,15 @@ struct AgentCopyBox: View {
             guard copied, await (try? Task.sleep(for: .seconds(2))) != nil else { return }
             copied = false
         }
+    }
+
+    /// Not a `Label`: a form sets its icon apart and starts the hairline below at its title.
+    private func action(_ title: String, _ symbol: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            Text(title)
+        }
+        .frame(minHeight: Theme.tapTarget)
     }
 }
 #endif

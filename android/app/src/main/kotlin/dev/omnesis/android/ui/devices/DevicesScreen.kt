@@ -280,6 +280,7 @@ fun DevicesContent(
             asking = care.asking,
             managed = care.managed?.takeIf { it.keepsDevicePaired(open.id) },
             onUpdate = if (open in updatableDevices(listOf(open), care.target)) ({ updateConfirm = listOf(open) }) else null,
+            updateTarget = care.target,
             onRunHealth = { careActions.onRunHealth(open.id) },
             onWithdrawRelay = { withdrawConfirm = open },
             onLoadTokens = { onLoadTokens(open.id) },

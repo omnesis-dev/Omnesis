@@ -11,9 +11,7 @@ private struct BackendCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.bgSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+            .groupedCard()
     }
 }
 
@@ -357,10 +355,11 @@ struct EnclaveProofCard: View {
         .cardRow(first: true)
         if value.state != "verified", let error = value.error { CardNote(text: error, tint: Theme.danger).cardRow() }
         if let failure = resource.failure { BackendProblem(error: failure).cardRow() }
-        DisclosureGroup(isExpanded: $evidenceOpen) { evidence(value) } label: {
-            Text(String(localized: "Evidence and checks")).foregroundStyle(Theme.textPrimary)
+        VStack(alignment: .leading, spacing: 0) {
+            GroupedDisclosure(isExpanded: $evidenceOpen) { evidence(value) } label: {
+                Text(String(localized: "Evidence and checks"))
+            }
         }
-        .tint(Theme.textMuted)
         .cardRow()
         CardAction(title: resource.busy == nil ? "Verify again" : "Verifying…", busy: resource.busy != nil) { verify() }
         if value.state != "pending", let evidence = value.evidence {

@@ -119,10 +119,11 @@ private struct DeviceHealthReport: View {
         }
         ForEach(problems) { DeviceHealthCheckRow(check: $0) }
         if !others.isEmpty {
-            DisclosureGroup(DeviceCareCopy.healthOthers(others.count)) {
+            GroupedDisclosure {
                 ForEach(others) { DeviceHealthCheckRow(check: $0) }
+            } label: {
+                Text(DeviceCareCopy.healthOthers(others.count))
             }
-            .tint(Theme.textMuted)
         }
     }
 }

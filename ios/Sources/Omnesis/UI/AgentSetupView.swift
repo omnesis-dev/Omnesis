@@ -58,7 +58,7 @@ struct AgentSetupView: View {
             }
         }
         .groupedPage()
-        .navigationTitle(setup?.name ?? "")
+        .navigationTitle(String(localized: "Set up the agent"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $certificate) { AgentShareSheet(file: $0.url) }
         .task(id: setup?.pairs) {
@@ -117,13 +117,12 @@ struct AgentSetupView: View {
 
     private func headlessStep(_ headless: AgentSetup.Headless) -> some View {
         Section {
-            DisclosureGroup {
+            GroupedDisclosure {
                 note(headless.note)
                 if let command = headless.command { AgentCopyBox(value: command, title: String(localized: "Sign in without a browser")) }
             } label: {
-                Text(String(localized: "No browser on this machine?")).foregroundStyle(Theme.textPrimary)
+                Text(String(localized: "No browser on this machine?"))
             }
-            .tint(Theme.textMuted)
         }
         .groupedRows()
     }
@@ -158,8 +157,8 @@ struct AgentSetupView: View {
 
     private func blocked(_ text: AgentBlockText) -> some View {
         Section {
-            GatewaySettingsNote(text: text.title, symbol: "exclamationmark.triangle.fill", tint: Theme.warning)
-            note([text.detail, text.remedy].filter { !$0.isEmpty }.joined(separator: "\n\n"))
+            GatewaySettingsNote(text: text.title, symbol: "exclamationmark.triangle.fill", tint: Theme.warning).joinedBelow(true)
+            note([text.detail, text.remedy].filter { !$0.isEmpty }.joined(separator: "\n\n")).joinedAbove()
             switch text.fix {
             case .connectivity: AgentConnectivityLink()
             case .account:

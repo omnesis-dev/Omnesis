@@ -1964,6 +1964,7 @@
     <string name="device_update_sent">Обновление отправлено: %1$s. Версия каждого устройства изменится после перезапуска.</string>
     <string name="device_update_available">Доступно обновление</string>
     <string name="device_update_ask">Обновить устройство…</string>
+    <string name="device_update_short">Обновить…</string>
     <string name="device_too_old">Слишком старая версия для этого gateway. Обновите устройство, чтобы оно снова синхронизировалось.</string>
     <string name="device_behind_app">Старее gateway. Обновление приложения может появиться в магазине не сразу.</string>
     <string name="device_behind">Старее gateway.</string>
@@ -2080,4 +2081,5 @@
     <string name="device_joined_account">Добавлено через аккаунт Omnesis</string>
     <string name="device_status_revoked">Отозвано %1$s</string>
     <string name="device_approved">Одобрено</string>
+    <string name="policy_bar">Политика</string>
 </resources>

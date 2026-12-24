@@ -78,14 +78,8 @@ struct BackendRowCard: View {
                 .disabled(disabled)
             }
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.large)
-                .stroke(Theme.border, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .padding(Theme.Spacing.lg)
+        .groupedCard()
     }
 
     private var testButton: some View {
@@ -229,14 +223,8 @@ struct CodexRowCard: View {
                 .disabled(disabled)
             }
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.large)
-                .stroke(Theme.border, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .padding(Theme.Spacing.lg)
+        .groupedCard()
     }
 
     private var metaLine: String {
@@ -354,14 +342,8 @@ struct BackendDetailView: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.large)
-                .stroke(Theme.border, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .padding(Theme.Spacing.lg)
+        .groupedCard()
     }
 
     /// Per-(model, role) behavioral-verify rows. The probe's `/v1/models` list
@@ -382,14 +364,8 @@ struct BackendDetailView: View {
                     onReVerify: { onReVerify(target) },
                     disabled: disabled
                 )
-                .padding(Theme.Spacing.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.bgSecondary)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.large)
-                        .stroke(Theme.border, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+                .padding(Theme.Spacing.lg)
+                .groupedCard()
             }
         }
     }
@@ -408,10 +384,8 @@ struct BackendDetailView: View {
             .scaledFont(size: 11)
             .foregroundStyle(Theme.textMuted)
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .padding(Theme.Spacing.lg)
+        .groupedCard()
     }
 
     /// What the backend serves, its probed model count when it has an
@@ -619,14 +593,8 @@ struct CredentialRowCard: View {
                 }
             }
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgSecondary)
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.large)
-                .stroke(Theme.border, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .padding(Theme.Spacing.lg)
+        .groupedCard()
     }
 
     @ViewBuilder

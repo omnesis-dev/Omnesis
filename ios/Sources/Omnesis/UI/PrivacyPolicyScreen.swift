@@ -83,7 +83,7 @@ struct PrivacyPolicyScreen: View {
             onContinueDraft: { editorShown = true },
             onRetry: load
         )
-        .navigationTitle(privacyPolicyDisplayName(model.name))
+        .navigationTitle(String(localized: "Policy"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .task(id: model.familyId) {

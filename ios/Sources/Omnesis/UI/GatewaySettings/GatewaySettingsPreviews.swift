@@ -14,7 +14,7 @@ struct ModelProviderCardsPreview: View {
                 ClaudeCodeCard(status: PreviewMocks.claudeCodeSignedOut)
                 EnclaveProofCard(backendKey: "private", resource: PreviewMocks.attestation, evidenceOpen: true)
             }
-            .padding(Theme.Spacing.md)
+            .padding(Theme.Spacing.lg)
         }
         .background(Theme.bgPrimary)
         .navigationTitle(Text(verbatim: "Backends"))

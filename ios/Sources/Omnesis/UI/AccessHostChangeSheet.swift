@@ -113,7 +113,7 @@ struct AccessHostChangeSheet: View {
 
     var body: some View {
         GroupedSheet(
-            title: title,
+            title: existing == nil || !isAgent ? title : String(localized: "Agent"),
             confirm: .init(title: String(localized: "Save"), enabled: ready) { Task { await save() } },
             busy: busy
         ) {

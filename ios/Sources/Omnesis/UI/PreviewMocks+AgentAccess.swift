@@ -13,7 +13,7 @@ extension PreviewMocks {
         dbSizeBytes: statusSnapshot.dbSizeBytes,
         latestActivityBySource: statusSnapshot.latestActivityBySource,
         lab: .init(watches: true),
-        capabilities: .init(ownerActions: .init(min: 1, max: 1))
+        capabilities: .init(accessLevelEditing: .init(min: 1, max: 1), ownerActions: .init(min: 1, max: 1))
     )
 
     @MainActor static func agentConnectModel(

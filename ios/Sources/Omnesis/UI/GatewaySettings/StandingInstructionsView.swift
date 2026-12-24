@@ -109,7 +109,7 @@ struct StandingInstructionsView: View {
     /// What the file is for, and who reads it.
     private var about: some View {
         Section {
-            DisclosureGroup {
+            GroupedDisclosure {
                 GatewaySettingsNote(text: String(localized:
                     """
                     Your standing instructions to the agent — who you are, how you want to be answered, \
@@ -123,7 +123,6 @@ struct StandingInstructionsView: View {
                     caption: String(localized: "What every agent run reads first: who you are, and how you want to be answered.")
                 )
             }
-            .tint(Theme.textMuted)
         }
         .groupedRows()
     }

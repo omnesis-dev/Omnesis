@@ -42,6 +42,7 @@ import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.PageHeader
 import dev.omnesis.android.ui.settings.gateway.BarAction
 import dev.omnesis.android.ui.settings.gateway.Confirm
 import dev.omnesis.android.ui.settings.gateway.Field
@@ -138,7 +139,7 @@ private fun PrivacyPolicyReader(state: PrivacyPolicyUiState, actions: PrivacyPol
     var prompt by rememberSaveable { mutableStateOf<NamePrompt?>(null) }
     val editable = state.editability == PrivacyPolicyEditability.ALLOWED
     GatewaySettingsScaffold(
-        state.displayName(),
+        stringResource(R.string.policy_bar),
         actions.back,
         actions = {
             if (state.policy != null) {
@@ -273,6 +274,7 @@ private fun PolicyNameDialog(
 /** The policy as it is saved, under anything the owner should know first. */
 @Composable
 private fun PrivacyPolicyPane(state: PrivacyPolicyUiState, actions: PrivacyPolicyActions, modifier: Modifier = Modifier) = GroupedColumn(modifier) {
+    PageHeader(state.displayName())
     if (state.editability == PrivacyPolicyEditability.NEEDS_UPDATE) GroupedSection { NoteRow(stringResource(R.string.policy_needs_update)) }
     state.notice?.let { PolicyNoticeGroup(it) }
     if (state.editability == PrivacyPolicyEditability.ALLOWED && state.draft != null) GroupedSection {

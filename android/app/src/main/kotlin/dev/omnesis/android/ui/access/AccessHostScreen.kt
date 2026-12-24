@@ -133,7 +133,7 @@ internal fun AccessHostChangePage(state: AccessConnectionState, change: AccessHo
         isNew -> stringResource(R.string.access_host_new_default)
         else -> stringResource(R.string.access_host_default)
     }
-    GatewaySettingsPage(title, back, actions = {
+    GatewaySettingsPage(if (existing != null) stringResource(R.string.access_host_agent) else title, back, actions = {
         SaveAction(named && pick != original, state.busy) {
             if (!isAgent) actions.setDefault(person.trim(), pick.levelId) else name?.let { actions.setAgent(person.trim(), it, pick.levelId) }
         }

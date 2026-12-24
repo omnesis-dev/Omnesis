@@ -1913,6 +1913,7 @@
     <string name="device_update_sent">已向 %1$s 发送更新。每台设备重启后版本才会变化。</string>
     <string name="device_update_available">有可用更新</string>
     <string name="device_update_ask">更新设备…</string>
+    <string name="device_update_short">更新…</string>
     <string name="device_too_old">版本过旧，不适用于此 gateway。请先更新，之后才能再次同步。</string>
     <string name="device_behind_app">版本比 gateway 旧。应用更新可能需要一段时间才会在商店上架。</string>
     <string name="device_behind">版本比 gateway 旧。</string>
@@ -2029,4 +2030,5 @@
     <string name="device_joined_account">通过 Omnesis 账户加入</string>
     <string name="device_status_revoked">已撤销：%1$s</string>
     <string name="device_approved">已批准</string>
+    <string name="policy_bar">策略</string>
 </resources>
