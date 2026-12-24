@@ -9,9 +9,11 @@ import {
   lstat,
   mkdir,
   open,
+  readdir,
   readFile,
   rm,
   statfs,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
@@ -51,7 +53,7 @@ async function prepareRuntimes(fixture: DesktopRuntimeFixture): Promise<HeldRunt
   const runtime = async (kind: "previous" | "candidate"): Promise<FixtureRuntime> => {
     const manifest = JSON.stringify({ owner: "held-update-fixture", kind, metadata });
     const epoch = createHash("sha256").update(manifest).digest("hex");
-    const directory = join(fixture.root, "owned-runtime", epoch);
+    const directory = join(fixture.root, "runtime", epoch);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const node = join(directory, "node");
     await copyFile(process.execPath, node, constants.COPYFILE_EXCL);
@@ -69,7 +71,7 @@ async function prepareRuntimes(fixture: DesktopRuntimeFixture): Promise<HeldRunt
   return { previous: await runtime("previous"), candidate: await runtime("candidate"), metadata };
 }
 
-/** Only native EX authorization is substituted; stopping, ownership leases, copying and verification stay real. */
+/** Substitute native binding and EX authorization; stopping, ownership leases, copying and verification stay real. */
 async function installUpdateBridge(fixture: DesktopRuntimeFixture): Promise<void> {
   const entry = join(fixture.root, "held-update-bridge.mjs");
   await writeFile(
@@ -86,7 +88,20 @@ async function installUpdateBridge(fixture: DesktopRuntimeFixture): Promise<void
       const {runDesktopProtocol}=await import(${JSON.stringify(desktopModule("protocol"))});
       const {finishDesktopUpdateSnapshot,finishDesktopUpdateRollback}=await import(${JSON.stringify(desktopModule("update-data-operation"))});
       const {readDesktopUpdateState}=await import(${JSON.stringify(desktopModule("update-state"))});
+      const {desktopRuntimeEpoch}=await import(${JSON.stringify(desktopModule("update-state"))});
+      const {validateDesktopBackgroundHandoff}=await import(${JSON.stringify(desktopModule("background-rebind-policy"))});
+      const {withDesktopInstallLease}=await import(${JSON.stringify(desktopModule("bootstrap"))});
       const coordinator=new DesktopCoordinator(profile,{
+        // Source launches have no registered Mac helper. Supply its binding only
+        // during the handoff and leave snapshot verification to the real policy.
+        backgroundHandoff:async(actual,signal)=>{
+          const state=await readDesktopUpdateState(actual);
+          const epoch=desktopRuntimeEpoch();
+          if(!state||epoch!==state.candidateEpoch||!["installer-opened","quiesced"].includes(state.phase))return null;
+          const binding={version:1,scope:{format:1,...expected},epoch:state.oldEpoch,
+            pid:123,birth:{seconds:"1",microseconds:"2"},origin:{state:"verified"}};
+          return withDesktopInstallLease(actual,signal,()=>validateDesktopBackgroundHandoff(actual,epoch,binding,signal));
+        },
         relayUrl:()=>${JSON.stringify(fixture.relayUrl)},
         updateDataOperation:async(actual,id,purpose,signal)=>{
           if(actual.configDir!==profile.configDir||actual.instance!==profile.instance||actual.secretService!==profile.secretService)
@@ -204,6 +219,58 @@ async function excludedExport(fixture: DesktopRuntimeFixture): Promise<() => Pro
   };
 }
 
+/** Exercise the receiver against the original on-disk protocol. This is a fixture,
+ * not evidence of a signed sender. Only a linked library can finish the first claim. */
+async function seedLegacyHandoff(
+  fixture: DesktopRuntimeFixture,
+  pair: HeldRuntimePair,
+  linked: boolean,
+) {
+  const operationId = randomUUID();
+  await fixture.script(`
+    const {withDesktopInstallLease}=await import(${JSON.stringify(desktopModule("bootstrap"))});
+    const {acquireDesktopRuntimeLeases}=await import(${JSON.stringify(desktopModule("runtime-leases"))});
+    const {desktopRootIdentity}=await import(${JSON.stringify(desktopModule("retirement"))});
+    const {createDesktopUpdateSnapshot}=await import(${JSON.stringify(desktopModule("update-snapshot"))});
+    const {writeDesktopUpdateState}=await import(${JSON.stringify(desktopModule("update-state"))});
+    const {writeDesktopActiveRuntime}=await import(${JSON.stringify(desktopModule("update-active"))});
+    const signal=AbortSignal.timeout(45000);
+    await withDesktopInstallLease(profile,signal,async()=>{
+      const root=await desktopRootIdentity(profile);
+      const leases=await acquireDesktopRuntimeLeases(profile,{expectedRoot:root,signal});
+      try {
+        const operationId=${JSON.stringify(operationId)};
+        const backup=await createDesktopUpdateSnapshot(profile,{operationId,leases,signal});
+        const candidateEpoch=${JSON.stringify(pair.previous.epoch)}, candidateVersion=${JSON.stringify(pair.metadata.productVersion)};
+        const oldEpoch='a'.repeat(64), oldVersion='0.10.3';
+        await writeDesktopActiveRuntime(profile,${linked}?oldEpoch:candidateEpoch,${linked}?oldVersion:candidateVersion);
+        await writeDesktopUpdateState(profile,{
+          format:1,owner:'omnesis-desktop',instance:profile.instance,secretService:profile.secretService,
+          operationId,phase:${linked}?'installer-opened':'complete',mode:'home',source:'official-release',
+          oldEpoch,candidateEpoch,oldVersion,candidateVersion,artifactSha256:'b'.repeat(64),root,backup
+        });
+      } finally { leases.release(); }
+    });
+  `);
+  return operationId;
+}
+
+async function leaveLegacyCommands(fixture: DesktopRuntimeFixture, previous: FixtureRuntime) {
+  const dir = join(
+    fixture.profile.configDir,
+    "codex-home",
+    "tmp",
+    "arg0-macos",
+    "codex-arg0ABC123",
+  );
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const command = join(
+    previous.directory,
+    "node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+  );
+  for (const name of ["apply_patch", "applypatch"]) await symlink(command, join(dir, name));
+}
+
 /** One real portable update; the linked-account container supplies the separate complete-ready proof. */
 export async function proveHeldDesktopUpdate(
   fixture: DesktopRuntimeFixture,
@@ -211,11 +278,27 @@ export async function proveHeldDesktopUpdate(
 ): Promise<void> {
   expect(await fixture.command("stop")).toMatchObject({ phase: "waiting" });
   const runtimes = await prepareRuntimes(fixture);
+  await installUpdateBridge(fixture);
+  const legacyId = await seedLegacyHandoff(fixture, runtimes, options.linkedReady);
   await fixture.useOwnedNodeExecutable(runtimes.previous.node);
   expect(await fixture.command("connect")).toMatchObject({
     phase: options.linkedReady ? "ready" : "accountRequired",
     encrypted: true,
   });
+  if (options.linkedReady) {
+    const status = await fixture.command("updateStatus");
+    expect(status).toMatchObject({ phase: "candidate-started", recovery: "snapshot" });
+    expect(
+      await fixture.command("updateFinish", { confirmationId: status.confirmationId }),
+    ).toMatchObject({ phase: "complete", recovery: "snapshot" });
+  }
+  const legacy = await updateState(fixture);
+  expect(legacy).toMatchObject({
+    operationId: legacyId,
+    phase: "complete",
+    backup: expect.any(Object),
+  });
+  expect(legacy).not.toHaveProperty("handoffVersion");
   const sourceId = options.sourceId ?? (await addRestoreMaildirSource(fixture));
   const identity = await fixture.request("/whoami");
   const search = "/documents/search?q=Invented%20mail%20content&limit=20";
@@ -234,6 +317,13 @@ export async function proveHeldDesktopUpdate(
   expect(
     before.cursors.some((row) => row.cursor.includes('"generation"') && row.last_synced_at),
   ).toBe(true);
+  const snapshots = async () =>
+    (await readdir(join(fixture.profile.configDir, "backups")))
+      .filter((name) => name.startsWith("desktop-update-"))
+      .sort();
+  const prior = await snapshots();
+  expect(prior).toContain("desktop-update-" + legacyId);
+  await leaveLegacyCommands(fixture, runtimes.previous);
   await fixture.useOwnedNodeExecutable(runtimes.candidate.node);
   expect(await fixture.command("connect")).toMatchObject({ phase: "waiting", pending: "update" });
   await expect(fixture.request("/health")).rejects.toThrow();
@@ -271,7 +361,6 @@ export async function proveHeldDesktopUpdate(
     expect(observed.observed.mainDbVersion).toBe(before.schema);
     expect(observed).not.toHaveProperty("backupBytes");
 
-    await installUpdateBridge(fixture);
     expect(await fixture.command("updateStatus")).toMatchObject({ phase: "application-replaced" });
     const receiptId = randomUUID();
     const stages: string[] = [];
@@ -368,6 +457,7 @@ export async function proveHeldDesktopUpdate(
     ) as { epoch: string; exists: boolean };
     expect(backup.epoch).toBe(runtimes.candidate.epoch);
     expect(backup.exists).toBe(false);
+    expect(await snapshots()).toEqual(prior);
     // Do not make the plaintext probe read the logical zeroes in the sparse capacity fixture.
     await removeExport();
     expect(await fixture.plaintextFiles(chatMarker)).toEqual([]);
