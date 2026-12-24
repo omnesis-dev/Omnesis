@@ -309,6 +309,8 @@ export const diffKind = oneOf("DiffKind", "same", "added", "removed", "gap");
 export const diffLine = shape("DiffLine", {
   kind: required(diffKind),
   spans: required(list(span)),
+  before: optional(integer, "The number of the line in the first text."),
+  after: optional(integer, "The number of the line in the second text."),
 });
 export type DiffLine = ShapeOf<(typeof diffLine)["fields"]>;
 

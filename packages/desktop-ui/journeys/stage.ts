@@ -11,6 +11,8 @@ const LOOK_MS = 100;
 const WAIT_MS = 15_000;
 /** Turns of the wheel that reach the end of any page. */
 const SCROLLS = 25;
+/** A click this close to the window's end could land on the taskbar below it. */
+const EDGE = 16;
 /** How long a click may take to show that it did something. */
 const REACTION_MS = 3_000;
 
@@ -76,14 +78,21 @@ export class Stage {
     );
   }
 
-  /** The control with this title among those whose names start with a prefix. */
-  async titled(prefix: string, title: string, timeoutMs = WAIT_MS): Promise<string> {
+  /** The control with this title, or one of these, among those whose names start with a prefix. */
+  async titled(
+    prefix: string,
+    title: string | readonly string[],
+    timeoutMs = WAIT_MS,
+  ): Promise<string> {
+    const titles: readonly unknown[] = typeof title === "string" ? [title] : title;
     return this.#until(
-      `Nothing named "${prefix}…" is titled "${title}".`,
+      `Nothing named "${prefix}…" is titled "${titles.join('" or "')}".`,
       ({ nodes }) =>
         nodes.find(
           (node) =>
-            node.name?.startsWith(prefix) && node.props?.["title"] === title && shown(node, nodes),
+            node.name?.startsWith(prefix) &&
+            titles.includes(node.props?.["title"]) &&
+            shown(node, nodes),
         )?.name ?? undefined,
       timeoutMs,
     );
@@ -165,8 +174,11 @@ export class Stage {
     await this.#input.press("ctrl+a");
     if (text) await this.#input.type(text);
     else await this.#input.press("Delete");
+    // A text box may keep the line break its text ended with when everything in it is replaced.
     await this.#until(`"${name}" does not show what was typed.`, ({ nodes }) =>
-      (named(name, nodes)?.props?.["value"] ?? "") === text ? true : undefined,
+      String(named(name, nodes)?.props?.["value"] ?? "").replace(/\n$/, "") === text
+        ? true
+        : undefined,
     );
   }
 
@@ -211,8 +223,9 @@ export class Stage {
     let deadline = Date.now() + WAIT_MS;
     let last: Bounds | undefined;
     let turns = 0;
+    let cleared = false;
     while (Date.now() < deadline) {
-      const { nodes } = await this.look();
+      const { nodes, window } = await this.look();
       const node = named(name, nodes);
       const target: SeenNode | SeenPart | undefined = part
         ? node?.parts.find((entry) => entry.id === part)
@@ -227,8 +240,19 @@ export class Stage {
         bounds.width > 0 &&
         bounds.height > 0
       ) {
-        if (last && same(last, bounds)) return { node, bounds };
-        last = bounds;
+        if (last && same(last, bounds)) {
+          const page = around(node, nodes);
+          if (cleared || !page?.bounds || centre(bounds).y < window.height - EDGE) {
+            return { node, bounds };
+          }
+          // Once is enough: what stays at the end of the window belongs there.
+          cleared = true;
+          last = undefined;
+          const { x, y } = await this.#onScreen(centre(page.bounds));
+          await this.#input.scroll(x, y, 2);
+        } else {
+          last = bounds;
+        }
       } else {
         last = undefined;
         if (node && !(part ? target : node.visible)) {

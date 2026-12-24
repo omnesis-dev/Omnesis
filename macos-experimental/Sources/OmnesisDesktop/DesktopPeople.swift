@@ -393,7 +393,7 @@ struct DesktopMergePickerView: View {
             await model.load(query: query, context: context)
         }
         .confirmationDialog(
-            "Merge \(choice?.canonicalName ?? "") into \(person.name)?",
+            "Merge \(person.name) and \(choice?.canonicalName ?? "")?",
             isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
             titleVisibility: .visible,
             presenting: choice

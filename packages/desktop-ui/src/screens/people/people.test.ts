@@ -464,7 +464,7 @@ describe("a person", () => {
     expect(ui.find("merge-with-p1")).toBeUndefined();
     await ui.act("merge-with-p2");
     expect(ui.get("merge-confirm").props.title).toBe(
-      `Merge ${jamie.canonicalName} into ${maya.canonicalName}?`,
+      `Merge ${maya.canonicalName} and ${jamie.canonicalName}?`,
     );
     fakeTimers();
     await ui.act("merge-confirm", "choose", "confirm");

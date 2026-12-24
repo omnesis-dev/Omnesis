@@ -1,0 +1,6 @@
+{
+  "area": "assistants",
+  "changed": "shared",
+  "status": "settled",
+  "reason": "Policy comparisons number their lines, as the Mac app does."
+}

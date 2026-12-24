@@ -1,0 +1,6 @@
+{
+  "area": "settings",
+  "changed": "shared",
+  "status": "settled",
+  "reason": "Save stands at the end of the footer like on every other page; the Mac app follows its own layout."
+}

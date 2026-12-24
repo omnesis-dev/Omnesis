@@ -639,6 +639,10 @@ public sealed record DiffLine
 {
     public required DiffKind Kind { get; init; }
     public required IReadOnlyList<Span> Spans { get; init; }
+    /// <summary>The number of the line in the first text.</summary>
+    public int? Before { get; init; }
+    /// <summary>The number of the line in the second text.</summary>
+    public int? After { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<DiffKind>))]

@@ -1,6 +1,0 @@
-{
-  "area": "sources",
-  "changed": "shared",
-  "status": "settled",
-  "reason": "The macOS application already waits for a source that is still loading before it warns about access (#2184). This brings the same wait to Linux and Windows."
-}
