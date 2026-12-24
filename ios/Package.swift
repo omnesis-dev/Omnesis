@@ -80,6 +80,8 @@ let package = Package(
                 "TaskFanControllerTests.swift",
                 // Exercises MarkdownCache and real clipboard controls through UIKit.
                 "MarkdownCacheTests.swift",
+                // Share composer and image editing require UIKit.
+                "ShareComposerTests.swift",
                 // Exercises AppearanceStore, which is UIKit-gated in the library.
                 "AppearanceTests.swift",
                 // Exercises GatewayErrorView (a SwiftUI view), UIKit-gated.
