@@ -1391,7 +1391,6 @@ esac
         timeout: 20_000,
       });
     });
-    const startedAt = Date.now();
     return new Promise((resolve) =>
       execFile(
         bashExecutable(),
@@ -1402,18 +1401,19 @@ esac
             code: err?.code ?? 0,
             stdout,
             stderr,
-            elapsedMs: Date.now() - startedAt,
           }),
       ),
     );
   }
 
   it("fails as soon as the collector exits, with its status and log", async () => {
+    // A wait that outlived the exit would run into the 30 s process timeout
+    // long before this budget, and the report would not say "exited".
     const result = await startWithFakeCollector(
       "echo 'Error: collector fixture could not open its store'\nexit 3",
+      { OMNESIS_SYNTH_COLLECTOR_TIMEOUT: "600" },
     );
     expect(result.code).not.toBe(0);
-    expect(result.elapsedMs).toBeLessThan(20_000);
     expect(result.stderr).toMatch(
       /SYNTH_COLLECTOR_NOT_REGISTERED: the collector exited \(pid \d+\) with status 3 after \d+s/,
     );
