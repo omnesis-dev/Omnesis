@@ -78,18 +78,34 @@ export const sourcesJourneys: readonly Journey[] = [
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-sources");
-      await stage.click("sources-table", {
-        part: await stage.part("sources-table", "Apple Calendar"),
-      });
-      const { props } = await stage.see("source-setting-syncInterval");
-      const before = String(props?.["value"] ?? "");
-      await stage.fill("source-setting-syncInterval", "25m");
+      const interval = "source-setting-syncInterval";
+      const openInterval = async (): Promise<string> => {
+        await stage.click("sources-table", {
+          part: await stage.part("sources-table", "Apple Calendar"),
+        });
+        // The recent events load separately, pushing the editor down when they arrive.
+        await stage.read(/^Recently collected$/u);
+        const { props } = await stage.see(interval);
+        return String(props?.["value"] ?? "").replace(/\n$/, "");
+      };
+      const saveAndCheck = async (expected: string): Promise<void> => {
+        await stage.click("source-settings-omnesis-save");
+        await stage.gone("source-settings-omnesis-banner");
+        await stage.see("source-settings-omnesis-notice");
+        // Saving moves the fields as the notice appears and the footer leaves. Reopen
+        // the source to check the persisted value before targeting the editor again.
+        await stage.back();
+        if ((await openInterval()) !== expected) {
+          throw new Error("The saved sync interval was not retained when reopening the source.");
+        }
+      };
+      const before = await openInterval();
+      const changed = before === "25m" ? "30m" : "25m";
+      await stage.fill(interval, changed);
       await stage.picture("changed");
-      await stage.click("source-settings-omnesis-save");
-      await stage.gone("source-settings-omnesis-banner");
-      await stage.fill("source-setting-syncInterval", before);
-      await stage.click("source-settings-omnesis-save");
-      await stage.gone("source-settings-omnesis-banner");
+      await saveAndCheck(changed);
+      await stage.fill(interval, before);
+      await saveAndCheck(before);
     },
   },
   {
