@@ -68,7 +68,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Intel compiles two source checkouts as well as the native release.
     # On a slow host the final upgrade checks can still be progressing at 150 minutes.
-    timeout-minutes: ${{ matrix.runner == 'macos-26-intel' && 210 || 90 }}
+    # Linux x64 also pairs Desktop in both directions. A slow APT mirror can
+    # take 44 minutes to deliver the build tools before qualification starts.
+    timeout-minutes: ${{ matrix.runner == 'macos-26-intel' && 210 || matrix.runner == 'ubuntu-24.04' && 120 || 90 }}
     env:
       TARGET_SHA: ${{ inputs.target_sha || github.sha }}
       TARGET: ${{ matrix.platform }}-${{ matrix.arch }}
