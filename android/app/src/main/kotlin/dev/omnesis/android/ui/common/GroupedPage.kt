@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -109,9 +111,13 @@ internal fun PageHeader(title: String, modifier: Modifier = Modifier, detail: St
 /** How the thing on the page is doing: a dot and a word in the same colour. */
 @Composable
 internal fun StatusLine(text: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color)
+    val style = MaterialTheme.typography.bodyMedium
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Beside the first line, however many lines there are.
+        Box(Modifier.height(with(LocalDensity.current) { style.lineHeight.toDp() }), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+        }
+        Text(text, style = style, fontWeight = FontWeight.Medium, color = color)
     }
 }
 

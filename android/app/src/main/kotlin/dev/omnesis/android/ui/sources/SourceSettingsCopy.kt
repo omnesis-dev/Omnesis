@@ -62,7 +62,7 @@ internal object SourceSettingsCopy {
         "Saved. ${labels.joinToString(", ")} applies to new items; resync the source to update the ones already here."
 
     fun groupTitle(group: SettingGroup): String = when (group.kind) {
-        SettingGroup.Kind.SOURCE -> "Source settings"
+        SettingGroup.Kind.SOURCE -> "This source"
         SettingGroup.Kind.OMNESIS -> "Omnesis settings"
         SettingGroup.Kind.DEVICE ->
             if (group.deviceOnline) "On ${group.deviceName}" else "On ${group.deviceName} (offline)"

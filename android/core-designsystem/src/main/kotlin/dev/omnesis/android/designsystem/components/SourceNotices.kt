@@ -157,9 +157,8 @@ private fun Modifier.occupyAtMost(width: Dp, height: Dp): Modifier = layout { me
 }
 
 /**
- * One button for a device's notices: a glyph per severity present (most severe first),
- * or only the worst when [worstOnly] is set for a row too dense for more. At least 48dp
- * to touch, but it lays out at glyph size so the line it sits in keeps its height.
+ * One button for a device's notices: a glyph per severity present, most severe first. At
+ * least 48dp to touch, but it lays out at glyph size so the line it sits in keeps its height.
  */
 @Composable
 fun NoticeButton(
@@ -167,11 +166,9 @@ fun NoticeButton(
     target: String,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
-    worstOnly: Boolean = false,
 ) {
     if (notices.isEmpty()) return
-    val present = NoticeSeverity.entries.reversed().filter { s -> notices.any { it.severity == s } }
-    val shown = if (worstOnly) present.take(1) else present
+    val shown = NoticeSeverity.entries.reversed().filter { s -> notices.any { it.severity == s } }
     val description = noticesDescription(notices, target)
     val visibleWidth = GLYPH * shown.size + GLYPH_GAP * (shown.size - 1) + 8.dp
     Box(

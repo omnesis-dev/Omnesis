@@ -1974,5 +1974,6 @@
     <string name="source_departure_remove_confirm">Quitar toda la fuente</string>
     <string name="source_departure_remove_details">La eliminación continúa en segundo plano y podrás volver a añadir la fuente cuando termine. Tus copias de seguridad y los archivos que exportaste no se eliminan. Esto no es un borrado seguro del disco.</string>
     <string name="source_detail_settings">Ajustes</string>
+    <string name="source_settings_title">Ajustes de la fuente</string>
     <string name="source_detail_back_to_sources">Volver a las fuentes</string>
 </resources>

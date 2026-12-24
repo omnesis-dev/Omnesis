@@ -33,7 +33,7 @@ class SourceAttentionSectionTest {
                 ) { signedIn += it }
             }
         }
-        val title = compose.onNodeWithText("Example Mail", substring = true)
+        val title = compose.onNodeWithText("Sign in to Example Mail again")
         title.assertIsDisplayed()
         compose.onNodeWithText("Sign in again").assertDoesNotExist()
         compose.onNodeWithText("maya@example.com", substring = true).assertDoesNotExist()

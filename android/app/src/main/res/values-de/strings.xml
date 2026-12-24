@@ -1974,5 +1974,6 @@
     <string name="source_departure_remove_confirm">Ganze Quelle entfernen</string>
     <string name="source_departure_remove_details">Das Löschen läuft im Hintergrund weiter; danach kann die Quelle wieder hinzugefügt werden. Ihre Backups und exportierte Dateien werden nicht gelöscht. Dies ist kein sicheres Überschreiben des Datenträgers.</string>
     <string name="source_detail_settings">Einstellungen</string>
+    <string name="source_settings_title">Quelleneinstellungen</string>
     <string name="source_detail_back_to_sources">Zurück zu den Quellen</string>
 </resources>

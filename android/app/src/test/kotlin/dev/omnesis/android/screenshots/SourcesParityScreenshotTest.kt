@@ -5,6 +5,7 @@ package dev.omnesis.android.screenshots
 
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.components.NoticeGroup
@@ -130,69 +132,46 @@ class SourcesParityScreenshotTest {
 
     private fun rows() = listOf(
         SourceRowUi(
-            sourceId = "apple-health:user@example.com", label = "Apple Health", accountId = "user@example.com",
-            icon = SourceIconModel(fallbackInitial = "H"), countLabel = "128,000 docs",
-            syncState = "synced", percentIndexed = 98.0, hostDevice = "iPhone",
-            lastActivity = null, progressPercent = null, progressMessage = null,
-            paused = false, count = 128_000, unit = "docs", activityAgo = null,
+            sourceId = "apple-health:user@example.com", label = "Apple Health", account = "user@example.com",
+            icon = SourceIconModel(fallbackInitial = "H"), syncState = "synced",
+            percentIndexed = 98.0,
         ),
         SourceRowUi(
-            sourceId = "apple-notes:user@example.com", label = "Apple Notes", accountId = "user@example.com",
-            icon = SourceIconModel(fallbackInitial = "N"), countLabel = "4 notes",
-            syncState = "synced", percentIndexed = null, hostDevice = "studio-desktop",
-            lastActivity = "Standup notes — Mar 9", progressPercent = null, progressMessage = null,
-            paused = false, count = 4, unit = "notes", activityAgo = "20m ago",
+            sourceId = "apple-notes:user@example.com", label = "Apple Notes", account = "user@example.com",
+            icon = SourceIconModel(fallbackInitial = "N"), syncState = "synced",
+            percentIndexed = 100.0,
         ),
         SourceRowUi(
-            sourceId = "gmail:user@example.com", label = "Gmail", accountId = "user@example.com",
-            icon = SourceIconModel(fallbackInitial = "G"), countLabel = "509 emails",
-            syncState = "syncing", percentIndexed = 100.0, hostDevice = "studio-desktop",
-            lastActivity = "Welcome to your weekly summary", progressPercent = 49.9,
-            progressMessage = "Fetching messages", paused = false, count = 509, unit = "emails",
-            activityAgo = "1m ago", progressDone = 254, progressTotal = 509,
+            sourceId = "gmail:user@example.com", label = "Gmail", account = "user@example.com",
+            icon = SourceIconModel(fallbackInitial = "G"), syncState = "syncing",
+            percentIndexed = 100.0, progressPercent = 49.9, progressMessage = "Fetching messages", progressDone = 254, progressTotal = 509,
         ),
         // A step with no known total: an indeterminate bar beside its running count.
         SourceRowUi(
-            sourceId = "android-app-usage:local", label = "App Usage", accountId = "local",
-            icon = SourceIconModel(fallbackInitial = "A"), countLabel = "38 days",
-            syncState = "syncing", percentIndexed = 100.0, hostDevice = "Pixel",
-            lastActivity = null, progressPercent = null, progressMessage = "Reading app usage",
-            paused = false, count = 38, unit = "days", activityAgo = null, progressDone = 1_204,
+            sourceId = "android-app-usage:local", label = "App Usage", account = null,
+            icon = SourceIconModel(fallbackInitial = "A"), syncState = "syncing",
+            progressMessage = "Reading app usage", progressDone = 1_204,
         ),
         SourceRowUi(
-            sourceId = "strava:1234567", label = "Strava", accountId = "1234567",
-            icon = SourceIconModel(fallbackInitial = "S"), countLabel = "10 activities",
-            syncState = "idle", percentIndexed = null, hostDevice = "studio-desktop",
-            lastActivity = null, progressPercent = null, progressMessage = null,
-            paused = true, count = 10, unit = "activities", activityAgo = null,
+            sourceId = "strava:1234567", label = "Strava", account = "1234567",
+            icon = SourceIconModel(fallbackInitial = "S"), syncState = "idle",
+            paused = true,
         ),
         SourceRowUi(
-            sourceId = "whatsapp-messages:+15550100000", label = "WhatsApp", accountId = "+15550100000",
-            icon = SourceIconModel(fallbackInitial = "W"), countLabel = "17,421 messages",
-            syncState = "error", percentIndexed = 100.0, hostDevice = "studio-desktop",
-            lastActivity = null, progressPercent = null, progressMessage = null,
-            paused = false, count = 17_421, unit = "messages", activityAgo = null,
-            noticeGroups = listOf(NoticeGroup("studio-desktop", listOf(failedNotice))),
+            sourceId = "whatsapp-messages:+15550100000", label = "WhatsApp", account = "+15550100000",
+            icon = SourceIconModel(fallbackInitial = "W"), syncState = "error",
+            percentIndexed = 100.0, worstNotice = failedNotice,
         ),
-        // Forward-looking consent expiry: amber "expiring" pill, and a warning
-        // notice beside the host instead of a line of text.
         SourceRowUi(
-            sourceId = "bank:acct-0042", label = "Bank", accountId = "acct-0042",
-            icon = SourceIconModel(fallbackInitial = "B"), countLabel = "1,204 transactions",
-            syncState = "auth-expiring", percentIndexed = 100.0, hostDevice = "studio-desktop",
-            lastActivity = null, progressPercent = null, progressMessage = null,
-            paused = false, count = 1_204, unit = "transactions", activityAgo = null,
-            noticeGroups = listOf(NoticeGroup("studio-desktop", listOf(expiringNotice))),
+            sourceId = "bank:acct-0042", label = "Bank", account = "acct-0042",
+            icon = SourceIconModel(fallbackInitial = "B"), syncState = "auth-expiring",
+            percentIndexed = 100.0, worstNotice = expiringNotice,
         ),
-        // A source two computers contribute to: the row names the device count and shows
-        // the worst notice; the sheet lists each device's notices under its name.
+        // It syncs, and one of its devices has a problem: the row says which.
         SourceRowUi(
-            sourceId = "files:shared", label = "Files", accountId = "shared",
-            icon = SourceIconModel(fallbackInitial = "F"), countLabel = "2,310 files",
-            syncState = "synced", percentIndexed = 100.0, hostDevice = "2 devices",
-            lastActivity = null, progressPercent = null, progressMessage = null,
-            paused = false, count = 2_310, unit = "files", activityAgo = null,
-            noticeGroups = memberNoticeGroups(),
+            sourceId = "files:shared", label = "Files", account = "shared",
+            icon = SourceIconModel(fallbackInitial = "F"), syncState = "synced",
+            percentIndexed = 64.0, worstNotice = folderNotice,
         ),
     )
 
@@ -258,6 +237,14 @@ class SourcesParityScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    fun sources_large_text_dark() = capture("sources_large_text_dark", dark = true) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+            SourcesContent(Loadable.Content(populated()), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
+        }
+    }
+
+    @Test
     fun sources_empty_dark() = capture("sources_empty_dark", dark = true) {
         SourcesContent(
             Loadable.Content(SourcesContent(overview().copy(sourceCount = 0), emptyList())),
@@ -285,13 +272,13 @@ class SourcesParityScreenshotTest {
 
     @Test fun sources_historical_dark() = capture("sources_historical_dark", dark = true) {
         SourcesContent(Loadable.Content(populated().copy(sources = listOf(populated().sources.first().copy(
-            syncState = "historical", paused = false, hostDevice = "Retired phone", noticeGroups = emptyList(),
+            syncState = "historical",
         )))), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
     }
 
     @Test fun sources_historical_light() = capture("sources_historical_light", dark = false) {
         SourcesContent(Loadable.Content(populated().copy(sources = listOf(populated().sources.first().copy(
-            syncState = "historical", paused = false, hostDevice = "Retired phone", noticeGroups = emptyList(),
+            syncState = "historical",
         )))), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
     }
 

@@ -2008,5 +2008,6 @@
     <string name="source_departure_remove_confirm">Удалить источник целиком</string>
     <string name="source_departure_remove_details">Удаление продолжается в фоне; когда оно закончится, источник можно будет добавить снова. Резервные копии и экспортированные файлы не удаляются. Это не безопасное стирание диска.</string>
     <string name="source_detail_settings">Настройки</string>
+    <string name="source_settings_title">Настройки источника</string>
     <string name="source_detail_back_to_sources">Назад к источникам</string>
 </resources>

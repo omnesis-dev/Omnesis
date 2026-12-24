@@ -21,11 +21,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import dev.omnesis.android.designsystem.components.NoticeGroup
 import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
-import dev.omnesis.android.designsystem.components.worstSeverity
 import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.NoticeLevel
@@ -106,31 +104,16 @@ class SourceNoticesMappingTest {
     }
 
     @Test
-    fun `list rows group notices by device name`() {
-        val status = SourceSyncStatus(
+    fun `a list row takes the most serious notice of any device`() {
+        val shared = SourceSyncStatus(
             sourceId = "s",
             state = "synced",
-            members = listOf(member("studio", info), member("travel-device-0001", issue), member("server")),
+            members = listOf(member("studio", info), member("travel", dispute, issue), member("server")),
         )
-        val groups = noticeGroups(status) { mapOf("studio" to "studio-mac")[it] }
-        assertEquals(
-            listOf(
-                NoticeGroup("studio-mac", listOf(info.toNoticeUi())),
-                NoticeGroup("travel-devic…", listOf(issue.toNoticeUi())),
-            ),
-            groups,
-        )
-        assertEquals(NoticeSeverity.WARNING, worstSeverity(groups.flatMap { it.notices }))
-    }
-
-    @Test
-    fun `a row names the device count when several devices contribute`() {
-        val shared = SourceSyncStatus(sourceId = "s", state = "synced", members = listOf(member("a"), member("b")))
-        assertEquals("2 devices", rowDeviceLabel(shared, "studio-mac"))
-        val single = SourceSyncStatus(sourceId = "s", state = "synced", members = listOf(member("a")))
-        assertEquals("studio-mac", rowDeviceLabel(single, "studio-mac"))
-        assertEquals("studio-mac", rowDeviceLabel(SourceSyncStatus(sourceId = "s"), "studio-mac"))
-        assertEquals(null, rowDeviceLabel(null, null))
+        assertEquals(issue.toNoticeUi(), worstNotice(shared))
+        assertEquals(failed.toNoticeUi(), worstNotice(SourceSyncStatus(sourceId = "s", state = "error", notices = listOf(info, failed))))
+        assertNull(worstNotice(SourceSyncStatus(sourceId = "s", state = "synced", notices = emptyList())))
+        assertNull(worstNotice(null))
     }
 
     @Test

@@ -1974,5 +1974,6 @@
     <string name="source_departure_remove_confirm">Remover a fonte inteira</string>
     <string name="source_departure_remove_details">A exclusão continua em segundo plano, e a fonte pode ser adicionada de novo quando terminar. Seus backups e os arquivos que você exportou não são excluídos. Isto não é um apagamento seguro do disco.</string>
     <string name="source_detail_settings">Configurações</string>
+    <string name="source_settings_title">Configurações da fonte</string>
     <string name="source_detail_back_to_sources">Voltar às fontes</string>
 </resources>

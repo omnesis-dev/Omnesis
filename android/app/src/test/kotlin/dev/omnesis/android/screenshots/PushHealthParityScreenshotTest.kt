@@ -283,18 +283,12 @@ class PushHealthParityScreenshotTest {
                     ),
                     sources = listOf(
                         SourceRowUi(
-                            sourceId = ACTIVITY, label = "Activity Segments", accountId = "local",
-                            icon = SourceIconModel(fallbackInitial = "A"), countLabel = "96 days",
-                            syncState = "synced", percentIndexed = 100.0, hostDevice = "Pixel",
-                            lastActivity = null, progressPercent = null, progressMessage = null,
-                            paused = false, count = 96, unit = "days", activityAgo = "4m ago",
+                            sourceId = ACTIVITY, label = "Activity Segments", account = null,
+                            icon = SourceIconModel(fallbackInitial = "A"), syncState = "synced", percentIndexed = 100.0,
                         ),
                         SourceRowUi(
-                            sourceId = PHOTOS, label = "Photos", accountId = "local",
-                            icon = SourceIconModel(fallbackInitial = "P"), countLabel = "4,114 photos",
-                            syncState = "synced", percentIndexed = 100.0, hostDevice = "Pixel",
-                            lastActivity = null, progressPercent = null, progressMessage = null,
-                            paused = false, count = 4_114, unit = "photos", activityAgo = "1h ago",
+                            sourceId = PHOTOS, label = "Photos", account = null,
+                            icon = SourceIconModel(fallbackInitial = "P"), syncState = "synced", percentIndexed = 100.0,
                         ),
                     ),
                 ),

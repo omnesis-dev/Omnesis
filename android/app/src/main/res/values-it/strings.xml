@@ -1964,5 +1964,6 @@
     <string name="source_departure_remove_confirm">Rimuovi l’intera sorgente</string>
     <string name="source_departure_remove_details">L’eliminazione prosegue in background e la sorgente può essere aggiunta di nuovo al termine. I tuoi backup e i file che hai esportato non vengono eliminati. Non è una cancellazione sicura del disco.</string>
     <string name="source_detail_settings">Impostazioni</string>
+    <string name="source_settings_title">Impostazioni della sorgente</string>
     <string name="source_detail_back_to_sources">Torna alle sorgenti</string>
 </resources>

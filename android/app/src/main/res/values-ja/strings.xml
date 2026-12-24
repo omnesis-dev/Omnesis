@@ -1957,5 +1957,6 @@
     <string name="source_departure_remove_confirm">ソース全体を削除</string>
     <string name="source_departure_remove_details">削除はバックグラウンドで続き、完了するとソースをもう一度追加できます。バックアップと書き出したファイルは削除されません。ディスクの安全な消去ではありません。</string>
     <string name="source_detail_settings">設定</string>
+    <string name="source_settings_title">ソースの設定</string>
     <string name="source_detail_back_to_sources">ソースに戻る</string>
 </resources>

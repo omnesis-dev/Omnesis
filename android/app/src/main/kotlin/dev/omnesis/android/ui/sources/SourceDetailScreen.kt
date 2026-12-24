@@ -453,7 +453,7 @@ private fun SourceDetailHeader(detail: SourceDetailUi) {
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            StatusLine(statusText(detail), c.pill(detail.syncState, detail.paused).foreground)
+            StatusLine(sourceStatusText(detail.syncState, detail.paused, detail.lastSyncAt), c.pill(detail.syncState, detail.paused).foreground)
             if (detail.syncState == "syncing" &&
                 (detail.progressPercent != null || detail.progressDone != null || detail.progressMessage != null)
             ) {
@@ -474,34 +474,6 @@ private fun SourceDetailHeader(detail: SourceDetailUi) {
         }
     }
 }
-
-@Composable
-private fun statusText(detail: SourceDetailUi): String {
-    val state = if (detail.paused) "paused" else detail.syncState
-    val label = sourceStateLabel(state)
-    val ago = formatTimeAgo(detail.lastSyncAt)
-    return when {
-        ago == null || state == "syncing" || state == "historical" -> label
-        state == "synced" || state == "completed" || state == "idle" -> stringResource(R.string.source_detail_synced, ago)
-        else -> "$label · ${stringResource(R.string.source_detail_last_synced, ago)}"
-    }
-}
-
-/** A sync state in words; one this build does not know is shown as sent. */
-@Composable
-private fun sourceStateLabel(state: String): String = when (state) {
-    "syncing" -> R.string.source_state_syncing
-    "synced", "completed" -> R.string.source_state_synced
-    "error" -> R.string.source_state_error
-    "needs-auth" -> R.string.source_state_needs_sign_in
-    "auth-expiring" -> R.string.source_state_expiring
-    "stale" -> R.string.source_state_stale
-    "rate-limited" -> R.string.source_state_rate_limited
-    "paused" -> R.string.source_state_paused
-    "idle" -> R.string.source_state_idle
-    "historical" -> R.string.source_state_historical
-    else -> null
-}?.let { stringResource(it) } ?: state
 
 // MARK: - Problem
 

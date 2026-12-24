@@ -35,10 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
@@ -132,7 +134,7 @@ fun SourceSettingsContent(
 ) {
     val ui = (state as? Loadable.Content)?.value
     SourcePage(
-        stringResource(R.string.source_detail_settings),
+        stringResource(R.string.source_settings_title),
         onBack,
         bottomBar = {
             if (ui != null && (ui.banner != null || ui.drafts.hasChanges() || ui.refused.isNotEmpty())) {
@@ -246,11 +248,18 @@ internal fun SettingFieldRow(
     action?.let { (label, onClick) ->
         Text(
             label,
-            Modifier.clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).wrapContentHeight(),
+            Modifier.occupyOneLine().clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).wrapContentHeight(),
             color = if (enabled) c.accent else c.textMuted,
             style = MaterialTheme.typography.bodyMedium,
         )
     }
+}
+
+/** Lays a 48dp target out as one line of text, centred over it, so the row keeps the same space above and below. */
+private fun Modifier.occupyOneLine(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val height = minOf(placeable.height, 20.sp.roundToPx())
+    layout(placeable.width, height) { placeable.place(0, (height - placeable.height) / 2) }
 }
 
 @Composable

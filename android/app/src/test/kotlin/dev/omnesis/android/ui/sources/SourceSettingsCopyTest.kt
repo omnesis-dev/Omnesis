@@ -70,6 +70,10 @@ class SourceSettingsCopyTest {
         assertEquals("On laptop-2", SourceSettingsCopy.groupTitle(device(true)))
         assertEquals("On laptop-2 (offline)", SourceSettingsCopy.groupTitle(device(false)))
         assertEquals(
+            "This source",
+            SourceSettingsCopy.groupTitle(SettingGroup("shared:source", SHARED_SETTINGS_SCOPE, SettingGroup.Kind.SOURCE, fields = emptyList(), values = emptyMap())),
+        )
+        assertEquals(
             "Omnesis settings",
             SourceSettingsCopy.groupTitle(SettingGroup("shared:omnesis", SHARED_SETTINGS_SCOPE, SettingGroup.Kind.OMNESIS, fields = emptyList(), values = emptyMap())),
         )

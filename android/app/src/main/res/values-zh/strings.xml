@@ -1957,5 +1957,6 @@
     <string name="source_departure_remove_confirm">移除整个数据源</string>
     <string name="source_departure_remove_details">删除会在后台继续，完成后可以重新添加该数据源。你的备份和导出的文件不会被删除。这不是对磁盘的安全擦除。</string>
     <string name="source_detail_settings">设置</string>
+    <string name="source_settings_title">数据源设置</string>
     <string name="source_detail_back_to_sources">返回数据源</string>
 </resources>

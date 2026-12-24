@@ -1974,5 +1974,6 @@
     <string name="source_departure_remove_confirm">Retirer toute la source</string>
     <string name="source_departure_remove_details">La suppression se poursuit en arrière-plan, et la source pourra être ajoutée à nouveau une fois terminée. Vos sauvegardes et les fichiers que vous avez exportés ne sont pas supprimés. Ce n’est pas un effacement sécurisé du disque.</string>
     <string name="source_detail_settings">Réglages</string>
+    <string name="source_settings_title">Réglages de la source</string>
     <string name="source_detail_back_to_sources">Retour aux sources</string>
 </resources>

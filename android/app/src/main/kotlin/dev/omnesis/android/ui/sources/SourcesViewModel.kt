@@ -8,7 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.delivery.PushHealthCoordinator
 import dev.omnesis.android.delivery.PushHealthUiState
-import dev.omnesis.android.designsystem.components.NoticeGroup
+import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
@@ -61,29 +61,20 @@ data class SourcesOverview(
 data class SourceRowUi(
     val sourceId: String,
     val label: String,
-    val accountId: String,
+    /** The account it reads, where naming it tells two sources apart. */
+    val account: String?,
     val icon: SourceIconModel,
-    val countLabel: String?,
     val syncState: String,
-    val percentIndexed: Double?,
-    val hostDevice: String?,
-    val lastActivity: String?,
-    val progressPercent: Double?,
-    val progressMessage: String?,
     val paused: Boolean = false,
+    val lastSyncAt: String? = null,
+    val percentIndexed: Double? = null,
+    val progressPercent: Double? = null,
+    val progressMessage: String? = null,
     /** Items the running step has gone through, and how many it covers when known. */
     val progressDone: Int? = null,
     val progressTotal: Int? = null,
-    val count: Int? = null,
-    val unit: String? = null,
-    val activityAgo: String? = null,
-    /** Gateway-internal source (a dataset the gateway hosts itself): read-only, no sync actions. */
-    val isInternal: Boolean = false,
-    /**
-     * The gateway's notices for this source, one group per device that has any. The
-     * row shows one icon at the most severe level; the sheet lists every group.
-     */
-    val noticeGroups: List<NoticeGroup> = emptyList(),
+    /** The gateway's most serious notice about the source, on any of its devices. */
+    val worstNotice: NoticeUi? = null,
 )
 
 /** A source whose data is still being deleted. */
@@ -315,38 +306,24 @@ class SourcesViewModel @Inject constructor(
         val internalIds = snap.inner.map { it.id }.toSet()
         val rows = all
             .map { record ->
-                val docCount = status?.documents?.bySource?.get(record.id)
-                val unitCount = status?.documents?.unitCountBySource?.get(record.id) ?: docCount
                 val st = snap.syncById[record.id]
-                val activity = status?.latestActivityBySource?.get(record.id)
-                val unit = catalog.unitName(record.id)
                 SourceRowUi(
                     sourceId = record.id,
                     label = catalog.label(record.id),
-                    accountId = record.accountId,
+                    account = record.accountId.takeUnless { it == "local" || record.id in internalIds },
                     icon = catalog.iconModel(record.id),
-                    countLabel = unitCount?.let { catalog.unitLabel(record.id, it) },
                     syncState = if (record.archived) "historical" else st?.state ?: "idle",
+                    paused = !record.enabled && !record.archived,
+                    lastSyncAt = st?.lastSyncAt,
                     percentIndexed = index?.bySource?.get(record.id)?.percentIndexed,
-                    hostDevice = if (record.archived) record.archivedDevices.joinToString { it.name } else rowDeviceLabel(
-                        st,
-                        snap.deviceNames[record.deviceId]?.takeIf { it.isNotBlank() }
-                            ?: if (record.id in internalIds) "Gateway" else null,
-                    ),
-                    lastActivity = activity?.let { activityTitle(it) },
                     progressPercent = st?.progress?.let { progressPercent(it) },
                     progressMessage = st?.progress?.message?.takeIf { it.isNotBlank() },
                     progressDone = st?.progress?.processed,
                     progressTotal = st?.progress?.total,
-                    paused = !record.enabled && !record.archived,
-                    count = unitCount,
-                    unit = unitCount?.let { pluralizeUnit(unit, it) },
-                    activityAgo = activity?.let { formatTimeAgo(it.latestActivityAt) },
-                    isInternal = record.id in internalIds,
-                    noticeGroups = if (record.archived) emptyList() else noticeGroups(st) { snap.deviceNames[it] },
+                    worstNotice = if (record.archived) null else worstNotice(st),
                 )
             }
-            .sortedWith(compareBy({ it.label.lowercase() }, { it.accountId.lowercase() }))
+            .sortedWith(compareBy({ it.label.lowercase() }, { it.account.orEmpty().lowercase() }))
 
         val total = status?.documents?.total
         val indexed = index?.totalIndexed
@@ -397,23 +374,6 @@ internal fun progressPercent(prog: SourceSyncStatus.Progress): Double? {
         return (done.toDouble() / total * 100).coerceIn(0.0, 100.0)
     }
     return null
-}
-
-/**
- * Latest-activity title. Documents fall back to "(untitled)"; analytics rows use the
- * table's display name. Reads the [kind] discriminator off the record — never branches on a
- * source name. Mirrors the iOS `activityTitle`.
- */
-private fun activityTitle(a: StatusSnapshot.LatestActivity): String? = when (a.kind) {
-    "document" -> a.title?.takeIf { it.isNotBlank() } ?: "(untitled)"
-    "analytics" -> (a.tableDisplayName ?: a.tableName)?.takeIf { it.isNotBlank() }
-    else -> null
-}
-
-/** "emails" / "email" — singularize the provider plural for count==1; generic, never branched. */
-private fun pluralizeUnit(plural: String?, count: Int): String {
-    val noun = plural?.takeIf { it.isNotBlank() } ?: "docs"
-    return if (count == 1) noun.removeSuffix("s").ifEmpty { noun } else noun
 }
 
 private fun formatBytes(bytes: Long?): String? {

@@ -1974,5 +1974,6 @@
     <string name="source_departure_remove_confirm">Remove whole source</string>
     <string name="source_departure_remove_details">Deleting goes on in the background, and the source can be added again once it has finished. Your backups and files you exported are not deleted. This is not a secure wipe of the disk.</string>
     <string name="source_detail_settings">Settings</string>
+    <string name="source_settings_title">Source settings</string>
     <string name="source_detail_back_to_sources">Back to sources</string>
 </resources>
