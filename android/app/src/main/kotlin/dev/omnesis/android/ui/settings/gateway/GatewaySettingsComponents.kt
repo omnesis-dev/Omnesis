@@ -339,8 +339,43 @@ internal fun <T> ChoiceRow(
 
 /** A value to copy: an address, or a command for the gateway's computer. Android hides a [secret] in its clipboard preview. */
 @Composable
-internal fun CopyRow(text: String, label: String? = null, secret: Boolean = false) {
+internal fun CopyRow(text: String, label: String? = null, secret: Boolean = false, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.xs, bottom = OmSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = OmSpacing.xs), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            label?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary) }
+            SelectionContainer {
+                Text(text, modifier, style = MaterialTheme.typography.bodySmall.monospaced(), color = if (label == null) c.textPrimary else c.textSecondary)
+            }
+        }
+        CopyButton(text, secret)
+    }
+}
+
+/** A short code to type or paste somewhere else, large enough to read across. */
+@Composable
+internal fun CodeRow(code: String, label: String, modifier: Modifier = Modifier) {
+    val c = OmTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.md, bottom = OmSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            SelectionContainer {
+                Text(code, modifier, style = MaterialTheme.typography.headlineSmall.monospaced(), color = c.textPrimary)
+            }
+        }
+        CopyButton(code)
+    }
+}
+
+/** Copies [text], and says for a moment that it did. */
+@Composable
+private fun CopyButton(text: String, secret: Boolean = false) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
@@ -350,27 +385,16 @@ internal fun CopyRow(text: String, label: String? = null, secret: Boolean = fals
             copied = false
         }
     }
-    Row(
-        Modifier.fillMaxWidth().padding(start = OmSpacing.lg, end = OmSpacing.xs, top = OmSpacing.xs, bottom = OmSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(vertical = OmSpacing.xs), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            label?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary) }
-            SelectionContainer {
-                Text(text, style = MaterialTheme.typography.bodySmall.monospaced(), color = if (label == null) c.textPrimary else c.textSecondary)
-            }
-        }
-        IconButton(onClick = {
-            if (secret) context.copySecret(text) else clipboard.setText(AnnotatedString(text))
-            copied = true
-        }) {
-            Icon(
-                if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                if (copied) stringResource(R.string.gateway_settings_copied) else stringResource(R.string.gateway_settings_copy),
-                tint = c.accent,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+    IconButton(onClick = {
+        if (secret) context.copySecret(text) else clipboard.setText(AnnotatedString(text))
+        copied = true
+    }) {
+        Icon(
+            if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+            if (copied) stringResource(R.string.gateway_settings_copied) else stringResource(R.string.gateway_settings_copy),
+            tint = OmTheme.colors.accent,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

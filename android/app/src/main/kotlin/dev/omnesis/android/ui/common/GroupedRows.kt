@@ -151,6 +151,8 @@ internal fun GroupedRow(
     icon: ImageVector? = null,
     value: String? = null,
     modifier: Modifier = Modifier,
+    /** When the value says that something needs attention. */
+    valueColor: Color? = null,
     titleColor: Color = OmTheme.colors.textPrimary,
     titleWeight: FontWeight? = null,
     iconColor: Color = OmTheme.colors.accent,
@@ -158,6 +160,10 @@ internal fun GroupedRow(
     captionColor: Color? = null,
     /** A dot before the caption, for a thing that is live. */
     dot: Color? = null,
+    /** A small symbol right after the title. */
+    titleMark: (@Composable () -> Unit)? = null,
+    /** A small symbol right after the caption. */
+    captionMark: (@Composable () -> Unit)? = null,
     /** A second line under the caption, for what needs attention. */
     note: String? = null,
     noteColor: Color = OmTheme.colors.warning,
@@ -185,7 +191,7 @@ internal fun GroupedRow(
         leading?.invoke()
         icon?.let { Icon(it, contentDescription = null, tint = iconColor, modifier = Modifier.size(RowIconSize)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = titleWeight, color = titleColor)
+            Marked(titleMark) { Text(title, it, style = MaterialTheme.typography.bodyLarge, fontWeight = titleWeight, color = titleColor) }
             caption?.let {
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Centred on the first line of the caption, whatever the text size.
@@ -193,16 +199,24 @@ internal fun GroupedRow(
                         val line = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
                         Box(Modifier.padding(top = (line - 7.dp) / 2).size(7.dp).clip(CircleShape).background(color))
                     }
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = captionColor ?: c.textSecondary)
+                    Marked(captionMark) { modifier ->
+                        Text(it, modifier, style = MaterialTheme.typography.bodySmall, color = captionColor ?: c.textSecondary)
+                    }
                 }
             }
             extra?.invoke()
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = noteColor) }
-            if (valueBelow) value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
+            if (valueBelow) value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = valueColor ?: c.textSecondary) }
         }
         if (!valueBelow) {
             value?.let {
-                Text(it, Modifier.widthIn(max = 180.dp), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, textAlign = TextAlign.End)
+                Text(
+                    it,
+                    Modifier.widthIn(max = 180.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = valueColor ?: c.textSecondary,
+                    textAlign = TextAlign.End,
+                )
             }
         }
         trailing?.invoke()
@@ -212,10 +226,24 @@ internal fun GroupedRow(
     }
 }
 
-/** Content of a group that is not a plain row, on the same insets. */
+/** Words with a small symbol right after them. The words wrap; the symbol keeps its place beside them. */
 @Composable
-internal fun GroupedContent(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
-    modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
+internal fun Marked(mark: (@Composable () -> Unit)?, words: @Composable (Modifier) -> Unit) {
+    if (mark == null) return words(Modifier)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        words(Modifier.weight(1f, fill = false))
+        mark()
+    }
+}
+
+/**
+ * Content of a group that is not a plain row, on the same insets. When [joined], it continues the row over it: no
+ * hairline and no space of its own between the two.
+ */
+@Composable
+internal fun GroupedContent(modifier: Modifier = Modifier, joined: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Column(
+    (if (joined) modifier.joinedAbove() else modifier).fillMaxWidth()
+        .padding(start = OmSpacing.lg, end = OmSpacing.lg, top = if (joined) 0.dp else OmSpacing.md, bottom = OmSpacing.md),
     verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
     content = content,
 )
@@ -338,6 +366,10 @@ internal fun PickRow(
     note: String? = null,
     extra: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** A small symbol right after the title. */
+    titleMark: (@Composable () -> Unit)? = null,
+    /** Something else to do with this answer, at the end of its row. */
+    trailing: (@Composable () -> Unit)? = null,
     onPick: () -> Unit,
 ) {
     val c = OmTheme.colors
@@ -350,11 +382,14 @@ internal fun PickRow(
     ) {
         RadioButton(selected, onClick = null, Modifier.size(22.dp), enabled, RadioButtonDefaults.colors(selectedColor = c.accent, unselectedColor = c.textMuted))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.textPrimary else c.textMuted)
+            Marked(titleMark) {
+                Text(title, it, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.textPrimary else c.textMuted)
+            }
             caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
             extra?.invoke()
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.warning) }
         }
+        trailing?.invoke()
     }
 }
 
