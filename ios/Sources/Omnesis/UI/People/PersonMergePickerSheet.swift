@@ -58,22 +58,18 @@ struct PersonMergePickerSheet: View {
 
     @ViewBuilder
     private func search(_ picker: PersonMergeModel.Picker) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text(String(localized: "Who is the same person as \(name(person.canonicalName))?"))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                MergeSearchField(text: query, placeholder: String(localized: "Search people"))
-                if picker.searching, picker.results.isEmpty {
-                    note(String(localized: "Searching..."), busy: true)
-                } else if picker.results.isEmpty, picker.error == nil, !picker.searching, picker.query.nilIfBlank != nil {
-                    note(String(localized: "Nobody matches."))
-                }
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(String(localized: "Who is the same person as \(name(person.canonicalName))?"))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            MergeSearchField(text: query, placeholder: String(localized: "Search people"))
+            if picker.searching, picker.results.isEmpty {
+                note(String(localized: "Searching..."), busy: true)
+            } else if picker.results.isEmpty, picker.error == nil, !picker.searching, picker.query.nilIfBlank != nil {
+                note(String(localized: "Nobody matches."))
             }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
         }
+        .groupedPageControls()
         if let error = picker.error { failure(error) }
         if !picker.results.isEmpty {
             Section {
@@ -100,6 +96,7 @@ struct PersonMergePickerSheet: View {
             PersonSourceStrip(sourceIds: found.sourceIds ?? [], store: store, max: 4, size: 14)
         }
         .frame(minHeight: Theme.tapTarget)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 32 + Theme.Spacing.md }
     }
 
     // MARK: Which name stays

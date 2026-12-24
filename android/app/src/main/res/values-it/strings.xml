@@ -1442,10 +1442,8 @@
     <string name="judge_yes">sì</string>
     <string name="judge_confidence">confidenza</string>
     <string name="judge_state">Che cosa le è stato mostrato</string>
-    <string name="judge_question">Domanda %1$s</string>
     <string name="judge_answered_by">risposto da %1$s</string>
     <string name="judge_request_sent">Che cosa è stato chiesto</string>
-    <string name="judge_answer_received">La risposta</string>
     <string name="judge_no_request">La domanda non è stata conservata.</string>
     <string name="judge_no_answer">La risposta non è stata conservata.</string>
     <string name="judge_recorded_failure">Che cosa è andato storto</string>
@@ -1960,4 +1958,6 @@
     <string name="home_notices_one_more">1 altro avviso</string>
     <string name="home_notices_more">%1$d altri avvisi</string>
     <string name="home_notices_less">Mostra meno</string>
+    <string name="judge_same_person_question">Sono la stessa persona?</string>
+    <string name="judge_individuals_question">Sono entrambe persone?</string>
 </resources>

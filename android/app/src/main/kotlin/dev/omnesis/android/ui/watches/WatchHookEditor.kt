@@ -4,6 +4,7 @@
 package dev.omnesis.android.ui.watches
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -43,6 +44,7 @@ import dev.omnesis.android.transport.dto.WatchAskConnection
 import dev.omnesis.android.transport.dto.WatchHook
 import dev.omnesis.android.transport.dto.WatchHookDestination
 import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedOutcome
 import dev.omnesis.android.ui.common.GroupedPage
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.RowGroup
@@ -119,8 +121,12 @@ internal fun WatchHookEditor(
                 header = stringResource(R.string.watch_address),
                 footer = stringResource(R.string.watch_address_warning, app) + "\n\n" + stringResource(R.string.watch_signed_note),
             ) {
-                row { AddressField(url, { url = it }, R.string.watch_address, "https://hooks.example.com/omnesis", !busy) }
-                failure?.let { outcome(it, failed = true) }
+                row {
+                    Column {
+                        AddressField(url, { url = it }, R.string.watch_address, "https://hooks.example.com/omnesis", !busy)
+                        failure?.let { FieldFailure(it) }
+                    }
+                }
             }
             WatchDestinationChoice.CLAUDE_TASK -> {
                 RowGroup(
@@ -133,8 +139,12 @@ internal fun WatchHookEditor(
                             "https://api.anthropic.com/v1/claude_code/routines/trig_…/fire", !busy,
                         )
                     }
-                    row { TokenField(token, { token = it }, !busy) }
-                    failure?.let { outcome(it, failed = true) }
+                    row {
+                        Column {
+                            TokenField(token, { token = it }, !busy)
+                            failure?.let { FieldFailure(it) }
+                        }
+                    }
                 }
                 RowGroup(header = stringResource(R.string.watch_ask_connection), footer = stringResource(R.string.watch_claude_note)) {
                     row { AskConnectionRow(askConnections, askGrantId, !busy) { askGrantId = it } }
@@ -160,6 +170,11 @@ internal fun WatchHookEditor(
         )
     }
 }
+
+/** Why the last save did not go through, in the row of the field it is about. */
+@Composable
+private fun FieldFailure(text: String) =
+    GroupedOutcome(text, failed = true, modifier = Modifier.padding(start = OmSpacing.lg, end = OmSpacing.lg, bottom = OmSpacing.md))
 
 @Composable
 private fun DestinationRow(option: WatchDestinationChoice, app: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {

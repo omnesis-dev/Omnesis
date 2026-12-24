@@ -417,7 +417,12 @@ private fun MergedPersonPage(
                 row { MergedSourceRow(source, iconFor, actions.onOpenPerson) }
                 source.judgement?.let { judgement ->
                     details(decided, source.ruleId in open, icon = null) { if (!open.remove(source.ruleId)) open.add(source.ruleId) }
-                    if (source.ruleId in open) row { GroupedContent { MergeJudgementDetails(judgement, actions.loadDecision) } }
+                    if (source.ruleId in open) {
+                        row {
+                            val people = stringResource(R.string.merge_pair, identity.name, source.name ?: source.alias)
+                            GroupedContent { MergeJudgementDetails(judgement, people, loadDecision = actions.loadDecision) }
+                        }
+                    }
                 }
             }
         }

@@ -139,8 +139,10 @@ struct WatchHookEditor: View {
 
     private var signedFields: some View {
         Section {
-            addressField(prompt: "https://hooks.example.com/omnesis", label: "Address")
-            refusal
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                addressField(prompt: "https://hooks.example.com/omnesis", label: "Address")
+                refusal
+            }
         } header: {
             GroupHeading(String(localized: "Address"))
         } footer: {
@@ -162,10 +164,12 @@ struct WatchHookEditor: View {
                 prompt: "https://api.anthropic.com/v1/claude_code/routines/trig_…/fire",
                 label: "API trigger address"
             )
-            SecureField("API token", text: $token)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            refusal
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                SecureField("API token", text: $token)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                refusal
+            }
         } header: {
             GroupHeading(String(localized: "API trigger address and token"))
         } footer: {

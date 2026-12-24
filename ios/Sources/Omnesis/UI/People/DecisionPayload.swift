@@ -36,6 +36,12 @@ struct DecisionPayload: Equatable {
         let key: String
         let description: String?
         let share: Double
+
+        /// The possibility without the conditions it was explained with: "Different people" from a whole paragraph.
+        var shortDescription: String {
+            guard let description else { return key }
+            return description.split(maxSplits: 1, whereSeparator: { $0 == "." || $0 == ":" }).first.map(String.init) ?? key
+        }
     }
 
     let state: [Field]

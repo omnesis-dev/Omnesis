@@ -1440,10 +1440,8 @@
     <string name="judge_yes">はい</string>
     <string name="judge_confidence">確信度</string>
     <string name="judge_state">渡した情報</string>
-    <string name="judge_question">質問 %1$s</string>
     <string name="judge_answered_by">回答モデル: %1$s</string>
     <string name="judge_request_sent">質問の内容</string>
-    <string name="judge_answer_received">回答</string>
     <string name="judge_no_request">質問は残っていません。</string>
     <string name="judge_no_answer">回答は残っていません。</string>
     <string name="judge_recorded_failure">問題の内容</string>
@@ -1956,4 +1954,6 @@
     <string name="home_notices_one_more">ほか1件のお知らせ</string>
     <string name="home_notices_more">ほか%1$d件のお知らせ</string>
     <string name="home_notices_less">表示を減らす</string>
+    <string name="judge_same_person_question">同じ人ですか?</string>
+    <string name="judge_individuals_question">どちらも人ですか?</string>
 </resources>

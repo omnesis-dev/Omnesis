@@ -1476,10 +1476,8 @@
     <string name="judge_yes">да</string>
     <string name="judge_confidence">уверенность</string>
     <string name="judge_state">Что ей показали</string>
-    <string name="judge_question">Вопрос %1$s</string>
     <string name="judge_answered_by">ответ дала %1$s</string>
     <string name="judge_request_sent">Что спросили</string>
-    <string name="judge_answer_received">Ответ</string>
     <string name="judge_no_request">Вопрос не сохранился.</string>
     <string name="judge_no_answer">Ответ не сохранился.</string>
     <string name="judge_recorded_failure">Что пошло не так</string>
@@ -1998,4 +1996,6 @@
     <string name="home_notices_one_more">Ещё 1 уведомление</string>
     <string name="home_notices_more">Ещё уведомлений: %1$d</string>
     <string name="home_notices_less">Свернуть</string>
+    <string name="judge_same_person_question">Это один и тот же человек?</string>
+    <string name="judge_individuals_question">Оба — люди?</string>
 </resources>

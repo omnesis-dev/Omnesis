@@ -3005,7 +3005,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     """,
                     definitionExpanded: true
                 )
-                .navigationTitle("an-invoice-arrived")
+                .navigationTitle("Watch")
                 .navigationBarTitleDisplayMode(.inline)
             },
             name: "72b-watch-detail-definition"
@@ -3055,7 +3055,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     loadError: nil,
                     onRetry: {}
                 )
-                .navigationTitle("an-invoice-arrived")
+                .navigationTitle("Watch")
                 .navigationBarTitleDisplayMode(.inline)
             },
             name: "72c-watch-detail-delivery"
@@ -12963,7 +12963,7 @@ extension PreviewSnapshotTests {
                     transcript: PreviewMocks.watchCompileTranscript,
                     mode: .live
                 )
-                .navigationTitle(PreviewMocks.watchCompilingRoute.title)
+                .navigationTitle("Watch request")
                 .navigationBarTitleDisplayMode(.inline)
             },
             name: "70c-watch-compiling-live",
@@ -13020,7 +13020,7 @@ extension PreviewSnapshotTests {
                     onRetry: {},
                     onReviewRequest: {}
                 )
-                .navigationTitle(watchDisplayTitle(PreviewMocks.pendingWatch))
+                .navigationTitle("Watch")
                 .navigationBarTitleDisplayMode(.inline)
             },
             name: "70g-watch-detail-pending-approval"
@@ -13062,7 +13062,7 @@ extension PreviewSnapshotTests {
                     transcript: WatchCompileTranscript(done: WatchCompileDone(outcome: "refused")),
                     mode: .unavailable
                 )
-                .navigationTitle(PreviewMocks.watchNotCompiledRoute.title)
+                .navigationTitle("Watch request")
                 .navigationBarTitleDisplayMode(.inline)
             },
             name: "70h-watch-not-compiled"

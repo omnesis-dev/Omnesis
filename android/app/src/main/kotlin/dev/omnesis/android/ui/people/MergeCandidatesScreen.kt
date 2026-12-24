@@ -398,7 +398,7 @@ private fun Suggestion(
                 details(details, judgement.id in shown, icon = null) {
                     if (!shown.remove(judgement.id)) shown.add(judgement.id)
                 }
-                if (judgement.id in shown) row { GroupedContent { MergeJudgementDetails(judgement, loadDecision) } }
+                if (judgement.id in shown) row { GroupedContent { MergeJudgementDetails(judgement, stringResource(R.string.merge_pair, opinion.names.first, opinion.names.second), loadDecision = loadDecision) } }
             }
         }
         refused?.let { outcome(it, failed = true) }

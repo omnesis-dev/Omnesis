@@ -14,8 +14,20 @@ extension View {
     /// Applied to the page's `Form`.
     func groupedPage() -> some View {
         scrollContentBackground(.hidden)
+            .contentMargins(.top, Theme.Spacing.sm, for: .scrollContent)
             .background(Theme.bgPrimary.ignoresSafeArea())
             .tint(Theme.accent)
+    }
+
+    /// The search field and choices over a page's groups, on the page's background. They stand in a header because the
+    /// system rounds off the corners of whatever is in a section's rows.
+    func groupedPageControls() -> some View {
+        Section {} header: {
+            frame(maxWidth: .infinity, alignment: .leading)
+                .textCase(nil)
+                .font(.body)
+                .listRowInsets(EdgeInsets())
+        }
     }
 
     /// Applied to each `Section` of a grouped page.

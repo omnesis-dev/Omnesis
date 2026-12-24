@@ -1440,10 +1440,8 @@
     <string name="judge_yes">是</string>
     <string name="judge_confidence">置信度</string>
     <string name="judge_state">提供的信息</string>
-    <string name="judge_question">问题 %1$s</string>
     <string name="judge_answered_by">由 %1$s 回答</string>
     <string name="judge_request_sent">提出的问题</string>
-    <string name="judge_answer_received">答案</string>
     <string name="judge_no_request">没有保留问题。</string>
     <string name="judge_no_answer">没有保留答案。</string>
     <string name="judge_recorded_failure">出了什么问题</string>
@@ -1956,4 +1954,6 @@
     <string name="home_notices_one_more">另有 1 条通知</string>
     <string name="home_notices_more">另有 %1$d 条通知</string>
     <string name="home_notices_less">收起</string>
+    <string name="judge_same_person_question">他们是同一个人吗？</string>
+    <string name="judge_individuals_question">两者都是人吗？</string>
 </resources>

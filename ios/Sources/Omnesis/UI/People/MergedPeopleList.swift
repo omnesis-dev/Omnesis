@@ -40,12 +40,7 @@ struct MergedPeopleList: View {
                 )
                 .listRowBackground(Color.clear)
             } else {
-                Section {
-                    controls
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
+                controls.groupedPageControls()
                 people
                 if let undoError {
                     Section { GroupedOutcome(text: undoError, failed: true) }.groupedRows()
@@ -97,9 +92,6 @@ struct MergedPeopleList: View {
                     )
                     .disabled(undoing)
                 }
-                if paging.hasPagingBoundary {
-                    ListPagingFooter(state: paging, label: "Load more", retry: onLoadMore)
-                }
             } header: {
                 HStack {
                     heading
@@ -108,6 +100,11 @@ struct MergedPeopleList: View {
                 }
             }
             .groupedRows()
+            if paging.hasPagingBoundary {
+                ListPagingFooter(state: paging, label: "Load more", retry: onLoadMore)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
         }
     }
 
@@ -289,7 +286,10 @@ struct MergedPersonView: View {
                     set: { if $0 { open.insert(source.id) } else { open.remove(source.id) } }
                 )
             ) {
-                MergeJudgementDetails(judgement: judgement)
+                MergeJudgementDetails(
+                    judgement: judgement,
+                    people: String(localized: "\(identity.name) and \(source.name ?? source.alias)")
+                )
             }
         }
     }

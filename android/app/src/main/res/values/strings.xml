@@ -1452,10 +1452,8 @@
     <string name="judge_yes">yes</string>
     <string name="judge_confidence">confidence</string>
     <string name="judge_state">What it was shown</string>
-    <string name="judge_question">Question %1$s</string>
     <string name="judge_answered_by">answered by %1$s</string>
     <string name="judge_request_sent">What was asked</string>
-    <string name="judge_answer_received">The answer</string>
     <string name="judge_no_request">The question was not kept.</string>
     <string name="judge_no_answer">The answer was not kept.</string>
     <string name="judge_recorded_failure">What went wrong</string>
@@ -1970,4 +1968,6 @@
     <string name="home_notices_one_more">1 more notice</string>
     <string name="home_notices_more">%1$d more notices</string>
     <string name="home_notices_less">Show less</string>
+    <string name="judge_same_person_question">Are they the same person?</string>
+    <string name="judge_individuals_question">Are both of them people?</string>
 </resources>

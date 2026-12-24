@@ -66,12 +66,7 @@ struct MergeCandidatesList: View {
 
     var body: some View {
         Form {
-            Section {
-                controls
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
+            controls.groupedPageControls()
             if entries.isEmpty, !paging.hasPagingBoundary {
                 emptyState
                     .listRowBackground(Color.clear)
@@ -170,26 +165,23 @@ struct MergeCandidatesList: View {
     }
 
     private func heading(_ cluster: MergeCandidateCluster, ticked: Int) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Button { withAnimation { folded.formSymmetricDifference([cluster.id]) } } label: {
-                HStack(spacing: Theme.Spacing.md) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(cluster.title).font(.headline).foregroundStyle(Theme.textPrimary)
-                        if isPending {
-                            Text(String(localized: "\(ticked) of \(cluster.members.count) selected"))
-                                .font(.footnote)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
+        let isFolded = folded.contains(cluster.id)
+        return HStack(spacing: Theme.Spacing.sm) {
+            Button { fold(cluster) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cluster.title).font(.headline).foregroundStyle(Theme.textPrimary)
+                    if isPending {
+                        Text(String(localized: "\(ticked) of \(cluster.members.count) selected"))
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    GroupedChevron().rotationEffect(.degrees(folded.contains(cluster.id) ? 0 : 90))
                 }
-                .frame(minHeight: Theme.tapTarget)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: Theme.tapTarget, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .accessibilityValue(String(localized: folded.contains(cluster.id) ? "Collapsed" : "Expanded"))
-            if isPending, cluster.members.count > 2, !folded.contains(cluster.id) {
+            .accessibilityValue(String(localized: isFolded ? "Collapsed" : "Expanded"))
+            if isPending, cluster.members.count > 2, !isFolded {
                 let all = ticked == cluster.members.count
                 Button(all ? String(localized: "Untick all") : String(localized: "Tick all")) {
                     unticked[cluster.id] = all ? Set(cluster.members.map(\.id)) : []
@@ -199,8 +191,19 @@ struct MergeCandidatesList: View {
                 .frame(minHeight: Theme.tapTarget)
                 .disabled(busy.contains(cluster.id))
             }
+            Button { fold(cluster) } label: {
+                GroupedChevron()
+                    .rotationEffect(.degrees(isFolded ? 0 : 90))
+                    .frame(width: 28, height: Theme.tapTarget, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityHidden(true)
         }
         .buttonStyle(.plain)
+    }
+
+    private func fold(_ cluster: MergeCandidateCluster) {
+        withAnimation { folded.formSymmetricDifference([cluster.id]) }
     }
 
     private func tickedIds(_ cluster: MergeCandidateCluster) -> [String] {
