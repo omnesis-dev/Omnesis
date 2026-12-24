@@ -94,7 +94,7 @@ class AddSourceLiveE2ETest {
             setup.resumeSource(id)
             assertTrue(listed().enabled)
         } finally {
-            admin.removeSource(id)
+            admin.removeSourceCompletely(id)
         }
     }
 
