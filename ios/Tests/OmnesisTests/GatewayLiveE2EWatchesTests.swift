@@ -72,8 +72,11 @@ final class GatewayLiveE2EWatchesTests: GatewayLiveE2ECase {
         let steps = try await watches.watchCompileTranscript(runId: runId, fileName: attempt.fileName)
         XCTAssertEqual(steps.first?.kind, "request")
         XCTAssertTrue(steps.contains { $0.kind == "reply" && $0.text.contains("file-new-invoices") })
-        let live = try await watches.fetchLiveCompile(watchId: fixture.watchId)
-        XCTAssertEqual(live.state, "done")
+        // The gateway forgets a finished compile's live transcript after a while.
+        do {
+            let live = try await watches.fetchLiveCompile(watchId: fixture.watchId)
+            XCTAssertEqual(live.state, "done")
+        } catch GatewayClient.Error.notFound {}
         let requests = try await watches.listAgentRequests()
         XCTAssertTrue(requests.allSatisfy { !$0.id.isEmpty })
     }
