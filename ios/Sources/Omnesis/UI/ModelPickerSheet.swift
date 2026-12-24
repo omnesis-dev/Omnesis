@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+#if canImport(SwiftUI) && canImport(UIKit)
+import SwiftUI
+
+/// Which model does one thing: the one in use with its settings, the ones used before, and every provider that has
+/// one, each on a page of its own.
+@available(iOS 17.0, *)
+struct ModelPickerSheet: View {
+    let cap: CapabilityMeta
+    let overview: ModelsOverview
+    /// Host capacity, for the cautions beside a local model (nil = none).
+    var system: SystemInfo?
+    let currentlyConfigured: Bool
+    var busy = false
+    /// How the last change asked for on this sheet went.
+    var outcome: ActionOutcome?
+    var onPick: (ModelManagement.PickerOption) -> Void = { _ in }
+    var onClear: () -> Void = {}
+    var onSaveBehavior: (String, ModelBehaviorValues, ModelBehaviorValues) async throws -> String = { _, _, _ in "" }
+    var onInstall: (String) -> Void = { _ in }
+    var onCancelDownload: (String) -> Void = { _ in }
+    var onUninstall: (String) -> Void = { _ in }
+    /// Add an HTTP backend; throws on failure.
+    var onAddBackend: (NewHttpBackend) async throws -> Void = { _ in }
+    /// "Recently used" entries for this capability. Never throws — a failure
+    /// (including an older gateway without the route) yields [], hiding the
+    /// section while the providers below still work.
+    var onLoadRecent: (String) async -> [RecentModelEntry] = { _ in [] }
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var recent: [RecentModelEntry] = []
+    /// The provider whose page is open, by id.
+    @State private var path: [String] = []
+    @State private var showAddSheet = false
+    @State private var addFailure: ActionOutcome?
+    private var initialSearch = ""
+
+    init(
+        cap: CapabilityMeta,
+        overview: ModelsOverview,
+        system: SystemInfo? = nil,
+        currentlyConfigured: Bool,
+        busy: Bool = false,
+        outcome: ActionOutcome? = nil,
+        onPick: @escaping (ModelManagement.PickerOption) -> Void = { _ in },
+        onClear: @escaping () -> Void = {},
+        onSaveBehavior: @escaping (String, ModelBehaviorValues, ModelBehaviorValues) async throws -> String = { _, _, _ in "" },
+        onInstall: @escaping (String) -> Void = { _ in },
+        onCancelDownload: @escaping (String) -> Void = { _ in },
+        onUninstall: @escaping (String) -> Void = { _ in },
+        onAddBackend: @escaping (NewHttpBackend) async throws -> Void = { _ in },
+        onLoadRecent: @escaping (String) async -> [RecentModelEntry] = { _ in [] }
+    ) {
+        self.cap = cap
+        self.overview = overview
+        self.system = system
+        self.currentlyConfigured = currentlyConfigured
+        self.busy = busy
+        self.outcome = outcome
+        self.onPick = onPick
+        self.onClear = onClear
+        self.onSaveBehavior = onSaveBehavior
+        self.onInstall = onInstall
+        self.onCancelDownload = onCancelDownload
+        self.onUninstall = onUninstall
+        self.onAddBackend = onAddBackend
+        self.onLoadRecent = onLoadRecent
+    }
+
+    #if DEBUG
+    /// Preview/snapshot seam: seed the provider page on screen, its search text, and the models used before.
+    init(
+        cap: CapabilityMeta,
+        overview: ModelsOverview,
+        system: SystemInfo? = nil,
+        currentlyConfigured: Bool,
+        outcome: ActionOutcome? = nil,
+        previewSelectedBackend: String?,
+        previewSearch: String = "",
+        previewRecent: [RecentModelEntry] = []
+    ) {
+        self.init(cap: cap, overview: overview, system: system, currentlyConfigured: currentlyConfigured, outcome: outcome)
+        _path = State(initialValue: previewSelectedBackend.map { [$0] } ?? [])
+        _recent = State(initialValue: previewRecent)
+        initialSearch = previewSearch
+    }
+    #endif
+
+    private var backends: [ModelManagement.PickerBackend] {
+        ModelManagement.pickerBackends(capabilityRole: cap.role, overview: overview)
+    }
+
+    private var nativeRuntimes: [NativeRuntimeStatus] {
+        ModelManagement.nativeRuntimes(capabilityRole: cap.role, overview: overview)
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Form {
+                Section { Text(cap.description).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
+                if let shown = addFailure ?? outcome { Section { GroupedOutcome(shown) }.groupedRows() }
+                inUse
+                recentlyUsed
+                providers
+                clear
+            }
+            .groupedPage()
+            .navigationTitle(cap.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { done }
+            .navigationDestination(for: String.self) { id in
+                page(id).toolbar { done }
+            }
+            .sheet(isPresented: $showAddSheet) {
+                AddBackendSheet(presets: overview.presets, onAdd: add).omnesisColorScheme()
+            }
+            .task(id: cap.role) {
+                // Previews/snapshots seed `recent` directly; only fetch when empty.
+                if recent.isEmpty { recent = await onLoadRecent(cap.role) }
+            }
+        }
+        .tint(Theme.accent)
+        .presentationDragIndicator(.visible)
+    }
+
+    private var done: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button(String(localized: "Done")) { dismiss() }
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ id: String) -> some View {
+        if let runtime = nativeRuntimes.first(where: { $0.id == id }) {
+            NativeRuntimePage(runtime: runtime, busy: busy) { pickAndReturn(ModelManagement.nativeOption(runtime)) }
+        } else if let backend = backends.first(where: { $0.providerId == id }) {
+            ModelProviderPage(
+                cap: cap,
+                overview: overview,
+                system: system,
+                backend: backend,
+                busy: busy,
+                outcome: outcome,
+                initialSearch: initialSearch,
+                onPick: pickAndReturn,
+                onInstall: onInstall,
+                onCancelDownload: onCancelDownload,
+                onUninstall: onUninstall
+            )
+        }
+    }
+
+    private func pickAndReturn(_ option: ModelManagement.PickerOption) {
+        path = []
+        onPick(option)
+    }
+
+    private func add(_ backend: NewHttpBackend) {
+        showAddSheet = false
+        addFailure = nil
+        Task {
+            do {
+                try await onAddBackend(backend)
+            } catch {
+                addFailure = ActionOutcome(text: "Add failed: \(deviceGatewayMessage(error))", failed: true)
+            }
+        }
+    }
+
+    // MARK: - The groups
+
+    @ViewBuilder
+    private var inUse: some View {
+        let assignment = overview.inference.assignments[cap.role]
+        let display = overview.assignmentDisplays[cap.role].flatMap { $0.configured ? $0 : nil }
+        let behavior = ModelManagement.assignedBehavior(role: cap.role, overview: overview)
+        if display != nil || behavior != nil {
+            Section {
+                AssignedModelRows(
+                    behavior: behavior,
+                    display: display,
+                    source: cap.modelChoiceLabel(in: overview),
+                    unavailable: assignment?.available == false || display?.available == false,
+                    unavailableReason: assignment?.reason,
+                    onSave: onSaveBehavior
+                )
+                .id(behavior?.assignment ?? "")
+                .disabled(busy)
+            } header: {
+                GroupHeading(String(localized: "In use"))
+            }
+            .groupedRows()
+        } else if let reason = cap.unresolvedModelReason(in: overview) {
+            Section { GatewaySettingsNote(text: reason, tint: Theme.warning) }.groupedRows()
+        }
+    }
+
+    /// Recent entries with a usable apply payload (incomplete ones are skipped
+    /// rather than offered a dead row).
+    private var usableRecent: [ModelManagement.PickerOption] {
+        recent.compactMap { ModelManagement.recentPickerOption(capabilityRole: cap.role, entry: $0) }
+    }
+
+    @ViewBuilder
+    private var recentlyUsed: some View {
+        if !usableRecent.isEmpty {
+            Section {
+                ForEach(usableRecent) { option in
+                    GroupedChoiceRow(
+                        title: option.label,
+                        caption: option.detail.isEmpty ? nil : option.detail,
+                        selected: ModelManagement.isPicked(option, capabilityRole: cap.role, overview: overview),
+                        shield: option.confidential ? .title : nil
+                    ) { pickAndReturn(option) }
+                }
+                .disabled(busy)
+            } header: {
+                GroupHeading(String(localized: "Recently used"))
+            }
+            .groupedRows()
+        }
+    }
+
+    private var providers: some View {
+        Section {
+            if backends.isEmpty, nativeRuntimes.isEmpty {
+                GatewaySettingsNote(text: String(localized: "Nothing can do this yet. Add a backend, or install a local model."))
+            }
+            ForEach(nativeRuntimes) { runtime in
+                NavigationLink(value: runtime.id) {
+                    GroupedRow(
+                        title: runtime.name,
+                        caption: runtime.available
+                            ? String(localized: "Built into the gateway's Mac")
+                            : String(localized: "Needs setup"),
+                        symbol: "laptopcomputer",
+                        symbolColor: Theme.textPrimary
+                    )
+                }
+            }
+            ForEach(backends) { backend in
+                NavigationLink(value: backend.providerId) {
+                    GroupedRow(
+                        title: backend.title,
+                        caption: backend.url.flatMap { $0.isEmpty ? nil : ModelManagement.displayHost($0) }
+                            ?? ModelManagement.modelCount(backend.optionCount),
+                        logo: ModelManagement.logoProviderId(for: backend.providerId, overview: overview),
+                        shield: backend.confidential ? .title : nil
+                    )
+                }
+            }
+            GroupedActionRow(title: String(localized: "Add backend"), symbol: "plus") { showAddSheet = true }.disabled(busy)
+        } header: {
+            GroupHeading(String(localized: "Providers"))
+        }
+        .groupedRows()
+    }
+
+    @ViewBuilder
+    private var clear: some View {
+        if currentlyConfigured {
+            Section {
+                GroupedActionRow(
+                    title: cap.defaultsToAgent ? String(localized: "Use Agent model") : String(localized: "Clear assignment"),
+                    destructive: !cap.defaultsToAgent,
+                    action: onClear
+                )
+                .disabled(busy)
+            }
+            .groupedRows()
+        }
+    }
+}
+
+#if DEBUG
+@available(iOS 17.0, *)
+#Preview("ModelPickerSheet — backend grid") {
+    ModelPickerSheet(
+        cap: ModelsPreviewData.capabilities.first { $0.role == "agent" }!,
+        overview: ModelsPreviewData.overview(),
+        system: ModelsPreviewData.systemInfo(),
+        currentlyConfigured: true
+    )
+    .preferredColorScheme(.dark)
+}
+
+@available(iOS 17.0, *)
+#Preview("ModelPickerSheet — model list") {
+    ModelPickerSheet(
+        cap: ModelsPreviewData.capabilities.first { $0.role == "agent" }!,
+        overview: ModelsPreviewData.overview(),
+        system: ModelsPreviewData.systemInfo(),
+        currentlyConfigured: true,
+        previewSelectedBackend: "vllm"
+    )
+    .preferredColorScheme(.dark)
+}
+
+@available(iOS 17.0, *)
+#Preview("ModelPickerSheet — recently used") {
+    ModelPickerSheet(
+        cap: ModelsPreviewData.capabilities.first { $0.role == "agent" }!,
+        overview: ModelsPreviewData.overview(),
+        system: ModelsPreviewData.systemInfo(),
+        currentlyConfigured: true,
+        previewSelectedBackend: nil,
+        previewRecent: ModelsPreviewData.recentEntries()
+    )
+    .preferredColorScheme(.dark)
+}
+
+@available(iOS 17.0, *)
+#Preview("ModelPickerSheet — assigned without controls") {
+    ModelPickerSheet(
+        cap: ModelsPreviewData.capabilities.first { $0.role == "agent" }!,
+        overview: ModelsPreviewData.overviewWithoutControls(),
+        system: ModelsPreviewData.systemInfo(),
+        currentlyConfigured: true,
+        previewSelectedBackend: nil,
+        previewRecent: ModelsPreviewData.recentEntries()
+    )
+    .preferredColorScheme(.dark)
+}
+#endif
+#endif

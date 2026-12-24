@@ -230,7 +230,8 @@ class CloudAccountContentTest {
         assertEquals(listOf("https://relay.example.com/begin?request=req-1"), opened)
         assertEquals(1, cancelled)
         compose.onNodeWithTag("cloudAccount.code").assertExists()
-        compose.onNodeWithText("Or on another device, visit relay.example.com/_relay/connect and enter").assertExists()
+        compose.onNodeWithText("On another device").assertExists()
+        compose.onNodeWithText("relay.example.com/_relay/connect").assertExists()
         // After the sign-in the gateway moves on by itself: nothing here asks to continue.
         assertEquals(0, compose.onAllNodesWithText("Create an Omnesis account").fetchSemanticsNodes().size)
     }
@@ -248,7 +249,7 @@ class CloudAccountContentTest {
     @Test fun `a registered gateway without an account is linked from the portal, not from here`() {
         show(connected.copy(account = CloudRelayAccountLink(activated = true, configured = true, linked = false, canLink = true), deviceEnrollment = null))
         compose.onNodeWithText("This gateway is not linked to an Omnesis account.").assertExists()
-        compose.onNodeWithText(CLOUD_ACCOUNT_PORTAL_SENTENCE).assertExists()
+        compose.onNodeWithText(CLOUD_ACCOUNT_PORTAL_SENTENCE, substring = true).assertExists()
         assertEquals(0, compose.onAllNodesWithText("Connect to your Omnesis account").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Unlink this gateway").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Manage your account").fetchSemanticsNodes().size)
@@ -261,8 +262,8 @@ class CloudAccountContentTest {
         compose.onNodeWithText("This relay requires an invitation for this gateway ID. $CLOUD_ACCOUNT_PORTAL_SENTENCE").assertExists()
         compose.onNodeWithText("Try again").assertExists()
         assertEquals(0, compose.onAllNodesWithText("Set up manually").fetchSemanticsNodes().size)
-        // The headline says what failed; the box still offers the details.
-        compose.onNodeWithText("Something needs your attention").assertExists()
+        // The headline says what failed, so the details stand under no heading of their own.
+        compose.onNodeWithText("Something needs your attention").assertDoesNotExist()
         compose.onNodeWithTag("cloudAccount.copyDetails").performScrollTo().performClick()
         assertTrue(copied.single().startsWith("Omnesis account details\nTime: 2026-11-11T09:00:00.000Z\nPage state: failed\nError codes: invitation-required (registration)\n"))
     }
@@ -321,8 +322,7 @@ class CloudAccountContentTest {
         show(off, actions = CloudAccountActions(run = { operations += it }))
         compose.onNodeWithText("Remote access is off").assertExists()
         compose.onNodeWithText("Not reachable while remote access is off.").assertExists()
-        compose.onNodeWithText("Turn it on to reach this gateway from outside your home network again, at the same address.").assertExists()
-        // The button sits in the headline card, with its footnote, as on iOS and in the portal.
+        // The button sits under the headline, as on iOS and in the portal.
         compose.onNode(hasTestTag("cloudAccount.turnOn") and hasAnyAncestor(hasTestTag("cloudAccount.hero"))).performScrollTo().performClick()
         assertEquals(listOf("enable"), operations)
         compose.onNodeWithText("Manage your account").assertExists()

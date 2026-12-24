@@ -66,12 +66,11 @@ extension PreviewSnapshotTests {
         gatewaySettings(McpAddressesView(resource: PreviewMocks.connectivity()), "mcp", height: 1150)
     }
 
-    func testGatewaySettingsTailscaleModelAndAccountScreens() {
+    func testGatewaySettingsTailscaleAndAccountScreens() {
         gatewaySettings(OwnAddressView(resource: PreviewMocks.connectivity(), check: PreviewMocks.addressCheck), "own-address")
         gatewaySettings(HostTailscaleView(resource: PreviewMocks.connectivity()), "host-tailscale")
         gatewaySettings(TailscaleDeviceView(resource: PreviewMocks.connectivity()), "tailscale-device", height: 1250)
         gatewaySettings(TailscaleDeviceView(resource: PreviewMocks.connectivity(device: "needs-sign-in")), "tailscale-sign-in")
-        gatewaySettings(ModelProviderCardsPreview(), "model-extras", height: 1250)
         gatewaySettings(
             OmnesisAccountView(model: OmnesisAccountModel(status: PreviewMocks.cloudRelayInviteOnly), client: nil),
             "account-invite"

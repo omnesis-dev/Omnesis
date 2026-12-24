@@ -46,15 +46,15 @@ class CloudAccountScreenshotTest {
     private companion object {
         const val RELAY = "https://relay.example.com"
         const val HOSTNAME = "g-7f3a91.relay.example.com"
-        const val TALL = "w411dp-h1500dp-xxhdpi"
-        const val TALLEST = "w411dp-h2500dp-xxhdpi"
+        const val TALL = "w411dp-h1700dp-xxhdpi"
+        const val TALLEST = "w411dp-h3200dp-xxhdpi"
     }
 
     private fun capture(name: String, state: CloudAccountSettingsController.State, large: Boolean = false) {
         for (dark in listOf(false, true)) {
             captureRoboImage(filePath = "src/test/roborazzi/cloud-account-$name-${if (dark) "dark" else "light"}.png") {
                 val density = LocalDensity.current.density
-                CompositionLocalProvider(LocalInspectionMode provides true, LocalDensity provides Density(density, if (large) 1.6f else 1f)) {
+                CompositionLocalProvider(LocalInspectionMode provides true, LocalDensity provides Density(density, if (large) 2f else 1f)) {
                     OmnesisTheme(darkTheme = dark) {
                         Surface(Modifier.fillMaxSize(), color = OmTheme.colors.bgPrimary) {
                             CloudAccountContent(state, onBack = {}, zone = TimeZone.getTimeZone("UTC"))

@@ -287,11 +287,9 @@ const val CLOUD_ACCOUNT_UNLINK_TEXT =
     "This gateway leaves your Omnesis account. It can no longer be reached from outside your home network, " +
         "and devices can no longer join by signing in. Devices already paired keep working on your home network."
 
-/** The footnotes under the remote access controls. A phone has no hover, so they are always shown. */
+/** The footnote under the control that turns remote access off. A phone has no hover, so it is always shown. */
 const val CLOUD_ACCOUNT_TURN_OFF_FOOTNOTE =
     "Turning it off stops access from outside your home network. This gateway keeps its address and stays in your Omnesis account."
-const val CLOUD_ACCOUNT_TURN_ON_FOOTNOTE =
-    "Turn it on to reach this gateway from outside your home network again, at the same address."
 
 /**
  * One line on why the address cannot be used right now, or null once it answers (the portal's

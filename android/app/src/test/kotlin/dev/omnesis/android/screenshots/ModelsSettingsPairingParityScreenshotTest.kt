@@ -30,6 +30,7 @@ import dev.omnesis.android.transport.dto.ResolvedAssignment
 import dev.omnesis.android.transport.dto.RecentModelApply
 import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.models.AddBackendForm
 import dev.omnesis.android.ui.models.BackendDetailContent
@@ -96,7 +97,7 @@ class ModelsSettingsPairingParityScreenshotTest {
 
     private fun captureBehavior(name: String, dark: Boolean, content: @Composable () -> Unit) {
         capturePickerSurface(name, dark) {
-            Box(Modifier.fillMaxWidth().padding(OmSpacing.lg)) { content() }
+            Box(Modifier.fillMaxWidth().padding(OmSpacing.lg)) { GroupedSection { content() } }
         }
     }
 
@@ -135,21 +136,20 @@ class ModelsSettingsPairingParityScreenshotTest {
         )
     }
 
-    // --- Model picker: backend grid (pane 1) then model list (pane 2) ---
+    // --- Model picker: its first page, then a provider's page ---
 
     @Test
-    fun models_picker_grid_agent_dark() = capture("models_picker_grid_agent_dark", dark = true) {
-        // Pane 1: the backend grid for the Agent role (Anthropic + the northstar
-        // HTTP backend) plus the Add-HTTP-backend + Clear-assignment affordances.
+    fun models_picker_grid_agent_dark() = capturePickerSurface("models_picker_grid_agent_dark", dark = true) {
+        // The first page for the Agent role: its model, the providers, and clearing the assignment.
         val overview = sampleModelsOverview()
         val cap = overview.capabilities.first { it.role == "agent" }
         ModelPickerContent(cap = cap, overview = overview, currentlyConfigured = true)
     }
 
     @Test
-    fun models_picker_grid_empty_light() = capture("models_picker_grid_empty_light", dark = false) {
-        // Pane 1 with nothing to pick from: `pickerBackends` emits a tile for every
-        // configured HTTP backend whatever the role, so the empty-backends note is
+    fun models_picker_grid_empty_light() = capturePickerSurface("models_picker_grid_empty_light", dark = false) {
+        // The first page with nothing to pick from: `pickerBackends` has a row for every
+        // configured HTTP backend whatever the role, so the note that there are none is
         // a no-backends-at-all state (a fresh gateway), not a per-role one. An
         // overview with no backends, no Codex, and an empty catalog reaches it.
         val overview = ModelsOverview(capabilities = sampleModelsOverview().capabilities)
@@ -169,13 +169,13 @@ class ModelsSettingsPairingParityScreenshotTest {
     }
 
     @Test
-    fun models_picker_native_grid_dark() = capture("models_picker_native_grid_dark", dark = true) {
+    fun models_picker_native_grid_dark() = capturePickerSurface("models_picker_native_grid_dark", dark = true) {
         val overview = nativeOverview()
         ModelPickerContent(cap = overview.capabilities.first { it.role == "ocr" }, overview = overview, currentlyConfigured = false)
     }
 
     @Test
-    fun models_picker_native_pane_dark() = capture("models_picker_native_pane_dark", dark = true) {
+    fun models_picker_native_pane_dark() = capturePickerSurface("models_picker_native_pane_dark", dark = true) {
         val overview = nativeOverview()
         ModelPickerContent(
             cap = overview.capabilities.first { it.role == "transcriber" },
@@ -186,7 +186,7 @@ class ModelsSettingsPairingParityScreenshotTest {
     }
 
     @Test
-    fun models_picker_native_setup_light() = capture("models_picker_native_setup_light", dark = false) {
+    fun models_picker_native_setup_light() = capturePickerSurface("models_picker_native_setup_light", dark = false) {
         val overview = nativeOverview(issue = "tools-missing")
         ModelPickerContent(
             cap = overview.capabilities.first { it.role == "ocr" },
@@ -197,9 +197,8 @@ class ModelsSettingsPairingParityScreenshotTest {
     }
 
     @Test
-    fun models_picker_list_http_dark() = capture("models_picker_list_http_dark", dark = true) {
-        // Pane 2 for an HTTP backend: search field, the role-matching options, and
-        // the custom-model-id field.
+    fun models_picker_list_http_dark() = capturePickerSurface("models_picker_list_http_dark", dark = true) {
+        // An HTTP backend's page: search, the models that fit the role, and a model id typed by hand.
         val overview = sampleModelsOverview()
         val cap = overview.capabilities.first { it.role == "agent" }
         ModelPickerContent(
@@ -417,13 +416,12 @@ class ModelsSettingsPairingParityScreenshotTest {
             )
         }
 
-    // --- Local-GGUF lifecycle: install / cancel / uninstall (pane 2, Local) ---
+    // --- Local-GGUF lifecycle: install / cancel / uninstall ---
 
     @Test
-    fun models_picker_local_lifecycle_dark() = capture("models_picker_local_lifecycle_dark", dark = true) {
-        // The Embedder picker, Local pane: the local-model list with one model
-        // installed (Use/Remove), one downloading (progress + Cancel), and one
-        // available with a fit warning (Install).
+    fun models_picker_local_lifecycle_dark() = capturePickerSurface("models_picker_local_lifecycle_dark", dark = true) {
+        // The gateway's own models for the Embedder: one it has, one it is
+        // downloading, and one to download with a warning about its fit.
         val overview = sampleModelsOverview()
         val cap = overview.capabilities.first { it.role == "embedder" }
         ModelPickerContent(
@@ -436,7 +434,7 @@ class ModelsSettingsPairingParityScreenshotTest {
     }
 
     @Test
-    fun models_picker_local_lifecycle_light() = capture("models_picker_local_lifecycle_light", dark = false) {
+    fun models_picker_local_lifecycle_light() = capturePickerSurface("models_picker_local_lifecycle_light", dark = false) {
         val overview = sampleModelsOverview()
         val cap = overview.capabilities.first { it.role == "embedder" }
         ModelPickerContent(
@@ -470,18 +468,6 @@ class ModelsSettingsPairingParityScreenshotTest {
     }
 
     @Test
-    fun backends_probe_result_dark() = capture("backends_probe_result_dark", dark = true) {
-        BackendsContent(
-            Loadable.Content(sampleBackendsOverview()),
-            probes = mapOf(
-                "northstar" to BackendsViewModel.ProbeState.Ok(modelCount = 2),
-                "studio-local" to BackendsViewModel.ProbeState.Fail("connection refused"),
-            ),
-            onBack = {}, onRetry = {},
-        )
-    }
-
-    @Test
     fun backends_empty_light() = capture("backends_empty_light", dark = false) {
         BackendsContent(Loadable.Content(ModelsOverview()), onBack = {}, onRetry = {})
     }
@@ -496,29 +482,29 @@ class ModelsSettingsPairingParityScreenshotTest {
         BackendsContent(Loadable.Error(GatewayException.Network(Exception("offline"))), onBack = {}, onRetry = {})
     }
 
-    // --- Add-backend: preset grid (step 1) then the prefilled form (step 2) ---
+    // --- Add backend: the providers, then the prefilled form ---
 
     @Test
-    fun add_backend_grid_dark() = capture("add_backend_grid_dark", dark = true) {
-        // Step 1: the provider-preset grid + the Custom card, providers with decision models among them.
+    fun add_backend_grid_dark() = capturePickerSurface("add_backend_grid_dark", dark = true) {
+        // The providers, those with decision models among them, and any other server.
         AddBackendForm(presets = sampleBackendsOverview().providers)
     }
 
     @Test
-    fun add_backend_grid_light() = capture("add_backend_grid_light", dark = false) {
+    fun add_backend_grid_light() = capturePickerSurface("add_backend_grid_light", dark = false) {
         AddBackendForm(presets = sampleBackendsOverview().providers)
     }
 
     private fun decisionOnlyPreset() = sampleBackendsOverview().providers.first { it.id == "ollaya" }
 
     @Test
-    fun add_backend_form_decision_only_dark() = capture("add_backend_form_decision_only_dark", dark = true) {
-        // Step 2 for a provider with only a decision API: no base URL, its decision endpoint instead.
+    fun add_backend_form_decision_only_dark() = capturePickerSurface("add_backend_form_decision_only_dark", dark = true) {
+        // A provider with only a decision API: no base URL, its decision endpoint instead.
         AddBackendForm(presets = sampleBackendsOverview().providers, previewPreset = decisionOnlyPreset())
     }
 
     @Test
-    fun add_backend_form_decision_only_light() = capture("add_backend_form_decision_only_light", dark = false) {
+    fun add_backend_form_decision_only_light() = capturePickerSurface("add_backend_form_decision_only_light", dark = false) {
         AddBackendForm(presets = sampleBackendsOverview().providers, previewPreset = decisionOnlyPreset())
     }
 
@@ -543,25 +529,23 @@ class ModelsSettingsPairingParityScreenshotTest {
     }
 
     @Test
-    fun set_credential_form_dark() = capture("set_credential_form_dark", dark = true) {
+    fun set_credential_form_dark() = capturePickerSurface("set_credential_form_dark", dark = true) {
         SetCredentialForm(entry = sampleCredentials()[0])
     }
 
-    // --- Backend detail: header + behavioral capability verify ---
+    // --- One backend, with checks of what its models can do ---
 
     @Test
     fun backend_detail_verify_idle_dark() = capture("backend_detail_verify_idle_dark", dark = true) {
-        // The detail's "Verify capabilities" section in the idle state — the
-        // per-(model, role) affordance before any verdict.
-        BackendDetailContent(backendKey = "example-cloud", row = sampleBackendDetailRow())
+        // What the backend's models can be asked to prove, before any answer.
+        BackendDetailContent(backendKey = "deepseek", row = sampleBackendDetailRow())
     }
 
     @Test
     fun backend_detail_verify_states_dark() = capture("backend_detail_verify_states_dark", dark = true) {
-        // All four verify states across the backend's targets: supported,
-        // unsupported, in-flight, and error.
+        // One check that worked, one that did not, and one under way.
         BackendDetailContent(
-            backendKey = "example-cloud",
+            backendKey = "deepseek",
             row = sampleBackendDetailRow(),
             verifies = sampleVerifyStates(),
         )
@@ -570,7 +554,7 @@ class ModelsSettingsPairingParityScreenshotTest {
     @Test
     fun backend_detail_verify_states_light() = capture("backend_detail_verify_states_light", dark = false) {
         BackendDetailContent(
-            backendKey = "example-cloud",
+            backendKey = "deepseek",
             row = sampleBackendDetailRow(),
             verifies = sampleVerifyStates(),
         )

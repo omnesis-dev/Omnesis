@@ -98,7 +98,7 @@ class DecisionSetupUiTest {
             }
         }
         compose.onNodeWithText("API key").assertDoesNotExist()
-        compose.onNodeWithText("Uses the API key this backend already has. Its other models stay as they are.").assertIsDisplayed()
+        compose.onNodeWithText("Uses the API key this backend already has. Its other models stay as they are.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Save and verify").performClick()
         compose.onNodeWithText("Enable cloud inference and save").performClick()
         val save = saves.single() as SaveRequest.Backend

@@ -342,7 +342,7 @@ class SettingsNavigationTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Back to Settings").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, backs) }
     }
 
@@ -361,7 +361,7 @@ class SettingsNavigationTest {
             }
         }
 
-        compose.onNodeWithText("Configure backends").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Backends").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, backendsOpened) }
     }
 

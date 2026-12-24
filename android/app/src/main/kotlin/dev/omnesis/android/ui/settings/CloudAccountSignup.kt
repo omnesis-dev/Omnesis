@@ -5,24 +5,15 @@ package dev.omnesis.android.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_TURN_OFF_FOOTNOTE
@@ -33,34 +24,34 @@ import dev.omnesis.android.pairing.cloudAccountPasskeyPage
 import dev.omnesis.android.pairing.cloudAccountSignIns
 import dev.omnesis.android.transport.dto.CloudRelayStatus
 import dev.omnesis.android.transport.dto.DeviceEnrollmentSettings
+import dev.omnesis.android.ui.common.ActionRow
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedRow
+import dev.omnesis.android.ui.common.GroupedSection
+import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.settings.gateway.Note
+import dev.omnesis.android.ui.settings.gateway.Tone
 import dev.omnesis.android.ui.settings.gateway.phoneRouteWarning
 
 /** Where creating an account needs an invite: why, and the field to paste it in. */
 @Composable
 internal fun InviteField(invite: String, problem: String?, enabled: Boolean, onChange: (String) -> Unit) {
-    val label = stringResource(R.string.gateway_settings_invite_link)
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
-        Text(
-            stringResource(R.string.cloud_account_signup_invite_only),
-            style = MaterialTheme.typography.bodyMedium,
-            color = OmTheme.colors.textPrimary,
-            modifier = Modifier.testTag("cloudAccount.signupNote"),
-        )
-        OutlinedTextField(
-            value = invite,
-            onValueChange = onChange,
-            enabled = enabled,
-            isError = problem != null,
-            maxLines = 3,
-            placeholder = { Text(stringResource(R.string.gateway_settings_paste_the_invite_link_you_were_sent)) },
-            supportingText = problem?.let { { Text(it) } },
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
+    ButtonNote(stringResource(R.string.cloud_account_signup_invite_only), Modifier.testTag("cloudAccount.signupNote"))
+    GroupedSection {
+        GroupedContent {
+            GroupedTextField(
+                stringResource(R.string.gateway_settings_invite_link),
+                invite,
+                onChange,
+                Modifier.testTag("cloudAccount.invite"),
+                placeholder = stringResource(R.string.gateway_settings_paste_the_invite_link_you_were_sent),
+                multiline = true,
+                enabled = enabled,
+                problem = problem,
                 keyboardType = KeyboardType.Uri,
-            ),
-            modifier = Modifier.fillMaxWidth().testTag("cloudAccount.invite").semantics { contentDescription = label },
-        )
+            )
+        }
+        problem?.let { GroupedContent(joined = true) { Note(it, Tone.DANGER) } }
     }
 }
 
@@ -104,32 +95,23 @@ internal fun existingAccountNotice(status: CloudRelayStatus): String? {
 internal fun SignInsSection(enrollment: DeviceEnrollmentSettings, date: (Long) -> String, onOpenPage: (String) -> Unit) {
     val signIns = cloudAccountSignIns(enrollment)
     if (signIns.isEmpty()) return
-    val c = OmTheme.colors
-    SectionLabel(stringResource(R.string.gateway_settings_sign_ins_on_your_account))
-    OmnesisCard(Modifier.fillMaxWidth().testTag("cloudAccount.signIns"), padding = OmSpacing.lg) {
-        Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-            for (signIn in signIns) {
-                Column {
-                    Text(signInName(signIn), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = c.textPrimary)
-                    Text(
-                        listOfNotNull(
-                            signInConfirmation(signIn.confirmedVia),
-                            signIn.addedAtMillis?.let { stringResource(R.string.gateway_settings_added, date(it)) },
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (signIn.confirmedVia != null) c.textSecondary else c.warning,
-                    )
-                }
-            }
-            cloudAccountPasskeyPage(enrollment)?.let { page ->
-                Text(
-                    stringResource(R.string.gateway_settings_a_passkey_is_confirmed_once_on_this),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textSecondary,
-                )
-                TextButton(onClick = { onOpenPage(page) }) { Text(stringResource(R.string.gateway_settings_open_the_gateways_page), color = c.accent) }
-            }
+    val page = cloudAccountPasskeyPage(enrollment)
+    GroupedSection(
+        header = stringResource(R.string.gateway_settings_sign_ins_on_your_account),
+        footer = stringResource(R.string.gateway_settings_a_passkey_is_confirmed_once_on_this).takeIf { page != null },
+        modifier = Modifier.testTag("cloudAccount.signIns"),
+    ) {
+        signIns.forEach { signIn ->
+            GroupedRow(
+                signInName(signIn),
+                caption = listOfNotNull(
+                    signInConfirmation(signIn.confirmedVia),
+                    signIn.addedAtMillis?.let { stringResource(R.string.gateway_settings_added, date(it)) },
+                ).joinToString(" · "),
+                captionColor = if (signIn.confirmedVia == null) OmTheme.colors.warning else null,
+            )
         }
+        page?.let { ActionRow(stringResource(R.string.gateway_settings_open_the_gateways_page)) { onOpenPage(it) } }
     }
 }
 

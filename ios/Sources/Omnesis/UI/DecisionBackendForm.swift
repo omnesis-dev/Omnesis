@@ -208,173 +208,170 @@ struct DecisionBackendForm: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                header
-                if let saveError {
-                    DecisionResultLine(ok: false, text: saveError)
+        Form {
+            header
+            if isNewBackend || urlEditable || urlFromPreset || keyField.shown {
+                Section {
+                    if isNewBackend {
+                        GroupedField(
+                            label: String(localized: "Name"),
+                            text: $name,
+                            placeholder: "my-decision-server",
+                            problem: nameError,
+                            hint: String(localized: "What Omnesis calls this backend.")
+                        )
+                    }
+                    endpointFields
+                    keyRows
                 }
-                if isNewBackend {
-                    DecisionTextField(label: "Name", placeholder: "my-decider", text: $name, error: nameError)
-                }
-                endpointFields
-                keyInput
-                DecisionModelField(
-                    model: $model,
-                    options: DecisionModelSetup.modelOptions(preset: preset, probed: probed),
-                    probing: probing,
-                    probeNote: probeNote
-                )
-                if let existing {
-                    DecisionOutlineButton(title: removeTitle(existing), color: Theme.danger) { confirmRemove = true }
-                        .disabled(saving)
-                }
+                .groupedRows()
             }
-            .padding(Theme.Spacing.lg)
+            DecisionModelField(
+                model: $model,
+                options: DecisionModelSetup.modelOptions(preset: preset, probed: probed),
+                probing: probing,
+                probeNote: probeNote
+            )
+            if let saveError {
+                Section { GroupedOutcome(text: saveError, failed: true) }.groupedRows()
+            }
+            Section {
+                Button(saving ? String(localized: "Saving…") : String(localized: "Save and verify"), action: requestSave)
+                    .buttonStyle(GroupedConfirmButtonStyle())
+                    .disabled(!canSave)
+                    .pageButtonRow()
+            }
+            if let existing {
+                Section {
+                    GroupedActionRow(
+                        title: existing.status.servesOpenAI
+                            ? String(localized: "Stop using it for decision models")
+                            : String(localized: "Remove this backend"),
+                        destructive: true
+                    ) { confirmRemove = true }
+                }
+                .groupedRows()
+            }
         }
-        .background(Theme.bgPrimary.ignoresSafeArea())
+        .groupedPage()
+        .disabled(saving)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if saving {
-                    ProgressView()
-                } else {
-                    Button("Save") { requestSave() }
-                        .fontWeight(.semibold)
-                        .disabled(!canSave)
-                }
-            }
-        }
         .task { await prepare() }
         .task(id: probeRequest) { await probeUnsaved() }
-        .alert(DecisionModelSetup.consentTitle, isPresented: $consentPending) {
-            Button(DecisionModelSetup.consentConfirm) { save(enableRemote: true) }
-            Button("Cancel", role: .cancel) {}
+        .alert(String(localized: "Enable cloud inference?"), isPresented: $consentPending) {
+            Button(String(localized: "Enable cloud inference and save")) { save(enableRemote: true) }
+            Button(String(localized: "Not now"), role: .cancel) {}
         } message: {
             Text(DecisionModelSetup.consentMessage(model: model, provider: consentProvider))
         }
-        .confirmationDialog(
-            existing.map { "\(removeTitle($0))?" } ?? "",
-            isPresented: $confirmRemove,
-            titleVisibility: .visible
-        ) {
-            Button(existing?.status.servesOpenAI == true ? "Stop using" : "Remove", role: .destructive) { remove() }
+        .alert(removeTitle, isPresented: $confirmRemove) {
+            Button(
+                existing?.status.servesOpenAI == true ? String(localized: "Stop") : String(localized: "Remove"),
+                role: .destructive,
+                action: remove
+            )
+            Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
             Text(removeMessage)
         }
     }
 
     private var consentProvider: String {
-        preset?.name ?? resolvedURL.map(DecisionProviderList.hostLabel) ?? title
+        preset?.name ?? resolvedURL.map(ModelManagement.displayHost) ?? title
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(spacing: Theme.Spacing.sm) {
-                ProviderIcon(providerId: preset?.brandId ?? "http", size: 22)
-                    .foregroundStyle(Theme.textPrimary)
-                Text(preset?.name ?? "Other server")
-                    .scaledFont(size: 17, weight: .semibold)
-                    .foregroundStyle(Theme.textPrimary)
+        Section {
+            PageHeader(title: "", detail: headerNote) {
+                HStack(spacing: Theme.Spacing.sm) {
+                    BackendBrandIcon(key: preset?.brandId ?? "http", size: 24).accessibilityHidden(true)
+                    Text(preset?.name ?? String(localized: "Other server"))
+                        .foregroundStyle(Theme.textPrimary)
+                        .confidentialShield(existing?.status.isConfidential ?? enabling?.status.isConfidential ?? preset?
+                            .isConfidential == true)
+                        .font(.title2.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                }
             }
-            if !headerNote.isEmpty {
-                Text(headerNote)
-                    .scaledFont(size: 13)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            links
         }
     }
 
     private var headerNote: String {
-        if existing != nil { return "Already set up. Pick the model it should answer with." }
+        if existing != nil { return String(localized: "Already set up. Pick the model it should answer with.") }
         if let enabling {
-            let adds = "Adds \(preset?.name ?? "its provider")'s decision models to \(enabling.key)"
-            return enabling.needsKeyForDecisions ? adds + ". It has no API key yet." : adds + ", with the API key it already has."
+            let adds = String(localized: "Adds the decision models of \(preset?.name ?? enabling.key) to this backend.")
+            return enabling.needsKeyForDecisions ? adds : adds + " " + String(localized:
+                "Uses the API key this backend already has. Its other models stay as they are.")
         }
-        guard let preset else { return "A server that answers System One decisions, on this machine or elsewhere." }
+        guard let preset else {
+            return String(localized: "A server that answers System One decisions, on the gateway's computer or elsewhere.")
+        }
         let note = preset.decision?.note.map(DecisionProviderList.plainNote)
         let both = isNewBackend && preset.defaultUrl != nil
-            ? "Its OpenAI-compatible models are set up too, with the same API key." : nil
+            ? String(localized: """
+            Adds \(preset.name) as one backend with one key, for its OpenAI-compatible models and its decision models.
+            """) : nil
         return [note, both].compactMap(\.self).joined(separator: " ")
-    }
-
-    @ViewBuilder
-    private var links: some View {
-        let keyLink = keyField.shown ? preset?.decision?.keyUrl.flatMap(URL.init(string:)) : nil
-        let docsLink = preset?.decision?.docsUrl.flatMap(URL.init(string:))
-        if keyLink != nil || docsLink != nil {
-            HStack(spacing: Theme.Spacing.lg) {
-                if let keyLink {
-                    Link("Get an API key", destination: keyLink)
-                }
-                if let docsLink {
-                    Link("Documentation", destination: docsLink)
-                }
-            }
-            .scaledFont(size: 13, weight: .semibold)
-            .tint(Theme.accent)
-        }
     }
 
     @ViewBuilder
     private var endpointFields: some View {
         if urlEditable {
-            DecisionTextField(
-                label: "URL",
-                placeholder: "http://127.0.0.1:8080/v1/systemone",
+            GroupedField(
+                label: String(localized: "Decision URL"),
                 text: $url,
-                keyboard: .URL,
-                error: urlError
+                placeholder: "http://127.0.0.1:8080/v1/systemone",
+                problem: urlError
             )
+            .keyboardType(.URL)
         } else if urlFromPreset, let decision = preset?.decision {
             ForEach(decision.urlParams) { param in
-                DecisionTextField(
-                    label: param.label,
-                    placeholder: param.placeholder ?? "",
-                    text: paramBinding(param.key)
-                )
+                GroupedField(label: param.label, text: paramBinding(param.key), placeholder: param.placeholder ?? "")
             }
-            endpointCaption("Decision endpoint", resolvedURL ?? decision.url)
+            GroupedRow(title: String(localized: "Decision URL"), caption: resolvedURL ?? decision.url).textSelection(.enabled)
             if isNewBackend, let openAIURL = preset?.defaultUrl {
-                endpointCaption("OpenAI-compatible API", openAIURL)
+                GroupedRow(title: String(localized: "Base URL"), caption: openAIURL).textSelection(.enabled)
             }
         }
-    }
-
-    private func endpointCaption(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .scaledFont(size: 12, weight: .semibold)
-                .foregroundStyle(Theme.textSecondary)
-            Text(value)
-                .scaledFont(size: 12, design: .monospaced)
-                .foregroundStyle(Theme.textPrimary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+        if let docs = preset?.decision?.docsUrl.flatMap(URL.init(string:)) {
+            Link(String(localized: "Documentation"), destination: docs)
         }
     }
 
     @ViewBuilder
-    private var keyInput: some View {
+    private var keyRows: some View {
         let field = keyField
         if field.shown {
-            DecisionTextField(
-                label: keyLabel(field),
-                placeholder: keyPlaceholder(field),
+            GroupedField(
+                label: field.required || isTypeSafe ? String(localized: "API key") : String(localized: "API key (optional)"),
                 text: $apiKey,
-                secure: true,
-                error: existing?.decision?.apiKeySecretError
+                placeholder: field.stored ? "••••••••" : String(localized: "Not set"),
+                isSecret: true,
+                problem: existing?.decision?.apiKeySecretError,
+                hint: keyHint(field)
             )
-            if enabling != nil {
-                Text(DecisionModelSetup.sharedKeyNote)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let preset, let page = preset.decision?.keyUrl.flatMap(URL.init(string:)) {
+                Link(String(localized: "Get a \(preset.name) key"), destination: page)
             }
         }
+    }
+
+    private func keyHint(_ field: DecisionModelSetup.KeyField) -> String? {
+        let keep: String? = if field.stored {
+            String(localized: "A key is saved. Leave blank to keep it.")
+        } else if field.required {
+            nil
+        } else if isTypeSafe {
+            String(localized: "Leave blank to keep a saved key.")
+        } else {
+            String(localized: "Leave blank for a server without a key.")
+        }
+        let shared = (existing ?? enabling)?.status.servesOpenAI == true
+            ? String(localized: "This backend's OpenAI-compatible models use it too.") : nil
+        let said = [keep, shared].compactMap(\.self)
+        return said.isEmpty ? nil : said.joined(separator: " ")
     }
 
     private func paramBinding(_ key: String) -> Binding<String> {
@@ -469,26 +466,20 @@ struct DecisionBackendForm: View {
 
 @available(iOS 17.0, *)
 extension DecisionBackendForm {
-    private func removeTitle(_ backend: DecisionModelSetup.ExistingBackend) -> String {
-        backend.status.servesOpenAI ? "Stop using \(backend.key) for decisions" : "Remove \(backend.key)"
+    private var removeTitle: String {
+        guard let existing, existing.status.servesOpenAI else { return String(localized: "Remove this backend?") }
+        return String(localized: "Stop decision models on \(existing.key)?")
     }
 
     private var removeMessage: String {
-        existing?.status.servesOpenAI == true
-            ? "Its decision API is removed; its OpenAI-compatible models and API key stay. "
-            + "A Decision model that uses it is turned off."
-            : "The backend and its API key are deleted. A Decision model that uses it is turned off."
-    }
-
-    private func keyLabel(_ field: DecisionModelSetup.KeyField) -> String {
-        if field.required || isTypeSafe { return "API key" }
-        return field.stored ? "New API key (optional)" : "API key (optional)"
-    }
-
-    private func keyPlaceholder(_ field: DecisionModelSetup.KeyField) -> String {
-        if field.stored { return "Saved — leave blank to keep it" }
-        if isTypeSafe { return "Your TypeSafe key" }
-        return field.required ? "Paste the key" : "Leave blank for a server without one"
+        guard let existing else { return "" }
+        let current = overview.inference.assignments[DecisionModelSetup.role]
+        let turnedOff = current?.kind == "decision" && current?.backendKey == existing.key
+            ? String(localized: "The Decision model uses this backend, so it will be turned off.") : nil
+        let consequence = existing.status.servesOpenAI
+            ? String(localized: "Its OpenAI-compatible models and its key stay.")
+            : String(localized: "Its saved key is deleted.")
+        return [turnedOff, consequence].compactMap(\.self).joined(separator: " ")
     }
 }
 
@@ -501,64 +492,27 @@ struct DecisionModelField: View {
     var probeNote: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            DecisionTextField(label: "Model", placeholder: "Model id", text: $model)
+        let typed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        Section {
+            GroupedField(
+                label: String(localized: "Model"),
+                text: $model,
+                placeholder: options.first?.id ?? String(localized: "Model id")
+            )
+            ForEach(options) { option in
+                GroupedChoiceRow(
+                    title: option.id,
+                    caption: DecisionModelSetup.modelDetail(option),
+                    selected: option.id == typed
+                ) { model = option.id }
+            }
             if probing {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("Asking the server for its models…")
-                        .scaledFont(size: 12)
-                        .foregroundStyle(Theme.textSecondary)
-                }
+                GatewaySettingsWaitingRow(text: String(localized: "Asking the server for its models…"))
             } else if let probeNote {
-                Text(probeNote)
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !options.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                        if index > 0 { Divider().overlay(Theme.border) }
-                        optionRow(option)
-                    }
-                }
-                .background(Theme.bgSecondary)
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large).stroke(Theme.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+                GatewaySettingsNote(text: probeNote, tint: Theme.warning)
             }
         }
-    }
-
-    private func optionRow(_ option: DecisionModelOption) -> some View {
-        let selected = option.id == model.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Button { model = option.id } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.id)
-                        .scaledFont(size: 14, weight: selected ? .semibold : .regular)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if let detail = DecisionModelSetup.modelDetail(option) {
-                        Text(detail)
-                            .scaledFont(size: 12)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-                Spacer(minLength: 0)
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .groupedRows()
     }
 }
 #endif

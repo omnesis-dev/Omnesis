@@ -4,24 +4,6 @@
 #if DEBUG && canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// The cards about one provider, which sit on the Backends pages among others.
-@available(iOS 17.0, *)
-struct ModelProviderCardsPreview: View {
-    var body: some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.md) {
-                CodexRuntimeCard(resource: PreviewMocks.codexRuntime)
-                ClaudeCodeCard(status: PreviewMocks.claudeCodeSignedOut)
-                EnclaveProofCard(backendKey: "private", resource: PreviewMocks.attestation, evidenceOpen: true)
-            }
-            .padding(Theme.Spacing.lg)
-        }
-        .background(Theme.bgPrimary)
-        .navigationTitle(Text(verbatim: "Backends"))
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
 @available(iOS 17.0, *)
 #Preview("Standing instructions, changed elsewhere") {
     NavigationStack {
@@ -218,14 +200,6 @@ struct ModelProviderCardsPreview: View {
 #Preview("Tailscale device, signing in") {
     NavigationStack {
         TailscaleDeviceView(resource: PreviewMocks.connectivity(device: "needs-sign-in"))
-    }
-    .environment(AppStore.preview())
-}
-
-@available(iOS 17.0, *)
-#Preview("Model providers") {
-    NavigationStack {
-        ModelProviderCardsPreview()
     }
     .environment(AppStore.preview())
 }

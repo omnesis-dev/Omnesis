@@ -10,7 +10,7 @@ enum BackendsPreviewData {
         ModelManagement.httpBackends(populatedOverview())
     }
 
-    /// A handful of cloud-provider presets for the add-backend grid. The ids
+    /// A handful of cloud-provider presets for the add-backend sheet. The ids
     /// match the real gateway preset ids (so `ProviderIcon` resolves the brand
     /// glyph); URLs/models are the documented defaults, not user data.
     static func presets() -> [ProviderPreset] {
@@ -141,13 +141,20 @@ enum BackendsPreviewData {
         )
     }
 
-    /// A single verifiable target for the standalone `VerifyRow` snapshots.
-    static func verifyTarget() -> ModelManagement.VerifyTarget {
-        ModelManagement.VerifyTarget(
-            backendKey: "deepseek",
-            model: "example-embed-v1",
-            role: "embedder"
-        )
-    }
+    static let codexSignedOut = CodexBackendStatus(
+        configured: true,
+        status: "unreachable",
+        loggedIn: false,
+        models: [],
+        reason: "OpenAI login pending."
+    )
+
+    static let codexLogin = CodexLoginFlow(
+        id: "flow_1",
+        status: "pending",
+        verificationUri: "https://auth.openai.com/codex/device",
+        userCode: "ABCD-12345",
+        expiresAt: "2026-07-03T12:15:00Z"
+    )
 }
 #endif

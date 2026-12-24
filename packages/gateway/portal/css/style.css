@@ -14508,11 +14508,14 @@ div.source-activity-popover-link:hover {
 .models-overview {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: 16px;
 }
-.models-overview .cap-grid {
-  align-self: stretch;
+.models-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .cap-card {

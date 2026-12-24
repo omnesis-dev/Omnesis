@@ -34,7 +34,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.components.BackendBrandIcon
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.session.SessionManager
@@ -157,22 +156,12 @@ private fun codexState(operation: CodexRuntimeUpdate.Operation): String = when (
     else -> stringResource(R.string.gateway_settings_updating_codex)
 }
 
-/** Asks Anthropic for its models again. */
-@Composable
-internal fun AnthropicCatalogRow(busy: Boolean, onRefresh: () -> Unit) = GroupedSection {
-    ActionRow(stringResource(R.string.gateway_settings_refresh_model_list), enabled = !busy, onClick = onRefresh)
-}
-
-/** Claude Code on the gateway's computer: whether it is ready, and what to do there when it is not. */
+/** What Claude Code offers on the gateway's computer, or what to do there when it is not ready. */
 @Composable
 internal fun ClaudeCodeCard(status: ClaudeCodeBackendStatus, busy: Boolean, onRefresh: () -> Unit) {
     val ready = status.state == ClaudeCodeBackendStatus.State.READY
     GroupedSection(footer = stringResource(R.string.gateway_settings_omnesis_runs_your_installed_claude_code)) {
-        GroupedRow(
-            claudeCodeTitle(status),
-            if (ready) stringResource(R.string.gateway_settings_models, number(status.models.orEmpty().size)) else status.reason ?: status.runtime?.reason,
-            leading = { BackendBrandIcon("claude-code", size = 22.dp) },
-        )
+        if (ready) ValueRow(stringResource(R.string.models_title), number(status.models.orEmpty().size))
         claudeCodeStep(status.state)?.let { (step, command) ->
             Column {
                 GroupedContent { Text(step, style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textPrimary) }
@@ -188,7 +177,7 @@ internal fun ClaudeCodeCard(status: ClaudeCodeBackendStatus, busy: Boolean, onRe
 }
 
 @Composable
-private fun claudeCodeTitle(status: ClaudeCodeBackendStatus): String = when (status.state) {
+internal fun claudeCodeTitle(status: ClaudeCodeBackendStatus): String = when (status.state) {
     ClaudeCodeBackendStatus.State.READY -> stringResource(R.string.gateway_settings_claude_code_is_connected)
     ClaudeCodeBackendStatus.State.CHECKING -> stringResource(R.string.gateway_settings_checking_claude_code_on_the_gateway)
     ClaudeCodeBackendStatus.State.NOT_INSTALLED -> stringResource(R.string.gateway_settings_claude_code_is_not_installed_on_the)

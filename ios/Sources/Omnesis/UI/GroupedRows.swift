@@ -8,6 +8,11 @@ import SwiftUI
 /// A `NavigationLink` around it adds the chevron; a `Button` around it does not.
 @available(iOS 17.0, *)
 struct GroupedRow: View {
+    /// The line that names what confidential inference serves.
+    enum Shield {
+        case title, caption
+    }
+
     let title: String
     var caption: String?
     var symbol: String?
@@ -18,10 +23,19 @@ struct GroupedRow: View {
     var captionColor = Theme.textSecondary
     /// When the value is what a tap changes.
     var valueColor = Theme.textSecondary
+    /// The provider whose logo stands where a symbol would.
+    var logo: String?
+    var shield: Shield?
+    /// A second quiet line, for what is said beside the caption rather than in it.
+    var detail: String?
+    /// A caution under everything else.
+    var note: String?
 
     var body: some View {
-        if let symbol {
-            SymbolRow(symbol: symbol, symbolColor: symbolColor) { text }
+        if let logo {
+            LeadingRow { RowLogo(provider: logo) } content: { text }
+        } else if let symbol {
+            LeadingRow { Image(systemName: symbol).foregroundStyle(symbolColor) } content: { text }
         } else {
             text
         }
@@ -45,45 +59,59 @@ struct GroupedRow: View {
                 name
             }
             if let caption {
-                Text(caption).font(.footnote).foregroundStyle(captionColor)
+                Text(caption)
+                    .foregroundStyle(captionColor)
+                    .confidentialShield(shield == .caption)
+                    .font(.footnote)
             }
+            if let detail { Text(detail).font(.footnote).foregroundStyle(Theme.textSecondary) }
+            if let note { Text(note).font(.footnote).foregroundStyle(Theme.warning) }
         }
+        .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
     private var name: some View {
-        Text(title).foregroundStyle(titleColor)
+        Text(title).foregroundStyle(titleColor).confidentialShield(shield == .title)
     }
 }
 
-/// A symbol and the text beside it. The system's label wraps the text back under the symbol at the largest text sizes,
-/// so there the two stand in columns of their own.
+/// A provider's logo at the start of a row, as wide as a symbol there.
 @available(iOS 17.0, *)
-private struct SymbolRow<Content: View>: View {
+private struct RowLogo: View {
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 22
+    let provider: String
+
+    var body: some View {
+        BackendBrandIcon(key: provider, size: size)
+            // Beside a first line of text, the middle of the logo stands at the middle of the line's capitals.
+            .alignmentGuide(.firstTextBaseline) { $0.height * 0.82 }
+            .accessibilityHidden(true)
+    }
+}
+
+/// A symbol or a logo and the text beside it. The system's label wraps the text back under the symbol at the largest
+/// text sizes, so there the two stand in columns of their own.
+@available(iOS 17.0, *)
+struct LeadingRow<Icon: View, Content: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// One width for every symbol, so the texts of a group stay in line.
     @ScaledMetric(relativeTo: .body) private var symbolWidth: CGFloat = 24
-    let symbol: String
-    var symbolColor: Color?
+    /// Keeps the symbol beside the first line of a long text, rather than at its middle.
+    var symbolOnTop = false
+    @ViewBuilder let icon: () -> Icon
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        if typeSize.isAccessibilitySize {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
-                image.frame(width: symbolWidth)
+        if symbolOnTop || typeSize.isAccessibilitySize {
+            // As far apart as the system's label puts them, until the text needs the room.
+            HStack(alignment: .firstTextBaseline, spacing: typeSize.isAccessibilitySize ? Theme.Spacing.md : Theme.Spacing.lg) {
+                icon().frame(width: symbolWidth)
                 content()
             }
         } else {
-            Label { content() } icon: { image }
-        }
-    }
-
-    @ViewBuilder private var image: some View {
-        if let symbolColor {
-            Image(systemName: symbol).foregroundStyle(symbolColor)
-        } else {
-            Image(systemName: symbol)
+            Label { content() } icon: { icon() }
         }
     }
 }
@@ -254,16 +282,12 @@ struct GroupedChoiceRow: View {
     /// A caution under the caption, when there is one.
     var note: String?
     let selected: Bool
+    var shield: GroupedRow.Shield?
     let onSelect: () -> Void
 
     var body: some View {
         GroupedChoice(selected: selected, choose: onSelect) {
-            VStack(alignment: .leading, spacing: 2) {
-                GroupedRow(title: title, caption: caption)
-                if let note { Text(note).font(.footnote).foregroundStyle(Theme.warning) }
-            }
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
+            GroupedRow(title: title, caption: caption, shield: shield, note: note)
         }
     }
 }
@@ -281,7 +305,7 @@ struct GroupedOutcome: View {
     var failed = false
 
     var body: some View {
-        SymbolRow(symbol: failed ? "exclamationmark.triangle" : "checkmark.circle") { Text(text) }
+        LeadingRow { Image(systemName: failed ? "exclamationmark.triangle" : "checkmark.circle") } content: { Text(text) }
             .font(.subheadline)
             .foregroundStyle(failed ? Theme.danger : Theme.success)
             .fixedSize(horizontal: false, vertical: true)
