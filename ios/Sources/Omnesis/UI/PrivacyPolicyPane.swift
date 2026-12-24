@@ -53,7 +53,9 @@ struct PrivacyPolicyPane: View {
             Section {
                 PrivacyPolicyText(text: policy.policy)
             } header: {
-                Text(policy.familyVersion.map { String(localized: "Version \($0)") } ?? String(localized: "Privacy policy"))
+                if let version = policy.familyVersion {
+                    Text(String(localized: "Version \(version)"))
+                }
             }
             .groupedRows()
         } else if let loadError = model.loadError {

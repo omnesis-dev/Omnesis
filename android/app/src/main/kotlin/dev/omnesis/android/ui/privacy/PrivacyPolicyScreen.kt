@@ -282,6 +282,6 @@ private fun PrivacyPolicyPane(state: PrivacyPolicyUiState, actions: PrivacyPolic
         ActionRow(stringResource(R.string.policy_continue_editing), onClick = actions.edit)
     }
     state.error?.let { RefreshFailedGroup(it) }
-    val header = state.policy?.familyVersion?.let { stringResource(R.string.policy_version, it) } ?: stringResource(R.string.policy_title)
+    val header = state.policy?.familyVersion?.let { stringResource(R.string.policy_version, it) }
     GroupedSection(header) { PrivacyPolicyText(state.policy?.policy.orEmpty()) }
 }

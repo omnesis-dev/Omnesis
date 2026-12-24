@@ -301,7 +301,7 @@ fun DevicesContent(
                         Icon(
                             Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.gateway_settings_back),
-                            tint = c.accent,
+                            tint = c.textPrimary,
                         )
                     }
                 },
@@ -309,11 +309,11 @@ fun DevicesContent(
                 actions = {
                     if (onPairingRequests != null) {
                         IconButton(onClick = onPairingRequests) {
-                            Icon(Icons.Outlined.VerifiedUser, contentDescription = stringResource(R.string.devices_requests), tint = c.textPrimary)
+                            Icon(Icons.Outlined.VerifiedUser, contentDescription = stringResource(R.string.devices_requests), tint = c.accent)
                         }
                     }
                     IconButton(onClick = onPair) {
-                        Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.pair_title), tint = c.textPrimary)
+                        Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.pair_title), tint = c.accent)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
