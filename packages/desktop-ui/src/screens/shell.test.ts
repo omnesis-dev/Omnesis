@@ -215,7 +215,7 @@ describe("a connection that ends and comes back", () => {
       const { library: before, lifecycle } = await begin();
       const page = app.nav.top;
       lifecycle.state = late;
-      await pass(ui, 15_000);
+      await pass(ui, 40_000);
       expect(app.library).toBe(before);
       lifecycle.state = { ...readyState, installationId: "home-1" };
       await pass(ui, 10_000);
@@ -223,14 +223,14 @@ describe("a connection that ends and comes back", () => {
       expect(app.nav.top).toBe(page);
       // Each outage is given its own time.
       lifecycle.state = late;
-      await pass(ui, 15_000);
+      await pass(ui, 40_000);
       expect(app.library).toBe(before);
     });
 
     it("closes the library once the outage lasts", async () => {
       const { lifecycle } = await begin();
       lifecycle.state = late;
-      await pass(ui, 40_000);
+      await pass(ui, 60_000);
       expect(app.session.library).toBeUndefined();
     });
 

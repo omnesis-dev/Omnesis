@@ -20,8 +20,8 @@ import {
 import { AccountProgress, readSetupProgress, type SetupProgress } from "./progress.js";
 
 const STATUS_INTERVAL_MS = 5_000;
-/** A busy computer can take this long to answer while its library is well. */
-const OUTAGE_MS = 20_000;
+/** A library that is well can miss two checks in a row on a busy computer, each of them slow to fail. */
+const OUTAGE_MS = 45_000;
 
 export interface SessionHost {
   openUrl(url: string): void;

@@ -2,5 +2,5 @@
   "area": "lifecycle",
   "changed": "shared",
   "status": "pending",
-  "reason": "The shared application keeps the open library and its pages for up to 20 seconds while the computer that keeps it answers late. The macOS store clears its API and pages on the first status that is not ready (DesktopStore.swift, `!next.canOpenLibrary`), so a busy Mac can drop an open page or file dialog."
+  "reason": "The shared application keeps the open library and its pages for up to 45 seconds while the computer that keeps it answers late. The macOS store clears its API and pages on the first status that is not ready (DesktopStore.swift, `!next.canOpenLibrary`), so a busy Mac can drop an open page or file dialog."
 }
