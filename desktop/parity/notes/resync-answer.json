@@ -1,6 +1,0 @@
-{
-  "area": "assistants",
-  "changed": "macos",
-  "status": "settled",
-  "reason": "The macOS client now discards the answer that a resync returns, which only its compiler needs to be told. Nothing the owner sees changed."
-}

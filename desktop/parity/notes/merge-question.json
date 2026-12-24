@@ -1,6 +1,0 @@
-{
-  "area": "people",
-  "changed": "shared",
-  "status": "settled",
-  "reason": "The merge question names both people without saying whose name stays, since the library decides that. The Mac app asks the same."
-}
