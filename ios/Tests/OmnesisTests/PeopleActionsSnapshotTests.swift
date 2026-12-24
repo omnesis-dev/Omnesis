@@ -176,17 +176,27 @@ extension PreviewSnapshotTests {
                 resolvedSideA: side("p1", "Maya Reeves", "email", "maya.reeves@example.com"),
                 resolvedSideB: side("p2", "Maya (mobile)", "phone", "+1 (555) 010-0143"),
                 adjudicationVerdict: "unsure",
-                adjudicationReason: "The two share a first name and a project, but never an address.",
-                needsOperator: true
+                adjudicationReason: "The two share a first name and a project, but never an address."
             ),
             MergeCandidate(
                 id: "c2", clusterId: "c2",
                 resolvedSideA: side("p3", "Jamie Lopez", "email", "jamie.lopez@example.com"),
                 resolvedSideB: side("p4", "J. Lopez", "email", "j.lopez@example.org"),
-                judgement: MergeJudgement(id: "d2", lane: "merge-held", score: 0.71, threshold: 0.9, enforced: true)
+                judgement: MergeJudgement(id: "d2", lane: "merge", score: 3.1, threshold: 3, enforced: false)
+            ),
+            MergeCandidate(
+                id: "c3", clusterId: "c3",
+                resolvedSideA: side("p5", "David Lin", "email", "david.lin@example.com"),
+                resolvedSideB: side("p6", "D. Lin", "phone", "+1 (555) 010-0166"),
+                judgement: MergeJudgement(id: "d3", lane: "unavailable", threshold: 3)
+            ),
+            MergeCandidate(
+                id: "c4", clusterId: "c4",
+                resolvedSideA: side("p7", "Sarah Mendez", "email", "sarah.mendez@example.com"),
+                resolvedSideB: side("p8", "Sarah M.", "email", "sarah@example.org")
             ),
         ],
-        counts: MergeCandidateCounts(pending: 2, accepted: 0, denied: 0)
+        counts: MergeCandidateCounts(pending: 4, accepted: 0, denied: 0)
     )
 
     private func candidates(
@@ -207,13 +217,13 @@ extension PreviewSnapshotTests {
     }
 
     func testMergeCandidateOpinions() {
-        snapshot(candidates(), name: "30s-merge-candidates-opinions", size: CGSize(width: 393, height: 1100))
+        snapshot(candidates(), name: "30s-merge-candidates-opinions", size: CGSize(width: 393, height: 1650))
         snapshot(candidates(status: .denied), name: "30v-merge-candidates-dismissed")
         snapshot(
             candidates().environment(\.dynamicTypeSize, .accessibility2),
-            name: "30w-merge-candidates-large-text", size: CGSize(width: 393, height: 1500)
+            name: "30w-merge-candidates-large-text", size: CGSize(width: 393, height: 2600)
         )
-        snapshot(candidates().preferredColorScheme(.light), name: "30x-merge-candidates-light", size: CGSize(width: 393, height: 1100))
+        snapshot(candidates().preferredColorScheme(.light), name: "30x-merge-candidates-light", size: CGSize(width: 393, height: 1650))
     }
 
     func testMergeCandidateOutcomesStandWhereTheSuggestionStood() {
@@ -241,24 +251,21 @@ extension PreviewSnapshotTests {
             "samePerson":{"type":"score","score":1.9,"confidence":0.8,
               "explanation":"Both were invited to the same rehearsal.","probabilities":{"0":0.02,"1":0.06,"2":0.92}}}}}}
         """.utf8))
-        func judged(_ record: MergeJudgementDetails.Record, technical: Bool = false) -> some View {
+        func judged(_ record: MergeJudgementDetails.Record) -> some View {
             Form {
                 Section {
-                    MergeJudgementDetails(
-                        judgement: Self.judged, people: "Maya Reeves and Maya (mobile)", record: record, showsTechnical: technical
-                    )
+                    MergeJudgementDetails(judgement: Self.judged, record: record)
                 }
                 .groupedRows()
             }
             .groupedPage()
             .environment(AppStore.preview())
         }
-        snapshot(judged(.loaded(whole)), name: "30t-merge-decision", size: CGSize(width: 393, height: 800))
-        snapshot(judged(.loaded(whole), technical: true), name: "30t-merge-decision-technical", size: CGSize(width: 393, height: 1400))
-        snapshot(judged(.missing, technical: true), name: "30t-merge-decision-missing", size: CGSize(width: 393, height: 500))
+        snapshot(judged(.loaded(whole)), name: "30t-merge-decision", size: CGSize(width: 393, height: 780))
+        snapshot(judged(.missing), name: "30t-merge-decision-missing", size: CGSize(width: 393, height: 500))
         snapshot(
             judged(.loaded(whole)).environment(\.dynamicTypeSize, .accessibility2),
-            name: "30t-merge-decision-large-text", size: CGSize(width: 393, height: 1300)
+            name: "30t-merge-decision-large-text", size: CGSize(width: 393, height: 1700)
         )
     }
 }

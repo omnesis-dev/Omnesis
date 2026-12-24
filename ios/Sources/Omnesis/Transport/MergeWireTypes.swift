@@ -192,8 +192,6 @@ public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
     public let adjudicationReason: String?
     /// ISO-8601.
     public let adjudicatedAt: String?
-    /// The assistant left this pair for the owner to decide.
-    public let needsOperator: Bool
     public let judgement: MergeJudgement?
 
     public init(
@@ -204,7 +202,6 @@ public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
         adjudicationVerdict: String? = nil,
         adjudicationReason: String? = nil,
         adjudicatedAt: String? = nil,
-        needsOperator: Bool = false,
         judgement: MergeJudgement? = nil
     ) {
         self.id = id
@@ -214,13 +211,12 @@ public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
         self.adjudicationVerdict = adjudicationVerdict
         self.adjudicationReason = adjudicationReason
         self.adjudicatedAt = adjudicatedAt
-        self.needsOperator = needsOperator
         self.judgement = judgement
     }
 
     enum CodingKeys: String, CodingKey {
         case id, clusterId, resolvedSideA, resolvedSideB
-        case adjudicationVerdict, adjudicationReason, adjudicatedAt, needsOperator, judgement
+        case adjudicationVerdict, adjudicationReason, adjudicatedAt, judgement
     }
 
     public init(from decoder: Decoder) throws {
@@ -233,7 +229,6 @@ public struct MergeCandidate: Decodable, Identifiable, Hashable, Sendable {
         adjudicationVerdict = try? container.decodeIfPresent(String.self, forKey: .adjudicationVerdict)
         adjudicationReason = try? container.decodeIfPresent(String.self, forKey: .adjudicationReason)
         adjudicatedAt = try? container.decodeIfPresent(String.self, forKey: .adjudicatedAt)
-        needsOperator = (try? container.decodeIfPresent(Bool.self, forKey: .needsOperator)) == true
         judgement = try? container.decodeIfPresent(MergeJudgement.self, forKey: .judgement)
     }
 }
