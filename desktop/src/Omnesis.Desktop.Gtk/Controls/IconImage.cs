@@ -175,6 +175,8 @@ internal sealed class StatusMark
     public void AllowTwoLines()
     {
         label.SetWrap(true);
+        // A label that wraps otherwise asks for less room than its words need, and wraps beside empty space.
+        label.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
         label.SetLines(2);
         label.SetXalign(0);
     }
