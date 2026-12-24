@@ -31,6 +31,15 @@ export function choiceTile(app: App, { id: type }: SourceDescriptor, name: strin
   });
 }
 
+/** Shown while no computer has said yet what it can collect. */
+export const findingSources = (name: string): UiNode =>
+  ui.statusCard({
+    name,
+    kind: "working",
+    title: "Finding available sources",
+    message: "They appear here as soon as a computer that collects is on.",
+  });
+
 /** Every kind of source that the library's devices can collect. */
 export class AddSourceScreen extends Screen {
   readonly #app: App;
@@ -66,21 +75,12 @@ export class AddSourceScreen extends Screen {
 
   #content(): Children {
     const app = this.#app;
-    const { items } = app.library.descriptors;
-    if (!items?.length) {
-      return [
-        ui.statusCard({
-          name: "add-source-loading",
-          kind: "working",
-          title: "Finding available sources",
-          message: "They appear here as soon as a computer that collects is on.",
-        }),
-        items === undefined ? ui.skeleton({ shape: "tiles", count: 12 }) : this.#more(),
-      ];
-    }
+    const { items, waiting } = app.library.descriptors;
+    if (items === undefined)
+      return [findingSources("add-source-loading"), ui.skeleton({ shape: "tiles", count: 12 })];
     const query = this.#query.trim();
     const visible = sourceChoices(items).filter((choice) => matchesQuery(choice, query));
-    if (visible.length === 0) {
+    if (visible.length === 0 && !waiting) {
       return [
         ui.empty({
           symbol: "search",
@@ -91,6 +91,7 @@ export class AddSourceScreen extends Screen {
       ];
     }
     return [
+      waiting && findingSources("add-source-loading"),
       choiceGroups.map(([id, title]) => {
         const members = visible.filter((choice) => groupOf(choice) === id);
         return (

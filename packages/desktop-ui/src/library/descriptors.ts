@@ -210,6 +210,11 @@ export class SourceDescriptors extends Model {
     return this.#items;
   }
 
+  /** Whether no computer that collects has said yet what it can add, as while this one starts. */
+  get waiting(): boolean {
+    return this.#items?.every(({ gatewayHosted }) => gatewayHosted === true) ?? true;
+  }
+
   get(type: string): SourceDescriptor | undefined {
     return this.#items?.find(({ id }) => id === type);
   }
@@ -235,6 +240,7 @@ export class SourceDescriptors extends Model {
       const items = await this.#api.json("GET", "/admin/source-descriptors", descriptorList);
       if (this.disposed) return;
       this.#items = items;
+      if (this.waiting) next = RETRY_MS;
       this.changed();
     } catch (error) {
       // The list of sources already says when the library is out of reach.

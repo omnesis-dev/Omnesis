@@ -117,6 +117,20 @@ describe("choosing what to add", () => {
     expect(ui.text()).toContain("No source matches “zebra”");
   });
 
+  it("says that it is still finding sources until a computer names its own", async () => {
+    const all = library.kinds;
+    library.kinds = [kind("web", "Web", { gatewayHosted: true, setupGuide: "web" })];
+    await open();
+    expect(ui.get("add-source-loading").props.kind).toBe("working");
+    expect(ui.find("add-source-web")).toBeDefined();
+    await ui.act("add-source-search", "change", "example");
+    expect(ui.text()).not.toContain("No source matches");
+    library.kinds = [...library.kinds, ...all];
+    await pass(ui, 5_000);
+    expect(ui.find("add-source-loading")).toBeUndefined();
+    expect(ui.find("add-source-mail")).toBeDefined();
+  });
+
   it("leads to Devices for what lives on another system", async () => {
     await open();
     expect(ui.get("add-source-devices").props.subtitle).toContain("only on a Mac, an iPhone");
