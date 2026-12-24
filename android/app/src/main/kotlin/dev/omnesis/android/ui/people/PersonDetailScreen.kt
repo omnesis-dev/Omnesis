@@ -517,7 +517,7 @@ private fun InteractionSection(person: PersonDetail) {
                 "Lifetime", scoreText(person.interactionScore), Modifier.weight(1f),
                 detail = scoreSplit(person.inboundScore, person.outboundScore),
             )
-            StatBlock("Edges", "${person.inboundCount ?: 0} in / ${person.outboundCount ?: 0} out", Modifier.weight(1f))
+            StatBlock("Exchanges", "${person.inboundCount ?: 0} in / ${person.outboundCount ?: 0} out", Modifier.weight(1f))
         }
     }
 }

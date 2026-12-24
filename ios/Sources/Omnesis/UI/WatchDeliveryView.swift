@@ -172,7 +172,7 @@ struct WatchDeliveryContent: View {
                 .groupedRows()
             }
         }
-        .groupedPage()
+        .groupedPage(startsWithHeading: true)
         .alert("Remove this watch's hook?", isPresented: $confirmRemove) {
             Button("Remove hook", role: .destructive, action: actions.removeHook)
             Button("Cancel", role: .cancel) {}

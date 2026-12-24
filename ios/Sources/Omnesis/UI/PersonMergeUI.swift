@@ -39,8 +39,8 @@ struct MergedIntoBanner: View {
                 Spacer(minLength: 4)
                 GroupedChevron().padding(.top, 3)
             }
-            .padding(Theme.Spacing.md)
-            .mergeCard()
+            .padding(Theme.Spacing.lg)
+            .groupedSurface()
         }
         .buttonStyle(.plain)
     }
@@ -68,8 +68,8 @@ struct MergedFromSummary: View {
                 GroupedChevron()
             }
             .frame(minHeight: 32)
-            .padding(Theme.Spacing.md)
-            .mergeCard()
+            .padding(Theme.Spacing.lg)
+            .groupedSurface()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

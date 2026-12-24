@@ -11,10 +11,11 @@ import SwiftUI
 /// start at a row's text and leave out the last row. What cannot be undone is alone in the last section.
 @available(iOS 17.0, *)
 extension View {
-    /// Applied to the page's `Form`.
-    func groupedPage() -> some View {
+    /// Applied to the page's `Form`. The system already leaves room over a first group's heading, so a page that starts
+    /// with one adds none of its own.
+    func groupedPage(startsWithHeading: Bool = false) -> some View {
         scrollContentBackground(.hidden)
-            .contentMargins(.top, Theme.Spacing.sm, for: .scrollContent)
+            .contentMargins(.top, startsWithHeading ? 0 : Theme.Spacing.sm, for: .scrollContent)
             .background(Theme.bgPrimary.ignoresSafeArea())
             .tint(Theme.accent)
     }
@@ -28,6 +29,14 @@ extension View {
                 .font(.body)
                 .listRowInsets(EdgeInsets())
         }
+    }
+
+    /// The raised surface of a group on a page that is not a `Form`, in the shape the system gives a form's groups.
+    func groupedSurface() -> some View {
+        var radius: CGFloat = 10
+        if #available(iOS 26.0, *) { radius = 26 }
+        return frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
     /// Applied to each `Section` of a grouped page.

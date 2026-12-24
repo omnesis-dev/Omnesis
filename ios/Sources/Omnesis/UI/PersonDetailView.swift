@@ -557,7 +557,7 @@ struct PersonDetailPreviewWrapper: View {
                     HStack(spacing: Theme.Spacing.lg) {
                         stat("0.412", "Recent")
                         stat("0.412", "Lifetime")
-                        stat("200 in / 212 out", "Edges")
+                        stat("200 in / 212 out", "Exchanges")
                     }
                 }
                 AnnotationsSection(

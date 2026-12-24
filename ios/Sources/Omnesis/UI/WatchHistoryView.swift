@@ -132,7 +132,7 @@ struct WatchHistoryContent: View {
             }
             .groupedRows()
         }
-        .groupedPage()
+        .groupedPage(startsWithHeading: true)
     }
 
     private func fact(_ label: String, _ value: String) -> some View {

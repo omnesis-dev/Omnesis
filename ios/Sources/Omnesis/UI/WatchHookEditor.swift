@@ -86,7 +86,7 @@ struct WatchHookEditor: View {
                 case .claudeTask: claudeFields
                 }
             }
-            .groupedPage()
+            .groupedPage(startsWithHeading: true)
             .disabled(busy)
             .navigationTitle("Where firings go")
             .navigationBarTitleDisplayMode(.inline)

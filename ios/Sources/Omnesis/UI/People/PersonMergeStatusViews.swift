@@ -45,9 +45,10 @@ struct PersonMergeStatus: View {
                 }
                 .accessibilityLabel(String(localized: "Dismiss"))
             }
-            .padding(.leading, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .mergeCard()
+            .padding(.leading, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.md)
+            .padding(.trailing, Theme.Spacing.xs)
+            .groupedSurface()
         }
     }
 
@@ -72,22 +73,24 @@ struct PersonMergeRules: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(dormant ? String(localized: "Waiting to be merged") : String(localized: "Why they were merged"))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
+            GroupHeading(dormant ? String(localized: "Waiting to be merged") : String(localized: "Why they were merged"))
+                .padding(.horizontal, Theme.Spacing.lg)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
+                    if index > 0 { Divider().overlay(Theme.border) }
+                    row(rule)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .groupedSurface()
             if dormant {
                 Text(String(localized: "Omnesis will merge them once it finds the other person."))
                     .font(.footnote)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
-                if index > 0 { Divider().overlay(Theme.border) }
-                row(rule)
+                    .padding(.horizontal, Theme.Spacing.lg)
             }
         }
-        .padding(Theme.Spacing.md)
-        .mergeCard()
     }
 
     private func row(_ rule: MergeRule) -> some View {
@@ -113,16 +116,8 @@ struct PersonMergeRules: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-@available(iOS 17.0, *)
-extension View {
-    func mergeCard() -> some View {
-        frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.bgSecondary)
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large).stroke(Theme.border, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+        .padding(.top, Theme.Spacing.md)
+        .padding(.bottom, Theme.Spacing.xs)
     }
 }
 #endif

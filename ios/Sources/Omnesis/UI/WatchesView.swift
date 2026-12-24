@@ -338,11 +338,19 @@ struct WatchesListContent: View {
             } else if sections.isEmpty, !saysCompilerMissing {
                 WatchesEmptyState()
             } else {
-                Form { groups }.groupedPage()
+                Form { groups }.groupedPage(startsWithHeading: !showsNotice)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bgPrimary.ignoresSafeArea())
+    }
+
+    private var showsDrift: Bool {
+        sections.driftedCount > 0 || restamp.hasOutcome
+    }
+
+    private var showsNotice: Bool {
+        saysCompilerMissing || showsDrift
     }
 
     @ViewBuilder
@@ -350,7 +358,7 @@ struct WatchesListContent: View {
         if saysCompilerMissing {
             Section { WatchCompilerMissingNotice { compilerNoticeClosed = true } }.groupedRows()
         }
-        if sections.driftedCount > 0 || restamp.hasOutcome {
+        if showsDrift {
             Section {
                 WatchesDriftNotice(count: sections.driftedCount, state: restamp, onRestampAll: onRestampAll)
             }
