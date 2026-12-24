@@ -11,6 +11,7 @@ import { generateInstallRootKey, readPackageVersion } from "@omnesis/core";
 import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import { desktopJournalPath } from "./profile.js";
+import { readDesktopRestoreIntent, writeDesktopRestoreIntent } from "./restore-intent.js";
 import { desktopRootIdentity } from "./retirement.js";
 import { DesktopBackupRestoreService } from "./restore-service.js";
 import {
@@ -259,6 +260,10 @@ test("requires its own one-use preview confirmation and reports committed pendin
   await expect(service.apply(preview.confirmationId, new AbortController().signal)).rejects.toThrow(
     "Preview",
   );
+  const placed = (await readDesktopRestoreIntent(profile))!;
+  await writeDesktopRestoreIntent(profile, { ...placed, phase: "stopping", backup: null });
+  // Nothing was put in place yet, so there is nothing to start.
+  expect(await service.status()).toMatchObject({ status: "recovery-required", canRecover: true });
   expect(seams.prepare).toHaveBeenCalledTimes(1);
   expect(seams.closed).toHaveBeenCalled();
   expect(await readFile(join(profile.configDir, "token"), "utf8")).toBe("invented-current-token");

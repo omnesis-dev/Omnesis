@@ -152,8 +152,9 @@ export class RestoreScreen extends Screen {
             name: "restore-interrupted",
             kind: "attention",
             title: "An earlier restore isn’t finished",
-            message:
-              "Omnesis keeps your library stopped until you start it, or go back to the library you had before.",
+            message: flow.canStart
+              ? "Omnesis keeps your library stopped until you start it, or go back to the library you had before."
+              : "Omnesis keeps your library stopped until you go back to the one you had before.",
           }),
           this.#continue("Start Omnesis"),
         ];
@@ -288,13 +289,11 @@ export class RestoreScreen extends Screen {
         title: back ? "Your previous library is back in place" : "Your backup is in place",
         message: "Start Omnesis so it can check that the library opens and is encrypted.",
       }),
-      outcome &&
+      outcome?.recoveryCopyRetained &&
         ui.text({
           name: "restore-recovery-copy",
           tone: "secondary",
-          text: outcome.recoveryCopyRetained
-            ? "A protected copy of the library you had before is kept."
-            : "The protected copy made before the restore is no longer kept.",
+          text: "A protected copy of the library you had before is kept.",
         }),
       outcome?.status === "committed" &&
         ui.group(

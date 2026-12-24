@@ -694,6 +694,8 @@ describe("restoring a backup", () => {
     });
     expect(ui.find("restore-interrupted")).toBeDefined();
     expect(ui.find("restore-go-back")).toBeDefined();
+    expect(ui.find("restore-start")).toBeUndefined();
+    expect(ui.get("restore-interrupted").props.message).not.toContain("start it");
   });
 
   it("says that it doesn’t know while the lifecycle can’t tell, then finds out", async () => {
