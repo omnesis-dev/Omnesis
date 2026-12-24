@@ -365,7 +365,7 @@ private fun ResultsList(
                 HorizontalDivider(
                     thickness = 1.dp,
                     color = OmTheme.colors.borderLight,
-                    modifier = Modifier.padding(start = 44.dp),
+                    modifier = Modifier.padding(start = 44.dp, end = OmSpacing.md),
                 )
             }
         }

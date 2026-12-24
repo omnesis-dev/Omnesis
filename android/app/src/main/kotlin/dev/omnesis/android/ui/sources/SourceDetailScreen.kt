@@ -217,7 +217,7 @@ internal fun SourcePage(title: String, onBack: () -> Unit, bottomBar: @Composabl
                         Icon(
                             Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.add_source_back),
-                            tint = c.accent,
+                            tint = c.textPrimary,
                         )
                     }
                 },

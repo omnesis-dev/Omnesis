@@ -184,6 +184,7 @@ struct PeopleView: View {
         Divider()
             .background(Theme.borderLight)
             .padding(.leading, 56)
+            .padding(.trailing, Theme.Spacing.md)
     }
 
     private func personRow(_ person: PersonSummary) -> some View {
@@ -602,7 +603,7 @@ struct MergeShortcutPill: View {
         PersonRow(person: long)
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, 10)
-        Divider().background(Theme.borderLight).padding(.leading, 56)
+        Divider().background(Theme.borderLight).padding(.leading, 56).padding(.trailing, Theme.Spacing.md)
         PersonRow(person: PreviewMocks.peopleSummaries.first { $0.isSelf }!)
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, 10)
@@ -672,7 +673,7 @@ struct PeoplePreviewWrapper: View {
                             peopleRowPreview(p)
                                 .padding(.horizontal, Theme.Spacing.md)
                                 .padding(.vertical, 10)
-                            Divider().background(Theme.borderLight).padding(.leading, 56)
+                            Divider().background(Theme.borderLight).padding(.leading, 56).padding(.trailing, Theme.Spacing.md)
                         }
                     }
                     .padding(.horizontal, Theme.Spacing.lg)
