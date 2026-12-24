@@ -74,6 +74,8 @@ struct PersonMergeRules: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             GroupHeading(dormant ? String(localized: "Waiting to be merged") : String(localized: "Why they were merged"))
+                .font(.headline)
+                .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, Theme.Spacing.lg)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in

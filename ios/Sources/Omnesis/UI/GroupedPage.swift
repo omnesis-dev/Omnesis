@@ -130,7 +130,8 @@ struct StatusLine: View {
     }
 }
 
-/// The heading over a group of rows, in sentence case, with how many rows it holds when that helps.
+/// The heading over a group of rows, in sentence case, with how many rows it holds when that helps. The system gives
+/// it the look of every other section heading.
 @available(iOS 17.0, *)
 struct GroupHeading: View {
     let title: String
@@ -143,8 +144,6 @@ struct GroupHeading: View {
 
     var body: some View {
         Text(verbatim: count.map { "\(title) · \($0.formatted())" } ?? title)
-            .font(.subheadline)
-            .foregroundStyle(Theme.textSecondary)
             .textCase(nil)
             .accessibilityAddTraits(.isHeader)
     }

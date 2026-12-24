@@ -68093,30 +68093,30 @@
         }
       }
     },
-    "Omnesis was updated. Resume them and they go on as before.": {
+    "Omnesis was updated. Resume to carry on as before.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis wurde aktualisiert. Setzen Sie sie fort, und sie laufen weiter wie bisher."
+            "value": "Omnesis wurde aktualisiert. Mit „Fortsetzen“ läuft alles weiter wie bisher."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis se actualizó. Reanúdalos y seguirán como antes."
+            "value": "Omnesis se actualizó. Reanuda para seguir como antes."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis a été mis à jour. Reprenez-les et elles continueront comme avant."
+            "value": "Omnesis a été mis à jour. Reprenez pour continuer comme avant."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis è stato aggiornato. Riprendili e continueranno come prima."
+            "value": "Omnesis è stato aggiornato. Riprendi per continuare come prima."
           }
         },
         "ja": {
@@ -68134,19 +68134,19 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Omnesis foi atualizado. Retome-os e eles continuam como antes."
+            "value": "O Omnesis foi atualizado. Retome para continuar como antes."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis обновлён. Возобновите их, и они продолжат работать как прежде."
+            "value": "Omnesis обновлён. Возобновите, чтобы всё работало как прежде."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omnesis 已更新。恢复后它们会像之前一样继续运行。"
+            "value": "Omnesis 已更新。恢复后会像之前一样继续运行。"
           }
         }
       }

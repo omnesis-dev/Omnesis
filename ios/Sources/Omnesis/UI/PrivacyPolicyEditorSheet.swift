@@ -23,16 +23,19 @@ struct PrivacyPolicyEditorSheet: View {
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, Theme.Spacing.lg)
                 if model.draftIsStale { PrivacyPolicyStaleDraftNote() }
                 TextEditor(text: Binding(get: { model.editedText }, set: { model.edit($0) }))
                     .scaledFont(size: 14, design: .monospaced)
                     .foregroundStyle(Theme.textPrimary)
                     .scrollContentBackground(.hidden)
-                    .padding(Theme.Spacing.sm)
-                    .background(Theme.bgSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+                    // The text view keeps 5 points to itself on either side.
+                    .padding(.horizontal, Theme.Spacing.lg - 5)
+                    .padding(.vertical, Theme.Spacing.sm)
+                    .groupedCard()
                     .accessibilityLabel(String(localized: "Policy (Markdown)"))
                     .accessibilityIdentifier("policy.editor")
-                footer
+                footer.padding(.horizontal, Theme.Spacing.lg)
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.vertical, Theme.Spacing.sm)

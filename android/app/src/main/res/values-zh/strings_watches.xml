@@ -254,7 +254,7 @@
     <string name="watch_what_matched">匹配到的内容</string>
     <string name="watches_choose_model">选择模型</string>
     <string name="watches_compiler_missing_detail">尚未选择用于将请求转换为 Watch 的 AI 模型。已有的 Watch 会继续运行。</string>
-    <string name="watches_drift_caption">Omnesis 已更新。恢复后它们会像之前一样继续运行。</string>
+    <string name="watches_drift_caption">Omnesis 已更新。恢复后会像之前一样继续运行。</string>
     <string name="watches_empty">还没有 Watch。让 Omnesis 帮你留意某件事吧。</string>
     <string name="watches_resume_all">全部恢复</string>
     <string name="watches_section_yours">你的 Watch</string>

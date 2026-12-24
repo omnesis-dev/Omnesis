@@ -254,7 +254,7 @@
     <string name="watch_what_matched">What it matched</string>
     <string name="watches_choose_model">Choose a model</string>
     <string name="watches_compiler_missing_detail">No AI model is chosen for turning a request into a watch. The ones you have keep running.</string>
-    <string name="watches_drift_caption">Omnesis was updated. Resume them and they go on as before.</string>
+    <string name="watches_drift_caption">Omnesis was updated. Resume to carry on as before.</string>
     <string name="watches_empty">No watches yet. Ask Omnesis to keep an eye on something.</string>
     <string name="watches_resume_all">Resume all</string>
     <string name="watches_section_yours">Your watches</string>

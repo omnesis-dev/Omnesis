@@ -254,7 +254,7 @@
     <string name="watch_what_matched">Что найдено</string>
     <string name="watches_choose_model">Выбрать модель</string>
     <string name="watches_compiler_missing_detail">Не выбрана модель ИИ, которая превращает запрос в Watch. Уже созданные продолжают работать.</string>
-    <string name="watches_drift_caption">Omnesis обновлён. Возобновите их, и они продолжат работать как прежде.</string>
+    <string name="watches_drift_caption">Omnesis обновлён. Возобновите, чтобы всё работало как прежде.</string>
     <string name="watches_empty">Watch пока нет. Попросите Omnesis за чем-нибудь проследить.</string>
     <string name="watches_resume_all">Возобновить все</string>
     <string name="watches_section_yours">Ваши Watch</string>

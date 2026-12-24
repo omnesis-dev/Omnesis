@@ -28,7 +28,7 @@ struct WatchesDriftNotice: View {
                 title: count == 1
                     ? String(localized: "1 watch needs your OK to continue")
                     : String(localized: "\(count) watches need your OK to continue"),
-                caption: String(localized: "Omnesis was updated. Resume them and they go on as before."),
+                caption: String(localized: "Omnesis was updated. Resume to carry on as before."),
                 symbol: "exclamationmark.triangle",
                 symbolColor: Theme.warning
             )

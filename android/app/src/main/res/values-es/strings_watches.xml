@@ -254,7 +254,7 @@
     <string name="watch_what_matched">Lo que encontró</string>
     <string name="watches_choose_model">Elegir un modelo</string>
     <string name="watches_compiler_missing_detail">No hay ningún modelo de IA elegido para convertir una petición en un Watch. Los que ya tienes siguen funcionando.</string>
-    <string name="watches_drift_caption">Omnesis se actualizó. Reanúdalos y seguirán como antes.</string>
+    <string name="watches_drift_caption">Omnesis se actualizó. Reanuda para seguir como antes.</string>
     <string name="watches_empty">Todavía no hay Watches. Pide a Omnesis que esté pendiente de algo.</string>
     <string name="watches_resume_all">Reanudar todos</string>
     <string name="watches_section_yours">Tus Watches</string>

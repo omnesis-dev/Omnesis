@@ -62,6 +62,8 @@ struct GroupedRow: View {
 @available(iOS 17.0, *)
 private struct SymbolRow<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// One width for every symbol, so the texts of a group stay in line.
+    @ScaledMetric(relativeTo: .body) private var symbolWidth: CGFloat = 24
     let symbol: String
     var symbolColor: Color?
     @ViewBuilder let content: () -> Content
@@ -69,7 +71,7 @@ private struct SymbolRow<Content: View>: View {
     var body: some View {
         if typeSize.isAccessibilitySize {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
-                image
+                image.frame(width: symbolWidth)
                 content()
             }
         } else {
@@ -160,7 +162,8 @@ struct GroupedChevron: View {
     var body: some View {
         Image(systemName: isOpen.map { $0 ? "chevron.up" : "chevron.down" } ?? "chevron.right")
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(Theme.textMuted)
+            // The colour a `NavigationLink` gives its own.
+            .foregroundStyle(Color(.tertiaryLabel))
             .accessibilityHidden(true)
     }
 }
