@@ -75,6 +75,15 @@ export const assistantsJourneys: readonly Journey[] = [
       await stage.picture("new");
       await stage.click("policy-create");
       await stage.gone("policy-create");
+      await stage.click("policy-rule-0");
+      await stage.see("policy-rule-summary");
+      await stage.picture("rule");
+      await stage.back();
+      await stage.click("policy-section-0");
+      await stage.see("policy-section-text");
+      await stage.picture("section");
+      await stage.back();
+      await stage.click("policy-editing");
       await stage.fill("policy-editor", "Share calendar titles. Ask before anything else.");
       await stage.click("policy-review");
       await stage.see("policy-diff");
