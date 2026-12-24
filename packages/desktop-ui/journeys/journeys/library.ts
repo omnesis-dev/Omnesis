@@ -119,11 +119,13 @@ export const libraryJourneys: readonly Journey[] = [
       await stage.click("merge-confirm", { part: "confirm" });
       await stage.gone("merge-search");
       await stage.see("person-documents");
+      await stage.gone("person-applying", 30_000);
       await stage.picture("merged");
       await stage.click("sidebar-place-people");
       await stage.click("people-merges");
       await stage.click("people-merges", { part: "rules" });
-      const decision = await stage.titled("merge-rule-expand-", "Carol Nakamura");
+      // The library keeps the name of whichever of the two it saw first.
+      const decision = await stage.titled("merge-rule-expand-", ["Carol Nakamura", "Noor Haddad"]);
       await stage.picture("decisions");
       await stage.click(decision.replace("expand", "undo"));
       await stage.click("merge-rules-confirm", { part: "confirm" });

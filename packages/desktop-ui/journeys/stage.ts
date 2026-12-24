@@ -78,14 +78,21 @@ export class Stage {
     );
   }
 
-  /** The control with this title among those whose names start with a prefix. */
-  async titled(prefix: string, title: string, timeoutMs = WAIT_MS): Promise<string> {
+  /** The control with this title, or one of these, among those whose names start with a prefix. */
+  async titled(
+    prefix: string,
+    title: string | readonly string[],
+    timeoutMs = WAIT_MS,
+  ): Promise<string> {
+    const titles: readonly unknown[] = typeof title === "string" ? [title] : title;
     return this.#until(
-      `Nothing named "${prefix}…" is titled "${title}".`,
+      `Nothing named "${prefix}…" is titled "${titles.join('" or "')}".`,
       ({ nodes }) =>
         nodes.find(
           (node) =>
-            node.name?.startsWith(prefix) && node.props?.["title"] === title && shown(node, nodes),
+            node.name?.startsWith(prefix) &&
+            titles.includes(node.props?.["title"]) &&
+            shown(node, nodes),
         )?.name ?? undefined,
       timeoutMs,
     );
