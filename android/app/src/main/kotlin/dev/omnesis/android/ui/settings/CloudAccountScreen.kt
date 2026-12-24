@@ -49,7 +49,6 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_MANAGE
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_PROBLEMS_HELP
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_TURN_OFF_FOOTNOTE
-import dev.omnesis.android.pairing.CLOUD_ACCOUNT_TURN_ON_FOOTNOTE
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_UNLINK
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_UNLINKING
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_UNLINK_CONFIRM
@@ -261,13 +260,14 @@ fun CloudAccountContent(
             }
             if (phase.established) {
                 val usesRelay = route.uses(status.hostname)
-                AccountSection(status, state.busy, canAct, usesRelay, actions)
+                AccountSection(status, actions)
                 RemoteAccessSection(status, state.busy, canAct, usesRelay, actions)
                 // Devices sign in through a linked account, so without one the setting decides nothing.
                 status.deviceEnrollment?.takeIf { status.account?.linked == true }?.let {
                     NewDevicesSection(it, canAct, actions)
                     SignInsSection(it, dates::date, actions.openPage)
                 }
+                UnlinkSection(status, state.busy, canAct, usesRelay, actions)
             }
         }
     }
@@ -374,7 +374,6 @@ private fun PhaseHero(
                 enabled = canAct && status.can?.enable == true,
                 modifier = Modifier.testTag("cloudAccount.turnOn"),
             ) { actions.run("enable") }
-            ButtonNote(CLOUD_ACCOUNT_TURN_ON_FOOTNOTE)
         }
         CloudAccountPhase.Unavailable -> Hero(
             dot = c.textMuted,
@@ -451,7 +450,7 @@ private fun ProblemsGroup(messages: List<String>, details: () -> String) {
         }
     }
     GroupedSection(
-        header = cloudAccountProblemsTitle(messages.size),
+        header = if (messages.isEmpty()) null else cloudAccountProblemsTitle(messages.size),
         footer = CLOUD_ACCOUNT_PROBLEMS_HELP,
         modifier = Modifier.testTag("cloudAccount.problems"),
     ) {
@@ -464,41 +463,42 @@ private fun ProblemsGroup(messages: List<String>, details: () -> String) {
 }
 
 @Composable
-private fun AccountSection(status: CloudRelayStatus, busy: String?, canAct: Boolean, usesRelay: Boolean, actions: CloudAccountActions) {
+private fun AccountSection(status: CloudRelayStatus, actions: CloudAccountActions) {
     if (!cloudAccountShown(status)) return
-    val omnesis = cloudAccountUsesAccount(status)
-    val linked = cloudAccountLinked(status)
-    val accountPage = cloudAccountPageUrl(status.config?.relayUrl).takeIf { linked }
+    val accountPage = cloudAccountPageUrl(status.config?.relayUrl).takeIf { cloudAccountLinked(status) }
     GroupedSection(header = "Account", modifier = Modifier.testTag("cloudAccount.account")) {
         GroupedRow(cloudAccountLine(status), cloudAccountHints(status).joinToString("\n").ifEmpty { null })
         if (accountPage != null) {
             ActionRow(CLOUD_ACCOUNT_MANAGE, modifier = Modifier.testTag("cloudAccount.manage")) { actions.openPage(accountPage) }
         }
-        val operation = if (omnesis) "account/unlink" else "google/unlink"
-        if (linked && if (omnesis) status.account?.canUnlink == true else status.google?.canUnlink == true) {
-            Unlink(busy == operation, canAct, usesRelay) { actions.run(operation) }
-        }
     }
 }
 
-/** Leaving the account is asked twice: a tap does not undo it. */
+/** Leaving the account, alone at the end of the page and asked twice: a tap does not undo it. */
 @Composable
-private fun Unlink(unlinking: Boolean, canAct: Boolean, usesRelay: Boolean, onConfirm: () -> Unit) {
+private fun UnlinkSection(status: CloudRelayStatus, busy: String?, canAct: Boolean, usesRelay: Boolean, actions: CloudAccountActions) {
+    if (!cloudAccountShown(status) || !cloudAccountLinked(status)) return
+    val omnesis = cloudAccountUsesAccount(status)
+    if (if (omnesis) status.account?.canUnlink != true else status.google?.canUnlink != true) return
+    val operation = if (omnesis) "account/unlink" else "google/unlink"
+    val unlinking = busy == operation
     var asking by remember { mutableStateOf(false) }
-    ActionRow(
-        if (unlinking) CLOUD_ACCOUNT_UNLINKING else CLOUD_ACCOUNT_UNLINK,
-        enabled = canAct,
-        danger = true,
-        busy = unlinking,
-        modifier = Modifier.testTag("cloudAccount.unlink"),
-    ) { asking = true }
+    GroupedSection {
+        ActionRow(
+            if (unlinking) CLOUD_ACCOUNT_UNLINKING else CLOUD_ACCOUNT_UNLINK,
+            enabled = canAct,
+            danger = true,
+            busy = unlinking,
+            modifier = Modifier.testTag("cloudAccount.unlink"),
+        ) { asking = true }
+    }
     if (!asking) return
     Confirm(
         title = CLOUD_ACCOUNT_UNLINK_TITLE,
         text = if (usesRelay) "$CLOUD_ACCOUNT_UNLINK_TEXT ${phoneRouteWarning()}" else CLOUD_ACCOUNT_UNLINK_TEXT,
         action = CLOUD_ACCOUNT_UNLINK_CONFIRM,
         onDismiss = { asking = false },
-        onConfirm = onConfirm,
+        onConfirm = { actions.run(operation) },
     )
 }
 

@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -156,6 +157,8 @@ internal fun GroupedRow(
     titleColor: Color = OmTheme.colors.textPrimary,
     titleWeight: FontWeight? = null,
     iconColor: Color = OmTheme.colors.accent,
+    /** Keeps the icon beside the title when the row holds a paragraph. */
+    iconOnTop: Boolean = false,
     /** When the caption says that something needs attention. */
     captionColor: Color? = null,
     /** A dot before the caption, for a thing that is live. */
@@ -185,19 +188,18 @@ internal fun GroupedRow(
             .then(if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick))
             .heightIn(min = 52.dp)
             .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (iconOnTop) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
         leading?.invoke()
-        icon?.let { Icon(it, contentDescription = null, tint = iconColor, modifier = Modifier.size(RowIconSize)) }
+        icon?.let { Icon(it, contentDescription = null, tint = iconColor, modifier = (if (iconOnTop) Modifier.onFirstLine(RowIconSize, MaterialTheme.typography.bodyLarge) else Modifier).size(RowIconSize)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Marked(titleMark) { Text(title, it, style = MaterialTheme.typography.bodyLarge, fontWeight = titleWeight, color = titleColor) }
             caption?.let {
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Centred on the first line of the caption, whatever the text size.
                     dot?.let { color ->
-                        val line = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
-                        Box(Modifier.padding(top = (line - 7.dp) / 2).size(7.dp).clip(CircleShape).background(color))
+                        Box(Modifier.onFirstLine(7.dp, MaterialTheme.typography.bodySmall).size(7.dp).clip(CircleShape).background(color))
                     }
                     Marked(captionMark) { modifier ->
                         Text(it, modifier, style = MaterialTheme.typography.bodySmall, color = captionColor ?: c.textSecondary)
@@ -224,6 +226,13 @@ internal fun GroupedRow(
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(20.dp))
         }
     }
+}
+
+/** Moves a symbol of [size] down to the middle of the first line of the text beside it, whatever the text size. */
+@Composable
+internal fun Modifier.onFirstLine(size: Dp, style: TextStyle): Modifier {
+    val line = with(LocalDensity.current) { style.lineHeight.toDp() }
+    return padding(top = ((line - size) / 2).coerceAtLeast(0.dp))
 }
 
 /** Words with a small symbol right after them. The words wrap; the symbol keeps its place beside them. */
@@ -408,7 +417,7 @@ internal fun GroupedOutcome(text: String, failed: Boolean, modifier: Modifier = 
             if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
             contentDescription = null,
             tint = if (failed) c.danger else c.success,
-            modifier = Modifier.padding(top = 1.dp).size(16.dp),
+            modifier = Modifier.onFirstLine(16.dp, MaterialTheme.typography.bodySmall).size(16.dp),
         )
         Text(text, style = MaterialTheme.typography.bodySmall, color = if (failed) c.danger else c.textSecondary)
     }

@@ -87,6 +87,7 @@ import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.gatewayErrorKind
 import dev.omnesis.android.ui.common.joinedAbove
+import dev.omnesis.android.ui.common.onFirstLine
 import dev.omnesis.android.ui.settings.openInCustomTab
 import java.text.NumberFormat
 import java.time.Instant
@@ -276,7 +277,7 @@ internal fun Note(text: String, tone: Tone = Tone.PLAIN) {
             Tone.WARNING -> Icons.Outlined.WarningAmber
             else -> Icons.Outlined.ErrorOutline
         }
-        Icon(symbol, null, tint = tone.color(), modifier = Modifier.size(18.dp))
+        Icon(symbol, null, tint = tone.color(), modifier = Modifier.onFirstLine(18.dp, MaterialTheme.typography.bodySmall).size(18.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = c.textPrimary)
     }
 }

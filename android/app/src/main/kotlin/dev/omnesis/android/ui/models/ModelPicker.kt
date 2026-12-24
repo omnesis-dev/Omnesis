@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -390,12 +391,25 @@ private fun LocalModels(
 private fun DownloadableRow(row: ModelManagement.LocalModelRow, busy: Boolean, onInstall: () -> Unit, onCancel: () -> Unit) {
     val c = OmTheme.colors
     val percent = (row.state as? ModelManagement.LocalModelState.Downloading)?.percent
+    // At large text sizes a button beside the name leaves no room for either.
+    val actionBelow = LocalDensity.current.fontScale > 1.3f
+    val action: @Composable () -> Unit = {
+        // The words line up with the text over them, or end where the other rows' values do.
+        TextButton(
+            onClick = if (percent == null) onInstall else onCancel,
+            enabled = !busy,
+            modifier = Modifier.offset(x = if (actionBelow) (-12).dp else 12.dp),
+        ) {
+            val label = stringResource(if (percent == null) R.string.models_install else R.string.settings_cancel)
+            Text(label, color = if (busy) c.textMuted else if (percent == null) c.accent else c.textSecondary)
+        }
+    }
     GroupedRow(
         row.entry.name,
         caption = localMetaLine(row.entry),
-        note = fitNote(row),
-        extra = percent?.let {
-            {
+        note = fitNote(row).takeIf { !actionBelow },
+        extra = if (percent == null && !actionBelow) null else ({
+            percent?.let {
                 Text(
                     stringResource(R.string.models_downloading, it),
                     style = MaterialTheme.typography.bodySmall,
@@ -403,14 +417,12 @@ private fun DownloadableRow(row: ModelManagement.LocalModelRow, busy: Boolean, o
                 )
                 ShareBar(it / 100f)
             }
-        },
-        trailing = {
-            // The words end where the other rows' values do.
-            TextButton(onClick = if (percent == null) onInstall else onCancel, enabled = !busy, modifier = Modifier.offset(x = 12.dp)) {
-                val label = stringResource(if (percent == null) R.string.models_install else R.string.settings_cancel)
-                Text(label, color = if (busy) c.textMuted else if (percent == null) c.accent else c.textSecondary)
+            if (actionBelow) {
+                fitNote(row)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.warning) }
+                action()
             }
-        },
+        }),
+        trailing = action.takeIf { !actionBelow },
     )
 }
 

@@ -262,8 +262,8 @@ class CloudAccountContentTest {
         compose.onNodeWithText("This relay requires an invitation for this gateway ID. $CLOUD_ACCOUNT_PORTAL_SENTENCE").assertExists()
         compose.onNodeWithText("Try again").assertExists()
         assertEquals(0, compose.onAllNodesWithText("Set up manually").fetchSemanticsNodes().size)
-        // The headline says what failed; the box still offers the details.
-        compose.onNodeWithText("Something needs your attention").assertExists()
+        // The headline says what failed, so the details stand under no heading of their own.
+        compose.onNodeWithText("Something needs your attention").assertDoesNotExist()
         compose.onNodeWithTag("cloudAccount.copyDetails").performScrollTo().performClick()
         assertTrue(copied.single().startsWith("Omnesis account details\nTime: 2026-11-11T09:00:00.000Z\nPage state: failed\nError codes: invitation-required (registration)\n"))
     }
@@ -322,8 +322,7 @@ class CloudAccountContentTest {
         show(off, actions = CloudAccountActions(run = { operations += it }))
         compose.onNodeWithText("Remote access is off").assertExists()
         compose.onNodeWithText("Not reachable while remote access is off.").assertExists()
-        compose.onNodeWithText("Turn it on to reach this gateway from outside your home network again, at the same address.").assertExists()
-        // The button sits under the headline, with its footnote, as on iOS and in the portal.
+        // The button sits under the headline, as on iOS and in the portal.
         compose.onNode(hasTestTag("cloudAccount.turnOn") and hasAnyAncestor(hasTestTag("cloudAccount.hero"))).performScrollTo().performClick()
         assertEquals(listOf("enable"), operations)
         compose.onNodeWithText("Manage your account").assertExists()

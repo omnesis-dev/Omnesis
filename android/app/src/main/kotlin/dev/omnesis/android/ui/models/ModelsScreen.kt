@@ -272,6 +272,7 @@ internal fun ModelHealthWarnings(overview: ModelsOverview) {
                 Icons.Outlined.WarningAmber,
                 titleColor = OmTheme.colors.warning,
                 iconColor = OmTheme.colors.warning,
+                iconOnTop = true,
                 extra = { HealthWarningDetail(warning) },
             )
         }
