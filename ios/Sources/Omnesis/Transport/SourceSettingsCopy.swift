@@ -87,6 +87,11 @@ public enum SourceSettingsCopy {
         "Show advanced settings (\(count))"
     }
 
+    /// Shown by the Mac app when it could not read the settings.
+    public static func loadFailed(_ error: String) -> String {
+        "Could not read the settings: \(error)"
+    }
+
     /// The note above the providers' settings, when the source's collector says something about them.
     public static func providerNote(_ state: String) -> String? {
         switch state {
