@@ -75,7 +75,7 @@ struct DesktopApprovalsSection: View {
         case .connection(let request):
             DesktopListRow(
                 title: "\(request.clientName) wants to connect",
-                detail: Self.expiry(request.expiresAt),
+                detail: Self.expirySentence(request.expiresAt),
                 art: DesktopAssistantBrand.art(for: request.clientName),
                 status: (.attention, "Needs you"),
                 action: { openedConnection = request }
@@ -114,6 +114,12 @@ struct DesktopApprovalsSection: View {
     static func assistantName(_ agent: PrivacyExternalAgent?) -> String {
         guard let agent, !agent.displayName.isEmpty else { return "An assistant" }
         return agent.displayName
+    }
+
+    /// The expiry on its own line, where it starts the sentence.
+    static func expirySentence(_ expiresAt: Int64, now: Date = Date()) -> String {
+        let text = expiry(expiresAt, now: now)
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 
     static func expiry(_ expiresAt: Int64, now: Date = Date()) -> String {

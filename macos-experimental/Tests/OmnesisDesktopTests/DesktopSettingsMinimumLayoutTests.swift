@@ -102,12 +102,14 @@ final class DesktopSettingsMinimumLayoutTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let overview: [String: Any] = [
             "assignmentDisplays": [:],
-            "capabilities": [[
-                "role": "agent",
-                "title": "Fictional answer role",
-                "description": "An invented library answer capability.",
-                "icon": "chat",
-            ]],
+            "capabilities": ["agent", "embedder", "ocr", "transcriber"].map { role in
+                [
+                    "role": role,
+                    "title": "Fictional \(role) role",
+                    "description": "An invented library capability.",
+                    "icon": "chat",
+                ]
+            },
             "inference": ["backends": [:], "assignments": [:]],
             "catalog": [], "installed": [],
         ]

@@ -511,7 +511,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
         let capabilities = [
             ("privacy-reviewer", "Privacy reviewer"), ("background-agent", "Brain agent"), ("watch-compiler", "Watch compiler"),
             ("watch-judge", "Watch judge"), ("entailment-verifier", "Entailment verifier"),
-        ].map { CapabilityMeta(role: $0.0, title: $0.1, description: "Uses the Agent model by default.", icon: "bot", fallbackRole: "agent") }
+        ].map { CapabilityMeta(role: $0.0, title: $0.1, description: "Fictional background work.", icon: "bot", fallbackRole: "agent") }
         let base = try Self.overview(chatGPTSignedIn: true, answering: true)
         for overridden in [false, true] {
             var displays = base.assignmentDisplays

@@ -80,7 +80,7 @@ final class DesktopApprovalRenderTests: XCTestCase {
     func testTheApprovalsPageListsEverythingThatWaits() async throws {
         let store = try waitingStore()
         try await render(DesktopApprovalsPage(), "approvals-page", store: store) {
-            for text in ["Approvals waiting", "Claude wants to connect", "ChatGPT wants an answer", "Claude wants a watch",
+            for text in ["Approvals waiting", "Claude wants to connect", "Expires in", "ChatGPT wants an answer", "Claude wants a watch",
                          "Maya's iPhone wants to use your library", "studio-mac wants to collect for your library"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: $0), text)
             }
