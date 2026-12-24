@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,21 +21,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,8 +47,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -68,6 +71,7 @@ import dev.omnesis.android.designsystem.components.NoticeGroup
 import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeSheet
 import dev.omnesis.android.designsystem.components.NoticeUi
+import dev.omnesis.android.designsystem.components.OmnesisPill
 import dev.omnesis.android.designsystem.components.OmnesisStatePill
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
@@ -75,13 +79,14 @@ import dev.omnesis.android.designsystem.components.SyncProgressIndicator
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.designsystem.theme.pill
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.Loadable
-import dev.omnesis.android.ui.common.isReloading
 import dev.omnesis.android.ui.common.PullToRefresh
 import dev.omnesis.android.ui.common.PushHealthBanner
 import dev.omnesis.android.ui.common.inlineRefreshErrorText
+import dev.omnesis.android.ui.common.isReloading
 import dev.omnesis.android.ui.sources.add.AttentionNames
 import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
 import dev.omnesis.android.ui.sources.add.SourceAttentionHost
@@ -196,7 +201,7 @@ fun SourcesContent(
             )
             is Loadable.Content -> {
                 val content = state.value
-                if (content.sources.isEmpty() && content.pendingRemovals.isEmpty()) {
+                if (content.sources.isEmpty() && content.removals.isEmpty()) {
                     SourcesEmptyState(onAddSource = onAddSource, onRefresh = onRetry, modifier = Modifier.padding(padding))
                 } else {
                     PullToRefresh(
@@ -225,15 +230,6 @@ fun SourcesContent(
                                 )
                             }
                         }
-                        itemsIndexed(content.pendingRemovals, key = { _, row -> "removing:${row.id}" }) { _, row ->
-                            Column(
-                                Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text("Removing ${row.id}", color = c.warning, style = MaterialTheme.typography.bodyMedium)
-                                Text("Managed gateway data is being deleted. Re-add is blocked until cleanup finishes. Pull to refresh status.", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
                         itemsIndexed(content.sources, key = { _, row -> row.sourceId }) { i, row ->
                             SourceRow(
                                 row,
@@ -241,12 +237,11 @@ fun SourcesContent(
                                 onOpenNotices = { noticesFor = row.sourceId },
                                 modifier = Modifier.padding(horizontal = OmSpacing.lg),
                             )
-                            if (i < content.sources.lastIndex) {
-                                HorizontalDivider(
-                                    color = c.borderLight,
-                                    modifier = Modifier.padding(start = 44.dp + OmSpacing.lg),
-                                )
-                            }
+                            if (i < content.sources.lastIndex || content.removals.isNotEmpty()) RowHairline()
+                        }
+                        itemsIndexed(content.removals, key = { _, row -> "removing:${row.sourceId}" }) { i, row ->
+                            RemovingSourceRow(row, Modifier.padding(horizontal = OmSpacing.lg))
+                            if (i < content.removals.lastIndex) RowHairline()
                         }
                         item { Spacer(Modifier.height(OmSpacing.lg)) }
                     }
@@ -267,7 +262,34 @@ fun SourcesContent(
     }
 }
 
+/** From where a row's text starts to where it ends. */
+@Composable
+private fun RowHairline() = HorizontalDivider(
+    color = OmTheme.colors.borderLight,
+    modifier = Modifier.padding(start = OmSpacing.lg + 28.dp + OmSpacing.sm, end = OmSpacing.lg),
+)
+
+/** A source that is going away, once its data is deleted. */
+@Composable
+private fun RemovingSourceRow(row: SourceRemovalUi, modifier: Modifier = Modifier) {
+    val c = OmTheme.colors
+    Row(
+        modifier.fillMaxWidth().padding(vertical = 10.dp).alpha(0.75f).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+    ) {
+        SourceIcon(row.icon, size = 28.dp, modifier = Modifier.padding(top = 2.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                Text(row.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary, modifier = Modifier.weight(1f))
+                OmnesisPill(stringResource(R.string.source_detail_removing), c.pill("idle"))
+            }
+            Text(stringResource(R.string.source_detail_removing_hint), fontSize = 11.sp, color = c.textSecondary)
+        }
+    }
+}
+
 /** Borderless overview block (iOS `OverviewCard`): indexing pill, stat grid, embedding model. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverviewHero(overview: SourcesOverview, modifier: Modifier = Modifier) {
     val c = OmTheme.colors
@@ -296,7 +318,7 @@ private fun OverviewHero(overview: SourcesOverview, modifier: Modifier = Modifie
         }
 
         // Stats grid — leading aligned, fixed 16dp gaps
-        Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(OmSpacing.lg), verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
             StatCell(value = formatCount(overview.sourceCount), label = "sources")
             overview.totalDocs?.let { StatCell(value = formatCount(it), label = "docs") }
             overview.totalChunks?.let { StatCell(value = formatCount(it), label = "chunks") }
@@ -306,9 +328,10 @@ private fun OverviewHero(overview: SourcesOverview, modifier: Modifier = Modifie
 
         // Embedding model row
         overview.embeddingModel?.let { model ->
-            Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
                 Text(
                     "EMBEDDING MODEL",
+                    Modifier.align(Alignment.CenterVertically),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.5.sp,
@@ -316,11 +339,10 @@ private fun OverviewHero(overview: SourcesOverview, modifier: Modifier = Modifie
                 )
                 Text(
                     model,
+                    Modifier.align(Alignment.CenterVertically),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -361,17 +383,8 @@ private fun SourceRow(
         SourceIcon(row.icon, size = 28.dp, modifier = Modifier.padding(top = 2.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Title row
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    row.label,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm), verticalAlignment = Alignment.Top) {
+                Text(row.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary, modifier = Modifier.weight(1f))
                 OmnesisStatePill(
                     state = row.syncState,
                     paused = row.paused,
@@ -414,6 +427,7 @@ internal fun SourceRowUi.hasProgress(): Boolean =
 internal fun SourceRowUi.hostFollowsMetadata(): Boolean =
     (count != null && unit != null) || countLabel != null || percentIndexed != null
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MetadataRow(row: SourceRowUi, onOpenNotices: () -> Unit) {
     val c = OmTheme.colors
@@ -423,10 +437,8 @@ private fun MetadataRow(row: SourceRowUi, onOpenNotices: () -> Unit) {
     val host = row.hostDevice
     val notices = row.noticeGroups.flatMap { it.notices }
     if (count == null && pct == null && host == null && row.countLabel == null && notices.isEmpty()) return
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+        val centred = Modifier.align(Alignment.CenterVertically)
         if (count != null && unit != null) {
             Text(
                 buildAnnotatedString {
@@ -435,15 +447,16 @@ private fun MetadataRow(row: SourceRowUi, onOpenNotices: () -> Unit) {
                     }
                     withStyle(SpanStyle(color = c.textMuted)) { append(unit) }
                 },
+                centred,
                 fontSize = 11.sp,
             )
         } else if (row.countLabel != null) {
-            Text(row.countLabel, fontSize = 11.sp, color = c.textMuted)
+            Text(row.countLabel, centred, fontSize = 11.sp, color = c.textMuted)
         }
         if (pct != null) {
             val p = pct.coerceIn(0.0, 100.0)
             val pctColor = if (p >= 100.0) c.success else c.warning
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(centred, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(5.dp).clip(CircleShape).background(pctColor))
                 Text(
                     "${p.toInt()}% indexed",
@@ -454,18 +467,11 @@ private fun MetadataRow(row: SourceRowUi, onOpenNotices: () -> Unit) {
             }
         }
         if (host != null) {
-            if (row.hostFollowsMetadata()) Text("·", fontSize = 11.sp, color = c.textMuted)
-            Text(
-                host,
-                fontSize = 11.sp,
-                color = c.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
+            if (row.hostFollowsMetadata()) Text("·", centred, fontSize = 11.sp, color = c.textMuted)
+            Text(host, centred, fontSize = 11.sp, color = c.textMuted)
         }
         // One icon at the worst level across every device; the sheet names each device.
-        NoticeButton(notices, target = row.label, onOpen = onOpenNotices, worstOnly = true)
+        NoticeButton(notices, target = row.label, onOpen = onOpenNotices, modifier = centred, worstOnly = true)
     }
 }
 

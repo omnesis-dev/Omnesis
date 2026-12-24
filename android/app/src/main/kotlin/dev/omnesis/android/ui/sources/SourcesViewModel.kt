@@ -13,8 +13,8 @@ import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.IndexStats
-import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.InternalSource
+import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.PendingSourceRemoval
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceSyncStatus
@@ -33,7 +33,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 
 /**
@@ -87,6 +86,9 @@ data class SourceRowUi(
     val noticeGroups: List<NoticeGroup> = emptyList(),
 )
 
+/** A source whose data is still being deleted. */
+data class SourceRemovalUi(val sourceId: String, val label: String, val icon: SourceIconModel)
+
 data class SourcesContent(
     val overview: SourcesOverview,
     val sources: List<SourceRowUi>,
@@ -95,7 +97,7 @@ data class SourcesContent(
      * inline refresh banner between the overview and the list (iOS shows the same `Label`).
      */
     val refreshError: Throwable? = null,
-    val pendingRemovals: List<PendingSourceRemoval> = emptyList(),
+    val removals: List<SourceRemovalUi> = emptyList(),
     /** Sign-ins to renew and permissions to give, across every source. */
     val attention: SourceAttention = SourceAttention(),
     val deviceNames: Map<String, String> = emptyMap(),
@@ -368,7 +370,7 @@ class SourcesViewModel @Inject constructor(
         return SourcesContent(
             overview,
             rows,
-            pendingRemovals = snap.pendingRemovals,
+            removals = snap.pendingRemovals.map { SourceRemovalUi(it.id, catalog.label(it.id), catalog.iconModel(it.id)) },
             attention = SourceAttention.of(snap.sources.listed(), snap.syncById),
             deviceNames = snap.deviceNames,
         )

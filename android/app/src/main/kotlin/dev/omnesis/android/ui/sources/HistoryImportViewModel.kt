@@ -15,12 +15,17 @@ import dev.omnesis.android.transport.client.startHistoryImport
 import dev.omnesis.android.transport.dto.HistoryImportStarted
 import dev.omnesis.android.ui.common.gatewayActionError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import javax.inject.Singleton
 
 /** Where a source's one-time history import stands. */
 sealed interface HistoryImportPhase {
@@ -61,54 +66,51 @@ class SessionHistoryImportGateway @Inject constructor(private val session: Sessi
 }
 
 /**
- * Starts a source's history import and follows it. The import runs on the computer that hosts the
- * source, so closing the sheet or losing the connection does not stop it: the started import is
- * remembered with the screen and followed again when the screen comes back.
+ * A source's history import, started and followed. It runs on the computer that hosts the source, so closing the sheet
+ * or leaving the source does not stop it: coming back shows it as it stands.
  */
-@HiltViewModel
-class HistoryImportViewModel internal constructor(
+class HistoryImport internal constructor(
+    private val sourceId: String,
     private val gateway: HistoryImportGateway,
-    private val saved: SavedStateHandle,
-) : ViewModel() {
-    @Inject constructor(gateway: SessionHistoryImportGateway, saved: SavedStateHandle) : this(gateway as HistoryImportGateway, saved)
-
-    private val sourceId: String = checkNotNull(saved["id"]) { "missing source id" }
+    private val scope: CoroutineScope,
+) {
     private val _phase = MutableStateFlow<HistoryImportPhase>(HistoryImportPhase.Form)
     val phase = _phase.asStateFlow()
-    private var following: Job? = null
+    private val _flowId = MutableStateFlow<String?>(null)
 
-    init {
-        saved.get<String>(FLOW)?.let { flowId ->
-            _phase.value = HistoryImportPhase.Running()
-            follow(flowId)
-        }
-    }
+    /** What the gateway calls the import that runs, for following it again after the app was closed. */
+    val flowId = _flowId.asStateFlow()
+    private var following: Job? = null
 
     fun start(values: Map<String, String>) {
         if (_phase.value is HistoryImportPhase.Running) return
         _phase.value = HistoryImportPhase.Running()
-        viewModelScope.launch {
+        scope.launch {
             runCatching { gateway.start(sourceId, values) }.fold(
-                onSuccess = {
-                    saved[FLOW] = it.flowId
-                    follow(it.flowId)
-                },
+                onSuccess = { follow(it.flowId) },
                 onFailure = { finish(HistoryImportPhase.Failed(said(it))) },
             )
         }
     }
 
+    /** Follows an import started before the app was closed. */
+    fun resume(flowId: String) {
+        if (_phase.value != HistoryImportPhase.Form) return
+        _phase.value = HistoryImportPhase.Running()
+        follow(flowId)
+    }
+
     /** Ask the computer to stop. What it already imported stays. */
     fun cancel() {
-        val flowId = saved.get<String>(FLOW) ?: return
+        val flowId = _flowId.value ?: return
         val running = _phase.value as? HistoryImportPhase.Running ?: return
         if (running.cancelling) return
         _phase.value = running.copy(cancelling = true)
-        viewModelScope.launch {
+        scope.launch {
             runCatching { gateway.cancel(sourceId, flowId) }.fold(
                 onSuccess = {
                     following?.cancel()
-                    finish(HistoryImportPhase.Failed(HistoryImportPhase.Reason.Cancelled))
+                    if (_phase.value is HistoryImportPhase.Running) finish(HistoryImportPhase.Failed(HistoryImportPhase.Reason.Cancelled))
                 },
                 // Still running as far as anyone knows, so the button comes back.
                 onFailure = { _phase.value = (_phase.value as? HistoryImportPhase.Running)?.copy(cancelling = false) ?: _phase.value },
@@ -122,7 +124,8 @@ class HistoryImportViewModel internal constructor(
     }
 
     private fun follow(flowId: String) {
-        following = viewModelScope.launch {
+        _flowId.value = flowId
+        following = scope.launch {
             try {
                 gateway.follow(sourceId, flowId).collect { event ->
                     when (event) {
@@ -150,11 +153,56 @@ class HistoryImportViewModel internal constructor(
     }
 
     private fun finish(phase: HistoryImportPhase) {
-        saved.remove<String>(FLOW)
+        _flowId.value = null
         _phase.value = phase
     }
 
     private fun said(error: Throwable) = HistoryImportPhase.Reason.Said(gatewayActionError(error))
+}
+
+/** The history imports of the paired gateway's sources, kept while the app runs so that leaving a source's page never loses one. */
+@Singleton
+class HistoryImports internal constructor(
+    private val gateway: HistoryImportGateway,
+    /** The pairing the imports belong to. */
+    private val pairedDevice: () -> String?,
+) {
+    @Inject constructor(gateway: SessionHistoryImportGateway, session: SessionManager) :
+        this(gateway as HistoryImportGateway, { session.session?.pairing?.deviceId })
+
+    private val imports = mutableMapOf<String, HistoryImport>()
+    private var owner: String? = null
+    private var scope: CoroutineScope? = null
+
+    /** The import of [sourceId]. Those of an earlier pairing are no longer followed. */
+    @Synchronized
+    fun of(sourceId: String): HistoryImport {
+        val device = pairedDevice()
+        if (device != owner) {
+            scope?.cancel()
+            scope = null
+            imports.clear()
+            owner = device
+        }
+        val following = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main).also { scope = it }
+        return imports.getOrPut(sourceId) { HistoryImport(sourceId, gateway, following) }
+    }
+}
+
+/** The import of the source on screen. */
+@HiltViewModel
+class HistoryImportViewModel @Inject constructor(imports: HistoryImports, saved: SavedStateHandle) : ViewModel() {
+    private val import = imports.of(checkNotNull(saved["id"]) { "missing source id" })
+    val phase = import.phase
+
+    init {
+        saved.get<String>(FLOW)?.let(import::resume)
+        viewModelScope.launch { import.flowId.collect { saved[FLOW] = it } }
+    }
+
+    fun start(values: Map<String, String>) = import.start(values)
+    fun cancel() = import.cancel()
+    fun reset() = import.reset()
 
     private companion object {
         const val FLOW = "historyImportFlow"

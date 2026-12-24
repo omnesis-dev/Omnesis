@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.sources
 
+import dev.omnesis.android.transport.SettingDraft
 import dev.omnesis.android.transport.SHARED_SETTINGS_SCOPE
 import dev.omnesis.android.transport.SettingGroup
 import dev.omnesis.android.transport.dto.SettingValue
@@ -10,6 +11,7 @@ import dev.omnesis.android.transport.dto.SourceSettingField
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What the settings screen says about each setting, in the iOS app's words. */
@@ -31,10 +33,19 @@ class SourceSettingsCopyTest {
         assertEquals("Applies from the next sync.", SourceSettingsCopy.change(field("next-sync")))
         assertEquals("Applies to new items; a resync updates the ones already here.", SourceSettingsCopy.change(field("resync")))
         assertEquals("Defines this source. To use another value, add another source.", SourceSettingsCopy.change(field("fixed", "fixed")))
-        assertEquals("Its collector does not say what changing it does.", SourceSettingsCopy.change(field()))
-        assertEquals("Update the gateway to change this setting.", SourceSettingsCopy.change(field(readOnly = "unknown-kind", kind = "color")))
+        assertEquals("The source does not say what changing it does.", SourceSettingsCopy.change(field()))
+        assertEquals("Update Omnesis to change this setting.", SourceSettingsCopy.change(field(readOnly = "unknown-kind", kind = "color")))
         assertEquals("Update the app to change this setting.", SourceSettingsCopy.change(field(kind = "color")))
-        assertEquals("Connect a device that hosts this source to change it.", SourceSettingsCopy.change(field(readOnly = "unavailable")))
+        assertEquals("Connect a device that reads this source to change it.", SourceSettingsCopy.change(field(readOnly = "unavailable")))
+    }
+
+    @Test fun a_setting_says_only_what_the_owner_needs() {
+        val plain = field("next-sync")
+        assertEquals(null, SourceSettingsCopy.meta(plain, SettingValue(origin = "default"), draft = null, editable = true))
+        assertEquals("Inherited from all sources", SourceSettingsCopy.meta(plain, SettingValue(origin = "all-sources"), draft = null, editable = true))
+        assertTrue(
+            SourceSettingsCopy.meta(plain, null, SettingDraft.Text("5"), editable = true).orEmpty().endsWith("Applies from the next sync."),
+        )
     }
 
     @Test fun read_only_values() {

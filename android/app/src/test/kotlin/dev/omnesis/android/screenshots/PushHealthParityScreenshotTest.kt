@@ -81,6 +81,7 @@ class PushHealthParityScreenshotTest {
         dark: Boolean,
         snapshot: PushHealthSnapshot,
         retryPhase: PushHealth.RetryPhase = PushHealth.RetryPhase.Idle,
+        startsOpen: Boolean = true,
     ) = capture(name, dark) {
         Column(Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary)) {
             PushHealthBanner(
@@ -91,6 +92,7 @@ class PushHealthParityScreenshotTest {
                 onRetry = {},
                 onDiscardUndelivered = {},
                 modifier = Modifier.padding(OmSpacing.lg),
+                startsOpen = startsOpen,
             )
         }
     }
@@ -216,6 +218,13 @@ class PushHealthParityScreenshotTest {
 
     @Test
     fun push_health_everything_light() = captureBanner("push_health_everything_light", false, everything())
+
+    /** As it first shows: one line that names the worst of it. */
+    @Test
+    fun push_health_folded_dark() = captureBanner("push_health_folded_dark", true, blockedAndUndelivered(), startsOpen = false)
+
+    @Test
+    fun push_health_folded_light() = captureBanner("push_health_folded_light", false, blockedAndUndelivered(), startsOpen = false)
 
     // --- The retry messages, side by side ---
 

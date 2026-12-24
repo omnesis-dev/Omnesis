@@ -3,42 +3,23 @@
 
 package dev.omnesis.android.ui.sources.add
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.collapse
-import androidx.compose.ui.semantics.expand
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -46,7 +27,6 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.MarkdownText
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -57,7 +37,9 @@ import dev.omnesis.android.transport.sourcesetup.SourceOffer
 import dev.omnesis.android.transport.sourcesetup.WidgetOrigins
 import dev.omnesis.android.ui.access.AccessFullscreenDialog
 import dev.omnesis.android.ui.access.AccessPrimaryButton
-import dev.omnesis.android.ui.access.AccessSecondaryButton
+import dev.omnesis.android.ui.common.AttentionNotice
+import dev.omnesis.android.ui.common.GroupedSecondaryButton
+import dev.omnesis.android.ui.common.NoteTone
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 
@@ -202,7 +184,7 @@ internal fun SourceAttentionSection(
 ) {
     if (attention.isEmpty) return
     val locale = LocalContext.current.resources.configuration.locales[0]
-    fun provider(group: SignInAgainGroup) = providerNames[group.providerType] ?: group.providerType.capitalizedFirst()
+    fun provider(group: SignInAgainGroup) = providerNames[group.providerType] ?: names.sources(group.sourceIds)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg).padding(top = OmSpacing.md),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
@@ -240,41 +222,7 @@ private fun SignInCard(
             Text(where, style = SetupBody, color = c.textSecondary)
             detail?.let { Text(it, style = SetupSmall, color = c.textSecondary) }
         }
-        AccessSecondaryButton(stringResource(R.string.add_source_sign_in_again)) { onSignIn(group) }
-    }
-}
-
-/** One thing that waits for the person: its title, and what to do about it once opened. */
-@Composable
-private fun AttentionNotice(id: String, tone: NoteTone, title: String, startsOpen: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    val c = OmTheme.colors
-    val tint = tone.color(c)
-    var open by rememberSaveable(id) { mutableStateOf(startsOpen) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(OmRadius.large)).background(tint.copy(alpha = 0.1f)).animateContentSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button) { open = !open }
-                .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
-                .heightIn(min = 48.dp)
-                .padding(horizontal = OmSpacing.md, vertical = OmSpacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(tone.icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-            Text(
-                title, style = SetupBody, fontWeight = FontWeight.SemiBold, color = c.textPrimary,
-                maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
-            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = c.textMuted)
-        }
-        if (open) {
-            Column(
-                Modifier.fillMaxWidth().padding(start = OmSpacing.md, end = OmSpacing.md, bottom = OmSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-                content = content,
-            )
-        }
+        GroupedSecondaryButton(stringResource(R.string.add_source_sign_in_again)) { onSignIn(group) }
     }
 }
 

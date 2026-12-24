@@ -235,16 +235,14 @@ fun SettingsScreen(
                 }
                 if (!PushHealth.isHealthy(pushHealth.snapshot)) {
                     SectionLabel(stringResource(R.string.settings_section_delivery))
-                    OmnesisCard(padding = OmSpacing.lg) {
-                        PushHealthBanner(
-                            snapshot = pushHealth.snapshot,
-                            retryPhase = pushHealth.retryPhase,
-                            labelForSourceId = vm::sourceLabel,
-                            unitLabelForSourceId = vm::sourceUnitLabel,
-                            onRetry = vm::retryDelivery,
-                            onDiscardUndelivered = vm::discardUndelivered,
-                        )
-                    }
+                    PushHealthBanner(
+                        snapshot = pushHealth.snapshot,
+                        retryPhase = pushHealth.retryPhase,
+                        labelForSourceId = vm::sourceLabel,
+                        unitLabelForSourceId = vm::sourceUnitLabel,
+                        onRetry = vm::retryDelivery,
+                        onDiscardUndelivered = vm::discardUndelivered,
+                    )
                     Spacer(Modifier.height(OmSpacing.md))
                 }
             },

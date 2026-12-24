@@ -66,10 +66,10 @@ class SourcesParityScreenshotTest {
     }
 
     @Test fun source_removal_confirmation_light() = capture("source_removal_confirmation_light", false) {
-        dev.omnesis.android.ui.sources.RemoveSourceDialog("Notes", {}, {})
+        SheetSurface { dev.omnesis.android.ui.sources.RemoveSourceSheetBody({}, {}) }
     }
     @Test fun source_removal_confirmation_dark() = capture("source_removal_confirmation_dark", true) {
-        dev.omnesis.android.ui.sources.RemoveSourceDialog("Notes", {}, {})
+        SheetSurface { dev.omnesis.android.ui.sources.RemoveSourceSheetBody({}, {}) }
     }
     @Test fun source_stop_changed_membership_light() = capture("source_stop_changed_membership_light", false) {
         dev.omnesis.android.designsystem.components.StopContributingDialog(onConfirm = {}, onDismiss = {})
@@ -107,16 +107,16 @@ class SourcesParityScreenshotTest {
 
     @Test fun sources_pending_removal_light() = capture("sources_pending_removal_light", false) {
         SourcesContent(Loadable.Content(populated().copy(
-            overview = overview().copy(sourceCount = 0),
-            sources = emptyList(),
-            pendingRemovals = listOf(dev.omnesis.android.transport.dto.PendingSourceRemoval("notes:local", "notes", "local")),
+            overview = overview().copy(sourceCount = 2),
+            sources = rows().take(2),
+            removals = listOf(dev.omnesis.android.ui.sources.SourceRemovalUi("notes:local", "Notes", SourceIconModel(fallbackInitial = "N"))),
         )), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
     }
     @Test fun sources_pending_removal_dark() = capture("sources_pending_removal_dark", true) {
         SourcesContent(Loadable.Content(populated().copy(
-            overview = overview().copy(sourceCount = 0),
-            sources = emptyList(),
-            pendingRemovals = listOf(dev.omnesis.android.transport.dto.PendingSourceRemoval("notes:local", "notes", "local")),
+            overview = overview().copy(sourceCount = 2),
+            sources = rows().take(2),
+            removals = listOf(dev.omnesis.android.ui.sources.SourceRemovalUi("notes:local", "Notes", SourceIconModel(fallbackInitial = "N"))),
         )), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
     }
 
@@ -297,7 +297,7 @@ class SourcesParityScreenshotTest {
 
     private fun detailHistorical() = detailSynced().copy(
         archived = true, syncState = "historical", resync = ResyncOffer.Unavailable,
-        hostDevices = listOf(SourceHostDeviceUi("retired-phone", "Retired phone (forgotten)")),
+        hostDevices = listOf(SourceHostDeviceUi("retired-phone", "Retired phone")),
     )
 
     @Test fun source_detail_historical_dark() = capture("source_detail_historical_dark", dark = true) {

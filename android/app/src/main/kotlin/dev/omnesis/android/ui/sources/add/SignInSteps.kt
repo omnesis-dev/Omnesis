@@ -41,7 +41,12 @@ import dev.omnesis.android.transport.sourcesetup.SignInStep
 import dev.omnesis.android.transport.sourcesetup.WidgetOrigins
 import dev.omnesis.android.transport.sourcesetup.matchesPattern
 import dev.omnesis.android.ui.access.AccessPrimaryButton
-import dev.omnesis.android.ui.access.AccessSecondaryButton
+import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedProblem
+import dev.omnesis.android.ui.common.GroupedSecondaryButton
+import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.common.NoteTone
+import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.devices.QrCodeView
 import dev.omnesis.android.ui.devices.encodeQr
 import kotlinx.coroutines.launch
@@ -96,7 +101,10 @@ private fun PageStep(signIn: SourceSignIn, page: SignInStep.Page, providerName: 
     }
     AccessPrimaryButton(stringResource(R.string.add_source_open_sign_in), enabled = true) { browser.openWebPage(page.url) }
     SetupLead(stringResource(R.string.add_source_return_here))
-    if (page.acceptsPaste) PasteForm(signIn)
+    if (page.acceptsPaste) {
+        var pastes by rememberSaveable { mutableStateOf(false) }
+        SetupFold(stringResource(R.string.add_source_not_back), pastes, { pastes = !pastes }) { PasteForm(signIn) }
+    }
 }
 
 /**
@@ -120,19 +128,19 @@ private fun LoopbackHandover(signIn: SourceSignIn, page: SignInStep.Page, machin
         clipboard.setText(AnnotatedString(page.url))
         isCopied = true
     }
-    AccessSecondaryButton(shareLabel) {
+    GroupedSecondaryButton(shareLabel) {
         context.share(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, page.url), shareLabel)
     }
     if (isCopied) Text(stringResource(R.string.add_source_link_copied), style = SetupSmall, color = OmTheme.colors.success)
     SetupWorking(stringResource(R.string.add_source_loopback_waiting, machine))
-    SetupDisclosure(stringResource(R.string.add_source_continue_here), continuesHere, { continuesHere = !continuesHere }) {
+    SetupFold(stringResource(R.string.add_source_continue_here), continuesHere, { continuesHere = !continuesHere }) {
         SetupLead(
             stringResource(
                 if (page.acceptsPaste) R.string.add_source_continue_here_paste else R.string.add_source_continue_here_open,
                 machine,
             ),
         )
-        AccessSecondaryButton(stringResource(R.string.add_source_open_here)) { browser.openWebPage(page.url) }
+        GroupedSecondaryButton(stringResource(R.string.add_source_open_here)) { browser.openWebPage(page.url) }
         if (page.acceptsPaste) PasteForm(signIn)
     }
 }
@@ -145,14 +153,20 @@ private fun PasteForm(signIn: SourceSignIn) {
     var text by remember { mutableStateOf("") }
     val send = { scope.launch { signIn.submitCode(text) }; Unit }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        SetupTextInput(
-            label = stringResource(R.string.add_source_paste_label),
-            value = text,
-            onChange = { text = it },
-            placeholder = stringResource(R.string.add_source_paste_placeholder),
-            onSend = send,
-        )
-        AccessSecondaryButton(
+        RowGroup {
+            row {
+                GroupedContent {
+                    GroupedTextField(
+                        label = stringResource(R.string.add_source_paste_label),
+                        value = text,
+                        onChange = { text = it },
+                        placeholder = stringResource(R.string.add_source_paste_placeholder),
+                        onSend = send,
+                    )
+                }
+            }
+        }
+        GroupedSecondaryButton(
             stringResource(if (signIn.isSending) R.string.add_source_submitting else R.string.add_source_submit_code),
             enabled = !signIn.isSending && text.isNotBlank(),
             onClick = send,
@@ -173,10 +187,10 @@ private fun ScanStep(step: SignInStep.Scan, providerName: String) {
     )
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QrCodeView(step.data, side = 240, description = title) }
     SetupLead(stringResource(R.string.add_source_qr_same_phone))
-    AccessSecondaryButton(shareLabel) {
+    GroupedSecondaryButton(shareLabel) {
         encodeQr(step.data)?.let { context.shareImage(it.asAndroidBitmap(), shareLabel) }
     }
-    SetupQuietButton(stringResource(R.string.add_source_copy_payload).capitalizedFirst()) { clipboard.setText(AnnotatedString(step.data)) }
+    SetupQuietButton(stringResource(R.string.add_source_copy_code)) { clipboard.setText(AnnotatedString(step.data)) }
 }
 
 /** A code the provider sent the person. */
@@ -197,7 +211,15 @@ private fun CodeStep(signIn: SourceSignIn, id: String, challenge: SignInChalleng
         }
     }
     SetupHeading(challenge.title, challenge.instructions)
-    SetupTextInput(challenge.title, code, { code = it }, problem = problem?.text(), showsLabel = false, onSend = send)
+    RowGroup {
+        row {
+            GroupedContent {
+                val wrong = problem?.text()
+                GroupedTextField(challenge.title, code, { code = it }, problem = wrong, showsLabel = false, onSend = send)
+                wrong?.let { GroupedProblem(it) }
+            }
+        }
+    }
     SendButton(signIn, isReady = code.isNotBlank(), onClick = send)
 }
 
@@ -208,8 +230,10 @@ private fun FieldsStep(signIn: SourceSignIn, id: String, challenge: SignInChalle
     var values by remember { mutableStateOf(challenge.prefill) }
     var problems by remember { mutableStateOf<Map<String, Words>>(emptyMap()) }
     SetupHeading(challenge.title, challenge.instructions)
-    challenge.fields.forEach { field ->
-        SetupFormField(field, values[field.name].orEmpty(), problems[field.name]?.text()) { values = values + (field.name to it) }
+    RowGroup {
+        challenge.fields.forEach { field ->
+            row { SetupFormField(field, values[field.name].orEmpty(), problems[field.name]?.text()) { values = values + (field.name to it) } }
+        }
     }
     SendButton(signIn, isReady = true) {
         problems = challenge.fields.problems(values)
@@ -235,7 +259,7 @@ internal fun SignInFailedContent(problem: SignInProblem, canChangeCredentials: B
         details = listOfNotNull(problem.remedy, problem.wait?.let { stringResource(R.string.add_source_try_again_in, it.text()) }),
     )
     AccessPrimaryButton(stringResource(R.string.add_source_sign_in_again), enabled = true, onClick = host::retrySignIn)
-    if (canChangeCredentials) AccessSecondaryButton(stringResource(R.string.add_source_use_different_creds), onClick = host::changeCredentials)
+    if (canChangeCredentials) GroupedSecondaryButton(stringResource(R.string.add_source_use_different_creds), onClick = host::changeCredentials)
 }
 
 /** A catalogue phrase at the start of a line. */

@@ -129,8 +129,9 @@ fun noticeSinceLabel(since: String?, now: Instant = Instant.now()): String? {
 
 private val SINCE_DATE = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
+/** The symbol and colour of a [severity]. */
 @Composable
-private fun severityGlyph(severity: NoticeSeverity): Pair<ImageVector, Color> {
+fun severityGlyph(severity: NoticeSeverity): Pair<ImageVector, Color> {
     val c = OmTheme.colors
     return when (severity) {
         NoticeSeverity.INFO -> Icons.Outlined.Info to c.textMuted

@@ -103,5 +103,7 @@ class ScriptedSetupGateway(var catalogue: SetupCatalogue = SetupCatalogue()) : S
 
     override suspend fun changeMode(sourceId: String, mode: String) = call("mode", "$sourceId $mode")
 
+    override suspend fun moveSource(sourceId: String, deviceId: String) = call("move", "$sourceId $deviceId")
+
     override suspend fun resumeSource(sourceId: String) = call("resume", sourceId)
 }
