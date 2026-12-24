@@ -11,6 +11,8 @@ const LOOK_MS = 100;
 const WAIT_MS = 15_000;
 /** Turns of the wheel that reach the end of any page. */
 const SCROLLS = 25;
+/** A click this close to the window's end could land on the taskbar below it. */
+const EDGE = 16;
 /** How long a click may take to show that it did something. */
 const REACTION_MS = 3_000;
 
@@ -214,8 +216,9 @@ export class Stage {
     let deadline = Date.now() + WAIT_MS;
     let last: Bounds | undefined;
     let turns = 0;
+    let cleared = false;
     while (Date.now() < deadline) {
-      const { nodes } = await this.look();
+      const { nodes, window } = await this.look();
       const node = named(name, nodes);
       const target: SeenNode | SeenPart | undefined = part
         ? node?.parts.find((entry) => entry.id === part)
@@ -230,8 +233,19 @@ export class Stage {
         bounds.width > 0 &&
         bounds.height > 0
       ) {
-        if (last && same(last, bounds)) return { node, bounds };
-        last = bounds;
+        if (last && same(last, bounds)) {
+          const page = around(node, nodes);
+          if (cleared || !page?.bounds || centre(bounds).y < window.height - EDGE) {
+            return { node, bounds };
+          }
+          // Once is enough: what stays at the end of the window belongs there.
+          cleared = true;
+          last = undefined;
+          const { x, y } = await this.#onScreen(centre(page.bounds));
+          await this.#input.scroll(x, y, 2);
+        } else {
+          last = bounds;
+        }
       } else {
         last = undefined;
         if (node && !(part ? target : node.visible)) {
