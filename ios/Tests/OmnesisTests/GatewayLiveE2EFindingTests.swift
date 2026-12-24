@@ -16,10 +16,14 @@ final class GatewayLiveE2EFindingTests: GatewayLiveE2ECase {
         XCTAssertTrue(named.values.contains { entry in
             entry.people.contains { $0.personId == jane.id && $0.canonicalName == "Jane Doe" }
         })
-        let row = try await admin.debug.query(.sqlite, sql: "SELECT document_id FROM document_extracted_dates LIMIT 1").rows.first
-        guard case .string(let dated)? = row?.first else { return XCTFail("\(String(describing: row))") }
-        let dates = try await search.documentDates(id: dated)
-        XCTAssertTrue(dates.contains { $0.text?.isEmpty == false && $0.resolvedStart != nil })
+        // The gateway leaves out the mentions it judged to be noise, so the first few may name none.
+        let mentioned = "SELECT DISTINCT document_id FROM document_extracted_dates ORDER BY document_id LIMIT 30"
+        let rows = try await admin.debug.query(.sqlite, sql: mentioned).rows
+        var dated = false
+        for case .string(let id)? in rows.map(\.first) where !dated {
+            dated = try await search.documentDates(id: id).contains { $0.text?.isEmpty == false && $0.resolvedStart != nil }
+        }
+        XCTAssertTrue(dated, "none of \(rows.count) documents names a date")
         // The corpus holds no Brain annotation and no judged merge.
         let dependents = try await refusal { try await search.annotationDependents(store: "doc", id: "missing") }
         XCTAssertEqual(dependents.status, 404)

@@ -45,9 +45,12 @@ class FindingThingsLiveE2ETest {
         val documents = search.personDocuments(jane.id).map { it.id }
         val named = search.documentPeople(documents)
         assertTrue(named.values.any { entry -> entry.people.any { it.personId == jane.id && it.canonicalName == "Jane Doe" } })
-        val dated = AdminClient(live.http).debug.query(DebugStore.Sqlite, "SELECT document_id FROM document_extracted_dates LIMIT 1")
-        val dates = search.documentDates((dated.rows.single().single() as JsonPrimitive).content)
-        assertTrue(dates.any { it.text.isNotBlank() && it.resolvedStart != null })
+        // The gateway leaves out the mentions it judged to be noise, so the first few may name none.
+        val mentioned = "SELECT DISTINCT document_id FROM document_extracted_dates ORDER BY document_id LIMIT 30"
+        val dated = AdminClient(live.http).debug.query(DebugStore.Sqlite, mentioned).rows.any { row ->
+            search.documentDates((row.single() as JsonPrimitive).content).any { it.text.isNotBlank() && it.resolvedStart != null }
+        }
+        assertTrue(dated)
         // The corpus holds no Brain annotation and no judged merge.
         failure<GatewayException.NotFound> { search.annotationDependents("doc", "missing") }
         failure<GatewayException.NotFound> { search.mergeDecision("missing") }
